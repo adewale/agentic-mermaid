@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1602.791" height="326" viewBox="0 0 1602.791 326" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-128grt902c29fa">
+<style>
+  svg.am-128grt902c29fa { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-128grt902c29fa {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          #27272A;
+    --_text-sec:      #575759;
+    --_text-muted:    #707072;
+    --_text-faint:    #8a8a8c;
+    --_line:          #939395;
+    --_arrow:         #47474a;
+    --_node-fill:     #f9f9f9;
+    --_node-stroke:   #d4d4d4;
+    --_group-fill:    #FFFFFF;
+    --_group-hdr:     #f4f4f4;
+    --_inner-stroke:  #e5e5e5;
+    --_key-badge:     #e9e9ea;
+  }
+</style>
+<defs>
+  <marker id="architecture-arrow-end" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="architecture-arrow-start" markerWidth="8" markerHeight="5" refX="0" refY="2.5" orient="auto">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="architecture-group" data-id="federated" data-label="Federated Environment" data-role="group">
+  <rect class="architecture-group-frame" x="38" y="40" width="362.791" height="110" rx="0" ry="0" fill="#fafafa" stroke="none" data-id="group-frame:federated" data-role="group" />
+  <path class="architecture-group-band" d="M38,40 H400.791 V68 H38 Z" fill="#f6f6f6" stroke="none" />
+  <rect class="architecture-group-outline" x="38" y="40" width="362.791" height="110" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="group-outline:federated" data-role="group" />
+  <g class="architecture-icon" data-icon="cloud">
+  <circle class="architecture-icon-mark" cx="53.3504" cy="54.2944" r="2.3552" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<circle class="architecture-icon-mark" cx="56.2944" cy="52.8224" r="2.944" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<circle class="architecture-icon-mark" cx="58.944" cy="54.2944" r="2.208" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 50.9952 56.3552 H 60.8576" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="74" y="54" class="architecture-group-label" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="136.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Federated Environment</text>
+</g>
+<g class="architecture-group" data-id="on_prem" data-label="Hub" data-role="group">
+  <rect class="architecture-group-frame" x="466.791" y="40" width="1096" height="246" rx="0" ry="0" fill="#fafafa" stroke="none" data-id="group-frame:on_prem" data-role="group" />
+  <path class="architecture-group-band" d="M466.791,40 H1562.791 V68 H466.791 Z" fill="#f6f6f6" stroke="none" />
+  <rect class="architecture-group-outline" x="466.791" y="40" width="1096" height="246" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="group-outline:on_prem" data-role="group" />
+  <g class="architecture-icon" data-icon="cloud">
+  <circle class="architecture-icon-mark" cx="482.1414" cy="54.2944" r="2.3552" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<circle class="architecture-icon-mark" cx="485.0854" cy="52.8224" r="2.944" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<circle class="architecture-icon-mark" cx="487.735" cy="54.2944" r="2.208" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 479.7862 56.3552 H 489.6486" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="502.791" y="54" class="architecture-group-label" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="24.84" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Hub</text>
+</g>
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="176,108 232,108" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:server1-&gt;edge#0" data-role="edge" data-from="server1" data-to="edge" role="graphics-symbol" aria-roledescription="relation" aria-label="between server1 and edge" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="655.884,108 956.791,108" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:firewall-&gt;server#0" data-role="edge" data-from="firewall" data-to="server" role="graphics-symbol" aria-roledescription="relation" aria-label="between firewall and server" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="1016.791,132 1016.791,168" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:server-&gt;mid#0" data-role="edge" data-from="server" data-to="mid" role="graphics-symbol" aria-roledescription="relation" aria-label="between server and mid" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="868.791,176 1008.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:1Leftofmid-&gt;mid#0" data-role="edge" data-from="1Leftofmid" data-to="mid" role="graphics-symbol" aria-roledescription="relation" aria-label="between 1Leftofmid and mid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="860.791,184 860.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:1Leftofmid-&gt;db1#0" data-role="edge" data-from="1Leftofmid" data-to="db1" role="graphics-symbol" aria-roledescription="relation" aria-label="between 1Leftofmid and db1" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="712.791,176 852.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:2Leftofmid-&gt;1Leftofmid#0" data-role="edge" data-from="2Leftofmid" data-to="1Leftofmid" role="graphics-symbol" aria-roledescription="relation" aria-label="between 2Leftofmid and 1Leftofmid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="704.791,184 704.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:2Leftofmid-&gt;db2#0" data-role="edge" data-from="2Leftofmid" data-to="db2" role="graphics-symbol" aria-roledescription="relation" aria-label="between 2Leftofmid and db2" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="556.791,176 696.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:3Leftofmid-&gt;2Leftofmid#0" data-role="edge" data-from="3Leftofmid" data-to="2Leftofmid" role="graphics-symbol" aria-roledescription="relation" aria-label="between 3Leftofmid and 2Leftofmid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="548.791,184 548.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:3Leftofmid-&gt;db3#0" data-role="edge" data-from="3Leftofmid" data-to="db3" role="graphics-symbol" aria-roledescription="relation" aria-label="between 3Leftofmid and db3" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="1024.791,176 1164.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:mid-&gt;1RightOfMid#0" data-role="edge" data-from="mid" data-to="1RightOfMid" role="graphics-symbol" aria-roledescription="relation" aria-label="between mid and 1RightOfMid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="1172.791,184 1172.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:1RightOfMid-&gt;db4#0" data-role="edge" data-from="1RightOfMid" data-to="db4" role="graphics-symbol" aria-roledescription="relation" aria-label="between 1RightOfMid and db4" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="1180.791,176 1320.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:1RightOfMid-&gt;2RightOfMid#0" data-role="edge" data-from="1RightOfMid" data-to="2RightOfMid" role="graphics-symbol" aria-roledescription="relation" aria-label="between 1RightOfMid and 2RightOfMid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="1328.791,184 1328.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:2RightOfMid-&gt;db5#0" data-role="edge" data-from="2RightOfMid" data-to="db5" role="graphics-symbol" aria-roledescription="relation" aria-label="between 2RightOfMid and db5" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="1336.791,176 1476.791,176" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:2RightOfMid-&gt;3RightOfMid#0" data-role="edge" data-from="2RightOfMid" data-to="3RightOfMid" role="graphics-symbol" aria-roledescription="relation" aria-label="between 2RightOfMid and 3RightOfMid" />
+<polyline class="architecture-edge" data-from-side="B" data-to-side="T" data-from-boundary="item" data-to-boundary="item" points="1484.791,184 1484.791,220" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:3RightOfMid-&gt;db6#0" data-role="edge" data-from="3RightOfMid" data-to="db6" role="graphics-symbol" aria-roledescription="relation" aria-label="between 3RightOfMid and db6" />
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" points="382.791,108 488.791,108" fill="none" stroke="#939395" stroke-width="1" stroke-linejoin="round" data-relationship="architecture-edge" data-direction="undirected" data-id="edge:edge-&gt;firewall#0" data-role="edge" data-from="edge" data-to="firewall" role="graphics-symbol" aria-roledescription="relation" aria-label="between edge and firewall" />
+<g class="architecture-junction" data-id="mid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="1016.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:mid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="1016.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:mid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="1Leftofmid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="860.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:1Leftofmid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="860.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:1Leftofmid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="2Leftofmid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="704.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:2Leftofmid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="704.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:2Leftofmid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="3Leftofmid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="548.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:3Leftofmid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="548.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:3Leftofmid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="1RightOfMid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="1172.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:1RightOfMid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="1172.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:1RightOfMid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="2RightOfMid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="1328.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:2RightOfMid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="1328.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:2RightOfMid" data-role="junction" />
+</g>
+<g class="architecture-junction" data-id="3RightOfMid" data-role="junction">
+  <circle class="architecture-junction-ring" cx="1484.791" cy="176" r="8" fill="#FFFFFF" stroke="#47474a" stroke-width="1.25" data-id="junction-ring:3RightOfMid" data-role="junction" />
+  <circle class="architecture-junction-core" cx="1484.791" cy="176" r="4.5" fill="#d3d3d4" stroke="#47474a" stroke-width="0.75" data-id="junction-core:3RightOfMid" data-role="junction" />
+</g>
+<g class="architecture-service" data-id="server1" data-label="System" data-role="service">
+  <rect class="architecture-service-card" x="56" y="84" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:server1" data-role="service" />
+  <rect class="architecture-service-outline" x="56" y="84" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:server1" data-role="service" />
+  <g class="architecture-icon" data-icon="server">
+  <rect class="architecture-icon-mark" x="81.04" y="103.68" width="7.92" height="8.64" rx="0" ry="0" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 82.12 106.56 H 87.88" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 82.12 109.08 H 87.88" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="108" y="108" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="44.928" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">System</text>
+</g>
+<g class="architecture-service" data-id="edge" data-label="Edge Device" data-role="service">
+  <rect class="architecture-service-card" x="232" y="84" width="150.791" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:edge" data-role="service" />
+  <rect class="architecture-service-outline" x="232" y="84" width="150.791" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:edge" data-role="service" />
+  <g class="architecture-icon" data-icon="server">
+  <rect class="architecture-icon-mark" x="257.04" y="103.68" width="7.92" height="8.64" rx="0" ry="0" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 258.12 106.56 H 263.88" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 258.12 109.08 H 263.88" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="284" y="108" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="76.791" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Edge Device</text>
+</g>
+<g class="architecture-service" data-id="firewall" data-label="Firewall Device" data-role="service">
+  <rect class="architecture-service-card" x="488.791" y="84" width="167.093" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:firewall" data-role="service" />
+  <rect class="architecture-service-outline" x="488.791" y="84" width="167.093" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:firewall" data-role="service" />
+  <g class="architecture-icon" data-icon="server">
+  <rect class="architecture-icon-mark" x="513.831" y="103.68" width="7.92" height="8.64" rx="0" ry="0" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 514.911 106.56 H 520.671" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 514.911 109.08 H 520.671" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="540.791" y="108" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="93.093" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Firewall Device</text>
+</g>
+<g class="architecture-service" data-id="server" data-label="Server" data-role="service">
+  <rect class="architecture-service-card" x="956.791" y="84" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:server" data-role="service" />
+  <rect class="architecture-service-outline" x="956.791" y="84" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:server" data-role="service" />
+  <g class="architecture-icon" data-icon="server">
+  <rect class="architecture-icon-mark" x="981.831" y="103.68" width="7.92" height="8.64" rx="0" ry="0" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 982.911 106.56 H 988.671" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 982.911 109.08 H 988.671" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="1008.791" y="108" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="44.928" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Server</text>
+</g>
+<g class="architecture-service" data-id="db1" data-label="db1" data-role="service">
+  <rect class="architecture-service-card" x="800.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db1" data-role="service" />
+  <rect class="architecture-service-outline" x="800.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db1" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="829.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 825.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 834.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="829.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="829.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="852.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="19.734" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db1</text>
+</g>
+<g class="architecture-service" data-id="db2" data-label="db2" data-role="service">
+  <rect class="architecture-service-card" x="644.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db2" data-role="service" />
+  <rect class="architecture-service-outline" x="644.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db2" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="673.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 669.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 678.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="673.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="673.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="696.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="24.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db2</text>
+</g>
+<g class="architecture-service" data-id="db3" data-label="db3" data-role="service">
+  <rect class="architecture-service-card" x="488.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db3" data-role="service" />
+  <rect class="architecture-service-outline" x="488.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db3" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="517.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 513.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 522.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="517.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="517.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="540.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="24.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db3</text>
+</g>
+<g class="architecture-service" data-id="db4" data-label="db4" data-role="service">
+  <rect class="architecture-service-card" x="1112.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db4" data-role="service" />
+  <rect class="architecture-service-outline" x="1112.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db4" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="1141.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1137.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1146.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1141.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1141.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="1164.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="24.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db4</text>
+</g>
+<g class="architecture-service" data-id="db5" data-label="db5" data-role="service">
+  <rect class="architecture-service-card" x="1268.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db5" data-role="service" />
+  <rect class="architecture-service-outline" x="1268.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db5" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="1297.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1293.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1302.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1297.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1297.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="1320.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="24.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db5</text>
+</g>
+<g class="architecture-service" data-id="db6" data-label="db6" data-role="service">
+  <rect class="architecture-service-card" x="1424.791" y="220" width="120" height="48" rx="0" ry="0" fill="#f9f9f9" stroke="none" data-id="service-card:db6" data-role="service" />
+  <rect class="architecture-service-outline" x="1424.791" y="220" width="120" height="48" rx="0" ry="0" fill="none" stroke="#949495" stroke-width="1" data-id="service-outline:db6" data-role="service" />
+  <g class="architecture-icon" data-icon="database">
+  <ellipse class="architecture-icon-mark" cx="1453.791" cy="241.12" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1449.471 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 1458.111 241.12 V 247.6" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1453.791" cy="244.36" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="1453.791" cy="247.6" rx="4.32" ry="1.8" fill="none" stroke="#47474a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+  <text x="1476.791" y="244" class="architecture-service-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="24.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">db6</text>
+</g>
+</svg>

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="481.157" height="646.44" viewBox="0 0 481.157 646.44" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-0tu1vrz0ha1t5d">
+<style>
+  svg.am-0tu1vrz0ha1t5d { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-0tu1vrz0ha1t5d {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          #27272A;
+    --_text-sec:      #575759;
+    --_text-muted:    #707072;
+    --_text-faint:    #8a8a8c;
+    --_line:          #939395;
+    --_arrow:         #47474a;
+    --_node-fill:     #f9f9f9;
+    --_node-stroke:   #d4d4d4;
+    --_group-fill:    #FFFFFF;
+    --_group-hdr:     #f4f4f4;
+    --_inner-stroke:  #e5e5e5;
+    --_key-badge:     #e9e9ea;
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="0" refY="2.5" orient="auto">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="Applicant" data-region="subgraph" data-label="Applicant" data-role="group">
+  <rect x="40" y="40" width="401.157" height="124.9" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:Applicant" data-role="group" />
+  <path d="M40,40 H441.157 V80 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="60" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="55.08" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Applicant</text>
+</g>
+<g class="subgraph" data-id="Reviewer" data-region="subgraph" data-label="Reviewer" data-role="group">
+  <rect x="40" y="212.9" width="401.157" height="220.64" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:Reviewer" data-role="group" />
+  <path d="M40,212.9 H441.157 V252.9 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="232.9" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="56.52" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Reviewer</text>
+</g>
+<g class="subgraph" data-id="System" data-region="subgraph" data-label="System" data-role="group">
+  <rect x="40" y="481.54" width="401.157" height="124.9" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:System" data-role="group" />
+  <path d="M40,481.54 H441.157 V521.54 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="501.54" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="43.56" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">System</text>
+</g>
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" data-label="Application received" points="137.2155,140.9 137.2155,312.77 140.1795,312.77 140.1795,324.77" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:apply-&gt;screen#0" data-role="edge" data-from="apply" data-to="screen" role="graphics-symbol" aria-roledescription="relation" aria-label="apply to screen: Application received" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="216.359,343.22 280.359,343.22" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:screen-&gt;decide#0" data-role="edge" data-from="screen" data-to="decide" role="graphics-symbol" aria-roledescription="relation" aria-label="screen to decide" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" data-label="Approved" points="346.679,409.54 346.679,533.54 129.8055,533.54 129.8055,545.54" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:decide-&gt;create#0" data-role="edge" data-from="decide" data-to="create" role="graphics-symbol" aria-roledescription="relation" aria-label="decide to create: Approved" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="195.611,563.99 259.611,563.99" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:create-&gt;notify#0" data-role="edge" data-from="create" data-to="notify" role="graphics-symbol" aria-roledescription="relation" aria-label="create to notify" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="338.384,545.54 338.384,413.54 276.359,413.54 276.359,152.9 324.9775,152.9 324.9775,140.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:notify-&gt;sign#0" data-role="edge" data-from="notify" data-to="sign" role="graphics-symbol" aria-roledescription="relation" aria-label="notify to sign" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" data-label="Needs changes" points="346.679,276.9 346.679,208.9 137.2155,208.9 137.2155,140.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:decide-&gt;apply#0" data-role="edge" data-from="decide" data-to="apply" role="graphics-symbol" aria-roledescription="relation" aria-label="decide to apply: Needs changes" />
+<g class="edge-label" data-from="apply" data-to="screen" data-label="Application received">
+  <rect class="edge-label-halo" x="75.9795" y="259.246" width="122.472" height="38.3" rx="4" ry="4" fill="#FFFFFF" stroke="none" />
+  <rect x="79.9795" y="263.246" width="114.472" height="30.3" rx="2" ry="2" fill="#FFFFFF" stroke="#e5e5e5" stroke-width="1" />
+  <text x="137.2155" y="278.396" text-anchor="middle" font-size="11" font-weight="400" fill="#575759" data-prepared-text="true" dy="3.85" textLength="98.472" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Application received</text>
+</g>
+<g class="edge-label" data-from="decide" data-to="create" data-label="Approved">
+  <rect class="edge-label-halo" x="201.65725" y="500.24" width="73.17" height="38.3" rx="4" ry="4" fill="#FFFFFF" stroke="none" />
+  <rect x="205.65725" y="504.24" width="65.17" height="30.3" rx="2" ry="2" fill="#FFFFFF" stroke="#e5e5e5" stroke-width="1" />
+  <text x="238.24225" y="519.39" text-anchor="middle" font-size="11" font-weight="400" fill="#575759" data-prepared-text="true" dy="3.85" textLength="49.17" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Approved</text>
+</g>
+<g class="edge-label" data-from="decide" data-to="apply" data-label="Needs changes">
+  <rect class="edge-label-halo" x="171.0509" y="189.75" width="99.9" height="38.3" rx="4" ry="4" fill="#FFFFFF" stroke="none" />
+  <rect x="175.0509" y="193.75" width="91.9" height="30.3" rx="2" ry="2" fill="#FFFFFF" stroke="#e5e5e5" stroke-width="1" />
+  <text x="221.0009" y="208.9" text-anchor="middle" font-size="11" font-weight="400" fill="#575759" data-prepared-text="true" dy="3.85" textLength="75.9" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Needs changes</text>
+</g>
+<g class="node" data-id="apply" data-label="Submit application" data-shape="rectangle" data-role="node">
+  <rect x="64" y="104" width="146.431" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:apply" data-role="node" />
+  <text x="137.2155" y="122.45" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="106.431" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Submit application</text>
+</g>
+<g class="node" data-id="sign" data-label="Sign agreement" data-shape="rectangle" data-role="node">
+  <rect x="258.431" y="104" width="133.093" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:sign" data-role="node" />
+  <text x="324.9775" y="122.45" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="93.093" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Sign agreement</text>
+</g>
+<g class="node" data-id="screen" data-label="Screen application" data-shape="rectangle" data-role="node">
+  <rect x="64" y="324.77" width="152.359" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:screen" data-role="node" />
+  <text x="140.1795" y="343.22" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="112.359" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Screen application</text>
+</g>
+<g class="node" data-id="decide" data-label="Approved?" data-shape="diamond" data-role="node">
+  <polygon points="346.679,276.9 412.999,343.22 346.679,409.54 280.359,343.22" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:decide" data-role="node" />
+  <text x="346.679" y="343.22" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="68.64" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Approved?</text>
+</g>
+<g class="node" data-id="create" data-label="Create account" data-shape="rectangle" data-role="node">
+  <rect x="64" y="545.54" width="131.611" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:create" data-role="node" />
+  <text x="129.8055" y="563.99" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="91.611" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Create account</text>
+</g>
+<g class="node" data-id="notify" data-label="Send welcome email" data-shape="rectangle" data-role="node">
+  <rect x="259.611" y="545.54" width="157.546" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:notify" data-role="node" />
+  <text x="338.384" y="563.99" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="117.546" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Send welcome email</text>
+</g>
+</svg>

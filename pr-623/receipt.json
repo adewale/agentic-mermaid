@@ -1,0 +1,197 @@
+{
+  "pr": 623,
+  "base": "f49196e7f5d6d2f0970a4a76fe62644ee5e9d004",
+  "head": "552e8178f7f9900b55ac24d319969b5eadf5643c",
+  "intermediate": {
+    "sha": "22668c193213608cfd0d7471e3a57b34f452e080",
+    "role": "PR head before the Swimlane fix, rendered only for the three official Swimlane examples"
+  },
+  "bun": "1.4.4",
+  "renderer": "bun run bin/am.ts render <fixture> --format png|svg --output <file> (production renderer at each revision)",
+  "options": {
+    "style": "default",
+    "security": "default",
+    "fonts": "bundled",
+    "png": "renderer default scale, white background"
+  },
+  "fixtures": {
+    "pele-3-grouped-fan-in": {
+      "source": "eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd",
+      "sha256": "b9863b01c891143ee9c1cfdc175f62e0935e46d3a53ed141b354f23a33e9c5c9"
+    },
+    "mermaid-5952-architecture": {
+      "source": "eval/layout-compare/fixtures/mermaid-5952-architecture.mmd",
+      "sha256": "94cb940f9e904acbd0fedf90879ef2784f01f8f7560651b03bd4ac20b1e373b8"
+    },
+    "official-swimlane-6": {
+      "source": "swimlane:official-syntax/swimlanes.md#6 (eval/shared/official-fences.ts)",
+      "sha256": "82e47509a97d3b3e0a0a4c6c27d157c3010c5fa154a71914ba9f1de1730dfc5d"
+    },
+    "official-swimlane-9": {
+      "source": "swimlane:official-syntax/swimlanes.md#9 (eval/shared/official-fences.ts)",
+      "sha256": "200f0978eb8940c80a173129208e7b563337d263ac5891c4f92d72d81201f807"
+    },
+    "official-swimlane-12": {
+      "source": "swimlane:official-syntax/swimlanes.md#12 (eval/shared/official-fences.ts)",
+      "sha256": "f866403a4ee65017ad98b3330ccf8163a012127e0c03f21c2875046078f745df"
+    }
+  },
+  "files": {
+    "mermaid-5952-architecture-after.png": {
+      "bytes": 53914,
+      "sha256": "72c3ce4a6c3a339b696a9e19b88186d9e709f06a5f10177840c913219a1b481f",
+      "pixels": [
+        3206,
+        652
+      ]
+    },
+    "mermaid-5952-architecture-after.svg": {
+      "bytes": 30849,
+      "sha256": "33ff8cd1d251aad92fdaf1d3367a2a9b86d3322defb422a4130468a36cb21ac9"
+    },
+    "mermaid-5952-architecture-before.png": {
+      "bytes": 114469,
+      "sha256": "e79699e363dceaf0484a4db8d3cb36f9020b242848571137803e3d047c1aabe8",
+      "pixels": [
+        3512,
+        2284
+      ]
+    },
+    "mermaid-5952-architecture-before.svg": {
+      "bytes": 31630,
+      "sha256": "c7cce18cd9f780c9141e4e785a7b1eb3c88a1564324ca53786c3bca9eb210a1c"
+    },
+    "official-swimlane-12-after.png": {
+      "bytes": 46782,
+      "sha256": "444a49c8da9cd4a0777112f37b9161d0e8c9ab9dfb6653b46357b32d626f0311",
+      "pixels": [
+        1276,
+        1405
+      ]
+    },
+    "official-swimlane-12-after.svg": {
+      "bytes": 8519,
+      "sha256": "91554a9fa25de02db73312b336a23b67bd207b8ff48a384d7aa97024959de793"
+    },
+    "official-swimlane-12-before.png": {
+      "bytes": 46312,
+      "sha256": "1e710a37fe72b6e5388f0e7b30e44ae967be1093c57079f64d66c7ec7b43a0fd",
+      "pixels": [
+        1276,
+        1405
+      ]
+    },
+    "official-swimlane-12-before.svg": {
+      "bytes": 8519,
+      "sha256": "014409e1dd44539047c4983a269dc227ca836b78b694e29a0c39200e574fca04"
+    },
+    "official-swimlane-12-regressed.png": {
+      "bytes": 46760,
+      "sha256": "c417aac4b06b669dd97748411f0f104ed3b8d854c3119bcaeac55a0a192a1401",
+      "pixels": [
+        1276,
+        1405
+      ]
+    },
+    "official-swimlane-12-regressed.svg": {
+      "bytes": 8519,
+      "sha256": "49d57af4c6f71f05490ae1bf767a2efaaf1e4caac9df88afafe58f6f73fa19ff"
+    },
+    "official-swimlane-6-after.png": {
+      "bytes": 27002,
+      "sha256": "bc09246b8e65483757a3011900836a9e55c3eaa34d2e9c7fa4d67d7a169ce3e2",
+      "pixels": [
+        846,
+        756
+      ]
+    },
+    "official-swimlane-6-after.svg": {
+      "bytes": 6598,
+      "sha256": "b414d32c22efd5ea109c9c9f7cddfe0ae204b7b3eb3a735876a397736052fe73"
+    },
+    "official-swimlane-6-before.png": {
+      "bytes": 26944,
+      "sha256": "8c5006286e871874287cffa565d94232cb30a16e188302983a2e2b6f22a61cc9",
+      "pixels": [
+        846,
+        756
+      ]
+    },
+    "official-swimlane-6-before.svg": {
+      "bytes": 6598,
+      "sha256": "1e88e641f45cca9a11e7a4b5355b9e169f7a961fb9ead95b990f9d0fb7f57b36"
+    },
+    "official-swimlane-6-regressed.png": {
+      "bytes": 26809,
+      "sha256": "90ec5379f75509c5ce617d933056a9db424c4774783a42a5f161444d206e349a",
+      "pixels": [
+        846,
+        756
+      ]
+    },
+    "official-swimlane-6-regressed.svg": {
+      "bytes": 6597,
+      "sha256": "0712f31011283e4695a082e6b0f867a3750cd9b42d22ba5c856d26cfbe12430a"
+    },
+    "official-swimlane-9-after.png": {
+      "bytes": 57370,
+      "sha256": "c9f3d541fe17a5e15a57ccc466829fbb776af6e994cef8094d4c0fbc0229582d",
+      "pixels": [
+        963,
+        1293
+      ]
+    },
+    "official-swimlane-9-after.svg": {
+      "bytes": 11073,
+      "sha256": "f98bc1688b5eb9182943fab8b210b0f9a421df0d60c6894a7003d350013d0c80"
+    },
+    "official-swimlane-9-before.png": {
+      "bytes": 56562,
+      "sha256": "8ae782e8229515b789a695f4f66851fffffaa85ebe00b7a53841d5089e4e674a",
+      "pixels": [
+        963,
+        1293
+      ]
+    },
+    "official-swimlane-9-before.svg": {
+      "bytes": 11074,
+      "sha256": "1cf645ffb90dc84bf631d25ead573d56110ab1aa999632e966e2cd209bcbd201"
+    },
+    "official-swimlane-9-regressed.png": {
+      "bytes": 57630,
+      "sha256": "939304b3ed3c533c454c0c2f0dda5b657b04bf3b6ac04fd492df54ba0b5c67a5",
+      "pixels": [
+        963,
+        1293
+      ]
+    },
+    "official-swimlane-9-regressed.svg": {
+      "bytes": 11071,
+      "sha256": "3901893b9004e8bda4637229f55e870c8f144414321d2dea837449152970d6fe"
+    },
+    "pele-3-grouped-fan-in-after.png": {
+      "bytes": 63050,
+      "sha256": "176c41343405acd60f5fd654c45a2bfb1bbec89fa29f02a43bb029d051d21027",
+      "pixels": [
+        912,
+        1570
+      ]
+    },
+    "pele-3-grouped-fan-in-after.svg": {
+      "bytes": 17339,
+      "sha256": "8f52f21926ee2e073ed50847a1f2749fdd62a1306c5b805bae312162d61eafd7"
+    },
+    "pele-3-grouped-fan-in-before.png": {
+      "bytes": 75366,
+      "sha256": "47c6b8f6b2a04f8953df3c4c797925902d44ae863e931d9ba7bd780553bb6bad",
+      "pixels": [
+        1047,
+        1929
+      ]
+    },
+    "pele-3-grouped-fan-in-before.svg": {
+      "bytes": 17592,
+      "sha256": "217d8a2bec9c69d89a71c9e2a08acdea5c81efc4be2df3034ef96296449885b4"
+    }
+  }
+}

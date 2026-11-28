@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="456" height="784.9" viewBox="0 0 456 784.9" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-1uhdtml06vyd0s">
+<style>
+  svg.am-1uhdtml06vyd0s { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-1uhdtml06vyd0s {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          #27272A;
+    --_text-sec:      #575759;
+    --_text-muted:    #707072;
+    --_text-faint:    #8a8a8c;
+    --_line:          #939395;
+    --_arrow:         #47474a;
+    --_node-fill:     #f9f9f9;
+    --_node-stroke:   #d4d4d4;
+    --_group-fill:    #FFFFFF;
+    --_group-hdr:     #f4f4f4;
+    --_inner-stroke:  #e5e5e5;
+    --_key-badge:     #e9e9ea;
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="0" refY="2.5" orient="auto">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="A" data-region="subgraph" data-label="A" data-role="group">
+  <rect x="40" y="40" width="174" height="436.5" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:A" data-role="group" />
+  <path d="M40,40 H214 V68 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="54" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="10.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">A</text>
+</g>
+<g class="subgraph" data-id="B" data-region="subgraph" data-label="B" data-role="group">
+  <rect x="242" y="40" width="174" height="436.5" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:B" data-role="group" />
+  <path d="M242,40 H416 V68 H242 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="254" y="54" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="10.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">B</text>
+</g>
+<g class="subgraph" data-id="C" data-region="subgraph" data-label="C" data-role="group">
+  <rect x="154.5" y="561.25" width="122" height="183.65" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:C" data-role="group" />
+  <path d="M154.5,561.25 H276.5 V589.25 H154.5 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="166.5" y="575.25" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="10.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">C</text>
+</g>
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="76,120.9 76,133.275 61,133.275 61,542.875 185.000636364,542.875 185.000636364,680.975282978" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a1-&gt;store#0" data-role="edge" data-from="a1" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="a1 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="96.5,205.8 96.5,218.175 83,218.175 83,530.875 180.5,530.875 180.5,653.625 191.778272727,653.625 191.778272727,679.600275489" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a2-&gt;store#0" data-role="edge" data-from="a2" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="a2 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="117,290.7 117,303.075 105,303.075 105,518.875 190.5,518.875 190.5,641.625 198.555909091,641.625 198.555909091,678.7649352" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a3-&gt;store#0" data-role="edge" data-from="a3" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="a3 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="137.5,375.6 137.5,387.975 127,387.975 127,506.875 205.333545455,506.875 205.333545455,678.265360299" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a4-&gt;store#0" data-role="edge" data-from="a4" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="a4 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="168,460.5 168,494.875 212.111181818,494.875 212.111181818,678.028985632" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a5-&gt;store#0" data-role="edge" data-from="a5" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="a5 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="278,120.9 278,133.275 263,133.275 263,494.875 218.888818182,494.875 218.888818182,678.028985632" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b1-&gt;store#0" data-role="edge" data-from="b1" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="b1 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="298.5,205.8 298.5,218.175 285,218.175 285,506.875 225.666454545,506.875 225.666454545,678.265360299" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b2-&gt;store#0" data-role="edge" data-from="b2" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="b2 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="319,290.7 319,303.075 307,303.075 307,518.875 240.5,518.875 240.5,641.625 232.444090909,641.625 232.444090909,678.7649352" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b3-&gt;store#0" data-role="edge" data-from="b3" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="b3 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="339.5,375.6 339.5,387.975 329,387.975 329,530.875 250.5,530.875 250.5,653.625 239.221727273,653.625 239.221727273,679.600275489" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b4-&gt;store#0" data-role="edge" data-from="b4" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="b4 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="370,460.5 370,542.875 260.5,542.875 260.5,665.625 245.999363636,665.625 245.999363636,680.975282978" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b5-&gt;store#0" data-role="edge" data-from="b5" data-to="store" role="graphics-symbol" aria-roledescription="relation" aria-label="b5 to store" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="106.5,120.9 106.5,168.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a1-&gt;a2#0" data-role="edge" data-from="a1" data-to="a2" role="graphics-symbol" aria-roledescription="relation" aria-label="a1 to a2" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="127,205.8 127,253.8" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a2-&gt;a3#0" data-role="edge" data-from="a2" data-to="a3" role="graphics-symbol" aria-roledescription="relation" aria-label="a2 to a3" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="147.5,290.7 147.5,338.7" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a3-&gt;a4#0" data-role="edge" data-from="a3" data-to="a4" role="graphics-symbol" aria-roledescription="relation" aria-label="a3 to a4" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="168,375.6 168,423.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:a4-&gt;a5#0" data-role="edge" data-from="a4" data-to="a5" role="graphics-symbol" aria-roledescription="relation" aria-label="a4 to a5" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="308.5,120.9 308.5,168.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b1-&gt;b2#0" data-role="edge" data-from="b1" data-to="b2" role="graphics-symbol" aria-roledescription="relation" aria-label="b1 to b2" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="329,205.8 329,253.8" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b2-&gt;b3#0" data-role="edge" data-from="b2" data-to="b3" role="graphics-symbol" aria-roledescription="relation" aria-label="b2 to b3" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="349.5,290.7 349.5,338.7" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b3-&gt;b4#0" data-role="edge" data-from="b3" data-to="b4" role="graphics-symbol" aria-roledescription="relation" aria-label="b3 to b4" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="370,375.6 370,423.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:b4-&gt;b5#0" data-role="edge" data-from="b4" data-to="b5" role="graphics-symbol" aria-roledescription="relation" aria-label="b4 to b5" />
+<g class="node" data-id="a1" data-label="a1" data-shape="rectangle" data-role="node">
+  <rect x="56" y="84" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:a1" data-role="node" />
+  <text x="86" y="102.45" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="12.324" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">a1</text>
+</g>
+<g class="node" data-id="a2" data-label="a2" data-shape="rectangle" data-role="node">
+  <rect x="76.5" y="168.9" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:a2" data-role="node" />
+  <text x="106.5" y="187.35" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">a2</text>
+</g>
+<g class="node" data-id="a3" data-label="a3" data-shape="rectangle" data-role="node">
+  <rect x="97" y="253.8" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:a3" data-role="node" />
+  <text x="127" y="272.25" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">a3</text>
+</g>
+<g class="node" data-id="a4" data-label="a4" data-shape="rectangle" data-role="node">
+  <rect x="117.5" y="338.7" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:a4" data-role="node" />
+  <text x="147.5" y="357.15" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">a4</text>
+</g>
+<g class="node" data-id="a5" data-label="a5" data-shape="rectangle" data-role="node">
+  <rect x="138" y="423.6" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:a5" data-role="node" />
+  <text x="168" y="442.05" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">a5</text>
+</g>
+<g class="node" data-id="b1" data-label="b1" data-shape="rectangle" data-role="node">
+  <rect x="258" y="84" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:b1" data-role="node" />
+  <text x="288" y="102.45" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="12.324" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">b1</text>
+</g>
+<g class="node" data-id="b2" data-label="b2" data-shape="rectangle" data-role="node">
+  <rect x="278.5" y="168.9" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:b2" data-role="node" />
+  <text x="308.5" y="187.35" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">b2</text>
+</g>
+<g class="node" data-id="b3" data-label="b3" data-shape="rectangle" data-role="node">
+  <rect x="299" y="253.8" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:b3" data-role="node" />
+  <text x="329" y="272.25" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">b3</text>
+</g>
+<g class="node" data-id="b4" data-label="b4" data-shape="rectangle" data-role="node">
+  <rect x="319.5" y="338.7" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:b4" data-role="node" />
+  <text x="349.5" y="357.15" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">b4</text>
+</g>
+<g class="node" data-id="b5" data-label="b5" data-shape="rectangle" data-role="node">
+  <rect x="340" y="423.6" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:b5" data-role="node" />
+  <text x="370" y="442.05" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="16.77" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">b5</text>
+</g>
+<g class="node" data-id="store" data-label="Store" data-shape="cylinder" data-role="node">
+  <rect x="178.223" y="685" width="74.554" height="36.9" fill="#f9f9f9" stroke="none" data-id="node-shape:store" data-role="node" />
+  <line x1="178.223" y1="685" x2="178.223" y2="721.9" stroke="#949495" stroke-width="0.75" />
+  <line x1="252.777" y1="685" x2="252.777" y2="721.9" stroke="#949495" stroke-width="0.75" />
+  <ellipse cx="215.5" cy="721.9" rx="37.277" ry="7" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" />
+  <ellipse cx="215.5" cy="685" rx="37.277" ry="7" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" />
+  <text x="215.5" y="703.45" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="34.554" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Store</text>
+</g>
+</svg>

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="637.829" height="702.015" viewBox="0 0 637.829 702.015" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-0e4q9h31fv4pwp">
+<style>
+  svg.am-0e4q9h31fv4pwp { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-0e4q9h31fv4pwp {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          #27272A;
+    --_text-sec:      #575759;
+    --_text-muted:    #707072;
+    --_text-faint:    #8a8a8c;
+    --_line:          #939395;
+    --_arrow:         #47474a;
+    --_node-fill:     #f9f9f9;
+    --_node-stroke:   #d4d4d4;
+    --_group-fill:    #FFFFFF;
+    --_group-hdr:     #f4f4f4;
+    --_inner-stroke:  #e5e5e5;
+    --_key-badge:     #e9e9ea;
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="0" refY="2.5" orient="auto">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="Support" data-region="subgraph" data-label="Support" data-role="group">
+  <rect x="40" y="40" width="557.829" height="276.215" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:Support" data-role="group" />
+  <path d="M40,40 H597.829 V80 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="60" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="47.88" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Support</text>
+</g>
+<g class="subgraph" data-id="Product" data-region="subgraph" data-label="Product" data-role="group">
+  <rect x="40" y="364.215" width="557.829" height="124.9" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:Product" data-role="group" />
+  <path d="M40,364.215 H597.829 V404.215 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="384.215" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="47.88" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Product</text>
+</g>
+<g class="subgraph" data-id="Engineering" data-region="subgraph" data-label="Engineering" data-role="group">
+  <rect x="40" y="537.115" width="557.829" height="124.9" rx="0" ry="0" fill="#FFFFFF" stroke="#949495" stroke-width="1" data-id="group-rect:Engineering" data-role="group" />
+  <path d="M40,537.115 H597.829 V577.115 H40 Z" fill="#f4f4f4" stroke="#949495" stroke-width="1" />
+  <text x="52" y="557.115" text-anchor="start" font-size="12" font-weight="600" fill="#575759" data-prepared-text="true" dy="4.2" textLength="72.36" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Engineering</text>
+</g>
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" data-label="Yes" points="252.215,198.1075 408.873,198.1075" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:classify-&gt;respond#0" data-role="edge" data-from="classify" data-to="respond" role="graphics-symbol" aria-roledescription="relation" aria-label="classify to respond: Yes" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" data-label="No" points="158.1075,292.215 158.1075,416.215 120.1725,416.215 120.1725,428.215" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:classify-&gt;prioritize#0" data-role="edge" data-from="classify" data-to="prioritize" role="graphics-symbol" aria-roledescription="relation" aria-label="classify to prioritize: No" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="120.1725,465.115 120.1725,533.115 130.36,533.115 130.36,589.115 120.9135,589.115 120.9135,601.115" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:prioritize-&gt;implement#0" data-role="edge" data-from="prioritize" data-to="implement" role="graphics-symbol" aria-roledescription="relation" aria-label="prioritize to implement" />
+<polyline class="edge" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-marker-end="arrow" points="120.9135,601.115 120.9135,589.115 491.351,589.115 491.351,216.5575" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" data-relationship="flowchart-edge" data-direction="forward" data-id="edge:implement-&gt;respond#0" data-role="edge" data-from="implement" data-to="respond" role="graphics-symbol" aria-roledescription="relation" aria-label="implement to respond" />
+<g class="edge-label" data-from="classify" data-to="respond" data-label="Yes">
+  <rect class="edge-label-halo" x="308.215" y="178.9575" width="44.658" height="38.3" rx="4" ry="4" fill="#FFFFFF" stroke="none" />
+  <rect x="312.215" y="182.9575" width="36.658" height="30.3" rx="2" ry="2" fill="#FFFFFF" stroke="#e5e5e5" stroke-width="1" />
+  <text x="330.544" y="198.1075" text-anchor="middle" font-size="11" font-weight="400" fill="#575759" data-prepared-text="true" dy="3.85" textLength="20.658" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Yes</text>
+</g>
+<g class="edge-label" data-from="classify" data-to="prioritize" data-label="No">
+  <rect class="edge-label-halo" x="138.7485" y="322.665" width="38.718" height="38.3" rx="4" ry="4" fill="#FFFFFF" stroke="none" />
+  <rect x="142.7485" y="326.665" width="30.718" height="30.3" rx="2" ry="2" fill="#FFFFFF" stroke="#e5e5e5" stroke-width="1" />
+  <text x="158.1075" y="341.815" text-anchor="middle" font-size="11" font-weight="400" fill="#575759" data-prepared-text="true" dy="3.85" textLength="14.718" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">No</text>
+</g>
+<g class="node" data-id="classify" data-label="Can support solve it?" data-shape="diamond" data-role="node">
+  <polygon points="158.1075,104 252.215,198.1075 158.1075,292.215 64,198.1075" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:classify" data-role="node" />
+  <text x="158.1075" y="198.1075" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="124.215" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Can support solve it?</text>
+</g>
+<g class="node" data-id="respond" data-label="Respond to customer" data-shape="rectangle" data-role="node">
+  <rect x="408.873" y="179.6575" width="164.956" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:respond" data-role="node" />
+  <text x="491.351" y="198.1075" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="124.956" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Respond to customer</text>
+</g>
+<g class="node" data-id="prioritize" data-label="Prioritize fix" data-shape="rectangle" data-role="node">
+  <rect x="64" y="428.215" width="112.345" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:prioritize" data-role="node" />
+  <text x="120.1725" y="446.665" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="72.345" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Prioritize fix</text>
+</g>
+<g class="node" data-id="implement" data-label="Implement fix" data-shape="rectangle" data-role="node">
+  <rect x="64" y="601.115" width="113.827" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#949495" stroke-width="0.75" data-id="node-shape:implement" data-role="node" />
+  <text x="120.9135" y="619.565" text-anchor="middle" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="73.827" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Implement fix</text>
+</g>
+</svg>
