@@ -3,6 +3,7 @@ import type { ResolvedRenderStyle } from './styles.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import type { Point, PositionedGroup } from './types.ts'
+import { segmentEntersBox } from './shared/frame-containment.ts'
 
 type HeaderRect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
@@ -63,6 +64,6 @@ export function routeBreaksHeader(points: readonly Point[], group: Pick<Position
  * reads this; routeBreaksHeader applies it to every run of a route. */
 export function runBreaksHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, height: number, start: Point, end: Point, a: Point, b: Point, style: object): boolean {
   if (!(height > 0) || !(group.width > 0)) return false
-  if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) return false
+  if (!segmentEntersBox(a.x, a.y, b.x, b.y, { x: group.x, y: group.y, w: group.width, h: height })) return false
   return a.x !== b.x || !crossesHeaderBesideTitle({ ...group, headerHeight: height }, start, end, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)
 }

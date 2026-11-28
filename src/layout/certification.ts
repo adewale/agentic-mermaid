@@ -1,4 +1,4 @@
-import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, sizedBox } from '../shared/frame-containment.ts'
+import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, sizedBox } from '../shared/frame-containment.ts'
 import { assessLayout, hardViolations, measureRouteReadability, type RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimization } from './optimization-context.ts'
 import { labelRect } from '../route-contracts.ts'
@@ -240,19 +240,7 @@ export function positionedHeaderRouteViolations(positioned: PositionedGraph, sty
 export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   type Rect = { x: number; y: number; width: number; height: number }
-  const enters = (a: Point, b: Point, box: Rect): boolean => {
-    let low = 0, high = 1
-    for (const [start, delta, min, max] of [
-      [a.x, b.x - a.x, box.x, box.x + box.width],
-      [a.y, b.y - a.y, box.y, box.y + box.height],
-    ]) {
-      if (delta === 0) { if (start! <= min! || start! >= max!) return false; continue }
-      const first = (min! - start!) / delta!, last = (max! - start!) / delta!
-      low = Math.max(low, Math.min(first, last)); high = Math.min(high, Math.max(first, last))
-      if (low >= high) return false
-    }
-    return low < high
-  }
+  const enters = (a: Point, b: Point, box: Rect): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, sizedBox(box))
   const inside = (p: Point, box: Rect): boolean => p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height
   const warningIds = positionedEdgeWarningIds(positioned.edges)
   const visit = (group: PositionedGroup): void => {

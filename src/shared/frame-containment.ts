@@ -1,8 +1,9 @@
-// One rule for "this box lies inside that frame", read by every layer that
-// checks group membership geometrically: certification, the family rubric,
-// verify's GROUP_BREACH checks and the Gantt geometry check. Each caller names
-// its slack instead of carrying its own copy of the comparison, so the layers
-// cannot disagree about the same drawing.
+// One rule for "this box lies inside that frame" and one for "this run passes
+// through that box", read by every layer that checks geometry against a frame:
+// certification, the family rubric (and so audit:ugly), verify's GROUP_BREACH
+// checks, the Gantt geometry check and the group-header rule. Each caller
+// names its slack instead of carrying its own copy of the comparison, so the
+// layers cannot disagree about the same drawing.
 
 export interface FrameBox { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 
@@ -27,3 +28,17 @@ export function frameContains(frame: FrameBox, box: FrameBox, slack: number, axe
 /** A positioned rect (width/height) as a frame box. */
 export const sizedBox = (rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): FrameBox =>
   ({ x: rect.x, y: rect.y, w: rect.width, h: rect.height })
+
+/** Whether the run from (ax, ay) to (bx, by) passes through the open interior
+ * of `box` shrunk by `inset` on every side. Touching or running along the
+ * outline does not count. Liang-Barsky clipping, so diagonal runs are exact. */
+export function segmentEntersBox(ax: number, ay: number, bx: number, by: number, box: FrameBox, inset = 0): boolean {
+  let low = 0, high = 1
+  for (const [start, delta, min, max] of [[ax, bx - ax, box.x + inset, box.x + box.w - inset], [ay, by - ay, box.y + inset, box.y + box.h - inset]] as const) {
+    if (delta === 0) { if (start <= min || start >= max) return false; continue }
+    const first = (min - start) / delta, last = (max - start) / delta
+    low = Math.max(low, Math.min(first, last)); high = Math.min(high, Math.max(first, last))
+    if (low >= high) return false
+  }
+  return low < high
+}
