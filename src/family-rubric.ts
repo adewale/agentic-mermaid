@@ -36,6 +36,7 @@
  * diagram, the same geometry the SVG renderer draws.
  */
 
+import { frameContains, type ContainmentAxes, type FrameBox } from './shared/frame-containment.ts'
 import type { DiagramKind, RenderedLayout, RenderedLayoutGroup, RenderedLayoutNode } from './agent/types.ts'
 import type { PositionedJourneyDiagram } from './journey/types.ts'
 import type { PositionedSankeyChart } from './sankey/types.ts'
@@ -167,10 +168,8 @@ function rectOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: 
   return ox > TOL && oy > TOL
 }
 
-function rectContains(outer: { x: number; y: number; w: number; h: number }, inner: { x: number; y: number; w: number; h: number }, axes: 'both' | 'x' | 'center' = 'both'): boolean {
-  const xOk = axes === 'center' ? inner.x + inner.w / 2 >= outer.x - TOL && inner.x + inner.w / 2 <= outer.x + outer.w + TOL : inner.x >= outer.x - TOL && inner.x + inner.w <= outer.x + outer.w + TOL
-  const yOk = axes === 'x' || (axes === 'center' ? inner.y + inner.h / 2 >= outer.y - TOL && inner.y + inner.h / 2 <= outer.y + outer.h + TOL : inner.y >= outer.y - TOL && inner.y + inner.h <= outer.y + outer.h + TOL)
-  return xOk && yOk
+function rectContains(outer: FrameBox, inner: FrameBox, axes: ContainmentAxes = 'both'): boolean {
+  return frameContains(outer, inner, TOL, axes)
 }
 
 /** Whether `ancestor` is on `group`'s parentId chain (flattened group trees). */

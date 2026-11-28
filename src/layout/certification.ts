@@ -1,3 +1,4 @@
+import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, sizedBox } from '../shared/frame-containment.ts'
 import { assessLayout, hardViolations, measureRouteReadability, type RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimization } from './optimization-context.ts'
 import { labelRect } from '../route-contracts.ts'
@@ -89,8 +90,6 @@ export interface CertificationFinding {
   drawable?: LayoutCertificationViolation
 }
 
-const MEMBER_FRAME_ROUNDOFF = 1e-6
-
 const findingTexts = (findings: readonly CertificationFinding[]): string[] => findings.map(finding => finding.text)
 
 function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle): CertificationFinding[] {
@@ -158,7 +157,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     if (group.label !== authored.label) fail(`group ${id}: changed label`)
     retainedText(`group ${id}`, resolveLabelContent(authored.label, authored.labelContent), group.labelBlock, 'group')
     const parent = positionedGroups.get(expectedGroups.get(id) ?? '')
-    if (parent && (group.x < parent.x - 0.5 || group.y < parent.y - 0.5 || group.x + group.width > parent.x + parent.width + 0.5 || group.y + group.height > parent.y + parent.height + 0.5)) {
+    if (parent && !frameContains(sizedBox(parent), sizedBox(group), RENDERED_ROUNDING)) {
       const text = `group ${id}: outside authored parent ${parent.id}`
       failures.push({ text, drawable: { kind: 'groupBreaches', targets: [parent.id, id], detail: text } })
     }
@@ -168,7 +167,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     for (const memberId of authored.nodeIds) {
       if (authoredGroups.has(memberId)) continue
       const member = positionedNodes.get(memberId)
-      if (member && (member.x < group.x - MEMBER_FRAME_ROUNDOFF || member.y < group.y - MEMBER_FRAME_ROUNDOFF || member.x + member.width > group.x + group.width + MEMBER_FRAME_ROUNDOFF || member.y + member.height > group.y + group.height + MEMBER_FRAME_ROUNDOFF)) {
+      if (member && !frameContains(sizedBox(group), sizedBox(member), PRODUCER_ROUNDOFF)) {
         const text = `member ${memberId}: outside authored group ${id}`
         failures.push({ text, drawable: { kind: 'groupBreaches', targets: [id, memberId], detail: text } })
       }
