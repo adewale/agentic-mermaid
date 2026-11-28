@@ -258,6 +258,10 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     // A route keeps off the lines of routes already drawn where it can, so
     // independent connectors do not read as one shared bus.
     const drawn: (readonly [Point, Point])[] = [], drawnBy: PositionedEdge[] = []
+    // An ordinary caption takes its seat as its route is drawn, and later
+    // routes keep off it, so a route drawn after it cannot take the only
+    // clear seat it had.
+    const seated = new Map<PositionedEdge, MeasuredBox>()
     // Crossing one costs as much as a modest detour, never a bend.
     const crossings = { segments: drawn, cost: 400 }
     for (const [order, edge] of edges.entries()) {
@@ -268,7 +272,7 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       const related = (other: PositionedEdge) => other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
       const later = edges.slice(order + 1).flatMap((other, k) => related(other) ? [] : terminals[order + 1 + k]!.stubs)
       const unrelated = drawn.filter((_, k) => !related(drawnBy[k]!))
-      const kept = [...obstacles, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [box])]
+      const kept = [...obstacles, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [box])], seats = [...seated.values()]
       // Other routes keep out of the space a task's self-loops enclose, so a
       // loop crosses nothing, where they can reach their ports without it.
       const enclosed = [...channels].flatMap(([owner, other]) => other.region && !(edge.source === edge.target && edge.source === owner.source) ? [other.region] : [])
@@ -291,25 +295,51 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       const avoids = !drawn.length && !later.length ? [{}] : policy === 0 ? [keepOff([...drawn.filter(segment => !sharesPort(segment)), ...later]), apartFromUnrelated, ...rescues, {}] : policy === 1 ? [every, apartFromUnrelated, ...rescues, {}] : [{}]
       const stub = [source.stub, target.stub] as const
       const stubs = source.lead || target.lead ? [[source.lead ?? source.stub, target.lead ?? target.stub] as const, stub] : [stub]
-      let route: ReturnType<typeof routeOrthogonal>, chosen: HandoffChannel['stretches'][number][number] | undefined, best = Infinity
-      framing: for (const frames of frameRules) for (const extra of enclosed.length ? [enclosed, []] : [[]]) {
-        const request = {
-          start: source.port, end: target.port, exit: source.side, entry: OPPOSITE[target.side], stub, clearance: 0, axisObstacles: across,
-          obstacles: [...kept, ...extra], ...(frames ? { frames } : {}),
-        }
-        search: for (const keeping of avoids) for (const stub of stubs) for (const variants of channel?.stretches ?? [[undefined]]) {
-          for (const run of variants) {
-            const candidate = routeOrthogonal({ ...request, stub, ...(run ? { via: run.via } : {}), ...keeping, crossings, guided: true })
-            const cost = candidate ? routeCost(candidate) : Infinity
-            if (cost < best) { route = candidate; chosen = run; best = cost }
-            // Four turns (out to the channel, along it, back) is as few as an
-            // outside channel allows; a later variant could save only length,
-            // not worth another search.
-            if (candidate && candidate.length - 2 <= 4) break
+      const find = (axisObstacles: typeof across, kept: RouterBox[]) => {
+        let route: ReturnType<typeof routeOrthogonal>, chosen: HandoffChannel['stretches'][number][number] | undefined, best = Infinity
+        framing: for (const frames of frameRules) for (const extra of enclosed.length ? [enclosed, []] : [[]]) {
+          const request = {
+            start: source.port, end: target.port, exit: source.side, entry: OPPOSITE[target.side], stub, clearance: 0, axisObstacles,
+            obstacles: [...kept, ...extra], ...(frames ? { frames } : {}),
           }
-          if (route) break search
+          search: for (const keeping of avoids) for (const stub of stubs) for (const variants of channel?.stretches ?? [[undefined]]) {
+            for (const run of variants) {
+              const candidate = routeOrthogonal({ ...request, stub, ...(run ? { via: run.via } : {}), ...keeping, crossings, guided: true })
+              const cost = candidate ? routeCost(candidate) : Infinity
+              if (cost < best) { route = candidate; chosen = run; best = cost }
+              // Four turns (out to the channel, along it, back) is as few as an
+              // outside channel allows; a later variant could save only length,
+              // not worth another search.
+              if (candidate && candidate.length - 2 <= 4) break
+            }
+            if (route) break search
+          }
+          if (route) break framing
         }
-        if (route) break framing
+        return { route, chosen }
+      }
+      const seatBoxes = seats.map(box => routerBox(box, 1))
+      let { route, chosen } = find(across, [...kept, ...seatBoxes])
+      if (!route && seatBoxes.length) ({ route, chosen } = find(across, kept))
+      // A captioned hand-off without a channel needs a seat of its own on
+      // its route: clear of tasks, titles, title bands and frame lines, and
+      // of the routes and captions already drawn. A route whose runs all
+      // pass a band or task closer than half the caption leaves none (a run
+      // turning at its stub tip just under a lane's header), so it routes
+      // again with its level runs keeping that half caption off every task,
+      // band and level frame side.
+      let seat: Point | undefined
+      if (route && !channel && edge.label && edge.style !== 'invisible' && edge.source !== edge.target) {
+        const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [{ x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }])]
+        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, edges.slice(0, order), taken, graph.direction, style, swimlaneFrames)
+        seat = seatOn(route)
+        if (!seat) {
+          const room = { horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
+          let roomy = find(room, [...kept, ...seatBoxes])
+          if (!roomy.route && seatBoxes.length) roomy = find(room, kept)
+          const roomySeat = roomy.route && seatOn(roomy.route)
+          if (roomySeat) ({ route, chosen, seat } = { ...roomy, seat: roomySeat })
+        }
       }
       if (chosen?.caption) reserved.set(edge, routerBox(chosen.caption))
       edge.points = (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y }))
@@ -321,17 +351,21 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
         if (Math.abs(point.y - previous.y) < 1e-6) point.y = previous.y
       }
       for (let index = 1; index < edge.points.length; index++) { drawn.push([edge.points[index - 1]!, edge.points[index]!]); drawnBy.push(edge) }
-      if (!channel && edge.label) {
-        const segment = edge.points.slice(1).map((point, index) => ({ a: edge.points[index]!, b: point }))
-          .sort((a, b) => (Math.abs(b.a.x - b.b.x) + Math.abs(b.a.y - b.b.y)) - (Math.abs(a.a.x - a.b.x) + Math.abs(a.a.y - a.b.y)))[0]
-        if (segment) edge.labelPosition = { x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 }
+      if (seat) { edge.labelPosition = seat; seated.set(edge, paintedCaption(edge, seat, style)) }
+      else if (!channel && edge.label) {
+        const segment = longestSegment(edge.points)
+        if (segment) edge.labelPosition = { x: (segment[0].x + segment[1].x) / 2, y: (segment[0].y + segment[1].y) / 2 }
       }
     }
     if (!channels.size) {
-      // Midpoint captions keep their seats unless one lies on a title band
-      // or across a frame line; that one takes the first clear seat on its
-      // own route, where it has one.
-      seatHandoffLabels(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, undefined, edge => !edge.label || clearOfFrames(labelBoxAt(edge, edge.labelPosition!, style), swimlaneFrames))
+      // Captions keep the seats they took unless one lies on a title band,
+      // across a frame line or on another route; that one takes the first
+      // clear seat on its own route, where it has one.
+      seatHandoffLabels(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, undefined, edge => {
+        if (!edge.label) return true
+        const box = paintedCaption(edge, edge.labelPosition!, style)
+        return clearOfFrames(box, swimlaneFrames) && !labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
+      })
       break
     }
     try {
@@ -550,6 +584,46 @@ function clearOfFrames(box: MeasuredBox, frames: SwimlaneFrames): boolean {
 }
 type SwimlaneFrames = { readonly bands: readonly MeasuredBox[]; readonly boxes: readonly RouterBox[] }
 
+/** The caption's painted box (pill and halo) centred at `point`. */
+function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<typeof resolveRenderStyle>): MeasuredBox {
+  const pill = labelBoxAt(edge, point, style), halo = labelHaloExtension(edge, style.lineWidth)
+  return { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 }
+}
+
+/** The seat `route` offers `edge`'s caption on its own runs, keeping off
+ * every task, title, title band and frame line, the routes already drawn and
+ * the captions already seated: the midpoint of its longest run where that is
+ * clear, else the first clear seat seatHandoffLabels would rank. */
+function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames): Point | undefined {
+  const points = route.map(point => ({ x: point.x, y: point.y })), probe = { ...edge, points }
+  const seats = bundledLabelCandidates(probe, points, nodes, direction, style, (_edge, point) => {
+    const box = paintedCaption(probe, point, style)
+    return !headers.some(header => rectsOverlap(box, header, 2)) && !nodes.some(node => rectsOverlap(box, node, 2)) && !taken.some(other => rectsOverlap(box, other, 2))
+      && clearOfFrames(box, frames) && !labelTouchesNeighborRoute(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
+  })
+  const longest = longestSegment(points), middle = longest && { x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }
+  return (seats.find(seat => middle && Math.abs(seat.point.x - middle.x) < 1e-6 && Math.abs(seat.point.y - middle.y) < 1e-6) ?? seats[0])?.point
+}
+
+/** A route's longest run; the first of equal ones. */
+function longestSegment(points: readonly Point[]): readonly [Point, Point] | undefined {
+  let best: readonly [Point, Point] | undefined, length = -1
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]!, b = points[index]!, run = Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+    if (run > length) { best = [a, b]; length = run }
+  }
+  return best
+}
+
+/** Boxes a level run keeps out of so that `edge`'s caption, centred on it,
+ * clears every task, title band and level frame side: each grown across the
+ * run by half the painted caption and the seat margin. */
+function captionRoom(edge: PositionedEdge, nodes: readonly PositionedNode[], bands: readonly MeasuredBox[], frames: readonly RouterBox[], style: ReturnType<typeof resolveRenderStyle>): RouterBox[] {
+  const half = paintedCaption(edge, { x: 0, y: 0 }, style).height / 2 + 2
+  return [...nodes, ...bands].map(box => routerBox(box)).concat(frames.flatMap(frame => [{ ...frame, y1: frame.y0 }, { ...frame, y0: frame.y1 }]))
+    .map(box => ({ x0: box.x0, x1: box.x1, y0: box.y0 - half, y1: box.y1 + half }))
+}
+
 /** Seats captions on their own routes, each clear of tasks, headers, other
  * captions and neighbouring routes, preferring the first seat clear of the
  * title bands and frame lines too. Captions `keep` accepts keep their
@@ -561,8 +635,7 @@ function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], hea
   for (const edge of edges) if (!kept.has(edge)) delete edge.labelPosition
   for (const edge of edges) {
     if (!edge.label || edge.style === 'invisible' || kept.has(edge)) continue
-    const halo = labelHaloExtension(edge, style.lineWidth)
-    const painted = (point: Point) => { const pill = labelBoxAt(edge, point, style); return { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 } }
+    const painted = (point: Point) => paintedCaption(edge, point, style)
     const seats = bundledLabelCandidates(edge, edge.points, nodes, channels.get(edge)?.direction ?? direction, style, (_edge, point) => {
       const box = painted(point)
       if (headers.some(header => rectsOverlap(box, header, 2)) || nodes.some(node => rectsOverlap(box, node, 2))) return false

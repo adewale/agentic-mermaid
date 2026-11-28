@@ -15,6 +15,7 @@ import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { labelBoxAt } from '../layout/passes/bundled-labels.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const source = `swimlane-beta LR
 subgraph Customer[Customer 👩‍💻]
@@ -197,14 +198,23 @@ test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the r
 // both. A caption keeps off title bands and frame lines where its own route
 // has such a seat. (Top to bottom, the route crosses the gap sideways and
 // the caption is wider than it, so no such seat exists.)
-test.each(['LR', 'RL'] as const)('Swimlane %s captions keep off lane titles and frame lines', direction => {
-  const input = readFileSync(new URL('../../eval/layout-compare/fixtures/merman-242.mmd', import.meta.url), 'utf8').replace('swimlane-beta LR', `swimlane-beta ${direction}`)
+// Official Swimlane examples #6 and #9: a route turned at its stub tip just
+// under a lane's header, leaving its caption no clear seat, so the caption
+// fell back onto the band; and a caption's only clear seat in a lane gap was
+// later run through by another hand-off. Each caption also keeps off every
+// other route.
+const merman242 = readFileSync(new URL('../../eval/layout-compare/fixtures/merman-242.mmd', import.meta.url), 'utf8')
+const captionCases: [string, string][] = [
+  ...(['LR', 'RL'] as const).map(direction => [`merman-242 ${direction}`, merman242.replace('swimlane-beta LR', `swimlane-beta ${direction}`)] as [string, string]),
+  ...extractOfficialCorpus().filter(fence => fence.family === 'swimlane' && /-->\s*\|/.test(fence.source)).map(fence => [fence.id, fence.source] as [string, string]),
+]
+test.each(captionCases)('Swimlane captions keep off lane titles, frame lines and other routes: %s', (_name, input) => {
   const chart = layoutSwimlane(parseSwimlane(input)), style = resolveRenderStyle({})
   const groups: PositionedGroup[] = []
   const collect = (group: PositionedGroup): void => { groups.push(group); group.children.forEach(collect) }
   chart.groups.forEach(collect)
   const captioned = chart.edges.filter(edge => edge.label)
-  expect(captioned.length).toBe(2)
+  expect(captioned.length).toBeGreaterThan(0)
   for (const edge of captioned) {
     const box = labelBoxAt(edge, edge.labelPosition!, style), name = `${edge.source}->${edge.target}`
     for (const group of groups) {
@@ -213,6 +223,11 @@ test.each(['LR', 'RL'] as const)('Swimlane %s captions keep off lane titles and 
       const alongX = box.x < group.x + group.width && box.x + box.width > group.x, alongY = box.y < group.y + group.height && box.y + box.height > group.y
       for (const at of [group.y, group.y + group.height]) expect(alongX && box.y < at && at < box.y + box.height, `${name} across ${group.id}'s frame`).toBe(false)
       for (const at of [group.x, group.x + group.width]) expect(alongY && box.x < at && at < box.x + box.width, `${name} across ${group.id}'s frame`).toBe(false)
+    }
+    for (const other of chart.edges) if (other !== edge) for (let index = 1; index < other.points.length; index++) {
+      const a = other.points[index - 1]!, b = other.points[index]!
+      const enters = Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height
+      expect(enters, `${other.source}->${other.target} runs through ${name}'s caption`).toBe(false)
     }
   }
 })
