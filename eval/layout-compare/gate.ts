@@ -24,6 +24,11 @@
 // They still break on any hard loss above, but their objective is not judged;
 // its movement is listed for information only. Real diagrams (the corpus and
 // fixtures drawn from user issues) decide improvement and regression.
+// --balanced adds a balanced-quality copy of each real graph input only, and
+// generated graphs are laid out once per round, untimed: in a coverage study
+// balanced generated graphs reached no line the default ones missed, and the
+// rounds still check that each layout is deterministic. Stress cases keep
+// their timing, the gate's signal for large graphs.
 //
 // Exit 1 on any broken sample; on any regressed sample unless
 // --accept-objective-regressions (CI passes it when the PR carries a
@@ -54,7 +59,9 @@ const GRAPH_FAMILIES = new Set(['flowchart', 'state', 'class', 'er', 'requiremen
 
 export interface GateInput { key: string; family: string; source: string; options: Record<string, unknown>
   /** 'robustness' inputs break on hard losses but do not decide improvement or regression. */
-  role?: 'robustness' }
+  role?: 'robustness'
+  /** Timed repetitions after the first layout; overrides --reps. */
+  reps?: number }
 export interface CapturedSample { key: string; ok: boolean; error?: string; layout?: unknown; digest?: string; ms: number[]
   /** Graph geometry certification from the receipt; absent when certified or not reported. */
   geometry?: { status: string; kinds: string[] } }
@@ -86,7 +93,7 @@ const out = []
 for (const input of inputs) {
   const ms = []
   let layout, receipt, error
-  for (let i = 0; i <= reps; i++) {
+  for (let i = 0; i <= (input.reps ?? reps); i++) {
     const start = performance.now()
     try { ({ layout, receipt } = api.layoutMermaidWithReceipt(input.source, input.options)) } catch (e) { error = String(e && e.message || e); break }
     if (i > 0) ms.push(performance.now() - start)
@@ -304,9 +311,10 @@ export function gateInputs(options: { families?: readonly string[]; generatedCou
     .filter(sample => !options.families || options.families.includes(sample.family))
   const stress = new Set(graphStressSamples().map(sample => sample.id))
   const role = (id: string): GateInput['role'] => isRobustnessInput(id) || stress.has(id) ? 'robustness' : undefined
-  const inputs: GateInput[] = samples.map(sample => ({ key: sample.id, family: sample.family, source: sample.source, options: {}, ...(role(sample.id) ? { role: role(sample.id) } : {}) }))
-  if (options.balanced) for (const sample of samples) if (GRAPH_FAMILIES.has(sample.family)) {
-    inputs.push({ key: `${sample.id}#balanced`, family: sample.family, source: sample.source, options: { graphLayout: { quality: 'balanced' } }, ...(role(sample.id) ? { role: role(sample.id) } : {}) })
+  const inputs: GateInput[] = samples.map(sample => ({ key: sample.id, family: sample.family, source: sample.source, options: {},
+    ...(role(sample.id) ? { role: role(sample.id) } : {}), ...(sample.id.startsWith('generated-') ? { reps: 0 } : {}) }))
+  if (options.balanced) for (const sample of samples) if (GRAPH_FAMILIES.has(sample.family) && !role(sample.id)) {
+    inputs.push({ key: `${sample.id}#balanced`, family: sample.family, source: sample.source, options: { graphLayout: { quality: 'balanced' } } })
   }
   return inputs
 }
