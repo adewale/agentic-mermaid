@@ -258,19 +258,9 @@ export function applyRouteContracts(
     // fixed-point retry loop: a tightened loop can vacate the lane that
     // blocked a sibling, exactly like a straightening can.
     let mutated = false
-    if (cert.invariant === 'outer-feedback' || cert.invariant === 'feedback-detour') {
-      if (cert.invariant === 'outer-feedback') {
-        mutated = tightenOuterFeedback(edge, ctx, nodeMap)
-        cert.bendCount = bendCount(edge.points)
-      }
-      // A loop that passes THROUGH a node (a later pass moved the node into
-      // the routed corridor) is repaired like any stale route: a reverse-axis
-      // Z through proven-clear lanes, or the loop stays as the explained
-      // fallback.
-      if (routeThroughNodeBBox(edge, ctx) && tryZRoute(edge, source!, target!, ctx, edgeAxis)) {
-        cert.bendCount = bendCount(edge.points)
-        mutated = true
-      }
+    if (cert.invariant === 'outer-feedback') {
+      mutated = tightenOuterFeedback(edge, ctx, nodeMap)
+      cert.bendCount = bendCount(edge.points)
     } else if (cert.invariant === 'explained-detour' && (cert.bendCount > 2 || hasDiagonalSegment(edge.points) || routeThroughNodeBBox(edge, ctx) || !portAt(source!, edge.points[0]!) || !portAt(target!, edge.points[edge.points.length - 1]!))) {
       // Bend minimization (the Tamassia tradition): when the lane is
       // genuinely blocked, a 2-bend Z that terminates on the target's port
