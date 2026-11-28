@@ -805,23 +805,28 @@ describe('bounded final layout certification', () => {
 
 
 describe('final full group-header route geometry', () => {
+  // A route may cross a header band edge to edge with a vertical segment clear
+  // of the title ink; it may not run inside the band, cross the title or end
+  // inside the band. Root's title ink spans x 42..69.7, Nested's x 62..104.
   test.each([
-    { name: 'unrelated root header', target: 'dst', points: [[80, 20], [80, 80]], hit: 'root' },
-    { name: 'nested header below the parent band', target: 'dst', points: [[70, 70], [70, 110]], hit: 'nested' },
+    { name: 'vertical crossing clear of the title', target: 'dst', points: [[80, 20], [80, 80]], hit: undefined },
+    { name: 'vertical crossing through the title', target: 'dst', points: [[50, 20], [50, 80]], hit: 'root', breach: 'segment 1 crosses the header title' },
+    { name: 'nested title below the parent band', target: 'dst', points: [[70, 70], [70, 110]], hit: 'nested', breach: 'segment 1 crosses the header title' },
+    { name: 'run inside the band', target: 'dst', points: [[35, 50], [120, 50]], hit: 'root', breach: 'segment 1 runs inside the header band' },
+    { name: 'route ending inside the band', target: 'dst', points: [[80, 20], [80, 50]], hit: 'root', breach: 'ends inside the header band' },
     { name: 'authored north exterior contact', target: 'root', points: [[80, 20], [80, 40]], hit: undefined },
-    { name: 'own endpoint approached through its header interior', target: 'root', points: [[80, 80], [80, 40]], hit: 'root' },
     { name: 'border-only north contact', target: 'dst', points: [[30, 40], [130, 40]], hit: undefined },
-    { name: 'invisible route', target: 'dst', points: [[80, 20], [80, 80]], invisible: true, hit: undefined },
-    { name: 'concurrency region has no own header', target: 'dst', points: [[80, 20], [80, 80]], concurrency: true, hit: undefined },
-    { name: 'explicit zero header', target: 'dst', points: [[80, 20], [80, 80]], height: 0, hit: undefined },
-    { name: 'missing height retains measured band', target: 'dst', points: [[80, 20], [80, 75]], height: undefined, measured: true, hit: 'root' },
-    { name: 'missing height does not reserve the whole group', target: 'dst', points: [[80, 69], [80, 75]], height: undefined, measured: true, hit: undefined },
+    { name: 'invisible route', target: 'dst', points: [[50, 20], [50, 80]], invisible: true, hit: undefined },
+    { name: 'concurrency region has no own header', target: 'dst', points: [[50, 20], [50, 80]], concurrency: true, hit: undefined },
+    { name: 'explicit zero header', target: 'dst', points: [[50, 20], [50, 80]], height: 0, hit: undefined },
+    { name: 'missing height retains measured band', target: 'dst', points: [[50, 20], [50, 75]], height: undefined, measured: true, hit: 'root', breach: 'segment 1 crosses the header title' },
+    { name: 'missing height does not reserve the whole group', target: 'dst', points: [[50, 69], [50, 75]], height: undefined, measured: true, hit: undefined },
   ])('$name', row => {
     const nested: PositionedGroup = { id: 'nested', label: 'Nested', x: 50, y: 80, width: 60, height: 80, headerHeight: 10, nodeIds: [], children: [] }
     const root: PositionedGroup = { id: 'root', label: 'Root', x: 30, y: 40, width: 100, height: 160, headerHeight: 'height' in row ? row.height : 20, nodeIds: [], children: [nested], ...('measured' in row ? { labelBlock: graphTextBlock('Root', resolveRenderStyle(), 'group') } : {}), ...('concurrency' in row ? { concurrencyRegion: true as const } : {}) }
     const positioned: PositionedGraph = { width: 200, height: 240, nodes: [], groups: [root], edges: [{ source: 'src', target: row.target, style: 'invisible' in row ? 'invisible' : 'solid', hasArrowStart: false, hasArrowEnd: true, points: row.points.map(([x, y]) => ({ x: x!, y: y! })) }] }
     const findings = positionedGeometryViolations(positioned, resolveRenderStyle()).filter(value => value.startsWith('group-header '))
-    expect(findings).toEqual(row.hit ? [`group-header ${row.hit}: edge src->${row.target} segment 1 enters reserved band`] : [])
+    expect(findings).toEqual(row.hit ? [`group-header ${row.hit}: edge src->${row.target} ${row.breach}`] : [])
   })
 })
 
@@ -836,12 +841,12 @@ describe('group headers gate completed candidate consumers', () => {
     return { graph, positioned, crossesHeader, style: resolveRenderStyle() }
   }
 
-  test('a clear shorter shaft cannot make a reserved-header candidate feasible', () => {
+  test('a clear shorter shaft cannot make a candidate that crosses a header title feasible', () => {
     const { graph, positioned, crossesHeader, style } = witness()
     expect(hardViolations(assessLayout(graph, crossesHeader, style))).toEqual([])
     const rejected = certifyCandidate(graph, style, { strategy: 'crosses-header', produce: () => crossesHeader })
     expect(rejected.certified).toBeUndefined()
-    expect(rejected.attempt.violations).toContain('group-header G: edge A->B segment 2 enters reserved band')
+    expect(rejected.attempt.violations).toContain('group-header G: edge A->B segment 2 crosses the header title')
     expect(certifyLayoutCandidates(graph, style, [
       { strategy: 'crosses-header', produce: () => crossesHeader },
       { strategy: 'clear-detour', produce: () => positioned },
@@ -946,25 +951,22 @@ describe('retained header bands are independent of frame height', () => {
       const group = { id: 'g', label: 'Group', x: 30, y: 40, width: row.width, height: row.frame, headerHeight: row.height, children: [] },
         edge = { source: 'src', target: 'dst', style: 'solid' as const, hasArrowStart: false, hasArrowEnd: true, points: row.points.map(([x, y]) => ({ x: x!, y: y! })) }
       const findings = positionedHeaderRouteViolations({ width: 200, height: 240, nodes: [], groups: [group], edges: [edge] }, style)
-      expect(findings).toEqual(row.expected === 'clear' ? [] : row.expected === 'invalid' ? ['group-header g: invalid retained height'] : ['group-header g: edge src->dst segment 1 enters reserved band'])
+      expect(findings).toEqual(row.expected === 'clear' ? [] : row.expected === 'invalid' ? ['group-header g: invalid retained height'] : ['group-header g: edge src->dst ends inside the header band'])
     })
-  // Swimlane headers are transparent responsibility boundaries: band y 40..68,
-  // painted title "Group" starting at x 42 (x + groupLabelPaddingX).
+  // Headers are transparent boundaries: band y 40..68, painted title "Group"
+  // starting at x 42 (x + groupLabelPaddingX).
   for (const row of [
-    { name: 'edge-to-edge vertical crossing beside the title', points: [[110, 20], [110, 90]], reserved: 'segment 1 enters reserved band', perpendicular: undefined },
-    { name: 'jog travelling inside the band', points: [[110, 20], [110, 50], [120, 50], [120, 90]], reserved: 'segment 1 enters reserved band', perpendicular: 'segment 2 runs inside the header band' },
-    { name: 'vertical crossing through the title', points: [[50, 20], [50, 90]], reserved: 'segment 1 enters reserved band', perpendicular: 'segment 1 crosses the header title' },
-    { name: 'route ending inside the band', points: [[110, 20], [110, 50]], reserved: 'segment 1 enters reserved band', perpendicular: 'ends inside the header band' },
-    { name: 'parallel run on the band edge', points: [[20, 68], [140, 68]], reserved: undefined, perpendicular: undefined },
+    { name: 'edge-to-edge vertical crossing beside the title', points: [[110, 20], [110, 90]], breach: undefined },
+    { name: 'jog travelling inside the band', points: [[110, 20], [110, 50], [120, 50], [120, 90]], breach: 'segment 2 runs inside the header band' },
+    { name: 'vertical crossing through the title', points: [[50, 20], [50, 90]], breach: 'segment 1 crosses the header title' },
+    { name: 'route ending inside the band', points: [[110, 20], [110, 50]], breach: 'ends inside the header band' },
+    { name: 'parallel run on the band edge', points: [[20, 68], [140, 68]], breach: undefined },
   ])
     test('perpendicular crossing: ' + row.name, () => {
       const group = { id: 'g', label: 'Group', x: 30, y: 40, width: 100, height: 160, headerHeight: 28, children: [] },
         edge = { source: 'src', target: 'dst', style: 'solid' as const, hasArrowStart: false, hasArrowEnd: true, points: row.points.map(([x, y]) => ({ x: x!, y: y! })) },
         positioned = { width: 200, height: 240, nodes: [], groups: [group], edges: [edge] }
-      for (const crossing of ['reserved', 'perpendicular'] as const) {
-        const breach = row[crossing]
-        expect(positionedHeaderRouteViolations(positioned, style, crossing)).toEqual(breach ? [`group-header g: edge src->dst ${breach}`] : [])
-      }
+      expect(positionedHeaderRouteViolations(positioned, style)).toEqual(row.breach ? [`group-header g: edge src->dst ${row.breach}`] : [])
     })
   for (const row of [
     { name: 'inside measured band beyond frame', height: 28, frame: 0, lo: 50, hi: 60, block: true },

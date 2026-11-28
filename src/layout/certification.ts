@@ -225,21 +225,18 @@ function retainAuthoredMembership(graph: MermaidGraph, positioned: PositionedGra
   retain(positioned.groups)
 }
 
-/** How final routes may meet a group's painted header (graphGroupHeader).
- * 'reserved': the entire band is reserved, independently of title glyph ink;
- * exterior group endpoint contact never enters this open rectangle and
- * endpoint identity grants no route exemption. 'perpendicular': Swimlane
- * responsibility headers are transparent boundaries, crossed edge to edge by
- * vertical segments clear of the title ink; no segment travels inside the
- * band and no route ends inside it. */
-export type HeaderCrossing = 'reserved' | 'perpendicular'
+/* How final routes may meet a group's painted header (graphGroupHeader): a
+ * header is a transparent boundary, crossed edge to edge by vertical segments
+ * clear of the title ink; no segment travels inside the band, none crosses the
+ * title, and no route ends inside the band. One rule for every family with
+ * headers (graph subgraphs, State composites, Swimlane lanes). */
 
 /** Internal final-route proof over the painted header bands. */
-export function positionedHeaderRouteViolations(positioned: PositionedGraph, style: ResolvedRenderStyle, crossing: HeaderCrossing = 'reserved'): string[] {
-  return findingTexts(positionedHeaderRouteFindings(positioned, style, crossing))
+export function positionedHeaderRouteViolations(positioned: PositionedGraph, style: ResolvedRenderStyle): string[] {
+  return findingTexts(positionedHeaderRouteFindings(positioned, style))
 }
 
-export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, crossing: HeaderCrossing = 'reserved'): CertificationFinding[] {
+export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   type Rect = { x: number; y: number; width: number; height: number }
   const enters = (a: Point, b: Point, box: Rect): boolean => {
@@ -268,11 +265,10 @@ export function positionedHeaderRouteFindings(positioned: PositionedGraph, style
         for (let index = 1; index < points.length && !breach; index++) {
           const a = points[index - 1]!, b = points[index]!
           if (!enters(a, b, band)) continue
-          if (crossing === 'reserved') breach = `segment ${index} enters reserved band`
-          else if (a.x !== b.x) breach = `segment ${index} runs inside the header band`
+          if (a.x !== b.x) breach = `segment ${index} runs inside the header band`
           else if (enters(a, b, title)) breach = `segment ${index} crosses the header title`
         }
-        if (!breach && crossing === 'perpendicular' && points.length && (inside(points[0]!, band) || inside(points.at(-1)!, band))) breach = 'ends inside the header band'
+        if (!breach && points.length && (inside(points[0]!, band) || inside(points.at(-1)!, band))) breach = 'ends inside the header band'
         if (breach) {
           const text = `group-header ${group.id}: edge ${edge.source}->${edge.target} ${breach}`
           failures.push({ text, drawable: { kind: 'groupHeaderBand', targets: [group.id, warningIds.get(edge)!], detail: text } })
@@ -318,7 +314,7 @@ function positionedGeometryBaseViolations(positioned: PositionedGraph, style: Re
   return failures
 }
 
-/** Final graph geometry includes the reserved header routing contract. */
+/** Final graph geometry includes the header routing contract. */
 export function positionedGeometryViolations(positioned: PositionedGraph, style: ResolvedRenderStyle): string[] {
   return findingTexts(positionedGeometryFindings(positioned, style))
 }

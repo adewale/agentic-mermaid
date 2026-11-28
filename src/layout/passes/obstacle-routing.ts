@@ -3,7 +3,7 @@ import { onShapeOutline, routeBounds, routeMissesShapeBox, segmentThroughShape }
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
-import { resolveRenderStyle } from '../../styles.ts'
+import { resolveRenderStyle, type ResolvedRenderStyle } from '../../styles.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes } from './shared.ts'
 import { invalidEndpointApproaches, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { shapeRoutingProfile } from '../../shape-outline.ts'
@@ -104,8 +104,12 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     }
     return false
   }
-  // Headers are live reserved geometry, including endpoint ancestors. A node
-  // detour may not trade an opaque card crossing for a reserved-band crossing.
+  // Headers are live geometry, including endpoint ancestors: a route may cross
+  // a group's header band edge to edge with a vertical segment clear of the
+  // title ink, never travel inside it or end in it (certification's
+  // 'perpendicular' header policy). A node detour may not trade an opaque
+  // card crossing for a header breach.
+  const titlePadding = (style as Partial<ResolvedRenderStyle>).groupLabelPaddingX
   const clearHeaders = (pts: readonly Point[]): boolean => {
     const visit = (group: PositionedGroup): boolean => {
       chargeWork?.(1)
@@ -113,11 +117,22 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       // Final pipeline retains the writer's measured height. Missing metadata
       // cannot prove a clear candidate; a measured band may exceed its frame.
       if (group.width !== 0 && (height === undefined || !Number.isFinite(height) || height < 0)) return false
-      if (height !== undefined && height > 0 && group.width > 0) for (let i = 1; i < pts.length; i++) {
-        chargeWork?.(1)
-        const a = pts[i - 1]!, b = pts[i]!
-        if (Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
-          && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height) return false
+      if (height !== undefined && height > 0 && group.width > 0) {
+        const block = group.labelBlock
+        // Without the retained title ink the whole band stays reserved.
+        const title = block && titlePadding !== undefined
+          ? { x0: group.x + titlePadding, x1: group.x + titlePadding + block.width, y0: group.y + height / 2 - block.height / 2, y1: group.y + height / 2 + block.height / 2 }
+          : undefined
+        const inBand = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + height
+        if (pts.length && (inBand(pts[0]!) || inBand(pts.at(-1)!))) return false
+        for (let i = 1; i < pts.length; i++) {
+          chargeWork?.(1)
+          const a = pts[i - 1]!, b = pts[i]!
+          if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
+            && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) continue
+          if (!title || a.x !== b.x) return false
+          if (a.x > title.x0 && a.x < title.x1 && Math.max(a.y, b.y) > title.y0 && Math.min(a.y, b.y) < title.y1) return false
+        }
       }
       for (const child of group.children) if (!visit(child)) return false
       return true

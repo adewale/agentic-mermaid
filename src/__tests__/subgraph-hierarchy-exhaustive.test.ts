@@ -643,7 +643,7 @@ describe('protected UP synthetic boundary ports', () => {
     expect((external.edges![0] as ElkExtendedEdge).sources).toEqual(['G'])
   })
 
-  test('the actual base BT SVG keeps coherent ports, upward flow and clear full headers', () => {
+  test('the actual base BT SVG keeps coherent ports, upward flow and crosses headers only perpendicularly', () => {
     const source = 'flowchart BT\nsubgraph S1\nA[One]\nend\nsubgraph S2\nB[Two]\nend\nA --> B'
     expectSharedHierarchyPorts(parseMermaid(source), {}, 2)
     const {svg, receipt} = renderMermaidSVGWithReceipt(source, {embedFontImport: false})
@@ -684,8 +684,12 @@ describe('protected UP synthetic boundary ports', () => {
     for (let index = 1; index < points.length; index++) {
       const a = points[index - 1]!, b = points[index]!
       expect(a.x === b.x || a.y === b.y).toBe(true)
-      for (const band of bands) expect(Math.max(a.x, b.x) > band.x && Math.min(a.x, b.x) < band.x + band.width
-        && Math.max(a.y, b.y) > band.y && Math.min(a.y, b.y) < band.y + band.height).toBe(false)
+      // A header band is crossed edge to edge by a vertical segment, never run along.
+      for (const band of bands) if (Math.max(a.x, b.x) > band.x && Math.min(a.x, b.x) < band.x + band.width
+        && Math.max(a.y, b.y) > band.y && Math.min(a.y, b.y) < band.y + band.height) {
+        expect(a.x).toBe(b.x)
+        expect(Math.min(a.y, b.y) <= band.y && Math.max(a.y, b.y) >= band.y + band.height).toBe(true)
+      }
       for (const [id, card] of cards) {
         if (id === 'A' && index === 1 || id === 'B' && index === points.length - 1) continue
         expect(Math.max(a.x, b.x) > card.x && Math.min(a.x, b.x) < card.x + card.width

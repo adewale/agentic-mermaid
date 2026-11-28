@@ -178,8 +178,8 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   // remain obstacles even when a connector crosses an unrelated lane.
   const headers: MeasuredBox[] = [], bands: MeasuredBox[] = []
   const addHeader = (group: PositionedGroup): void => {
-    // Responsibility boundaries are crossed perpendicularly (HeaderCrossing
-    // 'perpendicular'): no segment may travel inside the painted band, so a
+    // Responsibility boundaries are crossed perpendicularly (the header rule in
+    // layout/certification.ts): no segment may travel inside the painted band, so a
     // crossing runs edge to edge, and it passes beside the painted title. The
     // title's leading padding is reserved with it, since a crossing between
     // the frame edge and the title would hug both.
@@ -379,7 +379,7 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   // Final routes against the painted headers, as graph layout certifies
   // subgraph bands: strict safety refuses, report safety draws the routes
   // with an uncertified receipt naming each band they misuse.
-  const findings = positionedHeaderRouteFindings(positioned, style, 'perpendicular')
+  const findings = positionedHeaderRouteFindings(positioned, style)
   if (findings.length && (options.layoutSafety === 'strict' || findings.some(finding => !finding.drawable))) {
     throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
   }
