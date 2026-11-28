@@ -65,7 +65,14 @@ export function detachedCaptions(layout: RenderedLayout): number {
   return count
 }
 
+/** Families whose edges are not routed connectors: Sankey draws flows as
+ * ribbons that cross by design, and sequence and ZenUML messages are straight
+ * runs that start and end on lifelines and activation bars. Route findings do
+ * not describe what a reader sees there, so they score none. */
+const UNROUTED = new Set(['sankey', 'sequence', 'zenuml'])
+
 export function score(layout: RenderedLayout): Score {
+  if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, crossings: 0, bends: 0, area: 0 }
   const q = measureQuality(layout)
   return {
     touches: q.routeContacts?.touches ?? 0,

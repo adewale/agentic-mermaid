@@ -19,11 +19,16 @@ points to stay where they are:
 
 ## 1. Real diagrams decide; synthetic inputs guard
 
-A **real diagram** is one a person drew: the docs corpus, or a gate fixture
-copied from a user's issue (its text names the issue's github.com URL). There
-are 369 today: 271 from the docs corpus and 98 from issues in the Mermaid and
-Beautiful Mermaid fork graph. `eval/quality/real-diagrams.ts` is the single
-definition the tools below share.
+A **real diagram** is one a person drew: an example from the official syntax
+pages at the pinned Mermaid revision (every registered family, read by
+`eval/shared/official-fences.ts`), or a gate fixture copied from a user's issue
+(its text names the issue's github.com URL). There are 638 today: 537 official
+examples and 101 from issues in the Mermaid and Beautiful Mermaid fork graph.
+`eval/quality/real-diagrams.ts` is the single definition that `quality:report`,
+`quality:impact` and `layout:gate` share, and `audit:ugly` renders every
+official example too. Hand-built fixtures without an issue URL are robustness
+inputs. Route findings are not scored for Sankey, sequence and ZenUML, whose
+edges are flows and messages rather than routed connectors.
 
 A **robustness input** is generated, a stress sample, or hand-built geometry.
 It proves we do not crash, lose content or draw a hard defect. It does not

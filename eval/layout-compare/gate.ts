@@ -19,11 +19,12 @@
 //   improved   the declared objective prefers head (or head fixed a break).
 //   unchanged  objective tie; secondary metric moves are listed as tradeoffs.
 //
-// Robustness inputs (random generated graphs, constructed stress cases and the
-// synthetic cyclic fixtures) are not real diagrams: users do not draw them.
-// They still break on any hard loss above, but their objective is not judged;
-// its movement is listed for information only. Real diagrams (the corpus and
-// fixtures drawn from user issues) decide improvement and regression.
+// Robustness inputs (random generated graphs, constructed stress cases and
+// hand-built fixtures) are not real diagrams: users do not draw them. They
+// still break on any hard loss above, but their objective is not judged; its
+// movement is listed for information only. Real diagrams (the pinned official
+// syntax examples of every family and fixtures drawn from user issues, as
+// eval/quality/real-diagrams.ts defines them) decide improvement and regression.
 // --balanced adds a balanced-quality copy of each real graph input only, and
 // generated graphs are laid out once per round, untimed: in a coverage study
 // balanced generated graphs reached no line the default ones missed, and the
@@ -51,6 +52,7 @@ import { normalizeMermaidSource } from '../../src/mermaid-source.ts'
 import { parseMermaid } from '../../src/parser.ts'
 import { resolveRenderStyle } from '../../src/styles.ts'
 import type { PositionedGraph, PositionedGroup } from '../../src/types.ts'
+import { issueUrl, officialDiagrams } from '../quality/real-diagrams.ts'
 import { collectSamples } from './run.ts'
 import { generatedFlowchartSamples, graphStressSamples } from './generated.ts'
 
@@ -300,17 +302,18 @@ export function markdown(summary: GateSummary, base: string, head: string): stri
 
 // ---- Corpus and CLI ---------------------------------------------------------
 
-/** Random generated graphs, constructed stress cases and the synthetic cyclic
- * fixtures: inputs no user draws. */
-export const isRobustnessInput = (id: string): boolean =>
-  id.startsWith('generated-') || id.includes('stress/') || /^fixture\/cyclic-labelled-/.test(id)
-
+/** The real inputs are the ones eval/quality/real-diagrams.ts names: the
+ * pinned official syntax examples and fixtures drawn from user issues. Every
+ * other input (generated graphs, stress cases, hand-built fixtures) is no
+ * user's drawing and guards robustness only. */
 export function gateInputs(options: { families?: readonly string[]; generatedCount: number; balanced: boolean }): GateInput[] {
-  const samples = [...collectSamples({ includeStress: false }), ...graphStressSamples(),
+  const fixtures = collectSamples({ includeStress: false }).filter(sample => sample.id.startsWith('fixture/'))
+  const official = officialDiagrams().map(diagram => ({ id: diagram.id, family: diagram.family!, source: diagram.source }))
+  const samples = [...official, ...fixtures, ...graphStressSamples(),
     ...(options.generatedCount > 0 ? generatedFlowchartSamples({ start: 0, count: options.generatedCount }) : [])]
     .filter(sample => !options.families || options.families.includes(sample.family))
-  const stress = new Set(graphStressSamples().map(sample => sample.id))
-  const role = (id: string): GateInput['role'] => isRobustnessInput(id) || stress.has(id) ? 'robustness' : undefined
+  const real = new Set([...official.map(sample => sample.id), ...fixtures.filter(sample => issueUrl(sample.source)).map(sample => sample.id)])
+  const role = (id: string): GateInput['role'] => real.has(id) ? undefined : 'robustness'
   const inputs: GateInput[] = samples.map(sample => ({ key: sample.id, family: sample.family, source: sample.source, options: {},
     ...(role(sample.id) ? { role: role(sample.id) } : {}), ...(sample.id.startsWith('generated-') ? { reps: 0 } : {}) }))
   if (options.balanced) for (const sample of samples) if (GRAPH_FAMILIES.has(sample.family) && !role(sample.id)) {
