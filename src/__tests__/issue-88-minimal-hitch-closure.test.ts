@@ -41,10 +41,12 @@ describe('minimal final hitch closure (issue #88)', () => {
     })
   }
 
-  // No route keeps a jog shorter than a hitch (8px, twice the 4px route
-  // clearance) where a straight lane exists: the grouped fan-in into Store,
-  // whose routes drop through the group's header onto slots a few pixels aside.
+  // A route whose only jog is shorter than a hitch (8px, twice the 4px route
+  // clearance) runs straight once one end slides along its face: the docs
+  // state example's Crash -> [*], and the grouped fan-in into Store, whose
+  // routes drop through the group's header onto slots a few pixels aside.
   test.each([
+    { name: 'docs state example', source: 'stateDiagram-v2\n    [*] --> Still\n    Still --> [*]\n\n    Still --> Moving\n    Moving --> Still\n    Moving --> Crash\n    Crash --> [*]\n' },
     { name: 'pele#3 grouped fan-in', source: readFileSync(new URL('../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd', import.meta.url), 'utf8') },
   ])('no route keeps a jog shorter than a hitch: $name', ({ source }) => {
     const positioned = layoutGraphSync(parseMermaid(source.replace(/^%%.*\n/, '')))

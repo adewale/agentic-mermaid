@@ -2010,9 +2010,78 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
   // A dotted route paints butt-capped dashes of its solid line (miter joins),
   // so the solid shaft model bounds its ink for every clearance proof here.
   const envelope = (edge: PositionedEdge): PositionedEdge => edge.style === 'dotted' ? { ...edge, style: 'solid' } : edge
+  // Adopt `route` for `edge` when it keeps both contacts valid, adds no
+  // crossing, frame crossing or clearance finding, needs no lane its old route
+  // did not already draw, clears the actual paint and leaves no other route a
+  // new hitch. 'stop' ends the pass (its paint budget is spent).
+  const adopt = (edge: PositionedEdge, saved: RouteCertificate, points: readonly Point[], route: Point[], label: Point | undefined): 'adopted' | 'rejected' | 'stop' => {
+    if (!simpleOrthogonal(route)) return 'rejected'
+    nodes ??= indexRouteNodes(positioned.nodes)
+    const source = nodes.get(edge.source), target = nodes.get(edge.target)
+    if (!source || !target || invalidEndpointApproaches({ ...edge, points: route }, source, target) || routeAddsCrossings(route, edge, ctx)) return 'rejected'
+    if (positioned.groups.length) {
+      if (frameCrossingSignature(route, positioned.groups) !== frameCrossingSignature(points, positioned.groups)) return 'rejected'
+      boxes ??= clearanceBoxes(positioned)
+      if (routeClearanceFindings([{ ...edge, points: route }], boxes).length > routeClearanceFindings([edge], boxes).length) return 'rejected'
+    }
+    // Only new ink needs a lane proof: a run the route already draws keeps
+    // whatever neighbours it had.
+    const drawn = (p: Point, q: Point): boolean => points.slice(1).some((r, i) => {
+      const o = points[i]!
+      if (p.x === q.x) return o.x === p.x && r.x === p.x && Math.min(p.y, q.y) >= Math.min(o.y, r.y) && Math.max(p.y, q.y) <= Math.max(o.y, r.y)
+      return o.y === p.y && r.y === p.y && Math.min(p.x, q.x) >= Math.min(o.x, r.x) && Math.max(p.x, q.x) <= Math.max(o.x, r.x)
+    })
+    if (route.slice(1).some((point, i) => {
+      const before = route[i]!, segmentAxis = axisFor(before.x === point.x ? 'TB' : 'LR')
+      return !drawn(before, point) && hasDirectLaneBlocker(edge, before[segmentAxis.cross], Math.min(before[segmentAxis.main], point[segmentAxis.main]), Math.max(before[segmentAxis.main], point[segmentAxis.main]), ctx, segmentAxis, false)
+    }) || !routeCandidateMarkersClear(edge, route, positioned.edges, style)) return 'rejected'
+    if (!paint) {
+      const shafts = labelShafts(positioned.edges, style, pay)
+      paint = labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, (owner, routePoints = owner.points) => shafts(envelope(owner), routePoints))
+    }
+    if (!paint) return 'stop'
+    const retained = paint.routeShafts(edge)
+    if (!paint.refreshRoute(edge, route)) return 'stop'
+    const clear = paint.clearRoute(edge, route, retained, true) && (!label || !edge.label || paint.clear(edge, label, positions ??= new Map()))
+    if (!clear) return paint.refreshRoute(edge) ? 'rejected' : 'stop'
+    const oldLabel = edge.labelPosition
+    setRoutePoints(ctx, edge, route)
+    if (edge.label) edge.labelPosition = label
+    recertifyReroutedEdge(edge, saved, source, target)
+    // An optional local change must not leave another edge needing a new
+    // whole-route repair. The legacy closer has already reached its fixed
+    // point; preserve it rather than silently invoking a different proposal.
+    if (scanRouteHitches(positioned, graph, style, false).length) {
+      setRoutePoints(ctx, edge, [...points])
+      if (edge.label) edge.labelPosition = oldLabel
+      edge.routeCertificate = saved
+      return paint.refreshRoute(edge) ? 'rejected' : 'stop'
+    }
+    return 'adopted'
+  }
   for (const edge of positioned.edges) {
     const saved = edge.routeCertificate, points = edge.points
-    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || points.length < 6 || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
+    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
+    // A three-run route whose middle run is a hitch: one endpoint slides along
+    // its face onto the other's lane and the route runs straight. The source
+    // slide is tried first; each candidate passes every check above.
+    if (points.length === 4 && !edge.label && simpleOrthogonal(points)) {
+      const [start, b, c, end] = points as [Point, Point, Point, Point]
+      const vertical = start.x === b.x && c.x === end.x && b.y === c.y, horizontal = start.y === b.y && c.y === end.y && b.x === c.x
+      const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
+      if (jog > 0 && jog < HITCH_JOG && orthogonalShaftInk(envelope(edge), style)?.length) {
+        let outcome: ReturnType<typeof adopt> = 'rejected'
+        for (const route of vertical
+          ? [[{ x: end.x, y: start.y }, { ...end }], [{ ...start }, { x: start.x, y: end.y }]]
+          : [[{ x: start.x, y: end.y }, { ...end }], [{ ...start }, { x: end.x, y: start.y }]]) {
+          outcome = adopt(edge, saved, points, route, undefined)
+          if (outcome !== 'rejected') break
+        }
+        if (outcome === 'stop') return
+      }
+      continue
+    }
+    if (points.length < 6) continue
     // The last six points: an excursion, or a staircase whose final jog is
     // a hitch. Before them the route is kept as drawn.
     const head = points.slice(0, -6)
@@ -2030,26 +2099,6 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (!oldInk?.length) continue
     const jog = lane === end[cross] ? a[main] : d[main]
     const route = [...head.map(point => ({ ...point })), { ...start }, axisPoint(axis, jog, start[cross]), axisPoint(axis, jog, end[cross]), { ...end }]
-    if (!simpleOrthogonal(route)) continue
-    nodes ??= indexRouteNodes(positioned.nodes)
-    const source = nodes.get(edge.source), target = nodes.get(edge.target)
-    if (!source || !target || invalidEndpointApproaches({ ...edge, points: route }, source, target) || routeAddsCrossings(route, edge, ctx)) continue
-    if (positioned.groups.length) {
-      if (frameCrossingSignature(route, positioned.groups) !== frameCrossingSignature(points, positioned.groups)) continue
-      boxes ??= clearanceBoxes(positioned)
-      if (routeClearanceFindings([{ ...edge, points: route }], boxes).length > routeClearanceFindings([edge], boxes).length) continue
-    }
-    // Only new ink needs a lane proof: a run the route already draws keeps
-    // whatever neighbours it had.
-    const drawn = (p: Point, q: Point): boolean => points.slice(1).some((r, i) => {
-      const o = points[i]!
-      if (p.x === q.x) return o.x === p.x && r.x === p.x && Math.min(p.y, q.y) >= Math.min(o.y, r.y) && Math.max(p.y, q.y) <= Math.max(o.y, r.y)
-      return o.y === p.y && r.y === p.y && Math.min(p.x, q.x) >= Math.min(o.x, r.x) && Math.max(p.x, q.x) <= Math.max(o.x, r.x)
-    })
-    if (route.slice(1).some((point, i) => {
-      const before = route[i]!, segmentAxis = axisFor(before.x === point.x ? 'TB' : 'LR')
-      return !drawn(before, point) && hasDirectLaneBlocker(edge, before[segmentAxis.cross], Math.min(before[segmentAxis.main], point[segmentAxis.main]), Math.max(before[segmentAxis.main], point[segmentAxis.main]), ctx, segmentAxis, false)
-    }) || !routeCandidateMarkersClear(edge, route, positioned.edges, style)) continue
     let label = edge.labelPosition
     if (edge.label) {
       // The caption stays on the run it moves with; a sub-pixel overhang of a
@@ -2060,29 +2109,7 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
         || Math.abs(label[cross] - b[cross]) > (cross === 'x' ? rect.w : rect.h) / 2) continue
       label = { ...label, [cross]: label[cross] + lane - b[cross] }
     }
-    if (!paint) {
-      const shafts = labelShafts(positioned.edges, style, pay)
-      paint = labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, (owner, routePoints = owner.points) => shafts(envelope(owner), routePoints))
-    }
-    if (!paint) return
-    const retained = paint.routeShafts(edge)
-    if (!paint.refreshRoute(edge, route)) return
-    const clear = paint.clearRoute(edge, route, retained, true) && (!label || !edge.label || paint.clear(edge, label, positions ??= new Map()))
-    if (!clear) { if (!paint.refreshRoute(edge)) return; continue }
-    const oldLabel = edge.labelPosition
-    setRoutePoints(ctx, edge, route)
-    if (edge.label) edge.labelPosition = label
-    recertifyReroutedEdge(edge, saved, source, target)
-    // An optional local change must not leave another edge needing a new
-    // whole-route repair. The legacy closer has already reached its fixed
-    // point; preserve it rather than silently invoking a different proposal.
-    if (scanRouteHitches(positioned, graph, style, false).length) {
-      setRoutePoints(ctx, edge, points)
-      if (edge.label) edge.labelPosition = oldLabel
-      edge.routeCertificate = saved
-      if (!paint.refreshRoute(edge)) return
-      continue
-    }
+    if (adopt(edge, saved, points, route, label) === 'stop') return
   }
 }
 
