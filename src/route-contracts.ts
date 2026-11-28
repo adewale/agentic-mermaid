@@ -943,10 +943,6 @@ export function applyRouteContracts(
     const targetNode = targetOf(edge)
     if (sourceNode) repairRectLikeEndpointOverflow(edge, sourceNode, true, ctx)
     if (targetNode) repairRectLikeEndpointOverflow(edge, targetNode, false, ctx)
-    let normalized = edge.points
-    if (sourceNode) normalized = trimOccludedShapeEndpoint(normalized, sourceNode, true)
-    if (targetNode) normalized = trimOccludedShapeEndpoint(normalized, targetNode, false)
-    if (routeCandidateMarkersClear(edge, normalized, ctx.edges, ctx.style)) setRoutePoints(ctx, edge, normalized)
     retainBundleRouteAfterRewrite(edge, bundle)
   }
 
