@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 import { renderMermaidSVG } from '../../src/index.ts'
 import { layoutMermaid, parseRegisteredMermaid } from '../../src/agent/index.ts'
+import { groupRespectFindings } from '../../src/family-rubric.ts'
 import { renderMermaidASCIIWithMeta } from '../../src/ascii/meta.ts'
 import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
@@ -119,6 +120,10 @@ function inspectRenderedLayout(source: string): { admission?: StructuralAdmissio
       findings.push({ kind: 'invalid-layout-geometry', severity: 'hard', detail: `${group.id} has non-finite or negative bounds` })
     }
   }
+  // Group frames claim what they enclose: an intruding node, a route through
+  // an unrelated group, or a route that leaves the group its ends share all
+  // misstate membership.
+  for (const finding of groupRespectFindings(layout)) findings.push({ kind: finding.kind, severity: 'hard', detail: finding.detail })
   return {
     admission: { source: 'rendered-layout', nodes: layout.nodes.length, edges: layout.edges.length, groups: layout.groups.length },
     findings,

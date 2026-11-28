@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'bun:test'
 import {
   assessRenderedLayout, assessRenderedLayoutHardViolations, assessJourneyLayout, familyHardViolations,
+  groupRespectFindings,
 } from '../family-rubric.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { toFinite } from '../agent/types.ts'
@@ -180,7 +181,7 @@ describe('family rubric hard metrics discriminate', () => {
     // These families expose true ownership frames. A non-member
     // whose centre sits inside the frame reads as belonging to the wrong
     // cluster (Palmer common-region purity — the dual of groupBreaches).
-    for (const kind of ['architecture', 'class', 'er', 'timeline']) {
+    for (const kind of ['flowchart', 'state', 'architecture', 'class', 'er', 'c4', 'block', 'timeline']) {
       const intruded = assessRenderedLayout(looseLayout({
         kind,
         nodes: [
@@ -241,6 +242,30 @@ describe('family rubric hard metrics discriminate', () => {
       groups,
     }))
     expect(deep.metrics.regionIntrusions).toBe(0)
+  })
+
+  it('flags a route through an unrelated group and a route that leaves the group its ends share', () => {
+    // G spans x 0..120. a and b are G's members; c and d sit outside it.
+    const nodes = [
+      { id: 'a', x: 10, y: 10, w: 20, h: 20, shape: 'rectangle', label: 'A' },
+      { id: 'b', x: 90, y: 10, w: 20, h: 20, shape: 'rectangle', label: 'B' },
+      { id: 'c', x: -60, y: 50, w: 20, h: 20, shape: 'rectangle', label: 'C' },
+      { id: 'd', x: 160, y: 50, w: 20, h: 20, shape: 'rectangle', label: 'D' },
+    ]
+    const groups = [{ id: 'g', x: 0, y: 0, w: 120, h: 90, members: ['a', 'b'], label: 'G' }]
+    const cases: Array<{ name: string; from: string; to: string; path: [number, number][]; expected: string[] }> = [
+      { name: 'unrelated route through the group', from: 'c', to: 'd', path: [[-40, 60], [160, 60]], expected: ['groupRespect:foreignGroupPass c->d passes through g'] },
+      { name: 'unrelated route around the group', from: 'c', to: 'd', path: [[-40, 60], [-40, 110], [170, 110], [170, 70]], expected: [] },
+      { name: 'unrelated route along the frame', from: 'c', to: 'd', path: [[-40, 90], [160, 90]], expected: [] },
+      { name: 'member route leaving the group', from: 'a', to: 'b', path: [[20, 30], [20, 130], [100, 130], [100, 30]], expected: ['groupRespect:groupExit a->b leaves g'] },
+      { name: 'member route inside the group', from: 'a', to: 'b', path: [[30, 20], [90, 20]], expected: [] },
+      { name: 'route entering the group', from: 'c', to: 'a', path: [[-40, 60], [20, 60], [20, 30]], expected: [] },
+    ]
+    for (const row of cases) {
+      const layout = looseLayout({ kind: 'flowchart', nodes, groups })
+      const findings = groupRespectFindings({ ...layout, edges: [{ id: 'e', from: row.from, to: row.to, path: row.path }] } as unknown as RenderedLayout)
+      expect(findings.map(finding => `groupRespect:${finding.kind} ${finding.detail}`), row.name).toEqual(row.expected)
+    }
   })
 
   it('does not count region intrusions for band/plot group models (journey)', () => {
