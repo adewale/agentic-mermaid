@@ -6,7 +6,7 @@ import type { RenderedLayout } from '../../src/agent/types.ts'
 
 /** Misleading-route classes and caption conflicts: each is a reader-visible
  * defect on a real diagram (docs/contributing/diagram-quality.md, "What we detect"). */
-export const FINDINGS = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts'] as const
+export const FINDINGS = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions'] as const
 export type Finding = typeof FINDINGS[number]
 
 export interface Score extends Record<Finding, number> { crossings: number; bends: number; area: number }
@@ -40,12 +40,38 @@ export function nearRuns(layout: RenderedLayout): number {
   return count
 }
 
+/** Default caption pill padding (px) around the caption text. */
+const PILL_PADDING = 8
+
+/** Flowchart and State captions whose pill does not touch their own route, so
+ * a reader cannot tell which route they name. Self-loop captions sit beside
+ * their loop by design and are not counted. */
+export function detachedCaptions(layout: RenderedLayout): number {
+  if (layout.kind !== 'flowchart' && layout.kind !== 'state') return 0
+  let count = 0
+  for (const e of layout.edges) {
+    const box = e.label?.bounds
+    if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
+    let nearest = Infinity
+    for (let i = 1; i < e.path.length; i++) {
+      const [ax, ay] = e.path[i - 1]!, [bx, by] = e.path[i]!
+      // Orthogonal segment against an axis-aligned box: the gap per axis.
+      const dx = Math.max(box.x - Math.max(ax, bx), 0, Math.min(ax, bx) - (box.x + box.w))
+      const dy = Math.max(box.y - Math.max(ay, by), 0, Math.min(ay, by) - (box.y + box.h))
+      nearest = Math.min(nearest, Math.hypot(dx, dy))
+    }
+    if (nearest >= PILL_PADDING) count++
+  }
+  return count
+}
+
 export function score(layout: RenderedLayout): Score {
   const q = measureQuality(layout)
   return {
     touches: q.routeContacts?.touches ?? 0,
     sharedRuns: q.routeContacts?.overlaps ?? 0,
     nearRuns: nearRuns(layout),
+    detachedCaptions: detachedCaptions(layout),
     borderRuns: q.routeClearance?.borderRuns ?? 0,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
     cornerEnds: q.routeClearance?.cornerEnds ?? 0,
