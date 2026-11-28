@@ -60,7 +60,6 @@ import {
 import {
   portSharpness,
   laneContextFor,
-  repairRectLikeEndpointOverflow,
   diamondSpreadTargetPortConstraint,
   satisfiesDiamondSpreadTargetPortConstraint,
   edgeId,
@@ -919,15 +918,6 @@ export function applyRouteContracts(
     if (!source || !target || !shortenFeedbackRoute(edge, source, target, ctx)) continue
     cert.invariant = feedbackDetourKind(edge, cert.routeClass, source, target, ctx.axis) ?? cert.invariant
     cert.bendCount = bendCount(edge.points)
-  }
-
-  for (const edge of positioned.edges) {
-    const bundle = bundled.has(edge) ? bundleRouteBeforeRewrite(edge) : undefined
-    const sourceNode = sourceOf(edge)
-    const targetNode = targetOf(edge)
-    if (sourceNode) repairRectLikeEndpointOverflow(edge, sourceNode, true, ctx)
-    if (targetNode) repairRectLikeEndpointOverflow(edge, targetNode, false, ctx)
-    retainBundleRouteAfterRewrite(edge, bundle)
   }
 
   const certificates: RouteCertificate[] = []

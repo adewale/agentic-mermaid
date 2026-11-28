@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { applyRouteContracts, closeRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { laneContextFor, repairRectLikeEndpointOverflow, tryStraighten } from '../layout/route-lanes.ts'
+import { laneContextFor, tryStraighten } from '../layout/route-lanes.ts'
 import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
 import { routeMarkerPaintRegions } from '../layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../styles.ts'
@@ -231,28 +231,6 @@ test('exact convergent glyph repaint retains all other peer checks and never adm
   peer.inlineStyle = undefined
   peer.target = 'other-node'
   expect(routeCandidateMarkersClear(edge, route, [edge, peer], markerStyle)).toBe(false)
-})
-
-test('an unsafe required outline repair retains an honestly invalid contact instead of publishing a false success', () => {
-  // The border stub would put A->B's arrowhead on P->B's at B's corner, and
-  // W blocks the slide of A->B's terminal run into B's face: no repair is safe.
-  const graph = parseMermaid('flowchart LR\nA --> B\nP --> B\nW')
-  const nodes: PositionedNode[] = [
-    { id: 'A', label: '', x: 0, y: 40, width: 20, height: 40, shape: 'rectangle' },
-    { id: 'B', label: '', x: 60, y: 20, width: 30, height: 40, shape: 'rectangle' },
-    { id: 'P', label: '', x: 40, y: 120, width: 50, height: 40, shape: 'rectangle' },
-    { id: 'W', label: '', x: 44, y: 40, width: 12, height: 14, shape: 'rectangle' },
-  ]
-  const edge = marked('A', 'B', [{ x: 20, y: 60 }, { x: 40, y: 60 }, { x: 40, y: 80 }, { x: 60, y: 80 }])
-  const peer = marked('P', 'B', [{ x: 64.3, y: 120 }, { x: 64.3, y: 60 }])
-  const edges = [edge, peer]
-  edges.forEach((value, index) => { value.edgeIndex = index })
-  const before = structuredClone(edge.points)
-  const { ctx } = laneContextFor(nodes, edges, 'LR', markerStyle)
-  repairRectLikeEndpointOverflow(edge, nodes[1]!, false, ctx)
-  expect(edge.points).toEqual(before)
-  expect(edge.routeCertificate?.directLaneClear).not.toBe(true)
-  expect(hardViolations(assessLayout(graph, { width: 500, height: 500, nodes, edges, groups: [] })).some(finding => finding.metric === 'offOutlineEndpoints')).toBe(true)
 })
 
 test('final tiny-tail collapse cannot rotate a marker into a live peer or certify its retained tangent', () => {

@@ -9,9 +9,8 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { routeCandidateMarkerBlocker, routeCandidateMarkersClear } from './route-marker-clearance.ts'
+import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
-import { captionRidesRun, shiftLabel } from './route-values.ts'
 import { LABEL_PILL_PADDING, labelEndpointClearance, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
 import {
@@ -51,79 +50,6 @@ export function portPoint(node: PositionedNode, side: PortSide | DiamondFacet): 
   }
   return shapePorts(node)[side as PortSide]
 }
-
-export function repairRectLikeEndpointOverflow(edge: PositionedEdge, node: PositionedNode, isStart: boolean, ctx: LaneContext): void {
-  const boundary = shapeRoutingProfile(node).boundary
-  if (boundary.kind !== 'rect' || edge.points.length < 2) return
-  const idx = isStart ? 0 : edge.points.length - 1
-  const p = edge.points[idx]!
-  const x0 = boundary.x
-  const x1 = boundary.x + boundary.width
-  const y0 = boundary.y
-  const y1 = boundary.y + boundary.height
-  const near = (a: number, b: number) => Math.abs(a - b) <= PORT_TOLERANCE
-  const pushStub = (outline: Point, stub: Point) => {
-    const points = [...edge.points]
-    points[idx] = outline
-    if (Math.abs(outline.x - stub.x) > EPS || Math.abs(outline.y - stub.y) > EPS) {
-      if (isStart) {
-        const next = points[1]
-        if (!next || Math.abs(next.x - stub.x) > EPS || Math.abs(next.y - stub.y) > EPS) points.splice(1, 0, stub)
-      } else {
-        const prev = points[points.length - 2]
-        if (!prev || Math.abs(prev.x - stub.x) > EPS || Math.abs(prev.y - stub.y) > EPS) points.splice(points.length - 1, 0, stub)
-      }
-    }
-    if (routeCandidateMarkersClear(edge, points, ctx.edges, ctx.style)) setRoutePoints(ctx, edge, points)
-  }
-  // An end on a side's line but past its corner (its node grew or moved after
-  // routing) slides along the side into the face with its terminal run, which
-  // stays perpendicular to the side and keeps every bend. A stub along the
-  // side's line instead runs on the border and meets the node at its corner,
-  // so it is the fallback when the slid run is not clear. A slide may add a
-  // crossing only when that stub would run on another node's border, which
-  // reads as a junction that does not exist: a crossing is the lesser ink.
-  const slide = (along: 'x' | 'y', lo: number, hi: number, outward: number, stub: readonly [Point, Point]): boolean => {
-    const across: 'x' | 'y' = along === 'x' ? 'y' : 'x'
-    const step = isStart ? 1 : -1
-    const run = edge.points[idx + step], after = edge.points[idx + 2 * step]
-    if (!run || !after || Math.abs(run[along] - p[along]) > EPS || (run[across] - p[across]) * outward <= EPS
-      || Math.abs(after[across] - run[across]) > EPS) return false
-    const inset = Math.min((hi - lo) / 2, OVERFLOW_SLIDE_INSET)
-    const lane = p[along] < lo ? lo + inset : hi - inset
-    const points = edge.points.map((point, i) => i === idx || i === idx + step ? { ...point, [along]: lane } : point)
-    const stubOnBorder = ctx.nodes.some(other => {
-      if (other.id === edge.source || other.id === edge.target) return false
-      const start = other[along], end = start + (along === 'x' ? other.width : other.height)
-      const overlap = Math.min(Math.max(stub[0][along], stub[1][along]), end) - Math.max(Math.min(stub[0][along], stub[1][along]), start)
-      const sides = [other[across], other[across] + (across === 'x' ? other.width : other.height)]
-      return overlap > OVERFLOW_STUB_RUN && sides.some(side => Math.abs(side - stub[0][across]) <= 1)
-    })
-    if (ctx.nodes.some(other => other.id !== edge.source && other.id !== edge.target && routeEntersNodeBox(points, other))
-      || !stubOnBorder && routeAddsCrossings(points, edge, ctx) || !routeCandidateMarkersClear(edge, points, ctx.edges, ctx.style)) return false
-    const rides = captionRidesRun(edge, edge.points, Math.min(idx, idx + step), Math.max(idx, idx + step), along)
-    setRoutePoints(ctx, edge, points)
-    if (rides) shiftLabel(edge, along, lane - p[along])
-    return true
-  }
-
-  if (near(p.x, x0) || near(p.x, x1)) {
-    const x = near(p.x, x0) ? x0 : x1
-    if (p.y < y0 - PORT_TOLERANCE) { if (!slide('y', y0, y1, x === x0 ? -1 : 1, [{ x, y: y0 }, p])) pushStub({ x, y: y0 }, { x, y: p.y }) }
-    else if (p.y > y1 + PORT_TOLERANCE) { if (!slide('y', y0, y1, x === x0 ? -1 : 1, [{ x, y: y1 }, p])) pushStub({ x, y: y1 }, { x, y: p.y }) }
-    return
-  }
-  if (near(p.y, y0) || near(p.y, y1)) {
-    const y = near(p.y, y0) ? y0 : y1
-    if (p.x < x0 - PORT_TOLERANCE) { if (!slide('x', x0, x1, y === y0 ? -1 : 1, [{ x: x0, y }, p])) pushStub({ x: x0, y }, { x: p.x, y }) }
-    else if (p.x > x1 + PORT_TOLERANCE) { if (!slide('x', x0, x1, y === y0 ? -1 : 1, [{ x: x1, y }, p])) pushStub({ x: x1, y }, { x: p.x, y }) }
-  }
-}
-
-/** How far a slid terminal run stays from its side's corner. */
-const OVERFLOW_SLIDE_INSET = 12
-/** A stub running on a node's border longer than this reads as attached. */
-const OVERFLOW_STUB_RUN = 6
 
 export function diamondSpreadPortSet(axis: Axis, count: number): Array<PortSide | DiamondFacet> | null {
   if (count !== 2 && count !== 3) return null
