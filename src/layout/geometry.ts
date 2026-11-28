@@ -175,7 +175,6 @@ export type LayoutDebugEnv = {
   APL_DEBUG?: string
   APL_NO_CENTER?: string
   APL_NO_FACET?: string
-  APL_NO_SVERTEX?: string
   // DISABLE co-ranking of a mixed-label fan-in (default ON). When a fan-in hub
   // has sibling edges where some are labeled and some are not, the labeled edge
   // reserves an extra label-dummy rank so its source lands one rank EARLIER

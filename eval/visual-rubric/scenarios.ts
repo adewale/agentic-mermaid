@@ -48,9 +48,8 @@ export function contactSheetScenarios(): ContactSheetScenario[] {
     { letter: 'I', title: 'diamond chain — vertex to vertex', source: 'flowchart LR\n  Q1{One} --> Q2{Two} --> Q3{Three}' },
     { letter: 'J', title: 'diamond chain, TD — vertex to vertex', source: 'flowchart TD\n  Q1{One} --> Q2{Two} --> Q3{Three}' },
     // K: the labelled main branch runs vertex-to-vertex (E→W); the side input
-    // sits below Q2, whose W vertex is taken, so it routes into Q2's S vertex
-    // (a canonical port) instead of floating on the W facet.
-    { letter: 'K', title: 'side input into a claimed diamond — enters the S vertex', source: 'flowchart LR\n  Q1{First} -- go --> Q2{Second}\n  X[Side input] --> Q2' },
+    // sits below Q2, whose W vertex is taken, so it enters Q2's lower facet.
+    { letter: 'K', title: 'side input into a claimed diamond — enters a free facet', source: 'flowchart LR\n  Q1{First} -- go --> Q2{Second}\n  X[Side input] --> Q2' },
     // L–P: the PORT_EXACT extension — port-only and curved shapes get the
     // same SYMMETRIC merge as rects: active fan-in centering snaps the hub
     // onto the source barycenter, so both edges bend equally into one exact

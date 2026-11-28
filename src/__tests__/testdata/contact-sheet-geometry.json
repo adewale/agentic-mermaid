@@ -138,16 +138,16 @@
     "groups": []
   },
   "K": {
-    "title": "side input into a claimed diamond — enters the S vertex",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":481,"h":230}},
+    "title": "side input into a claimed diamond — enters a free facet",
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":481,"h":211}},
     "nodes": [
-      {"id":"Q1","x":40,"y":68,"w":94,"h":94,"shape":"diamond","label":"First"},
-      {"id":"X","x":182,"y":153,"w":99,"h":37,"shape":"rectangle","label":"Side input"},
-      {"id":"Q2","x":329,"y":59,"w":112,"h":112,"shape":"diamond","label":"Second"}
+      {"id":"Q1","x":40,"y":40,"w":94,"h":94,"shape":"diamond","label":"First"},
+      {"id":"X","x":182,"y":125,"w":99,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"Q2","x":329,"y":31,"w":112,"h":112,"shape":"diamond","label":"Second"}
     ],
     "edges": [
-      {"id":"Q1->Q2","from":"Q1","to":"Q2","path":[[134,115],[329,115]],"label":{"x":232,"y":115,"text":"go"}},
-      {"id":"X->Q2","from":"X","to":"Q2","path":[[281,171],[385,171]]}
+      {"id":"Q1->Q2","from":"Q1","to":"Q2","path":[[134,87],[329,87]],"label":{"x":232,"y":87,"text":"go"}},
+      {"id":"X->Q2","from":"X","to":"Q2","path":[[281,131],[373,131]]}
     ],
     "groups": []
   },
