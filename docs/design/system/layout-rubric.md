@@ -10,7 +10,7 @@ The policy order and its explicit conflicts are described in
 [`quality.md`](../../quality.md#layout-priorities-and-their-limits).
 
 The Flowchart/State graph engine now runs this independent hard checker before
-returning a layout. It tries at most four deterministic placement candidates and
+returning a layout. It tries at most three deterministic placement candidates and
 returns a certification receipt. The common positioning boundary additionally
 checks every native family's final projection against the family rubric's hard
 rules; specialized layouters have one deterministic attempt. When nothing
@@ -104,8 +104,8 @@ node-avoidance checks and cannot buy additional crossings during final selection
 Generic bundling decides locally: a fan-in or fan-out trunk is published only
 when its rebuilt routes cross no more foreign shafts than the routes they
 replace; otherwise the fan keeps its separate routes. Each placement runs the
-route pipeline once, so the bound is four placement pipelines with at most 16
-ELK attempts. The receipt retains placement scores in `preference.compared` and
+route pipeline once, so the bound is three placement pipelines with at most 12
+ELK attempts, plus one optional order search under balanced quality. The receipt retains placement scores in `preference.compared` and
 the final route score in `preference.selectedScore`. Parallel-edge graphs keep
 their specialized route owners. Endpoint contacts and lane ambiguity are not
 proper crossings.

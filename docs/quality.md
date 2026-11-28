@@ -115,7 +115,7 @@ fewer bends alone cannot buy a crossing. Canonical ports may yield when the
 certifying route owner measurably repairs hard geometry, reduces crossings or
 removes bends.
 The graph engine independently certifies the
-final candidate before returning it, with at most four deterministic placement candidates.
+final candidate before returning it, with at most three deterministic placement candidates.
 On exhaustion, report layout safety draws the best drawable candidate and verify
 fails with `LAYOUT_UNCERTIFIED`; strict safety, or no candidate that keeps all
 content, throws `LAYOUT_CERTIFICATION_FAILED` ([details](api-advanced.md)). This certifies
@@ -140,8 +140,8 @@ The receipt's `preference.compared` entries retain the certified placement
 scores, and `preference.selectedScore` describes the actual final routes.
 The receipt's `attempts` counts placement productions.
 Clean graphs, equivalent strategies and larger inputs skip the placement
-comparisons; the upper bound is four placement pipelines with at most 16 ELK
-attempts. Search decisions use graph
+comparisons; the upper bound is three placement pipelines with at most 12 ELK
+attempts, plus one optional order search under balanced quality. Search decisions use graph
 work counts, never elapsed time, so machine speed cannot change the drawing.
 These route comparisons apply to Flowchart and State, which retain the scored
 routes. Architecture uses the graph engine for placement and keeps its existing

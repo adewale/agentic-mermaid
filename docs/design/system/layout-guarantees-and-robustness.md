@@ -16,7 +16,7 @@ This doc is the *map*. The route-engine details live in
 [`layout-rubric.md`](./layout-rubric.md).
 
 Implemented boundary: the Flowchart/State graph engine certifies final retained
-geometry and hard rubric invariants over at most four deterministic strategy
+geometry and hard rubric invariants over at most three deterministic strategy
 candidates, then returns a receipt or explicit failure. Per-pass metric budgets
 are enforced in production, alongside pass order and frozen-geometry contracts.
 This does not implement every construction or exact-predicate proposal below. Every native family's final
@@ -172,15 +172,12 @@ labelled and an unlabelled edge) used to land asymmetric: ELK reserves an
 inline-label dummy rank for the labelled edge only, so its source ranked one layer
 early and the hub could not be squared up. The fix (default; `APL_NO_CORANK_FANIN`
 to disable) gives each unlabelled sibling a layout-only balancing label so all the
-sources **co-rank**, then centres the hub on their barycentre; the spokes converge
-as symmetric doglegs (`markCorankFanInBundles` re-routes them port-to-port and
-marks them bundle-owned). That *bends the labelled spoke*, which the older
-"labelled source exits straight at its mid-port" contract forbade — but under the
-symmetric-bend principle that is a **corrected contract, not a regression**: the
-spoke still exits at the source mid-port, it just bends to converge. A labelled
-source into a single-input target stays straight at its mid-port through the
-route-contract straightener (a separate labelled-source slide once did this and
-was removed when it stopped changing any layout).
+sources **co-rank**, then centres the hub on their barycentre. The route
+pipeline then routes the spokes; where they converge as symmetric doglegs, the
+symmetric-bend principle treats those bends as a **corrected contract, not a
+regression**: each spoke still exits at its source mid-port. A step that re-routed
+co-ranked spokes port to port, and a separate labelled-source slide, were both
+removed when they stopped changing any real layout.
 
 ## The bigger architectural opportunity (larger scope, separate track)
 

@@ -44,7 +44,7 @@ function seatGroupedFanout(
         || a.y === b.y && a.y >= rect.y && a.y <= rect.y + rect.h && rect.x >= Math.min(a.x, b.x) && rect.x + rect.w <= Math.max(a.x, b.x)
     })
   })
-  return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, false, admit) && complete()
+  return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, admit) && complete()
 }
 
 /** The ids of every group enclosing `node`, outermost first. */
