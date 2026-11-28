@@ -5,7 +5,7 @@
 
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { COST_LIMIT_SLACK, orthogonalFallback, routeOrthogonal, routeStraight, type OrthogonalRouteRequest, type RouterDirection, type RouterPoint } from '../layout/orthogonal-router.ts'
+import { COST_LIMIT_SLACK, orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type OrthogonalRouteRequest, type RouterDirection, type RouterPoint, type RouterPort } from '../layout/orthogonal-router.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 const box = { x0: 100, y0: 0, x1: 200, y1: 100 }
@@ -235,4 +235,65 @@ test.each([
   const route = routeStraight(request, slide ?? slides)
   if (x === undefined) return expect(route).toBeUndefined()
   expect(route).toEqual([{ x, y: request.start.y }, { x, y: request.end.y }])
+})
+
+// One search over several start and end ports returns the cheapest route
+// over every pair, each port's cost added to the routes through it, and says
+// which ports it used. A box with ports on its south and east faces routes to
+// a target below and to its right.
+const card = { x0: 0, y0: -50, x1: 100, y1: 50 }
+const south: RouterPort = { point: { x: 50, y: 50 }, direction: 'S', stub: 10 }, east: RouterPort = { point: { x: 100, y: 0 }, direction: 'E', stub: 10 }
+const north: RouterPort = { point: { x: 50, y: -50 }, direction: 'N', stub: 10 }
+const below: RouterPort = { point: { x: 300, y: 300 }, direction: 'S', stub: 10 }, beside: RouterPort = { point: { x: 300, y: 0 }, direction: 'E', stub: 10 }
+test.each([
+  // East then down is one bend; south then east then down is two.
+  { name: 'one search takes the cheaper start face, wherever it is listed', starts: [south, east], ends: [below], start: 1, bends: 1 },
+  // The east face costs two bends more than its route saves.
+  { name: "a port's cost counts against every route through it", starts: [south, { ...east, cost: 2e4 }], ends: [below], start: 0, bends: 2 },
+  // Leaving north or south costs the same (three bends); the search order
+  // takes the route on the earlier row (north) in either listing.
+  { name: 'equally cheap routes resolve by the search order, not the listing', starts: [north, south], ends: [beside], start: 0, bends: 3 },
+  { name: 'and the same route when listed the other way', starts: [south, north], ends: [beside], start: 1, bends: 3 },
+] as { name: string; starts: RouterPort[]; ends: RouterPort[]; start: number; bends: number }[])('$name', ({ starts, ends, start, bends: expected }) => {
+  const route = routeOrthogonalPorts({ starts, ends, obstacles: [card], clearance: 0 })!
+  expect(route.start).toBe(start)
+  expect(route.points[0]).toEqual(starts[start]!.point)
+  expect(route.points.at(-1)).toEqual(ends[route.end]!.point)
+  expect(bends(route.points)).toBe(expected)
+  expect(hits(route.points, card)).toBe(false)
+})
+
+// The port search's grid holds every line each single-port search would
+// have, so its route never costs more than the cheapest pair routed alone,
+// and it is a real route through the ports it names.
+const port = fc.record({ point, direction: heading, stub: fc.constantFrom(0, 10), cost: fc.constantFrom(0, 500, 1e4) }) as fc.Arbitrary<RouterPort>
+test('the port search costs no more than the cheapest port pair routed alone', () => {
+  const cost = (points: readonly RouterPoint[], from: RouterPort, to: RouterPort) => length(points) - (from.stub ?? 0) - (to.stub ?? 0) + 1e4 * bends(points) + (from.cost ?? 0) + (to.cost ?? 0)
+  const direction = (a: RouterPoint, b: RouterPoint): RouterDirection => a.x === b.x ? (b.y > a.y ? 'S' : 'N') : b.x > a.x ? 'E' : 'W'
+  fc.assert(fc.property(fc.array(port, { minLength: 1, maxLength: 3 }), fc.array(port, { minLength: 1, maxLength: 3 }), fc.array(block, { maxLength: 6 }), (starts, ends, obstacles) => {
+    const found = routeOrthogonalPorts({ starts, ends, obstacles, clearance: 0 })
+    let least = Infinity
+    for (const from of starts) for (const to of ends) {
+      const alone = routeOrthogonal({ start: from.point, end: to.point, exit: from.direction, entry: to.direction, stub: [from.stub ?? 0, to.stub ?? 0], obstacles, clearance: 0 })
+      if (alone) least = Math.min(least, cost(alone, from, to))
+    }
+    if (least < Infinity) expect(found).toBeDefined()
+    if (!found) return
+    const from = starts[found.start]!, to = ends[found.end]!, points = found.points
+    expect(cost(points, from, to)).toBeLessThanOrEqual(least + 0.01)
+    expect([points[0], points.at(-1)]).toEqual([from.point, to.point])
+    for (let i = 1; i < points.length; i++) expect(points[i]!.x === points[i - 1]!.x || points[i]!.y === points[i - 1]!.y).toBe(true)
+    for (const obstacle of obstacles) if (!obstacles.some(box => [from.point, to.point].some(p => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1))) expect(hits(points, obstacle)).toBe(false)
+    if (points.length > 1 && !(points.length === 2 && from.direction !== to.direction)) {
+      expect(direction(points[0]!, points[1]!)).toBe(from.direction)
+      expect(direction(points.at(-2)!, points.at(-1)!)).toBe(to.direction)
+    }
+  }), fcParameters<[RouterPort[], RouterPort[], typeof card[]]>({ numRuns: 300, examples: [
+    // Both stub tips are one grid point: the route arrives at its first state.
+    [[{ point: { x: 240, y: 270 }, direction: 'E', stub: 10, cost: 0 }], [{ point: { x: 250, y: 280 }, direction: 'S', stub: 10, cost: 0 }], []],
+    // The cheapest route passes the other start port, which has no stub and
+    // so may not turn there itself: the route through it may.
+    [[{ point: { x: 180, y: 30 }, direction: 'E', stub: 0, cost: 0 }, { point: { x: 0, y: 30 }, direction: 'E', stub: 0, cost: 0 }],
+      [{ point: { x: 180, y: 40 }, direction: 'S', stub: 0, cost: 0 }, { point: { x: 0, y: 0 }, direction: 'E', stub: 0, cost: 0 }], []],
+  ] }))
 })

@@ -94,6 +94,36 @@ export interface OrthogonalRouteRequest {
   readonly costLimit?: number
 }
 
+/** One end a route may take, for a search that chooses among several
+ * (`routeOrthogonalPorts`). */
+export interface RouterPort {
+  /** Where the route ends, on its box's outline for example. */
+  readonly point: RouterPoint
+  /** For a start, the direction of the first segment, leaving `point`; for
+   * an end, the direction of travel of the last segment, arriving at it. */
+  readonly direction: RouterDirection
+  /** Minimum length of the segment at this end, along `direction`. */
+  readonly stub?: number
+  /** Added to the cost of every route that uses this end, in the search's
+   * own cost (pixels of length; a bend costs `bendCost`). Non-negative. */
+  readonly cost?: number
+}
+
+/** A request whose route may start at any of `starts` and end at any of
+ * `ends`. Every other field means what it means for `routeOrthogonal`; the
+ * single-port endpoint fields and headings do not apply. */
+export interface OrthogonalPortsRequest extends Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub' | 'startHeading' | 'endHeading'> {
+  readonly starts: readonly RouterPort[]
+  readonly ends: readonly RouterPort[]
+}
+
+/** The cheapest route over every start and end port, and which of each it
+ * uses (indexes into `starts` and `ends`). */
+export interface PortRoute { readonly points: RouterPoint[]; readonly start: number; readonly end: number }
+
+/** A port with its defaults filled in. */
+interface Port { readonly point: RouterPoint; readonly direction: RouterDirection; readonly stub: number; readonly cost: number }
+
 const STEP: Record<RouterDirection, RouterPoint> = { E: { x: 1, y: 0 }, W: { x: -1, y: 0 }, N: { x: 0, y: -1 }, S: { x: 0, y: 1 } }
 const DIRECTIONS: readonly RouterDirection[] = ['E', 'S', 'W', 'N']
 /** Grid index steps per heading, in DIRECTIONS order. */
@@ -298,7 +328,36 @@ export const COST_LIMIT_SLACK = 1
 
 /** Fewest bends, then shortest; undefined when no clear route exists. */
 export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] | undefined {
-  const { start, end, exit, entry, clearance } = request
+  const { start, end, exit, entry } = request
+  const [startStub, endStub] = typeof request.stub === 'object' ? request.stub : [request.stub ?? 0, request.stub ?? 0]
+  const exits = typeof exit === 'string' ? [exit] : exit, entries = typeof entry === 'string' ? [entry] : entry
+  return searchPorts(request, exits.map(direction => ({ point: start, direction, stub: startStub, cost: 0 })), entries.map(direction => ({ point: end, direction, stub: endStub, cost: 0 })), false)?.points
+}
+
+/** The cheapest route, by the same rules and cost as `routeOrthogonal`,
+ * from any of several start ports to any of several end ports, in one
+ * search: each port's own cost is added to every route through it, so a
+ * family can let the search choose the faces a route leaves and enters by,
+ * preferring some, instead of routing each choice and comparing. Undefined
+ * when no port pair has a clear route.
+ *
+ * Ties are resolved by the search order: among equally cheap routes, the one
+ * whose states come first (earlier grid column, then row, then heading)
+ * wins; the listed order of the ports decides only between start ports whose
+ * stubs end on the same grid point heading the same way, and between end
+ * ports a route reaches at the same state. Identical input gives identical
+ * output. */
+export function routeOrthogonalPorts(request: OrthogonalPortsRequest): PortRoute | undefined {
+  const port = (item: RouterPort): Port => {
+    const cost = item.cost ?? 0
+    if (!(cost >= 0) || !Number.isFinite(cost)) throw new RangeError(`routeOrthogonalPorts: a port cost must be a finite non-negative number, not ${cost}`)
+    return { point: item.point, direction: item.direction, stub: item.stub ?? 0, cost }
+  }
+  return searchPorts(request, request.starts.map(port), request.ends.map(port), true)
+}
+
+function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub'>, startPorts: readonly Port[], endPorts: readonly Port[], multiple: boolean): PortRoute | undefined {
+  const { clearance } = request
   const bendCost = request.bendCost ?? 1e4
   const minRun = request.minRun ?? 0
   const inflate = (box: RouterBox): RouterBox => ({ x0: box.x0 - clearance, y0: box.y0 - clearance, x1: box.x1 + clearance, y1: box.y1 + clearance })
@@ -314,21 +373,24 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
   const frameRows = sides(true), frameColumns = sides(false)
   const framedX = [...request.axisObstacles?.horizontal ?? [], ...frameRows], framedY = [...request.axisObstacles?.vertical ?? [], ...frameColumns]
   const acrossX = [...(request.axisObstacles?.horizontal ?? []).map(inflate), ...frameRows], acrossY = [...(request.axisObstacles?.vertical ?? []).map(inflate), ...frameColumns]
-  const [startStub, endStub] = typeof request.stub === 'object' ? request.stub : [request.stub ?? 0, request.stub ?? 0]
   const via = request.via ?? []
   // Leave and arrive along the required directions for at least the stub.
-  const exits = typeof exit === 'string' ? [exit] : exit, entries = typeof entry === 'string' ? [entry] : entry
-  const outs = exits.map(d => ({ d, point: { x: start.x + STEP[d].x * startStub, y: start.y + STEP[d].y * startStub } }))
-  const intos = entries.map(d => ({ d, point: { x: end.x - STEP[d].x * endStub, y: end.y - STEP[d].y * endStub } }))
+  const outs = startPorts.map((port, at) => ({ d: port.direction, port: at, point: { x: port.point.x + STEP[port.direction].x * port.stub, y: port.point.y + STEP[port.direction].y * port.stub } }))
+  const intos = endPorts.map((port, at) => ({ d: port.direction, port: at, point: { x: port.point.x - STEP[port.direction].x * port.stub, y: port.point.y - STEP[port.direction].y * port.stub } }))
   if (!outs.length || !intos.length) return undefined
-  const out = outs[0]!.point, into = intos[0]!.point
   // Without mandated corridors, obstacle edges and the midpoints between
   // consecutive stops are candidates too, so an offset target can be reached
   // directly.
   // A one-axis obstacle blocks, but never offers its edges as a line to run
   // along (that would trace the band's own outline).
-  const stops = [out, ...via, into]
-  const middles = stops.slice(1).map((point, k) => ({ x: (point.x + stops[k]!.x) / 2, y: (point.y + stops[k]!.y) / 2 }))
+  // With one port each way, the stops are the first stub tips and the via
+  // points. With several, every stub tip is a stop, and midpoints join each
+  // tip to the via point or tips it can lead to.
+  const halfway = (a: RouterPoint, b: RouterPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const stops = multiple ? [...outs.map(item => item.point), ...via, ...intos.map(item => item.point)] : [outs[0]!.point, ...via, intos[0]!.point]
+  const middles = !multiple ? stops.slice(1).map((point, k) => halfway(point, stops[k]!))
+    : [...outs.flatMap(item => (via.length ? [via[0]!] : intos.map(into => into.point)).map(point => halfway(item.point, point))),
+        ...via.slice(1).map((point, k) => halfway(point, via[k]!)), ...(via.length ? intos.map(item => halfway(via.at(-1)!, item.point)) : [])]
   // Lines a separation beside each avoided segment that passes near a stop
   // (where routes meet at ports and leads) let a route run next to one
   // rather than only along obstacle edges.
@@ -416,8 +478,10 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
   const heading = (d?: RouterDirection) => (d === undefined ? -1 : DIRECTIONS.indexOf(d))
   const startHeading = heading(request.startHeading), endHeading = heading(request.endHeading)
   const reverses = (d: number, h: number) => h >= 0 && (d + 2) % 4 === h
-  const sources = outs.filter(({ d, point }) => !inside(point) && !stubBlocked(start, point, d) && !reverses(DIRECTIONS.indexOf(d), startHeading)).map(({ d, point }) => ({ d: DIRECTIONS.indexOf(d), ...index(point)! }))
-  const targets = intos.filter(({ d, point }) => !inside(point) && !stubBlocked(end, point, d) && !reverses(DIRECTIONS.indexOf(d), endHeading)).map(({ d, point }) => ({ d: DIRECTIONS.indexOf(d), ...index(point)! }))
+  const sources = outs.filter(({ d, point, port }) => !inside(point) && !stubBlocked(startPorts[port]!.point, point, d) && !reverses(DIRECTIONS.indexOf(d), startHeading))
+    .map(({ d, point, port }) => ({ d: DIRECTIONS.indexOf(d), ...index(point)!, port, stub: startPorts[port]!.stub, cost: startPorts[port]!.cost }))
+  const targets = intos.filter(({ d, point, port }) => !inside(point) && !stubBlocked(endPorts[port]!.point, point, d) && !reverses(DIRECTIONS.indexOf(d), endHeading))
+    .map(({ d, point, port }) => ({ d: DIRECTIONS.indexOf(d), ...index(point)!, port, stub: endPorts[port]!.stub, cost: endPorts[port]!.cost }))
   if (!sources.length || !targets.length || via.some(inside)) return undefined
   const stopsAt = via.map(point => index(point)!)
   /** Via points passed after reaching grid point (i, j) with `k` passed. */
@@ -456,8 +520,12 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
   // so the search distinguishes the two.
   const runs = minRun > EPS ? 2 : 1
   const rows = ys.length, stages = via.length + 1
-  const key = (i: number, j: number, d: number, k: number, run: number) => (((i * rows + j) * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k
-  const states = xs.length * rows * 4 * runs * stages
+  // With several ports, a route may pass where another port's stub ends.
+  // A first state without a stub must still leave along its exit direction,
+  // so it is kept apart from the same state reached along a route.
+  const fresh = multiple ? 2 : 1
+  const key = (i: number, j: number, d: number, k: number, run: number, first = false) => ((((i * rows + j) * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
+  const states = xs.length * rows * 4 * runs * stages * fresh
   // Clearance and extra cost belong to a grid edge, not to the state that
   // reaches it: each edge is checked once, however many headings arrive and
   // however many passes search the grid: -1 = blocked, otherwise its extra
@@ -514,7 +582,7 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
       return startsLast(i, j, d)
     }
     let joined = false
-    for (const target of targets) for (let d = 0; d < 4; d++) if ((target.d === d || (endStub > EPS && (target.d + 2) % 4 !== d)) && mark(target.i, target.j, d)) joined = true
+    for (const target of targets) for (let d = 0; d < 4; d++) if ((target.d === d || (target.stub > EPS && (target.d + 2) % 4 !== d)) && mark(target.i, target.j, d)) joined = true
     while (!joined && back.length) {
       const id = back.pop()!, d = id % 4, point = (id - d) / 4, j = point % rows, i = (point - j) / rows
       const pi = i - DI[d]!, pj = j - DJ[d]!
@@ -533,7 +601,7 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
     const arrival = targets[0]!, ax = xs[arrival.i]!, ay = ys[arrival.j]!
     while (stack.length) {
       const id = stack.pop()!, k = id % stages, cell = (id - k) / stages, sd = cell % 4, point = (cell - sd) / 4, j = point % rows, i = (point - j) / rows
-      if (k === via.length) for (const target of targets) if (target.i === i && target.j === j && (target.d === sd || (endStub > EPS && (target.d + 2) % 4 !== sd))) return true
+      if (k === via.length) for (const target of targets) if (target.i === i && target.j === j && (target.d === sd || (target.stub > EPS && (target.d + 2) % 4 !== sd))) return true
       if (k < via.length) rank(i, j, via[k]!.x, via[k]!.y, 1)
       else rank(i, j, ax, ay, 1)
       for (const d of order) {
@@ -557,7 +625,8 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
    * lower bound. States whose cost plus lower bound exceeds `bound` cannot
    * lie on a route that cheap and are never queued. Returns the route's
    * cost and grid points. */
-  const search = (ordered: boolean, bound: number): { cost: number; points: RouterPoint[] } | undefined => {
+  type Found = { cost: number; points: RouterPoint[]; source: typeof sources[number]; target: typeof targets[number] }
+  const search = (ordered: boolean, bound: number): Found | undefined => {
     // The cheapest cost found per search state, densely where the state
     // space is small enough.
     const table = states <= DENSE_EDGE_CACHE, map = table ? undefined : new Map<number, number>()
@@ -565,20 +634,26 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
     const bestCost = scratch.best, bestGeneration = scratch.bestGeneration, pass = scratch.passGeneration
     const setBest = (k: number, cost: number) => { if (table) { bestCost[k] = cost; bestGeneration[k] = pass } else map!.set(k, cost) }
     const bounded = bound < Infinity
-    const finish = (slot: number) => {
+    // The source each first state leaves from, and the target each final
+    // state arrives at.
+    const sourceOf = new Map<number, number>(), targetOf = new Map<number, number>()
+    const finish = (slot: number, target: number): Found => {
       const points: RouterPoint[] = []
-      for (let at = slot; at >= 0; at = scratch.previous[at]!) points.push({ x: xs[scratch.i[at]!]!, y: ys[scratch.j[at]!]! })
-      return { cost: scratch.cost[slot]!, points: points.reverse() }
+      let root = slot
+      for (let at = slot; at >= 0; at = scratch.previous[at]!) { points.push({ x: xs[scratch.i[at]!]!, y: ys[scratch.j[at]!]! }); root = at }
+      return { cost: scratch.cost[slot]!, points: points.reverse(), source: sources[sourceOf.get(root)!]!, target: targets[target]! }
     }
-    for (const { i, j, d } of sources) {
+    for (const [at, { i, j, d, stub, cost: portCost }] of sources.entries()) {
       // Leaving against the start heading turns at `start`: the run since
       // that turn is the stub.
       const turned = startHeading >= 0 && d !== startHeading
-      const cost = turned ? bendCost : 0, run = turned ? startStub : Infinity, k = advance(0, i, j)
+      const cost = (turned ? bendCost : 0) + portCost, run = turned ? stub : Infinity, k = advance(0, i, j)
       const least = ordered || bounded ? lowerBound(i, j, d, k) : 0
       if (cost + least > bound) continue
-      scratch.push(scratch.add(i, j, d, k, cost, cost + (ordered ? least : 0), run, -1, 0))
-      setBest(key(i, j, d, k, run), cost)
+      const slot = scratch.add(i, j, d, k, cost, cost + (ordered ? least : 0), run, -1, 0)
+      sourceOf.set(slot, at)
+      scratch.push(slot)
+      setBest(key(i, j, d, k, run, multiple && stub <= EPS), cost)
     }
     let expanded = 0
     while (scratch.open) {
@@ -588,9 +663,9 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
       // the first pass pops a state ranked past the limit, no route within
       // it is left.
       if (ordered && scratch.rank[slot]! > limit) return undefined
-      if (scratch.final[slot]) return finish(slot)
+      if (scratch.final[slot]) return finish(slot, targetOf.get(slot)!)
       const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, sk = scratch.k[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
-      const own = key(si, sj, sd, sk, srun)
+      const own = key(si, sj, sd, sk, srun, multiple && scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS)
       if ((table ? (bestGeneration[own] === pass ? bestCost[own]! : Infinity) : map!.get(own) ?? Infinity) < scost - EPS) continue
       if (++expanded === hopeless && !bounded && !reachable()) return undefined
       if (sk === via.length) {
@@ -600,23 +675,32 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
         // onto the stub, and for the turn off it the stub, plus the run so
         // far when the route arrives straight along it. Without a stub the
         // route must arrive along the entry direction itself.
-        let extra = Infinity
-        for (const { i, j, d } of targets) {
-          if (i !== si || j !== sj || (d !== sd && (endStub <= EPS || (d + 2) % 4 === sd))) continue
+        // Of the targets here, the cheapest arrival (its bends and its
+        // port's cost), then the fewest bends, then the first listed.
+        let extra = Infinity, bends = Infinity, chosen = -1
+        for (const [at, { i, j, d, stub, cost: portCost }] of targets.entries()) {
+          if (i !== si || j !== sj || (d !== sd && (stub <= EPS || (d + 2) % 4 === sd))) continue
           const ontoStub = d !== sd, offStub = endHeading >= 0 && d !== endHeading
           if (ontoStub && srun < minRun - EPS) continue
-          if (offStub && (ontoStub ? endStub : srun + endStub) < minRun - EPS) continue
-          extra = Math.min(extra, (ontoStub ? 1 : 0) + (offStub ? 1 : 0))
+          if (offStub && (ontoStub ? stub : srun + stub) < minRun - EPS) continue
+          const turns = (ontoStub ? 1 : 0) + (offStub ? 1 : 0), value = turns * bendCost + portCost
+          if (value < extra || (value === extra && turns < bends)) { extra = value; bends = turns; chosen = at }
         }
-        if (extra === 0) return finish(slot)
-        if (extra < Infinity && scost + extra * bendCost <= bound) scratch.push(scratch.add(si, sj, sd, sk, scost + extra * bendCost, scost + extra * bendCost, srun, scratch.previous[slot]!, 1))
+        if (bends === 0 && extra === 0) return finish(slot, chosen)
+        if (chosen >= 0 && scost + extra <= bound) {
+          const final = scratch.add(si, sj, sd, sk, scost + extra, scost + extra, srun, scratch.previous[slot]!, 1)
+          targetOf.set(final, chosen)
+          // Arriving at the first state, the final one stands in for it.
+          if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
+          scratch.push(final)
+        }
       }
       const first = scratch.previous[slot]! < 0
       for (let d = 0; d < 4; d++) {
         if ((d + 2) % 4 === sd) continue // no reversal
         // The route leaves along the exit direction: by the stub when it has
         // one, otherwise by its first move.
-        if (first && d !== sd && startStub <= EPS) continue
+        if (first && d !== sd && sources[sourceOf.get(slot)!]!.stub <= EPS) continue
         const ni = si + DI[d]!, nj = sj + DJ[d]!
         if (ni < 0 || nj < 0 || ni >= xs.length || nj >= rows) continue
         const turned = d !== sd
@@ -649,7 +733,7 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
   // overestimates and never drops by more than a step costs, so no skipped
   // state lies on a route that cheap and the pass returns the same route as
   // over the whole grid. It reuses the edges the first pass checked.
-  let found: { cost: number; points: RouterPoint[] } | undefined
+  let found: Found | undefined
   try {
     const cheapest = search(true, Infinity)
     found = guided || !cheapest ? cheapest : search(false, cheapest.cost + BOUND_SLACK) ?? cheapest
@@ -667,7 +751,8 @@ export function routeOrthogonal(request: OrthogonalRouteRequest): RouterPoint[] 
     return !((Math.abs(p.x - point.x) <= EPS && Math.abs(n.x - point.x) <= EPS) || (Math.abs(p.y - point.y) <= EPS && Math.abs(n.y - point.y) <= EPS))
   })
   // Drop interior points made collinear by attaching the stubs.
-  return withoutCollinear([start, ...corners, end].filter((point, k, all) => k === 0 || !samePoint(point, all[k - 1]!)))
+  const points = withoutCollinear([startPorts[found.source.port]!.point, ...corners, endPorts[found.target.port]!.point].filter((point, k, all) => k === 0 || !samePoint(point, all[k - 1]!)))
+  return { points, start: found.source.port, end: found.target.port }
 }
 
 /** The coordinates along their faces, across the direction of travel, that
