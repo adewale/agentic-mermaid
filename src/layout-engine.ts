@@ -964,7 +964,7 @@ function centeredElkEdge(
     sources: [source],
     targets: [target],
   }
-  if (edge.label && !layoutEnvFlag('APL_DECOUPLE_LABELS')) {
+  if (edge.label) {
     const label: NonNullable<ElkExtendedEdge['labels']>[number] = elkLabelDimensions(edge, style)
     label.layoutOptions = {
       'elk.edgeLabels.inline': 'true',
