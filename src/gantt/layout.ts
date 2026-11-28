@@ -26,7 +26,7 @@ export const GANTT_MAX_TICKS = 120
 /**
  * Width budget (px of text) for the left label column (family-elevation-plan
  * §Gantt item 5; upstream #6946/#2886). Labels measuring wider wrap via the
- * SHARED measured-pixel machinery (src/shared/label-wrap.ts — the journey
+ * SHARED measured-pixel machinery (src/shared/prepared-text.ts — the journey
  * extraction, no fourth wrap fork); labels at or under the budget render
  * byte-identically to previous releases. 220px holds every mermaid-docs
  * corpus gantt label (max ≈ 201px) on one line.

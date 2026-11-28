@@ -75,11 +75,6 @@ export function setLabelAxis(edge: PositionedEdge, axis: Axis, value: number): v
   if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: value }
 }
 
-/** Replace the endpoint at `index` with a copy of `point`. */
-export function replaceRoutePoint(edge: PositionedEdge, index: number, point: Point): void {
-  edge.points = edge.points.map((old, at) => (at === index ? { ...point } : old))
-}
-
 /**
  * Translate a terminal run across the flow: the collinear points at the start
  * (or end) of the route move by `delta` on `cross`, stretching the segment that

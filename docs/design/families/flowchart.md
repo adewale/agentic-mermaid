@@ -59,7 +59,7 @@ Upstream schema verified 2026-07-10
   drift); **markdown-string labels always wrap** at the upstream default of
   200 (`FLOWCHART_DEFAULT_WRAPPING_WIDTH`). Wrapping reuses the shared
   measured-pixel wrap extracted from the journey layout
-  (`src/shared/label-wrap.ts` — P6, no fourth wrap fork). The ASCII renderer
+  (`src/shared/prepared-text.ts` — P6, no fourth wrap fork). The ASCII renderer
   keeps its cell-width sibling (`src/ascii/wrap.ts`) and does not consume
   `wrappingWidth` (px does not map to cells).
 - Wrapping is applied by the flowchart render hook

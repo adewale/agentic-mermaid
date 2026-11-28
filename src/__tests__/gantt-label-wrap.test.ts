@@ -1,7 +1,7 @@
 // Task-label wrapping in the SVG label column (family-elevation-plan §Gantt
 // item 5; upstream #6946/#2886): a 65-char label used to render one unwrapped
 // ~430px line, widening the label column unboundedly. Labels now wrap via the
-// SHARED measured-pixel wrap machinery (src/shared/label-wrap.ts — the journey
+// SHARED measured-pixel wrap machinery (src/shared/prepared-text.ts — the journey
 // extraction; no fourth fork) against a fixed column budget, and row height
 // becomes label-aware.
 //

@@ -14,14 +14,6 @@ export function segmentEntersMeasuredBox(a: Point, b: Point, box: MeasuredBox): 
   return a.x === b.x ? a.x > box.x && a.x < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height : a.y > box.y && a.y < box.y + box.height && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width
 }
 
-export function pointOnMeasuredSegment(point: Point, a: Point, b: Point): boolean {
-  return (a.x === b.x ? Math.abs(point.x - a.x) < 1e-7 : Math.abs(point.y - a.y) < 1e-7) && point.x >= Math.min(a.x, b.x) && point.x <= Math.max(a.x, b.x) && point.y >= Math.min(a.y, b.y) && point.y <= Math.max(a.y, b.y)
-}
-
-export function measuredBoxesOverlap(a: MeasuredBox, b: MeasuredBox): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-}
-
 function sharesShaft(a: Point, b: Point, c: Point, d: Point): boolean {
   return (
     (a.x === b.x && c.x === d.x && Math.abs(a.x - c.x) <= 0.5 && Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) > 0.01) ||
@@ -608,13 +600,6 @@ export function createOwnedMeasuredRouteContactValidator(routes:readonly {points
   }
   const projection:SharpProjectionRows={rows,rangeStarts:new Map(),parts:new Map(),texts:new Map(),strips:new Array(routes.length),joins:new Array(routes.length),numericSeed:seed,width,widthText,margin,offsets,driftHorizontal,driftVertical,seen:new Uint32Array(segments),fullCandidates,epoch:0,contactOnly:true}
   return (index,witness)=>scoreMeasuredRouteCrossingsWithAdmission(routes[index]!.points,index,routes,input,charge,reserve,true,witness,1,false,projection)!==undefined
-}
-
-/** Search ranking only: retains the full-width shaft and legacy crossing
- * metric. This result is NOT a sharp-contact certificate. Every caller must
- * pass committed-marker/global final admission before returning geometry. */
-export function scoreMeasuredRouteProposalCrossings(points:Point[],index:number,routes:readonly {points:Point[];style:string}[],input:MeasuredRouteGraph,charge?:MeasuredContactCharge,reserve?:MeasuredContactCharge):number|undefined {
-  return scoreMeasuredRouteCrossingsWithAdmission(points,index,routes,input,charge,reserve,false)
 }
 
 /** A remote whole-route endpoint still owns the shared crossing primitive's
