@@ -281,13 +281,9 @@ Rel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")`, 1],
   // Fifty repeated relationships between n0 and n1 once multiplied every gap
   // of the diagram, so the 18 cards they never touch spread over a drawing
   // 26,117px tall, against 1,064px for the same cards with one relationship.
-  // Side by side, the pair's runs are straight and widen no gap; stacked,
-  // their ports sit 13px apart and their runs step, so only the gap between
-  // the two rows widens.
-  test.each([
-    { target: 'n1', count: 50, widened: [] as readonly string[] },
-    { target: 'n3', count: 10, widened: ['row 0|1'] as readonly string[] },
-  ])('one busy pair n0-$target widens only the gaps its runs use, grows only its own cards and certifies', ({ target, count, widened }) => {
+  // Side by side, the pair's runs are straight and widen no gap.
+  test('one busy pair n0-n1 whose runs are straight widens no gap, grows only its own cards and certifies', () => {
+    const target = 'n1', count = 50
     const cards = Array.from({ length: 20 }, (_, i) => `System(n${i},"Card ${i}")`)
     const layoutOf = (repeats: number) => {
       const parsed = parseRegisteredMermaid(['C4Context', ...cards, ...Array.from({ length: repeats }, () => `Rel(n0,${target},"Repeated")`)].join('\n'))
@@ -308,11 +304,7 @@ Rel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")`, 1],
       ]
     }
     const before = spacing(single), after = spacing(busy)
-    expect(after.map(item => item.between)).toEqual(before.map(item => item.between))
-    for (const [index, item] of after.entries()) {
-      if (widened.includes(item.between)) expect(item.gap).toBeGreaterThan(before[index]!.gap)
-      else expect(item).toEqual(before[index]!)
-    }
+    expect(after).toEqual(before)
     for (const node of busy.nodes) {
       const alone = single.nodes.find(other => other.id === node.id)!
       if (node.id === 'n0' || node.id === target) expect(node.h).toBeGreaterThan(alone.h)
@@ -324,9 +316,9 @@ Rel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")`, 1],
   })
 
   // Routes that must detour, into a boundary or past cards between their two
-  // ends, run through gaps no pair corridor widens. These generated diagrams
-  // lost paint certification when only corridor gaps widened, so a diagram
-  // with any such route keeps the diagram-wide spacing.
+  // ends, run through gaps other than the pair's own. These generated
+  // diagrams lost paint certification when only the pair's gaps widened, so
+  // a busy pair whose runs are not straight keeps the diagram-wide spacing.
   const cardLines = (ids: number[]) => ids.map(i => `System(n${i},"Card ${i}","Tech ${i}")`)
   test.each([
     ['a busy pair split by a boundary', ['C4Component', 'System_Boundary(b0,"Boundary") {', ...cardLines([0, 1, 2, 3, 4]), '}', ...cardLines([5, 6, 7, 8, 9]),
