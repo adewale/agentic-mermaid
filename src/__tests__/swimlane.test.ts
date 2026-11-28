@@ -275,6 +275,30 @@ test('Swimlane hand-offs leaving one port share its trunk instead of jogging bes
   expect(branch.length - 2, 'A2->E bends').toBeLessThanOrEqual(2)
 })
 
+// Official Swimlane example #12: implement->respond leaves Implement fix by
+// the port prioritize->implement arrives at, just after that route turns at
+// its stub tip. It kept off the run the trunk turns onto, stepped beside it
+// and crossed the trunk's jog. A route leaves a shared port along the other
+// route's trunk, so where the trunk runs its way the two do not cross.
+test.each([
+  ['mermaid-8568', readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8')],
+  ['official swimlane #12', extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#12')!.source],
+] as [string, string][])('Swimlane hand-offs sharing a port do not cross: %s', (_name, input) => {
+  const chart = layoutSwimlane(parseSwimlane(input))
+  const same = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+  for (const [i, a] of chart.edges.entries()) for (const b of chart.edges.slice(i + 1)) {
+    if (![a.points[0]!, a.points.at(-1)!].some(p => [b.points[0]!, b.points.at(-1)!].some(q => same(p, q)))) continue
+    for (let m = 1; m < a.points.length; m++) for (let n = 1; n < b.points.length; n++) {
+      const [p, q] = [a.points[m - 1]!, a.points[m]!], [r, t] = [b.points[n - 1]!, b.points[n]!]
+      const [v, h] = p.x === q.x && r.y === t.y ? [[p, q], [r, t]] : r.x === t.x && p.y === q.y ? [[r, t], [p, q]] : [undefined, undefined]
+      if (!v || !h) continue
+      const x = v[0]!.x, y = h[0]!.y
+      const crosses = x > Math.min(h[0]!.x, h[1]!.x) + 1e-6 && x < Math.max(h[0]!.x, h[1]!.x) - 1e-6 && y > Math.min(v[0]!.y, v[1]!.y) + 1e-6 && y < Math.max(v[0]!.y, v[1]!.y) - 1e-6
+      expect(crosses, `${a.source}->${a.target} crosses ${b.source}->${b.target}`).toBe(false)
+    }
+  }
+})
+
 // mermaid-v13-843 (reduced): n192→n85 ran on lane L3's border for 85px, so it
 // read as the border. A route crosses lane and group frames, but never runs
 // along one within the route clearance where another route exists.

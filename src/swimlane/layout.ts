@@ -257,7 +257,7 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     for (const [owner, channel] of channels) if (channel.stretches[0]![0]!.caption) reserved.set(owner, routerBox(channel.stretches[0]![0]!.caption))
     // A route keeps off the lines of routes already drawn where it can, so
     // independent connectors do not read as one shared bus.
-    const drawn: (readonly [Point, Point])[] = [], drawnBy: PositionedEdge[] = []
+    const drawn: (readonly [Point, Point])[] = [], drawnBy: PositionedEdge[] = [], drawnAt: number[] = []
     // An ordinary caption takes its seat as its route is drawn, and later
     // routes keep off it, so a route drawn after it cannot take the only
     // clear seat it had.
@@ -287,12 +287,24 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       // the lane gaps to pass them on, except where its own fixed stubs
       // already meet one: first only the parts they meet, then those routes
       // whole.
-      const sharesPort = ([a, b]: readonly [Point, Point]) => [a, b].some(point => [source.port, target.port].some(port => Math.abs(point.x - port.x) < 1e-6 && Math.abs(point.y - port.y) < 1e-6))
+      // The trunk at a port this route shares with a drawn route is that
+      // route's run out of the port and, where it turns at its stub tip, the
+      // run it turns onto: a route leaving the port along it cannot step off
+      // it sooner, so keeping off that run would push it beside the other
+      // route, or across it.
+      const isPort = (point: Point) => [source.port, target.port].some(port => Math.abs(point.x - port.x) < 1e-6 && Math.abs(point.y - port.y) < 1e-6)
+      const sharesPort = ([a, b]: readonly [Point, Point], k: number) => {
+        if (isPort(a) || isPort(b)) return true
+        const other = drawnBy[k]!, points = other.points, at = drawnAt[k]!, last = points.length - 2, ends = terminals[edges.indexOf(other)]!
+        const length = (index: number) => Math.abs(points[index + 1]!.x - points[index]!.x) + Math.abs(points[index + 1]!.y - points[index]!.y)
+        const reach = (end: Terminal) => Math.max(end.stub, end.lead ?? 0) + 1e-6
+        return (at === 1 && isPort(points[0]!) && length(0) <= reach(ends.source)) || (at === last - 1 && isPort(points.at(-1)!) && length(last) <= reach(ends.target))
+      }
       const keepOff = (segments: readonly (readonly [Point, Point])[], lines?: typeof gapChannels) => ({ avoid: { segments, separation, gap: stubGap }, ...(lines ? { channels: lines } : {}) })
       const own = terminals[order]!.stubs, every = keepOff([...drawn, ...later]), apartFromUnrelated = keepOff([...unrelated, ...later])
       const rescues = [keepOff(own.reduce((kept, stub) => kept.flatMap(segment => outside(segment, stub, stubGap)), unrelated), gapChannels),
         keepOff(unrelated.filter(segment => own.every(stub => outside(segment, stub, stubGap)[0] === segment)), gapChannels)]
-      const avoids = !drawn.length && !later.length ? [{}] : policy === 0 ? [keepOff([...drawn.filter(segment => !sharesPort(segment)), ...later]), apartFromUnrelated, ...rescues, {}] : policy === 1 ? [every, apartFromUnrelated, ...rescues, {}] : [{}]
+      const avoids = !drawn.length && !later.length ? [{}] : policy === 0 ? [keepOff([...drawn.filter((segment, k) => !sharesPort(segment, k)), ...later]), apartFromUnrelated, ...rescues, {}] : policy === 1 ? [every, apartFromUnrelated, ...rescues, {}] : [{}]
       const stub = [source.stub, target.stub] as const
       const stubs = source.lead || target.lead ? [[source.lead ?? source.stub, target.lead ?? target.stub] as const, stub] : [stub]
       const find = (axisObstacles: typeof across, kept: RouterBox[]) => {
@@ -350,7 +362,7 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
         if (Math.abs(point.x - previous.x) < 1e-6) point.x = previous.x
         if (Math.abs(point.y - previous.y) < 1e-6) point.y = previous.y
       }
-      for (let index = 1; index < edge.points.length; index++) { drawn.push([edge.points[index - 1]!, edge.points[index]!]); drawnBy.push(edge) }
+      for (let index = 1; index < edge.points.length; index++) { drawn.push([edge.points[index - 1]!, edge.points[index]!]); drawnBy.push(edge); drawnAt.push(index - 1) }
       if (seat) { edge.labelPosition = seat; seated.set(edge, paintedCaption(edge, seat, style)) }
       else if (!channel && edge.label) {
         const segment = longestSegment(edge.points)
