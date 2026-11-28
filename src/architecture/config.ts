@@ -70,6 +70,8 @@ export interface ArchitectureLayoutMetrics {
   groupTextTransform?: TextTransform
   groupPaddingX: number
   groupPaddingY: number
+  /** Space before and after a group title; the frame is at least title wide. */
+  groupLabelPaddingX?: number
   groupCornerRadius: number
   groupLineWidth: number
   serviceFontSize: number
@@ -318,6 +320,7 @@ export function architectureLayoutMetrics(visual: ArchitectureVisualConfig): Arc
     groupFont: visual.groupFont,
     groupTextTransform: visual.groupTextTransform,
     groupPaddingX: visual.groupPaddingX,
+    groupLabelPaddingX: visual.groupLabelPaddingX,
     groupPaddingY: visual.groupPaddingY,
     groupCornerRadius: visual.groupCornerRadius,
     groupLineWidth: visual.groupLineWidth,

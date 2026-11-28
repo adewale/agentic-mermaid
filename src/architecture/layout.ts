@@ -6,7 +6,7 @@ import { architectureIconFallbackBlock } from './icon-layout.ts'
 import { assertArchitectureDiagramWork } from '../shared/diagram-limits.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import type { Point, RenderOptions } from '../types.ts'
-import { ARCHITECTURE_DEFAULT_LAYER_SPACING, ARCHITECTURE_DEFAULT_NODE_SPACING, DEFAULT_ARCHITECTURE_VISUAL, architectureLayoutMetrics } from './config.ts'
+import { ARCHITECTURE_DEFAULT_LAYER_SPACING, ARCHITECTURE_DEFAULT_NODE_SPACING, ARCHITECTURE_GROUP_ICON_TITLE_OFFSET, DEFAULT_ARCHITECTURE_VISUAL, architectureLayoutMetrics } from './config.ts'
 import type { ArchitectureLayoutMetrics } from './config.ts'
 import { layoutElkGraphPlacementSync } from '../layout-engine.ts'
 import { runElkGraphBackend } from '../layout/backend.ts'
@@ -222,6 +222,12 @@ export function layoutArchitectureDiagram(
       group.iconFallbackBlock = architectureIconFallbackBlock(group.icon, typography.iconSize ?? DEFAULT_ARCHITECTURE_VISUAL.iconSize)
     }
     expandGroupBounds(groups, services, junctions, diagram.alignments.length > 0, reservedHeaderPadding)
+    // The side padding placement gave each frame, kept when packing below
+    // pulls the frame's members closer together.
+    const sidePadding = new Map([...flatGroups.values()].map(group => {
+      const extent = memberExtentX(group, services, junctions)
+      return [group.id, extent ? { left: extent.left - group.x, right: group.x + group.width - extent.right } : undefined] as const
+    }))
     const sideConstraintsChanged = applyArchitectureSideConstraints(
       diagram,
       services,
@@ -240,6 +246,13 @@ export function layoutArchitectureDiagram(
       // Port constraints can reorder a child or a whole nested group. Refit once
       // more before resolving `{group}` anchors and route obstacles.
       expandGroupBounds(groups, services, junctions, true, reservedHeaderPadding)
+      // Refitting only grows a frame, so a frame whose members packing drew
+      // together kept its old width as empty space at one side. Trim it back
+      // to its members and placement's side padding, never narrower than its
+      // title.
+      const labelPadding = typography.groupLabelPaddingX ?? DEFAULT_ARCHITECTURE_VISUAL.groupLabelPaddingX
+      trimGroupSides(groups, services, junctions, sidePadding, group =>
+        (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : labelPadding) + (group.labelBlock?.width ?? 0) + labelPadding)
     }
 
     if (diagram.alignments.length) {
@@ -272,7 +285,11 @@ export function layoutArchitectureDiagram(
       )), routed), [])
     // A detour should not cross the other relations. Route once without them,
     // then route again knowing every other relation's route: only detours
-    // read them, and direct routes come out the same. The second pass also
+    // read them, and direct routes come out the same. A detour priced against
+    // the first pass's routes can take a long way round a crossing that is no
+    // longer there once those routes move (mermaid#6519: a 2,653px loop for
+    // one crossing a 675px route also has), so a third pass prices each
+    // detour against the second pass's routes. The second and third passes also
     // keeps each route off the ink of the relations authored before it, as
     // they are finally drawn: the later relation yields, so two relations
     // never both move to one new line. Relations that share an authored
@@ -283,8 +300,10 @@ export function layoutArchitectureDiagram(
       const contact = (end: ArchitectureEndpoint): string => `${end.boundary ?? 'item'}:${end.id}:${end.side}`
       const sharesContact = (a: ArchitectureDiagram['edges'][number], b: ArchitectureDiagram['edges'][number]): boolean =>
         [a.source, a.target].some(end => [b.source, b.target].some(other => contact(end) === contact(other)))
-      return routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
+      const pass = (others: readonly Point[][]) => routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
         routed.filter((_, other) => !sharesContact(diagram.edges[index]!, diagram.edges[other]!)).map(edge => edge.points))
+      const second = pass(others)
+      return pass(second.map(edge => edge.points))
     }
     const edges = routeEdges()
     edges.forEach((edge, index) => { edge.labelBlock = edgeText[index] })
@@ -829,7 +848,20 @@ function applyArchitectureSideConstraints(
         ? a.x + a.width + gapOf(before, after) <= b.x + ROUTE_EPSILON
         : a.y + a.height + gapOf(before, after) <= b.y + ROUTE_EPSILON
     }
-    if ([...arcs].every(([before, afters]) => [...afters].every(after => constraintSatisfied(before, after)))) continue
+    // Faces in order are not enough: a relation between facing sides wants
+    // its two contacts in line, and placement can satisfy every order while
+    // leaving them apart (mermaid#5952: databases packed in one row, off the
+    // junctions they hang from). Pack the axis whenever such a relation is
+    // out of line, so the level packing below puts both ends on one line.
+    const facingOutOfLine = (): boolean => diagram.edges.some((edge, index) => {
+      if (edgeLabels[index] || edge.source.boundary === 'group' || edge.target.boundary === 'group' || OPPOSITE_SIDE[edge.source.side] !== edge.target.side) return false
+      if ((edge.source.side === 'L' || edge.source.side === 'R' ? 'y' : 'x') !== axis) return false
+      const source = itemPath(edge.source.id)?.at(-1), target = itemPath(edge.target.id)?.at(-1)
+      if (!source || !target || !siblingKeys.includes(source) || !siblingKeys.includes(target)) return false
+      const centre = (key: string): number => { const box = unitBounds(key)!; return axis === 'x' ? box.x + box.width / 2 : box.y + box.height / 2 }
+      return Math.abs(centre(source) - centre(target)) > ROUTE_EPSILON
+    })
+    if ([...arcs].every(([before, afters]) => [...afters].every(after => constraintSatisfied(before, after))) && !facingOutOfLine()) continue
 
     const indegree = new Map(components.map(component => [component, 0]))
     for (const afters of arcs.values()) for (const after of afters) indegree.set(after, (indegree.get(after) ?? 0) + 1)
@@ -1223,6 +1255,40 @@ function mapGroup(
   }
   flatGroups.set(mapped.id, mapped)
   return mapped
+}
+
+/** The horizontal extent of a group's direct members (services, junctions
+ * and child frames), or undefined for an empty group. */
+function memberExtentX(
+  group: PositionedArchitectureGroup,
+  services: readonly PositionedArchitectureService[],
+  junctions: readonly PositionedArchitectureJunction[],
+): { left: number; right: number } | undefined {
+  const members: Bounds[] = [...group.children, ...services.filter(item => item.parentId === group.id), ...junctions.filter(item => item.parentId === group.id)]
+  if (members.length === 0) return undefined
+  return { left: Math.min(...members.map(member => member.x)), right: Math.max(...members.map(member => member.x + member.width)) }
+}
+
+/** Shrink each frame's left and right sides to its members plus the side
+ * padding it had before packing, innermost frames first. A side only moves
+ * inward, and the frame stays at least as wide as its title needs. */
+function trimGroupSides(
+  groups: readonly PositionedArchitectureGroup[],
+  services: readonly PositionedArchitectureService[],
+  junctions: readonly PositionedArchitectureJunction[],
+  sidePadding: ReadonlyMap<string, { left: number; right: number } | undefined>,
+  titleWidth: (group: PositionedArchitectureGroup) => number,
+): void {
+  for (const group of groups) {
+    trimGroupSides(group.children, services, junctions, sidePadding, titleWidth)
+    const extent = memberExtentX(group, services, junctions), padding = sidePadding.get(group.id)
+    if (!extent || !padding) continue
+    const right = group.x + group.width
+    const left = Math.max(group.x, extent.left - Math.max(GROUP_EDGE_PAD, padding.left))
+    const trimmedRight = Math.min(right, Math.max(extent.right + Math.max(GROUP_EDGE_PAD, padding.right), left + titleWidth(group)))
+    group.x = left
+    group.width = trimmedRight - left
+  }
 }
 
 function expandGroupBounds(

@@ -605,6 +605,31 @@ describe('layoutArchitectureDiagram', () => {
     const runs = projected.edges.filter(edge => bus.has(edge.from) && bus.has(edge.to))
     expect(runs).toHaveLength(7)
     expect(runs.filter(edge => edge.path.length !== 2).map(edge => `${edge.from}->${edge.to}`)).toEqual([])
+    // Each database hangs straight below its junction: placement left every
+    // face in order but packed the databases in one row, off their junctions,
+    // so four leads jogged and the bus spacing went uneven.
+    const leads = projected.edges.filter(edge => /^db\d$/.test(edge.to))
+    expect(leads).toHaveLength(6)
+    expect(leads.filter(edge => edge.path.length !== 2).map(edge => `${edge.from}->${edge.to}`)).toEqual([])
+    // Packing drew the Hub's members together; its frame keeps its side
+    // padding instead of the old width, which left room for another card
+    // empty at its right.
+    const hub = projected.groups.find(group => group.id === 'on_prem')!
+    const members = projected.nodes.filter(node => hub.members.includes(node.id))
+    const right = hub.x + hub.w - Math.max(...members.map(node => node.x + node.w))
+    expect(right).toBeLessThan(Math.min(...members.filter(node => node.shape !== 'circle').map(node => node.w)))
+  })
+
+  // mermaid#6519: the junction's route into Service C priced its crossings
+  // against the other relations' first-pass routes. One of them moved in the
+  // second pass, so the route took a 2,653px loop under the whole drawing to
+  // avoid a crossing it then had anyway.
+  it('routes mermaid#6519\'s junction detour against the routes as finally drawn', () => {
+    const source = collectSamples().find(sample => sample.id === 'fixture/mermaid-6519.mmd')!.source
+    const { layout: projected } = layoutMermaidWithReceipt(source)
+    const pipeline = projected.groups.find(group => group.id === 'pipeline')!
+    const route = projected.edges.find(edge => edge.from === 'junctionDb' && edge.to === 'serviceC')!.path
+    expect(Math.max(...route.map(([, y]) => y))).toBeLessThanOrEqual(pipeline.y + pipeline.h)
   })
 
   it('treats every satisfiable endpoint-side pair as placement constraints and classifies legal conflicts', () => {
