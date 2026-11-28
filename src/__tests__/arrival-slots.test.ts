@@ -1,25 +1,23 @@
 // Arrivals meeting at one point of a target that may not share an arrowhead
 // are seated along their entry face. The face runs across each arrival's own
 // terminal run: an arrival entering along the other axis is never slid along
-// a face it does not enter, and a vertical and a horizontal arrival that may
-// not share still leave the point apart. Tested at the pass: no public layout
-// is known to land a vertical and a horizontal arrival on one point (a
-// 3000-graph edge-distinctness finder run produced none), but the pass must
-// not assume they share an axis.
+// a face it does not enter. Tested at the pass: no public layout is known to
+// land a vertical and a horizontal arrival on one point (a 3000-graph
+// edge-distinctness finder run produced none), but the pass must not assume
+// they share an axis.
 
 import { expect, test } from 'bun:test'
 import { seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
 import { collapseTinyBundledHitches } from '../layout/passes/obstacle-routing.ts'
-import { ARRIVAL_SLOT_PITCH, assignTerminals } from '../layout/terminal-assignment.ts'
-import { countEdgeCrossings, onShapeOutline } from '../layout-rubric.ts'
-import { indistinctOccurrencePairs } from '../layout/route-marker-clearance.ts'
+import { assignTerminals } from '../layout/terminal-assignment.ts'
+import { onShapeOutline } from '../layout-rubric.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PositionedEdge, PositionedNode } from '../types.ts'
 
-test('a vertical and a horizontal arrival at one point keep their own terminal axes and separate', () => {
+test('a vertical and a horizontal arrival at one point keep their own terminal axes', () => {
   // A circle's 45-degree point is reachable straight down and straight left.
   const node: PositionedNode = { id: 'T', label: 'T', shape: 'circle', x: 0, y: 0, width: 100, height: 100 }
   const point = { x: 50 + 50 * Math.SQRT1_2, y: 50 - 50 * Math.SQRT1_2 }
@@ -36,25 +34,6 @@ test('a vertical and a horizontal arrival at one point keep their own terminal a
   }
   expect(down.points.at(-1)!.x).toBeCloseTo(down.points.at(-2)!.x, 6)
   expect(left.points.at(-1)!.y).toBeCloseTo(left.points.at(-2)!.y, 6)
-  // Neither shares the other's arrowhead, and their terminal runs do not cross.
-  expect(indistinctOccurrencePairs(edges)).toEqual([])
-  const [dx, dy] = [down.points.at(-1)!, left.points.at(-1)!]
-  expect(Math.hypot(dx.x - dy.x, dx.y - dy.y)).toBeGreaterThan(6)
-  expect(countEdgeCrossings(edges)).toBe(0)
-})
-
-// An end within the face margin has no room toward that edge of the face:
-// the side slides half a slot the other way, not a sliver back past the end.
-test('a perpendicular side with no room toward the face edge slides half a slot the other way', () => {
-  const node: PositionedNode = { id: 'T', label: 'T', shape: 'rectangle', x: 0, y: 0, width: 100, height: 60 }
-  const point = { x: 98, y: 0 }
-  // From above, and along the top face from the left; different strokes.
-  const down: PositionedEdge = { source: 'A', target: 'T', style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: [{ x: 98, y: -100 }, { ...point }] }
-  const along: PositionedEdge = { source: 'B', target: 'T', style: 'dotted', hasArrowStart: false, hasArrowEnd: true, points: [{ x: -100, y: 0 }, { ...point }] }
-  const edges = [down, along]
-  seatMeetingArrivals([node], edges, edges, assignTerminals(edges))
-  expect(down.points.at(-1)).toEqual({ x: 98 - ARRIVAL_SLOT_PITCH / 2, y: 0 })
-  expect(indistinctOccurrencePairs(edges)).toEqual([])
 })
 
 // Departures that may not share a start terminal take slots by the same plan.

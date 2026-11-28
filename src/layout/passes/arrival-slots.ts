@@ -5,16 +5,15 @@
 // Ends meeting at one point that may not all share one terminal take the
 // slots the terminal assignment plans along the face; the producer only
 // picks, among the planned orders, the one its moved routes cross least.
-// Ends crossing the outline along perpendicular runs plan on different faces;
-// when they still meet afterwards and may not share, each side slides half a
-// slot. Nothing repairs a misleading merge later: the rubric's
-// indistinct-occurrence check fails certification instead.
+// Ends crossing the outline along perpendicular runs plan on different faces.
+// Nothing repairs a misleading merge later: the rubric's indistinct-occurrence
+// check fails certification instead.
 
 import type { Point, PositionedEdge, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { captionRidesRun, shiftLabel } from '../route-values.ts'
-import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
+import { type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
 
 const FACE_MARGIN = 5
 const EPS = 0.5
@@ -42,15 +41,15 @@ function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly 
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const owner = (edge: PositionedEdge) => end === 'end' ? edge.target : edge.source
   const counts = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && edge.points.length >= 2
-  const meetings: { meeting: PositionedEdge[]; at: Point }[] = [], met = new Set<PositionedEdge>()
+  const meetings: PositionedEdge[][] = [], met = new Set<PositionedEdge>()
   for (const edge of placed) {
     if (!counts(edge) || met.has(edge)) continue
     const at = terminalPoint(edge, end)
     const meeting = edges.filter(other => owner(other) === owner(edge) && counts(other) && near(terminalPoint(other, end), at))
     for (const other of meeting) met.add(other)
-    meetings.push({ meeting, at: { ...at } })
+    meetings.push(meeting)
   }
-  for (const { meeting, at } of meetings) {
+  for (const meeting of meetings) {
     const node = nodeMap.get(owner(meeting[0]!))
     if (!node) continue
     // The face runs across the terminal run; slots move along it. So a
@@ -61,7 +60,6 @@ function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly 
       const group = meeting.filter(other => faceAxis(other, end) === along)
       if (group.length >= 2) seatFace(group, along, node, edges, terminals, end)
     }
-    separateCrossFaceEnds(meeting, at, node, terminals, end)
   }
 }
 
@@ -81,35 +79,6 @@ function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: Posi
     restore()
   }
   if (best) seat(best.plan, node, along, end)
-}
-
-/** Ends still meeting at `at` once each face is seated, some crossing the
- * outline along a vertical run and some along a horizontal one, planned on
- * different faces and so never got apart. When any such pair may not share
- * the terminal, each side slides half a slot along its own face, away from
- * the side the other's terminal runs come from, so the two sides meet the
- * point apart and their terminal runs do not cross. A side that cannot move
- * that way (no room on the face, or the moved end would leave the outline)
- * tries the other way. */
-function separateCrossFaceEnds(meeting: readonly PositionedEdge[], at: Point, node: PositionedNode, terminals: TerminalAssignment, end: TerminalEnd): void {
-  const still = meeting.filter(edge => near(terminalPoint(edge, end), at))
-  const sides = { x: still.filter(edge => faceAxis(edge, end) === 'x'), y: still.filter(edge => faceAxis(edge, end) === 'y') }
-  if (sides.x.every(a => sides.y.every(b => terminals.shares(a, b, end)))) return
-  for (const along of ['x', 'y'] as const) {
-    const lo = node[along] + FACE_MARGIN, hi = node[along] + (along === 'x' ? node.width : node.height) - FACE_MARGIN
-    const others = sides[along === 'x' ? 'y' : 'x']
-    const from = others.reduce((sum, edge) => sum + fromFar(edge.points, end).at(-2)![along], 0) / others.length
-    const away = from > at[along] ? -1 : 1
-    for (const direction of [away, -away]) {
-      // An end already within the face margin has no room that way.
-      const room = Math.max(0, direction > 0 ? hi - at[along] : at[along] - lo)
-      const offset = direction * Math.min(ARRIVAL_SLOT_PITCH / 2, room)
-      if (Math.abs(offset) < MIN_ARRIVAL_SLOT_PITCH / 2) continue
-      const saved = sides[along].map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
-      if (sides[along].every(edge => slideTerminalRun(edge, node, along, offset, end))) break
-      for (const entry of saved) { entry.edge.points = entry.points; entry.edge.labelPosition = entry.labelPosition }
-    }
-  }
 }
 
 /** Slide `edge`'s `end` terminal run along its face of `node` so it ends at
