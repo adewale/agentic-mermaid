@@ -59,7 +59,6 @@ import {
   keepGroupEndsOffCorners,
   honorLinkRankDistance,
   type LinkRankFallback,
-  markCorankFanInBundles,
   repairInwardEndpointApproaches,
   rerouteEdgesThroughNodes,
   translateGeometryToNonNegativeOrigin,
@@ -271,10 +270,7 @@ interface BalancingLabel {
  * rendered: edge readback keys off the Mermaid edge's own `label`, which stays
  * undefined for these edges (see extractEdgesRecursively), so this only moves
  * ranks, never pixels of text. With the sources co-ranked, centerPeerBarycenters
- * squares up the hub and the spokes converge as symmetric doglegs; that bend is
- * justified (the convergence is structurally necessary) so the spokes are marked
- * bundle-owned downstream — see markCorankFanInBundles, findRouteHitches's
- * 'bundle' skip, and the layout-rubric justified-bend exemption.
+ * squares up the hub.
  *
  * Returns a map from edge index -> the balancing label's dimensions, empty when
  * disabled (APL_NO_CORANK_FANIN) or no mixed fan-in exists. Deterministic:
@@ -306,13 +302,13 @@ function corankFanInBalancingLabels(
     if (labeled.length === 0 || unlabeled.length === 0) continue
     // The HUB may be any PORT_EXACT shape (a DECISION diamond, round, stadium, …):
     // co-ranking its mixed-label sources pre-ELK is what lets centerPeerBarycenters
-    // centre such a hub and markCorankFanInBundles converge + centre the labels. The
+    // centre such a hub. The
     // UNLABELED-only alignPortLanes fan-in centering never fires on a MIXED-label
     // fan-in, so this does not fight it.
     // The SOURCES stay rectangle-only, though: a diamond (or other sharp/curved)
     // SOURCE emitting a single labelled line has its own exact-vertex exit contract
-    // (issue #26 WS3 / alignPortLanes) that a co-rank bundle re-route would override.
-    // Squaring up the hub never requires re-emitting the sources, so leave them.
+    // (issue #26 WS3 / alignPortLanes). Squaring up the hub never requires
+    // re-emitting the sources, so leave them.
     const hubShape = graph.nodes.get(hubId)?.shape
     if (hubShape === undefined || !PORT_EXACT.has(hubShape)) continue
     const isRect = (id: string): boolean => graph.nodes.get(id)?.shape === 'rectangle'
@@ -1422,14 +1418,10 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { honorLinkRankDistance(c.nodes, c.edges, c.groups, c.graph, c.terminals, c.style, c.linkRankFallback) },
   },
   {
-    // The co-ranked mixed-label fan-in spokes are re-routed as symmetric
-    // converging doglegs and marked bundle-owned whether or not the plain
-    // bundler ran: the fan-in converges via centering either way.
-    id: 'bundleEdgePaths', doc: 'bundle fan-out/fan-in edges into shared trunks (when mergeEdges); re-route + mark co-ranked mixed-label fan-in spokes bundle-owned',
+    id: 'bundleEdgePaths', doc: 'bundle fan-out/fan-in edges into shared trunks (when mergeEdges)',
     after: ['honorLinkRankDistance'], mutates: ['edges'],
     run: c => {
       if (c.mergeEdges) c.bundled = bundleEdgePaths(c.edges, c.nodes, c.groups, c.graph.direction, c.style, c.terminals)
-      markCorankFanInBundles(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style, c.terminals)
     },
   },
   {

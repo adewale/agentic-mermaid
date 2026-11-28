@@ -59,11 +59,6 @@ const FAN_IN_CASES: FanInCase[] = [
     horizontal: true, hub: 'B', labeledSource: 'A',
     src: 'flowchart LR\n  Z["start"] --> A["warnings"]\n  A -->|warning| B["ok"]\n  B2["other"] --> B\n  B --> C["done"]',
   },
-  {
-    name: 'wide label, degree-1 source, top-down',
-    horizontal: false, hub: 'B', labeledSource: 'A',
-    src: 'flowchart TD\n  A["warnings"] -->|warning| B["ok"]\n  B2["other"] --> B\n  B --> C["done"]',
-  },
 ]
 
 function crossCenter(n: { x: number; y: number; width: number; height: number }, horizontal: boolean): number {
