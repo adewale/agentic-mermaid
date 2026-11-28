@@ -241,7 +241,6 @@ export function layoutArchitectureDiagram(
       // more before resolving `{group}` anchors and route obstacles.
       expandGroupBounds(groups, services, junctions, true, reservedHeaderPadding)
     }
-    const contactsSnapped = snapNearlyAlignedContacts(diagram, services, junctions, flatGroups, options.nodeSpacing ?? ARCHITECTURE_DEFAULT_NODE_SPACING, reservedHeaderPadding)
 
     if (diagram.alignments.length) {
       // Side ordering and container cleanup must preserve every fixed-axis
@@ -299,7 +298,7 @@ export function layoutArchitectureDiagram(
     const titleHeight = titleBlock ? titleBlock.height - (titleBlock.lineHeight - titleBlock.fontSize) : 0
     let width = positioned.width
     let height = positioned.height
-    if (diagram.alignments.length > 0 || sideConstraintsChanged || contactsSnapped) {
+    if (diagram.alignments.length > 0 || sideConstraintsChanged) {
       // Alignment may collapse several old ranks into one; derive the canvas
       // from post-constraint geometry instead of retaining ELK's stale extent.
       // That holds for the top and left margins too: lining units up can move
@@ -1323,69 +1322,7 @@ function levelPacking(
   return order.map(key => levels.get(key)!)
 }
 
-/** Facing contacts this close would join with a jog that reads as a glitch. */
-const CONTACT_SNAP = 2
 const OPPOSITE_SIDE: Record<ArchitectureEndpoint['side'], ArchitectureEndpoint['side']> = { L: 'R', R: 'L', T: 'B', B: 'T' }
-
-/**
- * Line up the facing contacts of a relation whose units placement left at
- * most CONTACT_SNAP out of line, so its route runs straight. Contacts stay at
- * their side centres; one endpoint unit moves instead, and only when that
- * keeps it inside its group's padding, keeps every distance it had or the
- * node spacing, leaves its fixed alignment axis alone and puts none of its
- * other relations out of line.
- */
-function snapNearlyAlignedContacts(
-  diagram: ArchitectureDiagram,
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
-  groups: Map<string, PositionedArchitectureGroup>,
-  spacing: number,
-  reservedHeaderPadding?: number,
-): boolean {
-  const items = new Map<string, PositionedArchitectureService | PositionedArchitectureJunction>([...services, ...junctions].map(item => [item.id, item]))
-  const aligned = (id: string, axis: 'x' | 'y'): boolean => diagram.alignments.some(alignment => alignment.axis === (axis === 'y' ? 'row' : 'column') && alignment.members.includes(id))
-  const offAxis = (edge: ArchitectureDiagram['edges'][number]): { axis: 'x' | 'y'; offset: number } | undefined => {
-    const source = items.get(edge.source.id), target = items.get(edge.target.id)
-    if (!source || !target || edge.source.boundary === 'group' || edge.target.boundary === 'group' || OPPOSITE_SIDE[edge.source.side] !== edge.target.side) return undefined
-    const axis = edge.source.side === 'L' || edge.source.side === 'R' ? 'y' : 'x'
-    const size = axis === 'y' ? 'height' : 'width'
-    return { axis, offset: target[axis] + target[size] / 2 - source[axis] - source[size] / 2 }
-  }
-  const distance = (a: Bounds, b: Bounds): number => Math.hypot(Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width), Math.max(0, a.y - b.y - b.height, b.y - a.y - a.height))
-  let snapped = false
-  for (const edge of diagram.edges) {
-    const misaligned = offAxis(edge)
-    if (!misaligned || Math.abs(misaligned.offset) <= ROUTE_EPSILON || Math.abs(misaligned.offset) > CONTACT_SNAP) continue
-    const { axis, offset } = misaligned
-    for (const [id, delta] of [[edge.target.id, -offset], [edge.source.id, offset]] as const) {
-      const item = items.get(id)!
-      if (aligned(id, axis)) continue
-      const moved = { x: item.x, y: item.y, width: item.width, height: item.height, [axis]: item[axis] + delta }
-      const group = item.parentId ? groups.get(item.parentId) : undefined
-      const topPadding = reservedHeaderPadding === undefined ? GROUP_EDGE_PAD : (group?.headerHeight ?? 0) + reservedHeaderPadding
-      if (group && (moved.x - GROUP_EDGE_PAD < group.x - ROUTE_EPSILON || moved.y - topPadding < group.y - ROUTE_EPSILON
-        || moved.x + moved.width + GROUP_EDGE_PAD > group.x + group.width + ROUTE_EPSILON || moved.y + moved.height + GROUP_EDGE_PAD > group.y + group.height + ROUTE_EPSILON)) continue
-      const neighbours: Bounds[] = [...[...items.values()].filter(other => other !== item), ...[...groups.values()].filter(other => {
-        for (let parent = item.parentId; parent; parent = groups.get(parent)?.parentId) if (parent === other.id) return false
-        return true
-      })]
-      if (neighbours.some(other => distance(moved, other) < Math.min(spacing, distance(item, other)) - ROUTE_EPSILON)) continue
-      const incident = diagram.edges.filter(other => other !== edge && (other.source.id === id || other.target.id === id))
-      const before = incident.map(offAxis)
-      const original = item[axis]
-      item[axis] += delta
-      const breaks = incident.some((other, index) => {
-        const was = before[index], now = offAxis(other)
-        return was !== undefined && now !== undefined && was.axis === axis && Math.abs(was.offset) <= ROUTE_EPSILON && Math.abs(now.offset) > ROUTE_EPSILON
-      })
-      if (breaks) { item[axis] = original; continue }
-      snapped = true
-      break
-    }
-  }
-  return snapped
-}
 
 function mapGroup(
   group: LayoutGroup,
