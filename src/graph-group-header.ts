@@ -20,18 +20,26 @@ export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width
   }
 }
 
+/** Whether a route from `start` to `end` enters or leaves `group`: one end
+ * strictly inside its frame, the other outside it. An end on the frame itself
+ * (an edge to or from the group) neither enters nor leaves it, so such a route
+ * keeps off its own group's header. */
+export function routeEntersOrLeavesGroup(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, start: Point, end: Point): boolean {
+  const inside = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + group.height
+  const outside = (p: Point): boolean => p.x < group.x - 0.5 || p.x > group.x + group.width + 0.5 || p.y < group.y - 0.5 || p.y > group.y + group.height + 0.5
+  return inside(start) && outside(end) || inside(end) && outside(start)
+}
+
 /** Whether a vertical run at `x` spanning `lo..hi`, on a route from `start` to
  * `end`, may cross the group's header band: the route enters or leaves the
- * group (exactly one end inside its frame) and crosses the band edge to edge
- * beside its painted title. That is the one way a route may meet a header
- * (positionedHeaderRouteFindings); a route passing through an unrelated group
- * does not get it. Without the retained title block the band stays reserved. */
+ * group (routeEntersOrLeavesGroup) and crosses the band edge to edge beside
+ * its painted title. That is the one way a route may meet a group header
+ * (positionedHeaderRouteFindings). Without the retained title block the band
+ * stays reserved. */
 export function crossesHeaderBesideTitle(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, start: Point, end: Point, x: number, lo: number, hi: number, style: object): boolean {
   // Route passes carry the label-metric style; the title padding is read when present.
   const height = group.headerHeight, block = group.labelBlock, padding = (style as { readonly groupLabelPaddingX?: number }).groupLabelPaddingX
-  if (!height || !(height > 0) || !block || padding === undefined) return false
-  const inside = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + group.height
-  if (inside(start) === inside(end)) return false
+  if (!height || !(height > 0) || !block || padding === undefined || !routeEntersOrLeavesGroup(group, start, end)) return false
   const titleLo = group.x + padding, titleHi = titleLo + block.width
   return lo <= group.y && hi >= group.y + height && !(x > titleLo && x < titleHi)
 }

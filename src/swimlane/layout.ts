@@ -379,7 +379,7 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   // Final routes against the painted headers, as graph layout certifies
   // subgraph bands: strict safety refuses, report safety draws the routes
   // with an uncertified receipt naming each band they misuse.
-  const findings = positionedHeaderRouteFindings(positioned, style)
+  const findings = positionedHeaderRouteFindings(positioned, style, false)
   if (findings.length && (options.layoutSafety === 'strict' || findings.some(finding => !finding.drawable))) {
     throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
   }

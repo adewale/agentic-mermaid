@@ -805,9 +805,11 @@ describe('bounded final layout certification', () => {
 
 
 describe('final full group-header route geometry', () => {
-  // A route may cross a header band edge to edge with a vertical segment clear
-  // of the title ink; it may not run inside the band, cross the title or end
-  // inside the band. Root's title ink spans x 42..69.7, Nested's x 62..104.
+  // A route entering or leaving a group may cross its header band edge to edge
+  // with a vertical segment clear of the title ink; no route may run inside the
+  // band, cross the title, end inside the band, or cross the header of a group
+  // it neither enters nor leaves. Root's title ink spans x 42..69.7, Nested's
+  // x 62..104.
   test.each([
     { name: 'vertical crossing clear of the title', target: 'dst', points: [[80, 20], [80, 80]], hit: undefined },
     { name: 'vertical crossing through the title', target: 'dst', points: [[50, 20], [50, 80]], hit: 'root', breach: 'segment 1 crosses the header title' },
@@ -815,6 +817,8 @@ describe('final full group-header route geometry', () => {
     { name: 'run inside the band', target: 'dst', points: [[35, 50], [120, 50]], hit: 'root', breach: 'segment 1 runs inside the header band' },
     { name: 'route ending inside the band', target: 'dst', points: [[80, 20], [80, 50]], hit: 'root', breach: 'ends inside the header band' },
     { name: 'authored north exterior contact', target: 'root', points: [[80, 20], [80, 40]], hit: undefined },
+    { name: 'route from its own group frame through the header', target: 'root', points: [[80, 40], [80, 80]], hit: 'root', breach: 'segment 1 crosses the header of a group it neither enters nor leaves' },
+    { name: 'unrelated route passing through the group', target: 'dst', points: [[120, 20], [120, 220]], hit: 'root', breach: 'segment 1 crosses the header of a group it neither enters nor leaves' },
     { name: 'border-only north contact', target: 'dst', points: [[30, 40], [130, 40]], hit: undefined },
     { name: 'invisible route', target: 'dst', points: [[50, 20], [50, 80]], invisible: true, hit: undefined },
     { name: 'concurrency region has no own header', target: 'dst', points: [[50, 20], [50, 80]], concurrency: true, hit: undefined },

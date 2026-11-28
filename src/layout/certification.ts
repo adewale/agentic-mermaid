@@ -11,7 +11,7 @@ import type { LayoutCertificationViolation, UncertifiedLayoutReceipt } from './u
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { observeFallback } from '../performance-observations.ts'
-import { graphGroupHeader } from '../graph-group-header.ts'
+import { graphGroupHeader, routeEntersOrLeavesGroup } from '../graph-group-header.ts'
 import { positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
 
 export { LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
@@ -226,17 +226,19 @@ function retainAuthoredMembership(graph: MermaidGraph, positioned: PositionedGra
 }
 
 /* How final routes may meet a group's painted header (graphGroupHeader): a
- * header is a transparent boundary, crossed edge to edge by vertical segments
- * clear of the title ink; no segment travels inside the band, none crosses the
- * title, and no route ends inside the band. One rule for every family with
- * headers (graph subgraphs, State composites, Swimlane lanes). */
+ * header is crossed edge to edge by a vertical segment clear of the title ink;
+ * no segment travels inside the band or crosses the title, and no route ends
+ * inside the band. With `ownership` (graph subgraphs and State composites, the
+ * default) only a route entering or leaving the group may cross its header
+ * (routeEntersOrLeavesGroup). Swimlane lanes pass `false`: a lane header is a
+ * transparent responsibility boundary any hand-off may cross. */
 
 /** Internal final-route proof over the painted header bands. */
-export function positionedHeaderRouteViolations(positioned: PositionedGraph, style: ResolvedRenderStyle): string[] {
-  return findingTexts(positionedHeaderRouteFindings(positioned, style))
+export function positionedHeaderRouteViolations(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): string[] {
+  return findingTexts(positionedHeaderRouteFindings(positioned, style, ownership))
 }
 
-export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle): CertificationFinding[] {
+export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   type Rect = { x: number; y: number; width: number; height: number }
   const enters = (a: Point, b: Point, box: Rect): boolean => {
@@ -261,14 +263,16 @@ export function positionedHeaderRouteFindings(positioned: PositionedGraph, style
       else if (band.height > 0 && group.width > 0) for (const edge of positioned.edges) {
         if (edge.style === 'invisible') continue
         const points = edge.points
-        let breach: string | undefined
+        let breach: string | undefined, crossed: number | undefined
         for (let index = 1; index < points.length && !breach; index++) {
           const a = points[index - 1]!, b = points[index]!
           if (!enters(a, b, band)) continue
           if (a.x !== b.x) breach = `segment ${index} runs inside the header band`
           else if (enters(a, b, title)) breach = `segment ${index} crosses the header title`
+          else crossed ??= index
         }
         if (!breach && points.length && (inside(points[0]!, band) || inside(points.at(-1)!, band))) breach = 'ends inside the header band'
+        if (!breach && crossed !== undefined && ownership && !routeEntersOrLeavesGroup(group, points[0]!, points.at(-1)!)) breach = `segment ${crossed} crosses the header of a group it neither enters nor leaves`
         if (breach) {
           const text = `group-header ${group.id}: edge ${edge.source}->${edge.target} ${breach}`
           failures.push({ text, drawable: { kind: 'groupHeaderBand', targets: [group.id, warningIds.get(edge)!], detail: text } })
