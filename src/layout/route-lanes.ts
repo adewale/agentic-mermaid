@@ -62,6 +62,8 @@ export function diamondSpreadPortSet(axis: Axis, count: number): Array<PortSide 
 export interface DiamondSpreadAssignment {
   sourcePort: PortSide | DiamondFacet
   sourceLane: number
+  /** A two-way fork whose source side shares a straight lane span with both targets. */
+  straightPair: boolean
   targetsShareRank: boolean
 }
 
@@ -96,7 +98,12 @@ export function diamondSpreadAssignment(
     const target = nodeMap.get(candidate.target)!
     return target[axis.main] + (axis.main === 'x' ? target.width : target.height) / 2
   })
-  return { sourcePort, sourceLane: portPoint(source, sourcePort)[axis.cross], targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
+  const sourceSpan = siblings.length === 2 ? attachSpan(source, axis, 1) : null
+  const straightPair = !!sourceSpan && siblings.every(candidate => {
+    const span = attachSpan(nodeMap.get(candidate.target)!, axis, -1)
+    return !!span && Math.min(span.hi, sourceSpan.hi) - Math.max(span.lo, sourceSpan.lo) > EPS
+  })
+  return { sourcePort, sourceLane: portPoint(source, sourcePort)[axis.cross], straightPair, targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
 }
 
 export function diamondSpreadLane(edge: PositionedEdge, source: PositionedNode, ctx: LaneContext, axis: Axis): number | undefined {
@@ -120,7 +127,11 @@ export function diamondSpreadTargetPortConstraint(
   axis: Axis,
 ): DiamondSpreadTargetPortConstraint | null {
   const spread = diamondSpreadAssignment(edge, source, ctx, axis)
-  if (!spread || !spread.targetsShareRank) return null
+  // A two-way fork whose source side shares a lane span with both targets
+  // leaves its lines to the straight-lane proof: pinning each to its
+  // target's facing port would add a Z to both. A three-way fork, or a pair
+  // with no common span, still converges on the targets' ports symmetrically.
+  if (!spread || !spread.targetsShareRank || spread.straightPair) return null
   const targetPort = facingSide(axis, -1)
   const targetLane = shapePorts(target)[targetPort][axis.cross]
   if (Math.abs(spread.sourceLane - targetLane) <= PORT_TOLERANCE) return null

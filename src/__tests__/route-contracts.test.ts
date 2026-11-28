@@ -2707,7 +2707,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(yes.points[0]!.y).toBeCloseTo(no.points[0]!.y, 3)
   })
 
-  it('a TD decision fork/rejoin connects every line through named endpoint ports', () => {
+  it('a TD decision fork/rejoin: the two-way fork runs straight from named facets, every other line uses named ports', () => {
     const positioned = layoutGraphSync(parseMermaid(`flowchart TD
   A[Start] --> B{Decision?}
   B -->|Yes| C[Do the thing]
@@ -2717,9 +2717,44 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(positioned.edges).toHaveLength(5)
     const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
     for (const edge of positioned.edges) {
+      const target = nodes.get(edge.target)!
       expectSourceEndpointAtNamedPort(edge, nodes.get(edge.source)!)
-      expectTargetEndpointAtNamedPort(edge, nodes.get(edge.target)!)
+      if (edge.source !== 'B') {
+        expectTargetEndpointAtNamedPort(edge, target)
+        continue
+      }
+      // Each facet lane meets its target's top face, so the line needs no Z
+      // into the target's midpoint: it lands on the face, clear of its corners.
+      expect(edge.points).toHaveLength(2)
+      const [start, end] = edge.points as [Point, Point]
+      expect(start.x).toBe(end.x)
+      expect(end.y).toBeCloseTo(target.y, 5)
+      expect(end.x).toBeGreaterThan(target.x + 12)
+      expect(end.x).toBeLessThan(target.x + target.width - 12)
     }
+  })
+
+  // A fork whose lines cannot run straight converges on its targets' top
+  // midpoints with outer lines of one shape: the same hop height, so the fork
+  // reads balanced (the Mermaid state docs choice example, and
+  // mermaid-rs-renderer#163's three-way fork).
+  it.each([
+    ['two-way choice, no common lane', 'stateDiagram-v2\n    state if_state <<choice>>\n    [*] --> IsPositive\n    IsPositive --> if_state\n    if_state --> False: if n < 0\n    if_state --> True : if n >= 0', 'if_state', 'False', 'True'],
+    ['three-way fork', readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-rs-renderer-163.mmd'), 'utf8'), 'C', 'D', 'F'],
+  ] as const)('%s: the outer fork lines share one hop height into their targets\' top midpoints', (_name, source, fork, left, right) => {
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
+    const outer = [left, right].map(target => findEdge(positioned.edges, fork, target).points)
+    for (const [index, target] of [left, right].entries()) {
+      const node = nodes.get(target)!, end = outer[index]!.at(-1)!
+      expect(end.x).toBeCloseTo(node.x + node.width / 2, 5)
+      expect(end.y).toBeCloseTo(node.y, 5)
+    }
+    const [l, r] = outer as [Point[], Point[]]
+    expect(l).toHaveLength(4)
+    expect(r).toHaveLength(4)
+    expect(l[1]!.y).toBeCloseTo(r[1]!.y, 5)
+    expect(l[2]!.y).toBeCloseTo(r[2]!.y, 5)
   })
 
   it('issue #42: grouped TD decision branches expose named lower diamond facet ports', () => {
