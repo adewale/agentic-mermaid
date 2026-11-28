@@ -233,17 +233,6 @@ export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: Posit
       proposed.push({ node, x: f.isHorizontal ? mainStart : cursor, y: f.isHorizontal ? cursor : mainStart })
       cursor += (f.isHorizontal ? maxHeight : maxWidth) + 24
     }
-    // Equalizing grows each peer to the shared max on the MAIN axis. In a reversed
-    // flow (RL/BT) that growth reaches back into the peer's own upstream node —
-    // and packFlowLayerCrossAxis (cross-axis only) cannot pull the two apart,
-    // leaving a nodeOverlaps/offOutlineEndpoints HARD. Rather than drop the
-    // equalization, slide the colliding upstream node (and its whole ancestor
-    // cone, so their relative layout is preserved) further along +main into the
-    // empty region beyond the fan-in, opening room for the wider peer. A peer's
-    // ORIGINAL main span is used to decide "newly over" — a same-layer sibling it
-    // already overlapped on the main axis (a pure cross collision) is LEFT to the
-    // pack, exactly as before, so a clean corpus fan-in triggers nothing here and
-    // byte-exact equivalence holds.
     const ids = new Set(group.map(n => n.id))
     const iv = (aLo: number, aHi: number, bLo: number, bHi: number) => aLo < bHi - 0.01 && bLo < aHi - 0.01
     const mainIv = (n: { x: number; y: number; width: number; height: number }): [number, number] => {
@@ -254,42 +243,17 @@ export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: Posit
       const lo = f.isHorizontal ? n.y : n.x
       return [lo, lo + (f.isHorizontal ? n.height : n.width)]
     }
-    // The widened peers, as rectangles (proposed position + shared max size).
-    const widened = proposed.map(({ node, x, y }) => ({ id: node.id, x, y, width: maxWidth, height: maxHeight, orig: mainIv(node) }))
-    // Non-peer nodes the widening newly extends a peer's main span over while
-    // cross-aligned (the pack-unresolvable collisions), + the +main shift to clear.
-    let shift = 0
-    const colliders = new Set<string>()
-    for (const w of widened) {
-      const [pLo, pHi] = mainIv(w), [pcLo, pcHi] = crossIv(w), [woLo, woHi] = w.orig
-      for (const o of nodes) {
-        if (ids.has(o.id)) continue
-        const [qLo, qHi] = mainIv(o), [qcLo, qcHi] = crossIv(o)
-        if (iv(pLo, pHi, qLo, qHi) && !iv(woLo, woHi, qLo, qHi) && iv(pcLo, pcHi, qcLo, qcHi)) {
-          colliders.add(o.id)
-          shift = Math.max(shift, pHi + 24 - qLo)
-        }
-      }
-    }
-    // Move the colliders plus their upstream cone (ancestors via forward edges).
-    const moveIds = new Set<string>()
-    const visit = (id: string) => { if (moveIds.has(id) || ids.has(id)) return; moveIds.add(id); for (const e of incoming.get(id) ?? []) visit(e.source) }
-    for (const id of colliders) visit(id)
-    const movers = nodes.filter(n => moveIds.has(n.id))
-    const origMain = new Map(movers.map(n => [n.id, mainIv(n)] as const))
-    const snap = [...group, ...movers].map(n => ({ n, x: n.x, y: n.y, w: n.width, h: n.height }))
-    if (shift > 0) for (const n of movers) n[f.main] += shift
+    const origMain = new Map(group.map(n => [n.id, mainIv(n)] as const))
+    const snap = group.map(n => ({ n, x: n.x, y: n.y, w: n.width, h: n.height }))
     for (const { node, x, y } of proposed) { node.x = x; node.y = y; node.width = maxWidth; node.height = maxHeight }
-    // Verify: no moved node (widened peer or shifted upstream) NEWLY overlaps a
-    // node we did not move on the main axis while cross-aligned. If the reposition
-    // could not clear it (or pushed a mover into something else), revert this group
-    // entirely and leave it un-equalized — correctness over symmetry.
-    const moved = new Set<string>([...ids, ...moveIds])
-    const clash = [...group, ...movers].some(m => {
+    // Growing a peer to the shared max on the main axis can reach into a node
+    // it did not overlap before (its own upstream node in RL/BT), which the
+    // cross-axis pack cannot separate. Leave such a group un-equalized.
+    const clash = group.some(m => {
       const [mLo, mHi] = mainIv(m), [mcLo, mcHi] = crossIv(m)
-      const [woLo, woHi] = origMain.get(m.id) ?? widened.find(w => w.id === m.id)!.orig
+      const [woLo, woHi] = origMain.get(m.id)!
       return nodes.some(o => {
-        if (moved.has(o.id)) return false
+        if (ids.has(o.id)) return false
         const [qLo, qHi] = mainIv(o), [qcLo, qcHi] = crossIv(o)
         return iv(mLo, mHi, qLo, qHi) && !iv(woLo, woHi, qLo, qHi) && iv(mcLo, mcHi, qcLo, qcHi)
       })
