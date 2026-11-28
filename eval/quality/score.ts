@@ -6,16 +6,46 @@ import type { RenderedLayout } from '../../src/agent/types.ts'
 
 /** Misleading-route classes and caption conflicts: each is a reader-visible
  * defect on a real diagram (docs/contributing/diagram-quality.md, "What we detect"). */
-export const FINDINGS = ['touches', 'sharedRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts'] as const
+export const FINDINGS = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts'] as const
 export type Finding = typeof FINDINGS[number]
 
 export interface Score extends Record<Finding, number> { crossings: number; bends: number; area: number }
+
+/** Route clearance (px): unrelated routes this close along a run read as one. */
+const CLEARANCE = 4
+/** Minimum shared extent (px) for two runs to read as running together. */
+const NEAR_RUN_EXTENT = 20
+
+/** Pairs of parallel runs of unrelated visible routes (no shared endpoint)
+ * closer than the route clearance but not touching, along at least
+ * NEAR_RUN_EXTENT px: a near-contact a reader cannot tell apart. */
+export function nearRuns(layout: RenderedLayout): number {
+  type Run = { from: string; to: string; fixed: number; lo: number; hi: number; vertical: boolean }
+  const runs: Run[] = []
+  for (const e of layout.edges) {
+    if (e.visibility === 'hidden') continue
+    for (let i = 1; i < e.path.length; i++) {
+      const [ax, ay] = e.path[i - 1]!, [bx, by] = e.path[i]!
+      if (ax === bx && ay !== by) runs.push({ from: e.from, to: e.to, fixed: ax, lo: Math.min(ay, by), hi: Math.max(ay, by), vertical: true })
+      else if (ay === by && ax !== bx) runs.push({ from: e.from, to: e.to, fixed: ay, lo: Math.min(ax, bx), hi: Math.max(ax, bx), vertical: false })
+    }
+  }
+  let count = 0
+  for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
+    const a = runs[i]!, b = runs[j]!
+    if (a.vertical !== b.vertical || a.from === b.from || a.to === b.to || a.from === b.to || a.to === b.from) continue
+    const gap = Math.abs(a.fixed - b.fixed)
+    if (gap > 0.5 && gap < CLEARANCE && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= NEAR_RUN_EXTENT) count++
+  }
+  return count
+}
 
 export function score(layout: RenderedLayout): Score {
   const q = measureQuality(layout)
   return {
     touches: q.routeContacts?.touches ?? 0,
     sharedRuns: q.routeContacts?.overlaps ?? 0,
+    nearRuns: nearRuns(layout),
     borderRuns: q.routeClearance?.borderRuns ?? 0,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
     cornerEnds: q.routeClearance?.cornerEnds ?? 0,
