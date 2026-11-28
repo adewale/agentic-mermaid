@@ -36,6 +36,16 @@ function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
 /** Occupied paint on a continuous orthogonal shaft. SVG butt caps end at the
  * terminal coordinate; a right-angle miter fills the half-width square at
  * its vertex. Unresolved widths, curved and dashed paths have no such model. */
+/** Whether a written shaft of a route along `points` meets a group's header
+ * band paint other than by the one admitted crossing: a vertical shaft of a
+ * route entering or leaving the group, edge to edge beside the title
+ * (crossesHeaderBesideTitle). Placement admission reads this for every
+ * staged shaft. */
+export function shaftBreaksHeader(shaft: AxisAlignedBox, band: AxisAlignedBox, group: PositionedGroup, points: readonly Point[], style: object): boolean {
+  return boxesMeet(shaft, band) && !(shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0 && points.length > 1
+    && crossesHeaderBesideTitle(group, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style))
+}
+
 export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle): AxisAlignedBox[] | undefined {
   if (edge.style === 'invisible') return []
   if (edge.curve || style.edgeBendRadius || edge.animate || edge.style === 'dotted') return undefined
@@ -321,8 +331,7 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
       // with header paint is refused.
       for (let h = 0; h < headers.length; h++) {
         if (!pay(1)) return false
-        if (boxesMeet(shaft, headers[h]!) && !(shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0
-          && crossesHeaderBesideTitle(headerGroups[h]!, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style))) return false
+        if (shaftBreaksHeader(shaft, headers[h]!, headerGroups[h]!, points, style)) return false
       }
       for (const peer of edges) {
         if (peer === edge) continue

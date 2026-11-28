@@ -17,7 +17,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { MAX_PREFERENCE_EDGES, MAX_PREFERENCE_NODES } from '../route-geometry.ts'
 import { STROKE_WIDTHS } from '../../styles.ts'
 
-import { finiteBox, boxesMeet, edgeInk, type GraphPaintStyle as PortLaneStyle } from '../graph-paint-support.ts'
+import { finiteBox, boxesMeet, edgeInk, shaftBreaksHeader, type GraphPaintStyle as PortLaneStyle } from '../graph-paint-support.ts'
 
 export function withinPortLaneBudget(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[]): boolean {
   if (nodes.length > MAX_PREFERENCE_NODES || edges.length > MAX_PREFERENCE_EDGES) return false
@@ -92,7 +92,7 @@ export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readon
         if (route.label && (!work() || boxesMeet(box, route.label))) return false
       }
     }
-    return portLaneHeadersClear(nodes, edges, beforeNodes, beforeEdges, groups, ink, card, work)
+    return portLaneHeadersClear(nodes, edges, beforeNodes, beforeEdges, groups, ink, card, work, style)
   } catch {
     // Invalid/unsupported artwork is handled by the mandatory final gate.
     // This optional cosmetic pass must not publish an unproved replacement.
@@ -122,7 +122,7 @@ function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge
  * the whole frame conservatively, as in the shared lane predictor. Unchanged
  * pre-existing defects remain for the final gate; every changed subject must
  * clear the band, including old contacts of a route that the move rewrites. */
-function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean): boolean {
+function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean, style: PortLaneStyle): boolean {
   const changedNodes = nodes.filter((node, index) => node.x !== beforeNodes[index]!.x || node.y !== beforeNodes[index]!.y)
   const changedEdges = edges.filter((edge, ordinal) => edge.style !== 'invisible' && routeChanged(edge, beforeEdges[ordinal]!))
   const clear = (group: PositionedGroup): boolean => {
@@ -145,7 +145,7 @@ function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly 
         for (const edge of changedEdges) {
           const supports = ink(edge)
           if (!supports) return false
-          for (const support of supports.shafts) if (!work() || boxesMeet(support, band)) return false
+          for (const support of supports.shafts) if (!work() || shaftBreaksHeader(support, band, group, edge.points, style)) return false
           for (const marker of supports.markers) if (!work() || !finiteBox(marker.bounds) || boxesMeet(marker.bounds, band)) return false
         }
       }

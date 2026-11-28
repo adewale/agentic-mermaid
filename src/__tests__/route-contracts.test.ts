@@ -29,7 +29,7 @@ import { certifyScenePaint } from '../scene/paint-certification.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
-import { labelSeatPaintContext, labelShafts } from '../layout/graph-paint-support.ts'
+import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { clonePositioned } from '../experimental/position-cache.ts'
 import { denseLabelSeats } from '../layout/label-seat-search.ts'
@@ -345,6 +345,22 @@ describe('route proposal crossing consistency', () => {
         && Math.max(a.y, b.y) > 100 && Math.min(a.y, b.y) < 128
       expect(enters).toBe(false)
     }
+  })
+
+  // Port-lane admission (alignPortLanes) and label-seat paint admission read
+  // one header rule: a route entering or leaving a group may cross its band
+  // vertically beside the title; any other shaft meeting the band is refused.
+  it.each([
+    ['enters beside the title', 168, [{ x: 168, y: 40 }, { x: 168, y: 160 }], false],
+    ['enters through the title', 120, [{ x: 120, y: 40 }, { x: 120, y: 160 }], true],
+    ['passes a group it neither enters nor leaves', 168, [{ x: 168, y: 40 }, { x: 168, y: 260 }], true],
+  ] as const)('port-lane header admission: a vertical shaft that %s', (_case, x, points, breaks) => {
+    const style = resolveRenderStyle({})
+    const group: PositionedGroup = { id: 'G', label: 'Title', x: 100, y: 100, width: 80, height: 120, headerHeight: 28, labelBlock: graphEdgeTextBlock('Title', style), children: [] }
+    const band = { x0: 100, y0: 100, x1: 180, y1: 128 }
+    expect(shaftBreaksHeader({ x0: x - 0.5, y0: 40, x1: x + 0.5, y1: 160 }, band, group, points, style)).toBe(breaks)
+    // A horizontal shaft inside the band never crosses it.
+    expect(shaftBreaksHeader({ x0: 110, y0: 113.5, x1: 170, y1: 114.5 }, band, group, points, style)).toBe(true)
   })
 
   it('keeps settled reciprocal labels as obstacles in the final closure and its auditor', () => {
