@@ -46,7 +46,6 @@ import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
 import type { DiamondFacet, Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote, RenderOptions, RouteClass } from './types.ts'
 import {
-  alignForkRejoinPeerCenters,
   alignLayerNodes,
   alignPortLanes,
   applyParallelDuplicateLanes,
@@ -1332,9 +1331,6 @@ function hasParallelPair(edges: readonly Pick<PositionedEdge, 'source' | 'target
   return false
 }
 
-/** Bends the centering pass may add, across both of its steps. */
-const CENTERING_BENDS = 2
-
 /** A cosmetic centering proposal owns only coordinates, routes and label anchors.
  * Capture those channels on its first actual move; authored data, prepared text,
  * groups and certificates are neither copied nor replaced. */
@@ -1385,30 +1381,13 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { alignPortLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.style, c.terminals) },
   },
   {
-    id: 'centerPeerBarycenters', proposal: true, doc: 'center fork/rejoin hubs and peer fan-in/fan-out trunks over their peer barycenters (#57/#61)',
+    id: 'centerPeerBarycenters', proposal: true, doc: 'center peer fan-in/fan-out trunks over their peer barycenters (#57/#61)',
     after: ['alignPortLanes'], mutates: ['positions', 'edges'],
-    mayChangeMetrics: { symErr: 'improve-only', bends: { worsenBy: CENTERING_BENDS } },
+    mayChangeMetrics: { symErr: 'improve-only', bends: { worsenBy: 2 } },
     run: c => {
-      // Each step is a proposal of its own: a step that worsens symmetry, or
-      // leaves the pass more bends than its budget, restores the geometry
-      // before that step alone, so a rejected peer step keeps a good fork/
-      // rejoin step. The returned rollback restores the geometry before both.
-      let start: PassMetrics | undefined, rollback: (() => void) | undefined
-      const step = (move: (checkpoint: () => void) => void): void => {
-        let before: PassMetrics | undefined, undo: (() => void) | undefined
-        move(() => {
-          if (undo) return
-          before = measureLayoutPass(c, ['symErr', 'bends'])
-          start ??= before
-          undo = checkpointCentering(c)
-          rollback ??= undo
-        })
-        if (!undo) return
-        const after = measureLayoutPass(c, ['symErr', 'bends'])
-        if (after.symErr! > before!.symErr! + 1e-6 || after.bends! > start!.bends! + CENTERING_BENDS + 1e-6) undo()
-      }
-      step(checkpoint => alignForkRejoinPeerCenters(c.nodes, c.edges, c.groups, c.graph, c.style, checkpoint))
-      step(checkpoint => centerPeerBarycenters(c.nodes, c.edges, c.groups, c.graph, c.style, checkpoint))
+      // A rejected budget restores the geometry before the first move.
+      let rollback: (() => void) | undefined
+      centerPeerBarycenters(c.nodes, c.edges, c.groups, c.graph, c.style, () => { rollback ??= checkpointCentering(c) })
       return rollback
     },
   },

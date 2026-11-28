@@ -1,5 +1,5 @@
 // Post-ELK geometry passes. Keep orchestration in layout-engine.ts and pass ownership here.
-export { equalizePeerNodeDimensions, centerPeerBarycenters, alignForkRejoinPeerCenters } from './peers.ts'
+export { equalizePeerNodeDimensions, centerPeerBarycenters } from './peers.ts'
 export { honorLinkRankDistance, type LinkRankFallback } from './rank-distance.ts'
 export { reanchorOffOutlineEndpoints, rerouteEdgesThroughNodes, repairInwardEndpointApproaches } from './obstacle-routing.ts'
 export { applySymmetricFanoutEmissions } from './fanout.ts'

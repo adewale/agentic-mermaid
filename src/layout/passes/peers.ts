@@ -410,9 +410,7 @@ export function centerPeerBarycenters(
       // the hub only translates on the cross axis and re-anchors through its exact
       // forward port, so a DECISION diamond fan-in/fan-out/mixed hub now squares up
       // on its peer barycenter instead of reverting to ELK's off-centre placement.
-      // Composes with the passes that already touch diamonds: alignForkRejoinPeerCenters
-      // (runs earlier; a diamond fork→3 rect peers→rejoin) leaves the hub ON its
-      // barycenter, so this pass finds delta≈0 and no-ops there; applySymmetricFanoutEmissions
+      // Composes with the pass that already touches diamonds: applySymmetricFanoutEmissions
       // (runs later) re-spreads a small diamond fan-out around wherever the hub lands,
       // and a free small fan-out is dropped from the anchored set below so it doesn't
       // fight that pass.
@@ -473,82 +471,5 @@ export function centerPeerBarycenters(
       moveHub(nodeMap.get(hubId), outPeers, inPeers)
     }
     if (!moved) break
-  }
-}
-
-export function alignForkRejoinPeerCenters(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  graph: MermaidGraph,
-  style: LabelMetricsStyle,
-  beforeMove?: () => void,
-): void {
-  const reaches = graphReachability(graph.edges)
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  const bySource = new Map<string, PositionedEdge[]>()
-  for (const edge of edges) {
-    if (!positionedEdgeForwardish(edge, nodeMap, graph.direction)) continue
-    if (!bySource.has(edge.source)) bySource.set(edge.source, [])
-    bySource.get(edge.source)!.push(edge)
-  }
-  const forwardIndegree = (id: string): number => edges.filter(edge =>
-    edge.target === id && positionedEdgeForwardish(edge, nodeMap, graph.direction)).length
-  const forwardOutgoing = (id: string): PositionedEdge[] => edges.filter(edge =>
-    edge.source === id && edge.target !== id && positionedEdgeForwardish(edge, nodeMap, graph.direction))
-  const ownedForwardClosure = (root: PositionedNode, initial: ReadonlySet<string>): PositionedNode[] => {
-    const out: PositionedNode[] = []
-    const seen = new Set(initial)
-    const queue = [root]
-    while (queue.length > 0) {
-      const node = queue.shift()!
-      if (seen.has(node.id)) continue
-      seen.add(node.id)
-      out.push(node)
-      for (const edge of forwardOutgoing(node.id)) {
-        const next = nodeMap.get(edge.target)
-        if (!next || seen.has(next.id)) continue
-        if (forwardIndegree(next.id) === 1) queue.push(next)
-      }
-    }
-    return out
-  }
-
-  for (const [sourceId, outgoing] of bySource) {
-    if (outgoing.length !== 3) continue
-    const source = nodeMap.get(sourceId)
-    if (!source || source.shape !== 'diamond' || nodeInsideGroups(source, groups)) continue
-    const sorted = [...outgoing].sort((a, b) => nodeCrossCenter(nodeMap.get(a.target)!, graph.direction) - nodeCrossCenter(nodeMap.get(b.target)!, graph.direction))
-    const targets = sorted.map(edge => nodeMap.get(edge.target)).filter((node): node is PositionedNode => !!node)
-    if (targets.length !== sorted.length) continue
-    if (!targets.every(target => target.shape === 'rectangle' && !nodeInsideGroups(target, groups))) continue
-    if (!sameFlowLayer(targets, graph.direction, 28)) continue
-    let peer = true
-    for (let i = 0; i < targets.length; i++) for (let j = 0; j < targets.length; j++) {
-      if (i !== j && reaches(targets[i]!.id, targets[j]!.id)) peer = false
-    }
-    if (!peer) continue
-
-    const childOut = targets.map(target => forwardOutgoing(target.id))
-    if (!childOut.every(list => list.length === 1)) continue
-    const rejoinId = childOut[0]![0]!.target
-    if (!childOut.every(list => list[0]!.target === rejoinId)) continue
-    const rejoin = nodeMap.get(rejoinId)
-    if (!rejoin || nodeInsideGroups(rejoin, groups)) continue
-
-    const movedIds = new Set(targets.map(target => target.id))
-    for (const node of ownedForwardClosure(rejoin, movedIds)) movedIds.add(node.id)
-    if ([...movedIds].some(id => {
-      const node = nodeMap.get(id)
-      return !node || nodeInsideGroups(node, groups)
-    })) continue
-
-    const rowCenter = (nodeCrossCenter(targets[0]!, graph.direction) + nodeCrossCenter(targets[targets.length - 1]!, graph.direction)) / 2
-    const delta = nodeCrossCenter(source, graph.direction) - rowCenter
-    if (Math.abs(delta) <= 0.5) continue
-    if (!crossShiftSafe(movedIds, nodes, edges, graph.direction, delta, style)) continue
-    layoutDebug('[fork-rejoin] center', source.id, 'peer island by', delta.toFixed(1))
-    beforeMove?.()
-    shiftNodeSetCross(movedIds, nodes, edges, graph.direction, delta)
   }
 }
