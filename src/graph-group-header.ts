@@ -53,11 +53,16 @@ export function routeBreaksHeader(points: readonly Point[], group: Pick<Position
   const start = points[0]!, end = points.at(-1)!
   const inBand = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + height
   if (inBand(start) || inBand(end)) return true
-  const banded = { ...group, headerHeight: height }
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!
-    if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) continue
-    if (a.x !== b.x || !crossesHeaderBesideTitle(banded, start, end, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)) return true
-  }
+  for (let i = 1; i < points.length; i++) if (runBreaksHeader(group, height, start, end, points[i - 1]!, points[i]!, style)) return true
   return false
+}
+
+/** Whether the run `a`-`b` of a route from `start` to `end` breaks the header
+ * rule for `group`'s band of `height`: it meets the band's open interior
+ * other than by crossesHeaderBesideTitle. A producer proving one run (a lane)
+ * reads this; routeBreaksHeader applies it to every run of a route. */
+export function runBreaksHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, height: number, start: Point, end: Point, a: Point, b: Point, style: object): boolean {
+  if (!(height > 0) || !(group.width > 0)) return false
+  if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) return false
+  return a.x !== b.x || !crossesHeaderBesideTitle({ ...group, headerHeight: height }, start, end, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)
 }

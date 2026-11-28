@@ -1,4 +1,4 @@
-import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
+import { runBreaksHeader } from '../graph-group-header.ts'
 import { routeChannelMayBlock } from '../shared/route-channel-geometry.ts'
 import { nodeLaneIndexForQuery, nodeLaneCell } from '../shared/node-lane-index.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
@@ -221,13 +221,15 @@ function collectLaneBlockers(
       // retained band is absent, the whole frame remains a conservative block.
       const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
       const invalid = !Number.isFinite(height) || height < 0
-      const crossLo = axis.cross === 'x' ? group.x : group.y
-      const crossHi = crossLo + (axis.cross === 'x' ? group.width : height)
-      const headerLo = axis.main === 'x' ? group.x : group.y
-      const headerHi = headerLo + (axis.main === 'x' ? group.width : height)
-      if (invalid || height > 0 && group.width > 0 && c > crossLo && c < crossHi
-        && Math.min(mainHi, headerHi) > Math.max(mainLo, headerLo)
-        && !(axis.main === 'y' && edge.points.length > 1 && crossesHeaderBesideTitle(group, edge.points[0]!, edge.points.at(-1)!, c, mainLo, mainHi, ctx.style))) {
+      const a = axis.main === 'x' ? { x: mainLo, y: c } : { x: c, y: mainLo }, b = axis.main === 'x' ? { x: mainHi, y: c } : { x: c, y: mainHi }
+      // The crossing beside the title is judged on the edge's own ends; a
+      // lane proved for an edge without a route, or against the whole-frame
+      // stand-in for an absent band, admits none (with no retained title
+      // block, crossesHeaderBesideTitle refuses it).
+      const routed = edge.points.length > 1
+      const start = routed ? edge.points[0]! : a, end = routed ? edge.points.at(-1)! : b
+      const banded = routed && group.headerHeight !== undefined ? group : { ...group, labelBlock: undefined }
+      if (invalid || mainHi > mainLo && runBreaksHeader(banded, height, start, end, a, b, ctx.style)) {
         if (firstOnly) return true
         blockers!.push({ kind: 'group-header', id: group.id })
       }
