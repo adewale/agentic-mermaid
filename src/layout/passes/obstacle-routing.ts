@@ -440,11 +440,11 @@ const TERMINAL_STUB = 12
  * orthogonal and simple, clears every card (exact shapes) and its own card's
  * box, clears every title band, and has fewer invalid approaches than before.
  * Bundle-owned routes and self-loops keep their own owners. Fires only on an
- * invalid approach, which no certified layout has. A `residual` call, made
- * after marker terminals are repaired, also tries a halfway jog that keeps
- * the clear point's own arrival axis (the point may be the far endpoint).
+ * invalid approach, which no certified layout has. Runs after marker
+ * terminals are repaired, and also tries a halfway jog that keeps the clear
+ * point's own arrival axis (the point may be the far endpoint).
  */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, residual = false, style: LabelMetricsStyle = DEFAULT_STYLE): number {
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
   const outsideBox = (point: Point, node: PositionedNode): boolean =>
@@ -486,7 +486,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
           // own arrival along the same axis (it may be the far endpoint);
           // or a stub out of the side first when the point is not beyond it.
           const tails = gap >= TERMINAL_STUB
-            ? [[port, at(beyond[along], port[cross]), beyond], ...(residual ? [[port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]] : [])]
+            ? [[port, at(beyond[along], port[cross]), beyond], [port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]]
             : [[port, at(port[along] + sign * TERMINAL_STUB, port[cross]), at(port[along] + sign * TERMINAL_STUB, beyond[cross]), beyond]]
           for (const tail of tails) {
             const trial = simplifyPolyline([...tail, ...oriented.slice(j + 1)])
