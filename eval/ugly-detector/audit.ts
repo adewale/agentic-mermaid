@@ -25,6 +25,7 @@ import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
 import { detect, parseSvg, detectPngPixels, detectAscii, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
+import { extractOfficialCorpus } from '../shared/official-fences.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -47,6 +48,22 @@ function filesUnder(dir: string, extension: string): string[] {
     })
 }
 
+/** Official examples the audit skips, with the reason. */
+export const officialSkipped: string[] = []
+
+function officialSkipReason(source: string): string | undefined {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) return undefined
+  try {
+    const layout = layoutMermaid(parsed.value)
+    if (layout.nodes.length === 0 && layout.edges.length === 0 && layout.groups.length === 0) return 'declares options only; nothing is drawn'
+    renderMermaidSVG(source)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'RenderConfigError') return `refused by the default security mode (${error.message.split(';')[0]})`
+  }
+  return undefined
+}
+
 /** Enroll every authored eval .mmd automatically so a new repository corpus
  * cannot sit outside the quality gate merely because this roster was not
  * hand-edited. Code-defined scenarios and terminal goldens remain explicit
@@ -65,6 +82,16 @@ export function collectCorpusDiagrams(): Diagram[] {
       name,
       source: readFileSync(path, 'utf8'),
     })
+  }
+  // The official syntax examples at the pinned Mermaid revision are real
+  // diagrams in every family (eval/quality/real-diagrams.ts). A page fragment
+  // that declares only options draws nothing, and an example whose Mermaid
+  // config the default security mode refuses is a configuration refusal, not
+  // a render: neither has a drawing to audit, so both are listed and skipped.
+  for (const fence of extractOfficialCorpus()) {
+    const skip = officialSkipReason(fence.source)
+    if (skip) officialSkipped.push(`${fence.id}: ${skip}`)
+    else out.push({ corpus: 'official', name: fence.id, source: fence.source })
   }
   for (const sub of ['ascii', 'unicode'] as const) {
     const dir = join(root, 'src', '__tests__', 'testdata', sub)
@@ -233,7 +260,8 @@ function main(): void {
   }
   console.log('—'.repeat(64))
   console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${soft.length} soft · ${errors.length} render-errors`)
-  console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters\n`)
+  console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters`)
+  console.log(`official examples skipped: ${officialSkipped.length ? officialSkipped.join('; ') : 'none'}\n`)
 
   if (hard.length) {
     console.log('HARD findings (a finished render must have zero):')
