@@ -62,7 +62,6 @@ import {
   type LinkRankFallback,
   markCorankFanInBundles,
   repairInwardEndpointApproaches,
-  repairResidualDiagonals,
   rerouteEdgesThroughNodes,
   translateGeometryToNonNegativeOrigin,
 } from './layout/passes/index.ts'
@@ -1495,7 +1494,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { applyRouteContracts({ nodes: c.nodes, edges: c.edges, groups: c.groups, terminals: c.terminals }, c.graph, c.bundled, c.style, undefined) },
   },
   {
-    id: 'rerouteEdgesThroughNodes', doc: 're-route an edge left running through a node by a node-mover (honorLinkRankDistance/alignPortLanes) around the obstacle, restore protected marker leads, and square a residual diagonal, all before label placement (edge-only, freeze-safe)',
+    id: 'rerouteEdgesThroughNodes', doc: 're-route an edge left running through a node by a node-mover (honorLinkRankDistance/alignPortLanes) around the obstacle, and restore protected marker leads, all before label placement (edge-only, freeze-safe)',
     after: ['applyRouteContracts'], mutates: ['edges'],
     run: c => {
       const rerouted = rerouteEdgesThroughNodes(c.nodes, c.edges, c.graph, undefined, c.groups, c.terminals, c.style)
@@ -1503,7 +1502,6 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
       repairInwardEndpointApproaches(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), false, c.style)
       repairMarkerTerminals({ nodes: c.nodes, edges: c.edges, groups: c.groups }, c.graph, c.style)
       repairInwardEndpointApproaches(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), true, c.style)
-      repairResidualDiagonals(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), c.style)
     },
   },
   {
