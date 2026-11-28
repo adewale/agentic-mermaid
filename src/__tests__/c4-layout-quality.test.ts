@@ -11,6 +11,7 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { C4RouteWorkLimitError } from '../c4/routing.ts'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
+import { groupRespectFindings } from '../family-rubric.ts'
 
 interface Box { x: number; y: number; width: number; height: number }
 const overlaps = (a: Box, b: Box) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > .01 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > .01
@@ -117,6 +118,18 @@ describe('C4 measured pixel layout quality', () => {
     }
   })
 
+  // A relationship between two cards of one boundary stays inside the
+  // innermost boundary holding both, and none passes through a boundary that
+  // holds neither of its ends. Official fence #4: API Application ->
+  // Database left Big Bank plc; #0: two routes left BankBoundary0 and one
+  // passed through BankBoundary2.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s keeps every relationship within its boundaries', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    expect(groupRespectFindings(layoutMermaid(parsed.value))).toEqual([])
+  })
+
   // mermaid#7492: Web Application -> E-Mail System left the boundary westward
   // on the faces facing each other and circled the canvas (4.35x its ports'
   // distance) although a route out past the header band's end is short.
@@ -128,11 +141,14 @@ describe('C4 measured pixel layout quality', () => {
   // outside the route already in the left gutter, so its face trial went
   // round the right of the canvas; Mobile App ->
   // Accounts Summary Controller must pass round an end of the API
-  // Application header band, so every route it has is at least 2.8x.
+  // Application header band, so every route it has is at least 2.8x. Mobile
+  // App -> Sign In Controller must pass round an end too; it leaves by Mobile
+  // App's free right face and passes the right end with three bends (2.18x),
+  // which costs less than four bends round the left end.
   test.each([
     ['fixture/mermaid-7492.mmd', []],
     ['c4:official-syntax/c4.md#1', ['c4-rel-3']],
-    ['c4:official-syntax/c4.md#2', ['c4-rel-8']],
+    ['c4:official-syntax/c4.md#2', ['c4-rel-7', 'c4-rel-8']],
     ['c4:official-syntax/c4.md#3', []],
   ] as const)('%s: relationships take short clear routes instead of detouring', (id, forced: readonly string[]) => {
     const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
@@ -146,6 +162,20 @@ describe('C4 measured pixel layout quality', () => {
       return ratio > 2 ? [`${edge.id} ${ratio.toFixed(2)}x`] : []
     })
     expect(detours).toEqual([])
+  })
+
+  // Relationship faces are chosen by one route search over the planned faces
+  // and every free face of each end. mermaid-v13#997: User -> Ext faced Ext's
+  // left face across the boundary and needed four bends round Web and DB,
+  // which was short enough (under 1.5x) never to try another face; entering
+  // Ext from below needs two.
+  test('a relationship takes the free faces with the cheapest route in one search (mermaid-v13#997)', () => {
+    const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === 'fixture/mermaid-v13-997.mmd')!.source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value), edge = layout.edges.find(item => item.from === 'u' && item.to === 'x')!
+    const target = layout.nodes.find(node => node.id === 'x')!, end = edge.path.at(-1)!
+    expect(edge.path.length - 2).toBeLessThanOrEqual(2)
+    expect(end[1]).toBeCloseTo(target.y + target.h, 1)
   })
 
   test('the official deployment fence draws no two relationships along one line', () => {

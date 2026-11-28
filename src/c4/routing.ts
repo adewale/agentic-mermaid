@@ -5,11 +5,10 @@ import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGra
 import type { planC4Identity } from './identity.ts'
 import type { C4Box } from './placement.ts'
 import { simplifyPolyline, applyRouteContracts, separateEdgeLabelPills, closeRouteContracts, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-contracts.ts'
-import { orthogonalFallback, routeOrthogonal, routeStraight, type RouterBox, type RouterDirection } from '../layout/orthogonal-router.ts'
+import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterBox, type RouterDirection, type RouterPort } from '../layout/orthogonal-router.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
 import { denseLabelSeats } from '../layout/label-seat-search.ts'
-import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 
 type Side = 'T' | 'R' | 'B' | 'L'
 interface Rect { x: number; y: number; width: number; height: number }
@@ -100,37 +99,27 @@ const ROUTE_WORK = 400_000
 /** Running off the preferred corridors costs this share of the run's length:
  * enough to settle equal routes on a corridor, never worth a bend. */
 const OFF_CORRIDOR = 0.05
-/** A crossing costs as much as a modest detour, never a bend. */
-const CROSSING = 150
-/** A route longer than this many times the distance between its ports is a
- * detour worth trying other faces for. */
-export const C4_DETOUR = 1.5
-/** The ratio from which a face trial is always kept: a route this long
- * circles the canvas (mermaid#7492). Trials below it are kept only where
- * the final captions and arrowheads collide no more than without them. */
-export const C4_CIRCLING_DETOUR = 3
+/** A bend costs as much as this many pixels of route, so a much shorter
+ * route may turn once more, and a crossing costs as much as a bend: a route
+ * turns once more rather than cross another, and crosses rather than turn
+ * twice. */
+const BEND = 1_000, CROSSING = BEND
 /** Lines beyond the outermost obstacle on each side, OUTER_PITCH apart
  * (the routes' separation). */
-const OUTER_LINES = 4, OUTER_PITCH = 8
-/** What one bend costs when comparing faces, in pixels of route. */
-const DETOUR_BEND = 200
-/** Grid steps all of one diagram's detour retries may check together. */
-const DETOUR_WORK = 200_000
-const DETOUR_SPENT = Symbol('C4 detour budget spent')
+const OUTER_LINES = 8, OUTER_PITCH = 8
+/** How far each wall of a boundary reaches out past its frame line. */
+const WALL = 2
+/** How far a route kept inside its boundaries keeps off the cards it passes. */
+const ROUTE_CLEARANCE = 4
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
-const routeLength = (points: readonly Point[]): number => points.slice(1).reduce((sum, point, index) => sum + Math.abs(point.x - points[index]!.x) + Math.abs(point.y - points[index]!.y), 0)
 
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, detour = C4_DETOUR): void {
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>): void {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
-  let work = 0, detourWork = 0, detouring = false
-  // Trying other faces for a detour spends its own budget: running out ends
-  // the trying, never the diagram.
-  const charge = () => {
-    if (detouring) { if (++detourWork > DETOUR_WORK) throw DETOUR_SPENT; return }
-    if (++work > ROUTE_WORK) throw new C4RouteWorkLimitError()
-  }
+  const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
+  let work = 0
+  const charge = () => { if (++work > ROUTE_WORK) throw new C4RouteWorkLimitError() }
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
     let distance = lane
@@ -146,6 +135,21 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   }
   const box = (node: PositionedNode, padX = 0, padY = 0): RouterBox => ({ x0: node.x - padX, y0: node.y - padY, x1: node.x + node.width + padX, y1: node.y + node.height + padY })
   const physical = physicalObstacles.map(node => box(node))
+  // A relationship between two cards of one boundary stays inside the
+  // innermost boundary holding both: its frame is a wall the route may not
+  // cross. A boundary holding neither end is in the way as a whole.
+  const containers = [...boxes.values()].filter(item => item.container)
+  const holds = (frame: C4Box, item: C4Box) => frame.id !== item.id && contains(frame, item)
+  const boundaryWalls = (source: C4Box, target: C4Box): RouterBox[] => {
+    const result: RouterBox[] = []
+    for (const frame of containers) if (frame.id !== source.id && frame.id !== target.id && !holds(frame, source) && !holds(frame, target)) result.push({ x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + frame.height })
+    const common = source.container || target.container ? undefined : containers.filter(frame => holds(frame, source) && holds(frame, target)).sort((a, b) => a.width * a.height - b.width * b.height)[0]
+    if (common) {
+      const x0 = common.x, y0 = common.y, x1 = common.x + common.width, y1 = common.y + common.height
+      result.push({ x0: x0 - WALL, y0: y0 - WALL, x1: x1 + WALL, y1: y0 }, { x0: x0 - WALL, y0: y1, x1: x1 + WALL, y1: y1 + WALL }, { x0: x0 - WALL, y0, x1: x0, y1 }, { x0: x1, y0, x1: x1 + WALL, y1 })
+    }
+    return result
+  }
   // Routes cross boundary frames but never run along one, where it would
   // vanish into the frame's outline, and keep off the lines of routes
   // already drawn where they can.
@@ -193,60 +197,85 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // route only keeps clear of actual cards and opaque headers, and the
     // final label allocator places the retained label.
     const padX = (edge.labelBlock?.width ?? 0) / 2 + 10, padY = (edge.labelBlock?.height ?? 0) / 2 + 8
-    const padded = physicalObstacles.map(node => node.id === edge.source || node.id === edge.target ? box(node) : box(node, padX, padY))
-    const attempt = (startSide: Side, endSide: Side, start: Point, end: Point) => {
-      const corridor = startSide === 'R' || startSide === 'L'
-        ? Math.max(24, ...pair.map(item => (item.edge.labelBlock?.width ?? 0) + 32))
-        : Math.max(24, ...pair.map(item => (item.edge.labelBlock?.height ?? 0) + 24))
-      const shift = (pair.indexOf(plan) - (pair.length - 1) / 2) * corridor
-      const startExit = exit(start, startSide, startSign, Math.max(lane, terminal.start ? terminal.start + (style.edgeBendRadius ?? 0) : 0), source.id)
-      const endExit = exit(end, endSide, endSign, Math.max(lane, terminal.end ? terminal.end + (style.edgeBendRadius ?? 0) : 0), target.id)
-      // C4 owns the physical face choice, the port leads and the corridors it
-      // prefers: midway between the two leads, shifted apart for repeated
-      // interactions between one pair, and for a self-interaction a loop wide
-      // enough for its label. The shared router finds the route around every
-      // card and header band.
-      const preferred = source.id === target.id
-        ? { x: [source.x + source.width + lane + (edge.labelBlock?.width ?? 0) / 2], y: [source.y + source.height + lane + (edge.labelBlock?.height ?? 0) / 2] }
-        : startSide === 'R' || startSide === 'L' ? { x: [(startExit.x + endExit.x) / 2 + shift], y: [] } : { x: [], y: [(startExit.y + endExit.y) / 2 + shift] }
-      // A face trial also has lines beyond everything the route keeps off, a
-      // route separation apart, so it can pass round the outside of routes
-      // already drawn in the outermost gutter (official fence #2). Only
-      // trials have them: they search their own budget, and the extra lines
-      // would cost every first route search work.
-      const outer = { x: [] as number[], y: [] as number[] }
-      if (detouring) {
-        const [x0, y0, x1, y1] = [Math.min(...padded.map(b => b.x0)), Math.min(...padded.map(b => b.y0)), Math.max(...padded.map(b => b.x1)), Math.max(...padded.map(b => b.y1))]
-        for (let k = 1; k <= OUTER_LINES; k++) { outer.x.push(x0 - k * OUTER_PITCH, x1 + k * OUTER_PITCH); outer.y.push(y0 - k * OUTER_PITCH, y1 + k * OUTER_PITCH) }
+    // An end's own cards, and the header bands of the boundaries holding
+    // either end, which its leads run up against, keep their true size.
+    const walls = boundaryWalls(source, target)
+    const own = new Set([edge.source, edge.target])
+    for (const frame of containers) if (holds(frame, source) || holds(frame, target)) own.add(headerOf.get(frame.id)!)
+    const padded = [...physicalObstacles.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...walls]
+    const lead = (point: Point, side: Side, sign: number, owner: string, length: number) => exit(point, side, sign, Math.max(lane, length ? length + (style.edgeBendRadius ?? 0) : 0), owner)
+    const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+    const startExit = lead(start, startSide, startSign, source.id, terminal.start), endExit = lead(end, endSide, endSign, target.id, terminal.end)
+    const corridor = startSide === 'R' || startSide === 'L'
+      ? Math.max(24, ...pair.map(item => (item.edge.labelBlock?.width ?? 0) + 32))
+      : Math.max(24, ...pair.map(item => (item.edge.labelBlock?.height ?? 0) + 24))
+    const shift = (pair.indexOf(plan) - (pair.length - 1) / 2) * corridor
+    // C4 owns the physical face choice, the port leads and the corridors it
+    // prefers: midway between the two leads, shifted apart for repeated
+    // interactions between one pair, and for a self-interaction a loop wide
+    // enough for its label. The shared router finds the route around every
+    // card and header band.
+    const preferred = source.id === target.id
+      ? { x: [source.x + source.width + lane + (edge.labelBlock?.width ?? 0) / 2], y: [source.y + source.height + lane + (edge.labelBlock?.height ?? 0) / 2] }
+      : startSide === 'R' || startSide === 'L' ? { x: [(startExit.x + endExit.x) / 2 + shift], y: [] } : { x: [], y: [(startExit.y + endExit.y) / 2 + shift] }
+    const leave = startSign > 0 ? DIRECTION[startSide] : REVERSE[DIRECTION[startSide]]
+    const arrive = REVERSE[endSign > 0 ? DIRECTION[endSide] : REVERSE[DIRECTION[endSide]]]
+    // The planned faces, and for a relationship between two cards neither of
+    // which holds the other, every face of each end that no other
+    // relationship uses, at its centre: one search takes the cheapest route
+    // through any of them, for example out of a boundary whose header band
+    // blocks the facing faces (mermaid#7492), where the planned faces would
+    // circle the canvas.
+    const choosing = source.id !== target.id && startSign > 0 && endSign > 0
+    const free = (item: C4Box, side: Side) => !counts.has(`${item.id}\0${side}`) && !claimed.has(`${item.id}\0${side}`)
+    const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number) => {
+      const result = [{ side: planned, port: { point: at, direction: leaving ? leave : arrive, stub: apart(at, tip) } as RouterPort }]
+      if (choosing) for (const side of SIDES) if (side !== planned && free(item, side)) {
+        const point = portAt(item, side, 0.5)
+        result.push({ side, port: { point, direction: leaving ? DIRECTION[side] : REVERSE[DIRECTION[side]], stub: apart(point, lead(point, side, 1, item.id, length)) } })
       }
-      const channels = { x: [...preferred.x, ...gutters.x, ...outer.x], y: [...preferred.y, ...gutters.y, ...outer.y] }
-      const leave = startSign > 0 ? DIRECTION[startSide] : REVERSE[DIRECTION[startSide]]
-      const arrive = REVERSE[endSign > 0 ? DIRECTION[endSide] : REVERSE[DIRECTION[endSide]]]
-      const request = { start, end, exit: leave, entry: arrive, stub: [Math.abs(startExit.x - start.x) + Math.abs(startExit.y - start.y), Math.abs(endExit.x - end.x) + Math.abs(endExit.y - end.y)] as const,
-        clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge }
-      let route: Point[] | undefined
-      search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, physical]) {
-        route = routeOrthogonal({ ...request, obstacles, avoid })
-        if (route) break search
-      }
-      return { route, request }
+      return result
     }
-    const first = attempt(startSide, endSide, start, end)
+    const starts = faces(source, startSide, start, startExit, true, terminal.start), ends = faces(target, endSide, end, endExit, false, terminal.end)
+    // Where another face is offered, lines beyond everything the route keeps
+    // off, a route separation apart, let it pass round the outside of routes
+    // already drawn in the outermost gutter (official fence #2).
+    const outer = { x: [] as number[], y: [] as number[] }
+    if (starts.length > 1 || ends.length > 1) {
+      const [x0, y0, x1, y1] = [Math.min(...padded.map(b => b.x0)), Math.min(...padded.map(b => b.y0)), Math.max(...padded.map(b => b.x1)), Math.max(...padded.map(b => b.y1))]
+      for (let k = 1; k <= OUTER_LINES; k++) { outer.x.push(x0 - k * OUTER_PITCH, x1 + k * OUTER_PITCH); outer.y.push(y0 - k * OUTER_PITCH, y1 + k * OUTER_PITCH) }
+    }
+    const channels = { x: [...preferred.x, ...gutters.x, ...outer.x], y: [...preferred.y, ...gutters.y, ...outer.y] }
+    const request = { start, end, exit: leave, entry: arrive, stub: [apart(start, startExit), apart(end, endExit)] as const, clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge, bendCost: BEND }
+    // Kept within its boundaries without room for its label's halo, a route
+    // still keeps its stroke a route clearance off the cards it passes.
+    const kept = physicalObstacles.map(node => own.has(node.id) ? box(node) : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE))
+    // Keeping within its boundaries comes first, then off the routes already
+    // drawn, then the label's halo off the cards; a route that cannot keep
+    // within its boundaries at all is searched as before.
+    let found: PortRoute | undefined
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, physical.length), physical]) {
+      found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, avoid })
+      if (found) break search
+    }
+    const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
+    if (from.side !== startSide) claimed.add(`${source.id}\0${from.side}`)
+    if (to.side !== endSide) claimed.add(`${target.id}\0${to.side}`)
     // Leads that end against another card leave no clear route; draw the
     // plainest orthogonal one rather than none.
-    let route = first.route ?? routeOrthogonal({ ...first.request, obstacles: physical }) ?? routeOrthogonal({ ...first.request, obstacles: [] }) ?? orthogonalFallback(first.request)
+    let route = found?.points ?? routeOrthogonal({ ...request, obstacles: physical }) ?? routeOrthogonal({ ...request, obstacles: [] }) ?? orthogonalFallback(request)
     // Centred ports on facing faces of offset cards jog between them
     // (mermaid-v13#1177). A relationship that is alone on both faces moves
     // its two ends along them, within the middle half of each, to one
     // straight run, where that run keeps the rules its route was searched
     // under.
-    if (route.length > 2 && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
+    if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
       const middle = (item: C4Box, side: Side) => [portAt(item, side, 0.25)[along], portAt(item, side, 0.75)[along]] as const
       const slide = { start: middle(source, startSide), end: middle(target, endSide) }
       let straight: Point[] | undefined
-      search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, physical]) {
-        straight = routeStraight({ ...first.request, obstacles, avoid }, slide)
+      search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, [...physical, ...walls]]) {
+        straight = routeStraight({ ...request, obstacles, avoid }, slide)
         if (straight) break search
       }
       // A cylinder's curved face lies a little off the line its centre
@@ -256,33 +285,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
         return { ...portAt(item, side, (point[along] - from) / (to - from)), [along]: point[along] }
       }
       if (straight) route = [onFace(source, startSide, straight[0]!), onFace(target, endSide, straight[1]!)]
-    }
-    // The faces facing each other can force a route round the canvas, for
-    // example out of a boundary whose header band blocks the way up
-    // (mermaid#7492). Then try the faces no other interaction uses, and keep
-    // the route that is shortest once each bend and crossing is charged.
-    if (source.id !== target.id && startSign > 0 && endSign > 0 && routeLength(route) > detour * (Math.abs(end.x - start.x) + Math.abs(end.y - start.y))) {
-      const free = (item: C4Box, side: Side) => !counts.has(`${item.id}\0${side}`) && !claimed.has(`${item.id}\0${side}`)
-      const score = (points: readonly Point[]) => routeLength(points) + DETOUR_BEND * (simplifyPolyline(points.map(point => ({ x: point.x, y: point.y }))).length - 2)
-        + CROSSING * countPolylineCrossings([{ points }, ...drawn.map(segment => ({ points: segment }))], new Set([0]))
-      let best = { route, score: score(route), faces: [] as string[] }
-      detouring = true
-      try {
-        for (const from of SIDES) for (const to of SIDES) {
-          // The planned faces too: a trial routes with the outer lines.
-          if ((from !== startSide && !free(source, from)) || (to !== endSide && !free(target, to))) continue
-          const alternative = attempt(from, to, from === startSide ? start : portAt(source, from, 0.5), to === endSide ? end : portAt(target, to, 0.5)).route
-          if (!alternative) continue
-          const value = score(alternative)
-          if (value < best.score - 0.5) best = { route: alternative, score: value, faces: [...from === startSide ? [] : [`${source.id}\0${from}`], ...to === endSide ? [] : [`${target.id}\0${to}`]] }
-        }
-      } catch (error) {
-        if (error !== DETOUR_SPENT) throw error
-      } finally {
-        detouring = false
-      }
-      route = best.route
-      for (const face of best.faces) claimed.add(face)
     }
     edge.points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
     routed.set(edge, edge.points.map(point => ({ ...point })))
