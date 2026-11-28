@@ -4,7 +4,7 @@ import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route
 import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
-import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
+import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes } from './shared.ts'
 import { invalidEndpointApproaches, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { shapeRoutingProfile } from '../../shape-outline.ts'
@@ -117,17 +117,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       // Final pipeline retains the writer's measured height. Missing metadata
       // cannot prove a clear candidate; a measured band may exceed its frame.
       if (group.width !== 0 && (height === undefined || !Number.isFinite(height) || height < 0)) return false
-      if (height !== undefined && height > 0 && group.width > 0) {
-        const inBand = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + height
-        if (pts.length && (inBand(pts[0]!) || inBand(pts.at(-1)!))) return false
-        for (let i = 1; i < pts.length; i++) {
-          chargeWork?.(1)
-          const a = pts[i - 1]!, b = pts[i]!
-          if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
-            && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) continue
-          if (a.x !== b.x || !crossesHeaderBesideTitle(group, pts[0]!, pts.at(-1)!, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)) return false
-        }
-      }
+      if (height !== undefined && routeBreaksHeader(pts, group, height, style)) return false
       for (const child of group.children) if (!visit(child)) return false
       return true
     }

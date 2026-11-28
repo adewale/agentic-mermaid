@@ -35,3 +35,21 @@ export function crossesHeaderBesideTitle(group: Pick<PositionedGroup, 'x' | 'y' 
   const titleLo = group.x + padding, titleHi = titleLo + block.width
   return lo <= group.y && hi >= group.y + height && !(x > titleLo && x < titleHi)
 }
+
+/** Whether `points` breaks the header rule for `group`'s band of `height`
+ * (its own band only; callers walk nested groups and decide what a missing or
+ * invalid height means): the route ends inside the band, travels inside it, or
+ * crosses it other than by crossesHeaderBesideTitle. */
+export function routeBreaksHeader(points: readonly Point[], group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, height: number, style: object): boolean {
+  if (!(height > 0) || !(group.width > 0) || points.length === 0) return false
+  const start = points[0]!, end = points.at(-1)!
+  const inBand = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + height
+  if (inBand(start) || inBand(end)) return true
+  const banded = { ...group, headerHeight: height }
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!
+    if (!(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height)) continue
+    if (a.x !== b.x || !crossesHeaderBesideTitle(banded, start, end, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)) return true
+  }
+  return false
+}

@@ -1,4 +1,5 @@
 import type { MermaidGraph, MermaidSubgraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { shiftLabel } from '../route-values.ts'
 import { classifyRoutes, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { DEFAULTS, calculatePathMidpoint, findSubgraph, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeMainCenter, nodeMainSize } from '../geometry.ts'
@@ -299,19 +300,14 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     }
   }
 
-  // Reconnection must respect the same full live header bands as final
-  // admission, including endpoint ancestors and bands taller than their frame.
+  // Reconnection follows final admission's header rule (routeBreaksHeader),
+  // including endpoint ancestors and bands taller than their frame.
   const headersClear = (points: readonly Point[]): boolean => {
     for (const group of groupMap.values()) {
       if (group.concurrencyRegion || group.width === 0) continue
       const height = group.headerHeight ?? group.height
       if (!Number.isFinite(height) || height < 0) return false
-      if (height === 0 || group.width <= 0) continue
-      for (let index = 1; index < points.length; index++) {
-        const a = points[index - 1]!, b = points[index]!
-        if (Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
-          && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height) return false
-      }
+      if (routeBreaksHeader(points, group, height, style)) return false
     }
     return true
   }

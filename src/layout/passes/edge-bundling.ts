@@ -1,3 +1,4 @@
+import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { shapeOutline } from '../../shape-outline.ts'
@@ -83,7 +84,12 @@ function bundlePathClear(
     const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
     if (height > 0) {
       const band = { x0: group.x, x1: group.x + group.width, y0: group.y, y1: group.y + height }
-      if (shafts.some(shaft => overlap(shaft, band)) || markers.some(marker => !marker.bounds || overlap(marker.bounds, band))) return false
+      // A shaft of a route entering or leaving the group may cross its band
+      // edge to edge beside the title (crossesHeaderBesideTitle); markers and
+      // every other shaft keep off the band.
+      const crossesBeside = (shaft: typeof band): boolean => shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0
+        && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style)
+      if (shafts.some(shaft => overlap(shaft, band) && !crossesBeside(shaft)) || markers.some(marker => !marker.bounds || overlap(marker.bounds, band))) return false
     }
     return group.children.every(headerClear)
   }
