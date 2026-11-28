@@ -1,3 +1,4 @@
+import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
 import { routeChannelMayBlock } from '../shared/route-channel-geometry.ts'
 import { nodeLaneIndexForQuery, nodeLaneCell } from '../shared/node-lane-index.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
@@ -288,7 +289,8 @@ function collectLaneBlockers(
       const headerLo = axis.main === 'x' ? group.x : group.y
       const headerHi = headerLo + (axis.main === 'x' ? group.width : height)
       if (invalid || height > 0 && group.width > 0 && c > crossLo && c < crossHi
-        && Math.min(mainHi, headerHi) > Math.max(mainLo, headerLo)) {
+        && Math.min(mainHi, headerHi) > Math.max(mainLo, headerLo)
+        && !(axis.main === 'y' && edge.points.length > 1 && crossesHeaderBesideTitle(group, edge.points[0]!, edge.points.at(-1)!, c, mainLo, mainHi, ctx.style))) {
         if (firstOnly) return true
         blockers!.push({ kind: 'group-header', id: group.id })
       }

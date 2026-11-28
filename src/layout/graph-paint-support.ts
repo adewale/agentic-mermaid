@@ -1,3 +1,4 @@
+import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
 /** Shared sufficient written paint supports. This is optional placement
  * admission, never a paint certificate or a new geometric exception. */
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
@@ -159,7 +160,7 @@ function properCrossing(a: AxisAlignedBox, b: AxisAlignedBox): boolean {
 
 export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>) {
   if (!pay(16) || !labelPaintInputsStable(nodes, edges, groups, style, pay)) return undefined
-  const bodies: AxisAlignedBox[] = [], headers: AxisAlignedBox[] = []
+  const bodies: AxisAlignedBox[] = [], headers: AxisAlignedBox[] = [], headerGroups: PositionedGroup[] = []
   const routes = new Map<PositionedEdge, NonNullable<ReturnType<typeof edgeInk>>>()
   const orthogonal = new Set<PositionedEdge>()
   const labels = new Map<PositionedEdge, { x: number; y: number; revision: RecordRevision; box: AxisAlignedBox }>()
@@ -206,6 +207,7 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
         }
         if (!finiteBox(box)) return false
         headers.push(box)
+        headerGroups.push(group)
       }
       if (!visit(group.children, depth + 1)) return false
     }
@@ -314,7 +316,14 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
         if (node.id === edge.source && index === 0 || node.id === edge.target && index === ink.shafts.length - 1) continue
         if (!pay(1) || boxesMeet(shaft, bodies[nodeIndex]!)) return false
       }
-      for (const header of headers) if (!pay(1) || boxesMeet(shaft, header)) return false
+      // A shaft entering or leaving a group may cross its header band edge to
+      // edge beside the title (crossesHeaderBesideTitle); any other contact
+      // with header paint is refused.
+      for (let h = 0; h < headers.length; h++) {
+        if (!pay(1)) return false
+        if (boxesMeet(shaft, headers[h]!) && !(shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0
+          && crossesHeaderBesideTitle(headerGroups[h]!, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style))) return false
+      }
       for (const peer of edges) {
         if (peer === edge) continue
         const other = routes.get(peer)!

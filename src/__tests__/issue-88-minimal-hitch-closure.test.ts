@@ -3,6 +3,7 @@ import { denseDag, diamondFan } from '../../eval/degenerate-etn/generators.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { findRouteHitches } from '../route-contracts.ts'
+import { readFileSync } from 'node:fs'
 
 const REGRESSIONS = [
   ...[31, 157, 217, 229, 269, 319, 363, 464, 605, 733, 937, 1177, 1653, 1656, 1768, 1938, 1952]
@@ -39,4 +40,21 @@ describe('minimal final hitch closure (issue #88)', () => {
       expect(findRouteHitches(positioned, graph)).toEqual([])
     })
   }
+
+  // No route keeps a jog shorter than a hitch (8px, twice the 4px route
+  // clearance) where a straight lane exists: the grouped fan-in into Store,
+  // whose routes drop through the group's header onto slots a few pixels aside.
+  test.each([
+    { name: 'pele#3 grouped fan-in', source: readFileSync(new URL('../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd', import.meta.url), 'utf8') },
+  ])('no route keeps a jog shorter than a hitch: $name', ({ source }) => {
+    const positioned = layoutGraphSync(parseMermaid(source.replace(/^%%.*\n/, '')))
+    for (const edge of positioned.edges) {
+      const runs = edge.points.filter((point, index) => index === 0 || point.x !== edge.points[index - 1]!.x || point.y !== edge.points[index - 1]!.y)
+      for (let i = 2; i < runs.length - 1; i++) {
+        const a = runs[i - 2]!, b = runs[i - 1]!, c = runs[i]!, d = runs[i + 1]!
+        const parallel = a.x === b.x && c.x === d.x && b.y === c.y || a.y === b.y && c.y === d.y && b.x === c.x
+        if (parallel) expect(Math.hypot(c.x - b.x, c.y - b.y), `${edge.source}->${edge.target}`).toBeGreaterThanOrEqual(8)
+      }
+    }
+  })
 })
