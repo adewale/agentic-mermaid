@@ -867,15 +867,10 @@ export function applyRouteContracts(
         // so a blocked port lane leaves the edge untouched.
         const sourceNode = sourceOf(edge)
         const targetNode = targetOf(edge)
-        // A reciprocal-pair member must enroll even when straight and
-        // on-port: its contract lane is the symmetric one (center ± SEP/2),
-        // not the port lane, and the symmetric lane often only clears after
-        // its partner is repaired.
-        const reciprocal = !edge.label && edge.edgeIndex !== undefined && positioned.edges.some(other => other !== edge && other.source === edge.target && other.target === edge.source && !other.label && other.edgeIndex !== undefined)
         // A bendless route can still be one diagonal: a placement pass that
         // moved one endpoint onto a predicted lane leaves it for this proof.
         const [first, last] = [edge.points[0]!, edge.points[edge.points.length - 1]!]
-        if (sourceNode && targetNode && (hasDiagonalSegment(edge.points) || !portAt(sourceNode, first) || !portAt(targetNode, last) || invalidEndpointApproaches(edge, sourceNode, targetNode) > 0 || routeThroughNodeBBox(edge, ctx) || reciprocal)) {
+        if (sourceNode && targetNode && (hasDiagonalSegment(edge.points) || !portAt(sourceNode, first) || !portAt(targetNode, last) || invalidEndpointApproaches(edge, sourceNode, targetNode) > 0 || routeThroughNodeBBox(edge, ctx))) {
           // Enroll in the fixed-point pool like every other repair: an
           // upgrade blocked now (e.g. a label pill in the vertex lane) may
           // clear once a later repair moves the obstacle.
