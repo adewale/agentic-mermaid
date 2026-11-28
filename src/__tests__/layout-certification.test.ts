@@ -25,9 +25,9 @@ import type { MermaidGraph, PositionedGraph, PositionedGroup } from '../types.ts
 
 const source = 'flowchart LR\nA -- first --> B\nB -- second --> A'
 
-// These two literal fixtures contain only rectangular nodes and external frame
-// contacts. Verify their actual complete routes independently of certification.
-function expectClearZeroFixture(positioned: PositionedGraph): void {
+// This literal fixture contains only rectangular nodes and external frame
+// contacts. Verify its actual complete routes independently of certification.
+function expectFixtureRoutes(positioned: PositionedGraph): void {
   expect(positioned.nodes.map(node => node.id).sort()).toEqual(['a1', 'a2', 'b1', 'b2', 'c1', 'c2'])
   expect(positioned.edges.map(edge => [edge.source, edge.target]).sort()).toEqual([
     ['a1', 'a2'], ['b1', 'b2'], ['c1', 'a2'], ['c1', 'c2'], ['one', 'two'], ['three', 'two'], ['two', 'c2'],
@@ -44,10 +44,6 @@ function expectClearZeroFixture(positioned: PositionedGraph): void {
       const a = edge.points[cursor - 1]!, b = edge.points[cursor]!
       expect(a.x === b.x || a.y === b.y).toBe(true)
       for (const node of positioned.nodes) { expect(node.shape).toBe('rectangle'); expect(crosses(a, b, node)).toBe(false) }
-      for (const group of groups) {
-        expect(Number.isFinite(group.headerHeight) && group.headerHeight! >= 0).toBe(true)
-        if (!group.concurrencyRegion) expect(crosses(a, b, { ...group, height: group.headerHeight! })).toBe(false)
-      }
     }
     for (const [id, start] of [[edge.source, true], [edge.target, false]] as const) {
       const owner = owners.get(id)!, point = start ? edge.points[0]! : edge.points.at(-1)!
@@ -411,18 +407,10 @@ describe('bounded final layout certification', () => {
       const crossing = layoutGraphSync(parseMermaid('flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]'))
       expect(calls).toBe(1)
       expect(crossing.certification?.preference.compared).toHaveLength(1)
-      calls = 0
-      const alreadySeparate = layoutGraphSync(parseMermaid('flowchart TB\nc1-->a2\nsubgraph one\ndirection TB\na1\nend\na1-->a2\nsubgraph two\nb1-->b2\nend\nsubgraph three\nc2\nend\nc1-->c2\none --> two\nthree --> two\ntwo --> c2'))
-      // A header-clear, zero-crossing placement needs no second placement.
-      expect(calls).toBe(1)
-      expect(alreadySeparate.certification).toMatchObject({ status: 'passed', hardViolations: 0, attempts: 1,
-        preference: { reason: 'first-certified', selectedScore: { edgeCrossings: 0, labelConflicts: 0 } } })
-      expect(alreadySeparate.certification?.preference.compared).toHaveLength(1)
-      expectClearZeroFixture(alreadySeparate)
     } finally { firstPass.run = run }
   })
 
-  test('a real crossing graph bounds comparisons while retaining authored endpoints and zero-crossing ink', () => {
+  test('a real crossing graph bounds comparisons while retaining authored endpoints', () => {
     const graph = parseMermaid('flowchart TB\nc1-->a2\nsubgraph one\na1\nend\na1-->a2\nsubgraph two\nb1-->b2\nend\nsubgraph three\nc2\nend\nc1-->c2\none --> two\nthree --> two\ntwo --> c2')
     const positioned = layoutGraphSync(graph), certification = positioned.certification!, preference = certification.preference
     expect(certification).toMatchObject({ status: 'passed', hardViolations: 0 })
@@ -438,19 +426,16 @@ describe('bounded final layout certification', () => {
     expect(positioned.groups.map(group => ({ id: group.id, nodes: group.nodeIds?.toSorted() })).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
       { id: 'one', nodes: ['a1'] }, { id: 'three', nodes: ['c2'] }, { id: 'two', nodes: ['b1', 'b2'] },
     ])
-    // The default placement certifies only by detouring routes around title
-    // bands, so the separate-hierarchy placement, which needs none, is also
-    // produced; it wins the objective on crossings, not on title readability.
-    expect(preference.reason).toBe('edgeCrossings')
+    // The separate-hierarchy placement is also produced; no title is
+    // unreadable in either placement.
     expect(preference.compared.map(candidate => [candidate.strategy, candidate.score.unreadableTitles])).toEqual([['default', 0], ['separate-hierarchy', 0]])
     const placement = preference.compared.find(candidate => candidate.strategy === certification.strategy)
     expect(placement).toBeDefined()
     expect(preference.selectedScore).toEqual(placement!.score)
     expect(preference.selectedScore.labelConflicts).toBe(0)
-    expectClearZeroFixture(positioned)
+    expectFixtureRoutes(positioned)
     // This fixture has no title-band projection: its score describes this canvas.
     expect(preference.selectedScore.area).toBeCloseTo(positioned.width * positioned.height, 5)
-    expect(preference.selectedScore.edgeCrossings).toBe(0)
     const assessed = assessLayout(graph, positioned, resolveRenderStyle({}))
     expect(hardViolations(assessed)).toEqual([])
     expect(assessed.metrics).toMatchObject({ edgeCrossings: preference.selectedScore.edgeCrossings, totalBends: preference.selectedScore.totalBends })

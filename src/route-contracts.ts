@@ -166,7 +166,6 @@ export function applyRouteContracts(
   }
   const groupMap = flattenGroups(positioned.groups)
   const drafts: Array<{ edge: PositionedEdge; cert: DraftRouteCertificate }> = []
-  let unlabelledContainerRepair: boolean | undefined
 
   // Attempt one proof-carrying straightening; updates geometry + certificate.
   // `applied` means the route is straight; `mutated` means geometry moved this
@@ -357,7 +356,7 @@ export function applyRouteContracts(
     ctx: LaneContext,
     axis: Axis,
     sourcePortOnly = false,
-    forcedLanes?: { sourceLane?: number; targetLane?: number; preferSourceJog?: boolean; requireFewerCrossings?: boolean },
+    forcedLanes?: { sourceLane?: number; targetLane?: number; preferSourceJog?: boolean },
   ): boolean {
     if (edge.points.length < 2) return false
     const srcSpan = attachSpan(source, axis, 1)
@@ -443,7 +442,7 @@ export function applyRouteContracts(
     // (e.g. a later node-mover parked a node in the routed corridor). Only in
     // that repair does the label fall back to an on-route seat when no clear
     // pill slot exists (see below); an ordinary blockage keeps the strict slot.
-    const repairingOcclusion = !forcedLanes?.requireFewerCrossings && routeThroughNodeBBox(edge, ctx)
+    const repairingOcclusion = routeThroughNodeBBox(edge, ctx)
     // Deferred on-route label fallback: the first proven occlusion-clearing
     // route whose label lane has capacity but no fully-clear pill slot. Used
     // only if the whole search finds no route with a clear slot, so a clean
@@ -473,12 +472,6 @@ export function applyRouteContracts(
         if (Math.abs(c1 - c2) < HITCH_JOG) continue // that would be a hitch, not a Z
         const srcMain = anchorMain(source, c1, axis, 1)
         if (srcMain === null) continue
-        // The optional container tier proves its jog lies outside both endpoint
-        // bodies via their separated boxes. A slanted facet inside either box
-        // cannot borrow that proof, even when its first/last ray is outward.
-        if (forcedLanes?.requireFewerCrossings
-          && (srcMain !== (axis.sign === 1 ? srcMainHi : srcMainLo)
-            || tgtMain !== (axis.sign === 1 ? tgtMainLo : tgtMainHi))) continue
         if ((tgtMain - srcMain) * axis.sign <= EPS) continue
         const jogs = forcedLanes?.preferSourceJog
           ? [srcMain + axis.sign * sourceHook, (srcMain + tgtMain) / 2, tgtMain - axis.sign * targetHook]
@@ -537,7 +530,6 @@ export function applyRouteContracts(
           // into the routed corridor): a legal crossing always beats an
           // occlusion. The Z itself is lane-proved through clear space.
           if (!repairingOcclusion && nextCrossings > priorCrossings) continue
-          if (forcedLanes?.requireFewerCrossings && nextCrossings >= priorCrossings) continue
           if (!repairingOcclusion && nextCrossings >= priorCrossings &&
             invalidEndpointApproaches({ ...edge, points: route }, source, target) >= invalidEndpointApproaches(edge, source, target) &&
             (bendCount(route) > bendCount(edge.points) || (bendCount(route) === bendCount(edge.points) && nextContacts < priorContacts))
@@ -840,18 +832,10 @@ export function applyRouteContracts(
       cert.invariant = 'container-attach'
       const repair = containerRepairGeometry(edge, groupMap, nodeMap)
       if (repair) {
-        const straight = tryStraighten(edge, repair.source, repair.target, ctx, repair.axis).applied
-        // A separated frame can have no common straight lane while another
-        // automatic face slot admits a clear Z. Reuse the existing constructor
-        // only for an actual crossing in an unlabelled graph, requiring strict
-        // crossing improvement. Label/halo placement keeps its existing path.
-        const improved = !straight
-          && (unlabelledContainerRepair ??= withinLayoutPreferenceBudget(graph) && !customTextMeasurementActive() && !positioned.edges.some(candidate => candidate.label))
-          && countRouteCrossings(edge.points, edge, ctx) > 0
-          && tryZRoute(edge, repair.source, repair.target, ctx, repair.axis, false, { requireFewerCrossings: true })
-        if (straight || improved) {
+        if (tryStraighten(edge, repair.source, repair.target, ctx, repair.axis).applied) {
           cert.bendCount = bendCount(edge.points)
-          if (straight) { cert.directLaneClear = true; cert.straightened = true }
+          cert.directLaneClear = true
+          cert.straightened = true
         }
       }
     } else if (routeClass === 'primary-forward' || routeClass === 'feedback') {
