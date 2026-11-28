@@ -54,7 +54,6 @@ import {
   applySymmetricParallelEdgeLanes,
   bundleEdgePaths,
   centerPeerBarycenters,
-  collapseTinyBundledHitches,
   equalizePeerNodeDimensions,
   extractEdgesRecursively,
   keepGroupEndsOffCorners,
@@ -1475,14 +1474,8 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { applyParallelDuplicateLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style, undefined) },
   },
   {
-    id: 'collapseTinyBundledHitches', doc: 'remove sub-perceptual hitches introduced by bundling',
-    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes'],
-    mutates: ['edges'], mayChangeMetrics: { bends: 'improve-only' },
-    run: c => { collapseTinyBundledHitches(c.nodes, c.edges, c.bundled) },
-  },
-  {
     id: 'applyRouteContracts', doc: 'classify -> simplify -> straighten (fixed-point) -> certify; FREEZES node geometry',
-    after: ['collapseTinyBundledHitches'], mutates: ['edges'], freezesNodes: true,
+    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes'], mutates: ['edges'], freezesNodes: true,
     // An uncertified two-point route can still be diagonal or cross a node.
     // Hard/terminal repairs and fewer crossings may cost up to four bends
     // per removed defect. Mere preferred-port or symmetry changes may not.
