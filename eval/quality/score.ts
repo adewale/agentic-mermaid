@@ -4,11 +4,12 @@
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
+import { textCollisions, type Painting } from '../shared/painted-text.ts'
 
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
  * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps'] as const
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows. Ranked after crossings. */
 export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'sprawl'] as const
@@ -23,9 +24,11 @@ export interface Score extends Record<Finding, number> {
 }
 
 /** What the scorer reads besides the layout: the rendered SVG, for paint the
- * layout does not retain (icon and image glyphs), and the source, for the
- * authored direction and Flowchart edge lengths. */
-export interface ScoreInput { svg?: string; source?: string }
+ * layout does not retain (icon and image glyphs); the painting of that render
+ * (eval/shared/painted-text.ts), for text covered by other text or by another
+ * subject's mark in any family; and the source, for the authored direction
+ * and Flowchart edge lengths. */
+export interface ScoreInput { svg?: string; painting?: Painting; source?: string }
 
 /** Families that paint an icon or image glyph inside a node beside its label.
  * The tools render the SVG only for these, to read the glyph boxes. */
@@ -444,13 +447,22 @@ export function spread(layout: RenderedLayout): number | undefined {
 /** Families whose edges are not routed connectors: Sankey draws flows as
  * ribbons that cross by design, and sequence and ZenUML messages are straight
  * runs that start and end on lifelines and activation bars. Route findings do
- * not describe what a reader sees there, so they score none. */
+ * not describe what a reader sees there, so they score none; covered text
+ * does, so the painting's text findings still count. */
 const UNROUTED = new Set(['sankey', 'sequence', 'zenuml'])
 
+/** Texts whose glyphs another text covers, and texts drawn over another
+ * subject's mark, in the painting of any family. */
+function textOverlaps(painting: Painting | undefined): { textOverText: number; textOverMark: number } {
+  const collisions = painting ? textCollisions(painting) : []
+  return { textOverText: collisions.filter(c => c.kind === 'text-over-text').length, textOverMark: collisions.filter(c => c.kind === 'text-over-mark').length }
+}
+
 export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
-  if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, crossings: 0, bends: 0, area: 0 }
+  if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, ...textOverlaps(input.painting), crossings: 0, bends: 0, area: 0 }
   const q = measureQuality(layout)
   return {
+    ...textOverlaps(input.painting),
     touches: q.routeContacts?.touches ?? 0,
     sharedRuns: (q.routeContacts?.overlaps ?? 0) + sameTargetRuns(layout),
     nearRuns: nearRuns(layout),

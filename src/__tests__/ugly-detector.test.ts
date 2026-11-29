@@ -2,7 +2,9 @@
 // (eval/ugly-detector/detect.ts, specified by docs/design/system/ugly-layouts.md).
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { detect, detectAscii, detectSvg } from '../../eval/ugly-detector/detect.ts'
+import { detect, detectAscii, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { paintedTextApi } from '../../eval/shared/painted-text.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 
@@ -41,6 +43,15 @@ describe('rendered output has no ugly-layout defects', () => {
       expect(detect({ nodes, edges: [{ ...edges[0]!, end: 'arrow' as const }, feeder, arrival()] }).filter(f => f.kind === 'hitch')).toHaveLength(1)
       expect(detect({ nodes, edges: [{ ...edges[0]!, end: 'arrow' as const }, feeder, arrival('arrow')] }).filter(f => f.kind === 'hitch')).toEqual([])
     }
+  })
+
+  test('text over other text in any family is reported from the painting of its render', async () => {
+    // Official Wardley #15 draws its evolution-axis label "Commodity" under
+    // the annotation "3. Data persistence". Soft until the renderer stops
+    // drawing it there (eval/ugly-detector/detect.ts, TEXT_OVER_TEXT).
+    const source = officialDiagrams().find(diagram => diagram.id === 'official/wardley:wardley.md#15')!.source
+    const { painting } = (await paintedTextApi())(source)
+    expect(detectText(painting)).toEqual([{ kind: 'text-over-text', severity: 'soft', detail: '"Commodity" overlaps "3. Data persistence"' }])
   })
 
   test('CJK Gantt label regions do not include timeline glyphs', () => {

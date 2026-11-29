@@ -15,7 +15,6 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
-import { renderMermaidSVG } from '../../src/index.ts'
 import { layoutMermaid, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import { groupRespectFindings } from '../../src/family-rubric.ts'
 import { renderMermaidASCIIWithMeta } from '../../src/ascii/meta.ts'
@@ -23,9 +22,13 @@ import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
-import { detect, parseSvg, detectPngPixels, detectAscii, type Finding } from './detect.ts'
+import { detect, parseSvg, detectPngPixels, detectAscii, detectText, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
+import { paintedTextApi } from '../shared/painted-text.ts'
+
+/** Renders the SVG with the painting the text checks read. */
+const paint = await paintedTextApi()
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -167,10 +170,13 @@ export function auditOne(d: Diagram): Result[] {
   let svgError: string | undefined = structure.error
   let svgFindings = [...structure.findings]
   try {
-    svg = renderMermaidSVG(d.source, { embedFontImport: false })
+    // renderMermaidSVG(d.source, { embedFontImport: false }), with the Scene
+    // ownership and text lines it was written from.
+    const rendered = paint(d.source)
+    svg = rendered.svg
     const parsedSvg = parseSvg(svg)
     markup = { nodes: parsedSvg.nodes.length, edges: parsedSvg.edges.length }
-    svgFindings = [...svgFindings, ...detect(parsedSvg)]
+    svgFindings = [...svgFindings, ...detect(parsedSvg), ...detectText(rendered.painting)]
   } catch (error) {
     const renderError = String(error)
     svgError = svgError ? `${svgError}; ${renderError}` : renderError

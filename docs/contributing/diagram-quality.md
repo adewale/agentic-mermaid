@@ -91,11 +91,64 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | `cornerEnds` | an arrow ends at a node's corner, ambiguous between two sides | `routeClearanceFindings` |
 | `captionConflicts` | an edge caption overlaps another caption, a node, another route, or a group's title band or frame | `labelConflicts` |
 | `labelInkOverlaps` | a node label's or edge caption's text is covered by other ink by more than 2px on both axes: another caption's pill, another node, an icon or image glyph (the node's own included), or a route that does not end at the labelled node (routes are not counted against Flowchart and State captions, whose opaque pill masks them). Unlike `captionConflicts` it measures the text, not the padded pill, and covers node labels and glyphs; mermaid#4813's hidden "Profit Centers" and the image placeholder drawn over each image node's label are examples | `eval/quality/score.ts` (glyph boxes read from the SVG of Flowchart and Mindmap) |
+| `textOverText` | two texts drawn over each other, in any family, so neither reads whole (official Wardley #15's axis label "Commodity" under the annotation "3. Data persistence"; official Sankey #0 before 4edf53480, where "District heating" ran over "Thermal generation") | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-text` |
+| `textOverMark` | a shape of another subject drawn through or over a text, in any family: a node, a bar, a point, a leader line, the edge of a frame (official Gantt #10's "0" under its milestone diamond before 70ff58fac; Wardley #18's leader lines through note text; Sankey #0 before 4edf53480, "Marine algae" over the Bio-conversion bar) | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-mark` (soft) |
 | hitch | a short perpendicular jog on a run whose lane is clear | `audit:ugly` (hard) |
 | self-loop occupancy | another route leaves through a self-loop's seat | `ROUTE_SELF_LOOP_OCCUPANCY` |
 
 Crossings and bends are reported beside these. They matter, but they mislead
 less than a contact.
+
+### Covered text, in every family
+
+`textOverText` and `textOverMark` are measured on the painting of the render,
+not on the layout, so they cover every family (all of them lower through the
+Scene) and see paint the layout does not describe: Sankey labels, chart value
+labels, Wardley leader lines. `eval/shared/painted-text.ts` renders the
+diagram once, keeps the SVG (byte-identical to `renderMermaidSVG`), and reads
+the Scene it was written from. The Scene says which subject owns each painted
+part (its owner and enclosing groups), where each text line sits, and how it
+is turned; the SVG alone does not say whose a Sankey label or a Wardley leader
+line is. A text is measured as its glyph boxes, one per line: the line's
+advance wide, one font size tall around its centre, without its halo, turned
+with the text. A shape is measured by its outline (its typed geometry in world
+coordinates, curves sampled) and its certified painted bounds
+(`src/scene/bounds.ts`). Paint that reaches 2px or less into a glyph box
+grazes it.
+
+`textOverMark` counts a shape whose outline runs through a glyph box, or an
+opaque shape painted over a text that lies inside it. A box that reaches into
+a shape without lying inside it must cross the outline, so the outline decides
+without bounding-box guesses: a pie or radar curve whose control hull covers a
+label, or a circle whose corner box does, is not counted. Not counted either,
+because the reader can still read the text:
+
+- the text's own artwork: shapes drawn for its own subject or for a group it
+  is drawn in (a node label on its node, a caption on its pill);
+- a shape the text lies inside, outline clear, painted under it: the surface it
+  is written on (a subgraph frame, a bar holding its value, a Venn label inside
+  another set's circle);
+- hairlines, whose painted bounds are within 2px on one axis (grid and divider
+  rules; charts draw value labels over them);
+- a shape the text's own opaque surface is painted over (a ZenUML note card
+  laid over an activation bar, a Gitgraph commit label's pill over a branch
+  rail);
+- Quadrant plates, abutting background tiles whose shared edge is not drawn;
+- connectors: a caption sits on its own route by design, and Sankey labels
+  sit over flow bands behind a halo. Routes through Flowchart and State text
+  stay with `labelInkOverlaps` and `captionConflicts`.
+
+The same text painted twice in one place (a halo copy) is one text. Before
+these findings existed neither tool saw official Sankey #0's 16 label
+collisions: Sankey scored no findings at all, `labelInkOverlaps` reads layout
+label boxes only, and `audit:ugly` parsed Flowchart node groups only. On
+`4edf53480~1` the painting flags #0 with 4 `textOverText` and 10
+`textOverMark`; after 4edf53480, 0.
+
+In `audit:ugly` both are **soft** for now. Text over text hides content, so it
+is meant to be hard; it stays soft while official Quadrant #2 ("Campaign A"
+over the axis label "High Reach") and Wardley #15 still draw it. Text over a
+mark leaves the text readable with effort and stays soft.
 
 ### Placement findings
 
@@ -112,14 +165,17 @@ from the layout and the source.
 | `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (`swimlane-beta LR` drawn down the page, with hand-offs running back against the flow) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow, runs backward when its target ends before its source starts, and is level otherwise. In Swimlane a level edge is a same-step hand-off straight across lanes, so only backward edges count: flagged when two run backward, or one does and advancing edges do not outnumber the rest. In the other families level and backward edges both count: flagged when at least two do not advance and they are not outnumbered, so one deliberate back-route (mermaid-8767) is not flagged. |
 | `sprawl` | the drawing takes far more room than its boxes need: long detours, wide empty bands, captions far from their routes (mermaid#3856, #5060) | Flowchart, State, Class, ER, Swimlane with at least 3 nodes. *Spread* is the area of the box around everything drawn (canvas padding excluded) divided by the total node area. Flagged at 3x the family's corpus median or more (medians 5.6, 7.0, 3.3, 3.8, 7.2 in that family order, measured on the 638-diagram corpus); `quality:report` prints the ratio in its note column. 3x is above the 95th percentile of every family but State, where it separates the three outliers (3.1x to 5.1x) from the next (2.2x). |
 
-On the 645 real diagrams `quality:report` flags 46 with a finding of either
-kind. Per finding: `labelInkOverlaps` 15 labels in 8 diagrams (the four image
-fixtures, official Flowchart #68 and #69, Wardley #18, mermaid#4813),
-`siblingRowSplit` 11 parents in 9 diagrams, `directionMismatch` 0 diagrams
+On the 647 real diagrams `quality:report` flags 30 with a finding of either
+kind (measured when the covered-text findings were added, after 70ff58fac
+cleared Gantt #10; 4 of them only by those). Per finding: `textOverText` 2
+pairs in 2 diagrams (official Quadrant #2, Wardley #15), `textOverMark` 7 in 3
+(official Quadrant #2, Sequence #16, Wardley #18; Gantt #10 before 70ff58fac), `labelInkOverlaps` 0 (15 labels in 8 diagrams when it was
+added: the four image fixtures, official Flowchart #68 and #69, Wardley #18,
+mermaid#4813), `siblingRowSplit` 6 parents in 5 diagrams, `directionMismatch` 0 diagrams
 (11 Swimlane diagrams, including mermaid#8568, before Swimlane followed the
 authored flow; the stacked layout's straight drops between lanes, as on
 official #6, #7 and #12, look like same-step hand-offs and are not counted)
-and `sprawl` 6 diagrams. Each flag was checked against its render when the
+and `sprawl` 7 diagrams. Each flag was checked against its render when the
 finding was added; a flag judged a false positive tightened the definition.
 
 ## 4. Tools
@@ -136,7 +192,9 @@ finding was added; a flag judged a false positive tightened the definition.
 `quality:impact` ranks a changed diagram by misleading findings, then crossings,
 then placement findings, then bends, the order of section 2 with placement
 between the crossings it costs less than and the bends it costs more than. Both sides are scored by this
-checkout's scorer, so a scorer change does not masquerade as a layout change.
+checkout's scorer, so a scorer change does not masquerade as a layout change;
+the other side's painting is read by this checkout's
+`eval/shared/painted-text.ts` from that side's own render.
 
 ## 5. Adding a real diagram
 

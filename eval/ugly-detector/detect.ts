@@ -15,6 +15,7 @@ import type { EdgeMarker, EdgeStyle, NodeShape, PositionedEdge, PositionedNode }
 import { countPolylineCrossings } from '../../src/shared/edge-crossings.ts'
 import { routeCandidateMarkersClear } from '../../src/layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../../src/styles.ts'
+import { textCollisions, type Painting } from '../shared/painted-text.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -25,7 +26,7 @@ export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: stri
 // raster-only sanity hints. detect()/detectSvg()/detectAscii() sort by this so
 // the worst finding is read first instead of in discovery order.
 const IMPACT_RANK: Record<string, number> = {
-  'edge-through-node': 0, 'ascii-edge-through-node': 0, 'ascii-label-corrupted': 0, 'node-overlap': 0,
+  'edge-through-node': 0, 'ascii-edge-through-node': 0, 'ascii-label-corrupted': 0, 'node-overlap': 0, 'text-over-text': 0,
   'diagonal-segment': 1, 'hitch': 1, 'floating-endpoint': 1,
   'png-diagonal-ink': 2,
 }
@@ -242,6 +243,19 @@ export function parseSvg(svg: string): Rendered {
 }
 
 export function detectSvg(svg: string): Finding[] { return detect(parseSvg(svg)) }
+
+/** Severity of text drawn over other text. It hides content, so it is meant
+ * to be hard; it stays soft while official Quadrant #2 and Wardley #15 still
+ * draw it (docs/contributing/diagram-quality.md, "What we detect"). */
+const TEXT_OVER_TEXT: Finding['severity'] = 'soft'
+
+/** Text other paint covers, in the painting of any family's render
+ * (eval/shared/painted-text.ts): two texts whose glyphs overlap, and text
+ * drawn over another subject's mark. A mark through a label leaves it
+ * readable with effort, so text-over-mark is soft. */
+export function detectText(painting: Painting): Finding[] {
+  return sortByImpact(textCollisions(painting).map(c => ({ kind: c.kind, severity: c.kind === 'text-over-text' ? TEXT_OVER_TEXT : 'soft', detail: c.detail })))
+}
 
 // --------------------------------------------------------------------------
 // PNG adapter — a PNG is a deterministic raster of the SVG, so every STRUCTURAL

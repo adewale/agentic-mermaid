@@ -18,6 +18,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
+import type { Painting } from '../shared/painted-text.ts'
 import { realDiagrams, type RealDiagram } from './real-diagrams.ts'
 import { FINDINGS, GLYPH_FAMILIES, misleadingCount, paintedGlyphs, placementCount, score, type Score } from './score.ts'
 
@@ -32,26 +33,30 @@ const git = (args: string[], cwd = ROOT) => {
   return r.stdout.toString().trim()
 }
 
-// Lays out the given diagrams in another checkout's own process and module
-// graph, and renders the SVG of families whose glyphs the scorer reads.
+// Lays out and renders the given diagrams in another checkout's own process
+// and module graph: the painting the text findings read, measured by this
+// checkout's eval/shared/painted-text.ts with that checkout's renderer, and
+// the SVG of families whose glyphs the scorer reads.
 const CAPTURE = `
 const api = await import(process.env.Q_ROOT + '/src/agent/index.ts')
+const paint = await (await import(process.env.Q_SELF + '/eval/shared/painted-text.ts')).paintedTextApi(process.env.Q_ROOT)
 const glyphFamilies = new Set(JSON.parse(process.env.Q_GLYPH))
 const out = {}
 for (const d of JSON.parse(await Bun.file(process.env.Q_IN).text())) {
   try {
     const layout = api.layoutMermaidWithReceipt(d.source).layout
-    out[d.id] = { layout, ...(glyphFamilies.has(layout.kind) ? { svg: api.renderMermaidSVG(d.source) } : {}) }
+    const { svg, painting } = paint(d.source)
+    out[d.id] = { layout, painting, ...(glyphFamilies.has(layout.kind) ? { svg } : {}) }
   } catch (e) { out[d.id] = { error: String(e && e.message || e).split('\\n')[0] } }
 }
 await Bun.write(process.env.Q_OUT, JSON.stringify(out))
 `
-type Captured = Record<string, { layout?: RenderedLayout; svg?: string; error?: string }>
+type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string }>
 function capture(root: string, diagrams: RealDiagram[], work: string, name: string): Captured {
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
   const r = Bun.spawnSync(['bun', '-e', CAPTURE], { cwd: root, stdout: 'inherit', stderr: 'inherit',
-    env: { ...process.env, Q_ROOT: root, Q_IN: input, Q_OUT: output, Q_GLYPH: JSON.stringify([...GLYPH_FAMILIES]), AGENTIC_MERMAID_ELK_CACHE: '0' } })
+    env: { ...process.env, Q_ROOT: root, Q_SELF: ROOT, Q_IN: input, Q_OUT: output, Q_GLYPH: JSON.stringify([...GLYPH_FAMILIES]), AGENTIC_MERMAID_ELK_CACHE: '0' } })
   if (r.exitCode !== 0) throw new Error(`capture failed in ${root}`)
   return JSON.parse(readFileSync(output, 'utf8'))
 }
@@ -71,8 +76,8 @@ try {
   // The same real diagrams on both sides: this checkout's list.
   const diagrams = await realDiagrams()
   const head = capture(ROOT, diagrams, work, 'head'), then = capture(other, diagrams, work, 'other')
-  // Geometry plus the glyph boxes the scorer reads, not the rest of the SVG.
-  const digest = ({ layout, svg }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : []])).digest('hex') : undefined
+  // Geometry plus the glyph boxes and painting the scorer reads, not the rest of the SVG.
+  const digest = ({ layout, svg, painting }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : [], painting ?? null])).digest('hex') : undefined
   const label = revert ? `with ${revert} reverted` : base!
   const rows: string[] = []
   let better = 0, worse = 0
