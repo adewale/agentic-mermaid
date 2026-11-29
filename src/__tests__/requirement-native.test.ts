@@ -42,7 +42,8 @@ describe('native requirement', () => {
         const diagram = structured(source)
         expect(diagram.body.requirements[0]!.name).toBe(declaration.includes('__test_req__') ? '__test_req__' : '_')
         expect(() => renderSourceSVG(source)).not.toThrow()
-        expect(renderSourceASCII(source)).toContain(diagram.body.requirements[0]!.name)
+        // The name keeps its markdown; the card shows `__test_req__` in bold.
+        expect(renderSourceASCII(source)).toContain(diagram.body.requirements[0]!.name.replace(/^__(.+)__$/, '$1'))
         expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'requirement_whitespace', line: 1 }))
         const saved = serializeMermaid(diagram, { wrapper: 'canonical' })
         expect(await upstream.publicAccepts(saved)).toBe(true)
@@ -512,4 +513,29 @@ describe('native requirement', () => {
       fcParameters({ numRuns: 40 }),
     )
   })
+})
+
+// Official requirementDiagram.md #3 ("Markdown formatting") showed
+// `__test_req__` and `*italicized text* **bold text**` literally. Requirement
+// names and field values display their markdown emphasis, in SVG layout and
+// terminal output; an underscore inside a word stays literal.
+test('requirement names and fields display their markdown emphasis', () => {
+  const source = 'requirementDiagram\n\nrequirement "__test_req__" {\n    id: 1\n    text: "*italicized text* **bold text**"\n    risk: high\n    verifymethod: test\n}\nelement test_entity {\n    type: simulation\n}\ntest_entity - satisfies -> "__test_req__"'
+  const layout = layoutRequirementDiagram(parseRequirementDiagram(source))
+  const card = layout.nodes.find(node => node.id === '__test_req__')!
+  const runs = [card.header, ...card.rows.map(row => row.block)].flatMap(block => block.lineBlocks.flatMap(line => line.runs))
+  const shown = (text: string) => runs.filter(run => run.text.includes(text))
+  expect(runs.map(run => run.text).join('')).not.toMatch(/\*|__/)
+  expect(shown('test_req').length > 0 && shown('test_req').every(run => run.bold)).toBe(true)
+  expect(shown('italicized text').length > 0 && shown('italicized text').every(run => run.italic && !run.bold)).toBe(true)
+  expect(shown('bold text').length > 0 && shown('bold text').every(run => run.bold)).toBe(true)
+  const element = layout.nodes.find(node => node.id === 'test_entity')!
+  expect(element.header.lines.join('\n')).toContain('test_entity')
+  for (const useAscii of [false, true]) {
+    const terminal = renderMermaidASCII(source, { useAscii })
+    expect(terminal).toContain('test_req')
+    expect(terminal).toContain('italicized text bold text')
+    expect(terminal).toContain('test_entity')
+    expect(terminal).not.toMatch(/\*|__test/)
+  }
 })
