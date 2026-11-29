@@ -2,6 +2,9 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { knownStyles, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
+import { verifyMermaid } from '../agent/verify.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import type { ElkNode, ElkExtendedEdge } from 'elkjs'
@@ -630,9 +633,30 @@ describe('protected UP synthetic boundary ports', () => {
     expect(elk.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   })
 
-  test.each([['TD', 'WEST'], ['LR', undefined], ['RL', undefined]] as const)('the existing %s protected input policy is unchanged', (direction, incoming) => {
-    const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\nA --> B\nend\nX --> A`), {separateHierarchy: true})
-    expect(hierarchyScope(elk, 'G').ports![0]!.layoutOptions?.['elk.port.side']).toBe(incoming)
+  // A titled group that flows with its graph declares the flow side of each
+  // port; one that turns its own direction leaves the side to ELK.
+  test.each([
+    ['TD', '', 'WEST', 'SOUTH'], ['LR', '', 'WEST', 'EAST'], ['RL', '', 'EAST', 'WEST'],
+    ['LR', 'direction TB\n', undefined, undefined], ['TD', 'direction LR\n', 'WEST', undefined],
+  ] as const)('a %s scope %sdeclares its protected port sides', (direction, turn, incoming, outgoing) => {
+    const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\n${turn}A --> B\nend\nX --> A\nB --> Y`), {separateHierarchy: true})
+    expect(hierarchyScope(elk, 'G').ports!.map(port => port.layoutOptions?.['elk.port.side'])).toEqual([incoming, outgoing])
+  })
+
+  // xmiksay#397 (LR, laid out with separate hierarchy): with sides left to
+  // ELK, zone-2's ports sat on its right frame, so Monitor's and Secrets'
+  // arrivals from the left passed the group, came back in through that frame
+  // and ran along the strip under its title into Workflow's right face.
+  test('arrivals from the left enter an LR group through its left frame', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/xmiksay-mermaid-397.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const flow = positioned.nodes.find(node => node.id === 'flow')!
+    for (const from of ['monitor', 'secrets']) {
+      const points = positioned.edges.find(edge => edge.source === from && edge.target === 'flow')!.points
+      expect(points.at(-1)!.x).toBeCloseTo(flow.x, 6)
+      expect(points.every(point => point.x <= flow.x + 1e-6)).toBe(true)
+    }
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
 
   test('a headerless UP scope and authored external group contact receive no synthetic-side override', () => {

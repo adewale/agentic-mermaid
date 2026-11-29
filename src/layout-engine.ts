@@ -1117,9 +1117,14 @@ function subgraphToElk(
     elkNode.ports = ports.map(port => {
       const preferred = port.direction === 'in' ? flow.targetSide : flow.sourceSide
       const side = preferred === 'N' ? (port.direction === 'in' ? 'W' : 'E') : preferred
-      // FIXED_SIDE with no side on an unsized UP compound falls back to
-      // NORTH in ELK's importer. Declare the already-safe preference there.
-      return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT') ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
+      // FIXED_SIDE with no side lets ELK's importer pick one: NORTH on an
+      // unsized UP compound, and on an LR group even the far face (xmiksay
+      // #397's arrivals from the left entered zone-2 through its right frame
+      // and ran back along the strip under its title). A group that flows
+      // with its graph declares the flow side for every port; one that turns
+      // its own direction keeps ELK's choice (frankenmermaid#14's LR channels
+      // in a TB chart cross twice as often with their ports pinned).
+      return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT' || effectiveDirection === graph.direction) ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
     })
     if (avoidHeader) elkNode.layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
   }
