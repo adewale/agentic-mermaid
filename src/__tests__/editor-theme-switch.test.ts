@@ -166,37 +166,43 @@ describeBrowser('editor theme switcher re-themes the diagram, never the chrome',
     await page.click('.theme-dropdown-item[data-style="blueprint"]')
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
     // Snapshot the verified render, then compare against it straight after
-    // each toggle, inside the click task (a synchronous revocation, as
-    // scheduleRender does, cannot recover before the read), and again once
-    // deferred work has run (a re-render queued for a later frame or timer
-    // would replace the node or clear the digest).
+    // each colour-mode change (for the button, inside the click task, where a
+    // synchronous revocation as scheduleRender does cannot recover before the
+    // read), and again once deferred work has run (a re-render queued for a
+    // later frame or timer would replace the node or clear the digest).
     await page.evaluate(() => {
       const preview = document.getElementById('preview-inner')!
       const svg = preview.querySelector('svg')!
-      Object.assign(window, { __verified: { digest: preview.dataset.sharedRequestDigest, svg, markup: svg.outerHTML } })
-    })
-    const toggle = () => page.evaluate(async () => {
-      const verified = (window as any).__verified
+      const verified = { digest: preview.dataset.sharedRequestDigest, svg, markup: svg.outerHTML }
       const read = () => {
-        const preview = document.getElementById('preview-inner')!
-        const svg = preview.querySelector('svg')
+        const current = preview.querySelector('svg')
         return {
           scheme: document.documentElement.dataset.scheme,
           sameVerifiedRequest: !!verified.digest && preview.dataset.sharedRequestDigest === verified.digest,
           exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
-          sameSvgNode: svg === verified.svg,
-          sameArtwork: svg?.outerHTML === verified.markup,
+          sameSvgNode: current === verified.svg,
+          sameArtwork: current?.outerHTML === verified.markup,
         }
       }
-      document.getElementById('dark-light-btn')!.click()
+      Object.assign(window, { __readVerified: read })
+    })
+    const observe = (click: boolean) => page.evaluate(async (click) => {
+      const read = (window as any).__readVerified
+      if (click) document.getElementById('dark-light-btn')!.click()
       const immediate = read()
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 500)))
       return { immediate, settled: read() }
-    })
+    }, click)
     const preserved = { sameVerifiedRequest: true, exportEnabled: true, sameSvgNode: true, sameArtwork: true }
+    const expectPreserved = (scheme: string) => ({ immediate: { scheme, ...preserved }, settled: { scheme, ...preserved } })
 
-    expect(await toggle()).toEqual({ immediate: { scheme: 'dark', ...preserved }, settled: { scheme: 'dark', ...preserved } })
-    expect(await toggle()).toEqual({ immediate: { scheme: 'light', ...preserved }, settled: { scheme: 'light', ...preserved } })
+    // With no stored choice the editor follows the OS scheme through its own
+    // matchMedia listener; the button then stores an explicit choice.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark')
+    expect(await observe(false)).toEqual(expectPreserved('dark'))
+    expect(await observe(true)).toEqual(expectPreserved('light'))
+    expect(await observe(true)).toEqual(expectPreserved('dark'))
     await page.close()
   }, 60_000)
 
@@ -233,6 +239,52 @@ describeBrowser('editor theme switcher re-themes the diagram, never the chrome',
     await verified()
     expect(await page.evaluate(() => document.querySelector('#preview-inner svg')!.outerHTML)).not.toBe(before.artwork)
     expect(await swatches()).toEqual({ bg: '#123a63', surface: '#1c4a78' })
+    await page.close()
+  }, 60_000)
+
+  test('settings swatches describe the last render made from the current settings', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
+    const verified = () => page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
+    const renderError = () => page.waitForFunction(() => document.getElementById('status-text')!.textContent === 'Error')
+    const bgSwatch = () => page.evaluate(() => document.getElementById('cfg-bg-label')!.textContent!.toLowerCase())
+    const validSource = await page.inputValue('#code-editor')
+    await page.click('#style-dropdown-btn')
+    await page.click('.theme-dropdown-item[data-style="blueprint"]')
+    await pickTheme(page, '')
+    await verified()
+    expect(await bgSwatch()).toBe('#123a63')
+
+    // A render error removes the picture, but the settings it was drawn from
+    // still hold, so the swatch keeps Blueprint's colour…
+    await page.fill('#code-editor', 'flowchart TD\n  A --> B[')
+    await renderError()
+    expect(await bgSwatch()).toBe('#123a63')
+    // …until a colour setting changes; then nothing rendered says what it is.
+    await pickTheme(page, 'tokyo-night')
+    await renderError()
+    expect(await bgSwatch()).toBe('–')
+    await page.fill('#code-editor', validSource)
+    await verified()
+    expect(await bgSwatch()).toBe('#1a1b26')
+
+    // The picker opens on the colour the slot paints now, without an override.
+    await page.click('#settings-btn')
+    await page.click('.color-edit-btn[data-cfg="bg"]')
+    expect({ native: await page.inputValue('#color-native-input'), hex: await page.inputValue('#color-hex-input') })
+      .toEqual({ native: '#1a1b26', hex: '' })
+
+    // Clearing an override must not relabel the removed colour as inherited
+    // while the render that knows the inherited value is pending.
+    await page.click('.color-swatch-btn[title="#f44336"]')
+    await verified()
+    const cleared = await page.evaluate(() => {
+      document.getElementById('color-clear-btn')!.click()
+      return document.getElementById('cfg-bg-label')!.textContent!.toLowerCase()
+    })
+    expect(cleared).toBe('–')
+    await verified()
+    expect(await bgSwatch()).toBe('#1a1b26')
     await page.close()
   }, 60_000)
 
