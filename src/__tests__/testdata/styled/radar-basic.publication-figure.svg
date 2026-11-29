@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="460.05" height="366.8" viewBox="0 0 460.05 366.8" style="--bg:#fffdf8;--fg:#171512;--line:#24211d;--accent:#1d4ed8;--muted:#5f5a52;--surface:#faf5ea;--border:#24211d;--font:EB Garamond;background:#fffdf8" aria-labelledby="radar-94wcld-title" aria-roledescription="radar chart" id="radar-94wcld" role="img" class="am-1o7wa9n14lwlw6">
+<svg xmlns="http://www.w3.org/2000/svg" width="460.05" height="366.8" viewBox="0 0 460.05 366.8" style="--bg:#fffdf8;--fg:#171512;--line:#24211d;--accent:#1d4ed8;--muted:#5f5a52;--surface:#faf5ea;--border:#24211d;--font:EB Garamond;background:#fffdf8" aria-labelledby="radar-94wcld-title" aria-roledescription="radar chart" id="radar-94wcld" role="img" class="am-1vy4c0m0o3xpr5">
 <title id="radar-94wcld-title">TEAM SKILLS</title>
 <style>
-  svg.am-1o7wa9n14lwlw6 { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
-  svg.am-1o7wa9n14lwlw6 {
+  svg.am-1vy4c0m0o3xpr5 { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
+  svg.am-1vy4c0m0o3xpr5 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #171512;
     --_text-sec:      #5f5a52;
@@ -44,6 +44,16 @@
 <circle class="radar-dot" cx="186.34" cy="295.2" r="3" fill="#0a4293" stroke="#171512" stroke-width="1.2" data-id="dot:bob:3" data-role="point" />
 <circle class="radar-dot" cx="123.98" cy="235.2" r="3" fill="#0a4293" stroke="#171512" stroke-width="1.2" data-id="dot:bob:4" data-role="point" />
 <circle class="radar-dot" cx="144.77" cy="175.2" r="3" fill="#0a4293" stroke="#171512" stroke-width="1.2" data-id="dot:bob:5" data-role="point" />
+<rect class="radar-tick-box" x="192.49" y="170.67" width="11.71" height="15.5" rx="4" ry="4" fill="#fffdf8" stroke="#171512" stroke-opacity="0.35" stroke-width="0.75" />
+<rect class="radar-tick-box" x="202.78" y="149.88" width="15.13" height="15.5" rx="4" ry="4" fill="#fffdf8" stroke="#171512" stroke-opacity="0.35" stroke-width="0.75" />
+<rect class="radar-tick-box" x="214.78" y="129.1" width="15.13" height="15.5" rx="4" ry="4" fill="#fffdf8" stroke="#171512" stroke-opacity="0.35" stroke-width="0.75" />
+<rect class="radar-tick-box" x="226.78" y="108.31" width="15.13" height="15.5" rx="4" ry="4" fill="#fffdf8" stroke="#171512" stroke-opacity="0.35" stroke-width="0.75" />
+<rect class="radar-tick-box" x="238.78" y="87.53" width="15.13" height="15.5" rx="4" ry="4" fill="#fffdf8" stroke="#171512" stroke-opacity="0.35" stroke-width="0.75" />
+<text x="198.34" y="178.42" class="radar-tick-label" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="3.705" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">1</text>
+<text x="210.34" y="157.63" class="radar-tick-label" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="7.125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">2</text>
+<text x="222.34" y="136.85" class="radar-tick-label" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="7.125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">3</text>
+<text x="234.34" y="116.06" class="radar-tick-label" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="7.125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">4</text>
+<text x="246.34" y="95.28" class="radar-tick-label" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="7.125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">5</text>
 <text x="186.34" y="61.4" class="radar-axis-label" aria-label="Design" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="42.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Design</text>
 <text x="305.68" y="130.3" class="radar-axis-label" aria-label="Code" text-anchor="start" dominant-baseline="middle" font-size="12" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="32.04" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Code</text>
 <text x="305.68" y="268.1" class="radar-axis-label" aria-label="Comms" text-anchor="start" dominant-baseline="middle" font-size="12" font-weight="600" fill="#000000" data-prepared-text="true" dy="0" textLength="42.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Comms</text>

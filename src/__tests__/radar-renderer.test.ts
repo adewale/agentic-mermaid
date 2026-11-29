@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../agent/index.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const BASIC = 'radar-beta\n  title Skills\n  axis speed["Speed"], power["Power"], range["Range"]\n  curve now["Current"]{4, 3, 5}\n  curve goal["Target"]{5, 5, 4}\n  max 5'
 
@@ -101,5 +102,22 @@ describe('radar SVG renderer', () => {
     expect(svg).toContain('--bg:#282a36') // dracula's page
     expect((svg.match(/data-id="curve:/g) ?? []).length).toBe(2)
     expect(svg).not.toMatch(/NaN|Infinity/)
+  })
+})
+
+// The official radar examples drew no value scale (only axis names, legend and
+// title).
+describe('radar official examples', () => {
+  const examples = extractOfficialCorpus().filter(fence => fence.family === 'radar')
+  test('every official example labels its graticule values unless tickLabels is false', () => {
+    expect(examples.length).toBeGreaterThanOrEqual(3)
+    for (const { id, source } of examples) {
+      const svg = renderMermaidSVG(source)
+      const rings = (svg.match(/class="radar-ring/g) ?? []).length
+      const labels = [...svg.matchAll(/class="radar-tick-label"[^>]*>([^<]+)</g)].map(match => match[1]!)
+      expect({ id, labelled: labels.length > 0 && labels.length <= rings && labels.every(text => /^-?[\d.,]+$/.test(text)) }).toEqual({ id, labelled: true })
+    }
+    const off = renderMermaidSVG(`---\nconfig:\n  radar:\n    tickLabels: false\n---\n${examples.find(example => !example.source.trimStart().startsWith('---'))!.source}`)
+    expect(off).not.toContain('radar-tick-label')
   })
 })

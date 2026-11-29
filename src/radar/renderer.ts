@@ -233,6 +233,8 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       {
         id: `tick-box:${i}`,
         role: 'grid',
+        // The knockout is the value's own surface, laid over its ring.
+        owner: { id: `tick:${i}`, role: 'axis' },
         geometry: { kind: 'rect', x: bx, y: by, width: t.w, height: t.h, rx: 4, ry: 4 },
         paint: { fill: 'var(--bg)', stroke: graticuleColor, strokeOpacity: '0.35', strokeWidth: '0.75' },
         attributes: { className: 'radar-tick-box' },

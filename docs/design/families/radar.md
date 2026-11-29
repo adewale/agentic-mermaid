@@ -53,8 +53,9 @@ long-label clipping gap, #7683).
 Config (`config.radar.*`, wire-or-warn): `width`, `height`, `marginTop/Right/Bottom/Left`,
 `axisScaleFactor` (spoke length only), `axisLabelFactor` (effective overrides are
 `1.1` through `8`), `curveTension`, `useMaxWidth`,
-and the Agentic extension `tickLabels` (draws numeric ring labels — the still-unmerged
-upstream request #6473/#6481 — off by default to preserve parity). Configured width and
+and the Agentic extension `tickLabels` (numeric ring labels — the still-unmerged
+upstream request #6473/#6481). They are drawn by default, since a radar without a value
+scale cannot be read; `tickLabels: false` hides them. Configured width and
 height reserve their dimensions independently; all input-driven geometry values are
 bounded before canvas arithmetic.
 

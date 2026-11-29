@@ -125,7 +125,7 @@ export interface PositionedRadarCurve {
   arityMismatch: boolean
 }
 
-/** Optional ring value label (Agentic extension; off unless `tickLabels`). */
+/** Ring value label (Agentic extension; hidden by `tickLabels: false`). */
 export interface PositionedRadarTickLabel {
   text: string
   x: number
@@ -176,7 +176,7 @@ export interface PositionedRadarChart extends PositionedDiagram {
   rings: PositionedRadarRing[]
   axes: PositionedRadarAxis[]
   curves: PositionedRadarCurve[]
-  /** Ring value labels (present only when `tickLabels` is enabled). */
+  /** Ring value labels (empty when `tickLabels` is false). */
   tickLabels: PositionedRadarTickLabel[]
   legend: PositionedRadarLegendItem[]
   /** True when `graticule polygon` (rings are N-gons; curves are straight). */

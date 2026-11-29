@@ -398,7 +398,7 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
   // Ring value labels (Agentic extension) — along the gap ray between axis 0
   // and axis 1 so they never sit on a spoke; each carries a knockout box.
   const tickLabels: PositionedRadarTickLabel[] = []
-  if (visual.tickLabels && n > 0) {
+  if (visual.tickLabels !== false && n > 0) {
     const gapAngle = axisAngle(0, n) + Math.PI / n
     // Admit outside-in so the scale endpoint survives when dense tick counts
     // cannot fit. Each accepted knockout box is disjoint from every other.
