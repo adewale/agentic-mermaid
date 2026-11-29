@@ -898,6 +898,14 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
         add(state.diagnostics, 'SCENE_FIDELITY', `${path}.identity`, 'owned artwork without DOM identity must be inside its matching semantic group')
       }
     }
+    // The writer puts a part's identity on the first of its elements; a part
+    // drawn as several elements needs a semantic group around it, or its other
+    // elements resolve to no owner through their nearest `data-id`.
+    if (state.crossChecks && !state.external && !enclosing && record(value.identity) && typeof value.role === 'string'
+      && hasDomSvgIdentityRole(value.role as SceneRole) && record(value.geometry) && value.geometry.kind === 'compound'
+      && Array.isArray(value.geometry.children) && value.geometry.children.length > 1) {
+      add(state.diagnostics, 'SCENE_FIDELITY', `${path}.geometry`, 'a part drawn as several elements must be inside a semantic group')
+    }
     if (value.surfaceFragment !== undefined && typeof value.surfaceFragment !== 'boolean') {
       add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.surfaceFragment`, 'must be boolean')
     }
