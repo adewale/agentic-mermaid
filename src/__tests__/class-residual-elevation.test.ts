@@ -5,7 +5,10 @@ import { mutate } from '../agent/mutate.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { asClass, type ClassMutationOp, type ClassValidDiagram } from '../agent/types.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
+import { CLASS_STYLE_DEFAULTS, layoutClassDiagram } from '../class/layout.ts'
+import { resolveRenderStyle } from '../styles.ts'
+
+const CLASS_GROUP_LABEL_PADDING_X = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS).groupLabelPaddingX
 import { renderMermaidSVG } from '../index.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -361,7 +364,14 @@ CEO --> Designer : oversees`
           const crossesHeader = Math.abs(a.x - b.x) < 0.01
             ? a.x > namespace.x + 0.01 && a.x < namespace.x + namespace.width - 0.01 && Math.max(a.y, b.y) > namespace.y + 0.01 && Math.min(a.y, b.y) < namespace.y + namespace.headerHeight - 0.01
             : a.y > namespace.y + 0.01 && a.y < namespace.y + namespace.headerHeight - 0.01 && Math.max(a.x, b.x) > namespace.x + 0.01 && Math.min(a.x, b.x) < namespace.x + namespace.width - 0.01
-          expect(crossesHeader, `${variant}: ${relation.from} -> ${relation.to} crosses ${namespace.id}`).toBe(false)
+          // The one permitted crossing: a route entering or leaving this
+          // namespace crosses its band vertically, edge to edge, clear of the
+          // painted title (CLASS_GROUP_LABEL_PADDING_X from its left edge).
+          const inside = (p: { x: number, y: number }) => p.x > namespace.x && p.x < namespace.x + namespace.width && p.y > namespace.y && p.y < namespace.y + namespace.height
+          const route = relation.points, entersOrLeaves = inside(route[0]!) !== inside(route.at(-1)!)
+          const titleLo = namespace.x + CLASS_GROUP_LABEL_PADDING_X, titleHi = titleLo + namespace.labelBlock!.width
+          const besideTitle = Math.abs(a.x - b.x) < 0.01 && entersOrLeaves && Math.min(a.y, b.y) <= namespace.y && Math.max(a.y, b.y) >= namespace.y + namespace.headerHeight && (a.x <= titleLo || a.x >= titleHi)
+          expect(crossesHeader && !besideTitle, `${variant}: ${relation.from} -> ${relation.to} crosses ${namespace.id}`).toBe(false)
         }
       }
     }
@@ -417,7 +427,9 @@ describe('Class header bypass carrier ownership', () => {
       ? {
           width: 1000, height: 600, notes: [],
           classes: [card('S1', 120, 100), card('S2', 300, 100), card('T1', 120, 300), card('T2', 300, 300)],
-          namespaces: [{ id: 'G', name: 'G', label: 'G', classIds: ['T1', 'T2'], x: 100, y: 200, width: 800, height: 200, headerHeight: 28 }],
+          // Both routes enter G, which may cross its band beside the title;
+          // the title spans both routes, so each must still detour.
+          namespaces: [{ id: 'G', name: 'G', label: 'Group whose title spans both entering routes', classIds: ['T1', 'T2'], x: 100, y: 200, width: 800, height: 200, headerHeight: 28 }],
           relationships: [
             { from: 'S1', to: 'T1', type: 'inheritance', markerAt: 'from', points: [{ x: 180, y: 160 }, { x: 180, y: 300 }] },
             { from: 'S2', to: 'T2', type: 'association', markerAt: 'to', points: [{ x: 360, y: 160 }, { x: 360, y: 300 }] },
