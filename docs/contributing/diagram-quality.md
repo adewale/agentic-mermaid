@@ -165,7 +165,10 @@ examples and no issue fixture. By family, with cause:
 | Timeline | 1 in 1 | the rail through the second section's title (#5) |
 
 Wardley, XY and Timeline renderers are being changed separately; a renderer
-fix empties its rows. Official XY #6's series line grazes "Launch" by less
+fix empties its rows. Wardley's 29 stage-boundary flags are gone: the dashed
+boundaries break behind each label's clearance box (labels keep their
+authored positions; a background halo plate would also cover the hand-drawn
+paper and a transparent export's backdrop). Official XY #6's series line grazes "Launch" by less
 than the 2px tolerance and is not counted.
 
 The same text painted twice in one place (a halo copy) is one text. Before

@@ -29,6 +29,9 @@ export interface PositionedWardley extends PositionedDiagram {
   labels: WardleyPlacedText[]
   edges: { id: string; from: string; to: string; points: Point[]; label?: WardleyPlacedText; dashed?: boolean; flow?: Flow; trend?: boolean }[]
   pipelines: { id: string; members: string[]; x: number; y: number; width: number; height: number }[]
+  /** Dashed evolution-stage boundaries, each a vertical line across the plot
+   * broken into runs (top and bottom y) where it would strike text. */
+  boundaries: { id: string; x: number; runs: [number, number][] }[]
   title?: PositionedDiagramTitle
   options: Readonly<RenderOptions>
 }

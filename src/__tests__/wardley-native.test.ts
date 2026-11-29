@@ -185,8 +185,10 @@ test('Wardley separates ordinary dense component captions without changing map c
 // clear of every other label, of other components' marks, and of every line
 // that does not belong to it: dependencies and evolution arrows belong to
 // their components (and a dependency label to its own route), a leader to its
-// component, pipeline frames and the axes to none. Stage boundaries are the
-// map's grid. Official wardley.md #15 hid "Commodity" under the annotation
+// component, pipeline frames, the axes and the dashed stage boundaries to
+// none. A stage boundary is the map's grid: it breaks behind text, and only
+// there (#6's "New Platform", #15's "[2]" and #18's captions, legend and
+// "[outsource]" tag were struck through). Official wardley.md #15 hid "Commodity" under the annotation
 // legend; #18 ran leaders through notes and a "[buy]" tag and "Mobile App" ->
 // "API Gateway" through the authored "Web App" caption; the pipeline frame
 // ran through the authored "Service" caption. Authored offsets and component
@@ -207,12 +209,23 @@ test('Wardley labels are clear of other labels, marks and lines that do not belo
       ...chart.nodes.flatMap(node => node.leader ? [{ id: `${node.id}:leader`, points: node.leader, owners: [node.id] }] : []),
       ...chart.pipelines.map(({ id, x, y, width, height }) => ({ id, points: [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }, { x, y }], owners: [] as string[] })),
       { id: 'axes', points: [{ x: p.x, y: p.y }, { x: p.x, y: p.y + p.height }, { x: p.x + p.width, y: p.y + p.height }], owners: [] as string[] },
+      ...chart.boundaries.flatMap(boundary => boundary.runs.map(([y0, y1], k) => ({ id: `${boundary.id}#${k}`, points: [{ x: boundary.x, y: y0 }, { x: boundary.x, y: y1 }], owners: [] as string[] }))),
     ]
     const texts = [
       ...chart.labels.map(label => ({ label, owner: undefined as string | undefined })),
       ...chart.nodes.map(node => ({ label: node.label!, owner: node.id })),
       ...chart.edges.flatMap(edge => edge.label ? [{ label: edge.label, owner: edge.id }] : []),
     ].map(({ label, owner }) => ({ text: label.text, owner, x0: label.x - label.block.width / 2, y0: label.y - label.block.height / 2, x1: label.x + label.block.width / 2, y1: label.y + label.block.height / 2 }))
+    // One boundary between each pair of stages, across the plot; every break
+    // in it is behind a label's clearance box.
+    expect(chart.boundaries.length, name).toBe((body.axes.stages ?? [0, 1, 2, 3]).length - 1)
+    for (const boundary of chart.boundaries) {
+      const ends = [p.y, ...boundary.runs.flat(), p.y + p.height]
+      for (let k = 0; k < ends.length; k += 2) if (ends[k + 1]! - ends[k]! > 1e-6) {
+        const mid = (ends[k]! + ends[k + 1]!) / 2
+        expect(texts.some(t => t.x0 - 4 < boundary.x && boundary.x < t.x1 + 4 && t.y0 - 4 <= mid && mid <= t.y1 + 4), `${name}: ${boundary.id} breaks at ${mid} without text`).toBe(true)
+      }
+    }
     for (const [i, t] of texts.entries()) {
       for (const other of texts.slice(i + 1)) expect(t.x0 < other.x1 && other.x0 < t.x1 && t.y0 < other.y1 && other.y0 < t.y1, `${name}: "${t.text}" overlaps "${other.text}"`).toBe(false)
       for (const node of chart.nodes) if (node.id !== t.owner) expect(t.x0 < node.x + 7 && node.x - 7 < t.x1 && t.y0 < node.y + 7 && node.y - 7 < t.y1, `${name}: "${t.text}" covers ${node.id}`).toBe(false)

@@ -300,5 +300,22 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     width += dx; height += dy
   }
   width = Math.max(width, (titleBand?.width ?? 0) + 2 * pad)
-  return { width, height, plot, body, nodes, labels, edges, pipelines, options, ...(titleBand ? { title: positionDiagramTitle(titleBand, width, pad) } : {}) }
+  // Stage boundaries are the map's grid: text is written across them, and
+  // the dashed line breaks behind each label's clearance box rather than
+  // striking it. Labels keep their positions; only the grid gives way.
+  const texts = [...labels, ...edges.flatMap(edge => edge.label ? [edge.label] : []), ...nodes.map(node => node.label!)].map(box)
+  const boundaries = stages.slice(1).map((_, index) => {
+    const at = plot.x + (body.axes.stageBoundaries?.[index] ?? (index + 1) / stages.length) * plot.width
+    const gaps = texts.filter(rect => rect.x < at && at < rect.x + rect.width).map(rect => [rect.y, rect.y + rect.height] as const).sort((a, b) => a[0] - b[0])
+    const runs: [number, number][] = []
+    let top = plot.y
+    for (const [y0, y1] of gaps) {
+      if (y0 > top) runs.push([top, Math.min(y0, plot.y + plot.height)])
+      top = Math.max(top, y1)
+      if (top >= plot.y + plot.height) break
+    }
+    if (top < plot.y + plot.height) runs.push([top, plot.y + plot.height])
+    return { id: `stage-boundary:${index}`, x: at, runs }
+  })
+  return { width, height, plot, body, nodes, labels, edges, pipelines, boundaries, options, ...(titleBand ? { title: positionDiagramTitle(titleBand, width, pad) } : {}) }
 }
