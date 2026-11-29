@@ -87,8 +87,8 @@ describe('deterministic custom-font geometry', () => {
     }
   })
 
-  test.each(['monospace', 'ui-monospace', 'Share Tech Mono', 'var(--missing, monospace)', 'var(--missing, var(--other, monospace))'])('local %s paints the bundled monospace glyphs, not the global face', fontFamily => {
-    const source = `flowchart TB\nA[WWWWIIII] --> B[WWWWIIII]\nstyle A font-family:${fontFamily}`
+  test.each(['monospace', 'ui-monospace', 'Share Tech Mono', 'var(--missing, monospace)', 'var(--missing, var(--other, monospace))', "'Fixture Absent', 'Share Tech Mono'", "'Fixture,  Absent', 'Share Tech Mono'"])('local %s paints the bundled monospace glyphs, not the global face', fontFamily => {
+    const source = `flowchart TB\nA[WWWWIIII] --> B[WWWWIIII]\nstyle A font-family:${fontFamily.replaceAll(',', '\\,')}`
     const options = { font: 'Inter', embedFontImport: false }
     const svg = renderMermaidSVG(source, options)
     const actual = decodePng(renderMermaidPNG(source, { ...options, scale: 1, onWarning: () => {} }))
@@ -110,6 +110,15 @@ describe('deterministic custom-font geometry', () => {
       expect(inkColumns(actual, (x - 8) * scale, (x - 2) * scale, (y + 4) * scale, (y + height - 4) * scale)).toEqual([])
       expect(inkColumns(actual, (x + width + 2) * scale, (x + width + 8) * scale, (y + 4) * scale, (y + height - 4) * scale)).toEqual([])
     }
+  })
+
+  test('global named fallback stack spacing is semantically inert in native PNG output', () => {
+    const source = 'flowchart TB\nA[WWWWIIII] --> B[Control]'
+    const spaced = "'Fixture Absent', 'Share Tech Mono'", compact = "'Fixture Absent','Share Tech Mono'"
+    expect(renderMermaidSVG(source, { font: spaced })).toContain(spaced)
+    expect(renderMermaidSVG(source, { font: compact })).toContain(compact)
+    const pixels = (font: string) => decodePng(renderMermaidPNG(source, { font, onWarning: () => {} })).rgba
+    expect(Buffer.from(pixels(spaced)).equals(pixels(compact))).toBe(true)
   })
 
   test('local face preparation leaves authored graphs immutable and does not reuse another face metrics', () => {

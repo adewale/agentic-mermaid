@@ -138,6 +138,13 @@ and verification reject unsafe or malformed local CSS family values with a
 source error. Existing missing-glyph PNG warnings remain applicable for CJK and
 other scripts not covered by the loaded faces.
 
+Native raster input normalizes outer commas in family lists using the existing
+quote-aware CSS reader. This compensates for a pinned rasterizer quirk where a
+space before a quoted fallback could hide an available face. Family order and
+commas/spaces inside quoted names are preserved. Authored source, public SVG
+and host metric inputs retain their original stack; this performs no font
+availability lookup. The common boundary also feeds browser/WASM raster hosts.
+
 Relative `inherit`, `unset`, `revert` and `revert-layer`, and the renderer-owned
 whole `var(--font)` reference, use the captured diagram font. A whole external
 `var()` reference with a concrete fallback uses that fallback before layout;
