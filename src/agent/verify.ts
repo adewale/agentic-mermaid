@@ -57,6 +57,7 @@ import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarn
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
+import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { labelOverflowWarning } from './label-metrics.ts'
 import { admitVerifyOptions } from './verify-options.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -1044,11 +1045,24 @@ function verifyExtension(d: ExtensionValidDiagram, cap: number, opts: VerifyOpti
   return finalize([...warnings, ...layoutOutcome.warnings], layoutOutcome.layout, opts, false)
 }
 
+function localFontProjectionWarnings(kind: string, positioned: import('../types.ts').PositionedDiagram): LayoutWarning[] {
+  if (!['flowchart', 'state', 'agentflow', 'usecase'].includes(kind) || !isPositionedGraph(positioned)) return []
+  const warnings: LayoutWarning[] = []
+  for (const node of positioned.nodes) {
+    const value = node.inlineStyle?.['font-family']
+    authoredNodeFontFamily(value, reason => warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'local_font_projection', node: node.id,
+      message: `Node ${node.id} font-family ${JSON.stringify(value)} is preserved in source, but ${reason}. Use an explicit family or a concrete var() fallback for portable geometry.`,
+    }))
+  }
+  return warnings
+}
+
 function familyLayoutForVerify(d: ParsedDiagram, positioned: VerificationArtifact): { layout: RenderedLayout; warnings: LayoutWarning[] } {
   try {
     const artifact = positioned()
     return artifact
-      ? { layout: artifact.rendered, warnings: [] }
+      ? { layout: artifact.rendered, warnings: localFontProjectionWarnings(d.kind, artifact.positioned) }
       : {
           layout: emptyRenderedLayout(d.kind),
           warnings: [
@@ -1092,7 +1106,7 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   }
   const positioned = artifact.positioned
   const layout = artifact.rendered
-  const warnings: LayoutWarning[] = [...structural]
+  const warnings: LayoutWarning[] = [...structural, ...localFontProjectionWarnings(d.kind, positioned)]
 
   if (d.kind === 'flowchart') {
     const checkShape = (item: { id: string; inlineStyle?: Record<string, string> }, rectangular: boolean): void => {

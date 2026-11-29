@@ -133,10 +133,20 @@ or change the diagram-wide font policy.
 Safe named families and named stacks retain their selection. Their availability
 remains the host's responsibility: use `fontDirs` for PNG or preload faces in
 the SVG viewer. A missing named face may fall back; the library does not claim
-a font is installed merely because its family is declared. Non-fetching CSS
-family validation also applies to authored local values, and invalid values
-produce a source error. Existing missing-glyph PNG warnings remain applicable
-for CJK and other scripts not covered by the loaded faces.
+a font is installed merely because its family is declared. Graphical preparation
+and verification reject unsafe or malformed local CSS family values with a
+source error. Existing missing-glyph PNG warnings remain applicable for CJK and
+other scripts not covered by the loaded faces.
+
+Relative `inherit`, `unset`, `revert` and `revert-layer`, and the renderer-owned
+whole `var(--font)` reference, use the captured diagram font. A whole external
+`var()` reference with a concrete fallback uses that fallback before layout;
+nested fallbacks are supported. The source keeps its authored declarations.
+An unsupplied external variable, platform-defined `initial`, or another safe
+font expression that needs host CSS projects to the diagram font, and `verify`
+reports `UNSUPPORTED_SYNTAX` with `local_font_projection`. Use a concrete family
+or fallback when those host semantics matter. External stylesheets and later
+CSS changes remain outside the geometry certificate.
 
 Host `textMeasurement` callbacks receive this same resolved local stack and
 monospace flag. Local faces participate in prepared-text caching; source edits
