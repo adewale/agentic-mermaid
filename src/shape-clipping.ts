@@ -23,6 +23,12 @@ function outwardContact(boundary: ShapeRoutingBoundary, endpoint: Point, adjacen
   if (boundary.kind === 'ellipse') {
     nx = (endpoint.x - boundary.cx) / boundary.rx / boundary.rx
     ny = (endpoint.y - boundary.cy) / boundary.ry / boundary.ry
+  } else if (boundary.kind === 'rounded-rect') {
+    // For an orthogonal ray the two extreme cross-coordinates are tangents.
+    // Every other contact on the selected side has an outward component.
+    return side === 'E' || side === 'W'
+      ? endpoint.y > boundary.y && endpoint.y < boundary.y + boundary.height
+      : endpoint.x > boundary.x && endpoint.x < boundary.x + boundary.width
   } else if (boundary.kind === 'stadium') {
     const core = boundary.halfWidth - boundary.radius
     nx = endpoint.x - Math.max(boundary.cx - core, Math.min(boundary.cx + core, endpoint.x))
@@ -159,6 +165,11 @@ function clipWithBoxSide(endpoint: Point, adjacent: Point, node: PositionedNode,
 
 function clip(endpoint: Point, adjacent: Point, boundary: ShapeRoutingBoundary): Point | null {
   switch (boundary.kind) {
+    case 'rounded-rect': {
+      const { vertical, dir } = rayInfo(endpoint, adjacent)
+      const side = vertical ? (dir > 0 ? 'N' : 'S') : (dir > 0 ? 'W' : 'E')
+      return pointOnRoutingBoundary(boundary, side, vertical ? endpoint.x : endpoint.y)
+    }
     case 'ellipse': return clipEllipse(endpoint, adjacent, boundary)
     case 'stadium': return clipStadium(endpoint, adjacent, boundary)
     case 'cylinder': return clipCylinder(endpoint, adjacent, boundary)

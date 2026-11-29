@@ -8,6 +8,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs } from './theme.ts'
 import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleFields } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
+import { authoredStrokeDasharray } from './graph-shape-style.ts'
 import { topRoundedRectPath } from './scene/svg-writer.ts'
 import { resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
 import type { ConnectorLabelDescriptor, MarkAttributes, MarkerDescriptor, SemanticChannels } from './scene/ir.ts'
@@ -117,7 +118,7 @@ export function lowerGraphDrawing<T>(
 
   // 1. Subgraph backgrounds (group rectangles with header bands)
   for (const group of composition?.surfaces === false ? [] : graph.groups) {
-    parts.push(renderGroup(marks, group, font, style))
+    parts.push(renderGroup(marks, group, style, !stateVisual))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -168,7 +169,7 @@ export function lowerGraphDrawing<T>(
 // Group rendering (subgraph backgrounds)
 // ============================================================================
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: string, style: ResolvedRenderStyle, parentId?: string): T {
+function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, style: ResolvedRenderStyle, styleHeader: boolean, parentId?: string): T {
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
@@ -178,7 +179,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
       role: 'group',
       open: `<g class="concurrency-region" data-id="${escapeAttr(group.id)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`,
       close: '</g>',
-      children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, font, style, group.id) })),
+      children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, style, styleHeader, group.id) })),
     })
   }
 
@@ -192,24 +193,24 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   const open =
     `<g class="subgraph" data-id="${escapeAttr(group.id)}" data-region="subgraph" data-label="${escapeDisplayAttr(group.label)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`
 
-  // Outer rectangle. A State composite's class paint fills its body and
-  // outlines it, as Mermaid's classDef rules paint the cluster's body rect.
+  // Group paint is local to these marks. The State composite header keeps its own fill.
   const paint = group.inlineStyle
   const rectFill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
+  const border = { stroke: rectStroke, strokeWidth: rectStrokeWidth, strokeDasharray: authoredStrokeDasharray(paint?.['stroke-dasharray']) }
   children.push({
     indent: 2,
     node: marks.shape({
       id: `group-rect:${group.id}`,
       role: 'group',
       geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius },
-      paint: { fill: rectFill, stroke: rectStroke, strokeWidth: rectStrokeWidth },
+      paint: { fill: rectFill, ...border },
     }),
   })
 
   // Header band
-  const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
+  const headerFill = (styleHeader ? paint?.fill : undefined) ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)'
   const headerPath = topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius)
   children.push({
     indent: 2,
@@ -217,13 +218,14 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
       id: `group-header:${group.id}`,
       role: 'group-header',
       geometry: { kind: 'path', d: headerPath },
-      paint: { fill: headerFill, stroke: rectStroke, strokeWidth: rectStrokeWidth },
+      paint: { fill: headerFill, ...border },
     }),
   })
 
   // Header label (supports multi-line via <br> tags)
   const headerText = headerBlock.text
-  const headerTextColor = paint?.color ?? style.groupTextColor ?? 'var(--_text-sec)'
+  const headerTone = style.groupTextColor ?? 'var(--_text-sec)'
+  const headerTextColor = styleHeader ? resolveInlineNodeTextColor(paint, headerTone) : paint?.color ?? headerTone
   children.push({
     indent: 2,
     node: marks.text({
@@ -255,7 +257,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
 
   // Render nested groups recursively (inside this group)
   for (const child of group.children) {
-    children.push({ indent: 0, node: renderGroup(marks, child, font, style, group.id) })
+    children.push({ indent: 0, node: renderGroup(marks, child, style, styleHeader, group.id) })
   }
 
   return marks.group({
