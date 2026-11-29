@@ -237,6 +237,37 @@ export function alignPortLaneCandidate(
   const portCross = (n: PositionedNode) => n[cross] + crossSize(n) / 2
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
 
+  // ELK reserves room for each caption beside its lane. A slide translates
+  // the runs that meet the moved node, and a caption riding one moves with
+  // it. A slide that brings a caption onto another caption gives that room
+  // away (mermaid#4813: B's slide drew "Vendor Partners" over "Profit
+  // Centers", 17px apart where ELK had left 33px), so it is undone.
+  const captionOverlaps = (): number => {
+    const pills = edges.flatMap(edge => { const rect = labelRect(edge, style); return rect ? [rect] : [] })
+    let count = 0
+    for (let i = 0; i < pills.length; i++) for (let j = i + 1; j < pills.length; j++) {
+      const a = pills[i]!, b = pills[j]!
+      if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5) count++
+    }
+    return count
+  }
+  /** Run `slide`, which reports false when it declined before moving
+   * anything; undo it when it brought a caption onto another. */
+  const keepsCaptionsApart = (slide: () => boolean | void): boolean => {
+    const before = captionOverlaps()
+    const boxes = nodes.map(node => ({ x: node.x, y: node.y }))
+    const routes = edges.map(edge => ({ points: edge.points, labelPosition: edge.labelPosition }))
+    if (slide() === false) return false
+    if (captionOverlaps() <= before) return true
+    nodes.forEach((node, index) => { node.x = boxes[index]!.x; node.y = boxes[index]!.y })
+    edges.forEach((edge, index) => {
+      edge.points = routes[index]!.points
+      if (routes[index]!.labelPosition) edge.labelPosition = routes[index]!.labelPosition
+      else delete edge.labelPosition
+    })
+    return false
+  }
+
   const flatGroups: PositionedGroup[] = []
   const collect = (gs: PositionedGroup[]) => {
     for (const g of gs) {
@@ -611,7 +642,7 @@ export function alignPortLaneCandidate(
     // Move the hub and any exclusively-owned forward continuation together.
     // That preserves straight owned chains such as CCC→DDDD while still
     // refusing to drag shared downstream merges like A/B→C.
-    if (!moveChain(chain, delta)) continue
+    if (!keepsCaptionsApart(() => moveChain(chain, delta))) continue
     for (const node of chain) {
       centeredHubs.add(node.id)
       frozen.add(node.id)
@@ -713,29 +744,33 @@ export function alignPortLaneCandidate(
       else if (usable(cardinalLanes)) lanes = cardinalLanes!
       else continue
       const entrySide = isHorizontal ? (sign > 0 ? 'W' : 'E') : (sign > 0 ? 'N' : 'S')
-      for (const l of lanes) {
-        const e = l.edge
-        const tgt = nodeMap.get(e.target)!
-        const delta = l.cross - portCross(tgt)
-        if (Math.abs(delta) > 0.5) {
-          if (isHorizontal) tgt.y += delta; else tgt.x += delta
-          for (const o of edges) {
-            if (o === e) continue
-            const sT = o.source === tgt.id, tT = o.target === tgt.id
-            if (sT && tT) shiftRoute(o, cross, delta)
-            else if (tT) shiftRun(o, true, delta)
-            else if (sT) shiftRun(o, false, delta)
+      if (!keepsCaptionsApart(() => {
+        for (const l of lanes) {
+          const e = l.edge
+          const tgt = nodeMap.get(e.target)!
+          const delta = l.cross - portCross(tgt)
+          if (Math.abs(delta) > 0.5) {
+            if (isHorizontal) tgt.y += delta; else tgt.x += delta
+            for (const o of edges) {
+              if (o === e) continue
+              const sT = o.source === tgt.id, tT = o.target === tgt.id
+              if (sT && tT) shiftRoute(o, cross, delta)
+              else if (tT) shiftRun(o, true, delta)
+              else if (sT) shiftRun(o, false, delta)
+            }
           }
+          // Re-anchor: source on its facet-mid OR cardinal vertex (now collinear
+          // with the target's facing cardinal port), target on that cardinal port.
+          e.points = [
+            { x: l.src.x, y: l.src.y },
+            shapePorts(tgt)[entrySide as 'N' | 'E' | 'S' | 'W'],
+          ]
+          setLabelAxis(e, cross, l.cross)
         }
-        // Re-anchor: source on its facet-mid OR cardinal vertex (now collinear
-        // with the target's facing cardinal port), target on that cardinal port.
-        e.points = [
-          { x: l.src.x, y: l.src.y },
-          shapePorts(tgt)[entrySide as 'N' | 'E' | 'S' | 'W'],
-        ]
-        setLabelAxis(e, cross, l.cross)
-        facetAligned.add(e)
-        frozen.add(e.target)
+      })) continue
+      for (const l of lanes) {
+        facetAligned.add(l.edge)
+        frozen.add(l.edge.target)
       }
       frozen.add(src.id)
     }
@@ -777,9 +812,8 @@ export function alignPortLaneCandidate(
     // source over one child leaves the other branch carrying the whole
     // offset, so only the child may move onto the source's lane.
     const moved = moveSafe(tgt, d, e) ? tgt : !emitterOwnsFanout(src) && moveSafe(src, -d, e) ? src : null
-    if (moved) {
+    if (moved && keepsCaptionsApart(() => apply(moved, moved === tgt ? d : -d, e))) {
       layoutDebug('[apl] slide', moved.id, 'by', (moved === tgt ? d : -d).toFixed(1), 'for', e.source, '->', e.target)
-      apply(moved, moved === tgt ? d : -d, e)
       frozen.add(e.source)
       frozen.add(e.target)
     }

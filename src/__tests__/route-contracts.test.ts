@@ -19,6 +19,7 @@ import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { labelRect } from '../route-contracts.ts'
+import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
@@ -3029,6 +3030,28 @@ it('website Cloud source retains all authored nodes, groups, markers and clear l
  for(const m of tags){const pts=/points="([^"]+)"/.exec(m[0])![1]!.split(/\s+/).map(s=>{const[x,y]=s.split(',').map(Number);return{x,y}});for(const b of bands)expect(clear(pts,b)).toBe(true)}
 })
 
+})
+
+describe('port-lane caption room', () => {
+  // mermaid-js/mermaid#4813: eight labelled C->B edges, each caption on its
+  // own lane 33px apart. Sliding B to put C->B#4 on C's port lane dragged
+  // that edge's captioned run to 17px from C->B#3's, under its caption.
+  it('issue fixture mermaid-4813 keeps every caption clear of every other caption', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-4813.mmd'), 'utf8')
+    const parsed = agentParse(source)
+    if (!parsed.ok) throw new Error('parse failed')
+    const { edges } = layoutMermaid(parsed.value)
+    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ text: edge.label.text, box: edge.label.bounds }] : [])
+    expect(captions.map(caption => caption.text)).toEqual(['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee'])
+    const pad = LABEL_PILL_PADDING
+    for (const a of captions) for (const b of captions) {
+      if (a === b) continue
+      // b's painted pill against a's text.
+      const width = Math.min(a.box.x + a.box.w, b.box.x + b.box.w + pad) - Math.max(a.box.x, b.box.x - pad)
+      const height = Math.min(a.box.y + a.box.h, b.box.y + b.box.h + pad) - Math.max(a.box.y, b.box.y - pad)
+      expect(width > 0 && height > 0, `${b.text} over ${a.text}`).toBe(false)
+    }
+  })
 })
 
 describe('port-lane reserved-header admission', () => {
