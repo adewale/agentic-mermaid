@@ -127,6 +127,17 @@ test.each([
   expect([scored.textOverText, scored.textOverMark]).toEqual([collisions.filter(c => c.kind === 'text-over-text').length, collisions.filter(c => c.kind === 'text-over-mark').length])
 })
 
+// nullean/mermaider#49's four labelled self-loops nest on Ready's west side
+// in accessible-high-contrast. The settler moved a nested loop's caption,
+// clear of every other caption, onto the innermost loop's caption; it now
+// moves a caption only to a seat that costs less than staying.
+test('a settled self-loop caption never trades its seat for one over another caption', () => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/nullean-mermaider-49.mmd', import.meta.url), 'utf8')
+  for (const look of ['accessible-high-contrast', 'status-dashboard']) {
+    expect([look, textCollisions(paint(source, { look }).painting).filter(c => c.kind === 'text-over-text').map(c => c.detail)]).toEqual([look, []])
+  }
+})
+
 // A route that runs along one of its own ends' borders beyond its shaft reads
 // as part of that outline; routeClearanceFindings judges only borders a route
 // does not attach to. mermaid#5060's captioned arrivals into B ran along B's

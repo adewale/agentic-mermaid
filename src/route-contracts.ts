@@ -1595,7 +1595,16 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   const slide = (edge: PositionedEdge, masking = true): boolean => {
     // A settled graph caption takes the least-conflicted seat by the one seat
     // rule; a clear first slot is kept as it is.
-    if (privateChannel) return !!seatLabel(edge, positioned, style, slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true), () => true)
+    if (privateChannel) {
+      // The incumbent seat is offered last, so the caption moves only to a
+      // seat that costs strictly less than staying: nullean/mermaider#49's
+      // nested self-loop caption, clear of every other caption but crossed
+      // by the outer loops, otherwise moved onto the innermost loop's.
+      const incumbent = edge.labelPosition!
+      const candidates = function* (): Generator<Point> { yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true); yield incumbent }
+      const seat = seatLabel(edge, positioned, style, candidates(), () => true)
+      return !!seat && seat !== incumbent
+    }
     for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, masking)) {
       edge.labelPosition = point
       return true
