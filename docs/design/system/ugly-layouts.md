@@ -49,8 +49,11 @@ attributes:
 
 text-over-text is hard (it hides content; `TEXT_OVER_TEXT` in
 `eval/ugly-detector/detect.ts`). text-over-mark is soft: the text remains
-readable with effort. Connectors, hairlines, Quadrant plates and Sankey flow bands are not
-obstacles.
+readable with effort. A stroke without an area (a connector, an unfilled line,
+a hairline rule) counts where it passes through a glyph box, the text's own
+subject's stroke included, but not where it ends inside it (a leader pointing
+at its label) or is masked there by an opaque surface under the text. Quadrant
+plates, Sankey flow bands and a caption's own route are not obstacles.
 
 ### Soft ranking (good layouts minimize these, in this priority order)
 

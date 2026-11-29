@@ -31,18 +31,18 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
 })
 
 // labelInkOverlaps judges only the ink the painting's covered-text findings
-// leave out: glyphs (a node's own image placeholder over its label) and routes
-// through text. A caption's pill over another caption is textOverMark's, read
-// with paint order (mermaid#4813's "Vendor Partners" is painted over the pill
-// that hides "Profit Centers", so only one of the two is hidden).
-test('label ink counts glyphs and routes over text, not pills or nodes', () => {
+// leave out: glyphs (a node's own image placeholder over its label). A route
+// through text, and a caption's pill over another caption, are textOverMark's,
+// read with glyph boxes and paint order (mermaid#4813's "Vendor Partners" is
+// painted over the pill that hides "Profit Centers", so only one of the two is
+// hidden).
+test('label ink counts glyphs over text, not routes, pills or nodes', () => {
   const label = { x: 10, y: 10, w: 40, h: 12 }
   const node = { id: 'N', x: 0, y: 0, w: 60, h: 40, label: 'N', labelBounds: label }
   const caption = (x: number) => ({ id: `e${x}`, from: 'P', to: 'Q', path: [[x, 100], [x, 200]], label: { text: 'c', bounds: { x: x - 20, y: 140, w: 40, h: 12 } } })
   for (const [name, layout, glyphs, expected] of [
     ['own glyph over its label', { kind: 'flowchart', nodes: [node], edges: [] }, [{ owner: 'N', box: { x: 20, y: 5, w: 24, h: 24 } }], 1],
-    ['route through a Class label', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'Q', path: [[30, -10], [30, 60]] }] }, [], 1],
-    ['route ending at the labelled node', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'N', path: [[30, -10], [30, 60]] }] }, [], 0],
+    ['route through a Class label', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'Q', path: [[30, -10], [30, 60]] }] }, [], 0],
     ['caption pill over another caption', { kind: 'flowchart', nodes: [], edges: [caption(100), caption(130)] }, [], 0],
   ] as const) expect([name, labelInkOverlaps(layout as unknown as RenderedLayout, glyphs)]).toEqual([name, expected])
 })
@@ -70,33 +70,46 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 
 // Text covered by other text, or drawn over another subject's mark, read from
 // the painting of real official examples. The defects are today's renders
-// (a renderer fix empties its row). The clean rows hold text the reader can
-// read beside paint that is not an obstacle: Sankey labels over flow bands
-// (and, since 4edf53480, clear of the next layers' bars and labels), Venn
-// intersection labels inside other sets' circles, a Gantt milestone label
-// beside its diamond (since 70ff58fac placed it by the drawn diamond), Quadrant
-// point labels clear of the border, the axis labels and the points (Campaign
-// A once ran under "High Reach"), ZenUML note cards laid
-// over an activation bar, turned Gitgraph commit labels that start beside
-// their commit, clear of its rail and mark (the pill used to be centred under
-// the commit, so #9's long cherry-pick label ran back across both; #11's
-// short "b" sits beside the turned "fix(client)…" pill, inside only its
-// axis-aligned box), and Wardley maps (since Wardley placed every label clear of other labels and
-// foreign lines: #15 hid "Commodity" under the annotation legend; #18 ran
-// caption leaders through notes and a "[buy]" tag).
+// (a renderer fix empties its row). Strokes without an area count where they
+// run through a glyph box, whoever draws them: Timeline #5's rail through the
+// second section title, Wardley #6's dependency link through its own
+// component's label and stage boundaries through labels, Class #27's route
+// through its own caption "rides" (not on a pill), an XY series line through a
+// point label, Gantt and Quadrant grid rules through labels. The clean rows
+// hold text the reader can read beside paint that is not an obstacle: Sankey
+// labels over flow bands (and, since 4edf53480, clear of the next layers' bars
+// and labels), Venn intersection labels inside other sets' circles, ZenUML
+// note cards laid over an activation bar, turned Gitgraph commit labels that
+// start beside their commit, clear of its rail and mark (the pill used to be
+// centred under the commit, so #9's long cherry-pick label ran back across
+// both; #11's short "b" sits beside the turned "fix(client)…" pill, inside
+// only its axis-aligned box). Rows that keep a fixed defect fixed: Gantt #10's
+// milestone label beside its diamond (since 70ff58fac), Quadrant #2's point
+// labels clear of the axis labels (Campaign A once ran under "High Reach"),
+// Wardley #15's "Commodity" clear of the annotation legend and #18's caption
+// leaders clear of notes and the "[buy]" tag.
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
+const over = (text: string, role: string, owner: string) => `text-over-mark: ${JSON.stringify(text)} over ${role} ${JSON.stringify(owner)}`
 test.each([
-  ['official/wardley:wardley.md#15', []],
-  ['official/wardley:wardley.md#18', []],
-  ['official/quadrant:quadrantChart.md#2', []],
+  ['official/timeline:timeline.md#5', [over('2023 Q2 \n Release XYZ Tier', 'rail', 'rail')]],
+  ['official/wardley:wardley.md#6', [over('Legacy System', 'edge', 'dependency:0'), over('New Platform', 'rail', 'stage-boundary:1')]],
+  ['official/class:classDiagram.md#27', [over('rides', 'relationship', 'rel:Student->Bike#0')]],
+  ['official/xychart:xyChart.md#5', [over('LLaMA-65B', 'series', 'series:line-0')]],
+  ['official/wardley:wardley.md#15', [over('[2]', 'rail', 'stage-boundary:1')]],
+  ['official/wardley:wardley.md#18', [
+    over('Web App', 'rail', 'stage-boundary:2'), over('Web App', 'edge', 'dependency:3'),
+    over('Migrate to cloud-native database', 'rail', 'stage-boundary:1'), over('1. User touchpoints', 'rail', 'stage-boundary:0'),
+    over('2. Integration layer', 'rail', 'stage-boundary:0'), over('3. Data persistence', 'rail', 'stage-boundary:0'), over('[outsource]', 'rail', 'stage-boundary:1'),
+  ]],
+  ['official/quadrant:quadrantChart.md#2', [over('Campaign F', 'grid', 'divider:v'), over('Campaign F', 'grid', 'divider:h')]],
+  ['official/gantt:gantt.md#10', [over('36', 'grid', 'grid:-1830384000000'), over('94', 'grid', 'grid:-1924992000000'), over('0', 'grid', 'grid:-1672531200000'), over('64', 'grid', 'grid:-1514764800000')]],
   ['official/sankey:sankey.md#0', []],
-  ['official/gantt:gantt.md#10', []],
   ['official/venn:venn.md#0', []],
   ['official/zenuml:zenuml.md#7', []],
   ['official/gitgraph:gitgraph.md#9', []],
   ['official/gitgraph:gitgraph.md#11', []],
-] as const)('%s: covered text', (id, expected) => {
+] as const satisfies ReadonlyArray<readonly [string, readonly string[]]>)('%s: covered text', (id, expected) => {
   const source = official.get(id)!
   const { painting } = paint(source)
   const collisions = textCollisions(painting)

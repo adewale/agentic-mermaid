@@ -34,9 +34,10 @@ export type Segment = readonly [number, number, number, number]
  * drawn for (owner and enclosing groups), and its paint order. */
 export interface Part { id: string; role: SceneRole; owner: string; subjects: string[]; order: number }
 export interface PaintedText extends Part { text: string; lines: Quad[] }
-/** A shape: its painted bounds, its outline, and whether its fill hides what
- * is under it. */
-export interface PaintedMark extends Part { box: Box; outline: Segment[]; opaque?: true }
+/** A shape or a connector: its painted bounds, its outline, whether its fill
+ * hides what is under it, and whether it is a stroke without an area (a
+ * connector, or an unfilled line or polyline shape). */
+export interface PaintedMark extends Part { box: Box; outline: Segment[]; opaque?: true; stroke?: 'connector' | 'line'; ends?: Point[] }
 export interface Painting { family: string; texts: PaintedText[]; marks: PaintedMark[] }
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -165,6 +166,12 @@ function outline(geometry: Geometry, m: AffineMatrix, api: Api): Segment[] {
   }
 }
 
+/** The two ends of an open line or polyline, in world coordinates. */
+function ends(geometry: Extract<Geometry, { kind: 'line' | 'polyline' }>, m: AffineMatrix): Point[] {
+  const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
+  return points.length ? [apply(m, points[0]!.x, points[0]!.y), apply(m, points.at(-1)!.x, points.at(-1)!.y)] : []
+}
+
 /** Paint that hides what is under it: a fill neither absent nor transparent. */
 const opaque = (paint: { fill?: string; fillOpacity?: string; opacity?: string }) =>
   !!paint.fill && !/^(?:none|transparent)$/i.test(paint.fill.trim()) && Number(paint.fillOpacity ?? 1) !== 0 && Number(paint.opacity ?? 1) !== 0
@@ -192,9 +199,19 @@ function painting(scene: SceneDoc, api: Api): Painting {
       if (lines.length) texts.push({ ...part, text: primitive.text?.displayed ?? '', lines })
     } else if (source.kind === 'shape') {
       const b = primitive.bounds
+      const filled = [source.paint, ...source.childPaints ?? []].some(opaque)
       marks.push({
         ...part, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, outline: outline(source.geometry, matrix, api),
-        ...([source.paint, ...source.childPaints ?? []].some(opaque) ? { opaque: true as const } : {}),
+        ...(filled ? { opaque: true as const } : source.geometry.kind === 'line' || source.geometry.kind === 'polyline' ? { stroke: 'line' as const, ends: ends(source.geometry, matrix) } : {}),
+      })
+    } else if (source.kind === 'connector' && primitive.kind === 'connector') {
+      // A connector is measured along its routed points (a curve's
+      // deterministic polyline projection), one run per subpath.
+      const g = source.route.geometry, b = primitive.bounds
+      const runs = g.kind === 'line' ? [[{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }]] : g.kind === 'path' && g.subpaths?.length ? g.subpaths.map(sub => sub.points) : [g.points]
+      marks.push({
+        ...part, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, outline: runs.flatMap(run => outline({ kind: 'polyline', points: run }, matrix, api)),
+        stroke: 'connector', ends: runs.flatMap(run => ends({ kind: 'polyline', points: run }, matrix)),
       })
     }
   }
@@ -234,15 +251,30 @@ function within(m: PaintedMark, [x, y]: Point): boolean {
   return winding !== 0
 }
 
+/** The point lies inside a glyph box (a convex quad). */
+function inQuad(quad: Quad, [x, y]: Point): boolean {
+  let sign = 0
+  for (let i = 0; i < quad.length; i++) {
+    const [x0, y0] = quad[i]!, [x1, y1] = quad[(i + 1) % quad.length]!
+    const side = Math.sign((x1 - x0) * (y - y0) - (x - x0) * (y1 - y0))
+    if (side && sign && side !== sign) return false
+    sign ||= side
+  }
+  return true
+}
+
 /** The glyph box lies inside the mark: within its outline, which it does not cross. */
 const holds = (m: PaintedMark, line: Quad) => line.every(point => within(m, point)) && !crosses(m, line)
 
-/** Hairlines (painted bounds within the tolerance on one axis, such as grid
- * and divider lines) are not obstacles: a straight rule through a label reads
- * as a rule, and charts draw value labels over them. Plates are abutting
+/** Hairlines: painted bounds within the tolerance on one axis (grid, rail
+ * and divider rules). Like connectors they have no area to write on, so they
+ * count only where they run through a glyph box. Plates are abutting
  * background tiles whose shared edge is not drawn (Quadrant). */
 const hairline = (m: PaintedMark) => m.box.x1 - m.box.x0 <= TOLERANCE || m.box.y1 - m.box.y0 <= TOLERANCE
 const SURFACES: ReadonlySet<string> = new Set(['plate'])
+/** Families whose connectors are flow bands that labels sit over behind a
+ * halo by design (Sankey). */
+const BANDS: ReadonlySet<string> = new Set(['sankey'])
 
 const related = (a: Part, b: Part) => a.subjects.includes(b.owner) || b.subjects.includes(a.owner)
 
@@ -258,12 +290,18 @@ export interface TextCollision { kind: 'text-over-text' | 'text-over-mark'; text
  *   or an opaque one is painted over the text and hides it. A shape the text
  *   lies inside without its outline crossing is the surface it is written on
  *   (a group frame, a bar holding its value, a Venn label inside another
- *   set's circle). Not counted: shapes drawn for the text's own subject or for
- *   a group it is drawn in (its own artwork); a shape that the text's own
- *   opaque surface is painted over (a note card laid over an activation bar,
- *   a commit label's pill over a branch rail); hairlines and plates; and
- *   connectors, since a caption sits on its own route by design and Sankey
- *   labels sit over flow bands behind a halo.
+ *   set's circle). A stroke without an area (a connector, an unfilled line or
+ *   polyline, a hairline rule) counts where it runs through a glyph box,
+ *   whoever it is drawn for: a Wardley component's own link through its
+ *   label, a Timeline rail through a section title, an XY series line
+ *   through a point label. Not counted: areas drawn for the text's own
+ *   subject or for a group it is drawn in (its own artwork, whose outline
+ *   ends at or touches the label's frame); a connector the text is a caption
+ *   of (it sits on its own route by design); a shape that the text's own
+ *   opaque surface is painted over (a caption's pill over its route, a note
+ *   card laid over an activation bar, a commit label's pill over a branch
+ *   rail); plates; and Sankey flow bands, which labels sit over behind a
+ *   halo.
  *
  * Each pair counts once.
  */
@@ -281,9 +319,19 @@ export function textCollisions(p: Painting): TextCollision[] {
     const seen = new Set<string>()
     const surfaces = p.marks.filter(m => m.opaque && related(t, m) && t.lines.every(line => holds(m, line)))
     for (const m of p.marks) {
-      if (hairline(m) || SURFACES.has(m.role) || seen.has(m.owner) || related(t, m)) continue
-      const hidden = m.opaque && m.order > t.order && t.lines.some(line => holds(m, line))
-      if (!hidden && !t.lines.some(line => crosses(m, line))) continue
+      if (SURFACES.has(m.role) || seen.has(m.owner)) continue
+      if (m.stroke || hairline(m)) {
+        if (m.stroke === 'connector' && (BANDS.has(p.family) || related(t, m))) continue
+        // Through a glyph box: not ending in it (a leader pointing at its
+        // label), and not masked there by an opaque surface painted over the
+        // stroke and under the text (a bar over a grid rule).
+        if (!t.lines.some(line => crosses(m, line) && !m.ends?.some(end => inQuad(line, end))
+          && !p.marks.some(s => s.opaque && s.order > m.order && s.order < t.order && holds(s, line)))) continue
+      } else {
+        if (related(t, m)) continue
+        const hidden = m.opaque && m.order > t.order && t.lines.some(line => holds(m, line))
+        if (!hidden && !t.lines.some(line => crosses(m, line))) continue
+      }
       if (surfaces.some(surface => surface.order > m.order)) continue
       seen.add(m.owner)
       out.push({ kind: 'text-over-mark', text: t, other: m, detail: `${describe(t)} over ${m.role} ${JSON.stringify(m.owner)}` })

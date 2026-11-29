@@ -91,9 +91,9 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | `bentArrowheads` | an arrowhead sits on a bend: the line's straight run back from the tip, as drawn (rounded corners included), is shorter than the head is deep, so the head reaches past the turn and points along neither leg. `shortShafts` judges the layout's shaft against the 4px clearance; this reads each marker's depth from its ink in the SVG (refX, viewBox, stroke-width units), so a thick stroke's scaled head or a fixed-size head on a short drop counts. mermaid#6131's six 4px arrivals dropping 6px onto 8px heads were the only ones on the corpus when it was added. `src/__tests__/arrowhead-terminal-clearance.test.ts` holds the 4px margin beyond the head for its fixtures | `eval/quality/score.ts` (marker and line geometry read from the SVG; circle and arc markers are not judged) |
 | `cornerEnds` | an arrow ends at a node's corner, ambiguous between two sides | `routeClearanceFindings` |
 | `captionConflicts` | an edge caption overlaps another caption, a node, another route, or a group's title band or frame | `labelConflicts` |
-| `labelInkOverlaps` | a node label's or edge caption's text is covered, by more than 2px on both axes, by ink the covered-text findings (`textOverText`, `textOverMark`) do not judge: an icon or image glyph, the node's own included, or a route that does not end at the labelled node (routes are not counted against Flowchart and State captions, whose opaque pill masks them). The painting counts a node's own artwork as the surface its label sits on and leaves connectors out, so the image placeholder drawn over each image node's label and official Wardley #18's route through "Web App" are seen only here. Another node or another caption's pill over a text is `textOverMark`'s, which reads outlines and paint order: this finding once counted both of mermaid#4813's crossed captions, though "Vendor Partners" is painted over the pill that hides "Profit Centers" | `eval/quality/score.ts` (glyph boxes read from the SVG of Flowchart and Mindmap) |
+| `labelInkOverlaps` | a node label's or edge caption's text is covered, by more than 2px on both axes, by ink the covered-text findings (`textOverText`, `textOverMark`) do not judge: an icon or image glyph, the node's own included. The painting counts a node's own artwork as the surface its label sits on, so the image placeholder drawn over each image node's label is seen only here. A route through text (it counted routes until the painting judged connectors), another node, or another caption's pill over a text is `textOverMark`'s, which reads glyph boxes, outlines and paint order: this finding once counted both of mermaid#4813's crossed captions, though "Vendor Partners" is painted over the pill that hides "Profit Centers" | `eval/quality/score.ts` (glyph boxes read from the SVG of Flowchart and Mindmap) |
 | `textOverText` | two texts drawn over each other, in any family, so neither reads whole (official Wardley #15's axis label "Commodity" under the annotation legend before 6d3ba0e02; official Quadrant #2's "Campaign A" over the axis label "High Reach" before 157c12d27; official Sankey #0 before 4edf53480, where "District heating" ran over "Thermal generation") | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-text` |
-| `textOverMark` | a shape of another subject drawn through or over a text, in any family: a node, a bar, a point, a leader line, the edge of a frame (official Gantt #10's "0" under its milestone diamond before 70ff58fac; Wardley #18's leader lines through note text; Sankey #0 before 4edf53480, "Marine algae" over the Bio-conversion bar) | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-mark` (soft) |
+| `textOverMark` | a shape of another subject drawn through or over a text, or any stroke (a connector, a rule, a rail) through its glyphs, in any family: a node, a bar, a point, a leader line, the edge of a frame, a link or axis line (official Gantt #10's "0" under its milestone diamond before 70ff58fac; Wardley #18's leader lines through note text; Sankey #0 before 4edf53480, "Marine algae" over the Bio-conversion bar; Timeline #5's rail through a section title; Wardley #6's link through its own component's label) | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-mark` (soft) |
 | hitch | a short perpendicular jog on a run whose lane is clear | `audit:ugly` (hard) |
 | self-loop occupancy | another route leaves through a self-loop's seat | `ROUTE_SELF_LOOP_OCCUPANCY` |
 
@@ -129,20 +129,44 @@ counted as hidden by the turned "fix(client)…" pill: it lies inside the pill's
 box, ~10px clear of the pill). Not counted either,
 because the reader can still read the text:
 
-- the text's own artwork: shapes drawn for its own subject or for a group it
-  is drawn in (a node label on its node, a caption on its pill);
+- the text's own artwork: areas drawn for its own subject or for a group it
+  is drawn in (a node label on its node, a caption on its pill), whose
+  outline ends at or touches the label's frame;
 - a shape the text lies inside, outline clear, painted under it: the surface it
   is written on (a subgraph frame, a bar holding its value, a Venn label inside
   another set's circle);
-- hairlines, whose painted bounds are within 2px on one axis (grid and divider
-  rules; charts draw value labels over them);
 - a shape the text's own opaque surface is painted over (a ZenUML note card
   laid over an activation bar, a Gitgraph commit label's pill over a branch
-  rail);
+  rail, a Flowchart caption's pill over its route);
 - Quadrant plates, abutting background tiles whose shared edge is not drawn;
-- connectors: a caption sits on its own route by design, and Sankey labels
-  sit over flow bands behind a halo. Routes through Flowchart and State text
-  stay with `labelInkOverlaps` and `captionConflicts`.
+- Sankey flow bands, which labels sit over behind a halo;
+- a connector the text is a caption of: it sits on its own route by design.
+
+A stroke without an area is judged differently, because it gives the text
+nothing to be written on: a connector, an unfilled line or polyline shape, or
+a hairline (painted bounds within 2px on one axis: grid, rail and divider
+rules). It counts where it passes **through** a glyph box, whoever draws it,
+the text's own subject included (a Wardley component's own link through its
+label). It does not count where it ends inside the glyph box (a pie slice's
+leader line pointing at its percentage), or where an opaque shape painted over
+the stroke and under the text holds that line of text (an XY bar over the grid
+rule behind its value). These strokes were exempt until the family review
+found them: on 65fe0379b the narrowed rule flags 64 texts in 29 official
+examples and no issue fixture. By family, with cause:
+
+| Family | Flags | What runs through the text |
+|---|---:|---|
+| Wardley | 32 in 16 diagrams | dashed stage boundaries through component, note and annotation labels (29); a dependency link through a component's own label (#6 "Legacy System", #7 "Custom App", #18 "Web App") |
+| XY | 13 in 3 | the series line through point labels (#5 "LLaMA-65B", ten in #7); grid rules touching the top of bar values drawn above the bar (#4 "25", "17") |
+| Gantt | 6 in 2 | vertical date grid rules through task labels drawn outside their bar (#7 "Another one", "Another task"; four in #10) |
+| Quadrant | 5 in 2 | the quadrant dividers through point labels (#0 Campaign B, E, F; #2 Campaign F on both) |
+| Sequence | 5 in 3 | a lifeline through an `alt`/`par` section condition (#27, #28, #29) |
+| Class | 2 in 2 | a relationship through its own cardinality or caption, which is drawn off a pill (#22 "many", #27 "rides") |
+| Timeline | 1 in 1 | the rail through the second section's title (#5) |
+
+Wardley, XY and Timeline renderers are being changed separately; a renderer
+fix empties its rows. Official XY #6's series line grazes "Launch" by less
+than the 2px tolerance and is not counted.
 
 The same text painted twice in one place (a halo copy) is one text. Before
 these findings existed neither tool saw official Sankey #0's 16 label

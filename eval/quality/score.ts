@@ -301,47 +301,20 @@ const coversText = (text: Box, ink: Box) =>
   Math.min(text.x + text.w, ink.x + ink.w) - Math.max(text.x, ink.x) > INK_TOLERANCE &&
   Math.min(text.y + text.h, ink.y + ink.h) - Math.max(text.y, ink.y) > INK_TOLERANCE
 
-/** The segment passes through the text box shrunk by the ink tolerance. */
-function segmentCrossesText([ax, ay]: [number, number], [bx, by]: [number, number], text: Box): boolean {
-  const x0 = text.x + INK_TOLERANCE, x1 = text.x + text.w - INK_TOLERANCE, y0 = text.y + INK_TOLERANCE, y1 = text.y + text.h - INK_TOLERANCE
-  if (x0 >= x1 || y0 >= y1) return false
-  let t0 = 0, t1 = 1
-  const dx = bx - ax, dy = by - ay
-  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]] as const) {
-    if (p === 0) { if (q < 0) return false; continue }
-    const r = q / p
-    if (p < 0) { if (r > t1) return false; t0 = Math.max(t0, r) } else { if (r < t0) return false; t1 = Math.min(t1, r) }
-  }
-  return t1 > t0
-}
-
 /** Node labels and edge captions whose text box is covered by ink the
  * painting's covered-text findings (textOverText, textOverMark) do not judge:
  * an icon or image glyph, the node's own included (the painting counts a
  * node's own artwork as the surface its label is written on, yet an image
- * placeholder drawn over the label hides it), and a route that does not end
- * at the labelled node (the painting leaves connectors out, since a caption
- * sits on its own route). Each covered label counts once. A caption painted
- * on an opaque pill (Flowchart, State) masks the routes under it, so routes
- * are not counted against it; captionConflicts reports that contact. Another
- * node or another caption's pill over a text is textOverMark's, which reads
- * the outline and the paint order the layout boxes lack. */
+ * placeholder drawn over the label hides it). Each covered label counts once.
+ * Routes through text, another node, and another caption's pill are
+ * textOverMark's, which reads glyph boxes, outlines and paint order the
+ * layout boxes lack (a caption's opaque pill masks its route). */
 export function labelInkOverlaps(layout: RenderedLayout, glyphs: readonly PaintedGlyph[] = []): number {
-  const pill = layout.kind === 'flowchart' || layout.kind === 'state'
-  const texts: { box: Box; node?: string; edge?: number }[] = [
-    ...layout.nodes.filter(node => node.role !== 'mark').flatMap(node => node.label && node.labelBounds && (node.labelVisibility ?? 'visible') === 'visible' ? [{ box: node.labelBounds, node: node.id }] : []),
-    ...layout.edges.flatMap((edge, index) => edge.label?.text && edge.label.bounds ? [{ box: edge.label.bounds, edge: index }] : []),
+  const texts: Box[] = [
+    ...layout.nodes.filter(node => node.role !== 'mark').flatMap(node => node.label && node.labelBounds && (node.labelVisibility ?? 'visible') === 'visible' ? [node.labelBounds] : []),
+    ...layout.edges.flatMap(edge => edge.label?.text && edge.label.bounds ? [edge.label.bounds] : []),
   ]
-  let count = 0
-  for (const text of texts) {
-    const covered =
-      glyphs.some(glyph => coversText(text.box, glyph.box)) ||
-      ((text.edge === undefined || !pill) && layout.edges.some((edge, index) =>
-        index !== text.edge && edge.visibility !== 'hidden' && (text.node === undefined || (edge.from !== text.node && edge.to !== text.node)) &&
-        edge.path.some((point, i) => i > 0 && segmentCrossesText(edge.path[i - 1]!, point, text.box))))
-    if (covered) count++
-  }
-  return count
+  return texts.filter(text => glyphs.some(glyph => coversText(text, glyph.box))).length
 }
 
 type Direction = 'TB' | 'BT' | 'LR' | 'RL'
