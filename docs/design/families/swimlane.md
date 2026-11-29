@@ -19,6 +19,13 @@ its authors meant (mermaid#7822); Mermaid 12.2.0 rejects it, so `verify`
 reports `UNSUPPORTED_SYNTAX` (`swimlane_bare_header`) and canonical output
 writes `swimlane-beta`. See [divergences](../../project/divergences.md).
 
+A `flowchart` (or `graph`) whose config sets `layout: swimlane` (top level,
+or in its `flowchart` section) is drawn as a Swimlane in SVG and terminal
+output, its top-level subgraphs as lanes: Mermaid's Swimlane is the
+flowchart renderer with that layout (`swimlanesDiagram.ts` at the pinned
+commit), and its renderer draws such a flowchart through the same layout.
+The source stays a Flowchart, edited and written as the author wrote it.
+
 Mermaid's `swimlane` config section is honoured where it can be:
 `swimlane.theme` themes the diagram, and values that ask for what is drawn
 anyway (`automaticLaneOrdering: false`, `layout: swimlane`, `lineHops: false`,

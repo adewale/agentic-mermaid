@@ -12,6 +12,7 @@ import { AGENTFLOW_SVG_HOOKS } from './svg-family-hooks/agentflow.ts'
 import { renderAgentflowTerminal } from './ascii/agentflow.ts'
 import { SWIMLANE_SVG_HOOKS } from './svg-family-hooks/swimlane.ts'
 import { renderSwimlaneTerminal } from './ascii/swimlane.ts'
+import { flowchartUsesSwimlaneLayout } from './swimlane/config.ts'
 import { TREEVIEW_SVG_HOOKS } from './svg-family-hooks/treeview.ts'
 import { renderTreeviewTerminal } from './ascii/treeview.ts'
 import { expandInlineNamespaceStatement } from './class/parser.ts'
@@ -100,6 +101,7 @@ export const EVENTMODELING_RENDER_HOOKS = { ...EVENTMODELING_SVG_HOOKS, renderAs
 type BuiltinRenderHooks = Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>
 
 function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(ctx.source.originalText, ctx.source.familyBody)): TerminalArtifact {
+  if (flowchartUsesSwimlaneLayout(ctx.source.config)) return renderSwimlaneTerminal(ctx)
   const parsed = model.graph()
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...ctx.config }

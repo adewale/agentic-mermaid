@@ -44,3 +44,12 @@ export function swimlaneThemeColors(config: MermaidRuntimeConfig, options: Rende
   const { bg, fg, line, accent, muted, surface, border } = resolveDiagramColors(options, { ...config, theme }, font)
   return Object.fromEntries(Object.entries({ bg, fg, line, accent, muted, surface, border }).filter(([, value]) => value !== undefined))
 }
+
+/** Mermaid draws a flowchart whose layout is `swimlane` (top level, or its
+ * own `flowchart` section, which Mermaid applies over the top level) with the
+ * Swimlane layout: Swimlane differs from Flowchart only in its layout, so its
+ * top-level subgraphs are lanes. */
+export function flowchartUsesSwimlaneLayout(config: MermaidRuntimeConfig): boolean {
+  const scoped = configSection(config, 'flowchart')
+  return (scoped && 'layout' in scoped ? scoped.layout : config.layout) === 'swimlane'
+}

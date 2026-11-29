@@ -177,6 +177,22 @@ test('swimlane.theme themes a Swimlane diagram as a top-level theme does', () =>
   expect(scoped).not.toBe(renderMermaidSVG(body, { embedFontImport: false }))
 })
 
+// Mermaid draws a flowchart with `layout: swimlane` through its Swimlane
+// layout (Swimlane is the flowchart renderer with that layout).
+test.each(['config:\n  layout: swimlane', 'config:\n  flowchart:\n    layout: swimlane'])('a flowchart with %s is drawn in lanes and still written as a flowchart', config => {
+  const body = 'subgraph A\n  a[x]\nend\nsubgraph B\n  b[y]\nend\na --> b'
+  const flowchart = `---\n${config}\n---\nflowchart LR\n${body}`, lanes = `swimlane-beta LR\n${body}`
+  const parsed = parseRegisteredMermaid(flowchart), native = parseRegisteredMermaid(lanes)
+  if (!parsed.ok || !native.ok) throw new Error('expected both sources to parse')
+  const geometry = (layout: ReturnType<typeof layoutMermaid>) => ({ groups: layout.groups.map(({ id, x, y, w, h }) => [id, x, y, w, h]), edges: layout.edges.map(edge => edge.path) })
+  expect(geometry(layoutMermaid(parsed.value))).toEqual(geometry(layoutMermaid(native.value)))
+  expect(renderMermaidASCIIWithReceipt(flowchart).text).toBe(renderMermaidASCIIWithReceipt(lanes).text)
+  expect(serializeMermaid(parsed.value)).toContain('flowchart LR')
+  const plain = parseRegisteredMermaid(`flowchart LR\n${body}`)
+  if (!plain.ok) throw new Error('expected the plain flowchart to parse')
+  expect(geometry(layoutMermaid(plain.value))).not.toEqual(geometry(layoutMermaid(native.value)))
+})
+
 /** Length two orthogonal polylines draw along the same line. */
 function sharedInk(a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[]): number {
   let shared = 0
