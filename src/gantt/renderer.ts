@@ -161,6 +161,20 @@ function textMark<T>(marks: DrawingFactory<T>, id: string, role: SceneNode['role
   })
 }
 
+/** The boxes the task labels are drawn in, from the anchors and measured
+ * blocks the label marks use, padded by 2px: grid rules stop at them. */
+function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderStyle): Array<{ x0: number; x1: number; y0: number; y1: number }> {
+  const pad = 2
+  return layout.bars.map(bar => {
+    const block = bar.labelBlock ?? preparePixelText(bar.label, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
+    const position = bar.labelPosition ?? { x: 16, y: bar.y + bar.h / 2, anchor: 'start' as const }
+    const lineHeight = block.lineHeight, lines = layout.compact ? 1 : Math.max(1, block.lines.length, bar.labelLines?.length ?? 0)
+    const anchor = layout.compact ? position.anchor : 'start'
+    const x0 = anchor === 'start' ? position.x : position.x - block.width
+    return { x0: x0 - pad, x1: x0 + block.width + pad, y0: position.y - lineHeight / 2 - pad, y1: position.y + (lines - 0.5) * lineHeight + pad }
+  })
+}
+
 function rolePaint(style: Readonly<RoleStyleSpec> | undefined): MarkPaint {
   if (!style) return {}
   const width = style.lineWidth === undefined ? undefined : style.cue === 'outline' ? style.lineWidth + 1 : style.cue === 'double-line' ? style.lineWidth + 2 : style.lineWidth
@@ -289,18 +303,32 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     )
   }
 
-  // Grid lines at each tick (role: grid).
+  // Grid lines at each tick (role: grid). A task label drawn in the plot
+  // (compact mode sets it beside its bar, outside it) is text on the chart's
+  // own surface: the rule stops short of the label's box and resumes below
+  // it rather than striking it, in every look (official gantt.md#7, #10).
   const gridPaint: MarkPaint = {
     stroke: palette.edgeStroke,
     strokeWidth: String(style.lineWidth),
     opacity: style.edgeStrokeColor ? '0.6' : '0.45',
   }
+  const labelBoxes = ganttTaskLabelBoxes(layout, style)
   for (const tick of layout.ticks) {
+    const spans: Array<[number, number]> = []
+    let top = plot.y
+    for (const box of labelBoxes.filter(box => box.x0 <= tick.x && box.x1 >= tick.x && box.y1 > plot.y && box.y0 < plotBottom).sort((a, b) => a.y0 - b.y0)) {
+      if (box.y0 > top) spans.push([top, box.y0])
+      top = Math.max(top, box.y1)
+    }
+    if (top < plotBottom) spans.push([top, plotBottom])
+    const x = r(tick.x)
     parts.push(
       marks.shape({
         id: `grid:${tick.time}`,
         role: 'grid',
-        geometry: { kind: 'line', x1: r(tick.x), y1: r(plot.y), x2: r(tick.x), y2: r(plotBottom) },
+        geometry: spans.length === 1 && spans[0]![0] === plot.y && spans[0]![1] === plotBottom
+          ? { kind: 'line', x1: x, y1: r(plot.y), x2: x, y2: r(plotBottom) }
+          : { kind: 'path', d: spans.map(([y0, y1]) => `M ${x} ${r(y0)} L ${x} ${r(y1)}`).join(' ') },
         paint: gridPaint,
         attributes: { className: 'gantt-grid-line' },
       }),

@@ -73,9 +73,8 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // the painting of real official examples. The defects are today's renders
 // (a renderer fix empties its row). Strokes without an area count where they
 // run through a glyph box, whoever draws them: Wardley stage boundaries
-// through labels,
-// Class #27's route through its own caption "rides" (not on a pill), Gantt and
-// Quadrant grid rules through labels. The clean rows
+// through labels, Class #27's route through its own caption "rides" (not on
+// a pill), Quadrant dividers through point labels. The clean rows
 // hold text the reader can read beside paint that is not an obstacle: Sankey
 // labels over flow bands (and, since 4edf53480, clear of the next layers' bars
 // and labels), Venn intersection labels inside other sets' circles, ZenUML
@@ -84,7 +83,9 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // centred under the commit, so #9's long cherry-pick label ran back across
 // both; #11's short "b" sits beside the turned "fix(client)…" pill, inside
 // only its axis-aligned box). Rows that keep a fixed defect fixed: Gantt #10's
-// milestone label beside its diamond (since 70ff58fac), Quadrant #2's point
+// milestone label beside its diamond (since 70ff58fac) and #7's and #10's
+// compact task labels clear of the date grid rules that ran through them,
+// Quadrant #2's point
 // labels clear of the axis labels (Campaign A once ran under "High Reach"),
 // Wardley #15's "Commodity" clear of the annotation legend and #18's caption
 // leaders clear of notes and the "[buy]" tag, Timeline #5's rail stopping at
@@ -108,7 +109,8 @@ test.each([
     over('2. Integration layer', 'rail', 'stage-boundary:0'), over('3. Data persistence', 'rail', 'stage-boundary:0'), over('[outsource]', 'rail', 'stage-boundary:1'),
   ]],
   ['official/quadrant:quadrantChart.md#2', [over('Campaign F', 'grid', 'divider:v'), over('Campaign F', 'grid', 'divider:h')]],
-  ['official/gantt:gantt.md#10', [over('36', 'grid', 'grid:-1830384000000'), over('94', 'grid', 'grid:-1924992000000'), over('0', 'grid', 'grid:-1672531200000'), over('64', 'grid', 'grid:-1514764800000')]],
+  ['official/gantt:gantt.md#7', []],
+  ['official/gantt:gantt.md#10', []],
   ['official/sankey:sankey.md#0', []],
   ['official/venn:venn.md#0', []],
   ['official/zenuml:zenuml.md#7', []],
