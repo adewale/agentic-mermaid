@@ -4,7 +4,7 @@ import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle, type Positi
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { Point, RenderOptions } from '../types.ts'
 import type { RailroadBody, RailroadNode } from './types.ts'
-import { railroadDisplayChildren, railroadDisplayNode, railroadPredicateText, railroadRuleId } from './identity.ts'
+import { railroadDisplayChildren, railroadDisplayNode, railroadPredicateText, railroadRuleId, railroadTerminalText } from './identity.ts'
 
 interface Label { id: string; ruleId: string; kind: string; block: PixelTextBlock; x: number; y: number; width: number; height: number }
 interface Track { id: string; ruleId: string; points: Point[] }
@@ -36,7 +36,7 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
       placements.push({ plan, x, y })
     }
     if (node.type === 'terminal' || node.type === 'nonterminal' || node.type === 'special' || node.type === 'any') {
-      const value = node.type === 'terminal' ? node.value : node.type === 'nonterminal' ? node.name : node.type === 'special' ? node.text : 'any character'
+      const value = node.type === 'terminal' ? railroadTerminalText(node.value) : node.type === 'nonterminal' ? node.name : node.type === 'special' ? node.text : 'any character'
       const block = measure(value), width = block.width + 24 + 2 * style.nodePaddingX, height = Math.max(32, block.height + 2 * style.nodePaddingY), baseline = height / 2
       labels.push({ id, ruleId, kind: node.type, block, x: 12, y: 0, width: width - 24, height })
       line([{ x: 0, y: baseline }, { x: 12, y: baseline }]); line([{ x: width - 12, y: baseline }, { x: width, y: baseline }])

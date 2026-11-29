@@ -33,6 +33,12 @@ export function railroadDisplayChildren(node: RailroadNode): readonly RailroadNo
 /** What a predicate asserts about the text after it, which it does not consume. */
 export const railroadPredicateText = (operator: '!' | '&'): string => operator === '!' ? 'not followed by' : 'followed by'
 
+const BLANK_NAMES: Record<string, string> = { ' ': '\u2423', '\t': '\\t', '\n': '\\n', '\r': '\\r' }
+/** A terminal of blanks would draw an empty pill: each space shows as the
+ * open-box glyph and any other blank by its escape. */
+export const railroadTerminalText = (value: string): string =>
+  value !== '' && value.trim() === '' ? [...value].map(char => BLANK_NAMES[char] ?? `\\u${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`).join('') : value
+
 export function walkRailroadOwners(root: RailroadNode, id: string, visit: (node: RailroadNode, id: string) => void): void {
   const pending = [{ node: root, id }]
   while (pending.length) {

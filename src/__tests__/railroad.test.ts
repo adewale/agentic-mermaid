@@ -177,6 +177,18 @@ test.each([
   expect(terminal).not.toMatch(/lookahead [!&]/)
 })
 
+// railroad.md#2 (`"Hello" " " "World"`) and #10 drew the space terminal as an
+// empty pill. Blanks show visibly; the authored value is unchanged.
+test.each([
+  ['railroad-ebnf-beta\ngreeting = "Hello" " " "World" ;', '␣'],
+  ['railroad-ebnf-beta\nindent = "  " | "x" ;', '␣␣'],
+] as const)('a terminal of blanks shows them visibly: %s', (source, shown) => {
+  const body = parseRailroad(source), texts = layoutRailroad(body).labels.filter(label => label.kind === 'terminal').map(label => label.block.text)
+  expect(texts).toContain(shown)
+  expect(texts.every(text => text.trim() !== '')).toBe(true)
+  expect(parseRailroad(renderRailroad(body))).toEqual(body)
+})
+
 test('Railroad structural edits reject cycles, malformed input is preserved, and repeated rule names remain distinct', () => {
   const body = parseRailroad('railroad-beta\nentry = terminal("a");\nentry = terminal("b");')
   expect(body.rules.map(rule => rule.name)).toEqual(['entry', 'entry'])

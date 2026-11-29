@@ -24,7 +24,9 @@ Measured leaves and recursive track placement keep each production's branches
 connected. A PEG predicate consumes nothing, so the track runs straight past
 it and the tested expression hangs below in a dashed frame annotated "not
 followed by" (`!`) or "followed by" (`&`); terminal output names the same
-assertion and that it consumes nothing. Decorative rails are owned artwork, not fabricated relationships.
+assertion and that it consumes nothing. A terminal made only of blanks shows each space
+as `␣` and other blanks by their escapes rather than as an empty pill; the
+authored value is unchanged. Decorative rails are owned artwork, not fabricated relationships.
 A shared rule/expression identity scheme connects source maps, layout and ink.
 Terminal output expresses the grammar independently in text; it does not claim
 the same pixel-track geometry.
