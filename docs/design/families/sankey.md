@@ -111,6 +111,8 @@ the incoming total at a sink. Beneath each heading, one branch per outgoing CSV
 row shows its own weight and proportional bar in source order. With
 `showValues: false`, the list keeps the branches and bars and omits numeric
 columns and sink-only headings. A visible total beyond the finite number range
-raises an error naming the node. Hidden values still allow the individual
-finite flows to render. Unicode and ASCII use the same categorical palette as
-the SVG.
+raises an error naming the node. With hidden values, terminal output can still
+render individually finite flows even when a node total overflows. SVG always
+requires finite node totals for d3-sankey layout and remains subject to the
+graphical Scene value limits. Unicode and ASCII use the same categorical
+palette as the SVG.
