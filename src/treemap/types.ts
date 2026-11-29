@@ -48,7 +48,11 @@ export interface TreemapCell {
   width: number
   height: number
   depth: number
+  /** Top-level branch index (the categorical palette slot), or -1 for a
+   * section wrapping every branch. */
   category: number
+  /** Levels below the cell's branch (0 for the branch itself). */
+  shade: number
   label?: PixelTextBlock
   valueLabel?: PixelTextBlock
   labelY?: number

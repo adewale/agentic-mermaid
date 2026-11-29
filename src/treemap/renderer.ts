@@ -4,7 +4,8 @@ import { escapeAttr } from '../multiline-utils.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { resolveRoleStyle, sceneRoleTraits } from '../scene/roles.ts'
 import { categoricalPalette, CategoricalPaletteConstraintError } from '../shared/categorical-palette.ts'
-import { contrastRatio, toHex, tryParseCssColor, WCAG_AA_TEXT_CONTRAST } from '../shared/color-math.ts'
+import { contrastRatio, isSixDigitHex, mixHex, toHex, tryParseCssColor, WCAG_AA_TEXT_CONTRAST } from '../shared/color-math.ts'
+import { apcaContrast, deltaEOK } from '../shared/perceptual-color.ts'
 import { hierarchyChildren } from '../shared/hierarchy-model.ts'
 import { drawingDocument } from '../shared/scene-document.ts'
 import { diagramTitleFields, FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
@@ -12,9 +13,16 @@ import type { RenderContext } from '../types.ts'
 import { resolvedColorValue } from '../theme.ts'
 import type { PositionedTreemap } from './types.ts'
 
+/** Shading below a branch: percentage points of branch colour given up per
+ * level, the deepest level that still steps, and the retry increment. */
+const SHADE_STEP = 22, SHADE_LEVELS = 3, SHADE_RETRY = 6
+/** The categorical palette's page-visibility floors (WCAG ratio and APCA
+ * |Lc|, src/shared/categorical-palette.ts) and its peer separation (ΔE_OK). */
+const PAGE_CONTRAST_FLOOR = 1.25, PAGE_APCA_FLOOR = 15, BRANCH_SEPARATION = 0.1
+
 export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedTreemap>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, { ...FLOWCHART_STYLE_DEFAULTS, nodeLabelFontSize: chart.config.labelFontSize }, resolved.styleFace)
-  const categoryCount = chart.body.nodes.filter(node => !node.parentId).length,
+  const categoryCount = Math.max(0, ...chart.cells.map(cell => cell.category)) + 1,
     paletteInputs = { accent: colors.accent, bg: colors.bg },
     palette = categoricalPalette(categoryCount, paletteInputs)
   const parts: T[] = []
@@ -48,6 +56,37 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     inkPalettes.set(ink, derived)
     return derived
   }
+  // A cell below its branch takes a step of the branch colour toward the page
+  // per level, so nesting reads as one branch. A step is kept only while the
+  // fill stays visible on the page, readable under a fixed ink and distinct
+  // from every other branch colour; otherwise a smaller step is used.
+  const bgParsed = tryParseCssColor(resolvedColorValue(colors.bg, colors) ?? colors.bg),
+    bgHex = bgParsed?.[3] === 1 ? toHex(bgParsed[0], bgParsed[1], bgParsed[2]) : undefined
+  const shadedFill = (colours: readonly string[], category: number, shade: number, ink: string | undefined): string | undefined => {
+    const base = colours[category]
+    if (base === undefined || shade <= 0 || bgHex === undefined || !isSixDigitHex(base)) return base
+    const inkParsed = ink === undefined ? undefined : tryParseCssColor(resolvedColorValue(ink, colors) ?? ink),
+      inkHex = inkParsed?.[3] === 1 ? toHex(inkParsed[0], inkParsed[1], inkParsed[2]) : undefined
+    for (let pct = 100 - SHADE_STEP * Math.min(shade, SHADE_LEVELS); pct < 100; pct += SHADE_RETRY) {
+      const candidate = mixHex(base, bgHex, pct)
+      if (contrastRatio(candidate, bgHex)! < PAGE_CONTRAST_FLOOR || Math.abs(apcaContrast(candidate, bgHex) ?? 0) < PAGE_APCA_FLOOR) continue
+      if (inkHex !== undefined && contrastRatio(inkHex, candidate)! < WCAG_AA_TEXT_CONTRAST) continue
+      const own = deltaEOK(candidate, base) ?? 0
+      if (colours.some((other, index) => index !== category && isSixDigitHex(other) && ((deltaEOK(candidate, other) ?? 1) < Math.max(BRANCH_SEPARATION, own)))) continue
+      return candidate
+    }
+    return base
+  }
+  // A wrapping section sits on the neutral surface, which the palette search
+  // did not choose for a fixed ink: an ink unreadable there gets a halo.
+  const wrapperHalo = (ink: string, surface: string): string | undefined => {
+    if (surface !== 'var(--_node-fill)') return undefined
+    const inkParsed = tryParseCssColor(resolvedColorValue(ink, colors) ?? ink), surfaceParsed = tryParseCssColor(resolvedColorValue(surface, colors) ?? surface)
+    if (inkParsed?.[3] !== 1 || surfaceParsed?.[3] !== 1) return undefined
+    const inkHex = toHex(inkParsed[0], inkParsed[1], inkParsed[2])
+    if (contrastRatio(inkHex, toHex(surfaceParsed[0], surfaceParsed[1], surfaceParsed[2]))! >= WCAG_AA_TEXT_CONTRAST) return undefined
+    return contrastRatio(inkHex, '#000000')! >= contrastRatio(inkHex, '#ffffff')! ? '#000000' : '#ffffff'
+  }
   const childrenByParent = hierarchyChildren(chart.body.nodes)
   const total = chart.cells.filter(cell => !cell.node.parentId).reduce((sum, cell) => sum + cell.total, 0)
   if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
@@ -66,15 +105,15 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
       headerFill = section && cell.headerHeight ? (authored?.fill ?? style.groupHeaderFillColor) : undefined,
       declaredFill = authored?.fill ?? roleStyle?.fillColor ?? roleFill,
       derivedPalette = declaredFill === undefined && headerFill === undefined && authored?.color === undefined ? paletteForInk(roleInk) : palette,
-      fill = declaredFill ?? derivedPalette[cell.category] ?? 'var(--_node-fill)',
-      stroke = authored?.stroke ?? roleStyle?.strokeColor ?? roleStyle?.borderColor ?? (section ? style.groupBorderColor : style.nodeBorderColor) ?? 'var(--bg)',
+      fill = declaredFill ?? (cell.category < 0 ? 'var(--_node-fill)' : shadedFill(derivedPalette, cell.category, cell.shade, derivedPalette === palette ? undefined : roleInk)) ?? 'var(--_node-fill)',
+      stroke = authored?.stroke ?? roleStyle?.strokeColor ?? roleStyle?.borderColor ?? (section ? style.groupBorderColor : style.nodeBorderColor) ?? (cell.category < 0 ? 'var(--_node-stroke)' : 'var(--bg)'),
       strokeWidth = authored?.['stroke-width'] ?? String(roleStyle?.lineWidth ?? (section ? resolved.styleFace?.group?.lineWidth : resolved.styleFace?.node?.lineWidth) ?? chart.config.borderWidth),
       radius = Math.min((section ? style.groupCornerRadius : style.cornerRadius) ?? 0, cell.width / 2, cell.height / 2, headerFill ? cell.headerHeight! / 2 : Infinity)
     // Authored class and Style ink are authoritative on categorical surfaces
     // too. Only the family's derived text tone is contrast-adapted.
     const textFill = headerFill ?? fill
     const ink = explicitInk ?? inkForFill('var(--_text)', textFill, Boolean(authored?.fill || roleStyle?.fillColor || headerFill || !roleFill))
-    const halo = explicitInk === roleInk && roleInk !== undefined ? inkHalos.get(roleInk) : undefined
+    const halo = explicitInk === roleInk && roleInk !== undefined ? (inkHalos.get(roleInk) ?? wrapperHalo(roleInk, textFill)) : undefined
     const labelPaint = { fill: ink, ...(halo ? { stroke: halo, strokeWidth: '3', strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {}) }
     const owner = { id: cell.node.id, role: section ? ('group' as const) : ('node' as const) }
     const children: T[] = []

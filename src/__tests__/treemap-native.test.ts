@@ -5,13 +5,15 @@ import { asTreemap, describeMermaidFacts, layoutMermaidWithReceipt, mutate, pars
 import { mutateTreemap, renderTreemap } from '../agent/treemap-body.ts'
 import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { positionResolvedFamily } from '../positioning.ts'
-import { resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { resolvedFamilyRenderContextOf, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { createMermaidRenderer } from '../index.ts'
 import type { SceneNode, ShapeMark } from '../scene/ir.ts'
 import { getStyle } from '../scene/style-registry.ts'
+import { resolvedColorValue } from '../theme.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import { contrastRatio } from '../shared/color-math.ts'
-import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
+import { apcaContrast, deltaEOK, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { layoutTreemapDiagram, resolveTreemapConfig, squarifyTreemap } from '../treemap/layout.ts'
 import { parseTreemapDiagram } from '../treemap/parser.ts'
 import type { PositionedTreemap } from '../treemap/types.ts'
@@ -379,6 +381,40 @@ describe('native Treemap', () => {
       expect(halo).toBeDefined()
       expect(contrastRatio(colors.fg!, halo!)!).toBeGreaterThanOrEqual(4.5)
       expect(text).toContain('paint-order="stroke"')
+    }
+  })
+
+  // Branch membership reads from colour, not frame lines alone: the official
+  // examples wrap their branches in one root, which used to give every cell
+  // the root's single palette slot. Each top-level branch takes its own slot;
+  // its descendants keep a step of that colour, nearer to it than to any
+  // other branch's; text stays readable in every look.
+  test.each(['treemap.md#1', 'treemap.md#6'].flatMap(id => [undefined, 'hand-drawn', 'accessible-high-contrast', 'tokyo-night', 'chalkboard'].map(style => [id, style] as const)))('official %s colours cells by top-level branch (%s)', (id, style) => {
+    const source = extractOfficialCorpus().find(fence => fence.id === `treemap:official-syntax/${id}`)!.source,
+      request = resolveRenderRequest(source, style ? { style } : {}, 'svg'),
+      positioned = positionResolvedFamily('treemap', request),
+      chart = positioned.positioned as PositionedTreemap,
+      nodes: SceneNode[] = []
+    visitSceneNodes(lowerPositionedFamilyScene(request, positioned).parts, node => nodes.push(node))
+    const fillOf = (nodeId: string) => nodes.find((node): node is ShapeMark => node.kind === 'shape' && node.role === 'bar' && node.owner?.id === nodeId)!.paint.fill!
+    const root = chart.cells.find(cell => !cell.node.parentId)!, branches = chart.cells.filter(cell => cell.node.parentId === root.node.id)
+    expect(branches).toHaveLength(2)
+    const branchFills = branches.map(branch => fillOf(branch.node.id))
+    expect(minPairwiseDeltaEOK(branchFills)).toBeGreaterThanOrEqual(0.1)
+    branches.forEach((branch, index) => {
+      for (const leaf of chart.cells.filter(cell => cell.node.parentId === branch.node.id)) {
+        const distances = branchFills.map(fill => deltaEOK(fillOf(leaf.node.id), fill)!)
+        expect({ leaf: leaf.node.label, nearest: distances.indexOf(Math.min(...distances)) }).toEqual({ leaf: leaf.node.label, nearest: index })
+      }
+    })
+    // Theme tokens resolve to the request's colours. A haloed label (its own
+    // stroke, or the sketch backends' page halo) reads on its halo.
+    const concrete = (paint: string) => resolvedColorValue(paint, request.appearance.colors) ?? paint
+    if (/rough|hybrid/.test(resolvedFamilyRenderContextOf(request).paintBackendId ?? '')) return
+    for (const cell of chart.cells) {
+      const label = nodes.find(node => node.id === `label:${cell.node.id}`)
+      if (label?.kind !== 'text' || label.paint?.stroke) continue
+      expect({ cell: cell.node.label, readable: contrastRatio(concrete(label.paint!.fill!), concrete(fillOf(cell.node.id)))! >= 4.5 }).toEqual({ cell: cell.node.label, readable: true })
     }
   })
 
