@@ -2,7 +2,7 @@ import { ui } from './context.js';
 import { DEFAULT_EDITOR_PALETTE, editorPaletteColors, editorPaletteInput, state } from './state.js';
 import { editor, themeMenu } from './elements.js';
 import { discardEditorDraft, draftRestoreFailure, getHashSource, getQueryExampleId, hasOwnConfig, hashDecodeFailure, readEditorDraft, safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet, sanitizeEditorConfig, sanitizeEditorStyle } from './sharing.js';
-import { applyThemeToPage, scheduleRender } from './rendering.js';
+import { patchPreviewPalette, scheduleRender } from './rendering.js';
 import { hydrateConfigControls, refreshAllColorUIs } from './config-panel.js';
 import { createListboxPopupController, setEditorErrorLine } from './helpers.js';
 import { applyColorMode, isDark } from './dark-mode.js';
@@ -46,7 +46,7 @@ export function setTheme(key) {
   } else {
     safeLocalStorageRemove("bm-editor-palette");
   }
-  applyThemeToPage(key);
+  patchPreviewPalette(key);
   updateThemeButton();
   refreshAllColorUIs();
   scheduleRender(0);
@@ -170,7 +170,7 @@ if (savedPalette) {
   ui.diagramThemeIsAuto = true;
 }
 
-applyThemeToPage(state.palette);
+patchPreviewPalette(state.palette);
 
 updateThemeButton();
 
@@ -257,7 +257,7 @@ if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDr
   var loadedInitialExample = false;
   if (hashSource) {
     editor.value = hashSource;
-    applyThemeToPage(state.palette);
+    patchPreviewPalette(state.palette);
     updateThemeButton();
     updateStyleButton();
     if (typeof hydrateConfigControls === 'function') hydrateConfigControls(state.config);

@@ -134,7 +134,7 @@ export function applyPageColorMode() {
   }
 }
 
-export function applyThemeToPage(themeKey) {
+export function patchPreviewPalette(themeKey) {
   // Patch the live preview SVG's CSS variables immediately. The SVG carries
   // the previous theme's --bg baked into its inline style, and the scheduled
   // re-render is async – without this, the diagram flashes the old theme

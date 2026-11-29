@@ -165,19 +165,38 @@ describeBrowser('editor theme switcher re-themes the diagram, never the chrome',
     await page.click('#style-dropdown-btn')
     await page.click('.theme-dropdown-item[data-style="blueprint"]')
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
-    const immediate = await page.evaluate(() => {
+    // Snapshot the verified render, then compare against it straight after
+    // each toggle, inside the click task (a synchronous revocation, as
+    // scheduleRender does, cannot recover before the read), and again once
+    // deferred work has run (a re-render queued for a later frame or timer
+    // would replace the node or clear the digest).
+    await page.evaluate(() => {
       const preview = document.getElementById('preview-inner')!
-      const digest = preview.dataset.sharedRequestDigest
-      const artwork = preview.querySelector('svg')!.outerHTML
-      document.getElementById('dark-light-btn')!.click()
-      return {
-        scheme: document.documentElement.dataset.scheme,
-        sameVerifiedRequest: !!digest && preview.dataset.sharedRequestDigest === digest,
-        exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
-        sameArtwork: preview.querySelector('svg')!.outerHTML === artwork,
-      }
+      const svg = preview.querySelector('svg')!
+      Object.assign(window, { __verified: { digest: preview.dataset.sharedRequestDigest, svg, markup: svg.outerHTML } })
     })
-    expect(immediate).toEqual({ scheme: 'dark', sameVerifiedRequest: true, exportEnabled: true, sameArtwork: true })
+    const toggle = () => page.evaluate(async () => {
+      const verified = (window as any).__verified
+      const read = () => {
+        const preview = document.getElementById('preview-inner')!
+        const svg = preview.querySelector('svg')
+        return {
+          scheme: document.documentElement.dataset.scheme,
+          sameVerifiedRequest: !!verified.digest && preview.dataset.sharedRequestDigest === verified.digest,
+          exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
+          sameSvgNode: svg === verified.svg,
+          sameArtwork: svg?.outerHTML === verified.markup,
+        }
+      }
+      document.getElementById('dark-light-btn')!.click()
+      const immediate = read()
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 500)))
+      return { immediate, settled: read() }
+    })
+    const preserved = { sameVerifiedRequest: true, exportEnabled: true, sameSvgNode: true, sameArtwork: true }
+
+    expect(await toggle()).toEqual({ immediate: { scheme: 'dark', ...preserved }, settled: { scheme: 'dark', ...preserved } })
+    expect(await toggle()).toEqual({ immediate: { scheme: 'light', ...preserved }, settled: { scheme: 'light', ...preserved } })
     await page.close()
   }, 60_000)
 
