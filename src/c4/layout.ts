@@ -35,9 +35,9 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     const depth = id === undefined ? 0 : ancestors(id).length
     return Math.max(24, config.minimumWidth - pixelPadding('X') * 2 - 20, Math.min(config.wrapWidth, config.maxWidth - (config.marginX + 40) * 2 - depth * config.boundaryPadding * 2 - pixelPadding('X') * 2 - 20))
   }
-  const text = (item: typeof body.elements[number] | typeof body.boundaries[number], label: string, group = false) => {
+  const text = (item: typeof body.elements[number] | typeof body.boundaries[number], label: string, group = false, maxWidth = wrapWidth(item.id)) => {
     const appearance = c4Appearance(item, config)
-    return preparePixelText(label, { display: 'literal', fontSize: appearance.fontSize ?? (group ? style.groupHeaderFontSize : style.nodeLabelFontSize), fontWeight: appearance.fontWeight ?? (group ? style.groupHeaderFontWeight : style.nodeLabelFontWeight), transform: group ? style.groupTextTransform : style.nodeTextTransform, maxWidth: wrapWidth(item.id), letterSpacing: group ? style.groupLetterSpacing : style.nodeLetterSpacing, fontFamily: appearance.fontFamily ?? (group ? style.groupFont : undefined) })
+    return preparePixelText(label, { display: 'literal', fontSize: appearance.fontSize ?? (group ? style.groupHeaderFontSize : style.nodeLabelFontSize), fontWeight: appearance.fontWeight ?? (group ? style.groupHeaderFontWeight : style.nodeLabelFontWeight), transform: group ? style.groupTextTransform : style.nodeTextTransform, maxWidth, letterSpacing: group ? style.groupLetterSpacing : style.nodeLetterSpacing, fontFamily: appearance.fontFamily ?? (group ? style.groupFont : undefined) })
   }
   const nodes: PositionedNode[] = body.elements.map(item => {
     const label = c4ElementText(item), labelBlock = text(item, label), shape = effectiveC4Shape(item), glyphHeight = shape === 'person' ? 38 : shape === 'database' ? 16 : 0
@@ -46,8 +46,11 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     return { ...graph.nodes.get(item.id)!, x: 0, y: 0, width, height, labelBlock, inlineStyle: graph.nodeStyles.get(item.id) }
   })
   const groups = new Map<string, PositionedGroup>()
+  // A header band holds its title's ink and the padding around it, as graph
+  // group headers do: the leading below the last line is not padding.
+  const headerHeightOf = (block: PixelTextBlock) => block.height - (block.lineHeight - block.fontSize) + config.padding
   for (const item of body.boundaries) {
-    const label = c4BoundaryText(item), labelBlock = text(item, label, true), headerHeight = labelBlock.height + config.padding * 2
+    const label = c4BoundaryText(item), labelBlock = text(item, label, true), headerHeight = headerHeightOf(labelBlock)
     const group: PositionedGroup = { id: item.id, label, labelBlock, x: 0, y: 0, width: Math.max(config.minimumWidth, labelBlock.width + config.padding * 2), height: headerHeight + config.boundaryPadding * 2, headerHeight, children: [] }
     groups.set(item.id, group); sizes.set(item.id, { ...group, container: true })
   }
@@ -94,7 +97,15 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const pairKey = (edge: PositionedEdge) => JSON.stringify([edge.source, edge.target].sort())
   const pairCounts = new Map<string, number>()
   for (const edge of edges) pairCounts.set(pairKey(edge), (pairCounts.get(pairKey(edge)) ?? 0) + 1)
-  const placementOptions = { gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
+  // A boundary title wraps at the width its frame takes, not narrower: a
+  // frame its children widened keeps the title on as few lines as fit.
+  const boundaryItems = new Map(body.boundaries.map(item => [item.id, item])), headerBlocks = new Map<string, PixelTextBlock>()
+  const header = (id: string, width: number) => {
+    const item = boundaryItems.get(id)!, wrap = wrapWidth(id), block = wrap === undefined ? groups.get(id)!.labelBlock! : text(item, c4BoundaryText(item), true, Math.max(wrap, width - config.padding * 2))
+    headerBlocks.set(id, block)
+    return headerHeightOf(block)
+  }
+  const placementOptions = { header, gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
   let placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
   if ([...pairCounts.values()].some(count => count > 1)) {
     const straight = c4StraightPairs(placement.boxes, edges), stepping = (edge: PositionedEdge) => pairCounts.get(pairKey(edge))! > 1 && !straight.has(pairKey(edge))
@@ -102,7 +113,7 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   }
   for (const node of nodes) Object.assign(node, placement.boxes.get(node.id))
   const roots: PositionedGroup[] = []
-  for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id)); const parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
+  for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id), { labelBlock: headerBlocks.get(item.id) ?? group.labelBlock }); const parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
   const titles = new Map(body.boundaries.map(item => [item.id, c4BoundaryTitleSpan(placement.boxes.get(item.id)!, groups.get(item.id)!.labelBlock!.width, item.alignment, config.padding)]))
   routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body), titles)
   placeC4PixelLabels({ nodes, groups: roots, edges }, style.lineWidth, body)

@@ -231,6 +231,31 @@ describe('C4 measured pixel layout quality', () => {
     expect(layout.bounds.h - at('b0').y - at('b0').h).toBeCloseTo(24, 6)
   })
 
+  // Fitted to a 1920 x 1080 screen, official fences #0 and #4 drew their
+  // smallest text at 8.7 and 8.1px. Each boundary's header band held its
+  // title plus 16px above and the line leading plus 16px below, and a title
+  // wrapped at 260px even in a frame its children made wider (#4's
+  // "Customer's computer" took three lines in a 360px frame). A band holds
+  // its title's ink and the padding round it, as graph group headers do, and
+  // a title wraps only where its frame is narrower.
+  test.each([0, 1, 2, 3, 4])('official fence #%i fitted to 1920 x 1080 draws its smallest text at 9px or more', index => {
+    const source = extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source
+    const tags = scanSvgStartTags(renderMermaidSVG(source)), attrs = (name: string) => tags.flatMap(tag => tag.attributes.filter(attr => attr.name === name).map(attr => attr.value))
+    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
+    const smallest = Math.min(...attrs('font-size').map(Number))
+    expect(smallest * Math.min(1920 / width, 1080 / height)).toBeGreaterThanOrEqual(9)
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value)
+    for (const title of layout.labels!.filter(label => label.id.startsWith('boundary-label:'))) {
+      // The title's lines are 1.3 font sizes apart; its ink ends one font
+      // size below the last line's top.
+      const ink = title.bounds!.h - title.bounds!.h / title.text.split('\n').length * (1 - 1 / 1.3)
+      expect(title.container!.h - ink, title.id).toBeCloseTo(16, 1)
+    }
+    if (index === 4) expect(layout.labels!.find(label => label.id === 'boundary-label:comp')!.text.split('\n')).toHaveLength(2)
+  })
+
   // A route keeps its runs off its own cards' outlines, which its leads
   // reach at their true size. Official fence #0 with tighter gaps ran
   // E-mail system -> Banking Customer A up along the E-mail system's edge.

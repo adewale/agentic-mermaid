@@ -4,8 +4,10 @@ export interface C4Box { id: string; x: number; y: number; width: number; height
  * between columns, `y` across a gap between lines. */
 export interface C4Corridor { from: string; to: string; x: number; y: number }
 /** `gapX`/`gapY` are each gap's floor. A corridor widens only the gaps its
- * relationship crosses, so one long label does not spread every gap. */
-export interface C4PlacementOptions { gapX: number; gapY: number; padding: number; marginX: number; marginY: number; shapesPerRow: number; boundariesPerRow: number; direction: C4Direction; maxWidth?: number; corridors?: readonly C4Corridor[] }
+ * relationship crosses, so one long label does not spread every gap.
+ * `header` gives a boundary's header height once its width is known, so a
+ * title can take the whole width of a frame its children widened. */
+export interface C4PlacementOptions { gapX: number; gapY: number; padding: number; marginX: number; marginY: number; shapesPerRow: number; boundariesPerRow: number; direction: C4Direction; maxWidth?: number; corridors?: readonly C4Corridor[]; header?: (id: string, width: number) => number }
 /** Shared semantic ordering; callers independently supply pixel or cell extents. */
 export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, options: C4PlacementOptions): { boxes: Map<string, C4Box>; width: number; height: number; diagnostics: C4Diagnostic[] } {
   const boxes = new Map([...sizes].map(([id, box]) => [id, { ...box }])), diagnostics: C4Diagnostic[] = []
@@ -23,6 +25,7 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
       const next = new Set(visiting); next.add(child.id)
       const size = arrange(child.id, next, availableWidth === undefined ? undefined : Math.max(1, availableWidth - options.padding * 2)), box = boxes.get(child.id)!
       box.width = Math.max(box.width, size.width + options.padding * 2)
+      if (options.header) box.headerHeight = options.header(child.id, box.width)
       box.height = Math.max(box.height, size.height + (box.headerHeight ?? 0) + options.padding + Math.max(options.padding, box.bottomPadding ?? 0))
     }
     const direction = options.direction, horizontal = direction === 'LR' || direction === 'RL'
