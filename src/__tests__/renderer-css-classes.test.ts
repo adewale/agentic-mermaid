@@ -102,7 +102,7 @@ subgraph plain [Plain]
   C[Third]
 end
 classDef default fill:#ff00ff
-classDef panel fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5 2,color:#003300
+classDef panel fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300
 class inner panel
 style inner fill:#bbddcc
 style outer fill:#ddeeff
@@ -113,8 +113,8 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     const svg = renderMermaidSVG(source)
     const mark = (id: string) => svg.split('\n').find(line => line.includes(`data-id="${id}"`))!
     const group = (id: string) => svg.split(`<g class="subgraph" data-id="${id}"`)[1]!.split(/<g |<\/g>/)[0]!
-    for (const surface of [mark('group-rect:inner'), group('inner').match(/<path [^>]+>/)![0]]) {
-      expect(surface).toContain('fill="#bbddcc"')
+    expect(mark('group-rect:inner')).toContain('fill="#bbddcc"')
+    for (const surface of [mark('group-rect:inner'), group('inner').match(/<line [^>]+>/)![0]]) {
       expect(surface).toContain('stroke="#116633"')
       expect(surface).toContain('stroke-width="3px"')
       expect(surface).toContain('stroke-dasharray="5 2"')
@@ -158,6 +158,37 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     expect(border.has('ffcc66')).toBe(true)
   })
 
+  test('the sketched border respects both rectangle radii with a fixed seed and no fill', () => {
+    const pixels = (rx: number, ry: number) => decodePng(renderMermaidPNG(
+      `flowchart LR\nA[Inspect rectangle]\nstyle A fill:none,stroke:#225544,stroke-width:3,rx:${rx},ry:${ry}`,
+      { style: 'hand-drawn', seed: 7651, scale: 2 },
+    )).rgba
+    const square = Buffer.from(pixels(0, 0))
+    expect(square.equals(pixels(17, 0))).toBe(true)
+    expect(square.equals(pixels(0, 17))).toBe(true)
+    const shallow = Buffer.from(pixels(17, 2))
+    expect(shallow.equals(square)).toBe(false)
+    expect(shallow.equals(pixels(17, 17))).toBe(false)
+  })
+
+  test('a translucent subgraph fills once and its header chooses ink on the actual ancestor surface', () => {
+    for (const [parentFill, childFill, ink] of [
+      ['#ffffff', '#00000008', '#000000'], ['#151515', '#ffffff10', '#FFFFFF'],
+      ['#151515', 'none', '#FFFFFF'], ['#151515', 'transparent', '#FFFFFF'],
+    ]) {
+      const source = `flowchart TD\nsubgraph P [Outer]\nsubgraph G [Panel]\nA\nend\nend\nstyle P fill:${parentFill}\nstyle G fill:${childFill}`
+      const group = layoutGraphSync(parseMermaid(source)).groups[0]!.children[0]!
+      const image = decodePng(renderMermaidPNG(source, { scale: 2 }))
+      const pixel = (dx: number, dy: number) => {
+        const index = (Math.floor(2 * (group.y + dy)) * image.width + Math.floor(2 * (group.x + dx))) * 4
+        return [...image.rgba.subarray(index, index + 3)]
+      }
+      expect(pixel(6, 5)).toEqual(pixel(6, 34))
+      expect(renderMermaidSVG(source)).toMatch(new RegExp(`<text [^>]*fill="${ink}"[^>]*>Panel</`))
+      expect(renderMermaidSVG(source + '\nstyle G color:#ac1234')).toMatch(/<text [^>]*fill="#ac1234"[^>]*>Panel</)
+    }
+  })
+
   test('the terminal receipt names the unsupported graph styling at its source owner', () => {
     for (const useAscii of [true, false]) {
       const result = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', useAscii })
@@ -167,6 +198,41 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
       expect(features).toContain('node:A:style:rx')
       expect(features).not.toContain('subgraph:plain:style:fill')
     }
+  })
+
+  test('outline admission preserves edge-only and unused styles and independent State paint', () => {
+    for (const source of [
+      'flowchart LR\nA --> B\nlinkStyle 0 stroke:#bb0055,stroke-dasharray:1% 2%',
+      'flowchart LR\nA e@--> B\nclassDef edge stroke:#bb0055,stroke-dasharray:1em 2em\nclass e edge',
+      'flowchart LR\nA --> B\nclassDef spare rx:3em',
+      'stateDiagram-v2\n[*] --> Idle\nclassDef dotted fill:#99cc99,stroke:#225544,stroke-dasharray:1em 0.5em\nclass Idle dotted',
+    ]) {
+      const svg = renderMermaidSVG(source)
+      expect(verifyMermaid(source).ok).toBe(true)
+      expect(() => renderMermaidASCII(source)).not.toThrow()
+      if (source.includes('#bb0055')) expect(svg).toContain('stroke="#bb0055"')
+      if (source.includes('Idle')) expect(svg).toContain('fill="#99cc99"')
+    }
+  })
+
+  test('relative CSS lengths stay in source and report only their effective node or group projections', () => {
+    const source = 'flowchart TD\nsubgraph G [Panel]\nA\nend\nclassDef paint fill:#aaccee,stroke-dasharray:3px 2em,rx:5%,ry:8\nclass A,G paint\nclassDef unused rx:4em\nstyle G stroke-dasharray:2 3'
+    const graph = parseMermaid(source)
+    expect(graph.classDefs.get('paint')?.rx).toBe('5%')
+    const svg = renderMermaidSVG(source)
+    expect(svg).toMatch(/<rect [^>]*rx="0" ry="0" fill="#aaccee"[^>]*data-id="node-shape:A"/)
+    expect(svg).toMatch(/stroke-dasharray="2 3"[^>]*data-id="group-rect:G"/)
+    const checked = verifyMermaid(source)
+    expect(checked.ok).toBe(true)
+    const projected = checked.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'flowchart_outline_length_unit')
+    expect(projected).toHaveLength(2)
+    expect(projected.every(warning => 'node' in warning && warning.node === 'A')).toBe(true)
+    expect(() => renderMermaidASCII(source)).not.toThrow()
+  })
+
+  test('State retains its intrinsic outline, authored fill and stroke under shared class resolution', () => {
+    const state = (outline: string) => `stateDiagram-v2\n[*] --> Idle\nclassDef styled fill:#99cc99,stroke:#225544${outline}\nclass Idle styled`
+    expect(renderMermaidSVG(state(',rx:17,ry:3,stroke-dasharray:4 2'))).toBe(renderMermaidSVG(state('')))
   })
 
   test('invalid stroke patterns and radii name the rejected property at source', () => {

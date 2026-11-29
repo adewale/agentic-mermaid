@@ -4,13 +4,14 @@ import { graphTextBlock } from './graph-text.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs } from './theme.ts'
+import { compositeCssColor, toHex } from './shared/color-math.ts'
+import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
 import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleFields } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
 import { authoredStrokeDasharray } from './graph-shape-style.ts'
 import { topRoundedRectPath } from './scene/svg-writer.ts'
-import { resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
+import { contrastTextColor, resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
 import type { ConnectorLabelDescriptor, MarkAttributes, MarkerDescriptor, SemanticChannels } from './scene/ir.ts'
 import { sanitizeDisplayLines } from './shared/text-controls.ts'
 import { iconFallbackToken } from './shared/icon-fallback.ts'
@@ -20,7 +21,7 @@ import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
-import { paintsNodeFill, shapeOutline } from './shape-outline.ts'
+import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRect, pillRect } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
@@ -117,8 +118,9 @@ export function lowerGraphDrawing<T>(
   if (graph.title) parts.push(marks.text(diagramTitleFields(graph.title, style)))
 
   // 1. Subgraph backgrounds (group rectangles with header bands)
-  for (const group of composition?.surfaces === false ? [] : graph.groups) {
-    parts.push(renderGroup(marks, group, style, !stateVisual))
+  if (composition?.surfaces !== false && graph.groups.length > 0) {
+    const groupContext = { style, colors, styleHeader: !stateVisual, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
+    for (const group of graph.groups) parts.push(renderGroup(marks, group, groupContext))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -169,7 +171,21 @@ export function lowerGraphDrawing<T>(
 // Group rendering (subgraph backgrounds)
 // ============================================================================
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, style: ResolvedRenderStyle, styleHeader: boolean, parentId?: string): T {
+interface GroupDrawingContext {
+  style: ResolvedRenderStyle
+  colors: DiagramColors
+  styleHeader: boolean
+  backdrop?: string
+}
+
+function groupSurface(fill: string, colors: DiagramColors, backdrop?: string): string | undefined {
+  if (fill === 'none') return backdrop
+  const composite = compositeCssColor(resolvedColorValue(fill, colors) ?? fill, backdrop ?? '')
+  return composite ? toHex(...composite) : undefined
+}
+
+function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, context: GroupDrawingContext, parentId?: string): T {
+  const { style, colors, styleHeader, backdrop } = context
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
@@ -179,7 +195,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, style:
       role: 'group',
       open: `<g class="concurrency-region" data-id="${escapeAttr(group.id)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`,
       close: '</g>',
-      children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, style, styleHeader, group.id) })),
+      children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, context, group.id) })),
     })
   }
 
@@ -198,34 +214,44 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, style:
   const rectFill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
-  const border = { stroke: rectStroke, strokeWidth: rectStrokeWidth, strokeDasharray: authoredStrokeDasharray(paint?.['stroke-dasharray']) }
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `group-rect:${group.id}`,
-      role: 'group',
-      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius },
-      paint: { fill: rectFill, ...border },
-    }),
-  })
-
-  // Header band
-  const headerFill = (styleHeader ? paint?.fill : undefined) ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)'
-  const headerPath = topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius)
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `group-header:${group.id}`,
-      role: 'group-header',
-      geometry: { kind: 'path', d: headerPath },
-      paint: { fill: headerFill, ...border },
-    }),
-  })
+  const border = { stroke: rectStroke, strokeWidth: rectStrokeWidth, strokeDasharray: styleHeader ? authoredStrokeDasharray(paint?.['stroke-dasharray']) ?? undefined : undefined }
+  const rect = { kind: 'rect' as const, x: group.x, y: group.y, width: group.width, height: group.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius }
+  const authoredFill = styleHeader && paint?.fill !== undefined
+  const authoredBorder = styleHeader && (paint?.stroke !== undefined || paint?.['stroke-width'] !== undefined || paint?.['stroke-dasharray'] !== undefined)
+  // A distinct header fill must be drawn before a shared authored perimeter.
+  // Painting coincident strokes or translucent fills twice changes their ink.
+  const separateBorder = authoredBorder && !authoredFill
+  children.push({ indent: 2, node: marks.shape({
+    id: `group-rect:${group.id}`, role: 'group', geometry: rect,
+    paint: separateBorder ? { fill: rectFill, stroke: 'none' } : { fill: rectFill, ...border },
+  }) })
+  if (!authoredFill) {
+    children.push({ indent: 2, node: marks.shape({
+      id: `group-header:${group.id}`, role: 'group-header',
+      geometry: { kind: 'path', d: topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius) },
+      paint: { fill: style.groupHeaderFillColor ?? 'var(--_group-hdr)', ...(separateBorder ? { stroke: 'none' } : border) },
+    }) })
+  }
+  if (separateBorder) children.push({ indent: 2, node: marks.shape({
+    id: `group-outline:${group.id}`, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
+  }) })
+  if (authoredFill || separateBorder) {
+    const y = group.y + headerHeight
+    const rx = Math.min(rect.rx, rect.width / 2), ry = Math.min(rect.ry, rect.height / 2)
+    const left = rx > 0 && ry > 0
+      ? pointOnRoutingBoundary({ ...rect, rx, ry }, 'W', y)?.x ?? rect.x
+      : rect.x
+    children.push({ indent: 2, node: marks.shape({
+      id: `group-divider:${group.id}`, role: 'group-header',
+      geometry: { kind: 'line', x1: left, y1: y, x2: rect.x + rect.width - (left - rect.x), y2: y }, paint: border,
+    }) })
+  }
+  const surface = (authoredFill || group.children.length) ? groupSurface(rectFill, colors, backdrop) : undefined
 
   // Header label (supports multi-line via <br> tags)
   const headerText = headerBlock.text
   const headerTone = style.groupTextColor ?? 'var(--_text-sec)'
-  const headerTextColor = styleHeader ? resolveInlineNodeTextColor(paint, headerTone) : paint?.color ?? headerTone
+  const headerTextColor = paint?.color ?? (authoredFill && surface ? contrastTextColor(surface) : undefined) ?? headerTone
   children.push({
     indent: 2,
     node: marks.text({
@@ -257,7 +283,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, style:
 
   // Render nested groups recursively (inside this group)
   for (const child of group.children) {
-    children.push({ indent: 0, node: renderGroup(marks, child, style, styleHeader, group.id) })
+    children.push({ indent: 0, node: renderGroup(marks, child, { ...context, backdrop: surface }, group.id) })
   }
 
   return marks.group({
@@ -635,7 +661,7 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
   const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
-  const piece = shapeOutline(node, { fill, stroke, strokeWidth }, style.cornerRadius)
+  const piece = shapeOutline(node, { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }, style.cornerRadius)
 
   return marks.shape({
     id: `node-shape:${node.id}`,

@@ -191,6 +191,7 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
     if (!pay(512 + width.length * 6 + node.id.length)) return undefined
     const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: formatSvgNumericAttribute('stroke-width', width) }, style.cornerRadius)
     if (!geometryWork(piece.geometry)) return undefined
+    // A label obstacle covers the full border. Dashes can remove ink from this envelope.
     const box = nodePaintBounds({ kind: 'shape', id: node.id, role: 'node', geometry: piece.geometry, paint: piece.paint, ...(piece.childPaints ? { childPaints: piece.childPaints } : {}) })
     if (!finiteBox(box)) return undefined
     bodies.push(box)

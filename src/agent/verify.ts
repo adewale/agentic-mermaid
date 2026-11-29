@@ -56,7 +56,7 @@ import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutG
 import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
-import { hasCompleteRectangle } from '../graph-shape-style.ts'
+import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { labelOverflowWarning } from './label-metrics.ts'
 import { admitVerifyOptions } from './verify-options.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -1095,15 +1095,20 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   const warnings: LayoutWarning[] = [...structural]
 
   if (d.kind === 'flowchart') {
-    const checkRadius = (item: { id: string; inlineStyle?: Record<string, string> }): void => {
-      if (item.inlineStyle?.rx !== undefined || item.inlineStyle?.ry !== undefined) warnings.push({
+    const checkShape = (item: { id: string; inlineStyle?: Record<string, string> }, rectangular: boolean): void => {
+      if (!item.inlineStyle) return
+      if (!rectangular && (item.inlineStyle.rx !== undefined || item.inlineStyle.ry !== undefined)) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_shape_radius', node: item.id,
         message: `Flowchart rx/ry apply to complete rectangular and rounded node outlines. "${item.id}" retains its own shape.`,
       })
+      for (const property of projectedOutlineLengths(item.id, item.inlineStyle, rectangular)) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_outline_length_unit', node: item.id,
+        message: `Flowchart "${item.id}" keeps ${property}:${item.inlineStyle[property]} in source. Its outline uses SVG user units or px; this unit has no geometric projection.`,
+      })
     }
-    for (const node of positioned.nodes) if (!hasCompleteRectangle(node)) checkRadius(node)
+    for (const node of positioned.nodes) checkShape(node, hasCompleteRectangle(node))
     const groups = [...positioned.groups]
-    for (const group of groups) { checkRadius(group); groups.push(...group.children) }
+    for (const group of groups) { checkShape(group, false); groups.push(...group.children) }
   }
 
   // Tier 1 + Tier 2 — box and polyline geometry.
