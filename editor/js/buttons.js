@@ -39,6 +39,7 @@ export function clearEditor() {
       && !window.confirm('Start a blank diagram? Your current edits (and the autosaved draft) will be discarded.')) {
     return;
   }
+  ++ui.editorIntentVersion;
   editor.value = '';
   setEditorErrorLine(0);
   if (typeof discardEditorDraft === 'function') discardEditorDraft();

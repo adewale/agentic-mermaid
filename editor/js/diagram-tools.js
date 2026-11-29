@@ -164,6 +164,7 @@ kanbanResizeFrame = 0;
 
 
 kanbanWrap.addEventListener('change', function() {
+  ++ui.editorIntentVersion;
   if (kanbanWrap.checked) {
     kanbanPreviousWidth = state.config.kanban && state.config.kanban.maxWidth;
     kanbanPreviousZoom = state.zoom;

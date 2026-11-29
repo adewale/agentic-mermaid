@@ -32,7 +32,7 @@ describe('editor startup ownership', () => {
     const toasts: string[] = []
     let complete!: (snapshot: unknown) => void
     const decoded = new Promise(resolve => { complete = resolve })
-    const api = evaluateBrowserScript<{ change(): void }>(editorScript('init.js'), {
+    const api = evaluateBrowserScript<{ change(): void; refresh(): void }>(editorScript('init.js'), {
       document, editor, state, themeMenu: document.element('div'),
       window: { location: { href: '/editor/#deflate:pending', search: '', pathname: '/editor/' }, history: { replaceState(_s: unknown, _t: string, url: string) { urls.push(url) } } },
       getHashState: () => decoded, renderRequestVersion: 0,
@@ -43,7 +43,7 @@ describe('editor startup ownership', () => {
       createListboxPopupController: () => ({ setOpen() {} }),
       hydrateConfigControls() {}, refreshAllColorUIs() {}, scheduleRender() {},
       updateLineNumbers() {}, showToast: (message: string) => toasts.push(message),
-    }, '{ change() { renderRequestVersion++; } }')
+    }, '{ change() { editorIntentVersion++; renderRequestVersion++; }, refresh() { renderRequestVersion++; } }')
     return { api, complete, decoded, editor, state, urls, toasts }
   }
 
@@ -65,8 +65,9 @@ describe('editor startup ownership', () => {
     expect(pane.toasts).toEqual([])
   })
 
-  test('an owned decode commits the complete source and appearance snapshot', async () => {
+  test('automatic render refreshes preserve ownership of the source and appearance snapshot', async () => {
     const pane = startup()
+    pane.api.refresh()
     pane.complete({ source: 'flowchart LR\nShared --> State', palette: '', style: 'hand-drawn', seed: 7, config: { padding: 24 } })
     await pane.decoded
     await new Promise(resolve => setTimeout(resolve, 0))
