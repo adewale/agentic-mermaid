@@ -3586,6 +3586,36 @@ describe('settled orthogonal excursions', () => {
     })
   })
 
+  // mermaid-v13#674 in look:tufte: Act --> LLM API left the hexagon's slanted
+  // side beside its point and jogged 2.7px into its arrival slot. The hexagon
+  // A (0,0)-(80,40) has its point at (80,20); its lower slant runs back half
+  // a pixel per pixel down, so it meets y=24 at x=78 and y=24.5 at x=77.75.
+  // E holds the point's own lane. With A --> C leaving along y=20 the source
+  // lane is too close to its run, and with D --> B arriving at y=31.5 the
+  // target lane is too close to that head, so both ends meet midway.
+  it.each([
+    ['the source slides along the slanted side', 'flowchart LR\nA{{Act}} --> B\nE', [[77, 26], [120, 26], [120, 24], [160, 24]], [[78, 24], [160, 24]]],
+    ['both ends meet midway', 'flowchart LR\nA{{Act}} --> B\nE\nA --> C\nD --> B', [[77, 26], [120, 26], [120, 23], [160, 23]], [[77.75, 24.5], [160, 24.5]]],
+  ])('straightens a three-run hitch off a slanted side: %s', (_name, source, before, after) => {
+    const graph = parseMermaid(source), style = resolveRenderStyle()
+    const boxes: Record<string, [number, number, number, number]> = { A: [0, 0, 80, 40], B: [160, 4, 40, 40], C: [75, -80, 30, 20], D: [60, 90, 40, 30], E: [100, 0, 30, 17] }
+    const nodes: PositionedNode[] = [...graph.nodes.values()].map(node => {
+      const [x, y, width, height] = boxes[node.id]!
+      return { ...node, x, y, width, height }
+    })
+    const paths = [before, [[80, 20], [90, 20], [90, -60]], [[100, 105], [140, 105], [140, 31.5], [160, 31.5]]]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      edges.push(...graph.edges.map((edge, edgeIndex): PositionedEdge => ({ ...edge, edgeIndex,
+        points: paths[edgeIndex]!.map(([x, y]) => ({ x: x!, y: y! })),
+        routeCertificate: { edgeIndex, routeClass: 'primary-forward', invariant: 'explained-detour', bendCount: paths[edgeIndex]!.length - 2 } })))
+      const peers = structuredClone(edges.slice(1).map(edge => edge.points))
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edges[0]!.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edges.slice(1).map(edge => edge.points)).toEqual(peers)
+    })
+  })
+
   // pele-100: an ELK hierarchy channel left t07->t20 a 1.6px jog inside the
   // target's group although the entry lane was clear. Retained ink beside a
   // fan-in peer is not new contact.

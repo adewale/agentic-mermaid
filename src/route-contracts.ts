@@ -17,6 +17,7 @@ import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearan
 import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
@@ -2061,16 +2062,32 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
     // A three-run route whose middle run is a hitch: one endpoint slides along
     // its face onto the other's lane and the route runs straight. The source
-    // slide is tried first; each candidate passes every check above.
+    // slide is tried first, then the target's, then both ends meeting midway
+    // (mermaid-v13#674 in look:tufte: Act --> LLM API's source lane is too
+    // close to a neighbouring arrowhead, its target lane to Act --> Task's
+    // run); each candidate passes every check above.
     if (points.length === 4 && !edge.label && simpleOrthogonal(points)) {
       const [start, b, c, end] = points as [Point, Point, Point, Point]
       const vertical = start.x === b.x && c.x === end.x && b.y === c.y, horizontal = start.y === b.y && c.y === end.y && b.x === c.x
       const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
       if (jog > 0 && jog < HITCH_JOG && orthogonalShaftInk(envelope(edge), style)?.length) {
+        nodes ??= indexRouteNodes(positioned.nodes)
+        // The sliding end stays on its node's outline: on a slanted or curved
+        // side (mermaid-v13#674's Act --> LLM API leaves a hexagon's slanted
+        // side beside its point) the face moves along the run as it slides.
+        const slid = (node: PositionedNode | undefined, at: Point, toward: Point, lane: number): Point => {
+          const side: PortSide = vertical ? (toward.y > at.y ? 'S' : 'N') : (toward.x > at.x ? 'E' : 'W')
+          const onFace = node && pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, lane)
+          return onFace ?? (vertical ? { x: lane, y: at.y } : { x: at.x, y: lane })
+        }
+        const source = nodes.get(edge.source), target = nodes.get(edge.target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
-        for (const route of vertical
-          ? [[{ x: end.x, y: start.y }, { ...end }], [{ ...start }, { x: start.x, y: end.y }]]
-          : [[{ x: start.x, y: end.y }, { ...end }], [{ ...start }, { x: end.x, y: start.y }]]) {
+        const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
+        for (const route of [
+          [slid(source, start, b, to), { ...end }],
+          [{ ...start }, slid(target, end, c, from)],
+          [slid(source, start, b, midway), slid(target, end, c, midway)],
+        ]) {
           outcome = adopt(edge, saved, points, route, undefined)
           if (outcome !== 'rejected') break
         }
