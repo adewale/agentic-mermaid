@@ -676,18 +676,28 @@ function compactnessWarnings(geometry: CompactnessGeometry, direction?: Directio
 
 /** Public layout groups with the title-band height their positioned group
  * reserved. A group without a measured band (or a state concurrency region,
- * which draws none) gets 0 and is not checked for a title strip. */
+ * which draws none) gets 0 and is not checked for a title strip. Swimlane
+ * lanes place their members on ranks shared across the pool, so a lane whose
+ * first member sits ranks down has lane body, not a title strip, above it:
+ * each lane's strip ends at the pool's first row. */
 function titledGroups(layout: RenderedLayout, positioned: unknown): CompactnessGroup[] {
-  type HeaderOwner = { id: string; headerHeight?: number; concurrencyRegion?: true; children?: readonly HeaderOwner[] }
-  const heights = new Map<string, number>()
+  type HeaderOwner = { id: string; headerHeight?: number; concurrencyRegion?: true; poolLane?: object; children?: readonly HeaderOwner[] }
+  const heights = new Map<string, number>(), lanes = new Set<string>()
   const visit = (group: HeaderOwner): void => {
     if (!group.concurrencyRegion && group.headerHeight !== undefined) heights.set(group.id, group.headerHeight)
+    if (group.poolLane) lanes.add(group.id)
     group.children?.forEach(visit)
   }
   const owners = positioned as { groups?: readonly HeaderOwner[]; namespaces?: readonly HeaderOwner[] }
   owners.groups?.forEach(visit)
   owners.namespaces?.forEach(visit)
-  return layout.groups.map(group => ({ ...group, headerHeight: heights.get(group.id) ?? 0 }))
+  const tops = new Map(layout.nodes.map(node => [node.id, node.y]))
+  const laneTops = layout.groups.filter(group => lanes.has(group.id)).flatMap(lane => [
+    ...lane.members.flatMap(id => tops.has(id) ? [tops.get(id)!] : []),
+    ...layout.groups.filter(child => child.parentId === lane.id).map(child => child.y),
+  ])
+  const poolTop = laneTops.length ? Math.min(...laneTops) : undefined
+  return layout.groups.map(group => ({ ...group, headerHeight: heights.get(group.id) ?? 0, ...(lanes.has(group.id) && poolTop !== undefined ? { contentTop: poolTop } : {}) }))
 }
 
 /** EDGE_RANK_SLACK and EDGE_UNDER_GROUP_TITLE over a positioned graph
