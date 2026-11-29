@@ -125,13 +125,29 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s retains equal bands, o
 
 test('implicit lane identities cannot collide with authored nodes and unsupported source is preserved', () => {
   const graph = parseSwimlane('swimlane-beta TD\n__swimlane_default__[Loose]\nsubgraph Team\nA[Owned]\nend\nA --> __swimlane_default__')
-  expect(swimlanePartitions(graph).map(lane => lane.id)).toEqual(['Team', '__swimlane_default___'])
+  expect(swimlanePartitions(graph).map(lane => lane.id)).toEqual(['__swimlane_default___', 'Team'])
   const unsafe = 'swimlane-beta LR\nA --> B\nclick A callback'
   const parsed = parseRegisteredMermaid(unsafe)
   expect(parsed.ok).toBe(true)
   if (!parsed.ok) throw new Error('expected preserved source')
   expect(parsed.value.body).toMatchObject({ kind: 'opaque', family: 'swimlane' })
   expect(serializeMermaid(parsed.value).trimEnd()).toBe(unsafe)
+})
+
+// Probe (no real diagram in the corpus has a node outside a lane): a start
+// event written before the first lane leads the pool in its untitled lane, an
+// end event written after the lanes joins it, and verify names both.
+test('nodes outside every lane are drawn in an untitled lane where they are written, and named', () => {
+  const loose = 'swimlane-beta LR\n  start([Order placed])\n  subgraph Sales\n    quote[Prepare quote]\n  end\n  subgraph Finance\n    invoice[Raise invoice]\n  end\n  start --> quote --> invoice --> done([Closed])'
+  const parsed = parseRegisteredMermaid(loose)
+  if (!parsed.ok) throw new Error('expected the probe to parse')
+  const lanes = layoutMermaid(parsed.value).groups
+  expect(lanes.map(lane => [lane.label ?? '', lane.members])).toEqual([['', ['start', 'done']], ['Sales', ['quote']], ['Finance', ['invoice']]])
+  expect(lanes[0]!.y).toBeLessThan(lanes[1]!.y)
+  expect(verifyMermaid(loose).warnings.filter(warning => warning.code === 'NODE_OUTSIDE_LANE').map(warning => 'node' in warning && warning.node)).toEqual(['start', 'done'])
+  // Written after every lane, the untitled lane closes the pool; a diagram with no lanes is not reported.
+  expect(swimlanePartitions(parseSwimlane('swimlane-beta TD\nsubgraph Team\nA[Owned]\nend\nA --> B[Loose]')).map(lane => lane.label)).toEqual(['Team', ''])
+  expect(verifyMermaid('swimlane-beta LR\nA --> B').warnings.filter(warning => warning.code === 'NODE_OUTSIDE_LANE')).toEqual([])
 })
 
 // mermaid#7822 wrote the unreleased preview's bare `swimlane` header for a

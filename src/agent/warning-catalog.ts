@@ -363,6 +363,14 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     fix: 'The source is not wrong: this reports a route the layout could tighten. Suppress it when the route is acceptable, or report the source as a layout-quality case; the warning never flips <code>verify.ok</code>.',
     origins: ['engine'],
   },
+  NODE_OUTSIDE_LANE: {
+    summary: 'Swimlane: a node is written outside every lane (top-level subgraph), so no participant owns it. It is drawn in an untitled lane placed where its first such node is written among the lanes. Payload carries `node` and `message`.',
+    what: 'a Swimlane node belongs to no lane, so the drawing cannot say who does that step.',
+    triggers: 'A start or end event, or a task, written before, between or after the <code>subgraph</code> blocks instead of inside one, often a start event declared on its first edge.',
+    fix: 'Move the node into the lane of the participant who does it: declare it inside that <code>subgraph</code>, or use <code>move_node</code> to put it in the lane.',
+    example: 'swimlane-beta LR\n  start([Order placed])\n  subgraph Sales\n    quote[Prepare quote]\n  end\n  start --> quote',
+    origins: ['source'],
+  },
   BRAND_CONSTRAINT_WARNING: {
     summary: 'A caller-selected inspect-only `contrast`, `accent-area`, or `mono-role` Brand constraint failed or could not be measured. Payload reports the constraint, `measurement`, applicable role/mark, and concrete evidence without repainting or relayout.',
     what: 'an explicitly requested inspect-only Brand constraint failed or could not be measured.',

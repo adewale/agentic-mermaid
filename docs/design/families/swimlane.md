@@ -9,7 +9,9 @@ family hallmark: Responsibility lanes group tasks by participant; directed conne
 
 The explicit `swimlane-beta` header uses the shared Flowchart graph grammar.
 Top-level subgraphs define lanes; nested subgraphs remain containers within
-their lane. Node shapes, authored edge identities, labels and parentage remain
+their lane. A node written outside every lane is drawn in an untitled lane,
+placed among the lanes where its first such node is written, and `verify`
+names it (`NODE_OUTSIDE_LANE`): no participant owns it. Node shapes, authored edge identities, labels and parentage remain
 part of the graph rather than being flattened into lane captions.
 
 Use `asSwimlane` after parsing and `describeOps('swimlane')` for the current

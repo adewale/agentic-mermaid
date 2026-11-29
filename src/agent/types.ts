@@ -1834,6 +1834,7 @@ export type Tier3WarningCode =
   | 'VALUES_OUTSIDE_RANGE'
   | 'EDGE_RANK_SLACK'
   | 'EDGE_UNDER_GROUP_TITLE'
+  | 'NODE_OUTSIDE_LANE'
   | typeof BRAND_CONSTRAINT_WARNING_POLICY.warn.code
 export type WarningCode = Tier1WarningCode | Tier2WarningCode | Tier3WarningCode | BrandConstraintWarningCode
 
@@ -1964,6 +1965,7 @@ export type LayoutWarning =
    * flips verify.ok.
    */
   | { code: 'EDGE_UNDER_GROUP_TITLE'; edge: EdgeId; group: GroupId; clearancePx: number; message: string }
+  | { code: 'NODE_OUTSIDE_LANE'; node: NodeId; message: string }
   | {
       code: BrandConstraintWarningCode
       constraint: BrandConstraintKind
@@ -2019,6 +2021,7 @@ export const WARNING_SEVERITY: Record<WarningCode, WarningSeverity> = {
   VALUES_OUTSIDE_RANGE: 'warning',
   EDGE_RANK_SLACK: 'warning',
   EDGE_UNDER_GROUP_TITLE: 'warning',
+  NODE_OUTSIDE_LANE: 'warning',
   [BRAND_CONSTRAINT_WARNING_POLICY.warn.code]: BRAND_CONSTRAINT_WARNING_POLICY.warn.severity,
 }
 
@@ -2062,6 +2065,7 @@ export const WARNING_TIER: Record<WarningCode, WarningTier> = {
   VALUES_OUTSIDE_RANGE: 'lint',
   EDGE_RANK_SLACK: 'lint',
   EDGE_UNDER_GROUP_TITLE: 'lint',
+  NODE_OUTSIDE_LANE: 'lint',
   [BRAND_CONSTRAINT_WARNING_POLICY.warn.code]: BRAND_CONSTRAINT_WARNING_POLICY.warn.tier,
 }
 

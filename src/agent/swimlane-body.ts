@@ -5,6 +5,7 @@ import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, mutateFlowchart, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
 import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { swimlaneFlowchartSource } from '../swimlane/parser.ts'
+import { swimlaneUnownedNodes } from '../swimlane/model.ts'
 import type { SwimlaneBody } from '../swimlane/types.ts'
 
 export function parseSwimlaneBody(source: string, opaqueSource = source): Result<SwimlaneBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
@@ -43,6 +44,17 @@ export function swimlaneUnsupportedSyntaxWarnings(canonicalSource: string, autho
   }]
 }
 
+/** A node written outside every lane has no owner; it is drawn in an
+ * untitled lane. A diagram with no lanes at all draws that one lane and is
+ * not reported. */
+function swimlaneOwnershipWarnings(body: SwimlaneBody): LayoutWarning[] {
+  if (!body.graph.subgraphs.length) return []
+  return swimlaneUnownedNodes(body.graph).map(node => ({
+    code: 'NODE_OUTSIDE_LANE', node,
+    message: `Node "${node}" is outside every lane, so no participant owns it; it is drawn in an untitled lane. Declare it inside the subgraph of the lane that does it.`,
+  }))
+}
+
 export const SWIMLANE_SOURCE_HOOKS = {
   renderSource: () => 'canonical',
   extractLabels: source => { const parsed = parseSwimlaneBody(source); return parsed.ok && parsed.value.kind === 'swimlane' ? graphLabels(parsed.value.graph) : [] },
@@ -55,7 +67,7 @@ export const SWIMLANE_SOURCE_HOOKS = {
   buildSourceMap: (body, source) => body.kind === 'swimlane'
     ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source)
     : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() },
-  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : [],
+  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : body.kind === 'swimlane' ? swimlaneOwnershipWarnings(body) : [],
 } satisfies Pick<FamilyOperations, 'renderSource' | 'parse' | 'serialize' | 'buildSourceMap' | 'sourceMapGrammar' | 'verify' | 'mutate' | 'extractLabels'>
 
 export const SWIMLANE_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
