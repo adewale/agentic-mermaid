@@ -36,6 +36,10 @@ export function gitCommitLabelY(block: PixelTextBlock, direction: GitGraphDiagra
 const COMMIT_LABEL_COMMIT_CLEARANCE = 16
 /** Half the branch rail's 3px stroke, plus a 2px gap. */
 const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
+/** A label turned back runs toward its rail's branch label, whose 12px text
+ * and background reach about 5.2px below the rail (paintedLabelBox): its
+ * pill's box, outline included, starts clear of that. */
+const COMMIT_LABEL_BRANCH_LABEL_CLEARANCE = 7
 
 /** Where a commit's label is drawn, from the commit: its baseline anchor
  * point, text anchor and turn about that point. LR labels sit under the
@@ -44,7 +48,7 @@ const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
  * end (the label's own x = -padding) is clear of the rail and the commit
  * mark, and the rest of it runs on from there. On the `before` side it is
  * the mirror image, running down and back: text anchored at its end, turned
- * -45deg. */
+ * -45deg, and starting a little lower, clear of the branch label's text. */
 export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before' = 'after'): { dx: number; dy: number; anchor: 'start' | 'middle' | 'end'; angle: number } {
   if (direction !== 'LR') return { dx: 14, dy: gitCommitLabelY(block, direction), anchor: 'start', angle: 0 }
   if (!rotate) return { dx: 0, dy: gitCommitLabelY(block, direction), anchor: 'middle', angle: 0 }
@@ -52,7 +56,7 @@ export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGra
   // Turned 45deg, the pill's top corner sits (padding + font size + half the
   // extra lines) * sqrt(1/2) above the anchor, and its near end lies on the
   // line x + y = -2 * padding * sqrt(1/2) through the anchor.
-  const dy = COMMIT_LABEL_RAIL_CLEARANCE + (GITGRAPH_COMMIT_LABEL_PADDING_X + block.fontSize + extra / 2) * Math.SQRT1_2
+  const dy = (side === 'before' ? COMMIT_LABEL_BRANCH_LABEL_CLEARANCE : COMMIT_LABEL_RAIL_CLEARANCE) + (GITGRAPH_COMMIT_LABEL_PADDING_X + block.fontSize + extra / 2) * Math.SQRT1_2
   const dx = 2 * GITGRAPH_COMMIT_LABEL_PADDING_X * Math.SQRT1_2 + COMMIT_LABEL_COMMIT_CLEARANCE * Math.SQRT2 - dy
   return side === 'before' ? { dx: -dx, dy, anchor: 'end', angle: -45 } : { dx, dy, anchor: 'start', angle: 45 }
 }
@@ -88,30 +92,73 @@ function strokeOutline(a: Point, b: Point, reach: number): Point[] {
  * connector often leaves the commit (it bends 14-36px beside it). A label
  * whose pill would cross a connector runs down and back instead, when that
  * side is clear of every connector, rail, commit mark, branch label and
- * other label; otherwise it keeps its usual side. */
+ * other label; otherwise it keeps its usual side.
+ *
+ * Paint certification proves text clear of later filled artwork by
+ * axis-aligned boxes, and a turned pill's box reaches well past its outline.
+ * Turned back, it reaches toward the branch labels and earlier commits, so
+ * that side is clear only when the pill's box misses the box of every branch
+ * label, tag, commit mark and other pill (a pill's box holds its text). */
 function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: readonly PositionedGitGraphEdge[], branches: readonly PositionedGitGraphBranch[], branchLabels: readonly TextBounds[], direction: GitGraphDiagram['direction'], rotate: boolean): void {
   if (direction !== 'LR' || !rotate) return
   const connectors = edges.flatMap(edge => edge.points.slice(1).map((point, i) => strokeOutline(edge.points[i]!, point, 1.5)))
   const rails = branches.map(branch => strokeOutline({ x: branch.x1, y: branch.y1 }, { x: branch.x2, y: branch.y2 }, COMMIT_LABEL_RAIL_CLEARANCE))
-  const marks = commits.map(commit => Array.from({ length: 8 }, (_, k) => ({ x: commit.x + COMMIT_LABEL_COMMIT_CLEARANCE * Math.cos(k * Math.PI / 4), y: commit.y + COMMIT_LABEL_COMMIT_CLEARANCE * Math.sin(k * Math.PI / 4) })))
-  const labels = branchLabels.map(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }])
+  const marks = commits.map(commit => boxOutline({ minX: commit.x, minY: commit.y, maxX: commit.x, maxY: commit.y }, COMMIT_LABEL_COMMIT_CLEARANCE))
+  // Branch labels and tags as painted: background and text with its ink.
+  const labels = [
+    ...(branchLabels.length === 0 ? [] : branches).map((branch, index) => {
+      const block = branch.labelBlock!, extra = block.height - block.lineHeight, x = branch.x1 - 10
+      return paintedLabelBox(branchLabels[index]!, block, { minX: x - block.width - 10, minY: branch.y1 - block.fontSize - 1 - extra / 2, maxX: x, maxY: branch.y1 + 5 + extra / 2 })
+    }),
+    ...commits.flatMap(commit => commit.tags.map((_, index) => {
+      const block = commit.tagBlocks![index]!, extra = block.height - block.lineHeight, x = commit.x + 14, y = commit.y + gitTagOffset(commit.tagBlocks!, index)
+      return paintedLabelBox(measuredTextBounds(block, x, y, 10, 600, 'start', 0), block, { minX: x - 4, minY: y - block.fontSize - 1 - extra / 2, maxX: x + block.width + 6, maxY: y + 4 + extra / 2 })
+    })),
+  ]
   const pills = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after') : undefined)
-  // Connectors, marks and labels are local: index them in a grid so long
-  // histories stay near-linear. Rails and branch labels are one per branch.
-  const near = shapeGrid(), connectorGrid = near(connectors), markGrid = near(marks), pillGrid = near(pills)
+  const boxes = pills.map(pill => pill && boxOutline(outlineBox(pill)))
+  // Connectors, marks, labels and pills are local: index them in a grid so
+  // long histories stay near-linear. Rails are one per branch.
+  const near = shapeGrid(), connectorGrid = near(connectors), markGrid = near(marks), labelGrid = near(labels), boxGrid = near(boxes)
   commits.forEach((commit, index) => {
     const usual = pills[index]
     if (!usual || !connectorGrid.query(usual).some(i => polygonsOverlap(usual, connectors[i]!))) return
-    const back = commitLabelPill(commit, direction, rotate, 'before')
-    const clear = ![...rails, ...labels].some(shape => polygonsOverlap(back, shape))
+    const back = commitLabelPill(commit, direction, rotate, 'before'), backBox = boxOutline(outlineBox(back), COMMIT_LABEL_OUTLINE_REACH)
+    const clear = !rails.some(shape => polygonsOverlap(back, shape))
       && !connectorGrid.query(back).some(i => polygonsOverlap(back, connectors[i]!))
-      && !markGrid.query(back).some(other => other !== index && polygonsOverlap(back, marks[other]!))
-      && !pillGrid.query(back).some(other => other !== index && pills[other] !== undefined && polygonsOverlap(back, pills[other]!))
+      && !labelGrid.query(backBox).some(i => polygonsOverlap(backBox, labels[i]!))
+      && !markGrid.query(backBox).some(other => other !== index && polygonsOverlap(backBox, marks[other]!))
+      && !boxGrid.query(backBox).some(other => other !== index && boxes[other] !== undefined && polygonsOverlap(backBox, boxes[other]!))
     if (!clear) return
     commit.labelSide = 'before'
-    pills[index] = back
-    pillGrid.add(back, index)
+    boxes[index] = boxOutline(outlineBox(back))
+    boxGrid.add(boxes[index], index)
   })
+}
+
+/** Past a pill's outline: its 0.75px stroke, rounded up. */
+const COMMIT_LABEL_OUTLINE_REACH = 1
+
+/** A label's painted box: its background, and its text band with the most
+ * glyph ink a bundled face draws past the advance box (up to 0.58em beyond
+ * the end, 0.25em before the start, 0.13em below a 0.3em descent). */
+function paintedLabelBox(text: TextBounds, block: PixelTextBlock, background: TextBounds): Point[] {
+  const em = block.fontSize
+  return boxOutline(unionBox(background, { minX: text.minX - 0.25 * em, minY: text.minY, maxX: text.maxX + 0.6 * em, maxY: text.maxY + 0.15 * em }))
+}
+
+function outlineBox(shape: readonly Point[]): TextBounds {
+  const xs = shape.map(point => point.x), ys = shape.map(point => point.y)
+  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
+}
+
+function unionBox(a: TextBounds, b: TextBounds): TextBounds {
+  return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) }
+}
+
+function boxOutline(box: TextBounds, grow = 0): Point[] {
+  const x0 = box.minX - grow, y0 = box.minY - grow, x1 = box.maxX + grow, y1 = box.maxY + grow
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
 }
 
 /** A uniform grid over polygon bounding boxes: `query` returns the indices of

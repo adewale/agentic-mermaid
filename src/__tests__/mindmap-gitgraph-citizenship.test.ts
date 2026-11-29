@@ -5,7 +5,7 @@ import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as
 import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
-import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
+import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
 import { layoutMindmap } from '../mindmap/layout.ts'
 import { lowerMindmapScene } from '../mindmap/renderer.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
@@ -584,7 +584,7 @@ describe('GitGraph full-family citizenship', () => {
   // that side is free. In these official examples every turned pill crossed
   // by its usual side's connector has a free side: no pill touches a
   // connector or another pill.
-  test.each(['#0', '#17', '#27', '#30'])('official gitgraph.md%s: turned commit labels keep clear of connectors and each other', id => {
+  test.each(['#0', '#8', '#17', '#20'])('official gitgraph.md%s: turned commit labels keep clear of connectors and each other', id => {
     const svg = renderMermaidSVG(officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source)
     const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
     const segments = [...svg.matchAll(/<polyline class="git-edge[^"]*" points="([^"]+)"[^>]*stroke-width="([\d.]+)"/g)].flatMap(([, points, width]) => {
@@ -613,6 +613,18 @@ describe('GitGraph full-family citizenship', () => {
       ...pills.slice(i + 1).filter(other => other.samples.some(pill.contains)).map(other => `pill at ${pill.at} over pill at ${other.at}`),
     ])
     expect(findings).toEqual([])
+  })
+
+  // Paint certification proves a later pill clear of text by its
+  // axis-aligned box, which a turned pill overfills. A label turned back
+  // keeps that box clear: of the branch label beside the first commit (#9),
+  // of a long label's text on a lower lane (#11), and of the previous
+  // commit's turned label (#27, whose last commit keeps its usual side).
+  test.each(['#9', '#11', '#27'])('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', id => {
+    const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
+    const rendered = renderMermaidSVGWithReceipt(source)
+    expect(rendered.svg).toMatch(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /)
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 
   test('supports typed replay mutations and property edits without exposing mutable history', () => {

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="593.424" height="350.492" viewBox="0 0 593.424 350.492" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" aria-labelledby="gitgraph-title" aria-roledescription="git graph" role="img" class="am-0cfxscg0etxkwb">
+<svg xmlns="http://www.w3.org/2000/svg" width="593.424" height="350.492" viewBox="0 0 593.424 350.492" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" aria-labelledby="gitgraph-title" aria-roledescription="git graph" role="img" class="am-09ohkc61vy0ffn">
 <style>
-  svg.am-0cfxscg0etxkwb { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-0cfxscg0etxkwb {
+  svg.am-09ohkc61vy0ffn { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-09ohkc61vy0ffn {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #202a2f;
     --_text-sec:      #60727a;
@@ -39,8 +39,8 @@
 <path d="M278.12 176.79 C341.27 176.41, 404.02 176.69, 455.87 176.78 M456.23 176.22 C455.74 129.15, 455.95 81.22, 456.14 54.98 M456.01 54.96 C465.08 54.64, 473.76 55.08, 480.21 55.18" fill="none" stroke="#1f6f8b" stroke-width="3.625" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
 <g class="git-commit type-normal" data-id="base" data-branch="main" data-commit-type="NORMAL" data-role="node">
   <circle cx="155.45" cy="55" r="8" fill="#d3dfd9" stroke="#1f6f8b" stroke-width="2" />
-  <rect class="git-commit-label-background" x="41.883" y="63.471" width="106.44" height="18" rx="3" ry="3" fill="#fbf7ea" fill-opacity="0.94" stroke="#1f6f8b" stroke-width="0.75" transform="rotate(-45 136.323 75.471)" />
-  <text paint-order="stroke" stroke="#fbf7ea" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="136.322583002" y="71.2705627485" class="git-commit-label" text-anchor="end" font-size="12" font-weight="700" fill="#576870" transform="rotate(-45 136.323 75.471)" data-prepared-text="true" dy="4.2" textLength="82.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">FOUNDATION</text>
+  <rect class="git-commit-label-background" x="45.383" y="66.971" width="106.44" height="18" rx="3" ry="3" fill="#fbf7ea" fill-opacity="0.94" stroke="#1f6f8b" stroke-width="0.75" transform="rotate(-45 139.823 78.971)" />
+  <text paint-order="stroke" stroke="#fbf7ea" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="139.822583002" y="74.7705627485" class="git-commit-label" text-anchor="end" font-size="12" font-weight="700" fill="#576870" transform="rotate(-45 139.823 78.971)" data-prepared-text="true" dy="4.2" textLength="82.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">FOUNDATION</text>
 </g>
 <g class="git-commit type-normal" data-id="work" data-branch="feature" data-commit-type="NORMAL" data-role="node">
   <circle cx="277.842" cy="176.492" r="8" fill="#d8e6de" stroke="#3996a5" stroke-width="2" />
