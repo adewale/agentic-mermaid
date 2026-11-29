@@ -297,6 +297,17 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   tag-like text inside CDATA, attribute text and `<style>` comments is left
   alone.
 
+- Final SVG admission (`applyOutputSecurityPolicy`, `verifySvgDocumentEnvelope`)
+  now rejects documents an XML parser rejects that it used to accept: a
+  non-breaking space, byte-order mark or other non-XML space after the root
+  (a leading byte-order mark is still accepted), `&#X41;`-style references
+  (XML requires a lowercase `x`), qualified attribute names whose local part
+  starts with a digit (`p:1`, `xmlns:1`), and two namespace prefixes that
+  name the same URI once XML decodes it (literal tabs and newlines become
+  spaces, and references are expanded exactly once). An inherited
+  `Object.prototype.styleStart` can no longer make admission accept elements
+  inside `<style>`.
+
 - A typed sequence edit could write source Mermaid 12.2.0 rejects for
   activation balance ("Trying to inactivate an inactive participant"):
   removing `A->>+B` left the `deactivate B` (or `B-->>-A`) after it, and

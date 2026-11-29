@@ -4,6 +4,7 @@
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { SaxesParser } from 'saxes'
 import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs, verifySvgDocumentEnvelope } from '../index.ts'
 import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.ts'
 
@@ -331,6 +332,26 @@ xychart
       inspectSvgOnce(owner, svg, () => forged)
       check(svg)
     })
+  })
+
+  test.each([
+    ['non-XML space after root', `${svgDocument('')} `, svgDocument('<text> </text>')],
+    ['byte-order character after root', `${svgDocument('')}﻿`, `﻿${svgDocument('<text>﻿</text>')}`],
+    ['uppercase hexadecimal reference prefix', svgDocument('<text>&#X41;</text>'), svgDocument('<text>&#x41; &#65;</text>')],
+    ['digit at qualified attribute local-name start', svgDocument('', ' xmlns:p="urn:metadata" p:1="x"'), svgDocument('', ' xmlns:p="urn:metadata" p:_1="x"')],
+    ['digit at namespace prefix start', svgDocument('', ' xmlns:1="urn:metadata"'), svgDocument('', ' xmlns:_1="urn:metadata" _1:value="x"')],
+    ['repeatedly decoded namespace alias',
+      svgDocument('', ' xmlns:p="urn:&#38;amp;amp;#x61;" xmlns:q="urn:&amp;amp;amp;#x61;" p:a="1" q:a="2"'),
+      svgDocument('', ' xmlns:p="urn:&#38;amp;amp;#x61;" xmlns:q="urn:&amp;amp;amp;#x62;" p:a="1" q:a="2"')],
+    ['literal namespace whitespace alias',
+      svgDocument('', ' xmlns:p="urn:\tu" xmlns:q="urn: u" p:a="1" q:a="2"'),
+      svgDocument('', ' xmlns:p="urn:&#x9;u" xmlns:q="urn: u" p:a="1" q:a="2"')],
+  ])('final XML admission distinguishes %s from valid authored content', (_name, malformed, valid) => {
+    expect(() => new SaxesParser({ xmlns: true }).write(valid).close()).not.toThrow()
+    for (const mode of ['default', 'strict'] as const) {
+      expect(applyOutputSecurityPolicy(valid, mode)).toEqual({ svg: valid, diagnostics: [] })
+      expect(() => applyOutputSecurityPolicy(malformed, mode)).toThrow('invalid SVG document envelope')
+    }
   })
 
   test('final inspection preserves raw attribute decoding and reference diagnostic order', () => {

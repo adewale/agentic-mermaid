@@ -102,6 +102,9 @@ interface XmlQualifiedName {
 function parsePrefixedXmlName(name: string): XmlQualifiedName | undefined {
   const colon = name.indexOf(':')
   if (colon <= 0 || colon === name.length - 1 || name.indexOf(':', colon + 1) >= 0) return undefined
+  // The prefix inherits the whole name's start rule; the local part needs its own.
+  const code = name.charCodeAt(colon + 1), lower = code | 32
+  if (!((lower >= 97 && lower <= 122) || code === 95)) return undefined
   return { prefix: name.slice(0, colon), local: name.slice(colon + 1) }
 }
 
@@ -112,7 +115,9 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 interface XmlElementFrame {
   readonly name: string
   readonly namespaces: ReadonlyMap<string, string>
-  readonly styleStart?: number
+  // Always an own field: an inherited Object.prototype value must not turn an
+  // ordinary element into a style frame.
+  readonly styleStart: number | undefined
 }
 
 function isAllowedXmlCodePoint(codePoint: number): boolean {
@@ -134,7 +139,8 @@ function hasWellFormedXmlReferences(source: string): boolean {
     const semicolon = source.indexOf(';', index + 1)
     if (semicolon < 0) return false
     const reference = source.slice(index + 1, semicolon)
-    if (reference.startsWith('#x') || reference.startsWith('#X')) {
+    // XML spells hexadecimal references with a lowercase `x` only.
+    if (reference.startsWith('#x')) {
       if (!/^[0-9a-f]+$/i.test(reference.slice(2))) return false
       if (!isAllowedXmlCodePoint(Number.parseInt(reference.slice(2), 16))) return false
     } else if (reference.startsWith('#')) {
@@ -171,14 +177,17 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
   let rootSeen = false
   let rootClosed = false
   let styleDepth = 0
-  let cursor = 0
+  // A leading byte-order mark is legal XML; elsewhere it is text.
+  let cursor = svg[0] === '\ufeff' ? 1 : 0
 
   while (cursor < svg.length) {
     if (svg[cursor] !== '<') {
       const boundary = svg.indexOf('<', cursor)
       const end = boundary < 0 ? svg.length : boundary
       const text = svg.slice(cursor, end)
-      if ((stack.length === 0 && text.trim() !== '')
+      // Outside the root only XML whitespace is allowed; JavaScript's trim()
+      // would also discard NBSP, BOM and other Unicode spaces.
+      if ((stack.length === 0 && !/^[ \t\n\r]*$/.test(text))
         || text.includes(']]>')
         || !hasWellFormedXmlReferences(text)) return false
       cursor = end
@@ -298,7 +307,7 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
       // and report its raw bytes to security in the original lexical order.
       if (attributeName || attribute === 'xmlns') {
         namespaceAttributes ??= []
-        namespaceAttributes.push({ name: attribute, ...attributeName, value: decodeXmlReferences(value) })
+        namespaceAttributes.push({ name: attribute, prefix: attributeName?.prefix, local: attributeName?.local, value: decodeXmlNamespaceValue(value) })
       }
       observeAttribute?.(attribute, value)
       end++
@@ -357,11 +366,31 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
       if (stack.length === 0) return false
     } else {
       if (isStyle) styleDepth++
-      stack.push({ name, namespaces, ...(isStyle ? { styleStart } : {}) })
+      stack.push({ name, namespaces, styleStart: isStyle ? styleStart : undefined })
     }
   }
 
   return rootSeen && rootClosed && stack.length === 0
+}
+
+/** Namespace identity uses XML's literal-whitespace normalization followed by
+ * exactly one reference expansion. Security's recursive decoding below cannot
+ * supply that identity: it can merge distinct names or split aliases. */
+function decodeXmlNamespaceValue(input: string): string {
+  const value = input.replace(/\r\n|[\t\r\n]/g, ' ')
+  if (!value.includes('&')) return value
+  return value.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(amp|lt|gt|quot|apos));/g, (match, hex: string | undefined, decimal: string | undefined, named: string | undefined) => {
+    if (hex !== undefined) return String.fromCodePoint(Number.parseInt(hex, 16))
+    if (decimal !== undefined) return String.fromCodePoint(Number.parseInt(decimal, 10))
+    switch (named) {
+      case 'amp': return '&'
+      case 'lt': return '<'
+      case 'gt': return '>'
+      case 'quot': return '"'
+      case 'apos': return "'"
+      default: return match
+    }
+  })
 }
 
 /** XML parsers resolve character references before interpreting attributes.
