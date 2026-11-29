@@ -462,6 +462,32 @@ test.each([
   expect(square.h).toBeGreaterThan(tallest)
 })
 
+// Probes (no real diagram in the corpus has either): a request and response
+// captioned both ways between neighbouring lanes, and two captioned hand-offs
+// between neighbouring tasks of one lane, went round the outside of the pool,
+// across other lanes' dividers. Each now runs inside its own lanes with its
+// caption on its own route, clear of the other route.
+test.each([
+  ...(['LR', 'RL', 'TB', 'BT'] as const).map(direction => [`reciprocal ${direction}`, `swimlane-beta ${direction}\n  subgraph Client\n    ask[Send request]\n  end\n  subgraph Server\n    handle[Handle request]\n  end\n  ask -->|Request| handle\n  handle -->|Response| ask`, ['Client', 'Server']] as const),
+  ...(['LR', 'RL', 'TB', 'BT'] as const).map(direction => [`parallel ${direction}`, `swimlane-beta ${direction}\n  subgraph Team\n    write[Write code]\n    review[Review code]\n  end\n  subgraph QA\n    test[Test]\n  end\n  write -->|Draft| review\n  write -->|Hotfix| review\n  review --> test`, ['Team']] as const),
+])('a captioned pair side by side runs inside its own lanes: %s', (_name, input, own) => {
+  const chart = layoutSwimlane(parseSwimlane(input)), style = resolveRenderStyle({})
+  const lanes = chart.groups.filter(group => (own as readonly string[]).includes(group.id))
+  const inside = (p: { x: number; y: number }) => lanes.some(lane => p.x >= lane.x && p.x <= lane.x + lane.width && p.y >= lane.y && p.y <= lane.y + lane.height)
+  const pair = chart.edges.filter(edge => edge.label)
+  expect(pair.length).toBe(2)
+  for (const edge of pair) {
+    expect(edge.points.every(inside), `${edge.label} route inside its lanes`).toBe(true)
+    const box = labelBoxAt(edge, edge.labelPosition!, style), other = pair.find(item => item !== edge)!
+    expect(inside({ x: box.x, y: box.y }) && inside({ x: box.x + box.width, y: box.y + box.height }), `${edge.label} caption inside its lanes`).toBe(true)
+    expect(rectsOverlap(box, labelBoxAt(other, other.labelPosition!, style), 0), 'captions apart').toBe(false)
+    for (let index = 1; index < other.points.length; index++) {
+      const a = other.points[index - 1]!, b = other.points[index]!
+      expect(Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height, `${other.label} runs through ${edge.label}`).toBe(false)
+    }
+  }
+})
+
 // Official #5: the return "Fix issues -> Do work" ran 12px inside the pool's
 // top edge, as near the frame as the tasks, so it read as a second frame line.
 test.each(['LR', 'RL', 'TB', 'BT'] as const)('a %s return along its lane runs nearer its tasks than the lane frame', direction => {

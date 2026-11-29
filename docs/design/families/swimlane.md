@@ -77,9 +77,13 @@ their text as squares; a task with self-loops keeps that size. Independent
 handoffs retain distinct routes instead of sharing an unlabelled bus. A
 reciprocal handoff between neighbouring lanes (a request and its answer, work
 and its rework) runs directly between the two lanes, its two directions side
-by side and never crossing; parallel handoffs, reciprocal ones captioned both
-ways or between lanes further apart, and pairs whose direct routes would
-cross run on their own channels round the outside. Terminal
+by side and never crossing, each caption on its own route (the gap holds both
+of a pair captioned both ways). Two handoffs between neighbouring tasks of one
+lane (parallel, or back and forth) run straight between the faces the tasks
+turn to each other, side by side, their captions one after the other along
+the step. Parallel handoffs between lanes, pairs between lanes further apart,
+and pairs whose direct routes would cross, or whose captions find no seat
+clear of the other route, run on their own channels round the outside. Terminal
 layout owns cell-space lanes, parent regions and endpoint-connected handoffs
 independently of pixel placement.
 

@@ -33,7 +33,15 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     // Where closing the gap between two lanes leaves a route no clear way,
     // every lane keeps the gap before it.
     if (!(error instanceof Error) || !error.message.startsWith(ROUTING_FAILURE)) throw error
-    return layoutLanes(graph, options, diagramTitle, new Set(), { kept: 'all', dropped: new Set() })
+    try {
+      return layoutLanes(graph, options, diagramTitle, new Set(), { kept: 'all', dropped: new Set() })
+    } catch (again) {
+      // Where a pair side by side still finds no clear way, every pair takes
+      // its outside channels.
+      if (!(again instanceof Error) || !again.message.startsWith(ROUTING_FAILURE)) throw again
+      const pairs = new Set(graph.edges.map(edge => [edge.source, edge.target].sort().join('\0')))
+      return layoutLanes(graph, options, diagramTitle, pairs, { kept: 'all', dropped: new Set() })
+    }
   }
 }
 
@@ -94,11 +102,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // A reciprocal hand-off between two tasks in neighbouring lanes (a request
   // and its answer, work and its rework) runs directly across the gap the
   // lanes share, the two directions side by side, instead of round the
-  // outside on occurrence channels. Two side-by-side routes hold one caption
-  // between them, not two: a pair captioned both ways keeps its channels, as
-  // does a pair whose direct routes cross (layoutLanes tries again).
+  // outside on occurrence channels, each caption on its own route (the gap
+  // holds both of a pair captioned both ways). A pair whose direct routes
+  // cross, or whose captions find no seat clear of the other route, keeps its
+  // channels (layoutLanes tries again).
   const reciprocal = new Map([...occurrences].filter(([key, pair]) => pair.length === 2 && pair[0]!.source === pair[1]!.target && pair[0]!.target === pair[1]!.source
-    && pair.filter(edge => edge.label).length < 2 && !channelled.has(key)
+    && !channelled.has(key)
     && graph.nodes.has(pair[0]!.source) && graph.nodes.has(pair[0]!.target) && Math.abs(owners.get(pair[0]!.source)! - owners.get(pair[0]!.target)!) === 1))
   // Independent caption seating needs genuine room between lanes for its
   // terminal markers and visible shaft, including ordinary hand-offs that
@@ -117,6 +126,14 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Every task takes a step (rank) along the authored flow, shared by all
   // lanes, and a track across its own lane (swimlaneGrid).
   const grid = swimlaneGrid(graph, lanes, options.layoutHints)
+  // Two hand-offs between neighbouring tasks of one lane on one track
+  // (parallel, or a pair back and forth) run directly between the faces the
+  // tasks turn to each other, side by side, instead of round the outside.
+  const alongLane = new Map([...occurrences].filter(([key, pair]) => {
+    if (pair.length !== 2 || channelled.has(key) || pair[0]!.source === pair[0]!.target) return false
+    const from = grid.cellOf.get(pair[0]!.source), to = grid.cellOf.get(pair[0]!.target)
+    return !!from && !!to && !from.group && !to.group && from.lane === to.lane && grid.track.get(from) === grid.track.get(to) && Math.abs(grid.rank.get(from)! - grid.rank.get(to)!) === 1
+  }))
   // The face a route leaves or enters a task by follows the grid
   // (gridPortSides); a lane or group endpoint is met across lanes toward the
   // other lane, within one along the process direction.
@@ -223,6 +240,26 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       laneGaps[k] = Math.max(laneGaps[k]!, (horizontal ? caption.height : caption.width) + 16, across)
       captionGaps.add(k)
     }
+  }
+  // A pair side by side holds both captions, one after the other along its
+  // routes: across the gap between neighbouring lanes, or along the step
+  // between neighbouring tasks.
+  for (const pair of reciprocal.values()) {
+    if (pair.filter(edge => edge.label).length < 2) continue
+    const k = Math.min(owners.get(pair[0]!.source)!, owners.get(pair[0]!.target)!)
+    const extent = pair.reduce((sum, edge) => { const caption = paintedCaption(edge, { x: 0, y: 0 }, style); return sum + (horizontal ? caption.height : caption.width) }, 0)
+    laneGaps[k] = Math.max(laneGaps[k]!, extent + 24)
+    captionGaps.add(k)
+  }
+  for (const pair of alongLane.values()) {
+    if (!pair.some(edge => edge.label)) continue
+    const at = Math.min(...pair.map(edge => grid.rank.get(grid.cellOf.get(edge.source)!)!))
+    // Routes half the narrower face apart hold their captions side by side
+    // where they are that far apart; otherwise one after the other.
+    const apart = Math.min(...pair.slice(0, 1).flatMap(edge => [edge.source, edge.target]).map(id => acrossOf(cellBox(grid.cellOf.get(id)!)))) / 2
+    const wide = Math.max(...pair.filter(edge => edge.label).map(edge => { const caption = paintedCaption(edge, { x: 0, y: 0 }, style); return horizontal ? caption.height : caption.width }))
+    const corridors = pair.map(edge => terminalLabelCorridorLength(edge, horizontal ? 'LR' : 'TD', style))
+    rankGap[at] = Math.max(rankGap[at]!, apart >= wide + 4 ? Math.max(...corridors) : corridors.reduce((sum, length) => sum + length, 0))
   }
   // Ranks run along the flow's direction; each gap keeps its rank pair.
   const rankCentre: number[] = []
@@ -384,7 +421,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const [at, extent] = horizontal ? [box.y, box.height] : [box.x, box.width]
     return at >= from - 1e-6 && at + extent <= from + size + 1e-6
   })
-  const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key))), headers, owners, horizontal, style, stubGap, loops)
+  const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key) && !alongLane.has(key))), headers, owners, horizontal, style, stubGap, loops)
   // Each direction of a reciprocal hand-off meets the two facing faces at
   // its own third, the lower third on both for one and the higher for the
   // other. Where one face lies within the other's span along the flow, the
@@ -428,6 +465,26 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       const exit = Math.abs(frames.get(node)! - at) + Math.max(CLEARANCE, clearance)
       const lead = runsBeside === node ? exit : Math.max(exit, Math.abs(middle + Math.sign(frames.get(runsBeside)! - middle) * Math.max(6, clearance) / 2 - at))
       return !shared && lead > plain.stub ? { ...plain, lead } : plain
+    }
+    pair.forEach((edge, index) => {
+      const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
+      reciprocalEnds.set(edge, { source: contact(forwardEdge ? a : b, side, index + 1), target: contact(forwardEdge ? b : a, OPPOSITE[side], index + 1) })
+    })
+  }
+  // Each of two hand-offs between neighbouring tasks of a lane meets the
+  // faces the tasks turn to each other at its own quarter of their shared span
+  // (a quarter in from each end, so their captions clear each other),
+  // so each runs straight along the step.
+  for (const pair of alongLane.values()) {
+    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
+    const towardB: RouterDirection = horizontal ? (b.x > a.x ? 'E' : 'W') : (b.y > a.y ? 'S' : 'N')
+    const axis = horizontal ? 'y' : 'x', size = horizontal ? 'height' : 'width'
+    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
+    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
+      const along = lo + (hi - lo) * (2 * third - 1) / 4
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
+        ?? (horizontal ? { x: side === 'E' ? node.x + node.width : node.x, y: along } : { x: along, y: side === 'S' ? node.y + node.height : node.y })
+      return terminal(node, port, side, stubGap)
     }
     pair.forEach((edge, index) => {
       const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
@@ -586,7 +643,11 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       let seat: Point | undefined
       if (route && !channel && edge.label && edge.style !== 'invisible' && edge.source !== edge.target) {
         const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [{ x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }])]
-        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, edges.slice(0, order), taken, graph.direction, style, swimlaneFrames, joined(edge))
+        // The other route of a pair side by side, still to come, runs between
+        // its fixed ports: the caption keeps a stub off that line too.
+        const partner = [...reciprocal.values(), ...alongLane.values()].find(pair => pair.includes(edge))?.find(other => other !== edge)
+        const pending = partner && edges.indexOf(partner) > order ? [{ ...partner, points: grownLine(terminals[edges.indexOf(partner)]!, stubGap / 2) }] : []
+        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, [...edges.slice(0, order), ...pending], taken, graph.direction, style, swimlaneFrames, joined(edge))
         seat = seatOn(route)
         if (!seat) {
           const room = { ...across, horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
@@ -632,7 +693,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // Two directions that cross each other read as one tangle, not a request
   // and its answer: such a pair goes round the outside after all.
-  const tangled = [...reciprocal].filter(([, pair]) => routesCross(pair[0]!.points, pair[1]!.points)).map(([key]) => key)
+  // A caption touching the other route of its pair reads as captioning both.
+  const tangled = [...reciprocal, ...alongLane].filter(([, pair]) => routesCross(pair[0]!.points, pair[1]!.points) || pair.some(edge => {
+    if (!edge.label || !edge.labelPosition) return false
+    const box = paintedCaption(edge, edge.labelPosition, style), other = pair.find(item => item !== edge)!
+    return labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, [other])
+  })).map(([key]) => key)
   if (tangled.length) return layoutLanes(graph, options, diagramTitle, new Set([...channelled, ...tangled]), gaps)
   // Only hand-offs cross a divider, each once, and a gap holds a caption.
   // Where a caption still lies across a divider with no gap before it, or a
@@ -663,7 +729,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // Outside channels, and captions seated on reciprocal hand-offs, can reach
   // beyond the lanes: the canvas holds them.
-  if (channels.size || reciprocal.size) {
+  if (channels.size || reciprocal.size || alongLane.size) {
     let halo = 0
     for (const edge of edges) if (edge.label) halo = Math.max(halo, labelHaloExtension(edge, style.lineWidth))
     translateGeometryToNonNegativeOrigin(nodes, edges, groups, padding, style, halo)
@@ -779,6 +845,15 @@ const STEP: Record<RouterDirection, Point> = { E: { x: 1, y: 0 }, W: { x: -1, y:
 function terminal(box: MeasuredBox, port: Point, side: RouterDirection, gap: number): Terminal {
   const inset = side === 'E' ? box.x + box.width - port.x : side === 'W' ? port.x - box.x : side === 'S' ? box.y + box.height - port.y : port.y - box.y
   return { port, side, stub: Math.max(0, inset) + gap }
+}
+
+/** The outline, `margin` out, of the straight line between two fixed
+ * ports (or just the line where they do not align). */
+function grownLine(ends: { source: Terminal; target: Terminal }, margin: number): Point[] {
+  const p = ends.source.port, q = ends.target.port
+  if (Math.abs(p.x - q.x) > 1e-6 && Math.abs(p.y - q.y) > 1e-6) return [p, q]
+  const [x0, x1, y0, y1] = [Math.min(p.x, q.x) - (p.x === q.x ? margin : 0), Math.max(p.x, q.x) + (p.x === q.x ? margin : 0), Math.min(p.y, q.y) - (p.y === q.y ? margin : 0), Math.max(p.y, q.y) + (p.y === q.y ? margin : 0)]
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }]
 }
 
 /** Bends dominate length, as in the router's own search. */
