@@ -1,0 +1,24 @@
+%% Real diagram from a repository file: https://github.com/TrekLink-Team/treklink-docs/blob/9f3001707fa62fd44216fb657f418bb40258e362/_docs/00-project-context/08-whiteboard-target-flows.md
+swimlane-beta TB
+    subgraph system["System"]
+        s1[Asset check Δ]
+        s2[Asset provision Δ]
+        s3[Change to Rented Δ1.1]
+    end
+    subgraph staff["TrekLink Staff"]
+        t1[Confirm asset Δ]
+        t2[Device check Δ]
+        t3[Provision to<br/>organization contract]
+        t4[Prepare device]
+        t5[Handoff]
+    end
+    subgraph manager["Organization Manager"]
+        m1[Book]
+        m2[Sign contract]
+        m3[Receive]
+        m4[Sign handoff contract]
+    end
+    m1 -->|create request| t1
+    t1 --> s1
+    s1 --> t1
+    t1 --> t2 --> t3 --> m2 --> t4 --> s2 --> s3 --> t5 --> m3 --> m4

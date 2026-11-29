@@ -22,11 +22,13 @@ points to stay where they are:
 A **real diagram** is one a person drew: an example from the official syntax
 pages at the pinned Mermaid revision (every registered family, read by
 `eval/shared/official-fences.ts`), or a gate fixture copied from a user's issue
-(its text names the issue's github.com URL). There are 645 today: 537 official
-examples and 108 from issues in the Mermaid and Beautiful Mermaid fork graph.
+or from a file in a public repository (its text names the issue's github.com
+URL, or the file's URL at a commit). There are 647 today: 537 official
+examples, 108 from issues in the Mermaid and Beautiful Mermaid fork graph and
+2 from repository files.
 `eval/quality/real-diagrams.ts` is the single definition that `quality:report`,
 `quality:impact` and `layout:gate` share, and `audit:ugly` renders every
-official example too. Hand-built fixtures without an issue URL are robustness
+official example too. Hand-built fixtures without a source URL are robustness
 inputs. Route findings are not scored for Sankey, sequence and ZenUML, whose
 edges are flows and messages rather than routed connectors.
 
@@ -140,6 +142,8 @@ checkout's scorer, so a scorer change does not masquerade as a layout change.
 
 ```sh
 bun run quality:add-real issue.mmd --url https://github.com/mermaid-js/mermaid/issues/1234
+# or a diagram committed in a public repository, named at a commit:
+bun run quality:add-real flow.mmd --url https://github.com/<owner>/<repo>/blob/<commit>/<path> --name <file>
 bun run audit:ugly                       # must stay at 0 hard findings
 UPDATE_LAYOUT_BASELINE=1 bun test --timeout 180000 src/__tests__/layout-equivalence.test.ts
 ```

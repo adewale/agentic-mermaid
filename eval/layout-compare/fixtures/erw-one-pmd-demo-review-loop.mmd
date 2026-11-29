@@ -1,0 +1,16 @@
+%% Real diagram from a repository file: https://github.com/erw-1/erw.one/blob/7d5176f509d6cd1e6f9a0cf6d76ee93e38822efd/apps/pmd-demo/portable.md
+swimlane-beta LR
+  subgraph Author
+    Draft[Write draft]
+    Revise[Revise page]
+  end
+  subgraph Reviewer
+    Check{Ready to publish?}
+  end
+  subgraph Publisher
+    Publish[Publish page]
+  end
+  Draft -->|Request review| Check
+  Check -->|Changes needed| Revise
+  Revise --> Check
+  Check -->|Approved| Publish
