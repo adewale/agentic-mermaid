@@ -255,6 +255,33 @@ for (const entry of [agent, core]) {
     }
   }, RUN_TIMEOUT_MS)
 
+  test('the typed terminal entry renders before or after the root is loaded', () => {
+    const consumer = join(work, 'terminal-entry.mts')
+    writeFileSync(consumer, `
+import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt, type AsciiRenderOptions, type RenderedAscii } from 'agentic-mermaid/ascii'
+const source = 'sequenceDiagram\\nA->>B: ready'
+const options: AsciiRenderOptions = { useAscii: true, colorMode: 'none', security: 'strict', style: 'hand-drawn' }
+const first: RenderedAscii = renderMermaidASCIIWithReceipt(source, options)
+const before = JSON.stringify(first)
+if (first.receipt.output !== 'ascii' || !first.text.includes('ready')) throw new Error('Missing terminal output')
+const root = await import('agentic-mermaid')
+const parsed = root.parseRegisteredMermaid(source)
+if (!parsed.ok || before !== JSON.stringify(root.renderMermaidASCIIWithReceipt(source, options)) || renderMermaidASCII(parsed.value, options) !== first.text) throw new Error('Terminal and root entries disagree')
+try {
+  renderMermaidASCII('flowchart LR\\nAlpha --> Beta', { targetWidth: 1 })
+  throw new Error('Expected a width error')
+} catch (error) {
+  if (!(error instanceof AsciiWidthError && error instanceof root.AsciiWidthError)) throw error
+}
+`)
+    const checked = spawnSync(NODE!, [join(REPO, 'node_modules/typescript/bin/tsc'), '--strict', '--skipLibCheck', '--target', 'ESNext', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', consumer], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: checked.status, output: checked.stdout + checked.stderr }).toEqual({ status: 0, output: '' })
+    for (const preload of ['', "await import('agentic-mermaid');"]) {
+      const result = spawnSync(NODE!, ['--input-type=module', '-e', `${preload} await import('./terminal-entry.mjs')`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    }
+  }, RUN_TIMEOUT_MS)
+
   test('resolved scenes ship typed, synchronous and browser-free through the main entry', () => {
     expect(haveConsumer).toBe(true)
     const consumer = join(work, 'resolved-scene.mts')

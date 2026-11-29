@@ -10,13 +10,19 @@ geometry; family placement and routing retain their own constraints.
 ## Quick start
 
 ```ts
-import { renderMermaidASCII } from 'agentic-mermaid/agent'
+import { renderMermaidASCII } from 'agentic-mermaid/ascii'
 
 const unicode = renderMermaidASCII(`flowchart LR
   API --> DB`)
 const ascii = renderMermaidASCII(`flowchart LR
   API --> DB`, { useAscii: true })
 ```
+
+The `agentic-mermaid/ascii` entry exports the same synchronous renderer,
+`renderMermaidASCIIWithReceipt`, and `AsciiWidthError` as the package root.
+It shares built-in and registered extension families with the other package
+entries. Full receipts can request layout and Scene evidence, so those
+implementations remain available when importing this entry alone.
 
 CLI:
 

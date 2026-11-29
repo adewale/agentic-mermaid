@@ -114,7 +114,7 @@ am render diagram.mmd --format png --output diagram.png
 ### ASCII / Unicode
 
 ```ts
-import { renderMermaidASCII } from 'agentic-mermaid/agent'
+import { renderMermaidASCII } from 'agentic-mermaid/ascii'
 
 const unicode = renderMermaidASCII(`flowchart LR
   A --> B`)
