@@ -29,6 +29,9 @@ import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { labelMidpointOffset } from '../layout-rubric.ts'
+import { pillRect } from '../shared/edge-label-geometry.ts'
+import { graphEdgeTextBlock } from '../graph-text.ts'
+import { resolveRenderStyle } from '../styles.ts'
 
 const THRESHOLD = 0.18
 
@@ -78,4 +81,26 @@ describe('label centring (labelMidpointOffset)', () => {
       expect(offenders).toEqual([])
     })
   }
+})
+
+// A caption pushed beside its run must still meet it: merman#183's "No" sat
+// 3px beside its back edge (within the labelOffRoute allowance, so HARD-clean)
+// and read as belonging to no route. The pill, as painted, must overlap a
+// segment of its own route.
+describe('label attachment', () => {
+  test.each([
+    ['merman#183', 'flowchart TD\n  A[Write code] --> B{Tests pass?}\n  B -- Yes --> C[Open PR]\n  B -- No --> A'],
+    ['labelled reciprocal pair', 'flowchart LR\n  A -->|request| B\n  B -->|reply| A'],
+  ])('%s: every caption pill meets its own route', (_name, source) => {
+    const style = resolveRenderStyle()
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const detached = positioned.edges.filter(edge => edge.label && edge.labelPosition).filter(edge => {
+      const pill = pillRect(edge.labelPosition!.x, edge.labelPosition!.y, edge.labelBlock ?? graphEdgeTextBlock(edge.label!, style))
+      return !edge.points.slice(1).some((b, index) => {
+        const a = edge.points[index]!
+        return Math.max(a.x, b.x) >= pill.x && Math.min(a.x, b.x) <= pill.x + pill.w && Math.max(a.y, b.y) >= pill.y && Math.min(a.y, b.y) <= pill.y + pill.h
+      })
+    }).map(edge => `${edge.source}->${edge.target}`)
+    expect(detached).toEqual([])
+  })
 })

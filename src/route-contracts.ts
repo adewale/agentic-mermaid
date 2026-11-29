@@ -1577,9 +1577,15 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     // the shared seat rule uses) — a labeled reciprocal pair whose
     // lanes sit closer than two pill widths has NO on-route solution, but
     // ±(allow-1) of lateral headroom per label is enough to part them while
-    // labelOffRoute stays satisfied by construction.
-    const allow = ph / 2 + 4
-    const offsets = [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
+    // labelOffRoute stays satisfied by construction. A graph caption pushed
+    // that far floats clear of its run and no longer says which route it
+    // names (merman#183's "No" sat 3px beside its back edge), so the settled
+    // graph first tries offsets that keep the run inside the pill, 1px short
+    // of its edge. The label-only entry (C4) keeps its own ladder.
+    const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
+    const offsets = privateChannel
+      ? [shift, -shift, shift / 2, -shift / 2, allow - 1, -(allow - 1)]
+      : [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
     for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number, boolean]>) {
       for (const point of labelSegmentSamples(segs, pw, ph, d, overhang, false, rescue?.pay)) {
         if (options?.preserveRouteClearance && routeWork <= 0) return
