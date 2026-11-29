@@ -8,8 +8,9 @@ import { railroadDisplayChildren, railroadDisplayNode, railroadPredicateText, ra
 
 interface Label { id: string; ruleId: string; kind: string; block: PixelTextBlock; x: number; y: number; width: number; height: number }
 interface Track { id: string; ruleId: string; points: Point[] }
-/** A predicate's dashed frame hangs below the track it does not consume
- * from; `tap` is where its dashed stem meets that track. */
+/** A predicate's or exception's dashed frame hangs below the track it does
+ * not consume from; `tap` is where its dashed stem meets that track, or the
+ * bottom of the base an exception tests. */
 interface Frame { id: string; ruleId: string; x: number; y: number; width: number; height: number; tap: Point }
 interface Plan { width: number; height: number; baseline: number; labels: Label[]; tracks: Track[]; frames: Frame[]; children: Array<{ plan: Plan; x: number; y: number }> }
 export interface PositionedRailroad {
@@ -57,7 +58,23 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
       attach(child, childX, childY)
       return { width, height: frame.y + frame.height, baseline, labels, tracks, frames, children: placements }
     }
-    if (node.type === 'sequence' || node.type === 'exception') {
+    if (node.type === 'exception') {
+      // `A - B` consumes what A matches unless B matches the same text: A
+      // stays on the track, and B hangs below it in the predicate's dashed
+      // frame, annotated "except", tested against A and never travelled.
+      const base = build(node.base, `${id}/0`, ruleId), child = build(node.except, `${id}/1`, ruleId), block = measure('except', 'edge')
+      const inner = Math.max(child.width + 24, block.width + 24), width = Math.max(base.width + 48, inner + 32), baseline = base.baseline
+      const baseX = (width - base.width) / 2
+      const frame = { x: (width - inner) / 2, y: base.height + 12, width: inner, height: 6 + block.height + 6 + child.height + 12 }
+      const childX = frame.x + (inner - child.width) / 2, childY = frame.y + 6 + block.height + 6, cy = childY + child.baseline
+      line([{ x: 0, y: baseline }, { x: baseX, y: baseline }]); line([{ x: baseX + base.width, y: baseline }, { x: width, y: baseline }])
+      line([{ x: frame.x, y: cy }, { x: childX, y: cy }]); line([{ x: childX + child.width, y: cy }, { x: frame.x + inner, y: cy }])
+      frames.push({ id: `${id}/frame`, ruleId, ...frame, tap: { x: width / 2, y: base.height } })
+      labels.push({ id: `${id}/except`, ruleId, kind: 'annotation', block, x: frame.x + 12, y: frame.y + 6, width: block.width, height: block.height })
+      attach(base, baseX, 0); attach(child, childX, childY)
+      return { width, height: frame.y + frame.height, baseline, labels, tracks, frames, children: placements }
+    }
+    if (node.type === 'sequence') {
       const elements = railroadDisplayChildren(node)
       const children = elements.map((element, index) => build(element, `${id}/${index}`, ruleId))
       const baseline = Math.max(16, ...children.map(child => child.baseline))

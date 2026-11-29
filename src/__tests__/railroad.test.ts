@@ -177,6 +177,28 @@ test.each([
   expect(terminal).not.toMatch(/lookahead [!&]/)
 })
 
+// An EBNF exception `name - keyword` drew three boxes on the track, "name",
+// "except", "keyword", which reads as all three being consumed in turn. The
+// base stays on the track; the excluded expression hangs below it in the
+// predicate's dashed frame, annotated "except", and is never travelled.
+test('an EBNF exception tests its excluded expression off the consuming track', () => {
+  const chart = layoutRailroad(parseRailroad(grammars[1][1])), rule = chart.rules[1]!
+  const leaves = chart.labels.filter(label => label.ruleId === rule.id && label.kind !== 'annotation')
+  expect(leaves.map(label => label.block.text)).toEqual(['name', 'keyword'])
+  const [base, excluded] = leaves as [typeof leaves[number], typeof leaves[number]], trackY = base.y + base.height / 2
+  expect(excluded.y, 'the excluded expression sits below the base').toBeGreaterThanOrEqual(base.y + base.height)
+  expect(chart.tracks.filter(track => track.ruleId === rule.id && track.points.some(point => point.y === trackY)).every(track => track.points.every(point => point.y === trackY)), 'the track only runs along the base').toBe(true)
+  const frames = chart.frames.filter(frame => frame.ruleId === rule.id)
+  expect(frames).toHaveLength(1)
+  const frame = frames[0]!, annotation = chart.labels.find(label => label.ruleId === rule.id && label.kind === 'annotation')!
+  expect(annotation.block.text).toBe('except')
+  for (const box of [excluded, annotation]) {
+    expect(box.x >= frame.x && box.x + box.width <= frame.x + frame.width && box.y >= frame.y && box.y + box.height <= frame.y + frame.height, `${box.block.text} inside the frame`).toBe(true)
+  }
+  expect([frame.tap.y, frame.tap.x > base.x && frame.tap.x < base.x + base.width]).toEqual([base.y + base.height, true])
+  expect(renderMermaidASCII(grammars[1][1], { colorMode: 'none' })).toContain('exception (base, excluded expression)')
+})
+
 // railroad.md#2 (`"Hello" " " "World"`) and #10 drew the space terminal as an
 // empty pill. Blanks show visibly; the authored value is unchanged.
 test.each([

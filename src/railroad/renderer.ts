@@ -26,7 +26,7 @@ export function lowerRailroadDrawing<T>(marks: DrawingFactory<T>, { positioned: 
     if (tracks.length) children.push(marks.shape({ id: `rails:${rule.id}`, role: 'group', identity: false, owner: { id: rule.id, role: 'group' },
       geometry: { kind: 'path', d: tracks.map(track => track.points.map((point, index) => `${index ? 'L' : 'M'}${formatSvgNumber(point.x)} ${formatSvgNumber(point.y)}`).join(' ')).join(' ') },
       paint: { fill: 'none', stroke: style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(style.lineWidth) } }))
-    // A predicate's frame and stem are dashed: what they enclose is tested,
+    // A predicate's or exception's frame and stem are dashed: what they enclose is tested,
     // never travelled.
     for (const frame of chart.frames.filter(frame => frame.ruleId === rule.id)) {
       const n = formatSvgNumber, x1 = frame.x + frame.width, y1 = frame.y + frame.height

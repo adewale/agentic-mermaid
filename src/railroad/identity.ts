@@ -17,14 +17,16 @@ export function railroadDisplayNode(node: RailroadNode): RailroadNode {
 /** Child ordinals belong to the displayed expression, including operator
  * labels and the empty optional branch; maps and labels use the same IDs.
  * A predicate's only child is the expression it tests: it consumes nothing,
- * so its operator is the frame's annotation, not a box on the track. */
+ * so its operator is the frame's annotation, not a box on the track. An
+ * exception's children are its base, which the track consumes, and the
+ * expression the base must not match, which is tested, never consumed. */
 export function railroadDisplayChildren(node: RailroadNode): readonly RailroadNode[] {
   switch (node.type) {
     case 'sequence': return node.elements
     case 'choice': return node.alternatives
     case 'optional': return [{ type: 'sequence', elements: [] }, node.element]
     case 'predicate': return [node.element]
-    case 'exception': return [node.base, { type: 'special', text: 'except' }, node.except]
+    case 'exception': return [node.base, node.except]
     case 'repetition': return [node.element]
     default: return []
   }
