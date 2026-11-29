@@ -45,7 +45,7 @@ attributes:
 | Finding | What it looks like | Detector |
 |---|---|---|
 | **text-over-text** | one label's glyphs drawn over another's, hiding content | two texts' glyph boxes (advance wide, one font size tall per line) overlap by more than 2px |
-| **text-over-mark** | another subject's outline runs through a label, or an opaque shape is painted over it | outline or certified painted bounds of a shape the text does not belong to, sit inside, or carry on its own card |
+| **text-over-mark** | another subject's outline runs through a label, or an opaque shape is painted over it | outline of a shape the text does not belong to, sit inside, or carry on its own card runs through a glyph box, or an opaque one painted later holds the text inside its outline (a turned pill's outline, not its axis-aligned box) |
 
 text-over-text is hard (it hides content; `TEXT_OVER_TEXT` in
 `eval/ugly-detector/detect.ts`). text-over-mark is soft: the text remains

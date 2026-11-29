@@ -79,8 +79,9 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // A once ran under "High Reach"), ZenUML note cards laid
 // over an activation bar, turned Gitgraph commit labels that start beside
 // their commit, clear of its rail and mark (the pill used to be centred under
-// the commit, so #9's long cherry-pick label ran back across both), and
-// Wardley maps (since Wardley placed every label clear of other labels and
+// the commit, so #9's long cherry-pick label ran back across both; #11's
+// short "b" sits beside the turned "fix(client)…" pill, inside only its
+// axis-aligned box), and Wardley maps (since Wardley placed every label clear of other labels and
 // foreign lines: #15 hid "Commodity" under the annotation legend; #18 ran
 // caption leaders through notes and a "[buy]" tag).
 const paint = await paintedTextApi()
@@ -94,6 +95,7 @@ test.each([
   ['official/venn:venn.md#0', []],
   ['official/zenuml:zenuml.md#7', []],
   ['official/gitgraph:gitgraph.md#9', []],
+  ['official/gitgraph:gitgraph.md#11', []],
 ] as const)('%s: covered text', (id, expected) => {
   const source = official.get(id)!
   const { painting } = paint(source)

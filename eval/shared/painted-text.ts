@@ -219,9 +219,23 @@ function overlaps(a: readonly Point[], b: readonly Point[]): boolean {
  * shape wholly inside the box has its whole outline there. */
 const crosses = (m: PaintedMark, line: Quad) => m.outline.some(([x0, y0, x1, y1]) => overlaps(line, [[x0, y0], [x1, y1]]))
 
-/** The glyph box lies inside the mark: within its bounds, its outline clear. */
-const holds = (m: PaintedMark, line: Quad) =>
-  line.every(([x, y]) => x >= m.box.x0 && x <= m.box.x1 && y >= m.box.y0 && y <= m.box.y1) && !crosses(m, line)
+/** The point lies inside the mark's outline (nonzero winding over its
+ * pieces), not merely inside its bounds: a turned pill's axis-aligned box
+ * covers corners the pill does not paint. */
+function within(m: PaintedMark, [x, y]: Point): boolean {
+  if (x < m.box.x0 || x > m.box.x1 || y < m.box.y0 || y > m.box.y1) return false
+  let winding = 0
+  for (const [x0, y0, x1, y1] of m.outline) {
+    if ((y0 <= y) === (y1 <= y)) continue
+    const side = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)
+    if (y1 > y0 && side > 0) winding++
+    else if (y1 < y0 && side < 0) winding--
+  }
+  return winding !== 0
+}
+
+/** The glyph box lies inside the mark: within its outline, which it does not cross. */
+const holds = (m: PaintedMark, line: Quad) => line.every(point => within(m, point)) && !crosses(m, line)
 
 /** Hairlines (painted bounds within the tolerance on one axis, such as grid
  * and divider lines) are not obstacles: a straight rule through a label reads

@@ -121,7 +121,12 @@ grazes it.
 opaque shape painted over a text that lies inside it. A box that reaches into
 a shape without lying inside it must cross the outline, so the outline decides
 without bounding-box guesses: a pie or radar curve whose control hull covers a
-label, or a circle whose corner box does, is not counted. Not counted either,
+label, or a circle whose corner box does, is not counted. Lying inside is
+read from the outline too (nonzero winding), not from the painted bounds: a
+turned Gitgraph pill's axis-aligned box covers corners the pill does not paint
+(after 1db00e1fc turned the pills back, official Gitgraph #11's "b" was
+counted as hidden by the turned "fix(client)…" pill: it lies inside the pill's
+box, ~10px clear of the pill). Not counted either,
 because the reader can still read the text:
 
 - the text's own artwork: shapes drawn for its own subject or for a group it
