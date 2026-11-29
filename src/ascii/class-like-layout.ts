@@ -237,12 +237,12 @@ function sealRoute(route: Omit<BoxRoute, typeof allocatedRoute | 'path'>): BoxRo
 }
 
 /** Reflect model rectangles in cell space. Their text is laid out afterwards. */
-export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection): void {
+export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection, minimumMargin = 4): void {
   const items = [...boxes]
   if (direction !== 'RL' && direction !== 'BT') return
   const right = Math.max(0, ...items.map(box => box.x + box.width)), bottom = Math.max(0, ...items.map(box => box.y + box.height))
   const left = Math.min(Infinity, ...items.map(box => box.x)), top = Math.min(Infinity, ...items.map(box => box.y))
-  const marginX = Math.max(4, left), marginY = Math.max(4, top)
+  const marginX = Math.max(minimumMargin, left), marginY = Math.max(minimumMargin, top)
   for (const box of items) {
     if (direction === 'RL') box.x = right - box.x - box.width + marginX
     else box.y = bottom - box.y - box.height + marginY

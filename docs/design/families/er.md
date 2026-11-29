@@ -146,6 +146,12 @@ Aliases and comma-separated composite keys remain fully structured;
 
 `src/ascii/er-diagram.ts` reserves entity frames and attribute rows before
 routing. Deterministic detours cannot cross a foreign entity box, and Unicode
-labels are measured in display cells. `er-typed-segments.test.ts` pins ordered
+labels are measured in display cells. Without groups, cards take longest-path
+ranks along the flow (a relationship that would close a cycle runs back
+against it), and each rank orders its cards by their neighbours in the
+adjacent rank, so related cards face each other instead of sitting
+diagonally apart with an unrelated card between them (official ER #0, #11).
+Rows of the layout margin that no route uses are not drawn.
+`er-typed-segments.test.ts` pins ordered
 mixed typed/opaque preservation and identity-edit refusal;
 `er-ascii-clearance.test.ts` pins terminal box and attribute-row clearance.

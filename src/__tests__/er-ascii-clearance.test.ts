@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
+import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 interface BoxRect { left: number; top: number; right: number; bottom: number }
 
@@ -63,5 +65,28 @@ describe('ER terminal relationship clearance (B05/ER5)', () => {
         }
       },
     ), fcParameters({ numRuns: 30 }))
+  })
+
+  // Official ER #0 drew "uses" all the way round LINE-ITEM and #11 framed
+  // PERSON with "is" and "makes": cards were placed in source order, so
+  // related cards sat diagonally apart with unrelated cards between them.
+  // Every render also began with four blank margin rows.
+  test('official ER examples route no relationship round an unrelated card', () => {
+    const examples = extractOfficialCorpus().filter(fence => fence.family === 'er' && !/\bsubgraph\b/.test(fence.source))
+    expect(examples.length).toBeGreaterThan(10)
+    for (const { id, source } of examples) for (const useAscii of [false, true]) {
+      const { ascii, regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
+      expect({ id, useAscii, firstRow: (ascii.split('\n')[0] ?? '').trim() !== '' }).toEqual({ id, useAscii, firstRow: true })
+      const nodes = regions.filter(region => region.kind === 'node')
+      for (const edge of regions.filter(region => region.kind === 'edge')) {
+        const spans = edge.ownedCellSpans ?? []
+        if (!spans.length) continue
+        const top = Math.min(...spans.map(span => span.row)), bottom = Math.max(...spans.map(span => span.row))
+        const left = Math.min(...spans.map(span => span.start)), right = Math.max(...spans.map(span => span.end))
+        const enclosed = nodes.filter(node => node.id !== edge.from && node.id !== edge.to
+          && node.canvasRow >= top && node.canvasRow + (node.rowSpan ?? 1) - 1 <= bottom && node.canvasColStart >= left && node.canvasColEnd <= right)
+        expect({ id, useAscii, edge: edge.id, enclosed: enclosed.map(node => node.id) }).toEqual({ id, useAscii, edge: edge.id, enclosed: [] })
+      }
+    }
   })
 })
