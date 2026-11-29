@@ -599,6 +599,12 @@ function mermaidToElk(
       // Compaction must not merge two edges' verticals that meet end to end:
       // the shared corner reads as two edges that do not exist.
       'agentic.layered.compaction.separateMeetingSegments': 'true',
+      // The rightward compaction pass keeps a free child on its siblings' rank.
+      'agentic.layered.compaction.lockFreeChildren': 'true',
+      // A free child (every incoming edge from one parent) sits right after
+      // that parent, on its siblings' rank, where ELK's balancing would send
+      // it to the emptiest layer before its successors (mermaid#6138).
+      'agentic.layered.layering.freeChildBesideParent': 'true',
       // Mermaid source order is author intent for small flowcharts with feedback
       // loops. ELK's default greedy cycle breaker can rank a decision before the
       // login step in A->B->C plus C->B graphs; model-order cycle breaking keeps
@@ -1063,6 +1069,7 @@ function subgraphToElk(
     'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
     'elk.layered.spacing.nodeNodeBetweenLayers': String(opts.layerSpacing),
     'elk.spacing.nodeNode': String(opts.nodeSpacing),
+    'agentic.layered.layering.freeChildBesideParent': 'true',
   }
 
   // SEPARATE scopes are independent ELK runs; direction is not inherited.

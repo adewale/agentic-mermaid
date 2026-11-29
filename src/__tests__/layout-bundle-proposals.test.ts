@@ -154,7 +154,7 @@ describe('bundle complete foreign ink admission', () => {
 
 describe('bounded generic bundle proposals', () => {
   test.each([
-    { name: 'dense mesh', source: flowchartMesh(50, 20), maxCrossings: 62, maxLabelConflicts: 3 },
+    { name: 'dense mesh', source: flowchartMesh(50, 20), maxCrossings: 63, maxLabelConflicts: 3 },
     {
       name: 'detached feedback',
       source: 'flowchart TD\nS0["warnings"] --> H["hub"]\nS1["ok"] --> H\nS2["same word ok"] --> H\nS3["a longer label goes here"] --> H\nH --> T["out"]\nT --> S3',

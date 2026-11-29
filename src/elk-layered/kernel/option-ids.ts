@@ -246,7 +246,7 @@ const canonicalIds = [
 const legacyIds: readonly (readonly [string, string])[] = [["org.eclipse.elk.layered.northOrSouthPort", "org.eclipse.elk.layered.allowNonFlowPortsToSwitchSides"]]
 // Agentic Mermaid's own options. elkjs ignores them, so a graph that does not
 // set one keeps exact ELK behaviour.
-const extensionIds = ["agentic.layered.compaction.separateMeetingSegments"] as const
+const extensionIds = ["agentic.layered.compaction.separateMeetingSegments", "agentic.layered.layering.freeChildBesideParent", "agentic.layered.compaction.lockFreeChildren"] as const
 
 /** LayoutMetaDataService.getOptionDataBySuffix, without reflection or providers. */
 export function resolveOptionId(suffix: string): string | null {

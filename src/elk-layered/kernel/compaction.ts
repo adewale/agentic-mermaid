@@ -40,6 +40,12 @@ type Locks = { left: boolean; right: boolean; up: boolean; down: boolean }
 const MEETING_SEGMENT_GAP = 2
 const locks = (): Locks => ({ left: false, right: false, up: false, down: false })
 const incomingEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.incoming)
+/** A node whose every incoming edge comes from one real parent. */
+const freeChild = (origin: Node | VerticalSegment): boolean => {
+  if (origin instanceof VerticalSegment || origin.type !== 'NORMAL') return false
+  const incoming = incomingEdges(origin)
+  return incoming.length > 0 && incoming.every(edge => edge.source.node === incoming[0]!.source.node && edge.source.node.type === 'NORMAL')
+}
 const outgoingEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.outgoing)
 const connectedEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.incoming.concat(port.outgoing))
 const fuzzyEquals = (a: number, b: number): boolean => Math.abs(a - b) <= 0.0001 || a === b || Number.isNaN(a) && Number.isNaN(b)
@@ -569,7 +575,13 @@ export function compactGraph(layers: Node[][], options: Options, state: { width:
   if (strategy === 'RIGHT') compactor.changeDirection('RIGHT').compact()
   else {
     compactor.compact()
-    if (strategy === 'LEFT_RIGHT_CONSTRAINT_LOCKING') { compactor.changeDirection('RIGHT'); compactor.lockFunction = node => node.group!.outDegreeReal === 0; compactor.compact() }
+    if (strategy === 'LEFT_RIGHT_CONSTRAINT_LOCKING') {
+      // Agentic Mermaid: the rightward pass may also keep free children where
+      // the leftward pass left them, beside their parent and siblings, instead
+      // of sliding a leaf away from its parent's next rank (zombie-mermaid#1391).
+      const lockFree = booleanOption(options, 'agentic.layered.compaction.lockFreeChildren', false)
+      compactor.changeDirection('RIGHT'); compactor.lockFunction = node => node.group!.outDegreeReal === 0 || lockFree && freeChild(node.origin); compactor.compact()
+    }
     else if (strategy === 'LEFT_RIGHT_CONNECTION_LOCKING') { compactor.changeDirection('RIGHT'); compactor.lockFunction = (node, direction) => direction === 'LEFT' ? transformer.lockMap.get(node)!.left : transformer.lockMap.get(node)!.right; compactor.compact() }
   }
   compactor.finish()

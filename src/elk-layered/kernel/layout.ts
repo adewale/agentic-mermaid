@@ -285,7 +285,8 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const layererNodes = nodes.slice()
   const hiddenLayers = hideSeparateLayers(layererNodes)
   const partitions = partitioning ? addPartitionConstraints(layererNodes) : undefined
-  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7))
+  const besideParent = booleanOption(state.options, 'agentic.layered.layering.freeChildBesideParent', false) ? (node: LayoutNode) => node.type === 'NORMAL' : undefined
+  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent)
   if (booleanOption(state.options, 'layered.highDegreeNodes.treatment', false)) applyHighDegreeLayers(layers, state.options)
   restoreSeparateLayers(layers, hiddenLayers)
   if (partitions !== undefined) removePartitionConstraints(layers, partitions)

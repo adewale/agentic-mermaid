@@ -1,4 +1,18 @@
-import { test } from 'bun:test'
+import { expect, test } from 'bun:test'
+import { elkLayoutSync } from '../elk-instance.ts'
+
+// Graphs whose free children (every incoming edge from one parent) ELK
+// draws off their siblings' rank: mermaid#6138's shape, where layering
+// balances two of S's children onto P's layer, and zombie-mermaid#1391's,
+// where the rightward post-compaction pass slides leaf B onto E's rank.
+const downward = (nodes: string[], edges: string[], layoutOptions: Record<string, string>) => ({
+  id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', ...layoutOptions },
+  children: nodes.map(id => ({ id, width: 60, height: 30 })),
+  edges: edges.map(pair => { const [source, target] = pair.split('-') as [string, string]; return { id: pair, sources: [source], targets: [target] } }),
+})
+const freeChildren = (layoutOptions: Record<string, string>) => downward(['S', 'G', 'G1', 'I', 'I1', 'P', 'D'], ['S-G', 'S-G1', 'S-I', 'S-I1', 'G1-P', 'I1-P', 'G-D', 'I-D', 'P-D'], layoutOptions)
+const leafChain = (layoutOptions: Record<string, string>) => downward(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], ['A-B', 'A-C', 'C-D', 'D-E', 'D-F', 'F-G', 'G-H', 'G-I'],
+  { 'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING', ...layoutOptions })
 
 const cases = [
   {
@@ -380,6 +394,8 @@ const cases = [
       ]
     },
   },
+  { name: 'free children balanced off their parent rank', graph: freeChildren({}) },
+  { name: 'a free leaf compacted off its parent rank', graph: leafChain({}) },
 ]
 
 test('elk-instance matches supported elkjs layouts exactly and refuses unsupported algorithms', () => {
@@ -430,4 +446,14 @@ test('elk-instance matches supported elkjs layouts exactly and refuses unsupport
   `
   const child = Bun.spawnSync([process.execPath, '--eval', source], { cwd: new URL('../..', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe' })
   if (child.exitCode !== 0) throw new Error(child.stderr.toString() + child.stdout.toString())
+})
+
+test('the agentic free-child options keep a parent\'s free children on one rank', () => {
+  for (const [option, graph, siblings] of [
+    ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
+    ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
+  ] as const) {
+    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
+    for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
+  }
 })
