@@ -3616,6 +3616,31 @@ describe('settled orthogonal excursions', () => {
     })
   })
 
+  // xmiksay/mermaid#397 in look:tufte: Case manager --> Intel store came back
+  // along zone-2 and stepped 5.3px into its arrival slot. The arrival slides
+  // onto the run before it; where its face does not reach that lane (B ends
+  // at y=104), the run before moves onto the arrival's lane, caption and all.
+  it.each([
+    ['the arrival slides onto the run before', 120, [[40, 10], [300, 10], [300, 105], [100, 105]], { x: 250, y: 105 }],
+    ['the run before moves onto the arrival', 104, [[40, 10], [300, 10], [300, 100], [100, 100]], { x: 250, y: 100 }],
+  ])('folds the final hitch of a route that doubles back: %s', (_name, bottom, after, caption) => {
+    const graph = parseMermaid('flowchart LR\nA -->|caption| B'), style = resolveRenderStyle()
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: 0, y: 0, width: 40, height: 20 },
+      { ...graph.nodes.get('B')!, x: 60, y: 80, width: 40, height: bottom - 80 },
+    ]
+    const before = [[40, 10], [300, 10], [300, 105], [200, 105], [200, 100], [100, 100]]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: before.map(([x, y]) => ({ x: x!, y: y! })), labelPosition: { x: 250, y: 105 },
+        routeCertificate: { edgeIndex: 0, routeClass: 'cross-hierarchy', invariant: 'explained-detour', bendCount: 4 } }
+      edges.push(edge)
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edge.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edge.labelPosition).toEqual(caption)
+    })
+  })
+
   // pele-100: an ELK hierarchy channel left t07->t20 a 1.6px jog inside the
   // target's group although the entry lane was clear. Retained ink beside a
   // fan-in peer is not new contact.

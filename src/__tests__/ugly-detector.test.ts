@@ -59,11 +59,13 @@ describe('rendered output has no ugly-layout defects', () => {
     expect(findings[0]!.detail).toMatch(/"(Alpha|Beta)" overlaps "(Alpha|Beta)"/)
   })
 
-  test('real diagrams are audited in a look, where a hard defect the default style does not draw is reported', () => {
-    // look:tufte's 0.8px strokes leave xmiksay/mermaid#397's cases --> intel
-    // a 5.3px jog the default style does not draw. (mermaid#5060's A --> B ran
+  test('real diagrams that once drew a hard defect only in a look audit clean in it', () => {
+    // A look changes layout inputs, so it can draw a defect the default style
+    // does not: look:tufte's 0.8px strokes left xmiksay/mermaid#397's
+    // cases --> intel a 5.3px jog until the settled-route closer folded a
+    // final hitch after a route doubles back, mermaid#5060's A --> B ran
     // along an end's border in status-dashboard until 34707e669, official
-    // block.md#0 in accessible-high-contrast until db1bae463.) A look changes the graphical
+    // block.md#0 in accessible-high-contrast until db1bae463. A look changes the graphical
     // render only, so only its
     // SVG and structure are audited. The look's 10px bend radius draws routes
     // as paths with rounded `Q` corners, which the SVG adapter reads by their
@@ -73,7 +75,7 @@ describe('rendered output has no ugly-layout defects', () => {
     const fixture = (name: string, look?: string) => auditOne({ corpus: 'fixtures', name, source: readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8'), ...look ? { look } : {} })
       .flatMap(result => [...result.error ? [`${result.format} error`] : [], ...result.findings.filter(f => f.severity === 'hard').map(f => `${result.format} ${f.kind}: ${f.detail}`)])
     expect(fixture('xmiksay-mermaid-397')).toEqual([])
-    expect(fixture('xmiksay-mermaid-397', 'look:tufte')).toEqual(['svg hitch: cases->intel 5.3px jog on a clear lane'])
+    expect(fixture('xmiksay-mermaid-397', 'look:tufte')).toEqual([])
     expect(fixture('mermaid-5060', 'status-dashboard')).toEqual([])
     expect(hard('official/block:block.md#0', 'accessible-high-contrast')).toEqual([])
     expect(hard('official/flowchart:flowchart.md#6', 'accessible-high-contrast')).toEqual([])

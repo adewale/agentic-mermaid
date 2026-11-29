@@ -2057,6 +2057,41 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     }
     return 'adopted'
   }
+  // A sliding end stays on its node's outline: on a slanted or curved side
+  // (mermaid-v13#674's Act --> LLM API leaves a hexagon's slanted side beside
+  // its point) the face moves along the run as it slides. `toward` is the
+  // route's next point from `at`, so the run leaves or enters the side facing it.
+  const slid = (node: PositionedNode | undefined, at: Point, toward: Point, lane: number, vertical: boolean): Point => {
+    const side: PortSide = vertical ? (toward.y > at.y ? 'S' : 'N') : (toward.x > at.x ? 'E' : 'W')
+    const onFace = node && pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, lane)
+    return onFace ?? (vertical ? { x: lane, y: at.y } : { x: at.x, y: lane })
+  }
+  // The last jog of a longer route, between two runs heading the same way,
+  // shorter than a hitch (xmiksay/mermaid#397 in look:tufte: Case manager
+  // --> Intel store comes back along zone-2 and steps 5.3px into its arrival
+  // slot). The arrival slides along its face onto the run before, or else
+  // that run moves onto the arrival's lane; a caption on the moved run moves
+  // with it. The route before those runs is kept as drawn.
+  const foldFinalHitch = (edge: PositionedEdge, saved: RouteCertificate, points: readonly Point[]): ReturnType<typeof adopt> => {
+    if (points.length < 5 || !simpleOrthogonal(points)) return 'rejected'
+    const [a, b, c, d, end] = points.slice(-5) as [Point, Point, Point, Point, Point]
+    const vertical = b.x === c.x && d.x === end.x && c.y === d.y, horizontal = b.y === c.y && d.y === end.y && c.x === d.x
+    if (!vertical && !horizontal) return 'rejected'
+    const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y'
+    const jog = Math.abs(d[cross] - c[cross])
+    if (!(jog > 0 && jog < HITCH_JOG) || Math.sign(c[main] - b[main]) !== Math.sign(end[main] - d[main])
+      || !orthogonalShaftInk(envelope(edge), style)?.length) return 'rejected'
+    const head = points.slice(0, -4).map(point => ({ ...point }))
+    const label = edge.label ? edge.labelPosition : undefined
+    if (edge.label && !label) return 'rejected'
+    const rides = (from: Point, to: Point): boolean => !!label && Math.abs(label[cross] - from[cross]) < 1
+      && label[main] >= Math.min(from[main], to[main]) && label[main] <= Math.max(from[main], to[main])
+    nodes ??= indexRouteNodes(positioned.nodes)
+    const arrival = slid(nodes.get(edge.target), end, d, b[cross], vertical)
+    const outcome = adopt(edge, saved, points, [...head, { ...b }, arrival], label && rides(d, end) ? { ...label, [cross]: b[cross] } : label)
+    if (outcome !== 'rejected' || (end[cross] - a[cross]) * (b[cross] - a[cross]) <= 0) return outcome
+    return adopt(edge, saved, points, [...head, { ...b, [cross]: end[cross] }, { ...end }], label && rides(b, c) ? { ...label, [cross]: end[cross] } : label)
+  }
   for (const edge of positioned.edges) {
     const saved = edge.routeCertificate, points = edge.points
     if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
@@ -2072,21 +2107,13 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
       if (jog > 0 && jog < HITCH_JOG && orthogonalShaftInk(envelope(edge), style)?.length) {
         nodes ??= indexRouteNodes(positioned.nodes)
-        // The sliding end stays on its node's outline: on a slanted or curved
-        // side (mermaid-v13#674's Act --> LLM API leaves a hexagon's slanted
-        // side beside its point) the face moves along the run as it slides.
-        const slid = (node: PositionedNode | undefined, at: Point, toward: Point, lane: number): Point => {
-          const side: PortSide = vertical ? (toward.y > at.y ? 'S' : 'N') : (toward.x > at.x ? 'E' : 'W')
-          const onFace = node && pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, lane)
-          return onFace ?? (vertical ? { x: lane, y: at.y } : { x: at.x, y: lane })
-        }
         const source = nodes.get(edge.source), target = nodes.get(edge.target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
         const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
         for (const route of [
-          [slid(source, start, b, to), { ...end }],
-          [{ ...start }, slid(target, end, c, from)],
-          [slid(source, start, b, midway), slid(target, end, c, midway)],
+          [slid(source, start, b, to, vertical), { ...end }],
+          [{ ...start }, slid(target, end, c, from, vertical)],
+          [slid(source, start, b, midway, vertical), slid(target, end, c, midway, vertical)],
         ]) {
           outcome = adopt(edge, saved, points, route, undefined)
           if (outcome !== 'rejected') break
@@ -2095,7 +2122,10 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       }
       continue
     }
-    if (points.length < 6) continue
+    if (points.length < 6) {
+      if (foldFinalHitch(edge, saved, points) === 'stop') return
+      continue
+    }
     // The last six points: an excursion, or a staircase whose final jog is
     // a hitch. Before them the route is kept as drawn.
     const head = points.slice(0, -6)
@@ -2108,7 +2138,10 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (start[cross] !== a[cross] || a[main] !== b[main] || b[cross] !== c[cross]
       || c[main] !== d[main] || d[cross] !== end[cross] || lane === b[cross] || head.length > 0 && lane !== end[cross]
       || !simpleOrthogonal(points) || (a[main] - start[main]) * axis.sign <= 0
-      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) continue
+      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) {
+      if (foldFinalHitch(edge, saved, points) === 'stop') return
+      continue
+    }
     const oldInk = orthogonalShaftInk(envelope(edge), style)
     if (!oldInk?.length) continue
     const jog = lane === end[cross] ? a[main] : d[main]
