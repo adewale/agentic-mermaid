@@ -29,7 +29,7 @@ function loadCorpus(): CorpusEntry[] {
 }
 
 const EXPECTED_CORPUS_RENDERED = 271
-const EXPECTED_CORPUS_ASCII_ERRORS = [
+const EXPECTED_CORPUS_ASCII_ERRORS: string[] = [
   // architecture:syntax/architecture.md:1–3 rendered as of the align
   // acceptance (upstream v11.16.0 align directives parse and render).
   // Gantt index 6 now renders an explicit empty template. Index 10 (raw
