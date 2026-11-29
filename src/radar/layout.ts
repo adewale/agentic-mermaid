@@ -162,9 +162,14 @@ export function layoutRadarChart(
       maxWidth,
       ...(radius === undefined ? {} : { radius }),
     })
-    // A smaller plot must not trade away scale annotations that were visible
-    // at the natural radius. Keep the prior arrangement and report overflow.
-    return natural.tickLabels.some((tick, i) => next.tickLabels[i]?.text !== tick.text) ? previous : next
+    // A smaller plot must not trade away scale annotations an author asked
+    // for (`tickLabels: true`): keep the prior arrangement and report
+    // overflow. The default scale only needs its endpoint to stay readable.
+    const kept = new Set(next.tickLabels.map(tick => tick.text))
+    const lost = visual.tickLabels === true
+      ? natural.tickLabels.some((tick, i) => next.tickLabels[i]?.text !== tick.text)
+      : natural.tickLabels.length > 0 && !kept.has(natural.tickLabels.at(-1)!.text)
+    return lost ? previous : next
   })
 }
 
