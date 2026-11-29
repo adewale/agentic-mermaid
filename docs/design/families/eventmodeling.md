@@ -4,6 +4,8 @@ The aesthetic thesis is **follow information through time without losing its lan
 Every authored frame gets a chronological column; repeated namespace/type lanes
 retain their identity. Reset frames break inference, and explicit inputs remain
 visible causal connections. Labels and payloads get measured space before drawing.
+Lanes stack by band, as Event Modeling reads: UI / Automation, then Command /
+Read Model, then Events, in first-appearance order within a band.
 
 This is a native consumer of the composition delivered by [#409](https://github.com/adewale/agentic-mermaid/issues/409).
 It introduces no general layout framework or second rendering registry.

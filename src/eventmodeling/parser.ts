@@ -380,13 +380,20 @@ function eventStatementEndsFromSpans(source: string, spans: readonly [number, nu
 }
 
 /** Lane identities and membership are semantic; pixels and cells project them. */
+/** Event Modeling reads top to bottom: what people and automations see and
+ * do, then commands and read models, then the events that record changes. */
+const EVENT_BAND_RANK: Record<EventFrameType, number> = { ui: 0, processor: 0, command: 1, readmodel: 1, event: 2 }
+
+/** Lanes in band order (UI / Automation, Command / Read Model, Events), and
+ * by first appearance within a band. A lane's id keeps its first-appearance
+ * index, so reordering never renames a lane. */
 export function eventLanes(body: EventModelingBody): Array<{ id: string; label: string; members: string[] }> {
-  const lanes = new Map<string, { id: string; label: string; members: string[] }>()
+  const lanes = new Map<string, { id: string; label: string; members: string[]; rank: number }>()
   for (const frame of body.frames) {
     const label = eventLane(frame)
-    const lane = lanes.get(label) ?? { id: `lane:${lanes.size}`, label, members: [] }
+    const lane = lanes.get(label) ?? { id: `lane:${lanes.size}`, label, members: [], rank: EVENT_BAND_RANK[frame.type] }
     lane.members.push(frame.id)
     lanes.set(label, lane)
   }
-  return [...lanes.values()]
+  return [...lanes.values()].sort((a, b) => a.rank - b.rank).map(({ rank: _rank, ...lane }) => lane)
 }

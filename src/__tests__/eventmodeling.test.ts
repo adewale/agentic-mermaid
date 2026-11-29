@@ -603,3 +603,12 @@ test('a self-relation draws its own loop beside the card and leaves every other 
   expect(warnings.filter(warning => warning.code === 'EVENT_SOURCE_TYPE').filter(warning => warning.node === '06').map(warning => warning.source)).toEqual(['06'])
   expect(renderMermaidASCII(source, { useAscii: true })).toContain('Screen')
 })
+
+// Event Modeling reads top to bottom: UI / Automation, then Command / Read
+// Model, then Events, whatever band the first frame belongs to. Lane ids keep
+// their first-appearance index, so reordering never renames a lane.
+test('lanes stack by band, not by first appearance', () => {
+  const layout = layoutEventModeling(parseEventModeling('eventmodeling\ntf 01 evt Cart.ItemAdded\ntf 02 ui OtherUI\ntf 03 rmo CartItems\ntf 04 evt Shop.Paid'))
+  const stack = [...layout.lanes].sort((a, b) => a.y - b.y).map(lane => [lane.id, lane.label])
+  expect(stack).toEqual([['lane:1', 'UI / Automation'], ['lane:2', 'Command / Read Model'], ['lane:0', 'Cart · Events'], ['lane:3', 'Shop · Events']])
+})
