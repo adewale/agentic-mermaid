@@ -5,6 +5,8 @@ export interface VennSubset {
   sets: string[]
   size: number
   label: string | undefined
+  // Present when the source wrote no size: `size` is then the default.
+  defaultSize?: true
 }
 
 // A line of text shown inside the region of the given sets.

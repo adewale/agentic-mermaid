@@ -129,14 +129,25 @@ describe('native Venn', () => {
   })
   // venn.md#0 printed "Desirable (10)" and "Ship it (1.1111111111111112)":
   // sizes nobody wrote, Mermaid's 10 / n² defaults with their float noise.
-  test('terminal output prints only the sizes the author gave', () => {
+  // The body then kept only values, so a size written equal to the default
+  // ("set B:10", "union A,B:2.5") was not printed either. The parse now
+  // marks a region whose source wrote no size; the writer leaves that size
+  // unwritten, so the mark survives edits and serialization.
+  test('terminal output prints exactly the sizes the author wrote', () => {
     const unsized = 'venn-beta\n  title What makes a good feature\n  set Desirable\n  set Feasible\n  set Viable\n  union Desirable,Feasible["Buildable"]\n  union Feasible,Viable["Sustainable"]\n  union Desirable,Viable["Marketable"]\n  union Desirable,Feasible,Viable["Ship it"]'
+    const body = parseVennDiagram(unsized), edited = mutateVenn(body, { kind: 'rename_set', from: 'Viable', to: 'Sellable' })
+    if (!edited.ok) throw Error(edited.error.message)
+    expect(body.subsets.map(subset => subset.defaultSize)).toEqual(Array(7).fill(true))
+    expect(edited.value.subsets.map(subset => subset.defaultSize)).toEqual(Array(7).fill(true))
+    expect(renderVenn(edited.value)).toContain('set "Sellable"\n')
+    const written = 'venn-beta\nset A["Alpha"]:20\nset B:10\nset C:0.30000000000000004\nunion A,B["Shared"]:2.5\nunion B,C'
+    expect(parseVennDiagram(written).subsets.map(subset => subset.defaultSize)).toEqual([undefined, undefined, undefined, undefined, true])
     for (const useAscii of [true, false]) {
       const text = renderMermaidASCII(unsized, { useAscii })
       expect(text).toContain('Ship it')
       expect(text).not.toMatch(/\(\d/)
-      const sized = renderMermaidASCII('venn-beta\nset A["Alpha"]:20\nset B:0.30000000000000004\nunion A,B["Shared"]:3', { useAscii })
-      for (const shown of ['Alpha (20)', 'B (0.3)', 'Shared (3)']) expect(sized).toContain(shown)
+      const sized = renderMermaidASCII(written, { useAscii }).split('\n').map(line => line.trim())
+      for (const shown of ['A: Alpha (20)', 'B (10)', 'C (0.30000000000000004)', `A ${useAscii ? '&' : '∩'} B: Shared (2.5)`, `B ${useAscii ? '&' : '∩'} C`]) expect(sized).toContain(shown)
     }
   })
   test('keeps frontmatter accessibility and maps actual statement locations', () => {

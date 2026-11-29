@@ -27,7 +27,9 @@ export function renderVenn(body: VennBody): string {
     const title = writeGrammarText(body.title, '%').replace(/\r/g, '#13;').replace(/\n/g, '#10;')
     lines.push(`title ${VENN_QUOTED_TITLE.test(title) ? `"${title}"` : title}`)
   }
-  for (const subset of body.subsets) lines.push(`${subset.sets.length === 1 ? 'set' : 'union'} ${subset.sets.map(quoted).join(',')}${subset.label === undefined ? '' : `[${quoted(subset.label)}]`}:${mermaidNumber(subset.size)}`)
+  // A size the source did not write stays unwritten, so it reads back as the
+  // default it is; every written size is spelled exactly.
+  for (const subset of body.subsets) lines.push(`${subset.sets.length === 1 ? 'set' : 'union'} ${subset.sets.map(quoted).join(',')}${subset.label === undefined ? '' : `[${quoted(subset.label)}]`}${subset.defaultSize ? '' : `:${mermaidNumber(subset.size)}`}`)
   for (const node of body.textNodes) lines.push(`text ${node.sets.map(quoted).join(',')} ${quoted(node.id)}${node.label === undefined ? '' : `[${quoted(node.label)}]`}`)
   for (const style of body.styles) {
     const values = Object.entries(style.styles)
