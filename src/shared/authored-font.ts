@@ -4,7 +4,7 @@ import { syntaxError } from './syntax-error.ts'
 /** Recognize inert family data without decoding or admitting it to SVG/CSS.
  * Legacy source can retain Unicode and CSS escapes beyond the emission grammar. */
 function inertFamilySpelling(value: string): 'literal' | 'inherited' | undefined {
-  const escaped = value.replace(/\\(?:[0-9a-f]{1,6}[ \t]?|[^0-9a-f\r\n\f])/gi, 'x')
+  const escaped = value.replace(/\\(?:[0-9a-f]{1,6}[ \t]?|[^0-9a-f\r\n\f])/gi, 'x').trim()
   if (escaped.includes('\\')) return undefined
   const literals = escaped.replace(/"[^"\x00-\x1f\x7f-\x9f]*"|'[^'\x00-\x1f\x7f-\x9f]*'/g, 'x')
   if (literals.split(',').every(name => name.trim().length > 0 && /^[A-Za-z0-9_ \t\u00a0-\uffff-]+$/.test(name))) return 'literal'
