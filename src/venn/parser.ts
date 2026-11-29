@@ -11,6 +11,10 @@ import type { VennBody } from './types.ts'
 export const isVennHeader = (line: string): boolean => /^venn-beta\s*(?:%%.*)?$/i.test(line.trim())
 export const vennRegionId = (sets: readonly string[]): string => JSON.stringify([...sets].sort())
 
+/** A title in one pair of double quotes: the text inside holds no quote, or
+ * is itself quoted (a written title that keeps its own quotes). */
+export const VENN_QUOTED_TITLE = /^"("[^]*"|[^"]*)"$/
+
 /** Accessibility-looking lines inside the lexer's spanning text tokens are label data. */
 export function vennStatementEnds(lines: readonly string[]): number[] {
   const source = lines.join('\n'), ends = lines.map((_, index) => index)
@@ -93,7 +97,9 @@ export function parseVennDiagram(input: string | readonly string[]): VennBody {
     subsets: db.subsets.map(subset => ({ sets: subset.sets.map(text => readGrammarText(text, '[]\r\n')).sort(), size: subset.size, ...(subset.label !== undefined ? { label: readGrammarText(subset.label, '[]\r\n') } : {}) })),
     textNodes: db.textNodes.map(node => ({ sets: node.sets.map(text => readGrammarText(text, '[]\r\n')).sort(), id: readGrammarText(node.id, '[]\r\n'), ...(node.label !== undefined ? { label: readGrammarText(node.label, '[]\r\n') } : {}) })),
     styles: db.styles.map(style => ({ targets: style.targets.map(text => readGrammarText(text, '[]\r\n')), styles: Object.fromEntries([...style.styles].map(([key, value]) => [key, readGrammarText(value, '[]\r\n')])) })),
-    ...(db.title !== undefined ? { title: readGrammarText(db.title) } : {}),
+    // A title wrapped in one pair of double quotes is the text inside them
+    // (docs/project/divergences.md): the quotes delimit, they are not shown.
+    ...(db.title !== undefined ? { title: readGrammarText(db.title.replace(VENN_QUOTED_TITLE, '$1')) } : {}),
     ...accessibilityFields(readAuthoredGrammarAccessibility(scanned.accessibility)),
   }
   validateVenn(body)

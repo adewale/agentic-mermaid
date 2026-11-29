@@ -251,3 +251,19 @@ test('measured Venn captions fit their region or retain an owned outside leader 
   expect(svg).toContain('customer support workflows')
   expect(verifyMermaid(input).ok).toBe(true)
 })
+
+// Official venn.md #2 drew its title as `"Team overlap"`, quote marks and all.
+// One pair of wrapping quotes delimits the title; a title that keeps its own
+// quotes is written inside one more pair and reads back whole.
+test('Venn title quotes delimit the text, in SVG, terminal and round trip', () => {
+  const source = 'venn-beta\n  title "Team overlap"\n  set Frontend\n  set Backend\n  union Frontend,Backend["APIs"]'
+  const body = parseVennDiagram(source)
+  expect(body.title).toBe('Team overlap')
+  expect(layoutVennDiagram(body).title?.text).toBe('Team overlap')
+  expect(renderMermaidASCII(source).split('\n')[0]!.trim()).toBe('Team overlap')
+  for (const title of ['"quoted"', '"a" and "b"', 'plain', '""']) {
+    const next = mutateVenn(body, { kind: 'set_title', title })
+    if (!next.ok) throw new Error(JSON.stringify(next.error))
+    expect(parseVennDiagram(renderVenn(next.value)).title).toBe(title)
+  }
+})
