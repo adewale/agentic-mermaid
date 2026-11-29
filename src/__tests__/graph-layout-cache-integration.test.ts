@@ -226,3 +226,28 @@ test('ELK reuse reattaches current authored text and execution receipts after eq
   expect(edited.receipt.layoutDecisions).toEqual(first.receipt.layoutDecisions)
   expect(edited.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
 })
+
+
+test('mergeEdges choices keep separate cold entries and replay their own warm geometry and receipts', async () => {
+  const source = readFileSync(`${import.meta.dir}/../../eval/layout-compare/fixtures/beautiful-mermaid-68-fan-in-groups.mmd`, 'utf8')
+  const child = await runChild(process.execPath, ['-e', `${prelude}
+    const source = ${JSON.stringify(source)}
+    withPerformanceExperiments(['text-spans', 'position-cache'], () => {
+      const choices = [{ mergeEdges: false }, {}, { mergeEdges: true }]
+      const cold = choices.map(choice => observe(() => renderMermaidSVGWithReceipt(source, { ...choice, idPrefix: 'bundling-cache' })))
+      assert.ok(cold.every(result => result.stages.includes('elk')))
+      assert.notEqual(cold[0].value.svg, cold[1].value.svg)
+      assert.equal(cold[1].value.svg, cold[2].value.svg)
+      assert.equal(new Set(cold.map(result => result.value.receipt.sharedRequestDigest)).size, 3)
+      for (const i of [2, 0, 1, 0]) {
+        const warm = observe(() => renderMermaidSVGWithReceipt(source, { ...choices[i], idPrefix: 'bundling-cache' }))
+        assert.ok(!warm.stages.includes('elk'))
+        assert.deepEqual(warm.value, cold[i].value)
+      }
+    })
+    console.log('bundling cache integration passed')
+  `], childOptions)
+  expect(child.stderr).toBe('')
+  expect(child.status).toBe(0)
+  expect(child.stdout.trim()).toBe('bundling cache integration passed')
+}, 30_000)

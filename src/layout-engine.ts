@@ -1919,6 +1919,7 @@ function layoutCandidate(
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const elkGraph = mermaidToElk(graph, opts, style)
+  const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
   // pipeline and certification. Compound/state/connected graphs still use ELK.
@@ -1931,7 +1932,7 @@ function layoutCandidate(
       height: child.height! + 2 * opts.padding,
       children: [{ ...child, x: opts.padding, y: opts.padding }],
     }
-    return elkToPositioned(result, graph, DEFAULTS.mergeEdges, opts.padding, style, 18, options.linkRankFallback)
+    return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare
   // dense multigraphs — observed with feedbackEdges routing, and pre-existing
@@ -1984,7 +1985,6 @@ function layoutCandidate(
   if (!result) throw lastError
   const elkResult = result
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const mergeEdges = DEFAULTS.mergeEdges && !options.layoutCost?.relaxed.includes('edge-bundling')
   return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback)
 }
 

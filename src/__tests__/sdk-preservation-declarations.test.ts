@@ -56,6 +56,9 @@ describe('Code Mode preservation declarations', () => {
     const path = '/class-sdk-consumer.ts'
     const source = `${declaration}\n
 ${label === 'full' ? `const vennGeometryWarning: WarningCode = 'VENN_APPROXIMATION';` : ''}
+const unbundled = mermaid.renderMermaidSVGWithReceipt('flowchart LR\\nA-->B', { mergeEdges: false })
+// @ts-expect-error The bundling switch accepts a boolean, not a string.
+mermaid.renderMermaidSVGWithReceipt('flowchart LR\\nA-->B', { mergeEdges: 'false' })
 const scene = mermaid.renderResolvedScene('flowchart LR\\nA-->B')
 const resolvedVersion: 2 = scene.version
 ${label !== 'core' ? `for (const primitive of scene.parts.flatMap(part => part.primitives)) {

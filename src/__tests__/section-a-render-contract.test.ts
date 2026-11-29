@@ -56,6 +56,7 @@ const recursiveConfigJson = fc.jsonValue({ stringUnit: 'binary' }).map(configJso
 const FAMILY_SCOPED_OPTION_VALUES = {
   layoutHints: { ranks: { A: 0, B: 1 } },
   graphLayout: { backend: 'elk' },
+  mergeEdges: false,
   padding: 12,
   nodeSpacing: 77,
   layerSpacing: 91,
@@ -77,6 +78,10 @@ const FAMILY_SCOPED_OPTION_VALUES = {
 // Inputs on which a scoped option visibly acts, where the family's example is
 // too small to show it (or the probe value is the default). Keyed field/family.
 const OPTION_EFFECT_PROBES: Readonly<Record<string, { source?: string; value?: unknown }>> = {
+  'mergeEdges/flowchart': { source: 'flowchart TD\nA1 --> A\nA2 --> A\nB1 --> B\nB2 --> B\nA --> C\nB --> C' },
+  'mergeEdges/usecase': { source: 'usecase-beta\nA1("a1")\nA2("a2")\nA("a")\nB("b")\nA1 --> A\nA2 --> A\nA --> B' },
+  'mergeEdges/agentflow': { source: 'agentflow-beta TB\nA1 --> A\nA2 --> A\nB1 --> B\nB2 --> B\nA --> C\nB --> C' },
+  'mergeEdges/state': { source: 'stateDiagram-v2\nA --> B\nA --> C\nA --> D' },
   'layoutHints/state': { source: 'stateDiagram-v2\n  [*] --> A\n  [*] --> B\n  A --> C\n  B --> C', value: { adjacent: [['B', 'A']] } },
   'layoutHints/usecase': { source: 'usecase-beta\nactor A\nactor B\nC("c")\nA --> C\nB --> C' },
   'layoutHints/swimlane': { source: 'swimlane-beta LR\nsubgraph lane[Team]\nA[a] --> C[c]\nB[b] --> C\nend' },
@@ -370,10 +375,11 @@ describe('Section A canonical render contracts', () => {
       expect(properties.options, `${tool.name}.options`).toBeDefined()
       for (const field of ['bg', 'fg', 'style', 'seed']) expect(properties[field], `${tool.name}.${field}`).toBeUndefined()
     }
-    expect(projectMcpRenderOptions({ options: { bg: '#ffffff', fg: '#111111', seed: 1 } })).toEqual({
+    expect(projectMcpRenderOptions({ options: { bg: '#ffffff', fg: '#111111', seed: 1, mergeEdges: false } })).toEqual({
       bg: '#ffffff',
       fg: '#111111',
       seed: 1,
+      mergeEdges: false,
     })
   })
 
