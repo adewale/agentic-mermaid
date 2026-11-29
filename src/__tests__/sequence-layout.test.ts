@@ -670,6 +670,35 @@ describe('sequence layout – note bounding box', () => {
     }
   })
 
+  it.each(['A,B', 'C,A'])('shared notes over %s span their lifelines and fit their label inside nested fragments', (endpoints) => {
+    const result = layout(`sequenceDiagram
+      participant A
+      participant B
+      participant C
+      loop Review
+        opt Annotate
+          Note over ${endpoints}: OK
+          Note over ${endpoints}: This shared note has enough text to extend well beyond the first and last participant.
+        end
+      end`)
+    const xs = endpoints.split(',').map(id => result.lifelines.find(line => line.actorId === id)!.x)
+    const [short, long] = result.notes
+
+    for (const note of result.notes) {
+      expect(note.x).toBeLessThanOrEqual(Math.min(...xs))
+      expect(note.x + note.width).toBeGreaterThanOrEqual(Math.max(...xs))
+      expect(note.x + note.width / 2).toBeCloseTo((xs[0]! + xs[1]!) / 2)
+      expect(note.width).toBeGreaterThan(note.block!.width)
+      for (const frame of result.blocks) {
+        expect(frame.x).toBeLessThanOrEqual(note.x)
+        expect(frame.x + frame.width).toBeGreaterThanOrEqual(note.x + note.width)
+      }
+    }
+    expect(long!.width).toBeGreaterThan(short!.width)
+    expect(long!.x).toBeGreaterThanOrEqual(0)
+    expect(long!.x + long!.width).toBeLessThanOrEqual(result.width)
+  })
+
   it('shift preserves relative positions of all elements', () => {
     // A "left of" note on the first actor triggers a right-shift.
     // Verify that after the shift, messages still connect the correct actors
