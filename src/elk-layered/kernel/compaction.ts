@@ -40,11 +40,27 @@ type Locks = { left: boolean; right: boolean; up: boolean; down: boolean }
 const MEETING_SEGMENT_GAP = 2
 const locks = (): Locks => ({ left: false, right: false, up: false, down: false })
 const incomingEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.incoming)
-/** A node whose every incoming edge comes from one real parent. */
-const freeChild = (origin: Node | VerticalSegment): boolean => {
+/** The real node an edge leaves, read back through the label dummy a
+ * captioned edge is split into. */
+const realSource = (edge: Edge): Node => {
+  let node = edge.source.node
+  const seen = new Set<Node>()
+  while (node.type === 'LABEL' && !seen.has(node)) {
+    seen.add(node)
+    const incoming = incomingEdges(node)
+    if (incoming.length !== 1) break
+    node = incoming[0]!.source.node
+  }
+  return node
+}
+/** A node whose every incoming edge comes from one real parent: directly,
+ * or, with `throughLabels`, also through a caption's label dummy. */
+const freeChild = (origin: Node | VerticalSegment, throughLabels = false): boolean => {
   if (origin instanceof VerticalSegment || origin.type !== 'NORMAL') return false
   const incoming = incomingEdges(origin)
-  return incoming.length > 0 && incoming.every(edge => edge.source.node === incoming[0]!.source.node && edge.source.node.type === 'NORMAL')
+  const source = throughLabels ? realSource : (edge: Edge): Node => edge.source.node
+  const parent = incoming[0] && source(incoming[0])
+  return parent !== undefined && parent.type === 'NORMAL' && incoming.every(edge => source(edge) === parent)
 }
 const outgoingEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.outgoing)
 const connectedEdges = (node: Node): Edge[] => node.ports.flatMap(port => port.incoming.concat(port.outgoing))
@@ -101,6 +117,8 @@ interface CGroup {
   outDegreeReal: number
   delta: number
   deltaNormalized: number
+  /** One parent's free children on one rank, merged by groupFreeSiblings. */
+  siblings?: true
 }
 interface CGraph { nodes: CNode[]; groups: CGroup[]; predefinedHorizontalConstraints: Array<[CNode, CNode]> }
 function addGroupNode(group: CGroup, node: CNode): void {
@@ -433,6 +451,7 @@ class OneDimensionalCompactor {
       if (this.direction === 'RIGHT') group.deltaNormalized += diff
       else group.deltaNormalized -= diff
       for (const node of group.nodes) for (const inc of node.constraints) {
+        if (group.siblings && inc.group === group) continue
         const spacing = this.spacings.horizontal(node, inc)
         inc.group!.startPos = Math.max(inc.group!.startPos, node.startPos + node.hitbox.width + spacing - inc.offset.x)
         if (this.lockFunction?.(inc, this.direction as Direction)) inc.group!.startPos = Math.max(inc.group!.startPos, inc.hitbox.x - inc.offset.x)
@@ -501,7 +520,10 @@ class OneDimensionalCompactor {
     if (group.nodes.length === 1) return
     const delta = spacing * factor
     for (const node of group.nodes) if (node !== master) {
-      const segment = node.origin as VerticalSegment
+      // A group of free siblings (groupFreeSiblings) holds several real nodes;
+      // each keeps its own spacing as a master does.
+      if (!(node.origin instanceof VerticalSegment)) { this.alterHitbox(node, spacing, factor); continue }
+      const segment = node.origin
       if (segment.ignoreSpacing.up) { node.hitbox.y += delta + 0.01; node.hitbox.height -= delta + 0.01 }
       else if (segment.ignoreSpacing.down) node.hitbox.height -= delta + 0.01
     }
@@ -570,8 +592,99 @@ export function compactGraph(layers: Node[][], options: Options, state: { width:
   const routing = enumOption(options, 'edgeRouting', ['UNDEFINED', 'POLYLINE', 'ORTHOGONAL', 'SPLINES'] as const, 'ORTHOGONAL')
   if (routing !== 'ORTHOGONAL') throw new Error('Compaction not supported for ' + routing + ' edges.')
   const constraints = enumOption(options, 'layered.compaction.postCompaction.constraints', ['QUADRATIC', 'SCANLINE'] as const, 'SCANLINE')
+  // Agentic Mermaid: with lockFreeChildren, one parent's free children on one
+  // rank move as one group, so neither pass slides one of them along the flow
+  // away from its siblings (a labelled branch's child below its sibling,
+  // beautiful-mermaid#25), whether their edges carry captions or not. The
+  // merged compaction is kept only when it moves the siblings and their
+  // descendants alone: a parent or an unrelated node keeps the place the
+  // plain compaction gives it, so no route laid around it is blocked by the
+  // merge (mermaid-rs-renderer#29). A merged group that closes a cycle of
+  // constraints (it then never becomes a sink) is dropped.
+  const lockFree = booleanOption(options, 'agentic.layered.compaction.lockFreeChildren', false)
+  const plain = compactOnce(layers, options, strategy, constraints, lockFree, false)!
+  const merged = lockFree && strategy === 'LEFT_RIGHT_CONSTRAINT_LOCKING' ? compactOnce(layers, options, strategy, constraints, lockFree, true) : undefined
+  ;(merged && splitsSiblings(plain, merged) && movesSiblingsAlone(plain, merged) ? merged : plain).transformer.applyLayout(state)
+}
+
+/** Whether the plain compaction moves some merged sibling set out of the
+ * arrangement the merged compaction keeps it in; when it does not, merging
+ * has nothing to repair. */
+function splitsSiblings(plain: Compacted, merged: Compacted): boolean {
+  const placed = new Map<Node, number>()
+  for (const node of plain.graph.nodes) if (!(node.origin instanceof VerticalSegment)) placed.set(node.origin, node.hitbox.x)
+  return merged.graph.groups.some(group => {
+    const members = group.siblings ? group.nodes.filter(node => !(node.origin instanceof VerticalSegment)) : []
+    return members.some(node => Math.abs(placed.get(node.origin as Node)! - placed.get(members[0]!.origin as Node)! - (node.hitbox.x - members[0]!.hitbox.x)) > 0.5)
+  })
+}
+
+/** Whether the merged compaction places every node that is neither a merged
+ * sibling nor downstream of one where the plain compaction does, up to one
+ * shift of the whole layer axis: aligning siblings may push their
+ * descendants along, never move a parent, an unrelated node or a node a
+ * route was laid around. */
+function movesSiblingsAlone(plain: Compacted, merged: Compacted): boolean {
+  const at = (compacted: Compacted): Map<Node, number> => {
+    const placed = new Map<Node, number>()
+    for (const node of compacted.graph.nodes) if (!(node.origin instanceof VerticalSegment) && node.origin.type === 'NORMAL') placed.set(node.origin, node.hitbox.x)
+    return placed
+  }
+  const before = at(plain), after = at(merged)
+  const moving = new Set<Node>()
+  const reach = (node: Node): void => {
+    if (moving.has(node)) return
+    moving.add(node)
+    for (const edge of outgoingEdges(node)) reach(edge.target.node)
+  }
+  for (const group of merged.graph.groups) if (group.siblings) for (const node of group.nodes) if (!(node.origin instanceof VerticalSegment)) reach(node.origin)
+  let delta: number | undefined
+  for (const [node, x] of before) {
+    if (moving.has(node)) continue
+    delta ??= after.get(node)! - x
+    if (Math.abs(after.get(node)! - x - delta) > 0.5) return false
+  }
+  return true
+}
+
+/** Free children grouped by their real parent and their layer: each set of
+ * two or more shares one compaction group, keeping its offsets within the
+ * layer (a narrower child stays centred beside a wider sibling). A subgraph
+ * is not a free leaf: aligning it would move everything inside it. */
+function groupFreeSiblings(graph: CGraph, layers: Node[][]): void {
+  const layerOf = new Map<Node, number>()
+  layers.forEach((layer, index) => { for (const node of layer) layerOf.set(node, index) })
+  const sets = new Map<Node, Map<number, CNode[]>>()
+  for (const node of graph.nodes) {
+    if (node.origin instanceof VerticalSegment || node.origin.contentGraph || node.origin.nestedGraph || !freeChild(node.origin, true)) continue
+    const parent = realSource(incomingEdges(node.origin)[0]!)
+    const byLayer = sets.get(parent) ?? new Map<number, CNode[]>()
+    sets.set(parent, byLayer)
+    const layer = layerOf.get(node.origin) ?? -1
+    byLayer.set(layer, [...byLayer.get(layer) ?? [], node])
+  }
+  for (const byLayer of sets.values()) for (const siblings of byLayer.values()) {
+    const groups = [...new Set(siblings.map(node => node.group!))]
+    // Uncaptioned siblings the lock already keeps; a set merges for a caption.
+    if (groups.length < 2 || !siblings.some(node => incomingEdges(node.origin as Node).some(edge => edge.source.node.type === 'LABEL'))) continue
+    const [keep, ...merged] = groups
+    keep!.siblings = true
+    for (const group of merged) {
+      for (const member of group.nodes) { member.group = undefined; addGroupNode(keep!, member) }
+      graph.groups.splice(graph.groups.indexOf(group), 1)
+    }
+  }
+}
+
+interface Compacted { transformer: LGraphToCGraphTransformer; graph: CGraph }
+/** One compaction of the layered graph, not yet applied to it. With
+ * `siblings`, free siblings share a group; that attempt is abandoned
+ * (undefined) when a group is never placed. */
+function compactOnce(layers: Node[][], options: Options, strategy: 'LEFT' | 'RIGHT' | 'LEFT_RIGHT_CONSTRAINT_LOCKING' | 'LEFT_RIGHT_CONNECTION_LOCKING', constraints: 'QUADRATIC' | 'SCANLINE', lockFree: boolean, siblings: boolean): Compacted | undefined {
   const transformer = new LGraphToCGraphTransformer(layers)
-  const compactor = new OneDimensionalCompactor(transformer.transform(), new CompactionSpacings(options), constraints, options)
+  const graph = transformer.transform()
+  if (siblings) groupFreeSiblings(graph, layers)
+  const compactor = new OneDimensionalCompactor(graph, new CompactionSpacings(options), constraints, options)
   if (strategy === 'RIGHT') compactor.changeDirection('RIGHT').compact()
   else {
     compactor.compact()
@@ -579,11 +692,11 @@ export function compactGraph(layers: Node[][], options: Options, state: { width:
       // Agentic Mermaid: the rightward pass may also keep free children where
       // the leftward pass left them, beside their parent and siblings, instead
       // of sliding a leaf away from its parent's next rank (zombie-mermaid#1391).
-      const lockFree = booleanOption(options, 'agentic.layered.compaction.lockFreeChildren', false)
-      compactor.changeDirection('RIGHT'); compactor.lockFunction = node => node.group!.outDegreeReal === 0 || lockFree && freeChild(node.origin); compactor.compact()
+      compactor.changeDirection('RIGHT'); compactor.lockFunction = node => node.group!.outDegreeReal === 0 || lockFree && freeChild(node.origin, siblings); compactor.compact()
     }
     else if (strategy === 'LEFT_RIGHT_CONNECTION_LOCKING') { compactor.changeDirection('RIGHT'); compactor.lockFunction = (node, direction) => direction === 'LEFT' ? transformer.lockMap.get(node)!.left : transformer.lockMap.get(node)!.right; compactor.compact() }
   }
   compactor.finish()
-  transformer.applyLayout(state)
+  if (siblings && graph.nodes.some(node => !Number.isFinite(node.hitbox.x))) return undefined
+  return { transformer, graph }
 }

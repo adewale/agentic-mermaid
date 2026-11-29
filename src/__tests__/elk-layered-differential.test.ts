@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
 import { elkLayoutSync } from '../elk-instance.ts'
+import { readFileSync } from 'node:fs'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { countEdgeCrossings } from '../layout-rubric.ts'
+import { parseMermaid } from '../parser.ts'
 
 // Graphs whose free children (every incoming edge from one parent) ELK
 // draws off their siblings' rank: mermaid#6138's shape, where layering
@@ -460,8 +464,23 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
     ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
     ['agentic.layered.layering.freeChildBesideParent', labelled(hubLeaf), [['L', 'C']]],
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
+    ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {
     const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
     for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
   }
+})
+
+// Aligning one parent's free siblings may push their descendants along the
+// flow, never a parent or an unrelated node. mermaid-rs-renderer#29: merging
+// Forseti's captioned children User, GenerateKE1 and GenerateKE3 moved
+// Forseti and the unconnected Database File over Forseti's top, where User's
+// reply arrives over the top, and that route fell back to a lap round the
+// whole diagram (1 -> 7 crossings). beautiful-mermaid#25: E's captioned
+// children F and H stay on one rank.
+test('free-sibling compaction moves only the siblings and their descendants', () => {
+  const fixture = (name: string) => layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
+  expect(countEdgeCrossings(fixture('mermaid-rs-renderer-29').edges)).toBeLessThanOrEqual(1)
+  const tree = fixture('beautiful-mermaid-25'), top = (id: string) => tree.nodes.find(node => node.id === id)!.y
+  expect([top('F') === top('H'), top('I') === top('K')]).toEqual([true, true])
 })
