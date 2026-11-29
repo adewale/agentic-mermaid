@@ -3,6 +3,7 @@
 
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
+import { ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
 
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
@@ -86,6 +87,80 @@ export function nearRuns(layout: RenderedLayout): number {
     if (a.vertical !== b.vertical || a.from === b.from || a.to === b.to || a.from === b.to || a.to === b.from) continue
     const gap = Math.abs(a.fixed - b.fixed)
     if (gap > 0.5 && gap < CLEARANCE && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= NEAR_RUN_EXTENT) count++
+  }
+  return count
+}
+
+type XY = readonly [number, number]
+
+/** A route's corners: repeated points and straight-through points dropped. */
+function corners(path: readonly XY[]): XY[] {
+  const out: XY[] = []
+  for (const point of path) {
+    const last = out.at(-1), before = out.at(-2)
+    if (last && last[0] === point[0] && last[1] === point[1]) continue
+    if (before && last && ((before[0] === last[0] && last[0] === point[0]) || (before[1] === last[1] && last[1] === point[1]))) out.pop()
+    out.push(point)
+  }
+  return out
+}
+
+const routeLength = (route: readonly XY[]): number => route.slice(1).reduce((sum, point, i) => sum + Math.hypot(point[0] - route[i]![0], point[1] - route[i]![1]), 0)
+
+/** Length two collinear axis-aligned segments share, within the contact radius. */
+function collinearShare(a0: XY, a1: XY, b0: XY, b1: XY): number {
+  for (const [fixed, along] of [[1, 0], [0, 1]] as const) {
+    if (a0[fixed] !== a1[fixed] || b0[fixed] !== b1[fixed] || Math.abs(a0[fixed] - b0[fixed]) > ROUTE_CONTACT_RADIUS) continue
+    const lo = Math.max(Math.min(a0[along], a1[along]), Math.min(b0[along], b1[along]))
+    const hi = Math.min(Math.max(a0[along], a1[along]), Math.max(b0[along], b1[along]))
+    if (hi - lo > ROUTE_CONTACT_RADIUS) return hi - lo
+  }
+  return 0
+}
+
+/** How far two routes ending at one tip run together back from it, and the
+ * earliest segment of each that run reaches (1 is the segment leaving its source). */
+function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reaches: [number, number] } {
+  const tipA = a.at(-1)!, tipB = b.at(-1)!
+  if (Math.hypot(tipA[0] - tipB[0], tipA[1] - tipB[1]) > ROUTE_CONTACT_RADIUS) return { length: 0, reaches: [a.length, b.length] }
+  let i = a.length - 1, j = b.length - 1, at: XY = tipA, length = 0, reachA = a.length, reachB = b.length
+  while (i > 0 && j > 0) {
+    const nextA = a[i - 1]!, nextB = b[j - 1]!
+    const toA = Math.hypot(nextA[0] - at[0], nextA[1] - at[1]), toB = Math.hypot(nextB[0] - at[0], nextB[1] - at[1])
+    if (toA <= ROUTE_CONTACT_RADIUS) { i--; continue }
+    if (toB <= ROUTE_CONTACT_RADIUS) { j--; continue }
+    const dirA = [(nextA[0] - at[0]) / toA, (nextA[1] - at[1]) / toA] as const, dirB = [(nextB[0] - at[0]) / toB, (nextB[1] - at[1]) / toB] as const
+    if (Math.abs(dirA[0] - dirB[0]) > 1e-3 || Math.abs(dirA[1] - dirB[1]) > 1e-3) break
+    const step = Math.min(toA, toB)
+    length += step
+    reachA = i
+    reachB = j
+    at = [at[0] + dirA[0] * step, at[1] + dirA[1] * step]
+    if (toA - step <= ROUTE_CONTACT_RADIUS) i--
+    if (toB - step <= ROUTE_CONTACT_RADIUS) j--
+  }
+  return { length, reaches: [reachA, reachB] }
+}
+
+/** Route pairs into one target, from different sources, whose shared run
+ * misleads: measureQuality's contacts skip any pair sharing an end. A fan-in
+ * that joins and runs on into one shared arrowhead is sanctioned. A shared
+ * run elsewhere is not, nor is an arrival tail that reaches back into one
+ * route's first segment and runs on longer than that route's own way from its
+ * source to the junction: the shared line then reads as that route leaving its
+ * source (an arrival riding mermaid-v13#674's Act --> LLM API out of Act). */
+export function sameTargetRuns(layout: RenderedLayout): number {
+  const routes = layout.edges.filter(e => e.visibility !== 'hidden' && e.from !== e.to && e.path.length >= 2).map(e => ({ from: e.from, to: e.to, route: corners(e.path) }))
+  let count = 0
+  for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
+    const a = routes[i]!, b = routes[j]!
+    if (a.to !== b.to || a.from === b.from) continue
+    let shared = 0
+    for (let p = 1; p < a.route.length; p++) for (let q = 1; q < b.route.length; q++) shared += collinearShare(a.route[p - 1]!, a.route[p]!, b.route[q - 1]!, b.route[q]!)
+    if (shared <= ROUTE_CONTACT_RADIUS) continue
+    const tail = arrivalTail(a.route, b.route)
+    if (shared - tail.length > ROUTE_CONTACT_RADIUS
+      || [a.route, b.route].some((route, k) => tail.reaches[k]! <= 1 && tail.length > routeLength(route) - tail.length + ROUTE_CONTACT_RADIUS)) count++
   }
   return count
 }
@@ -377,7 +452,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
   const q = measureQuality(layout)
   return {
     touches: q.routeContacts?.touches ?? 0,
-    sharedRuns: q.routeContacts?.overlaps ?? 0,
+    sharedRuns: (q.routeContacts?.overlaps ?? 0) + sameTargetRuns(layout),
     nearRuns: nearRuns(layout),
     detachedCaptions: detachedCaptions(layout),
     borderRuns: q.routeClearance?.borderRuns ?? 0,
