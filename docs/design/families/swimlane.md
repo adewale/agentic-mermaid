@@ -30,12 +30,17 @@ lane colours its leading divider, its sides and its title band's edge. Lanes
 keep a gap between their tasks only where a hand-off caption sits in it (or
 where a reciprocal hand-off turns in it); the gap belongs to the lane after
 the divider, so the caption lies wholly inside one lane. Only hand-offs cross
-a divider, and no route runs along one. Every task takes a step along the flow shared by all lanes, so a
-task is never drawn earlier than the task handing off to it. A step inside a
+a divider, and no route runs along one. Every task takes a step along the
+flow shared by all lanes, so a task is never drawn earlier than the task handing off to it. A step inside a
 lane advances; a handoff to another lane may stay at the same step and run
 straight across, and otherwise turns once where that is clear of other tasks.
 A lane holds one task per step, so disconnected tasks follow each other along
-it; a branch of the lane's own flow takes a further track. Independent
+it; a branch of the lane's own flow takes a further track. Decisions and
+start/end circles stay near a task's scale, so one does not thicken its lane:
+a diamond is a flatter rhombus, at least 64px and three text lines tall and at
+most 2.5 times as wide as tall, holding its text 6px clear of the outline, and
+a circle is drawn just round its text. Flowchart sizes the same shapes around
+their text as squares; a task with self-loops keeps that size. Independent
 handoffs retain distinct routes instead of sharing an unlabelled bus. A
 reciprocal handoff between neighbouring lanes (a request and its answer, work
 and its rework) runs directly between the two lanes, its two directions side

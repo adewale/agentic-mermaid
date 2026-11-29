@@ -129,7 +129,8 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     return crossing ? (horizontal ? (otherLane > ownLane ? 'S' : 'N') : (otherLane > ownLane ? 'E' : 'W')) : horizontal ? (exiting ? 'E' : 'W') : (exiting ? 'S' : 'N')
   }
   const loops = selfLoopPlans(graph, edges, occurrences, owners, horizontal, portSide)
-  const nodeSizes = occurrences.size ? occurrenceNodeSizes(graph, occurrences, owners, horizontal, style, options.nodeSizes, loops) : options.nodeSizes
+  const compact = compactNodeSizes(graph, style, options.nodeSizes, new Set(edges.filter(edge => edge.source === edge.target).map(edge => edge.source)))
+  const nodeSizes = occurrences.size ? occurrenceNodeSizes(graph, occurrences, owners, horizontal, style, compact, loops) : compact
   // Placement reserves each task's self-loops beside it, inside its own lane
   // and groups: the reserve is centred across the process direction, so
   // routes between aligned tasks stay straight, and one-sided along it.
@@ -626,6 +627,36 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   const uncertified = mergeUncertifiedLayout(undefined, 'swimlane:header-bands', findings.map(finding => finding.drawable!))
   return uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
+}
+
+/** A decision or a start/end circle sized around its text, as Flowchart
+ * sizes it, is two to three times a task's height and thickens its whole
+ * lane. Swimlane draws a flatter diamond: at least 64px and three text lines
+ * tall, and wide enough that the text, grown by 6px each way for its halo and
+ * an arriving arrowhead, stays inside the rhombus (a centred tw x th box fits
+ * a w x h rhombus where tw/w + th/h <= 1). It is at most 2.5 times as wide as
+ * tall, so the side vertices stay wide enough for an arrowhead to meet. A
+ * circle is drawn just round its text, 8px clear at the text's corners.
+ * Sizes the caller gives win, and a task with self-loops keeps Flowchart's
+ * size, the room its loops' contacts spread over. */
+function compactNodeSizes(graph: MermaidGraph, style: ReturnType<typeof resolveRenderStyle>, existing: ReadonlyMap<string, { width: number; height: number }> | undefined, looped: ReadonlySet<string>): ReadonlyMap<string, { width: number; height: number }> | undefined {
+  let sizes: Map<string, { width: number; height: number }> | undefined
+  for (const [id, node] of graph.nodes) {
+    if (existing?.has(id) || looped.has(id) || node.semanticShape || node.imageFrame || !['diamond', 'circle', 'doublecircle'].includes(node.shape)) continue
+    const text = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+    let size: { width: number; height: number }
+    if (node.shape === 'diamond') {
+      // tw / (1 - th / h) <= 2.5 h once h >= tw / 2.5 + th.
+      const tw = text.width + 12, th = text.height + 12
+      const height = Math.ceil(Math.max(64, 3 * text.height, tw / 2.5 + th))
+      size = { width: Math.ceil(tw / (1 - th / height)), height }
+    } else {
+      const diameter = Math.max(40, Math.ceil(Math.hypot(text.width, text.height)) + 16) + (node.shape === 'doublecircle' ? 12 : 0)
+      size = { width: diameter, height: diameter }
+    }
+    ;(sizes ??= new Map(existing)).set(id, size)
+  }
+  return sizes ?? existing
 }
 
 /** Fractional occurrence contacts need enough physical face for their actual

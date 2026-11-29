@@ -297,6 +297,45 @@ test.each(realGaps)('a gap between Swimlane lanes stays only to hold a caption, 
     }
   }
   if (name === 'treklink TB' || name === 'mermaid-8568') expect(closed).toBeGreaterThan(0)
+  // Every route, the rework loops included, stays direct: inside the pool.
+  const [first, last] = [chart.groups[0]!, chart.groups.at(-1)!]
+  for (const edge of chart.edges) for (const point of edge.points) {
+    const inside = point.x >= first.x - 1e-6 && point.x <= last.x + last.width + 1e-6 && point.y >= first.y - 1e-6 && point.y <= last.y + last.height + 1e-6
+    expect(inside, `${edge.source}->${edge.target} leaves the pool`).toBe(true)
+  }
+})
+
+// Official #12 and #5: a decision sized around its text, as Flowchart sizes
+// it (188 x 188 for "Can support solve it?"), and a 112px "Done" circle each
+// made their lane two to three times a task's height. Swimlane draws a flatter
+// diamond and a circle just round its text; the text, grown 6px each way for
+// its halo and arriving arrowheads, stays inside the shape, and the paint
+// certificate still finds no marker or text occluded. Flowchart keeps its own
+// sizes.
+test.each([
+  ['official #12', 'swimlane:official-syntax/swimlanes.md#12', 'classify', 96],
+  ['official #5', 'swimlane:official-syntax/swimlanes.md#5', 'decision', 64],
+  ['official #5', 'swimlane:official-syntax/swimlanes.md#5', 'done', 64],
+] as const)('a Swimlane decision or end circle stays near a task\'s scale with its text inside: %s %s', (_name, id, node, tallest) => {
+  const input = extractOfficialCorpus().find(fence => fence.id === id)!.source
+  const parsed = parseRegisteredMermaid(input)
+  if (!parsed.ok) throw new Error('expected native Swimlane')
+  for (const style of [undefined, 'accessible-high-contrast'] as const) {
+    const layout = layoutMermaid(parsed.value, { debug: true, ...(style ? { style } : {}) })
+    expect(layout.paintCertification?.status, style).toBe('passed')
+    const shape = layout.nodes.find(candidate => candidate.id === node)!, text = shape.labelBounds!
+    if (!style) expect(shape.h).toBeLessThanOrEqual(tallest)
+    const [cx, cy] = [shape.x + shape.w / 2, shape.y + shape.h / 2]
+    // The text box's corner farthest from the centre, grown by 6px.
+    const [dx, dy] = [Math.max(cx - text.x, text.x + text.w - cx) + 6, Math.max(cy - text.y, text.y + text.h - cy) + 6]
+    if (shape.shape === 'diamond') expect(dx / (shape.w / 2) + dy / (shape.h / 2), `${node} text inside its rhombus`).toBeLessThanOrEqual(1 + 1e-9)
+    else expect(Math.hypot(dx - 6, dy - 6), `${node} text inside its circle`).toBeLessThanOrEqual(shape.w / 2 - 6)
+  }
+  const flowchart = parseRegisteredMermaid(input.replace('swimlane-beta', 'flowchart'))
+  if (!flowchart.ok) throw new Error('expected a flowchart')
+  const square = layoutMermaid(flowchart.value).nodes.find(candidate => candidate.id === node)!
+  expect(square.w).toBe(square.h)
+  expect(square.h).toBeGreaterThan(tallest)
 })
 
 // mermaid-7964: a route detouring around a task between its ends was drawn on
