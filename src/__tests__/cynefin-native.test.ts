@@ -95,7 +95,11 @@ describe('Cynefin neighbour transitions take direct routes', () => {
   }
   const official = extractOfficialCorpus().find(fence => fence.id === 'cynefin:official-syntax/cynefin.md#1')!
   const reciprocal = 'cynefin-beta\ncomplex\n"Probe"\nchaotic\n"Act"\ncomplex --> chaotic: "Collapse"\nchaotic --> complex: "Stabilise"\ncomplex --> complicated: "Pattern"\ncomplicated --> complex: "Novelty"\nclear --> chaotic: "Complacency"\nchaotic --> clear: "Constrain"\nclear --> complicated: "Exception"'
-  test.each([['official cynefin.md#1', official.source], ['reciprocal neighbour pairs', reciprocal]])('%s: no crossings, at most two bends, inside the figure', (_name, source) => {
+  // Confusion sits inside the ring's direct routes (a probe: no real diagram
+  // has confusion transitions beside bridges), so a transition leaving it
+  // must not climb over the top bridge.
+  const confusion = `${official.source}\n  complicated --> complex : "Novelty"\n  confusion --> complex : "Probe"\n  complicated --> confusion : "Doubt"\n  confusion --> clear : "Sort"\n  chaotic --> confusion : "Recover"\n  confusion --> confusion : "Reflect"`
+  test.each([['official cynefin.md#1', official.source], ['reciprocal neighbour pairs', reciprocal], ['confusion transitions beside bridges', confusion]])('%s: no crossings, at most two bends, inside the figure', (_name, source) => {
     const chart = layoutCynefin(parseCynefinBody(source))
     const grid = { left: Math.min(...chart.domains.map(d => d.x)), right: Math.max(...chart.domains.map(d => d.x + d.width)) }
     const routes = chart.transitions.map(edge => segments(edge.points))

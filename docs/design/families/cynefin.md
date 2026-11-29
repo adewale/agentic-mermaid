@@ -25,12 +25,17 @@ A transition between ring neighbours (complex–complicated, complicated–clear
 clear–chaotic, chaotic–complex) crosses their shared boundary directly: straight
 across the row gap for a column pair, or a short bridge just above or below the
 confusion column for the top and bottom pairs, with reverse and repeated
-transitions spread or nested so they do not cross. Other transitions (to or
-from confusion, diagonal, self) and a column-gap transition whose caption would
-cover a neighbouring carrier use separate exterior channels with owned
-captions; a confusion transition leaving from the top still crosses any top
-bridge. This trades canvas size for legibility and does not establish
-readability at arbitrary density.
+transitions spread or nested so they do not cross. Confusion borders every
+ring domain: a transition between confusion and a ring domain goes straight
+across the column gap beside confusion (the gap widens to hold its caption),
+spread down the ring domain's side, and a confusion self-transition loops just
+above confusion, nested inside any top bridge. Confusion is enclosed by the
+ring's direct routes, so none of its transitions climbs over them. Other
+transitions (diagonal, ring self-transitions) and a direct transition whose
+caption would not fit beside the others use separate exterior channels with
+owned captions; only such a fallback from confusion (many transitions to one
+ring domain) can still cross a bridge. This trades canvas size for legibility
+and does not establish readability at arbitrary density.
 
 ## Executable evidence
 

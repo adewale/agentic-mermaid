@@ -9,12 +9,20 @@ type Boundary = 'top' | 'bottom' | 'left' | 'right'
  * figure. Here confusion is the middle column, so the top and bottom pairs
  * meet just above and below it; the column pairs meet across their row gap. */
 const NEIGHBOUR_BOUNDARY: Readonly<Record<string, Boundary>> = { 'complex|complicated': 'top', 'chaotic|clear': 'bottom', 'chaotic|complex': 'left', 'clear|complicated': 'right' }
+type ColumnGap = 'west' | 'east'
+/** Confusion, at the centre of the framework's figure, borders every ring
+ * domain; here it is the middle column, meeting each ring domain across the
+ * column gap beside it. */
+const CONFUSION_GAP: Readonly<Record<string, ColumnGap>> = { complex: 'west', chaotic: 'west', complicated: 'east', clear: 'east' }
 
-/** Domains keep their familiar positions. A transition between ring
- * neighbours takes a direct route across their shared boundary; any other
- * transition (and a column-gap transition whose caption would cover another
- * one's carrier) takes a separate exterior track. Carriers and captions never
- * pass through a third domain. */
+/** Domains keep their familiar positions. A transition between neighbours
+ * takes a direct route across their shared boundary, and a confusion
+ * self-transition loops just above confusion, inside any top bridge; any
+ * other transition (and a direct one whose caption would not fit beside the
+ * others) takes a separate exterior track. Since confusion is enclosed by the
+ * ring's direct routes, none of its transitions leaves it through them, so
+ * carriers never cross. Carriers and captions never pass through a third
+ * domain. */
 export function layoutCynefin(body: CynefinBody, options: Readonly<RenderOptions> = {}, styleFace?: InternalStyleFace): PositionedCynefin {
   const style = resolveRenderStyle(options, undefined, styleFace), pad = options.padding ?? 24, gap = Math.max(24, style.groupPaddingX), inset = Math.max(18, style.groupPaddingY)
   const band = diagramTitleBand(body.title, style)
@@ -36,16 +44,37 @@ export function layoutCynefin(body: CynefinBody, options: Readonly<RenderOptions
   // spread across the column; one keeps its direct route only while every
   // caption in its group stays clear of the neighbouring carriers.
   const arrowRoom = 16, rowOf = (index: number) => Math.max(16, (transitionBlocks[index]?.height ?? 0) + 8)
-  const groups: Record<Boundary, number[]> = { top: [], bottom: [], left: [], right: [] }
+  const groups: Record<Boundary, number[]> = { top: [], bottom: [], left: [], right: [] }, gaps: Record<ColumnGap, number[]> = { west: [], east: [] }, confusionLoops: number[] = []
+  // The ring domain a confusion transition meets, if it is one.
+  const ringOf = (index: number): DomainName | undefined => {
+    const { from, to } = body.transitions[index]!
+    return from === to ? undefined : from === 'confusion' ? to : to === 'confusion' ? from : undefined
+  }
   body.transitions.forEach((transition, index) => {
-    const boundary = transition.from === transition.to ? undefined : NEIGHBOUR_BOUNDARY[[transition.from, transition.to].sort().join('|')]
-    if (boundary) groups[boundary].push(index)
+    const ring = ringOf(index)
+    if (ring) gaps[CONFUSION_GAP[ring]!].push(index)
+    else if (transition.from === transition.to) { if (transition.from === 'confusion') confusionLoops.push(index) }
+    else {
+      const boundary = NEIGHBOUR_BOUNDARY[[transition.from, transition.to].sort().join('|')]
+      if (boundary) groups[boundary].push(index)
+    }
   })
+  // Confusion loops are the innermost members of the top band.
+  groups.top.unshift(...confusionLoops)
   for (const side of ['left', 'right'] as const) {
     const group = groups[side], columnWidth = side === 'left' ? leftWidth : rightWidth
     while (group.some(index => (transitionBlocks[index]?.width ?? 0) / 2 + 6 > columnWidth / (group.length + 1))) group.pop()
   }
-  const direct = new Set(Object.values(groups).flat()), exterior = body.transitions.map((_, index) => index).filter(index => !direct.has(index))
+  // Column-gap carriers are spread down the ring domain they meet; one keeps
+  // its direct route only while their captions stack clear of each other.
+  const sameRing = (group: readonly number[], index: number) => group.filter(other => ringOf(other) === ringOf(index))
+  for (const group of Object.values(gaps)) {
+    while (group.some(index => measured.get(ringOf(index)!)!.height / (sameRing(group, index).length + 1) < Math.max(...sameRing(group, index).map(rowOf)))) group.pop()
+  }
+  const direct = new Set([...Object.values(groups), ...Object.values(gaps)].flat()), exterior = body.transitions.map((_, index) => index).filter(index => !direct.has(index))
+  // A column gap grows to hold its captions, which sit on their carriers.
+  const columnGap = (group: readonly number[]) => Math.max(gap, ...group.map(index => 2 * arrowRoom + (transitionBlocks[index]?.width ?? 0)))
+  const westGap = columnGap(gaps.west), eastGap = columnGap(gaps.east)
   const captionRows = (group: readonly number[]) => group.reduce((sum, index) => sum + (transitionBlocks[index] ? rowOf(index) : 0), 0)
   const bridgeBand = (group: readonly number[]) => group.length ? arrowRoom + group.reduce((sum, index) => sum + rowOf(index), 0) : 0
   const trackGap = Math.max(12, style.lineWidth * 4), captionSpan = Math.max(24, ...exterior.map(index => (transitionBlocks[index]?.width ?? 0) + 24)), gutter = exterior.length ? captionSpan + 24 + exterior.length * trackGap * 2 : 0
@@ -57,8 +86,8 @@ export function layoutCynefin(body: CynefinBody, options: Readonly<RenderOptions
   const deficit = Math.max(0, measured.get('confusion')!.height - topHeight - bottomHeight - rowGap)
   topHeight += deficit / 2; bottomHeight += deficit / 2
   const gridBottom = top + topHeight + rowGap + bottomHeight
-  const width = Math.max(pad * 2 + gutter * 2 + leftWidth + middleWidth + rightWidth + 2 * gap, (band?.width ?? 0) + pad * 2), height = gridBottom + bridgeBand(groups.bottom) + pad
-  const columns = { left: pad + gutter, middle: pad + gutter + leftWidth + gap, right: pad + gutter + leftWidth + middleWidth + 2 * gap }
+  const width = Math.max(pad * 2 + gutter * 2 + leftWidth + middleWidth + rightWidth + westGap + eastGap, (band?.width ?? 0) + pad * 2), height = gridBottom + bridgeBand(groups.bottom) + pad
+  const columns = { left: pad + gutter, middle: pad + gutter + leftWidth + westGap, right: pad + gutter + leftWidth + middleWidth + westGap + eastGap }
   const domains = CYNEFIN_DOMAINS.map(name => {
     const m = measured.get(name)!, bottom = name === 'chaotic' || name === 'clear', center = name === 'confusion', right = name === 'complicated' || name === 'clear'
     const x = center ? columns.middle : right ? columns.right : columns.left, y = top + (bottom ? topHeight + rowGap : 0), w = center ? middleWidth : right ? rightWidth : leftWidth, h = center ? topHeight + bottomHeight + rowGap : bottom ? bottomHeight : topHeight
@@ -86,8 +115,16 @@ export function layoutCynefin(body: CynefinBody, options: Readonly<RenderOptions
   // A direct route: the carrier as drawn from the first domain of its pair,
   // reversed when the transition runs the other way, and its caption point.
   const directRoute = (index: number): { points: Point[]; at: Point } => {
-    const transition = body.transitions[index]!
-    const boundary = NEIGHBOUR_BOUNDARY[[transition.from, transition.to].sort().join('|')]!, group = groups[boundary], k = group.indexOf(index)
+    const transition = body.transitions[index]!, ring = ringOf(index)
+    if (ring) {
+      // Straight across the column gap, spread down the ring domain.
+      const side = CONFUSION_GAP[ring]!, same = sameRing(gaps[side], index), domain = byName.get(ring)!, confusion = byName.get('confusion')!
+      const y = domain.y + domain.height * (same.indexOf(index) + 1) / (same.length + 1)
+      const ringX = side === 'west' ? domain.x + domain.width : domain.x, confusionX = side === 'west' ? confusion.x : confusion.x + confusion.width
+      const points = [{ x: ringX, y }, { x: confusionX, y }]
+      return { points: transition.from === ring ? points : points.reverse(), at: { x: (ringX + confusionX) / 2, y } }
+    }
+    const boundary = transition.from === transition.to ? 'top' : NEIGHBOUR_BOUNDARY[[transition.from, transition.to].sort().join('|')]!, group = groups[boundary], k = group.indexOf(index)
     const rowsBefore = group.slice(0, k).reduce((sum, other) => sum + (boundary === 'left' || boundary === 'right' ? (transitionBlocks[other] ? rowOf(other) : 0) : rowOf(other)), 0)
     let first: DomainName, points: Point[], at: Point
     if (boundary === 'left' || boundary === 'right') {
@@ -103,8 +140,15 @@ export function layoutCynefin(body: CynefinBody, options: Readonly<RenderOptions
       const left = byName.get(boundary === 'top' ? 'complex' : 'chaotic')!, right = byName.get(boundary === 'top' ? 'complicated' : 'clear')!
       const step = Math.min(24, left.width / (group.length + 1), right.width / (group.length + 1))
       const edge = boundary === 'top' ? top : gridBottom, sign = boundary === 'top' ? -1 : 1
-      const y = edge + sign * (arrowRoom + rowsBefore + rowOf(index) / 2), xa = left.x + left.width - (k + 1) * step, xb = right.x + (k + 1) * step
+      const y = edge + sign * (arrowRoom + rowsBefore + rowOf(index) / 2)
+      let xa = left.x + left.width - (k + 1) * step, xb = right.x + (k + 1) * step
       first = left.name
+      if (transition.from === transition.to) {
+        // A confusion loop stands on confusion's top edge, the innermost
+        // narrowest so that loops and the bridges around them nest.
+        const confusion = byName.get('confusion')!, inset = (confusionLoops.length - k) * Math.min(12, confusion.width / (2 * confusionLoops.length + 2))
+        xa = confusion.x + inset; xb = confusion.x + confusion.width - inset; first = 'confusion'
+      }
       points = [{ x: xa, y: edge }, { x: xa, y }, { x: xb, y }, { x: xb, y: edge }]
       at = { x: (xa + xb) / 2, y }
     }
