@@ -173,7 +173,13 @@ describe('terminal outline and chart ownership', () => {
       expect(footprint.size).toBeGreaterThan(0)
       expect([...footprint].some(cell => !footprints[1 - index]!.has(cell))).toBe(true)
     }
-    expect(authored(document, 'Target').map(cell => cell.glyph).join('')).toBe('TargetTarget')
+    // Two branch labels and the sink's own header all belong to Target.
+    expect(authored(document, 'Target').map(cell => cell.glyph).join('')).toBe('TargetTargetTarget')
+    const values = document.regions().filter(region => region.kind === 'label' && region.parentId !== undefined)
+    expect(values.map(region => [region.parentKind, region.parentId, region.projectedText?.trim()])).toEqual([
+      ['node', 'Source', '3'], ['edge', 'link:Source->Target', '2'],
+      ['edge', 'link:Source->Target#1', '1'], ['node', 'Target', '3'],
+    ])
   })
 
   test('a quadrant moves the complete label away from data without corrupting a wide grapheme', () => {
