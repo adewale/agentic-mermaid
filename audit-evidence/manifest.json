@@ -124,5 +124,134 @@
         "captureLayout": true
       }
     ]
+  },
+  {
+    "id": "fonts",
+    "base": "568eb93e4452fd9ff55dcac52129d13d0d4479d0",
+    "head": "311773b28c953c7ed9bc02f4d62635cbda641f7e",
+    "fixtures": [
+      {
+        "id": "zombie-mermaid-57",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "%% Real diagram from a user issue: https://github.com/dfadler/zombie-mermaid/issues/57\ngraph LR\n  A[Start] --> B[End]\n  style A font-family:monospace\n",
+        "cue": "Start changes to monospace while End retains the diagram face; both arrow endpoints remain on card outlines. Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "wide-direct",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nstyle A font-family:monospace",
+        "cue": "local face, wrapping and bounds share one prepared block Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "wrapped",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "flowchart TB\nA[IIIIIIIIIIIIIIII IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII IIIIIIIIIIIIIIII]\nclassDef code font-family:monospace\nclass A code",
+        "cue": "local face, wrapping and bounds share one prepared block Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false,
+          "wrappingWidth": 95
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "wrapped-named",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "flowchart TB\nA[IIIIIIIIIIIIIIII IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII IIIIIIIIIIIIIIII]\nclassDef code font-family:Share Tech Mono\nclass A code",
+        "cue": "Only the named local A face changes; its longer advances wrap and enlarge the upper card. The lower unstyled B stays Inter, with independent measured wrapping. Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false,
+          "wrappingWidth": 95
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "state-mixed-paint",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "stateDiagram-v2\nA: IIIIIIIIIIIIIIII\nB: IIIIIIIIIIIIIIII\nA --> B\nclassDef local font-family:monospace,rx:9,stroke-dasharray:3 2\nclass A local",
+        "cue": "local face, wrapping and bounds share one prepared block Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "usecase",
+        "title": "local face, wrapping and bounds share one prepared block",
+        "source": "usecase-beta\nactor A(\"IIIIIIIIIIIIIIII\")\nC(\"IIIIIIIIIIIIIIII\")\nB(\"IIIIIIIIIIIIIIII\")\nA --> C\nC --> B\nclassDef local font-family:monospace\nclass A,C local",
+        "cue": "local face, wrapping and bounds share one prepared block Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "no-local-flowchart",
+        "title": "font-free/diagram-wide policy control",
+        "source": "flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[WWWWIIII]\nA --> C[Done]",
+        "cue": "font-free/diagram-wide policy control Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "no-local-usecase",
+        "title": "font-free/diagram-wide policy control",
+        "source": "usecase-beta\nactor A(\"Customer\")\nC(\"Checkout\")\nA --> C",
+        "cue": "font-free/diagram-wide policy control Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "global-mono-control",
+        "title": "font-free/diagram-wide policy control",
+        "source": "flowchart LR\nA[IIIIIIIIIIIIIIII] --> B[WWWWIIII]",
+        "cue": "font-free/diagram-wide policy control Independent host-metric and native glyph comparisons are recorded in the PR; this named image is not universal font availability proof.",
+        "renderOptions": {
+          "font": "Share Tech Mono",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "global-named-fallback",
+        "title": "Native font selection ignores separator whitespace",
+        "source": "flowchart LR\nA[\"iiiiiiii WWWW\"] --> B[\"IIII iiiii\"]\n",
+        "cue": "The global ordered family list is identical at base/head and public SVG stays unchanged. Inspect native glyphs selecting bundled Share Tech Mono as the second face after an unavailable first face; the base rasterizer incorrectly selects Inter when a space precedes a quoted fallback. Independent forced-face pixel tests disprove the old result.",
+        "renderOptions": {
+          "font": "'Audit Missing Font', 'Share Tech Mono'",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      }
+    ]
   }
 ]
