@@ -72,8 +72,8 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // Text covered by other text, or drawn over another subject's mark, read from
 // the painting of real official examples. The defects are today's renders
 // (a renderer fix empties its row). Strokes without an area count where they
-// run through a glyph box, whoever draws them: Wardley #6's dependency link
-// through its own component's label and stage boundaries through labels,
+// run through a glyph box, whoever draws them: Wardley stage boundaries
+// through labels,
 // Class #27's route through its own caption "rides" (not on a pill), Gantt and
 // Quadrant grid rules through labels. The clean rows
 // hold text the reader can read beside paint that is not an obstacle: Sankey
@@ -88,19 +88,20 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // labels clear of the axis labels (Campaign A once ran under "High Reach"),
 // Wardley #15's "Commodity" clear of the annotation legend and #18's caption
 // leaders clear of notes and the "[buy]" tag, Timeline #5's rail stopping at
-// section titles (since 66a46c528) and XY #5's point labels off the series
-// line (since 91f3aba03).
+// section titles (since 66a46c528), XY #5's point labels off the series
+// line (since 91f3aba03), and Wardley #6's and #18's captions clear of their
+// own component's dependency lines (since 73c09bee8).
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 const over = (text: string, role: string, owner: string) => `text-over-mark: ${JSON.stringify(text)} over ${role} ${JSON.stringify(owner)}`
 test.each([
   ['official/timeline:timeline.md#5', []],
-  ['official/wardley:wardley.md#6', [over('Legacy System', 'edge', 'dependency:0'), over('New Platform', 'rail', 'stage-boundary:1')]],
+  ['official/wardley:wardley.md#6', [over('New Platform', 'rail', 'stage-boundary:1')]],
   ['official/class:classDiagram.md#27', [over('rides', 'relationship', 'rel:Student->Bike#0')]],
   ['official/xychart:xyChart.md#5', []],
   ['official/wardley:wardley.md#15', [over('[2]', 'rail', 'stage-boundary:1')]],
   ['official/wardley:wardley.md#18', [
-    over('Web App', 'rail', 'stage-boundary:2'), over('Web App', 'edge', 'dependency:3'),
+    over('Web App', 'rail', 'stage-boundary:2'),
     over('Migrate to cloud-native database', 'rail', 'stage-boundary:1'), over('1. User touchpoints', 'rail', 'stage-boundary:0'),
     over('2. Integration layer', 'rail', 'stage-boundary:0'), over('3. Data persistence', 'rail', 'stage-boundary:0'), over('[outsource]', 'rail', 'stage-boundary:1'),
   ]],
