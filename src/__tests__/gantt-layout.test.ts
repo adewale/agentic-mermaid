@@ -15,6 +15,7 @@ import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../render-contract.ts'
+import { knownStyles } from '../scene/style-registry.ts'
 
 function layoutOf(src: string, options: Parameters<typeof layoutGantt>[2] = {}) {
   const n = normalizeMermaidSource(src)
@@ -188,10 +189,14 @@ gantt
   })
 
   // A compact label sits beside its task, so it must clear what the task
-  // draws (a milestone's diamond overhangs its instant) and what its row
-  // neighbours draw. Measured on the rendered marks, not the layout records.
+  // draws (a milestone's diamond overhangs its instant), what its row
+  // neighbours draw and their labels, in every look (looks with larger or
+  // uppercased text leave less room beside a bar). Measured on the rendered
+  // marks, not the layout records.
+  const officialCompact = extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#7')!.source
   test.each([
-    ['the official compact sampler', extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#10')!.source],
+    ['the official compact sampler', extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#10')!.source, undefined],
+    ...['default', ...knownStyles()].map(style => [`the official compact example, ${style} look`, officialCompact, style === 'default' ? undefined : style] as const),
     ['milestones between bars', `---
 displayMode: compact
 ---
@@ -203,9 +208,9 @@ gantt
     Run :b, 2024-01-16, 5d
     Gate :milestone, m2, 2024-01-26, 0d
     Last :c, 2024-01-31, 3d
-`],
-  ])('compact task labels keep clear of every mark in their row: %s', (_case, source) => {
-    const svg = renderMermaidSVG(source)
+`, undefined],
+  ])('compact task labels keep clear of every mark and label in their row: %s', (_case, source, style) => {
+    const svg = renderMermaidSVG(source, style ? { style } : {})
     const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
     const marks = drawnTaskMarks(svg)
     const labels = [...svg.matchAll(/<text[^>]* class="gantt-task-label"[^>]*>([^<]*)/g)].map(([tag, text]) => {
@@ -213,12 +218,15 @@ gantt
       const w = number(tag, 'textLength')
       return { text, y: number(tag, 'y'), left: tag.includes('text-anchor="end"') ? x - w : x, right: tag.includes('text-anchor="end"') ? x : x + w }
     })
-    expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
+    expect(labels.length).toBeGreaterThan(2)
+    if (source.includes('milestone,')) expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
     const crowded = labels.flatMap(label => marks
       .filter(mark => label.y > mark.y && label.y < mark.y + mark.h)
       .filter(mark => label.right > mark.x - 4 && label.left < mark.x + mark.w + 4)
       .map(mark => ({ label: label.text, mark })))
     expect(crowded).toEqual([])
+    const piled = labels.flatMap((a, i) => labels.slice(i + 1).filter(b => a.y === b.y && a.left < b.right && b.left < a.right).map(b => [a.text, b.text]))
+    expect(piled).toEqual([])
   })
 
   test('standard mode keeps one row per task for the same source', () => {

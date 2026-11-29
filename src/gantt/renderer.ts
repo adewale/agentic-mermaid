@@ -340,10 +340,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   }
   // Compact mode packs several tasks into one lane, so the fixed left-column
   // slot would print their labels on top of each other (2026-07 overlap
-  // audit). Place each compact label beside its own bar instead: left of the
-  // bar when the gap to the previous bar in the lane fits, else right of the
-  // bar when the gap to the next allows; the first bar of a lane keeps the
-  // left-column look because its left gap starts at the plot edge.
+  // audit). Each compact label sits beside its own task instead, left of it
+  // when the lane has room there, else right of it; lane packing reserves
+  // that room (src/gantt/layout.ts packCompactLaneExtents), opening another lane
+  // when neither side is free. The first task of a lane keeps the
+  // left-column look because its left room starts at the plot edge.
   const labelIdOccurrence = new Map<string, number>()
   const taskLabelId = (key: string) => {
     const k = labelIdOccurrence.get(key) ?? 0
@@ -376,6 +377,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       })
     }
   } else {
+    // Layout placed each compact label in the room its lane packing reserved.
     const byRow = new Map<number, typeof layout.bars>()
     for (const bar of layout.bars) {
       const row = byRow.get(bar.y) ?? []
@@ -384,27 +386,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     }
     for (const row of byRow.values()) {
       row.sort((a, b) => a.x - b.x)
-      row.forEach((bar, i) => {
+      for (const bar of row) {
         const block = bar.labelBlock ?? preparePixelText(bar.label, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
-        const label = block.text
-        const w = block.width
-        const cy = bar.y + bar.h / 2
-        if (bar.labelPosition) {
-          parts.push(textMark(marks, taskLabelId(bar.id ?? bar.label), 'label', bar.labelPosition.x, bar.labelPosition.y, label, 'gantt-task-label', style.nodeLabelFontSize, style.nodeLabelFontWeight, palette.taskText, bar.labelPosition.anchor, style.nodeLetterSpacing, undefined, block))
-          return
-        }
-        const leftLimit = i > 0 ? row[i - 1]!.x + row[i - 1]!.w + 4 : 2
-        const rightLimit = i + 1 < row.length ? row[i + 1]!.x - 4 : layout.width - 2
-        if (bar.x - 6 - w >= leftLimit) {
-          parts.push(textMark(marks, taskLabelId(bar.id ?? bar.label), 'label', bar.x - 6, cy, label, 'gantt-task-label', style.nodeLabelFontSize, style.nodeLabelFontWeight, palette.taskText, 'end', style.nodeLetterSpacing, undefined, block))
-        } else if (bar.x + bar.w + 6 + w <= rightLimit) {
-          parts.push(textMark(marks, taskLabelId(bar.id ?? bar.label), 'label', bar.x + bar.w + 6, cy, label, 'gantt-task-label', style.nodeLabelFontSize, style.nodeLabelFontWeight, palette.taskText, 'start', style.nodeLetterSpacing, undefined, block))
-        } else {
-          // No clear slot beside the bar — keep the legacy column (surfaced by
-          // eval/overlap-audit rather than hidden).
-          parts.push(textMark(marks, taskLabelId(bar.id ?? bar.label), 'label', 16, cy, label, 'gantt-task-label', style.nodeLabelFontSize, style.nodeLabelFontWeight, palette.taskText, 'start', style.nodeLetterSpacing, undefined, block))
-        }
-      })
+        const position = bar.labelPosition ?? { x: 16, y: bar.y + bar.h / 2, anchor: 'start' as const }
+        parts.push(textMark(marks, taskLabelId(bar.id ?? bar.label), 'label', position.x, position.y, block.text, 'gantt-task-label', style.nodeLabelFontSize, style.nodeLabelFontWeight, palette.taskText, position.anchor, style.nodeLetterSpacing, undefined, block))
+      }
     }
   }
 

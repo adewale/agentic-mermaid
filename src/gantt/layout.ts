@@ -41,6 +41,11 @@ const GANTT_MAX_SHADED_DAYS = 10_000
 /** Clearance kept between the canvas edge and axis text that reaches it. */
 const GANTT_EDGE_GAP = 2
 
+/** Compact mode: space between a label and what its own task draws, and the
+ *  clearance it keeps from anything else in its lane. */
+const COMPACT_LABEL_GAP = 6
+const COMPACT_LABEL_CLEARANCE = 4
+
 export interface GanttLayoutOptions {
   /** Total drawing width; the plot shrinks to fit. */
   width?: number
@@ -247,41 +252,55 @@ export function resolveTicks(schedule: GanttSchedule, model: GanttModel, targetT
   return out
 }
 
+/** One way a task can occupy its lane: the horizontal extent it claims. */
+export interface CompactLaneExtent { start: number; end: number }
+
+/** Interval lane packing (one extent per task), as the terminal renderer
+ * packs time spans: each task's lane, by packCompactLaneExtents' rule. */
+export function packCompactLanes(tasks: readonly CompactLaneExtent[]): number[] {
+  return packCompactLaneExtents(tasks.map(task => [task])).map(placed => placed.lane)
+}
+
 /**
  * Compact-mode lane packing: within one section, tasks (source order) go to
- * the first lane whose latest end is <= the task's start. Deterministic and
- * overlap-free by construction. Layout packs the extents tasks DRAW (pixels),
- * not their time spans: a milestone's diamond reaches barHeight/2 past its
- * instant on both sides.
+ * the first lane whose latest end is <= the start of one of the task's
+ * extents. A task offers its extents in preference order (layout offers its
+ * label left of what it draws, then right of it) and takes the first that
+ * fits the chosen lane. Deterministic and overlap-free by construction.
+ * Layout packs the extents tasks DRAW (pixels), not their time spans: a
+ * milestone's diamond reaches barHeight/2 past its instant on both sides, and
+ * a label beside a bar claims its width.
  */
-export function packCompactLanes(tasks: ReadonlyArray<{ start: number; end: number }>): number[] {
+export function packCompactLaneExtents(tasks: ReadonlyArray<readonly CompactLaneExtent[]>): Array<{ lane: number; extent: number }> {
   const laneEnds: number[] = []
-  const laneOf: number[] = []
+  const placed: Array<{ lane: number; extent: number }> = []
   let base = 0
   let minimumEnd: number[] | undefined
-  for (const t of tasks) {
-    let lane = -1
-    if (minimumEnd) {
-      if (minimumEnd[1]! <= t.start) {
-        // Descend left first: choosing the smallest end would change first-fit.
-        let node = 1
-        while (node < base) node = minimumEnd[node * 2]! <= t.start ? node * 2 : node * 2 + 1
-        lane = node - base
-      }
-    } else {
-      lane = laneEnds.findIndex(end => end <= t.start)
+  const firstLane = (start: number): number => {
+    if (!minimumEnd) return laneEnds.findIndex(end => end <= start)
+    if (!(minimumEnd[1]! <= start)) return -1
+    // Descend left first: choosing the smallest end would change first-fit.
+    let node = 1
+    while (node < base) node = minimumEnd[node * 2]! <= start ? node * 2 : node * 2 + 1
+    return node - base
+  }
+  for (const extents of tasks) {
+    let lane = laneEnds.length
+    for (const extent of extents) {
+      const fit = firstLane(extent.start)
+      if (fit !== -1 && fit < lane) lane = fit
     }
-    if (lane === -1) lane = laneEnds.length
     const addedLane = lane === laneEnds.length
-    laneEnds[lane] = t.end
-    laneOf.push(lane)
+    const extent = Math.max(0, extents.findIndex(e => addedLane || laneEnds[lane]! <= e.start))
+    laneEnds[lane] = extents[extent]!.end
+    placed.push({ lane, extent })
 
     if (minimumEnd && laneEnds.length <= base) {
       let node = base + lane
       minimumEnd[node] = laneEnds[lane]!
       while ((node >>= 1) > 0) minimumEnd[node] = Math.min(minimumEnd[node * 2]!, minimumEnd[node * 2 + 1]!)
-    } else if (minimumEnd || (addedLane && laneEnds.length === 33 && laneOf.length < tasks.length
-      && tasks.every(task => Number.isFinite(task.start) && Number.isFinite(task.end)))) {
+    } else if (minimumEnd || (addedLane && laneEnds.length === 33 && placed.length < tasks.length
+      && tasks.every(task => task.every(e => Number.isFinite(e.start) && Number.isFinite(e.end))))) {
       // Activate only above 32 lanes, after checking future tasks too.
       // Thereafter grow only when a newly assigned lane exceeds capacity.
       // Rebuilding from assigned ends includes this task's update.
@@ -293,7 +312,7 @@ export function packCompactLanes(tasks: ReadonlyArray<{ start: number; end: numb
       }
     }
   }
-  return laneOf
+  return placed
 }
 
 // ---- Dependency connector routing (family-elevation-plan §Gantt item 1) ------
@@ -580,11 +599,33 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
         const hi = Math.max(lo, plotX + plotW - r)
         milestoneX = Math.min(hi, Math.max(lo, x + w / 2))
       }
-      return { x, w, milestoneX }
+      // [x0, x1]: the drawn horizontal extent (bar, or diamond box).
+      const [x0, x1] = milestoneX === undefined ? [x, x + w] : [milestoneX - barHeight / 2, milestoneX + barHeight / 2]
+      return { x, w, milestoneX, x0, x1 }
     })
-    const lanes = compact
-      ? packCompactLanes(placed.map(p => (p.milestoneX === undefined ? { start: p.x, end: p.x + p.w } : { start: p.milestoneX - barHeight / 2, end: p.milestoneX + barHeight / 2 })))
-      : sectionTasks.map((_, i) => i)
+    // A compact label sits beside what its task draws, so it claims lane room
+    // too: left of the task (kept clear of the previous occupant), else right
+    // of it when that stays on the canvas. The label column is as wide as the
+    // widest label, so the left slot always fits a lane of its own; labels
+    // therefore never overlap each other or another task's bar or diamond.
+    const labelSlots: Array<{ x: number; anchor: 'start' | 'end' }> = []
+    let lanes: number[]
+    if (compact) {
+      const packed = packCompactLaneExtents(sectionTasks.map((t, i) => {
+        const { x0, x1 } = placed[i]!
+        const labelW = taskWraps.get(t.index)?.block.width ?? 0
+        const left = { start: x0 - COMPACT_LABEL_GAP - labelW - COMPACT_LABEL_CLEARANCE, end: x1 }
+        const right = { start: x0, end: x1 + COMPACT_LABEL_GAP + labelW + COMPACT_LABEL_CLEARANCE }
+        return x1 + COMPACT_LABEL_GAP + labelW <= width - GANTT_EDGE_GAP ? [left, right] : [left]
+      }))
+      lanes = packed.map(p => p.lane)
+      packed.forEach((p, i) => {
+        const { x0, x1 } = placed[i]!
+        labelSlots.push(p.extent === 0 ? { x: x0 - COMPACT_LABEL_GAP, anchor: 'end' } : { x: x1 + COMPACT_LABEL_GAP, anchor: 'start' })
+      })
+    } else {
+      lanes = sectionTasks.map((_, i) => i)
+    }
     const laneCount = sectionTasks.length === 0 ? 0 : Math.max(...lanes) + 1
     const laneRows: GanttRowLayout[] = []
     if (compact) {
@@ -620,6 +661,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
         start: t.start,
         end: t.renderEnd,
         ...(taskLines && taskLines.length > 1 ? { labelLines: taskLines } : {}),
+        ...(taskWraps.has(t.index) ? { labelPosition: compact ? { ...labelSlots[i]!, y: row.y + barHeight / 2 } : { x: 16, y: row.y + barHeight / 2, anchor: 'start' as const } } : {}),
       })
       row.barIndexes.push(bars.length - 1)
     })
@@ -702,25 +744,6 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     return [{ taskIndex, href: token.replace(/\\(["\\])/g, '$1') }]
   })
 
-  const labelRows = new Map<number, typeof bars>()
-  for (const bar of bars) {
-    const row = labelRows.get(bar.y) ?? []
-    row.push(bar)
-    labelRows.set(bar.y, row)
-  }
-  for (const row of labelRows.values()) {
-    const drawn = row.map(bar => ({ bar, rect: drawnBarRect(bar) })).sort((a, b) => a.rect.x - b.rect.x)
-    drawn.forEach(({ bar, rect }, index) => {
-      const block = bar.labelBlock
-      if (!block) return
-      const y = bar.y + bar.h / 2
-      const previous = drawn[index - 1]?.rect
-      const next = drawn[index + 1]?.rect
-      const leftLimit = previous ? previous.x + previous.w + 4 : 2
-      const rightLimit = next ? next.x - 4 : width - 2
-      bar.labelPosition = !compact ? { x: 16, y, anchor: 'start' } : rect.x - 6 - block.width >= leftLimit ? { x: rect.x - 6, y, anchor: 'end' } : rect.x + rect.w + 6 + block.width <= rightLimit ? { x: rect.x + rect.w + 6, y, anchor: 'start' } : { x: 16, y, anchor: 'start' }
-    })
-  }
   return {
     ...(emptyLabel ? { emptyLabel } : {}),
     title: titleBlock?.text,
