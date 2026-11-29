@@ -244,6 +244,11 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared)
   // Check the merged source/options theme and family config colors before all
   // geometry tiers, while retaining any source loss already known at parse time.
+  // A refused config value is reported first, but it is the configuration's
+  // fault, not the body's: the body's own tiers still run. The render request
+  // is refused before layout, so the tiers that measure the drawing have
+  // nothing to measure and report the same refusal, which dedupes into this.
+  let configRefusal: LayoutWarning | undefined
   try {
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
     const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
@@ -254,17 +259,22 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     else checkThemeVariableColors(source.config.themeVariables, parsed.value.kind, opts.renderOptions)
     checkFamilyConfigColors(source.frontmatter, parsed.value.kind)
   } catch (error) {
-    return finalize([positioned.failure(error)], emptyRenderedLayout(parsed.value.kind), opts, false)
+    // A fault in the source, or in the engine, leaves no body to check.
+    const failure = positioned.failure(error)
+    if (failure.code !== 'RENDER_FAILED' || failure.origin !== 'config') return finalize([failure], emptyRenderedLayout(parsed.value.kind), opts, false)
+    configRefusal = failure
   }
+  const refused = configRefusal ? [configRefusal] : []
   try {
     const structured = verifyStructure(parsed.value, opts, positioned, typeof input === 'string' ? input : undefined)
-    return withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    const result = withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    return configRefusal ? { ...result, ...finalize(dedupedConcat(refused, result.warnings), result.layout, opts, false), checks: result.checks } : result
   } catch (error) {
     // Family layouts, color admission and a work limit only a render-path
     // parser enforces (state nesting) are findings, not verify failures.
     if (!(error instanceof PaintLayoutCertificationError || error instanceof FamilyLayoutError || error instanceof RenderOptionColorError || error instanceof ThemeVariableColorError || error instanceof DiagramWorkLimitError)) throw error
     const certification = error instanceof PaintLayoutCertificationError ? { layoutCertification: error.certification } : {}
-    return { ...finalize([positioned.failure(error)], emptyRenderedLayout(parsed.value.kind), opts, false), ...certification }
+    return { ...finalize(dedupedConcat(refused, [positioned.failure(error)]), emptyRenderedLayout(parsed.value.kind), opts, false), ...certification }
   }
 }
 

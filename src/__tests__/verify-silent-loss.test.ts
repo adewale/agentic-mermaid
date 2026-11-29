@@ -138,14 +138,24 @@ describe('render-parity gate (RENDER_FAILED)', () => {
     }
   })
 
+  // A refused config value is the configuration's fault, not the body's: verify
+  // reports the refusal and still checks the body, for every refusal kind and
+  // wherever the value was authored.
+  const label = 'x'.repeat(80)
   test.each([
-    ['refused config', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\nflowchart LR\n'],
-    ['a layout past the canvas cap', '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\nflowchart LR\n  A --> C\n'],
-  ])('a render that fails over %s still reports the body\'s own findings', (_case, head) => {
-    const label = 'x'.repeat(80)
-    const codes = verifyMermaid(`${head}  A[${label}] --> B`).warnings.map(w => w.code)
-    expect(codes).toContain('RENDER_FAILED')
-    expect(codes).toContain('LABEL_OVERFLOW')
+    ['a refused theme color', '%%{init: {"themeVariables": {"primaryColor": "notacolor"}}}%%\n', `flowchart LR\n  A[${label}] --> B`, {}],
+    ['a refused frontmatter theme color', '---\nconfig:\n  themeVariables:\n    lineColor: notacolor\n---\n', `sequenceDiagram\n  A->>B: ${label}`, {}],
+    ['a refused family-private theme color', '%%{init: {"themeVariables": {"pie1": "notacolor"}}}%%\n', `pie\n  "${label}" : 5`, {}],
+    ['a refused family config color', '%%{init: {"journey": {"actorColours": ["notacolor"]}}}%%\n', `journey\n  title T\n  section S\n    ${label}: 5: Me`, {}],
+    ['a refused render-option theme color', '', `stateDiagram-v2\n  A: ${label}\n  A --> B`, { mermaidConfig: { themeVariables: { primaryColor: 'notacolor' } } }],
+    ['a refused font', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\n', `flowchart LR\n  A[${label}] --> B`, {}],
+    ['a refused Architecture font', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\n', `architecture-beta\n  service a(database)[${label}]`, {}],
+    ['a refused Architecture render option', '', `architecture-beta\n  service a(database)[${label}]`, { bg: 'url(https://example.test/x)' }],
+    ['a layout past the canvas cap', '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\n', `flowchart LR\n  A --> C\n  A[${label}] --> B`, {}],
+  ] as const)('a render that fails over %s still reports the body\'s own findings', (_case, head, body, renderOptions) => {
+    const r = verifyMermaid(`${head}${body}`, { renderOptions })
+    expect(r.ok).toBe(false)
+    expect(r.warnings.map(w => w.code)).toEqual(expect.arrayContaining(['RENDER_FAILED', 'LABEL_OVERFLOW']))
   })
 
   test('malformed or refused frontmatter is a parse failure, not a throw or flowchart statements', () => {
