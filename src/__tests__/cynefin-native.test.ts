@@ -3,6 +3,8 @@ import { parseCynefinBody, renderCynefin, mutateCynefin } from '../agent/cynefin
 import { layoutCynefin } from '../cynefin/layout.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import type { Point } from '../types.ts'
 
 describe('Cynefin native domains and transitions', () => {
   test('refuses overwritten domain blocks and retains authored self-loop labels', () => {
@@ -77,4 +79,45 @@ test('Cynefin repeated, reverse and self transitions retain distinct readable ro
   expect(styled.domains[0]?.heading.block.text).toBe('COMPLEX')
   expect(styled.transitions[0]?.label?.block.text).toBe('PROMOTE PRACTICE')
   expect(styled.transitions[0]?.label?.block.fontSize).toBe(17)
+})
+
+// A transition between ring neighbours crosses their shared boundary directly
+// instead of circling the figure. Crossings and bends are counted from the
+// laid-out carriers; captions must clear every other carrier and caption.
+describe('Cynefin neighbour transitions take direct routes', () => {
+  type Segment = [Point, Point]
+  const segments = (points: readonly Point[]): Segment[] => points.slice(1).map((point, i) => [points[i]!, point])
+  const crosses = ([a, b]: Segment, [c, d]: Segment) => {
+    const v = a.x === b.x ? [a, b] : c.x === d.x ? [c, d] : undefined, h = v === undefined ? undefined : v[0] === a ? [c, d] : [a, b]
+    if (!v || !h || h[0]!.y !== h[1]!.y) return false
+    const x = v[0]!.x, y = h[0]!.y
+    return x > Math.min(h[0]!.x, h[1]!.x) && x < Math.max(h[0]!.x, h[1]!.x) && y > Math.min(v[0]!.y, v[1]!.y) && y < Math.max(v[0]!.y, v[1]!.y)
+  }
+  const official = extractOfficialCorpus().find(fence => fence.id === 'cynefin:official-syntax/cynefin.md#1')!
+  const reciprocal = 'cynefin-beta\ncomplex\n"Probe"\nchaotic\n"Act"\ncomplex --> chaotic: "Collapse"\nchaotic --> complex: "Stabilise"\ncomplex --> complicated: "Pattern"\ncomplicated --> complex: "Novelty"\nclear --> chaotic: "Complacency"\nchaotic --> clear: "Constrain"\nclear --> complicated: "Exception"'
+  test.each([['official cynefin.md#1', official.source], ['reciprocal neighbour pairs', reciprocal]])('%s: no crossings, at most two bends, inside the figure', (_name, source) => {
+    const chart = layoutCynefin(parseCynefinBody(source))
+    const grid = { left: Math.min(...chart.domains.map(d => d.x)), right: Math.max(...chart.domains.map(d => d.x + d.width)) }
+    const routes = chart.transitions.map(edge => segments(edge.points))
+    expect(routes.length).toBeGreaterThanOrEqual(4)
+    let crossings = 0
+    routes.forEach((route, i) => routes.slice(i + 1).forEach(other => { for (const a of route) for (const b of other) if (crosses(a, b)) crossings++ }))
+    expect(crossings).toBe(0)
+    for (const edge of chart.transitions) {
+      expect(edge.points.length - 2).toBeLessThanOrEqual(2)
+      for (const point of edge.points) expect(point.x > grid.left && point.x < grid.right).toBe(true)
+      const label = edge.label!
+      const box = { left: label.x - label.block.width / 2, right: label.x + label.block.width / 2, top: label.y - label.block.height / 2, bottom: label.y + label.block.height / 2 }
+      for (const other of chart.transitions) if (other !== edge) {
+        for (const [a, b] of segments(other.points)) {
+          const hit = Math.min(a.x, b.x) <= box.right && Math.max(a.x, b.x) >= box.left && Math.min(a.y, b.y) <= box.bottom && Math.max(a.y, b.y) >= box.top
+          expect({ caption: edge.id, carrier: other.id, hit }).toEqual({ caption: edge.id, carrier: other.id, hit: false })
+        }
+      }
+      for (const domain of chart.domains) {
+        const inside = box.left < domain.x + domain.width && box.right > domain.x && box.top < domain.y + domain.height && box.bottom > domain.y
+        expect({ caption: edge.id, domain: domain.name, inside }).toEqual({ caption: edge.id, domain: domain.name, inside: false })
+      }
+    }
+  })
 })

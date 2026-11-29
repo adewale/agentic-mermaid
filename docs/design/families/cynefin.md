@@ -21,8 +21,15 @@ see the [recorded divergence](../../project/divergences.md).
 
 Five named domains remain visible, with confusion at the center. Measured item
 rows can enlarge the domains; their areas are not a quantitative encoding.
-Repeated, reverse and self-transitions use separate exterior channels with
-owned captions. This trades canvas size for legibility and does not establish
+A transition between ring neighbours (complex–complicated, complicated–clear,
+clear–chaotic, chaotic–complex) crosses their shared boundary directly: straight
+across the row gap for a column pair, or a short bridge just above or below the
+confusion column for the top and bottom pairs, with reverse and repeated
+transitions spread or nested so they do not cross. Other transitions (to or
+from confusion, diagonal, self) and a column-gap transition whose caption would
+cover a neighbouring carrier use separate exterior channels with owned
+captions; a confusion transition leaving from the top still crosses any top
+bridge. This trades canvas size for legibility and does not establish
 readability at arbitrary density.
 
 ## Executable evidence
