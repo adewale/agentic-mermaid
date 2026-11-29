@@ -20,7 +20,7 @@ import { CLASS_STYLE_DEFAULTS, CLS, classAnnotationBlock, classMemberBlock, clas
 import { classRelationshipLineStyle } from './parser.ts'
 import { classRelationshipTerminalClearance, classCaptionAnchor, classCardinalityAnchor, classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
 import { decodeClassText, memberToString } from './text.ts'
-import { escapeRelationshipKeyPart } from '../shared/relationship-key.ts'
+import { escapeClassRelationshipKeyPart } from '../shared/relationship-key.ts'
 import type { ClassMember, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from './types.ts'
 
 // ============================================================================
@@ -195,10 +195,10 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
  * are absolute (the layout flattens compound nesting), so children need no
  * recursive transform here — nested boxes simply draw after their parents.
  */
-/** `A->B`, with each name's own delimiters percent-escaped, so `` `A->B` ``/`C`
+/** `A->B`, with each name's own `>` and `#` percent-escaped, so `` `A->B` ``/`C`
  * and `A`/`` `B->C` `` never share a key and plain names keep theirs. */
 function relationshipPairKey(rel: PositionedClassRelationship): string {
-  return `${escapeRelationshipKeyPart(rel.from)}->${escapeRelationshipKeyPart(rel.to)}`
+  return `${escapeClassRelationshipKeyPart(rel.from)}->${escapeClassRelationshipKeyPart(rel.to)}`
 }
 
 function renderNamespaceBox<T>(marks: DrawingFactory<T>, ns: PositionedClassNamespace, style: ResolvedRenderStyle): T {

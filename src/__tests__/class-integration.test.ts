@@ -126,8 +126,8 @@ describe('renderMermaidSVG – class diagrams', () => {
     const inserted = observe([first, other, second])
     expect(inserted.filter(([label]) => label !== 'other')).toEqual(original)
     expect(new Set(inserted.map(([, id]) => id)).size).toBe(3)
-    // Only the name's own `-` is escaped; the `->` separator stays readable.
-    expect(original.map(([, id]) => id)).toEqual(['rel:A%2D&gt;B-&gt;C#0', 'rel:A%2D&gt;B-&gt;C#1'])
+    // Only the name's own `>` is escaped; its `-` and the `->` separator stay readable.
+    expect(original.map(([, id]) => id)).toEqual(['rel:A-%3EB-&gt;C#0', 'rel:A-%3EB-&gt;C#1'])
   })
 
   it('keeps unknown tag-like relationship text visible and measured', () => {
