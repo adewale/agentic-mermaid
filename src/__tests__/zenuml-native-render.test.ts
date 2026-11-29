@@ -27,7 +27,7 @@ test('native Zen retains caller direction, lexical branches and created particip
     ['API', 'Stock', 'result = reserve()'],
     ['Stock', 'API', 'accepted'],
     ['Stock', 'API', 'rejected'],
-    ['API', 'ticket:Ticket', '«order»'],
+    ['API', 'ticket:Ticket', '«create»(order)'],
     ['ticket:Ticket', 'API', 'ticket'],
     ['API', 'Buyer', 'ready'],
   ])

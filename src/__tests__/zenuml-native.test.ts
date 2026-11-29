@@ -42,7 +42,7 @@ test('native Zen owns aliases, call stacks, branch returns, assignments, self ca
   expect(sequence.messages.map(m => [m.from, m.to, m.label, m.lineStyle])).toEqual([
     ['Buyer', 'API', 'checkout(order)', 'solid'], ['API', 'Stock', 'result = reserve(order)', 'solid'],
     ['Stock', 'API', 'accepted', 'dashed'], ['Stock', 'API', 'pending', 'dashed'], ['Stock', 'API', 'rejected', 'dashed'],
-    ['API', 'API', 'cached = cache(order)', 'solid'], ['API', 'ticket:Ticket', '«order»', 'solid'],
+    ['API', 'API', 'cached = cache(order)', 'solid'], ['API', 'ticket:Ticket', '«create»(order)', 'solid'],
     ['ticket:Ticket', 'ticket:Ticket', 'register()', 'solid'], ['ticket:Ticket', 'API', 'ticket', 'dashed'], ['API', 'Buyer', 'ready', 'solid'],
   ])
   expect(sequence.actors.find(a => a.id === 'ticket:Ticket')!.createMessageIndex).toBe(6)
@@ -84,7 +84,7 @@ Client->API.request() {
     { statement: 'result = Store.read() { if (ready) { return data } else { Store.wait() } }', messages: [['API', 'Store', 'result = read()'], ['Store', 'API', 'data'], ['Store', 'Store', 'wait()']] },
     { statement: 'outer = Store.read() { inner = Cache.load() { return cached } }', messages: [['API', 'Store', 'read()'], ['Store', 'Cache', 'inner = load()'], ['Cache', 'Store', 'cached'], ['Store', 'API', 'outer']] },
     { statement: 'T local = API.self() { return localData }', messages: [['API', 'API', 'local:T = self()'], ['API', 'API', 'localData']] },
-    { statement: 'Token ticket = new Ticket(order) { return issued }', messages: [['API', 'ticket:Ticket', 'ticket:Token = «order»'], ['ticket:Ticket', 'API', 'issued']] },
+    { statement: 'Token ticket = new Ticket(order) { return issued }', messages: [['API', 'ticket:Ticket', 'ticket:Token = «create»(order)'], ['ticket:Ticket', 'API', 'issued']] },
     { statement: 'T result = Store.read() { Store-->API: data\n }', messages: [['API', 'Store', 'result:T = read()'], ['Store', 'API', 'data']] },
     { statement: 'result = Store.read() { Other-->Callback: notice\n }', messages: [['API', 'Store', 'read()'], ['Other', 'Callback', 'notice'], ['Store', 'API', 'result']] },
   ]
@@ -383,4 +383,11 @@ API.request() {
   expect(firstTree.nodes.filter(node => node.zenuml?.kind === 'participant').map(node => node.id)).toEqual(['statement:1', 'Store', 'API'])
   expect(new Set(firstTree.nodes.map(node => node.id)).size).toBe(firstTree.nodes.length)
   expect(firstTree.edges.map(edge => [edge.from, edge.to])).toEqual([[firstTree.nodes.find(node => node.external)!.id, 'API'], ['API', 'Store']])
+})
+
+// zenuml.md#6: `new A2(with, parameters)` drew «with, parameters», which reads
+// as a stereotype. A constructor call is a creation with its arguments.
+test('a ZenUML creation names its constructor arguments after «create»', () => {
+  const model = projectZenUMLSequence(parseZenUML('zenuml\n    new A1\n    new A2(with, parameters)'))
+  expect(model.messages.map(message => [message.to, message.label])).toEqual([['A1', '«create»'], ['A2', '«create»(with, parameters)']])
 })
