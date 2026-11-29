@@ -47,6 +47,32 @@ export function usecaseActorGlyph(node: PositionedNode, paddingY: number, stroke
   }
 }
 
+/** Heights (from the glyph top) where a route may meet an actor from the east
+ * or west without running through the figure: across the head, at the hand
+ * (continuing the arm) or beside a leg. Between them a route would run along
+ * an arm, in the space the arms and legs enclose. */
+const SIDE_BANDS = { head: [2.8, 11.2], hand: 24, legs: [37, 49] } as const
+/** Slot preference when several routes share a side: the hand, then the
+ * middles and ends of the leg and head bands. */
+const SIDE_SLOTS = [SIDE_BANDS.hand, 43.5, 7, SIDE_BANDS.legs[0], SIDE_BANDS.legs[1], SIDE_BANDS.head[0], SIDE_BANDS.head[1]]
+
+/** The heights, top to bottom, where `count` routes meet one side of an actor;
+ * one route meets it at the allowed height nearest to where it arrives. */
+function actorSideHeights(top: number, count: number, arrivalY: number): number[] {
+  if (count === 1) {
+    const offset = arrivalY - top
+    const nearest = [SIDE_BANDS.head, [SIDE_BANDS.hand, SIDE_BANDS.hand], SIDE_BANDS.legs].map(([lo, hi]) => Math.max(lo!, Math.min(hi!, offset)))
+    return [top + nearest.reduce((best, value) => Math.abs(value - offset) < Math.abs(best - offset) ? value : best)]
+  }
+  if (count <= SIDE_SLOTS.length) return SIDE_SLOTS.slice(0, count).sort((a, b) => a - b).map(offset => top + offset)
+  // Beyond the preferred slots, spread evenly along the head and leg bands.
+  const span = (SIDE_BANDS.head[1] - SIDE_BANDS.head[0]) + (SIDE_BANDS.legs[1] - SIDE_BANDS.legs[0])
+  return Array.from({ length: count }, (_, i) => {
+    const along = span * i / (count - 1), head = SIDE_BANDS.head[1] - SIDE_BANDS.head[0]
+    return top + (along <= head ? SIDE_BANDS.head[0] + along : SIDE_BANDS.legs[0] + along - head)
+  })
+}
+
 export function actorEnvelopeSide(node: PositionedNode, point: Point): PortSide {
   const sides: [PortSide, number][] = [['N', Math.abs(point.y - node.y)], ['E', Math.abs(point.x - node.x - node.width)], ['S', Math.abs(point.y - node.y - node.height)], ['W', Math.abs(point.x - node.x)]]
   return sides.sort((a, b) => a[1] - b[1])[0]![0]
@@ -64,8 +90,7 @@ export function attachUsecaseActor(node: PositionedNode, glyph: UsecaseActorGlyp
     adapter = [point, { x: point.x, y: escapeY }, { x: endpoint.x, y: escapeY }]
   } else {
     if (side === 'S') facing = endpoint.x < cx || endpoint.x === cx && index % 2 ? 'W' : 'E'
-    const y = side === 'S' ? top + 37 + 12 * (index + 1) / (count + 1)
-      : count > 1 ? top + 14 + 35 * (index + 1) / (count + 1) : Math.max(top + 1, Math.min(top + 49, endpoint.y))
+    const y = side === 'S' ? top + 37 + 12 * (index + 1) / (count + 1) : actorSideHeights(top, count, endpoint.y)[index]!
     const xs: number[] = []
     const radius = glyph.head.r + glyph.strokeHalf
     if (Math.abs(y - glyph.head.cy) <= radius) {

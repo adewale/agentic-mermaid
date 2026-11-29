@@ -62,7 +62,11 @@ export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions =
   }))
   const totals = new Map<string, number>(), used = new Map<string, number>()
   for (const end of actorEnds) { const key = `${end.node.id}\0${end.side}`; totals.set(key, (totals.get(key) ?? 0) + 1) }
-  for (const end of actorEnds) {
+  // Slots on an actor's east or west side are taken top to bottom in the
+  // order the routes arrive, so their adapters do not cross.
+  const order = actorEnds.map((end, index) => ({ end, index, y: end.side === 'E' || end.side === 'W' ? (end.end === 'start' ? end.edge.points[0] : end.edge.points.at(-1))!.y : Number.NaN }))
+  order.sort((a, b) => Number.isNaN(a.y) || Number.isNaN(b.y) ? Number(Number.isNaN(a.y)) - Number(Number.isNaN(b.y)) || a.index - b.index : a.y - b.y || a.index - b.index)
+  for (const { end } of order) {
     const key = `${end.node.id}\0${end.side}`, index = used.get(key) ?? 0
     used.set(key, index + 1)
     const attached = attachUsecaseActor(end.node, actors.get(end.node.id)!, end.edge.points, end.end === 'start', end.side, index, totals.get(key)!)
