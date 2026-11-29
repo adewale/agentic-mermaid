@@ -175,6 +175,18 @@ function erInteriorCorridors(diagram: ErDiagram, blocks: readonly PixelTextBlock
     const indices = ancestors.get(ancestor) ?? []
     indices.push(index); ancestors.set(ancestor, indices)
   }
+  // A frame's relationship to a card inside another group enters that group
+  // through its wall and runs in a reserved lane below the members to the
+  // card's open face, instead of skirting the group outside its frame.
+  for (const [index, rel] of diagram.relationships.entries()) {
+    for (const [frame, member] of [[rel.entity1, rel.entity2], [rel.entity2, rel.entity1]] as const) {
+      if (!groupParents.has(frame) || groupParents.has(member) || isAncestor(frame, member)) continue
+      for (let parent = parents.get(member), depth = 0; parent !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; parent = groupParents.get(parent), depth++) {
+        if (isAncestor(parent, frame)) break
+        padding.set(parent, Math.max(padding.get(parent) ?? 0, blocks[index]!.height + 40))
+      }
+    }
+  }
   const lanes = new Map<number, number>()
   for (const indices of ancestors.values()) indices.forEach((index, lane) => lanes.set(index, (lane + 1) / (indices.length + 1)))
   return { padding, exits, lanes }
@@ -932,7 +944,7 @@ function extractErLayout(
       if (reserved) labelPosition = { x: reserved.x + dx!, y: reserved.y + dy! }
     } else {
       if (from && to) {
-        points.push(...erExteriorRoute(from, to))
+        points.push(...(erMemberEntryRoute(diagram, positionedEntities, positionedGroups, rel.entity1, rel.entity2) ?? erExteriorRoute(from, to)))
       }
     }
     relationships.push({
@@ -1015,9 +1027,95 @@ function rectBoundaryToward(box: { x: number; y: number; width: number; height: 
  * those faces for differently sized frames. Existing obstacle repair owns any
  * blocked middle; retained producer routes and ancestor corridors bypass this. */
 function erExteriorRoute(from: { x: number; y: number; width: number; height: number }, to: { x: number; y: number; width: number; height: number }): Point[] {
+  const direct = erDirectRoute(from, to)
+  if (direct) return direct
   const start = rectBoundaryToward(from, { x: to.x + to.width / 2, y: to.y + to.height / 2 })
   const end = rectBoundaryToward(to, { x: from.x + from.width / 2, y: from.y + from.height / 2 })
   return erRouteBetweenContacts(start.point, end.point, start.horizontal, end.horizontal)
+}
+
+/** A frame's relationship to a card inside another group meets the card on
+ * a face whose way out to its group's wall passes no sibling card, child
+ * frame or header: the nearest such face to the frame, or the clipped face
+ * when none is open. The obstacle repair then routes the middle. */
+function erMemberEntryRoute(diagram: ErDiagram, entities: readonly PositionedErEntity[], groups: PositionedErDiagram['groups'], entity1: string, entity2: string): Point[] | undefined {
+  const groupById = new Map(groups.map(group => [group.id, group]))
+  const frameId = groupById.has(entity1) ? entity1 : groupById.has(entity2) ? entity2 : undefined
+  const memberId = frameId === entity1 ? entity2 : entity1
+  const card = entities.find(entity => entity.id === memberId)
+  if (!frameId || !card || groupById.has(memberId)) return undefined
+  const home = card.groupId === undefined ? undefined : groupById.get(card.groupId)
+  if (!home || home.id === frameId) return undefined
+  const ancestors = new Set<string>()
+  for (let at: string | undefined = home.parentId, depth = 0; at !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; at = groupById.get(at)?.parentId, depth++) ancestors.add(at)
+  if (ancestors.has(frameId)) return undefined
+  if (!diagram.groups.some(group => group.id === home.id)) return undefined
+  const frame = groupById.get(frameId)!
+  const siblings = [
+    ...entities.filter(entity => entity.id !== card.id && entity.groupId === home.id),
+    ...groups.filter(group => group.parentId === home.id),
+    { x: home.x, y: home.y, width: home.width, height: home.headerHeight },
+  ]
+  const cx = card.x + card.width / 2, cy = card.y + card.height / 2
+  const faces = [
+    { at: { x: card.x, y: cy }, horizontal: true, lane: { x: home.x, y: card.y, width: card.x - home.x, height: card.height } },
+    { at: { x: card.x + card.width, y: cy }, horizontal: true, lane: { x: card.x + card.width, y: card.y, width: home.x + home.width - card.x - card.width, height: card.height } },
+    { at: { x: cx, y: card.y }, horizontal: false, lane: { x: card.x, y: home.y, width: card.width, height: card.y - home.y } },
+    { at: { x: cx, y: card.y + card.height }, horizontal: false, lane: { x: card.x, y: card.y + card.height, width: card.width, height: home.y + home.height - card.y - card.height } },
+  ]
+  const open = faces.filter(face => !siblings.some(box => box.x < face.lane.x + face.lane.width && box.x + box.width > face.lane.x && box.y < face.lane.y + face.lane.height && box.y + box.height > face.lane.y))
+  const clipped = rectBoundaryToward(card, { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 })
+  if (!open.length || open.some(face => face.at.x === clipped.point.x || face.at.y === clipped.point.y && face.horizontal === clipped.horizontal)) return undefined
+  const target = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }
+  const face = open.reduce((best, next) => Math.abs(next.at.x - target.x) + Math.abs(next.at.y - target.y) < Math.abs(best.at.x - target.x) + Math.abs(best.at.y - target.y) ? next : best)
+  const lane = { x: face.at.x + Math.sign(face.at.x - cx) * 20, y: face.at.y + Math.sign(face.at.y - cy) * 20 }
+  // Leave the frame toward the lane when the lane lies beyond one of its
+  // faces, so the route does not double back past the frame's other ports.
+  const margin = 2 * ER_DIRECT_SPAN
+  const start = lane.y >= frame.y + frame.height && frame.width > 2 * margin ? { x: Math.max(frame.x + margin, Math.min(frame.x + frame.width - margin, lane.x)), y: frame.y + frame.height }
+    : lane.y <= frame.y && frame.width > 2 * margin ? { x: Math.max(frame.x + margin, Math.min(frame.x + frame.width - margin, lane.x)), y: frame.y }
+      : rectBoundaryToward(frame, face.at).point
+  // Each end leaves along its face normal; the repair owns the middle.
+  const normal = (point: Point, box: { x: number; y: number; width: number; height: number }) => ({
+    x: point.x === box.x ? -20 : point.x === box.x + box.width ? 20 : 0,
+    y: point.x === box.x || point.x === box.x + box.width ? 0 : point.y === box.y ? -20 : 20,
+  })
+  const a = normal(start, frame), b = normal(face.at, card)
+  const startStem = { x: start.x + a.x, y: start.y + a.y }, endStem = { x: face.at.x + b.x, y: face.at.y + b.y }
+  const corner = b.x ? { x: endStem.x, y: startStem.y } : { x: startStem.x, y: endStem.y }
+  const points = simplifyPolyline([start, startStem, corner, endStem, { ...face.at }])
+  return frameId === entity1 ? points : points.reverse()
+}
+
+/** Room a facing pair needs on the shared span for a straight relationship:
+ * both cardinality glyphs' cross reach and a stroke on either side. */
+const ER_DIRECT_SPAN = 24
+
+/** Two boxes whose facing sides share enough span meet with one straight
+ * segment at the middle of that span, rather than two clipped center rays
+ * joined by a jog. A group frame's span starts below its header strip when
+ * the rest still has room, so the line meets the frame's body. */
+function erDirectRoute(from: { x: number; y: number; width: number; height: number }, to: { x: number; y: number; width: number; height: number }): Point[] | undefined {
+  const headerOf = (box: object) => 'headerHeight' in box && !('attributes' in box) && typeof box.headerHeight === 'number' ? box.headerHeight : 0
+  const span = (a0: number, a1: number, b0: number, b1: number, aHead: number, bHead: number) => {
+    const body = [Math.max(a0 + aHead, b0 + bHead), Math.min(a1, b1)] as const
+    if (body[1] - body[0] >= ER_DIRECT_SPAN) return (body[0] + body[1]) / 2
+    const lo = Math.max(a0, b0), hi = Math.min(a1, b1)
+    return hi - lo >= ER_DIRECT_SPAN ? (lo + hi) / 2 : undefined
+  }
+  if (from.x + from.width <= to.x || to.x + to.width <= from.x) {
+    const y = span(from.y, from.y + from.height, to.y, to.y + to.height, headerOf(from), headerOf(to))
+    if (y === undefined) return undefined
+    const forward = from.x + from.width <= to.x
+    return [{ x: forward ? from.x + from.width : from.x, y }, { x: forward ? to.x : to.x + to.width, y }]
+  }
+  if (from.y + from.height <= to.y || to.y + to.height <= from.y) {
+    const x = span(from.x, from.x + from.width, to.x, to.x + to.width, 0, 0)
+    if (x === undefined) return undefined
+    const forward = from.y + from.height <= to.y
+    return [{ x, y: forward ? from.y + from.height : from.y }, { x, y: forward ? to.y : to.y + to.height }]
+  }
+  return undefined
 }
 
 function erRouteBetweenContacts(start: Point, end: Point, startHorizontal: boolean, endHorizontal: boolean): Point[] {
@@ -1236,7 +1334,9 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
       // ink also constrains the main gap and unlabelled relationships.
       const cross = rel.label ? Math.max(relationshipBlocks[i]![horizontal ? 'height' : 'width'] + 56,
         relationshipBlocks[i]![horizontal ? 'height' : 'width'] + 20 + terminals) : terminals
-      const main = terminals + (rel.label ? relationshipBlocks[i]![horizontal ? 'width' : 'height'] + 20 : 0)
+      // No producer route spans a frame gap: the rebuilt straight route there
+      // carries its caption clear of the label audit's 18px endpoint zones.
+      const main = terminals + (rel.label ? relationshipBlocks[i]![horizontal ? 'width' : 'height'] + 20 + (from.frame || to.frame ? 2 * 18 : 0) : 0)
       for (const [a, b] of [[from, to], [to, from]] as const) {
         const row = clearances.get(a) ?? new Map<Item, { cross: number; main: number; indices: number[] }>(), previous = row.get(b)
         row.set(b, { cross: Math.max(previous?.cross ?? 0, cross), main: Math.max(previous?.main ?? 0, main), indices: [...(previous?.indices ?? []), i] })

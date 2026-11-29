@@ -191,7 +191,9 @@ describe('ER layout backends', () => {
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     if (bendRadius > 0) {
-      expect(result.svg).toMatch(/<path\b[^>]*d="[^"]*Q/)
+      // Every bent route is drawn rounded; straight frame-to-frame routes
+      // have no corner to round.
+      for (const match of result.svg.matchAll(/<polyline\b[^>]*class="er-relationship"[^>]*points="([^"]*)"/g)) expect(match[1]!.trim().split(/\s+/)).toHaveLength(2)
       // Read the actual emitted path, independently of the curve projector.
       // Rounding only corner coordinates once created a tiny diagonal from
       // the unrounded M endpoint to its first L command.

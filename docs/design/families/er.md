@@ -123,6 +123,16 @@ every non-member card or frame at least the sibling gap (20px) outside a
 frame on both axes; a card that merely touches a group it does not belong to
 read as one of its members (official ER example #14).
 
+Relationships with a frame end are rebuilt after packing, since ELK never
+routed them. Two boxes whose facing sides share at least 24px meet with one
+straight segment (below a frame's header strip when there is room), and
+packing leaves a labelled frame gap room for the caption between both 18px
+endpoint zones. A frame's relationship to a card inside another group meets
+the card on a face whose way out passes no sibling, leaves the frame toward
+that face, and runs in a lane the receiving group reserves below its members,
+so it neither skirts the group outside its frame nor crosses the members'
+own relationships (official ER example #18).
+
 ## Styling, ordered preservation, and terminal clearance
 
 Entity `:::class` suffixes no longer alter semantic identity or create phantom
