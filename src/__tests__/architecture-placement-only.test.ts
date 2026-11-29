@@ -134,10 +134,12 @@ for (const backend of ['elk'] as const) for (const fixture of [
           : endpoint.side === 'T' ? next.y < port.y && next.x === port.x : next.y > port.y && next.x === port.x
         expect(outward).toBe(true)
       }
+      // A route crosses a band only edge to edge, vertically, beside the title.
       for (const group of groups) for (let index = 1; index < edge.points.length; index++) {
         const a = edge.points[index - 1]!, b = edge.points[index]!
+        const besideTitle = a.x === b.x && a.x > group.x + 36 + group.labelBlock!.width && Math.min(a.y, b.y) <= group.y && Math.max(a.y, b.y) >= group.y + group.headerHeight!
         expect(Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
-          && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + group.headerHeight!).toBe(false)
+          && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + group.headerHeight! && !besideTitle).toBe(false)
       }
     }
     const edges = tags.filter(tag => tag.class === 'architecture-edge')

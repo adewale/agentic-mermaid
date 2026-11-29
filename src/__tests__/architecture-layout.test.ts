@@ -554,20 +554,26 @@ describe('layoutArchitectureDiagram', () => {
     expect(measureQuality(layoutMermaidWithReceipt(corpus).layout).edgeCrossings).toBe(0)
   })
 
-  // mermaid#7301: Internet sits above three nested groups whose header bands
-  // span their whole width, so the only way into Internet GW's top runs round
-  // a band's end. The route must take the nearer end and nothing longer.
-  it('routes into a deeply nested group round the nearer end of its header bands', () => {
+  // mermaid#7301: Internet sits above three nested groups and Internet GW
+  // inside the innermost. A route entering a group crosses its header band
+  // edge to edge, vertically, beside the title, and never runs inside a band
+  // or under a title's strip: Internet drops straight into Internet GW
+  // instead of running round the end of all three bands.
+  it('routes into a deeply nested group straight across its header bands beside the titles', () => {
     const positioned = layout(collectSamples().find(sample => sample.id === 'fixture/mermaid-7301.mmd')!.source)
-    const groups = new Map(positioned.groups.flatMap(function all(group): Array<[string, typeof group]> { return [[group.id, group], ...group.children.flatMap(all)] }))
-    for (const edge of positioned.edges) for (const group of groups.values()) {
-      expect(routeCrossesBoxInterior(edge.points, { ...group, height: group.headerHeight! }), `${edge.source.id}->${edge.target.id} enters ${group.id}'s header`).toBe(false)
+    const groups = [...positioned.groups.flatMap(function all(group): Array<typeof group> { return [group, ...group.children.flatMap(all)] })]
+    const inside = (group: typeof groups[number], point: { x: number; y: number }) => point.x > group.x && point.x < group.x + group.width && point.y > group.y && point.y < group.y + group.height
+    for (const edge of positioned.edges) for (const group of groups) {
+      const band = { ...group, height: group.headerHeight! }
+      const title = group.x + (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : DEFAULT_ARCHITECTURE_VISUAL.groupLabelPaddingX) + group.labelBlock!.width
+      const crosses = inside(group, edge.points[0]!) !== inside(group, edge.points.at(-1)!)
+      for (let index = 1; index < edge.points.length; index++) {
+        const a = edge.points[index - 1]!, b = edge.points[index]!
+        if (!routeCrossesBoxInterior([a, b], band)) continue
+        expect(crosses && a.x === b.x && a.x > title && Math.min(a.y, b.y) <= band.y && Math.max(a.y, b.y) >= band.y + band.height, `${edge.source.id}->${edge.target.id} meets ${group.id}'s header`).toBe(true)
+      }
     }
-    const route = positioned.edges.find(edge => edge.source.id === 'Internet')!.points
-    const start = route[0]!, end = route.at(-1)!, aws = groups.get('AWS')!
-    const length = route.slice(1).reduce((sum, point, index) => sum + Math.abs(point.x - route[index]!.x) + Math.abs(point.y - route[index]!.y), 0)
-    const around = Math.min(...[aws.x - 6, aws.x + aws.width + 6].map(x => Math.abs(start.x - x) + Math.abs(x - end.x))) + Math.abs(end.y - start.y)
-    expect(length).toBeLessThanOrEqual(around + 0.5)
+    expect(positioned.edges.find(edge => edge.source.id === 'Internet')!.points).toHaveLength(2)
   })
 
   // Packing units a node spacing apart left no room for a relation's label
@@ -695,19 +701,25 @@ describe('layoutArchitectureDiagram', () => {
 
 
 // The literal band/contacts below are independent of the route-obstacle helper.
-it.each(['elk'] as const)('keeps %s item-side shafts outside their own ancestor header in final SVG', backend => {
+// A top contact under its group's title moves the frame left until the title
+// clears the contact's line; the shaft then crosses its own band edge to edge
+// beside the title instead of running round the band's end.
+it.each(['elk'] as const)('crosses %s item-side shafts over their own ancestor header beside the title in final SVG', backend => {
   const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'
   const options = { graphLayout: { backend, fallback: 'none' as const } }
   const positioned = layoutArchitectureDiagram(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
-  expect({ x: group.x, y: group.y, width: group.width, height: group.headerHeight }).toEqual({ x: 38, y: 124, width: 156, height: 28 })
+  expect(group.x).toBeCloseTo(30.2, 9)
+  expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.8, height: 28 })
   expect(edge.source).toEqual({ id: 'a', boundary: 'item', side: 'T' })
   expect(edge.target).toEqual({ id: 'b', boundary: 'item', side: 'B' })
   expect(edge.points[0]).toEqual({ x: 116, y: 168 })
   expect(edge.points.at(-1)).toEqual({ x: 116, y: 88 })
   expect(edge.obstacleFree).toBe(true)
   const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: `owned-header-${backend}-` })
-  expect(rendered.svg).toContain('d="M38,124 H194 V152 H38 Z"')
+  expect(rendered.svg).toContain('d="M30.2,124 H194 V152 H30.2 Z"')
+  const label = /<text class="architecture-group-label" x="([\d.]+)"/.exec(rendered.svg)!
+  expect(Number(label[1]) + group.labelBlock!.width + 12).toBeCloseTo(116, 5)
   const tag = [...rendered.svg.matchAll(/<polyline\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('data-from="a"') && value.includes('data-to="b"'))!
   expect(tag).toContain('data-from-side="T"')
   expect(tag).toContain('data-to-side="B"')
@@ -716,15 +728,8 @@ it.each(['elk'] as const)('keeps %s item-side shafts outside their own ancestor 
   expect(tag).toContain('marker-end="url(')
   const points = /points="([^"]+)"/.exec(tag)![1]!.split(' ').map(value => { const [x, y] = value.split(',').map(Number); return { x: x!, y: y! } })
   expect(points).toEqual(edge.points)
-  for (let index = 1; index < points.length; index++) {
-    const a = points[index - 1]!, b = points[index]!
-    const entersLiteralBand = Math.max(a.x, b.x) > 38 && Math.min(a.x, b.x) < 194
-      && Math.max(a.y, b.y) > 124 && Math.min(a.y, b.y) < 152
-    expect(entersLiteralBand).toBe(false)
-  }
-  // The shaft turns a route clearance below the header divider (y 152), not on it.
-  expect(edge.points[1]).toEqual({ x: 116, y: 158 })
-  expect(edge.points.at(-2)).toEqual({ x: 116, y: 104 })
+  // One straight run across the literal band (y 124..152), 12px past the title.
+  expect(points).toEqual([{ x: 116, y: 168 }, { x: 116, y: 88 }])
 })
 
 

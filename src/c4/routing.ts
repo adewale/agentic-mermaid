@@ -113,7 +113,20 @@ const WALL = 2
 const ROUTE_CLEARANCE = 4
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
 
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>): void {
+/** How far a route crossing a boundary's header band keeps from its title. */
+const TITLE_CLEARANCE = 12
+/** The x span of a boundary's header title, drawn centred in the band or, for
+ * a `left`/`right` alignment, `padding` in from that side (renderer.ts). */
+export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWidth: number, alignment: 'left' | 'right' | undefined, padding: number): readonly [number, number] {
+  const lo = alignment === 'left' ? frame.x + padding : alignment === 'right' ? frame.x + frame.width - padding - titleWidth : frame.x + frame.width / 2 - titleWidth / 2
+  return [lo, lo + titleWidth]
+}
+
+/** `titles` gives each boundary's title span (c4BoundaryTitleSpan). A route
+ * entering or leaving a boundary may cross its header band edge to edge,
+ * vertically, clear of the title (the header rule of graph-group-header.ts);
+ * every other route keeps off the band. */
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map()): void {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
@@ -134,7 +147,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     return { x: point.x + ray.x * distance, y: point.y + ray.y * distance }
   }
   const box = (node: PositionedNode, padX = 0, padY = 0): RouterBox => ({ x0: node.x - padX, y0: node.y - padY, x1: node.x + node.width + padX, y1: node.y + node.height + padY })
-  const physical = physicalObstacles.map(node => box(node))
   // A relationship between two cards of one boundary stays inside the
   // innermost boundary holding both: its frame is a wall the route may not
   // cross. A boundary holding neither end is in the way as a whole.
@@ -153,9 +165,11 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   // Routes cross boundary frames but never run along one, where it would
   // vanish into the frame's outline, and keep off the lines of routes
   // already drawn where they can.
+  // The header divider is such a line too: a route crossing the band beside
+  // the title must not turn along its edge.
   const frames = [...boxes.values()].filter(item => item.container).flatMap(item => {
-    const x1 = item.x + item.width, y1 = item.y + item.height
-    return [[{ x: item.x, y: item.y }, { x: x1, y: item.y }], [{ x: x1, y: item.y }, { x: x1, y: y1 }], [{ x: item.x, y: y1 }, { x: x1, y: y1 }], [{ x: item.x, y: item.y }, { x: item.x, y: y1 }]] as const
+    const x1 = item.x + item.width, y1 = item.y + item.height, divider = item.y + (item.headerHeight ?? 0)
+    return [[{ x: item.x, y: item.y }, { x: x1, y: item.y }], [{ x: x1, y: item.y }, { x: x1, y: y1 }], [{ x: item.x, y: y1 }, { x: x1, y: y1 }], [{ x: item.x, y: item.y }, { x: item.x, y: y1 }], [{ x: item.x, y: divider }, { x: x1, y: divider }]] as const
   })
   // The gutter between each frame and its contents is a corridor too, and so
   // is a line just outside each frame, for routes that pass around one.
@@ -202,7 +216,19 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const walls = boundaryWalls(source, target)
     const own = new Set([edge.source, edge.target])
     for (const frame of containers) if (holds(frame, source) || holds(frame, target)) own.add(headerOf.get(frame.id)!)
-    const padded = [...physicalObstacles.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...walls]
+    // The header of a boundary holding exactly one end is crossed, not
+    // avoided: its band blocks only runs along it, its title every run.
+    const crossed = containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
+    const crossedHeaders = new Set(crossed.map(frame => headerOf.get(frame.id)!))
+    const nodesFor = physicalObstacles.filter(node => !crossedHeaders.has(node.id))
+    // Without a title span the whole band is the title.
+    const titleBoxes = crossed.map(frame => {
+      const [lo, hi] = titles.get(frame.id) ?? [frame.x, frame.x + frame.width]
+      return { x0: lo - TITLE_CLEARANCE, y0: frame.y, x1: hi + TITLE_CLEARANCE, y1: frame.y + (frame.headerHeight ?? 0) }
+    })
+    const bands = crossed.map(frame => ({ x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + (frame.headerHeight ?? 0) }))
+    const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
+    const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
     const lead = (point: Point, side: Side, sign: number, owner: string, length: number) => exit(point, side, sign, Math.max(lane, length ? length + (style.edgeBendRadius ?? 0) : 0), owner)
     const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
     const startExit = lead(start, startSide, startSign, source.id, terminal.start), endExit = lead(end, endSide, endSign, target.id, terminal.end)
@@ -246,15 +272,15 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       for (let k = 1; k <= OUTER_LINES; k++) { outer.x.push(x0 - k * OUTER_PITCH, x1 + k * OUTER_PITCH); outer.y.push(y0 - k * OUTER_PITCH, y1 + k * OUTER_PITCH) }
     }
     const channels = { x: [...preferred.x, ...gutters.x, ...outer.x], y: [...preferred.y, ...gutters.y, ...outer.y] }
-    const request = { start, end, exit: leave, entry: arrive, stub: [apart(start, startExit), apart(end, endExit)] as const, clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge, bendCost: BEND }
     // Kept within its boundaries without room for its label's halo, a route
     // still keeps its stroke a route clearance off the cards it passes.
-    const kept = physicalObstacles.map(node => own.has(node.id) ? box(node) : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE))
+    const kept = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE)), ...titleBoxes]
+    const request = { start, end, exit: leave, entry: arrive, stub: [apart(start, startExit), apart(end, endExit)] as const, clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge, bendCost: BEND, axisObstacles: { horizontal: bands } }
     // Keeping within its boundaries comes first, then off the routes already
     // drawn, then the label's halo off the cards; a route that cannot keep
     // within its boundaries at all is searched as before.
     let found: PortRoute | undefined
-    search: for (const bounded of walls.length ? [true, false] : [false]) for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, physical.length), physical]) {
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, nodesFor.length + titleBoxes.length), physical]) {
       found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, avoid })
       if (found) break search
     }

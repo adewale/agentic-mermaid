@@ -272,3 +272,47 @@ describe('class namespaces — agent layout + verify integration', () => {
     expect(v.ok).toBe(true)
   })
 })
+
+// Official classDiagram #20: a relation from Gateway into a nested namespace
+// hooked round the corner of the namespace's title band and ran along the
+// strip under its title. A route entering a namespace crosses its band edge to
+// edge, vertically, beside the title (graph-group-header.ts), so each
+// `delegates` relation reaches its class without passing under a title.
+describe('class namespaces — routes into a nested namespace', () => {
+  const NESTED = `classDiagram
+    namespace Platform {
+        namespace Auth {
+            class UserService {
+                +login()
+                +logout()
+            }
+        }
+        namespace Data {
+            class Repository {
+                +find()
+                +save()
+            }
+        }
+        class Gateway {
+            +route()
+        }
+    }
+    Gateway --> UserService : delegates
+    Gateway --> Repository : delegates`
+
+  it('crosses each entered header band beside its title, never under it', () => {
+    const r = parseMermaid(NESTED)
+    if (!r.ok) throw new Error('parse failed')
+    const layout = layoutMermaid(r.value)
+    expect(verifyMermaid(NESTED).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+    for (const id of ['Platform.Auth', 'Platform.Data']) {
+      const group = layout.groups.find(g => g.id === id)!
+      const into = layout.edges.find(edge => group.members.includes(edge.to))!
+      // One vertical run crosses the group's frame top; no run lies level
+      // inside the group above the class it enters.
+      const target = layout.nodes.find(node => node.id === into.to)!
+      const level = into.path.slice(1).filter(([x, y], i) => y === into.path[i]![1] && x !== into.path[i]![0] && y > group.y && y < target.y)
+      expect(level).toEqual([])
+    }
+  })
+})

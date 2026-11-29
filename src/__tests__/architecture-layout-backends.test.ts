@@ -114,15 +114,24 @@ test.each(['elk'] as const)('composes row and column alignment before final %s r
     expect(Math.max(...values) - Math.min(...values), `${alignment.axis}: ${alignment.members.join(', ')}`).toBeLessThan(0.00001)
   }
   const flatten = (groups: typeof positioned.groups): typeof positioned.groups => groups.flatMap(group => [group, ...flatten(group.children)])
-  const forbidden = [...positioned.services, ...positioned.junctions, ...flatten(positioned.groups).map(group => ({ ...group, height: group.headerHeight! }))]
+  // A route may cross a header band edge to edge beside its title (every
+  // group here has an icon, so the title runs from the frame to the label's end).
+  const bands = flatten(positioned.groups).map(group => ({ ...group, height: group.headerHeight!, title: group.x + 36 + group.labelBlock!.width }))
+  const forbidden = [...positioned.services, ...positioned.junctions, ...bands]
   for (const edge of positioned.edges) {
+    // official #3 aligns each source over its database and DB Two over Brief:
+    // every connection is one straight run, across the Storage and Output
+    // bands beside their titles, and no two share a line.
+    expect(edge.points, `${edge.source.id}->${edge.target.id}`).toHaveLength(2)
     for (let index = 1; index < edge.points.length; index++) {
       const a = edge.points[index - 1]!, b = edge.points[index]!
       for (const box of forbidden) {
+        const title = (box as { title?: number }).title
+        const besideTitle = title !== undefined && a.x === b.x && a.x > title && Math.min(a.y, b.y) <= box.y && Math.max(a.y, b.y) >= box.y + box.height
         const enters = a.x === b.x
           ? a.x > box.x && a.x < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height
           : a.y > box.y && a.y < box.y + box.height && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width
-        expect(enters, `${edge.source.id}->${edge.target.id} enters owned surface`).toBe(false)
+        expect(enters && !besideTitle, `${edge.source.id}->${edge.target.id} enters owned surface`).toBe(false)
       }
     }
   }
@@ -132,12 +141,11 @@ test.each(['elk'] as const)('composes row and column alignment before final %s r
   for (const edge of positioned.edges) {
     expect(edge.obstacleFree).toBe(true)
     expect(edge.placement).toBe('satisfied')
+    // On the contact up to rounding: an aligned target takes its source's line.
     for (const [endpoint, point] of [[edge.source, edge.points[0]!], [edge.target, edge.points.at(-1)!]] as const) {
       const node = byId.get(endpoint.id)!
-      expect(point).toEqual({
-        x: endpoint.side === 'L' ? node.x : endpoint.side === 'R' ? node.x + node.width : node.x + node.width / 2,
-        y: endpoint.side === 'T' ? node.y : endpoint.side === 'B' ? node.y + node.height : node.y + node.height / 2,
-      })
+      expect(point.x).toBeCloseTo(endpoint.side === 'L' ? node.x : endpoint.side === 'R' ? node.x + node.width : node.x + node.width / 2, 9)
+      expect(point.y).toBeCloseTo(endpoint.side === 'T' ? node.y : endpoint.side === 'B' ? node.y + node.height : node.y + node.height / 2, 9)
     }
   }
 })
@@ -178,11 +186,12 @@ test.each(['elk'] as const)('composes complete overlapping alignment components 
 test('selects only a completed Architecture artifact', () => {
   const model = parseArchitectureDiagram(toMermaidLines('architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'))
   const original = structuredClone(model), elk = graphPlacement.layoutElkGraphPlacementSync
-  // Corrupt the raw placement: actual header and route admission must reject
-  // the candidate before any selected decision escapes.
+  // Corrupt the raw placement: actual header admission must reject the
+  // candidate before any selected decision escapes. (A card placed in the band
+  // no longer serves: the frame refit keeps members below their header.)
   const producer = spyOn(graphPlacement, 'layoutElkGraphPlacementSync').mockImplementation((graph, options) => {
-    const placed = elk(graph, options), group = placed.groups.find(group => group.id === 'g')!
-    return { ...placed, nodes: placed.nodes.map(node => node.id === 'a' ? { ...node, y: group.y + 2 } : node) }
+    const placed = elk(graph, options)
+    return { ...placed, groups: placed.groups.map(group => group.id === 'g' ? { ...group, headerHeight: Number.NaN } : group) }
   })
   const decisions: GraphLayoutDecision[] = []
   try {

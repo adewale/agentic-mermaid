@@ -7,7 +7,7 @@ import { resolveC4Config, c4Appearance, effectiveC4Shape, type C4Config, type C4
 import { projectC4Graph, c4ElementText, c4BoundaryText, c4RelationshipText } from './projection.ts'
 import { placeC4Boxes, type C4Box } from './placement.ts'
 import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
-import { routeC4Pixels, c4StraightPairs } from './routing.ts'
+import { routeC4Pixels, c4StraightPairs, c4BoundaryTitleSpan } from './routing.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
@@ -103,7 +103,8 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   for (const node of nodes) Object.assign(node, placement.boxes.get(node.id))
   const roots: PositionedGroup[] = []
   for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id)); const parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
-  routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body))
+  const titles = new Map(body.boundaries.map(item => [item.id, c4BoundaryTitleSpan(placement.boxes.get(item.id)!, groups.get(item.id)!.labelBlock!.width, item.alignment, config.padding)]))
+  routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body), titles)
   placeC4PixelLabels({ nodes, groups: roots, edges }, style.lineWidth, body)
   const labelBoxes: PositionedNode[] = edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' }] : [] })
   const markerBoxes: PositionedNode[] = edges.flatMap(edge => c4MarkerRects(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const })))

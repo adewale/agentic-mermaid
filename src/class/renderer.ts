@@ -17,6 +17,7 @@ import { diagramTitleFields, FONT_SIZES, FONT_WEIGHTS, resolveRenderStyle, STROK
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import { CLASS_STYLE_DEFAULTS, CLS, classAnnotationBlock, classMemberBlock, classTextBlock } from './layout.ts'
+import { classNamespaceTitleBlock } from './owned-surfaces.ts'
 import { classRelationshipLineStyle } from './parser.ts'
 import { classRelationshipTerminalClearance, classCaptionAnchor, classCardinalityAnchor, classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
 import { decodeClassText, memberToString } from './text.ts'
@@ -233,7 +234,7 @@ function renderNamespaceBox<T>(marks: DrawingFactory<T>, ns: PositionedClassName
 
   // Header label (display label when given, else the segment name), wrapped
   // by layout when it is wider than the namespace.
-  const headerBlock = ns.labelBlock ?? classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', ns.width - 2 * style.groupLabelPaddingX)
+  const headerBlock = classNamespaceTitleBlock(ns, style)
   const headerText = headerBlock.text
   const headerTextColor = style.groupTextColor ?? 'var(--_text-sec)'
   children.push({
