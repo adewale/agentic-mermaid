@@ -9,6 +9,8 @@ import type { PositionedErDiagram, PositionedErRelationship } from '../er/types.
 import { toMermaidLines } from '../mermaid-source.ts'
 import { pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { visitSceneNodes } from '../scene/walk.ts'
+import type { SceneNode } from '../scene/ir.ts'
 
 const style = resolveRenderStyle({}, ER_STYLE_DEFAULTS)
 const relationship = (points: PositionedErRelationship['points'], label = 'owns'): PositionedErRelationship => ({
@@ -117,7 +119,8 @@ describe('ER label reservations and foreign shafts', () => {
     const projected = projectErPositioned({ positioned: placed, options: {} })
     const scene = lowerErScene({ positioned: placed, colors: { bg: '#ffffff', fg: '#222222' }, resolved: { renderOptions: options, styleFace } })
     for (const [index, rel] of placed.relationships.entries()) {
-      const mark = scene.parts.find(part => part.kind === 'text' && part.id.startsWith('rel-label:') && part.text === rel.label)
+      let mark: SceneNode | undefined
+      visitSceneNodes(scene.parts, part => { if (!mark && part.kind === 'text' && part.id.startsWith('rel-label:') && part.text === rel.label) mark = part })
       if (!mark || mark.kind !== 'text') throw new Error('relationship label must be painted')
       expect({ x: mark.x, y: mark.y }).toEqual(rel.finalLabelPosition!)
       expect(projected.edges![index]!.label).toEqual(expect.objectContaining({ x: f(mark.x), y: f(mark.y), text: rel.label }))

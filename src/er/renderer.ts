@@ -148,7 +148,7 @@ export function lowerErDrawing<T>(
     const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, labelPos.get(rel)))
+    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(rel)))
   }
 
   parts.push(marks.documentClose())
@@ -517,6 +517,7 @@ function renderRelationshipLabel<T>(
   style: ResolvedRenderStyle,
   styleFace: Readonly<InternalStyleFace> | undefined,
   sceneId: string,
+  relationshipId: string,
   at?: { x: number; y: number },
 ): T[] {
   if (!rel.label || rel.points.length < 2) {
@@ -530,10 +531,14 @@ function renderRelationshipLabel<T>(
   const metrics = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
   const displayLabel = metrics.text
 
+  // The pill and its text sit in one group that names the relationship they
+  // label, so each resolves to it through its nearest `data-id`.
+  const owner: SceneOwner = { id: sceneId, role: 'label' }
   // Background pill for readability
   const pill = marks.shape({
     id: `${sceneId}:bg`,
     role: 'chrome',
+    owner,
     geometry: erLabelPillGeometry(metrics, mid),
     paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '0.5' },
     channels,
@@ -543,6 +548,7 @@ function renderRelationshipLabel<T>(
   const label = marks.text({
     id: sceneId,
     role: 'label',
+    owner,
     text: displayLabel, block: metrics,
     x: mid.x,
     y: mid.y,
@@ -552,7 +558,15 @@ function renderRelationshipLabel<T>(
     channels,
   })
 
-  return [pill, label]
+  return [marks.group({
+    id: `${sceneId}:group`,
+    role: 'label',
+    owner: { id: relationshipId, role: 'relationship' },
+    open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-role="label">`,
+    close: '</g>',
+    channels,
+    children: [{ indent: 2, node: pill }, { indent: 2, node: label }],
+  })]
 }
 
 /**

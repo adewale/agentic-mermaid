@@ -908,7 +908,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
       nativeSceneRole('attribute', 'container', 'text'),
       nativeSceneRole('relationship', 'connector'),
       nativeSceneRole('cardinality', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
+      nativeSceneRole('label', 'container', 'text'),
     ],
     example: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }',
     editorExample: `erDiagram

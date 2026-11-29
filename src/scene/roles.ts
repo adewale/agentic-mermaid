@@ -108,7 +108,7 @@ export const BUILTIN_SCENE_ROLE_TRAITS: Readonly<Record<BuiltinSceneRole, SceneR
   'edge-label': traits('edge-label', TEXT_OR_GROUP, 'label'),
   group: traits('group', SHAPE_OR_GROUP, 'group', { domIdentity: true, sketch: 'shape' }),
   'group-header': traits('group-header', ANY_MARK, 'group', { sketch: 'shape', textHalo: true }),
-  label: traits('label', TEXT, 'label', { textHalo: true }),
+  label: traits('label', TEXT_OR_GROUP, 'label', { textHalo: true }),
   actor: traits('actor', SHAPE_OR_GROUP, 'node', { domIdentity: true, sketch: 'shape' }),
   lifeline: traits('lifeline', CONNECTOR_OR_GROUP, 'edge', { sketch: 'connector' }),
   activation: traits('activation', SHAPE_OR_GROUP, 'node', { domIdentity: true, sketch: 'shape' }),

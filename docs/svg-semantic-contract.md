@@ -83,7 +83,7 @@ Attachment intent remains family-owned:
 | Sequence messages | Arrow tips or cross centres attach to message endpoints; these are not a universal node-surface normal constraint. |
 | Gantt dependencies | Tip at the dependency route endpoint. |
 | Journey baseline | Free-ending axis marker, with its existing reference offset; no node-surface contact claim. |
-| ER relationships | Cardinalities are separate geometric glyphs, not SVG marker resources. Each glyph's lines and circles sit inside one `<g data-id="card:…">` that names its relationship (`data-owner-id`, `data-owner-role="relationship"`), its end (`data-end="start"` or `"end"`) and its entity (`data-endpoint`). |
+| ER relationships | Cardinalities are separate geometric glyphs, not SVG marker resources. Each glyph's lines and circles sit inside one `<g data-id="card:…">` that names its relationship (`data-owner-id`, `data-owner-role="relationship"`), its end (`data-end="start"` or `"end"`) and its entity (`data-endpoint`). Each relationship label's background pill and text sit inside one `<g data-id="rel-label:…" data-role="label">` that names its relationship the same way (`data-owner-id`, `data-owner-role="relationship"`). |
 
 Agreement between SVG and Scene does not prove that the family's authored
 geometry is correct. Family vector/raster tests still check visible attachment,

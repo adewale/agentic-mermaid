@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="951.768" height="158" viewBox="0 0 951.768 158" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-04xcf0m1epe8p6">
+<svg xmlns="http://www.w3.org/2000/svg" width="951.768" height="158" viewBox="0 0 951.768 158" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-00y2wi21pe84k9">
 <style>
-  svg.am-04xcf0m1epe8p6 { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  .am-04xcf0m1epe8p6 .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
-  svg.am-04xcf0m1epe8p6 {
+  svg.am-00y2wi21pe84k9 { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  .am-00y2wi21pe84k9 .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
+  svg.am-00y2wi21pe84k9 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #eaf2fb;
     --_text-sec:      #b8cfe6;
@@ -124,8 +124,12 @@
   <line x1="767.768" y1="72" x2="755.768" y2="79" stroke="#dbe9f7" stroke-width="1.25" />
   <line x1="751.768" y1="85" x2="751.768" y2="73" stroke="#dbe9f7" stroke-width="1.25" />
 </g>
-<rect x="270" y="68.85" width="41.726" height="20.3" rx="2" ry="2" fill="#123a63" stroke="#2c5075" stroke-width="0.5" />
-<text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="290.863" y="79" text-anchor="middle" font-size="11" font-weight="400" fill="#b8cfe6" data-prepared-text="true" dy="3.85" textLength="33.726" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">places</text>
-<rect x="631.726" y="68.85" width="50.042" height="20.3" rx="2" ry="2" fill="#123a63" stroke="#2c5075" stroke-width="0.5" />
-<text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="656.747" y="79" text-anchor="middle" font-size="11" font-weight="400" fill="#b8cfe6" data-prepared-text="true" dy="3.85" textLength="42.042" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">contains</text>
+<g data-id="rel-label:CUSTOMER-ORDER#0" data-owner-id="rel:CUSTOMER-ORDER#0" data-owner-role="relationship" data-role="label">
+  <rect x="270" y="68.85" width="41.726" height="20.3" rx="2" ry="2" fill="#123a63" stroke="#2c5075" stroke-width="0.5" />
+  <text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="290.863" y="79" text-anchor="middle" font-size="11" font-weight="400" fill="#b8cfe6" data-prepared-text="true" dy="3.85" textLength="33.726" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">places</text>
+</g>
+<g data-id="rel-label:ORDER-LINE_ITEM#0" data-owner-id="rel:ORDER-LINE_ITEM#0" data-owner-role="relationship" data-role="label">
+  <rect x="631.726" y="68.85" width="50.042" height="20.3" rx="2" ry="2" fill="#123a63" stroke="#2c5075" stroke-width="0.5" />
+  <text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="656.747" y="79" text-anchor="middle" font-size="11" font-weight="400" fill="#b8cfe6" data-prepared-text="true" dy="3.85" textLength="42.042" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">contains</text>
+</g>
 </svg>

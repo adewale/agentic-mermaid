@@ -76,6 +76,30 @@ describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
     for (const [relation, id] of cases) expect(ids([relation])).toEqual([id])
   })
 
+  it.each([{}, { style: 'hand-drawn' }])('every relationship label element resolves to its relationship (%j)', options => {
+    // Parallel labels between one pair and a delimiter-bearing endpoint name.
+    const source = 'erDiagram\nCUSTOMER ||--o{ ORDER : places\nCUSTOMER ||--o{ ORDER : returns\nORDER ||--|{ "LINE-ITEM" : contains'
+    const dom = new JSDOM(renderMermaidSVG(source, options), { contentType: 'image/svg+xml' })
+    try {
+      const document = dom.window.document as Document
+      const relationships = new Map([...document.querySelectorAll('[data-role="relationship"]')].map(carrier => [carrier.getAttribute('data-id'), carrier.getAttribute('data-label')]))
+      expect([...relationships.values()].sort()).toEqual(['contains', 'places', 'returns'])
+      const owners = [...document.querySelectorAll('text')].filter(text => relationships.size && [...relationships.values()].includes(text.textContent))
+      expect(owners).toHaveLength(3)
+      for (const text of owners) {
+        const group = text.parentElement!.closest('[data-id]')!
+        expect(group.getAttribute('data-id')).toMatch(/^rel-label:/)
+        expect(group.getAttribute('data-owner-role')).toBe('relationship')
+        expect(relationships.get(group.getAttribute('data-owner-id'))).toBe(text.textContent)
+        // Every element drawn for the label (its pill and its text) is inside that group.
+        const drawn = [...group.querySelectorAll('*')].filter(element => !['tspan', 'g'].includes(element.tagName))
+        expect(drawn.map(element => element.tagName).sort()).toEqual(['rect', 'text'])
+        for (const element of drawn) expect(element.parentElement!.closest('[data-id]')).toBe(group)
+      }
+      expect(new Set(owners.map(text => text.parentElement!.closest('[data-id]')!.getAttribute('data-id'))).size).toBe(3)
+    } finally { dom.window.close() }
+  })
+
   it('the parent endpoint remains distinct through parsing, editing, writing and both renderers', () => {
     const source = 'erDiagram\nPROJECT u--o{ TEAM_MEMBER : "parent"'
     const parsed = parseRegisteredMermaid(source)

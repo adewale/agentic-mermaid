@@ -215,6 +215,15 @@ const descriptorData = Object.freeze({
       "evidence": [
         "src/__tests__/section-a-family-descriptor-conformance.test.ts"
       ]
+    },
+    {
+      "role": "label",
+      "primitive": "container",
+      "applicability": "applicable",
+      "realization": "native",
+      "evidence": [
+        "src/__tests__/section-a-family-descriptor-conformance.test.ts"
+      ]
     }
   ],
   "example": "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }"
