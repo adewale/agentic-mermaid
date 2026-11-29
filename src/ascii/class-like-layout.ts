@@ -28,7 +28,14 @@ export interface TerminalBox extends TerminalBounds {
    * through, perpendicular to it and never at a corner, and only when one of
    * the route's endpoints lies inside; every other route keeps out of it. */
   encloses?: ReadonlySet<string>
+  /** A container whose border is a divider (a Swimlane lane): every route
+   * crosses it only straight through, perpendicular to it and never at a
+   * corner, so no route runs along it and reads as the border. */
+  crossedOnly?: boolean
 }
+/** The route cell a relation's caption is first sought beside, in place of
+ * its route's middle cell; undefined keeps the middle. */
+export type CaptionAnchor = (relation: BoxRelation, points: readonly Readonly<GridCoord>[]) => Readonly<GridCoord> | undefined
 export interface BoxRelation {
   id: string
   from: string
@@ -249,7 +256,7 @@ const overlaps = (a: TerminalBounds, b: TerminalBounds): boolean => a.x < b.x + 
  * marker exits, all text rectangles and earlier routes are allocated here.
  * Family code supplies its own boxes, labels and endpoint marker semantics.
  */
-export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = []): BoxRoute[] {
+export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor): BoxRoute[] {
   const byId = new Map(boxes.map(box => [box.id, box]))
   const member = busOf(buses)
   const counts = faceCounts(relations, direction, byId, buses), cursors = new Map<string, number>()
@@ -345,7 +352,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const acrossBands = bandCells.size ? (fromX: number, fromY: number, toX: number, toY: number): boolean => fromX === toX || (!bandCells.has(fromX * 0x4000000 + fromY) && !bandCells.has(toX * 0x4000000 + toY)) : undefined
   // Enclosing borders: the container's index and the step axis that may
   // cross each border cell (1 horizontal, 2 vertical, 0 none at a corner).
-  const enclosures = geometry.filter(box => box.container && box.encloses)
+  const enclosures = geometry.filter(box => box.container && (box.encloses || box.crossedOnly))
   const borderCells = new Map<number, { frame: number; axis: number }>()
   enclosures.forEach((box, frame) => {
     const right = box.x + box.width - 1, bottom = box.y + box.height - 1
@@ -354,7 +361,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   })
   const stepPolicy = (relation: BoxRelation): RouteStep | undefined => {
     if (!borderCells.size) return acrossBands
-    const entered = enclosures.map(box => box.encloses!.has(relation.from) || box.encloses!.has(relation.to))
+    const entered = enclosures.map(box => !box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to))
     const crosses = (key: number, axis: number): boolean => {
       const border = borderCells.get(key)
       return !border || (entered[border.frame]! && border.axis === axis)
@@ -740,7 +747,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     record(points)
     retireReservations(source, target)
     if (plan.loop !== undefined) for (const point of points) loopCells.add(gridKey(point))
-    const label = (plan.loop === undefined ? undefined : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [points[Math.floor(points.length / 2)]!, source, target])
+    const label = (plan.loop === undefined ? undefined : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [captionAnchor?.(relation, points) ?? points[Math.floor(points.length / 2)]!, source, target])
     routes[relationIndex] = sealRoute({ relation, source, target, points, ...(label ? { label } : {}), ...(fromLabel ? { fromLabel } : {}), ...(toLabel ? { toLabel } : {}) })
   }
   return routes
@@ -759,14 +766,14 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
  * routes with TerminalBoxRouteUnavailable, which widens them as a failed
  * search does; `fanning` names the relations whose faces may form fans.
  */
-export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[] } = {}): BoxRoute[] {
+export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[]; captionAnchor?: CaptionAnchor } = {}): BoxRoute[] {
   const work: RouteSearchWork = { pops: 0, limit: TERMINAL_ROUTE_SEARCH_LIMIT }
   const first: number[] = []
   for (let channel = 0; ; channel = channel ? channel * 2 : 4) {
     const { boxes, obstacles } = layout(channel)
     work.margin = channel
     try {
-      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses)
+      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses, options.captionAnchor)
       options.accept?.(routes)
       return routes
     } catch (error) {

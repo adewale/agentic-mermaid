@@ -488,6 +488,40 @@ test.each([
   }
 })
 
+// mermaid#8568 in terminal output drew each lane as its own box with a gap
+// between, ran the StatusSeeker -> Tech Lead hand-off down the Tech Lead
+// lane's frame, and seated its "Yes" beside another edge's arrowhead. The
+// lanes now tile one pool sharing their dividers (official #10 across a
+// vertical flow), every route crosses a lane border in one cell at a time,
+// and a caption lies in a lane its hand-off joins.
+test.each([false, true].flatMap(useAscii => [['mermaid-8568', useAscii], ['official #10', useAscii]] as const))('terminal Swimlane lanes share dividers that routes only cross: %s (ASCII=%s)', (name, useAscii) => {
+  const input = name === 'mermaid-8568' ? readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8')
+    : extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#10')!.source
+  const result = renderMermaidASCIIWithReceipt(input, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+  expect(result.receipt.layoutCertification?.status).toBe('passed')
+  const regions = terminalDocumentOf(result)!.regions(), lanes = regions.filter(region => region.kind === 'subgraph' && !region.parentId)
+  const vertical = name === 'official #10'
+  for (let index = 1; index < lanes.length; index++) {
+    const [previous, lane] = [lanes[index - 1]!, lanes[index]!]
+    if (vertical) expect(lane.canvasColStart, `${lane.id} shares its divider`).toBe(previous.canvasColEnd - 1)
+    else expect(lane.canvasRow, `${lane.id} shares its divider`).toBe(previous.canvasRow + previous.rowSpan! - 1)
+  }
+  const laneOf = (id: string) => { const node = regions.find(region => region.kind === 'node' && region.id === id)!; return lanes.find(lane => vertical ? node.canvasColStart >= lane.canvasColStart && node.canvasColStart < lane.canvasColEnd : node.canvasRow >= lane.canvasRow && node.canvasRow < lane.canvasRow + lane.rowSpan!)! }
+  for (const edge of regions.filter(region => region.kind === 'edge')) {
+    for (const lane of lanes) {
+      const borders = vertical ? [lane.canvasColStart, lane.canvasColEnd - 1] : [lane.canvasRow, lane.canvasRow + lane.rowSpan! - 1]
+      // A route along a border would own more than one cell of it.
+      const along = vertical ? borders.map(column => edge.ownedCellSpans!.filter(span => span.start <= column && column < span.end).map(span => span.row)).filter(rows => rows.some(row => rows.includes(row + 1)))
+        : borders.map(row => edge.ownedCellSpans!.filter(span => span.row === row && span.end - span.start > 1)).filter(spans => spans.length)
+      expect(along, `${edge.id} along ${lane.id}'s border`).toEqual([])
+    }
+    const cells = edge.authoredTextCells ?? []
+    if (!cells.length) continue
+    const joined = [laneOf(edge.from!), laneOf(edge.to!)]
+    expect(cells.every(cell => joined.some(lane => vertical ? cell.column > lane.canvasColStart && cell.column < lane.canvasColEnd - 1 : cell.row > lane.canvasRow && cell.row < lane.canvasRow + lane.rowSpan! - 1)), `${edge.id} caption in a lane it joins`).toBe(true)
+  }
+})
+
 // Official #5: the return "Fix issues -> Do work" ran 12px inside the pool's
 // top edge, as near the frame as the tasks, so it read as a second frame line.
 test.each(['LR', 'RL', 'TB', 'BT'] as const)('a %s return along its lane runs nearer its tasks than the lane frame', direction => {

@@ -84,8 +84,13 @@ turn to each other, side by side, their captions one after the other along
 the step. Parallel handoffs between lanes, pairs between lanes further apart,
 and pairs whose direct routes would cross, or whose captions find no seat
 clear of the other route, run on their own channels round the outside. Terminal
-layout owns cell-space lanes, parent regions and endpoint-connected handoffs
-independently of pixel placement.
+output places tasks on the same steps and tracks as the SVG (one grid), in
+cells: the lanes tile one pool frame, each sharing one divider with the next,
+every route crosses a lane or nested group border straight through and never
+runs along it, a lane's title rows are crossed, never travelled, and a
+hand-off across further lanes seeks its caption in the lane it joins. Cell
+geometry, parent regions and endpoint-connected handoffs stay the terminal
+adapter's own.
 
 ## Executable evidence
 
