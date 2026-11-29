@@ -1,20 +1,25 @@
 // The findings every quality tool reports for one layout, scored by this
 // checkout's measureQuality so two revisions are judged by one scorer.
 
-import { measureQuality } from '../../src/agent/index.ts'
+import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 
-/** Misleading-route classes, caption conflicts and hidden label text: each is
- * a reader-visible defect on a real diagram (docs/contributing/diagram-quality.md,
- * "What we detect"). */
-export const FINDINGS = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps'] as const
+/** Misleading-route classes, caption conflicts and hidden label text: each
+ * makes a reader believe something false or lose content
+ * (docs/contributing/diagram-quality.md, "What we detect"). */
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps'] as const
+/** Placement defects: every route and label is still truthful, but the
+ * drawing is harder to read than its structure allows. Ranked after crossings. */
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch'] as const
+export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
 export interface Score extends Record<Finding, number> { crossings: number; bends: number; area: number }
 
 /** What the scorer reads besides the layout: the rendered SVG, for paint the
- * layout does not retain (icon and image glyphs). */
-export interface ScoreInput { svg?: string }
+ * layout does not retain (icon and image glyphs), and the source, for the
+ * authored direction and Flowchart edge lengths. */
+export interface ScoreInput { svg?: string; source?: string }
 
 /** Families that paint an icon or image glyph inside a node beside its label.
  * The tools render the SVG only for these, to read the glyph boxes. */
@@ -159,6 +164,151 @@ export function labelInkOverlaps(layout: RenderedLayout, glyphs: readonly Painte
   return count
 }
 
+type Direction = 'TB' | 'BT' | 'LR' | 'RL'
+const HEADER_DIRECTION = /^(?:flowchart|graph|swimlane-beta)\s+(TB|TD|BT|LR|RL)\b/
+const DIRECTION_STATEMENT = /^direction\s+(TB|TD|BT|LR|RL)\b/
+
+/** The source's statement lines: no front matter, init directives or comments. */
+const statements = (source: string) => source.replace(/\r\n/g, '\n').replace(/^\s*---\n[\s\S]*?\n---\n/, '').replace(/%%\{[\s\S]*?\}%%/g, '')
+  .split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%'))
+
+/** The diagram-level direction the author wrote: a Flowchart or Swimlane
+ * header direction, or a top-level `direction` statement (State, Class, ER).
+ * Undefined when the author wrote none, so a family default is never judged. */
+export function authoredDirection(source: string): Direction | undefined {
+  const lines = statements(source)
+  const header = lines[0]?.match(HEADER_DIRECTION)?.[1]
+  if (header) return header === 'TD' ? 'TB' : header as Direction
+  let depth = 0
+  for (const line of lines.slice(1)) {
+    const statement = depth === 0 ? line.match(DIRECTION_STATEMENT)?.[1] : undefined
+    if (statement) return statement === 'TD' ? 'TB' : statement as Direction
+    depth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0)
+  }
+  return undefined
+}
+
+/** A box's near and far edge along the flow, both growing in the authored direction. */
+const flowExtent = (direction: Direction) => (n: Box): [number, number] =>
+  direction === 'TB' ? [n.y, n.y + n.h] : direction === 'BT' ? [-(n.y + n.h), -n.y] : direction === 'LR' ? [n.x, n.x + n.w] : [-(n.x + n.w), -n.x]
+
+/** Layered graph families, whose ranks run along the authored direction. */
+const LAYERED = new Set(['flowchart', 'state', 'class', 'er'])
+
+/** Parents whose free children are drawn on different ranks. A child is free
+ * when every other predecessor sits wholly before the first child rank, so
+ * nothing but the parent fixes its rank. Children are compared only with
+ * siblings in the same group whose edges from the parent are drawn forward and
+ * are alike: the same Flowchart length (`-->` against `--->`) and all labelled
+ * or all unlabelled. A child that also depends on a sibling has that sibling
+ * as a predecessor at the child rank, so it is not free and may sit lower. A
+ * split is a free child whose extent along the flow starts at or after the far
+ * edge of the first free child. Counts parents with a split. */
+export function siblingRowSplit(layout: RenderedLayout, source = ''): number {
+  if (!LAYERED.has(layout.kind)) return 0
+  const extent = flowExtent(authoredDirection(source) ?? 'TB')
+  const lengths = new Map<string, number>()
+  if (layout.kind === 'flowchart') {
+    const parsed = parseRegisteredMermaid(source)
+    const body = parsed.ok ? parsed.value.body : undefined
+    if (body?.kind === 'flowchart') for (const e of body.graph.edges) {
+      const key = `${e.source}->${e.target}`
+      lengths.set(key, Math.max(lengths.get(key) ?? 1, e.length ?? 1))
+    }
+  }
+  const nodes = new Map(layout.nodes.map(node => [node.id, node]))
+  const visible = layout.edges.filter(edge => edge.from !== edge.to && edge.visibility !== 'hidden' && nodes.has(edge.from) && nodes.has(edge.to))
+  const predecessors = new Map<string, string[]>()
+  for (const edge of visible) predecessors.set(edge.to, [...predecessors.get(edge.to) ?? [], edge.from])
+  let count = 0
+  for (const parent of new Set(visible.map(edge => edge.from))) {
+    const parentFar = extent(nodes.get(parent)!)[1]
+    const groups = new Map<string, Set<string>>()
+    for (const edge of visible) {
+      if (edge.from !== parent || extent(nodes.get(edge.to)!)[0] < parentFar) continue
+      const key = `${nodes.get(edge.to)!.parentId ?? ''}|${lengths.get(`${parent}->${edge.to}`) ?? 1}|${!!edge.label?.text}`
+      groups.set(key, (groups.get(key) ?? new Set()).add(edge.to))
+    }
+    for (const children of groups.values()) {
+      if (children.size < 2) continue
+      const top = Math.min(...[...children].map(id => extent(nodes.get(id)!)[0]))
+      const free = [...children].filter(id => (predecessors.get(id) ?? []).every(p => p === parent || extent(nodes.get(p)!)[1] <= top))
+      if (free.length < 2) continue
+      const first = free.map(id => extent(nodes.get(id)!)).reduce((a, b) => (b[0] < a[0] ? b : a))
+      if (free.some(id => extent(nodes.get(id)!)[0] >= first[1])) count++
+    }
+  }
+  return count
+}
+
+/** Families whose edges are directed flow, so the authored direction says
+ * which way a reader follows them. Class and ER relations are read both ways. */
+const FLOW = new Set(['flowchart', 'state', 'swimlane'])
+
+/** Nodes inside a Flowchart or Swimlane subgraph that declares its own
+ * direction, keyed to the outermost such subgraph: edges between them follow
+ * that direction, not the diagram's. */
+function ownDirectionScopes(layout: RenderedLayout, source: string): Map<string, string> {
+  const open: string[] = [], own = new Set<string>()
+  for (const line of statements(source)) {
+    const subgraph = line.match(/^subgraph\s+"?([^\s["]+)/)?.[1]
+    if (subgraph) open.push(subgraph)
+    else if (/^end\b/.test(line)) open.pop()
+    else if (open.length && DIRECTION_STATEMENT.test(line)) own.add(open[open.length - 1]!)
+  }
+  const parents = new Map(layout.groups.map(group => [group.id, group.parentId]))
+  const scopes = new Map<string, string>()
+  for (const node of layout.nodes) {
+    let scope: string | undefined
+    for (let group = node.parentId; group; group = parents.get(group)) if (own.has(group)) scope = group
+    if (scope) scopes.set(node.id, scope)
+  }
+  return scopes
+}
+
+/** The strongly connected component of each node over visible non-loop edges. */
+function components(layout: RenderedLayout): Map<string, number> {
+  const out = new Map<string, string[]>()
+  for (const e of layout.edges) if (e.from !== e.to && e.visibility !== 'hidden') out.set(e.from, [...out.get(e.from) ?? [], e.to])
+  const index = new Map<string, number>(), low = new Map<string, number>(), component = new Map<string, number>()
+  const stack: string[] = [], onStack = new Set<string>()
+  let next = 0, count = 0
+  const visit = (v: string): void => {
+    index.set(v, next); low.set(v, next++); stack.push(v); onStack.add(v)
+    for (const w of out.get(v) ?? []) {
+      if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)) } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!))
+    }
+    if (low.get(v) === index.get(v)) { let w: string; do { w = stack.pop()!; onStack.delete(w); component.set(w, count) } while (w !== v); count++ }
+  }
+  for (const node of layout.nodes) if (!index.has(node.id)) visit(node.id)
+  return component
+}
+
+/** Edges that do not advance in the authored direction, when they are at
+ * least half of the edges that should. Only edges outside cycles are judged
+ * (any order of a cycle's edges is legitimate), and only between nodes that
+ * no own-direction subgraph holds together. An edge advances when its target
+ * starts at or after its source's far edge along the flow. The diagram is
+ * flagged when at most half advance and at least two do not; the count is the
+ * edges that do not. A family default direction is never judged. */
+export function directionMismatch(layout: RenderedLayout, source = ''): number {
+  const direction = FLOW.has(layout.kind) ? authoredDirection(source) : undefined
+  if (!direction) return 0
+  const extent = flowExtent(direction)
+  const nodes = new Map(layout.nodes.map(node => [node.id, node]))
+  const scopes = ownDirectionScopes(layout, source), component = components(layout)
+  let advancing = 0, other = 0
+  for (const edge of layout.edges) {
+    const from = nodes.get(edge.from), to = nodes.get(edge.to)
+    if (!from || !to || edge.from === edge.to || edge.visibility === 'hidden') continue
+    if (component.get(edge.from) === component.get(edge.to)) continue
+    if (scopes.has(edge.from) && scopes.get(edge.from) === scopes.get(edge.to)) continue
+    if (extent(to)[0] >= extent(from)[1] - 0.5) advancing++
+    else other++
+  }
+  return other >= 2 && advancing <= other ? other : 0
+}
+
 /** Families whose edges are not routed connectors: Sankey draws flows as
  * ribbons that cross by design, and sequence and ZenUML messages are straight
  * runs that start and end on lifelines and activation bars. Route findings do
@@ -178,10 +328,15 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     cornerEnds: q.routeClearance?.cornerEnds ?? 0,
     captionConflicts: q.labelConflicts?.total ?? 0,
     labelInkOverlaps: labelInkOverlaps(layout, input.svg && GLYPH_FAMILIES.has(layout.kind) ? paintedGlyphs(input.svg) : []),
+    siblingRowSplit: siblingRowSplit(layout, input.source),
+    directionMismatch: directionMismatch(layout, input.source),
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),
   }
 }
 
-export const findingCount = (s: Score): number => FINDINGS.reduce((sum, key) => sum + s[key], 0)
+const total = (keys: readonly Finding[]) => (s: Score): number => keys.reduce((sum, key) => sum + s[key], 0)
+export const findingCount = total(FINDINGS)
+export const misleadingCount = total(MISLEADING)
+export const placementCount = total(PLACEMENT)

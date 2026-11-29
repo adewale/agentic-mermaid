@@ -94,6 +94,20 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 Crossings and bends are reported beside these. They matter, but they mislead
 less than a contact.
 
+### Placement findings
+
+These defects mislead no one: every route and label is still truthful. They
+make a drawing harder to read than its structure allows, which is what a
+reader notices first when comparing two renderers side by side. They are
+quality-tool findings for judging real diagrams, not part of the declared
+objective or of certification. Each is computed in `eval/quality/score.ts`
+from the layout and the source.
+
+| Finding | What the reader sees | Definition |
+|---|---|---|
+| `siblingRowSplit` | children of one parent drawn on different ranks for no structural reason (mermaid#6138: two of Store's four children a rank lower) | Flowchart, State, Class, ER. Among one parent's children in the same group, drawn forward, with alike edges (same Flowchart length, all labelled or all unlabelled), a child is *free* when every other predecessor sits wholly before the first child rank. A parent counts once when a free child starts at or after the far edge of the first free child. A child that depends on a sibling has a predecessor at the child rank, so it may sit lower. |
+| `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (official Swimlane examples #6, #9, #12: `swimlane-beta LR` drawn down the page) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow. Flagged when at most half advance and at least two do not; the count is the edges that do not. |
+
 ## 4. Tools
 
 | Command | Question it answers | When |
@@ -106,7 +120,8 @@ less than a contact.
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
 
 `quality:impact` ranks a changed diagram by misleading findings, then crossings,
-then bends, the same order as section 2. Both sides are scored by this
+then placement findings, then bends, the order of section 2 with placement
+between the crossings it costs less than and the bends it costs more than. Both sides are scored by this
 checkout's scorer, so a scorer change does not masquerade as a layout change.
 
 ## 5. Adding a real diagram

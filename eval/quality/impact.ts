@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { realDiagrams, type RealDiagram } from './real-diagrams.ts'
-import { FINDINGS, GLYPH_FAMILIES, findingCount, paintedGlyphs, score, type Score } from './score.ts'
+import { FINDINGS, GLYPH_FAMILIES, misleadingCount, paintedGlyphs, placementCount, score, type Score } from './score.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
@@ -80,17 +80,19 @@ try {
     const h = head[d.id]!, o = then[d.id]!
     if (h.error || o.error) { if (h.error !== o.error) { if (h.error) worse++; else better++; rows.push(`| ${d.id} | ${h.error ? 'worse' : 'better'} | ${o.error ? 'error' : 'lays out'} → ${h.error ? `error: ${h.error.slice(0, 80)}` : 'lays out'} | |`) }; continue }
     if (digest(h) === digest(o)) continue
-    const [sh, so] = [score(h.layout!, h), score(o.layout!, o)]
+    const [sh, so] = [score(h.layout!, { ...h, source: d.source }), score(o.layout!, { ...o, source: d.source })]
     const moved = ([...FINDINGS, 'crossings', 'bends'] as (keyof Score)[]).filter(key => sh[key] !== so[key])
     const delta = moved.map(key => `${key} ${so[key]} → ${sh[key]}`).join(', ') || 'geometry only'
-    // Misleading findings first, then crossings, then bends: a reader is misled
-    // by a touch or shared run before a crossing slows them down.
-    const order = (s: Score) => [findingCount(s), s.crossings, s.bends]
+    // Misleading findings first, then crossings, then placement findings, then
+    // bends: a reader is misled by a touch, a shared run or hidden text before
+    // a crossing slows them down, and a crossing costs more than a sibling on
+    // the wrong rank or a flow drawn along the other axis.
+    const order = (s: Score) => [misleadingCount(s), s.crossings, placementCount(s), s.bends]
     const verdict = order(sh).map((n, i) => Math.sign(n - order(so)[i]!)).find(sign => sign !== 0) ?? 0
     if (verdict < 0) better++; else if (verdict > 0) worse++
     rows.push(`| ${d.id} | ${verdict < 0 ? 'better' : verdict > 0 ? 'worse' : 'even'} | ${delta} | ${d.url ?? ''} |`)
   }
-  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${rows.length} (${better} better, ${worse} worse by findings, then crossings, then bends).\n`)
+  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${rows.length} (${better} better, ${worse} worse by misleading findings, then crossings, then placement findings, then bends).\n`)
   if (rows.length) console.log(['| diagram | verdict | change (other → this checkout) | issue |', '|---|---|---|---|', ...rows].join('\n'))
   else console.log('No real diagram changes: this difference serves only synthetic inputs.')
 } catch (error) {
