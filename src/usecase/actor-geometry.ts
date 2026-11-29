@@ -84,12 +84,19 @@ export function actorEnvelopeSide(node: PositionedNode, point: Point): PortSide 
 export function attachUsecaseActor(node: PositionedNode, glyph: UsecaseActorGlyph, points: Point[], start: boolean, side: PortSide, index: number, count: number): { points: Point[]; attachment: UsecaseActorAttachment } {
   const ordered = start ? points : [...points].reverse(), endpoint = ordered[0]!, top = glyph.head.cy - glyph.head.r, cx = glyph.head.cx
   let point: Point, adapter: Point[], facing: PortSide = side
-  if (side === 'N') {
+  // A route that leaves the envelope's top or bottom beside the figure and
+  // its caption (placement packs routes into a narrow channel that way under
+  // a look's larger sizes) keeps its own vertical leg: the figure meets it
+  // from that side, rather than climbing to the envelope's edge and running
+  // along it to the leg (official usecase.md#4 under status-dashboard).
+  const reach = Math.max((node.labelBlock?.width ?? 0) / 2, 15 + glyph.strokeHalf) + 1
+  const beside = (side === 'N' || side === 'S') && Math.abs(endpoint.x - cx) > reach
+  if (side === 'N' && !beside) {
     const radius = glyph.head.r + glyph.strokeHalf, dx = radius * 0.8 * (2 * (index + 1) / (count + 1) - 1), escapeY = Math.min(node.y, glyph.head.cy - radius)
     point = { x: cx + dx, y: glyph.head.cy - Math.sqrt(radius ** 2 - dx ** 2) }
     adapter = [point, { x: point.x, y: escapeY }, { x: endpoint.x, y: escapeY }]
   } else {
-    if (side === 'S') facing = endpoint.x < cx || endpoint.x === cx && index % 2 ? 'W' : 'E'
+    if (side === 'S' || side === 'N') facing = endpoint.x < cx || endpoint.x === cx && index % 2 ? 'W' : 'E'
     const y = side === 'S' ? top + 37 + 12 * (index + 1) / (count + 1) : actorSideHeights(top, count, endpoint.y)[index]!
     const xs: number[] = []
     const radius = glyph.head.r + glyph.strokeHalf
@@ -103,7 +110,7 @@ export function attachUsecaseActor(node: PositionedNode, glyph: UsecaseActorGlyp
     }
     point = { x: facing === 'E' ? Math.max(...xs) : Math.min(...xs), y }
     const padding = Math.max(0, (node.width - (node.labelBlock?.width ?? node.width)) / 2)
-    const escapeX = facing === 'E' ? Math.max(point.x + 1, node.x + node.width - padding * (index + 1) / (count + 1)) : Math.min(point.x - 1, node.x + padding * (index + 1) / (count + 1))
+    const escapeX = beside ? endpoint.x : facing === 'E' ? Math.max(point.x + 1, node.x + node.width - padding * (index + 1) / (count + 1)) : Math.min(point.x - 1, node.x + padding * (index + 1) / (count + 1))
     adapter = [point, { x: escapeX, y }, { x: escapeX, y: endpoint.y }, endpoint]
   }
   const portId = `actor:${side}:${facing}:${index}`

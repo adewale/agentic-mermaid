@@ -136,7 +136,10 @@ test.each([
 // block.md#0 and #22 did so in accessible-high-contrast until db1bae463
 // linked blocks through facing faces in every look. Official
 // stateDiagram.md#13's routes leave a choice diamond and run 3px below its
-// box, where the diamond draws no side.
+// box, where the diamond draws no side. Official usecase.md#4's Hollow and
+// Icon routes left their actors' envelopes through the bottom and top in
+// status-dashboard and ran along them to their own vertical legs; the figure
+// now meets such a leg from the side.
 test('a route along its own end\'s border is a border run, in the look that draws it', () => {
   const runs = (id: string, look?: string) => {
     const source = id.startsWith('fixture/') ? readFileSync(new URL(`../../eval/layout-compare/fixtures/${id.slice(8)}.mmd`, import.meta.url), 'utf8') : official.get(id)!
@@ -150,4 +153,5 @@ test('a route along its own end\'s border is a border run, in the look that draw
   expect(runs('fixture/mermaid-5060')).toEqual([[], 0])
   expect(runs('fixture/mermaid-5060', 'status-dashboard')).toEqual([['A->B'], 1])
   expect(runs('official/state:stateDiagram.md#13')).toEqual([[], 0])
+  for (const look of [undefined, 'status-dashboard']) expect([look, runs('official/usecase:usecase.md#4', look)]).toEqual([look, [[], 0]])
 })
