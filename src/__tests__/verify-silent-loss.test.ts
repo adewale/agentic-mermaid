@@ -105,7 +105,6 @@ describe('render-parity gate (RENDER_FAILED)', () => {
   // rejects. A clean verify must prove the diagram actually renders.
   test('unrenderable sources flip ok with RENDER_FAILED naming what to fix', () => {
     const nesting = DIAGRAM_WORK_LIMITS.nesting + 1
-    const themeCss = '%%{init: {"themeCSS": ".node rect { fill: red }"}}%%\nflowchart LR\n  A --> B'
     const cases = [
       { source: 'quadrantChart\n  title T\n  x-axis L --> R\n  y-axis B --> T2\n  Company A: 0.8, 0.75', origin: 'source' }, // missing [x, y] brackets
       { source: 'architecture-beta\n  service a(database)[A]\n  end', origin: 'source' }, // stray end
@@ -122,8 +121,6 @@ describe('render-parity gate (RENDER_FAILED)', () => {
       { source: '---\nconfig:\n  themeVariables:\n    fontFamily: "Inter, sans-serif;"\n---\nsequenceDiagram\n  A->>B: hi', origin: 'config' },
       // The authored config envelope a flowchart-like canonical body drops
       // still governs render, so verify must check it too.
-      { source: themeCss, origin: 'config' },
-      { source: themeCss, renderOptions: { security: 'strict' }, origin: 'config' },
       { source: '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\nclassDiagram\n  class A', origin: 'config' },
       { source: '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\nflowchart LR\n  A --> B\n  A --> C', origin: 'source' },
       // Sources the render-path parsers refuse before any layout.
@@ -142,7 +139,7 @@ describe('render-parity gate (RENDER_FAILED)', () => {
   })
 
   test.each([
-    ['refused config', '%%{init: {"themeCSS": ".node rect { fill: red }"}}%%\nflowchart LR\n'],
+    ['refused config', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\nflowchart LR\n'],
     ['a layout past the canvas cap', '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\nflowchart LR\n  A --> C\n'],
   ])('a render that fails over %s still reports the body\'s own findings', (_case, head) => {
     const label = 'x'.repeat(80)

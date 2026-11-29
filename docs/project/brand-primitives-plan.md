@@ -957,7 +957,7 @@ is used.
 - Every first- or third-party backend result passes through one fail-closed
   `OutputSecurityPolicy`: active content is rejected in every mode and strict
   mode additionally rejects every external reference. Raw Mermaid `themeCSS`
-  is diagnosed before rendering because selectors can escape an imported SVG;
+  is never applied (drawn without, and diagnosed) because selectors can escape an imported SVG;
   declarative StyleSpec is the safe replacement. The gate validates without
   rewriting XML, approved resources are embedded or integrity-checked, and
   backend trust never bypasses it.

@@ -82,9 +82,8 @@ afterAll(async () => {
 })
 
 describe('Trusted Types + strict CSP browser verification', () => {
-  it('rejects raw Mermaid themeCSS before producing strict SVG', () => {
-    expect(() => renderMermaidSVG(HOSTILE_SOURCE, { security: 'strict' }))
-      .toThrow('Raw Mermaid themeCSS is not allowed in strict security mode')
+  it('drops raw Mermaid themeCSS before producing strict SVG', () => {
+    expect(renderMermaidSVG(HOSTILE_SOURCE, { security: 'strict' })).toBe(strictSvg)
   })
 
   it('strict SVG can be inserted with a TrustedHTML policy and makes no external requests', async () => {

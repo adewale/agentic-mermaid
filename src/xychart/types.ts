@@ -162,8 +162,6 @@ export interface ResolvedXYChartConfig {
 export interface XYChartTheme {
   /** Background override from Mermaid theme variables */
   backgroundColor?: string
-  /** Raw Mermaid theme CSS appended to the SVG style block */
-  themeCss?: string
   /** Chart title color */
   titleColor?: string
   /** X-axis label color */

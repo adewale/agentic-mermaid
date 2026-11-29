@@ -877,9 +877,10 @@ describeBrowser('website browser accessibility smoke', () => {
     expect(result.executed).toBeUndefined()
     expect(result.activeElements).toBe(0)
     expect(result.eventHandlers).toBe(0)
-    expect(result.status).toBe('Error')
-    expect(result.hasSvg).toBe(false)
-    expect(result.html).toContain('Raw Mermaid themeCSS is not allowed in strict security mode')
+    // Raw themeCSS is dropped, never applied: the diagram draws without it.
+    expect(result.status).toBe('OK')
+    expect(result.hasSvg).toBe(true)
+    expect(result.html).not.toContain('__shareConfigRan')
     expect(result.html).not.toContain('evil.invalid')
     expect(result.html).not.toContain('fonts.googleapis.com')
     await page.close()
@@ -954,8 +955,9 @@ describeBrowser('website browser accessibility smoke', () => {
       status: document.querySelector('#status-text')?.textContent,
       html: document.querySelector('#preview-inner')?.innerHTML ?? '',
     }))
-    expect(result).toMatchObject({ executed: null, marker: false, hasSvg: false, status: 'Error' })
-    expect(result.html).toContain('Raw Mermaid themeCSS is not allowed in strict security mode')
+    // Raw themeCSS is dropped, never applied: the chart draws without it.
+    expect(result).toMatchObject({ executed: null, marker: false, hasSvg: true, status: 'OK' })
+    expect(result.html).not.toContain('share-link-xss')
     await page.close()
   }, 30_000)
 

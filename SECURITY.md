@@ -50,6 +50,13 @@ gate or an agent self-check after rendering.
   directives do not emit clickable external links into our SVG.
 - **No arbitrary `<image>`.** We do not render image-shaped nodes that load
   external bitmaps.
+- **Raw Mermaid `themeCSS` is never applied.** Its selectors can reach outside
+  an SVG imported into a host page, and its text can smuggle markup into a
+  `<style>` block. The renderer drops it (from frontmatter, init directives or
+  `mermaidConfig`) and draws the diagram without it. `verify` and the MCP/CLI
+  render tools name the field as `INEFFECTIVE_CONFIG` `themeCSS`, as does
+  `onConfigDiagnostic` for a `mermaidConfig` the caller passed.
+  Use a declarative `StyleSpec` (the `style` option) for appearance changes.
 - **Deterministic renderer, no ambient network or code execution.** SVG/ASCII
   rendering is pure-functional TypeScript with no DOM, no `eval`, no network,
   and no user-controlled filesystem access. PNG rendering may read bundled

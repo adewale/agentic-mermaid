@@ -391,14 +391,14 @@ describe('hosted pure tools', () => {
     expect(response?.error?.message).toContain('arguments.theme')
   })
 
-  test('render_svg rejects raw theme CSS instead of rewriting active content', async () => {
+  test('render_svg draws without raw theme CSS and names the dropped field', async () => {
     const injected = '@import url(https://evil.example/font.css);</style><svg id="hosted-xss" onload="globalThis.pwned=1"></svg><style>'
     const source = `%%{init: ${JSON.stringify({ themeCSS: injected })}}%%\nxychart-beta\n  x-axis [A, B]\n  y-axis 0 --> 10\n  bar [1, 2]`
     const payload = payloadOf(await handleHostedRequest(call('render_svg', { source }), makeContext()))
-    expect(payload.ok).toBe(false)
-    expect(payload.isError).toBe(true)
-    expect(payload.error).toEqual({ code: 'RENDER_FAILED', origin: 'config', message: expect.stringContaining('themeCSS is not allowed in strict security mode') })
-    expect(payload).not.toHaveProperty('svg')
+    expect(payload.ok).toBe(true)
+    expect(payload.svg).toContain('<svg')
+    for (const marker of ['evil.example', 'hosted-xss', 'onload', 'pwned']) expect(payload.svg).not.toContain(marker)
+    expect(payload.warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'themeCSS' }))
   })
 
   test('render tools expose source config diagnostics instead of dropping them', async () => {
@@ -413,9 +413,10 @@ describe('hosted pure tools', () => {
   })
 
   test('render tools on every surface report config warnings for the mermaidConfig the caller passed', async () => {
-    const mermaidConfig = { theme: 'darkk', flowchart: { madeUpKey: 1 } }
+    const mermaidConfig = { theme: 'darkk', themeCSS: '.node rect { fill: red }', flowchart: { madeUpKey: 1 } }
     const expected = [
       expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'theme' }),
+      expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'themeCSS' }),
       expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'flowchart.madeUpKey' }),
     ]
     const surfaces: Array<[string, unknown]> = []

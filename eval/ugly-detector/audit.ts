@@ -57,9 +57,8 @@ function officialSkipReason(source: string): string | undefined {
   try {
     const layout = layoutMermaid(parsed.value)
     if (layout.nodes.length === 0 && layout.edges.length === 0 && layout.groups.length === 0) return 'declares options only; nothing is drawn'
-    renderMermaidSVG(source)
-  } catch (error) {
-    if (error instanceof Error && error.name === 'RenderConfigError') return `refused by the default security mode (${error.message.split(';')[0]})`
+  } catch {
+    // A failed layout is audited (and reported) as a render failure.
   }
   return undefined
 }

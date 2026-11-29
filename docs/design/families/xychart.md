@@ -131,9 +131,9 @@ Current SVG rendering decisions:
   values an authored range leaves outside it (bars stop at its edge; line
   points are drawn past the plot)
 - `useMaxWidth` / `useWidth` control responsive root SVG sizing
-- `themeCSS` remains accounted for by the parser but is diagnosed at the public
-  render boundary; raw selectors can escape an imported SVG, so authors use a
-  declarative `StyleSpec` instead
+- `themeCSS` is never applied: raw selectors can escape an imported SVG, so the
+  chart draws without it, verify names it (`INEFFECTIVE_CONFIG` `themeCSS`), and
+  authors use a declarative `StyleSpec` instead
 - series colors come from the shared theme accent unless Mermaid frontmatter provides `plotColorPalette`
 
 ## Compatibility Notes

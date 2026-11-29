@@ -218,7 +218,7 @@ xychart
     expect(svg).not.toContain('max-width:')
   })
 
-  it('diagnoses raw Mermaid themeCSS instead of importing host-page selectors', () => {
+  it('drops raw Mermaid themeCSS instead of importing host-page selectors', () => {
     const source = `---
 config:
   themeCSS: |
@@ -227,9 +227,9 @@ config:
 xychart
   title Revenue
   bar [10, 20]`
-    // The family adapter still accounts for Mermaid's syntax; the canonical
-    // public output boundary owns the security diagnosis.
-    expect(render(source)).toContain('.xychart-title { letter-spacing: 0.08em; }')
-    expect(() => renderMermaidSVG(source)).toThrow('themeCSS is not allowed in default security mode')
+    // Neither the family adapter nor the public boundary copies the selectors;
+    // verify names the dropped field (INEFFECTIVE_CONFIG themeCSS).
+    expect(render(source)).not.toContain('letter-spacing')
+    expect(renderMermaidSVG(source)).toBe(renderMermaidSVG('xychart\n  title Revenue\n  bar [10, 20]'))
   })
 })

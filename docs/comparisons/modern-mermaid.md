@@ -126,10 +126,10 @@ are corpus-run costs with cache effects, not isolated cold-call latency.
 | zenuml | 32 | 0 | 0 | 0 |
 
 The two Modern-only occurrences, `gantt.md:657` and `gantt.md:697`, are the
-**same source** containing raw `config.themeCSS`. Agentic deliberately rejects
-it in default security mode with `RenderConfigError`, recommending a declarative
-StyleSpec. This is a security-policy difference, not evidence of missing Gantt
-geometry. Modern's older dependency also rejects newer Architecture row/column
+**same source** containing raw `config.themeCSS`. At the time of this run
+Agentic rejected it with `RenderConfigError`; it now draws the chart without the
+CSS and names the dropped field (`INEFFECTIVE_CONFIG` `themeCSS`). This was a
+security-policy difference, not evidence of missing Gantt geometry. Modern's older dependency also rejects newer Architecture row/column
 syntax and the `datastore` flowchart shape. Both Mermaid dependencies fail the
 two remote-image occurrences in this blocked-network run. ZenUML requires an
 unregistered external diagram integration here; zero does not mean the upstream

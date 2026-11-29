@@ -11,6 +11,15 @@ import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.
 const svgDocument = (body: string, attributes = '') =>
   `<svg xmlns="http://www.w3.org/2000/svg"${attributes}>${body}</svg>`
 
+/** Raw Mermaid themeCSS is dropped, never applied: the render succeeds and is
+ * byte-identical to the same chart without the config block. */
+function expectThemeCssDropped(source: string, withoutCss: string, security?: 'default' | 'strict'): string {
+  const svg = renderMermaidSVG(source, security ? { security } : {})
+  expect(svg).toBe(renderMermaidSVG(withoutCss, security ? { security } : {}))
+  expect(verifyNoExternalRefs(svg)).toEqual({ ok: true, refs: [] })
+  return svg
+}
+
 describe('public SVG emission defaults', () => {
   test.each(['cold', 'warm'] as const)('%s rendering ignores inherited presentation defaults', phase => {
     const program = `
@@ -117,7 +126,7 @@ describe('#7645/#7695 strict security mode', () => {
     expect(flow).not.toMatch(/javascript\s*:/i)
     expect(verifyNoExternalRefs(flow)).toEqual({ ok: true, refs: [] })
 
-    expect(() => renderMermaidSVG(`---
+    expectThemeCssDropped(`---
 config:
   themeCSS: |
     @import url(https://evil.example/x.css);
@@ -129,11 +138,11 @@ config:
 ---
 xychart
   title Revenue
-  bar [10, 20]`, { security: 'strict' })).toThrow('Raw Mermaid themeCSS is not allowed in strict security mode')
+  bar [10, 20]`, 'xychart\n  title Revenue\n  bar [10, 20]', 'strict')
   })
 
-  test('strict mode rejects CSS fetches without protocol slashes and relative fetches', () => {
-    expect(() => renderMermaidSVG(`---
+  test('strict mode drops CSS fetches without protocol slashes and relative fetches', () => {
+    expectThemeCssDropped(`---
 config:
   themeCSS: |
     </style><style>
@@ -141,7 +150,7 @@ config:
     .xychart-bar { fill: url(/root-relative.svg); stroke: url(relative.svg); }
 ---
 xychart
-  bar [10, 20]`, { security: 'strict' })).toThrow('Raw Mermaid themeCSS is not allowed in strict security mode')
+  bar [10, 20]`, 'xychart\n  bar [10, 20]', 'strict')
 
     expect(verifyNoExternalRefs('<svg><style>rect{fill:url(http:evil.example/x)}</style></svg>').ok).toBe(false)
     expect(verifyNoExternalRefs('<svg><style>rect{fill:url(relative.svg)}</style></svg>').ok).toBe(false)
@@ -150,14 +159,16 @@ xychart
     expect(verifyNoExternalRefs('<svg><text>label url(relative.svg)</text></svg>').ok).toBe(true)
   })
 
-  test('strict mode rejects even non-fetching raw themeCSS so selectors cannot escape into the host page', () => {
-    expect(() => renderMermaidSVG(`---
+  test('every mode drops even non-fetching raw themeCSS so selectors cannot escape into the host page', () => {
+    const source = `---
 config:
   themeCSS: |
     body { display: none !important; }
 ---
 xychart
-  bar [1, 2]`, { security: 'strict' })).toThrow('Raw Mermaid themeCSS is not allowed in strict security mode')
+  bar [1, 2]`
+    expect(expectThemeCssDropped(source, 'xychart\n  bar [1, 2]', 'strict')).not.toContain('display: none')
+    expect(expectThemeCssDropped(source, 'xychart\n  bar [1, 2]')).not.toContain('display: none')
   })
 
   test('strict validation preserves authored CSS-like text instead of rewriting the XML', () => {
@@ -167,15 +178,15 @@ xychart
     expect(strict).toContain('\\41')
     expect(strict).toBe(ordinary)
     expect(() => verifyNoExternalRefs('<svg><script><script>x</script></script><rect/></svg>')).not.toThrow()
-    expect(() => renderMermaidSVG(`---
+    expectThemeCssDropped(`---
 config:
   themeCSS: </style><script>x</script><style>
 ---
 xychart
-  bar [1]`, { security: 'strict' })).toThrow('themeCSS is not allowed in strict security mode')
+  bar [1]`, 'xychart\n  bar [1]', 'strict')
   })
 
-  test('all modes reject active-content tags injected through raw themeCSS', () => {
+  test('all modes drop active-content tags injected through raw themeCSS', () => {
     const source = `---
 config:
   themeCSS: |
@@ -183,8 +194,8 @@ config:
 ---
 xychart
   bar [10, 20]`
-    expect(() => renderMermaidSVG(source)).toThrow('themeCSS is not allowed in default security mode')
-    expect(() => renderMermaidSVG(source, { security: 'strict' })).toThrow('themeCSS is not allowed in strict security mode')
+    expectThemeCssDropped(source, 'xychart\n  bar [10, 20]')
+    expectThemeCssDropped(source, 'xychart\n  bar [10, 20]', 'strict')
   })
 
   test('all modes reject active CSS schemes split by a CSS line continuation', () => {
@@ -295,13 +306,13 @@ xychart
   })
 
   test('strict mode rejects entity-obfuscated active URLs and SVG animation sinks', () => {
-    expect(() => renderMermaidSVG(`---
+    expectThemeCssDropped(`---
 config:
   themeCSS: |
     </style><a href="javascript&amp;#x3a;alert(1)">X</a><animate attributeName="href" values="#safe;javascript&amp;#x3a;alert(2)"/><style>
 ---
 xychart
-  bar [10, 20]`, { security: 'strict' })).toThrow('Raw Mermaid themeCSS is not allowed in strict security mode')
+  bar [10, 20]`, 'xychart\n  bar [10, 20]', 'strict')
   })
 
   test('escaped tag-like label text stays text while real active elements fail closed', () => {

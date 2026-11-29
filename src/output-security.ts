@@ -475,13 +475,6 @@ function unsafeActiveCssScan(scan: string): boolean {
   return false
 }
 
-/** Raw Mermaid themeCSS is compatibility input, not a safe extensibility API. */
-export function validateRawThemeCss(value: unknown, mode: OutputSecurityMode): string | undefined {
-  if (value === undefined || value === '') return undefined
-  if (typeof value !== 'string') return 'Mermaid themeCSS must be a string'
-  return `Raw Mermaid themeCSS is not allowed in ${mode} security mode because selectors can escape an imported SVG; use a declarative StyleSpec`
-}
-
 interface SecurityFindings {
   readonly active: readonly string[]
   readonly refs: readonly string[]

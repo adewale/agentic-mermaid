@@ -240,7 +240,7 @@ type MermaidRuntimeConfig = {
   sequence?: { [key: string]: MermaidConfigValue | undefined; actorMargin?: number; width?: number; height?: number; diagramMarginX?: number; diagramMarginY?: number; messageMargin?: number; noteMargin?: number; activationWidth?: number; showSequenceNumbers?: boolean }
   useMaxWidth?: boolean
   useWidth?: number
-  /** Recognized for upstream accounting but public renderers reject raw CSS; use StyleSpec. */
+  /** Recognized for upstream accounting but never applied: renderers draw without it and verify names it; use StyleSpec. */
   themeCSS?: string
 }
 

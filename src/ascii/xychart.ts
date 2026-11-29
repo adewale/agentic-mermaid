@@ -184,7 +184,7 @@ function reportXYChartProjections(document: TerminalDocument, chart: XYChart): v
         : !!chart[name].title && axis?.showTitle !== false
       if (!visible) continue
     }
-    project(field === 'themeCss' ? 'themeCSS' : `themeVariables.xyChart.${field}`, value, 'the shared terminal theme palette; SVG background, per-axis paints and CSS are not applied')
+    project(`themeVariables.xyChart.${field}`, value, 'the shared terminal theme palette; SVG background and per-axis paints are not applied')
   }
 }
 
