@@ -256,7 +256,7 @@ const overlaps = (a: TerminalBounds, b: TerminalBounds): boolean => a.x < b.x + 
  * marker exits, all text rectangles and earlier routes are allocated here.
  * Family code supplies its own boxes, labels and endpoint marker semantics.
  */
-export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor): BoxRoute[] {
+export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor, clearOfCards = false): BoxRoute[] {
   const byId = new Map(boxes.map(box => [box.id, box]))
   const member = busOf(buses)
   const counts = faceCounts(relations, direction, byId, buses), cursors = new Map<string, number>()
@@ -443,6 +443,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const loopLabels: TerminalBounds[] = [], loopCells = new Set<string>()
   const ring = (bounds: TerminalBounds) => Array.from({ length: (bounds.width + 2) * (bounds.height + 2) }, (_, i) => ({ x: bounds.x - 1 + (i % (bounds.width + 2)), y: bounds.y - 1 + Math.floor(i / (bounds.width + 2)) }))
     .filter(cell => cell.x < bounds.x || cell.x >= bounds.x + bounds.width || cell.y < bounds.y || cell.y >= bounds.y + bounds.height)
+  /** The blank ring round each card (not a container frame). */
+  const cardRings = clearOfCards ? geometry.filter(box => !box.container).map(box => ({ id: box.id, ring: ring(box).filter(cell => cell.x >= 0 && cell.y >= 0).map(gridKey) })) : []
   /** The next free nested slot outside each card's right-bottom corner. */
   const loopSlot = new Map<string, { x: number; y: number }>()
   /**
@@ -777,8 +779,12 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       return null
     }
     const path = () => clearAxis() ?? staircase() ?? getPath(occupied, sourceExit, targetExit, preferred[source.side], policy, work)
-    // A searched self-loop first keeps a blank cell from every loop label.
-    const halo = plan.loop === undefined ? [] : loopLabels.flatMap(ring).map(gridKey).filter(key => !occupied.has(key))
+    // With `clearOfCards` a route first keeps a blank cell from every card it
+    // does not join (a line along an unrelated card's border reads as
+    // circling it); a searched self-loop first keeps one from every loop
+    // label.
+    const exits = new Set([gridKey(sourceExit), gridKey(targetExit)])
+    const halo = (plan.loop !== undefined ? loopLabels.flatMap(ring).map(gridKey) : cardRings.filter(card => card.id !== relation.from && card.id !== relation.to).flatMap(card => card.ring)).filter(key => !occupied.has(key) && !exits.has(key))
     for (const key of halo) occupied.set(key, blocker)
     let middle = exitsClear ? path() : null
     for (const key of halo) occupied.delete(key)
@@ -825,14 +831,14 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
  * routes with TerminalBoxRouteUnavailable, which widens them as a failed
  * search does; `fanning` names the relations whose faces may form fans.
  */
-export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[]; captionAnchor?: CaptionAnchor } = {}): BoxRoute[] {
+export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[]; captionAnchor?: CaptionAnchor; clearOfCards?: boolean } = {}): BoxRoute[] {
   const work: RouteSearchWork = { pops: 0, limit: TERMINAL_ROUTE_SEARCH_LIMIT }
   const first: number[] = []
   for (let channel = 0; ; channel = channel ? channel * 2 : 4) {
     const { boxes, obstacles } = layout(channel)
     work.margin = channel
     try {
-      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses, options.captionAnchor)
+      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses, options.captionAnchor, options.clearOfCards)
       options.accept?.(routes)
       return routes
     } catch (error) {

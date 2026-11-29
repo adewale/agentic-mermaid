@@ -232,6 +232,8 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     for (const frame of groupFrames) frame.headerLabel = { x: frame.x + 1, y: frame.y, width: Math.max(0, ...frame.labelLines.map(visualWidth)) + 2, height: frame.labelLines.length }
   }
   }
+  // A relationship keeps off the cards it does not join where it can (grouped
+  // official #18 ran "title2" -> C2 along C1's border and up its side).
   const routes = allocateChannelledBoxRoutes(next => {
   channel = next
   allocateEntities()
@@ -248,7 +250,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     allocateEntities()
   }
   return { boxes: [...placed.values(), ...groupFrames] }
-  }, relations, direction, { buses }), doc = new TerminalDocument()
+  }, relations, direction, { buses, clearOfCards: true }), doc = new TerminalDocument()
   for (const group of [...groupFrames].reverse()) {
     const owner = doc.element({ id: group.id, kind: 'cluster', parent: group.parentId === undefined ? undefined : { id: group.parentId, kind: 'cluster' }, members: group.members })
     paintTerminalFrame(doc, group, owner, config.useAscii)

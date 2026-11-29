@@ -94,22 +94,35 @@ describe('ER terminal relationship clearance (B05/ER5)', () => {
   // Official ER #0 drew "uses" all the way round LINE-ITEM and #11 framed
   // PERSON with "is" and "makes": cards were placed in source order, so
   // related cards sat diagonally apart with unrelated cards between them.
-  // Every render also began with four blank margin rows.
-  test('official ER examples route no relationship round an unrelated card', () => {
-    const examples = extractOfficialCorpus().filter(fence => fence.family === 'er' && !/\bsubgraph\b/.test(fence.source))
-    expect(examples.length).toBeGreaterThan(10)
+  // Every render also began with four blank margin rows. Grouped #18 ran
+  // "title2" -> C2 along C1's bottom border and up its side (#2 and #3 ran
+  // PRODUCT -> LINE_ITEM along ORDER once the gaps held their captions): a
+  // line keeps a blank cell from every card it does not join, and crosses
+  // only the group frames it enters.
+  test('official ER examples route no relationship round or along an unrelated card', () => {
+    const examples = extractOfficialCorpus().filter(fence => fence.family === 'er')
+    expect(examples.filter(fence => /\bsubgraph\b/.test(fence.source)).length).toBeGreaterThan(3)
     for (const { id, source } of examples) for (const useAscii of [false, true]) {
       const { ascii, regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
       expect({ id, useAscii, firstRow: (ascii.split('\n')[0] ?? '').trim() !== '' }).toEqual({ id, useAscii, firstRow: true })
-      const nodes = regions.filter(region => region.kind === 'node')
+      const nodes = regions.filter(region => region.kind === 'node'), frames = regions.filter(region => region.kind === 'cluster')
+      const parent = new Map(regions.filter(region => region.kind !== 'edge').map(region => [region.id, region.parentId]))
+      const lineage = (id: string): string[] => { const ids = [id]; for (let at = parent.get(id); at; at = parent.get(at)) ids.push(at); return ids }
+      const bounds = (region: AsciiRegion) => ({ id: region.id, left: region.canvasColStart, right: region.canvasColEnd - 1, top: region.canvasRow, bottom: region.canvasRow + (region.rowSpan ?? 1) - 1 })
       for (const edge of regions.filter(region => region.kind === 'edge')) {
-        const spans = edge.ownedCellSpans ?? []
-        if (!spans.length) continue
-        const top = Math.min(...spans.map(span => span.row)), bottom = Math.max(...spans.map(span => span.row))
-        const left = Math.min(...spans.map(span => span.start)), right = Math.max(...spans.map(span => span.end))
-        const enclosed = nodes.filter(node => node.id !== edge.from && node.id !== edge.to
-          && node.canvasRow >= top && node.canvasRow + (node.rowSpan ?? 1) - 1 <= bottom && node.canvasColStart >= left && node.canvasColEnd <= right)
-        expect({ id, useAscii, edge: edge.id, enclosed: enclosed.map(node => node.id) }).toEqual({ id, useAscii, edge: edge.id, enclosed: [] })
+        const text = new Set((edge.authoredTextCells ?? []).map(cell => `${cell.column},${cell.row}`))
+        const cells = (edge.ownedCellSpans ?? []).flatMap(span => Array.from({ length: span.end - span.start }, (_, i) => ({ x: span.start + i, y: span.row }))).filter(cell => !text.has(`${cell.x},${cell.y}`))
+        if (!cells.length) continue
+        const top = Math.min(...cells.map(cell => cell.y)), bottom = Math.max(...cells.map(cell => cell.y))
+        const left = Math.min(...cells.map(cell => cell.x)), right = Math.max(...cells.map(cell => cell.x))
+        const joined = new Set([...lineage(edge.from!), ...lineage(edge.to!)])
+        const unrelated = nodes.filter(node => !joined.has(node.id)).map(bounds)
+        const enclosed = unrelated.filter(node => node.top >= top && node.bottom <= bottom && node.left >= left && node.right <= right)
+        const beside = unrelated.filter(node => cells.some(({ x, y }) => ((x === node.left - 1 || x === node.right + 1) && y >= node.top && y <= node.bottom) || ((y === node.top - 1 || y === node.bottom + 1) && x >= node.left && x <= node.right)))
+        const crossed = frames.filter(frame => !joined.has(frame.id)).map(bounds)
+          .filter(frame => cells.some(({ x, y }) => ((x === frame.left || x === frame.right) && y >= frame.top && y <= frame.bottom) || ((y === frame.top || y === frame.bottom) && x >= frame.left && x <= frame.right)))
+        expect({ id, useAscii, edge: edge.id, enclosed: enclosed.map(node => node.id), beside: beside.map(node => node.id), crossed: crossed.map(frame => frame.id) })
+          .toEqual({ id, useAscii, edge: edge.id, enclosed: [], beside: [], crossed: [] })
       }
     }
   })
