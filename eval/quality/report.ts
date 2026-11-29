@@ -11,7 +11,12 @@
 // placement defect (siblings split across ranks, flow drawn along the wrong
 // axis). Start improvement work here, not from generated graphs.
 //
-//   bun run quality:report [--all] [--json out.json]
+// `--look <name>` lays out and renders every diagram in a registered look
+// (accessible-high-contrast, architectural-plan, ...): a look that changes
+// sizes, padding, fonts or strokes changes the layout, and can draw a defect
+// the default style does not.
+//
+//   bun run quality:report [--all] [--json out.json] [--look <name>]
 // ============================================================================
 
 import { writeFileSync } from 'node:fs'
@@ -22,14 +27,16 @@ import { FINDINGS, findingCount, score, type Score } from './score.ts'
 
 interface Row { id: string; url?: string; error?: string; uncertified?: string; score?: Score }
 
+const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
+const look = arg('--look')
 const paint = await paintedTextApi()
 const rows: Row[] = []
 for (const diagram of await realDiagrams()) {
   try {
-    const { layout, receipt } = layoutMermaidWithReceipt(diagram.source)
+    const { layout, receipt } = layoutMermaidWithReceipt(diagram.source, look ? { style: [look] } : {})
     const certification = receipt?.layoutCertification
     const geometry = certification && 'geometry' in certification ? certification.geometry : undefined
-    const { svg, painting } = paint(diagram.source)
+    const { svg, painting } = paint(diagram.source, { look })
     rows.push({ id: diagram.id, url: diagram.url, score: score(layout, { svg, painting, source: diagram.source }),
       ...(geometry ? { uncertified: [...new Set(geometry.violations.map(v => v.kind))].join(', ') } : {}) })
   } catch (error) {
@@ -37,12 +44,12 @@ for (const diagram of await realDiagrams()) {
   }
 }
 
-const json = process.argv.indexOf('--json')
-if (json > 0) writeFileSync(process.argv[json + 1]!, JSON.stringify(rows, null, 2))
+const json = arg('--json')
+if (json) writeFileSync(json, JSON.stringify(rows, null, 2))
 
 const flagged = rows.filter(row => row.error || row.uncertified || (row.score && findingCount(row.score) > 0))
 const shown = process.argv.includes('--all') ? rows : flagged
-console.log(`Real diagrams: ${rows.length} (${rows.filter(r => r.url).length} from user issues). With a finding: ${flagged.length}.\n`)
+console.log(`Real diagrams: ${rows.length} (${rows.filter(r => r.url).length} from user issues)${look ? `, in the ${look} look` : ''}. With a finding: ${flagged.length}.\n`)
 console.log(`| diagram | ${FINDINGS.join(' | ')} | crossings | note |`)
 console.log(`|---|${FINDINGS.map(() => '---:').join('|')}|---:|---|`)
 for (const row of shown) {

@@ -54,10 +54,16 @@ type Api = {
   visitTypedPathSegments: typeof import('../../src/scene/bounds.ts').visitTypedPathSegments
 }
 
+/** What a render may vary besides the source: a registered look (a style
+ * name such as `accessible-high-contrast`), which can change sizes, padding,
+ * fonts and strokes, and so the layout. */
+export interface PaintOptions { look?: string }
+
 /** A function that renders one source with the renderer of the checkout at
  * `root` and returns its SVG (renderMermaidSVG's output with
- * `embedFontImport: false`) and its painting. */
-export async function paintedTextApi(root = ROOT): Promise<(source: string) => { svg: string; painting: Painting }> {
+ * `embedFontImport: false`, and `style: [look]` when a look is given) and its
+ * painting. */
+export async function paintedTextApi(root = ROOT): Promise<(source: string, options?: PaintOptions) => { svg: string; painting: Painting }> {
   await import(`${root}/src/index.ts`)
   const api: Api = {
     ...await import(`${root}/src/agent/render-input.ts`),
@@ -68,9 +74,9 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string) => {
     ...await import(`${root}/src/scene/inspection.ts`),
     ...await import(`${root}/src/scene/bounds.ts`),
   }
-  return source => {
+  return (source, options = {}) => {
     const input = api.prepareRenderInput(source)
-    const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false }, 'svg', undefined, input.resolutionOptions)
+    const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
     const layout = api.positionFamilyForNativeRender(request)
     const capture = api.createScenePartCapture()
     const { svg } = api.renderPositionedMermaidSVG(request, layout, [], capture)

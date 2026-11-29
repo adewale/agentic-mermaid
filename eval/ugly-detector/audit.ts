@@ -6,10 +6,16 @@
  *   bun run eval/ugly-detector/audit.ts            # audit, summary + hard findings
  *   bun run eval/ugly-detector/audit.ts --verbose  # also list soft findings
  *   bun run eval/ugly-detector/audit.ts --json      # machine-readable report
+ *   bun run eval/ugly-detector/audit.ts --shard 1/4 # every 4th diagram, from the first
+ *   bun run eval/ugly-detector/audit.ts --strict-looks  # also fail on hard findings under a look
  *
- * Exit code is non-zero if any HARD finding is present, so it doubles as a CI
- * gate. SVG is authoritative; PNG inherits SVG structure plus a pixel sanity
- * pass; terminal outputs are fidelity-degraded glyph-grid checks.
+ * Exit code is non-zero if any HARD finding in the default style, or any
+ * render/corpus error, is present, so it doubles as a CI gate. Real diagrams
+ * are audited again in each look of AUDIT_LOOKS (SVG and structure only);
+ * their hard findings are reported apart and fail the command only with
+ * --strict-looks until the defects they name are fixed. SVG is
+ * authoritative; PNG inherits SVG structure plus a pixel sanity pass;
+ * terminal outputs are fidelity-degraded glyph-grid checks.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
@@ -27,6 +33,8 @@ import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
 import { ownBorderRuns } from '../quality/score.ts'
+import { issueUrl } from '../quality/real-diagrams.ts'
+import { inferBackend, resolveStyleStack } from '../../src/scene/style-registry.ts'
 
 /** Renders the SVG with the painting the text checks read. */
 const paint = await paintedTextApi()
@@ -41,7 +49,21 @@ export interface Diagram {
   name: string
   source: string
   terminalOptions?: { paddingX: number; paddingY: number }
+  /** A registered look the diagram is rendered in (the default style when absent). */
+  look?: string
 }
+
+/** Looks the real diagrams are audited in besides the default style. A look
+ * that changes only paint (colours, rough strokes, fills: hand-drawn,
+ * excalidraw, pen-and-ink, freehand, watercolor) lays out every real diagram
+ * as the default does, so it is not audited. Of the ten looks that change
+ * layout inputs (font size, weight, case or face, padding, bend radius,
+ * stroke width), these five are the smallest set that draws every hard
+ * defect any of the ten draws and the default does not, measured over the
+ * real diagrams at 65fe0379b (docs/design/system/ugly-layouts.md, "Looks"):
+ * the largest sizes and heaviest strokes, a dark dashboard with uppercase
+ * group titles, thin 0.8px strokes, a hand-lettered face, and serif labels. */
+export const AUDIT_LOOKS = ['accessible-high-contrast', 'status-dashboard', 'look:tufte', 'chalkboard', 'publication-figure'] as const
 
 function filesUnder(dir: string, extension: string): string[] {
   return readdirSync(dir, { withFileTypes: true })
@@ -96,6 +118,11 @@ export function collectCorpusDiagrams(): Diagram[] {
     if (skip) officialSkipped.push(`${fence.id}: ${skip}`)
     else out.push({ corpus: 'official', name: fence.id, source: fence.source })
   }
+  // The real diagrams (official examples and fixtures from users' issues or
+  // repository files, eval/quality/real-diagrams.ts) again in each audited
+  // look: a look that changes sizes, padding or strokes changes the layout.
+  const real = out.filter(d => d.corpus === 'official' || (d.corpus === 'fixtures' && d.name.startsWith('layout-compare/fixtures/') && issueUrl(d.source)))
+  for (const look of AUDIT_LOOKS) for (const d of real) out.push({ corpus: `look:${look.replace(/^look:/, '')}`, name: d.name, source: d.source, look })
   for (const sub of ['ascii', 'unicode'] as const) {
     const dir = join(root, 'src', '__tests__', 'testdata', sub)
     for (const path of filesUnder(dir, '.txt')) {
@@ -111,6 +138,12 @@ export function collectCorpusDiagrams(): Diagram[] {
   return out
 }
 
+/** The look draws with a rough or freehand backend. */
+const sketched = (look: string | undefined) => {
+  const spec = look ? resolveStyleStack([look]) : undefined
+  return !!spec && inferBackend(spec) !== 'default'
+}
+
 interface StructuralAdmission { source: 'rendered-layout'; nodes: number; edges: number; groups: number }
 export interface Result {
   d: Diagram
@@ -121,12 +154,12 @@ export interface Result {
   svgMarkupAdmission?: { nodes: number; edges: number }
 }
 
-function inspectRenderedLayout(source: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string } {
+function inspectRenderedLayout(source: string, look?: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string } {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) return { findings: [], error: parsed.error.map(error => error.message).join('; ') }
   let layout: ReturnType<typeof layoutMermaid>
   try {
-    layout = layoutMermaid(parsed.value)
+    layout = layoutMermaid(parsed.value, look ? { style: [look] } : {})
   } catch (error) {
     return { findings: [], error: String(error) }
   }
@@ -168,7 +201,7 @@ export function auditOne(d: Diagram): Result[] {
   // Every registered family admits its renderer-owned RenderedLayout for
   // family-generic finite/path/shared-label checks. The SVG parser adds deeper
   // mark-level checks where the markup carries the flowchart node/edge shape.
-  const structure = inspectRenderedLayout(d.source)
+  const structure = inspectRenderedLayout(d.source, d.look)
   let svg = ''
   let markup = { nodes: 0, edges: 0 }
   let svgError: string | undefined = structure.error
@@ -176,9 +209,11 @@ export function auditOne(d: Diagram): Result[] {
   try {
     // renderMermaidSVG(d.source, { embedFontImport: false }), with the Scene
     // ownership and text lines it was written from.
-    const rendered = paint(d.source)
+    const rendered = paint(d.source, { look: d.look })
     svg = rendered.svg
-    const parsedSvg = parseSvg(svg)
+    // A sketched look draws node outlines as rough strokes the markup adapter
+    // cannot read back, so only its structure and painting are audited.
+    const parsedSvg = sketched(d.look) ? { nodes: [], edges: [] } : parseSvg(svg)
     markup = { nodes: parsedSvg.nodes.length, edges: parsedSvg.edges.length }
     svgFindings = [...svgFindings, ...detect(parsedSvg), ...detectText(rendered.painting)]
   } catch (error) {
@@ -193,6 +228,9 @@ export function auditOne(d: Diagram): Result[] {
     ...(structure.admission ? { structuralAdmission: structure.admission } : {}),
     svgMarkupAdmission: markup,
   })
+  // A look changes the graphical layout and paint only: the PNG is a raster
+  // of that SVG, and terminal output does not read the look.
+  if (d.look) return res
 
   // PNG (raster of the SVG: inherit structural findings + pixel sanity pass)
   if (svg) {
@@ -230,12 +268,17 @@ export function auditOne(d: Diagram): Result[] {
 
 function main(): void {
   const args = process.argv.slice(2)
-  const verbose = args.includes('--verbose'), asJson = args.includes('--json')
-  const diagrams = collectCorpusDiagrams()
+  const verbose = args.includes('--verbose'), asJson = args.includes('--json'), strictLooks = args.includes('--strict-looks')
+  const shard = args[args.indexOf('--shard') + 1]?.match(/^(\d+)\/(\d+)$/)
+  if (args.includes('--shard') && (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) { console.error('usage: --shard <k>/<n>, 1 <= k <= n'); process.exit(2) }
+  const diagrams = collectCorpusDiagrams().filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1)
   const all: Result[] = []
   for (const d of diagrams) all.push(...auditOne(d))
 
-  const hard = all.flatMap(r => r.findings.filter(f => f.severity === 'hard').map(f => ({ r, f })))
+  // Hard findings under a look are reported apart: they fail the command
+  // only with --strict-looks until the defects they name are fixed.
+  const found = all.flatMap(r => r.findings.filter(f => f.severity === 'hard').map(f => ({ r, f })))
+  const hard = found.filter(({ r }) => !r.d.look || strictLooks), lookHard = found.filter(({ r }) => r.d.look && !strictLooks)
   const soft = all.flatMap(r => r.findings.filter(f => f.severity === 'soft').map(f => ({ r, f })))
   const errors = all.filter(r => r.error)
   const svgResults = all.filter(result => result.format === 'svg')
@@ -248,6 +291,7 @@ function main(): void {
     console.log(JSON.stringify({
       diagrams: diagrams.length, audits: all.length, coverage,
       hard: hard.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
+      lookHard: lookHard.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       soft: soft.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       errors: errors.map(r => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, error: r.error })),
     }, null, 2))
@@ -268,7 +312,7 @@ function main(): void {
     console.log(c.padEnd(16), String(ds.length).padStart(9), `   ${h('svg')} / ${h('png')} / ${h('ascii')} / ${h('unicode')}`.padEnd(30), String(s).padStart(4), String(err).padStart(10))
   }
   console.log('—'.repeat(64))
-  console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${soft.length} soft · ${errors.length} render-errors`)
+  console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${lookHard.length} hard under a look (reported, not failing) · ${soft.length} soft · ${errors.length} render-errors`)
   console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters`)
   console.log(`official examples skipped: ${officialSkipped.length ? officialSkipped.join('; ') : 'none'}\n`)
 
@@ -277,6 +321,10 @@ function main(): void {
     for (const { r, f } of hard) console.log(`  [${r.d.corpus}/${r.d.name}] (${r.format}) ${f.kind}: ${f.detail}`)
   } else {
     console.log('✓ no hard ugly-layout defects in any rendered diagram')
+  }
+  if (lookHard.length) {
+    console.log(`\nHard findings under a look (${AUDIT_LOOKS.join(', ')}; reported, not failing: pass --strict-looks to fail on them):`)
+    for (const { r, f } of lookHard) console.log(`  [${r.d.corpus}/${r.d.name}] (${r.format}) ${f.kind}: ${f.detail}`)
   }
   if (verbose && soft.length) {
     console.log('\nSoft findings (minimized in good layouts):')

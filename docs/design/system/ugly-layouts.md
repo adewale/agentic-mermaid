@@ -114,9 +114,11 @@ cannot hide route ink elsewhere in the region.
 ## Running the audit
 
 ```
-bun run audit:ugly                # render every enrolled source to SVG/PNG/ASCII/Unicode
-bun run audit:ugly -- --verbose   # also list soft findings
-bun run audit:ugly -- --json      # machine-readable report
+bun run audit:ugly                    # render every enrolled source to SVG/PNG/ASCII/Unicode
+bun run audit:ugly -- --verbose       # also list soft findings
+bun run audit:ugly -- --json          # machine-readable report
+bun run audit:ugly -- --shard 2/4     # every 4th source from the second (memory-constrained runs)
+bun run audit:ugly -- --strict-looks  # also fail on hard findings drawn only in a look
 ```
 
 The runner (`eval/ugly-detector/audit.ts`) renders every enrolled quality
@@ -132,6 +134,50 @@ final separator fails closed. It exits non-zero for any **hard** finding or
 render/corpus error and runs in the CI quality job.
 `src/__tests__/ugly-detector.test.ts` runs the detector over real renderer
 output (clean flows, CJK Gantt label regions).
+
+### Looks
+
+A look (a registered style such as `accessible-high-contrast`) can change
+layout inputs: node and edge font size, weight, case and face, padding, bend
+radius and stroke width. Then the layout changes, and a look can draw a
+defect the default style does not: official Block #0 in
+accessible-high-contrast sends C --> D along D's top and round its corner,
+while the default draws it straight down. So the audit renders every real
+diagram (official syntax examples and fixtures from users' issues, as
+`eval/quality/real-diagrams.ts` defines them) again in each look of
+`AUDIT_LOOKS`, as corpus `look:<name>`, SVG and structure only: the PNG is a
+raster of that SVG and terminal output does not read the look. A sketched look
+(a rough or freehand backend) draws node outlines the SVG markup adapter
+cannot read back, so for it only the `RenderedLayout` checks and the painting
+run. The SVG adapter reads a rounded corner (`Q`, from a look's bend radius)
+by its control point, so rounded routes are not mistaken for diagonals.
+
+The set was chosen by measurement at 65fe0379b. The five paint-only looks
+(hand-drawn, excalidraw, pen-and-ink, freehand, watercolor) leave every real
+diagram's layout as the default draws it, so they are not audited. Each of
+the ten looks that change layout was rendered over the real diagrams; 76
+findings (quality-report findings and audit hard findings) appeared in some
+look and not in the default style, 10 of them hard. `AUDIT_LOOKS` is the
+smallest set that draws all 10 hard ones: accessible-high-contrast (the
+largest sizes and heaviest strokes; 46 of the 76 on its own),
+status-dashboard, look:tufte (0.8px strokes only), chalkboard and
+publication-figure. It draws 69 of the 76. Each look adds about 13 to 15
+seconds over the real diagrams.
+
+Hard findings under a look are listed apart and do not fail the command until
+the defects they name are fixed; `--strict-looks` makes them fail. At
+65fe0379b they are:
+
+| Look | Diagram | Finding |
+|---|---|---|
+| accessible-high-contrast | official Block #0, #22 | `edge-along-own-border`: C --> D along D's top and round its corner |
+| accessible-high-contrast, status-dashboard | frankenmermaid#14 | `diagonal-segment`: three routes with a long, slightly sloped run (13px over 2,800px) |
+| accessible-high-contrast | nullean/mermaider#49 | `text-over-text`: two edge captions over each other |
+| status-dashboard | official Usecase #4, mermaid#5060 | `edge-along-own-border` |
+| publication-figure | beautiful-mermaid#64, mermaid#5060 | `edge-along-own-border` |
+| look:tufte | mermaid-v13#674 (agentflow markers), xmiksay/mermaid#397 | `hitch`: a 2.7px and a 5.3px jog on a clear lane |
+| chalkboard | official Block #0, #22 | `edge-along-own-border` |
+| chalkboard | mermaid#4790 | `foreignGroupPass`: a route through an unrelated group |
 
 Current diagram, format, and adapter totals are deliberately not copied into
 this prose: `bun run audit:ugly -- --json` is the live receipt. Its `coverage`

@@ -226,8 +226,11 @@ export function parseSvg(svg: string): Rendered {
       const pts = points.trim().split(/\s+/).map(p => { const [x, y] = p.split(',').map(Number); return { x: x!, y: y! } })
       edges.push({ from, to, pts, ...drawn })
     } else {
-      // path-form edges (bendRadius>0): take M/L corner points (arcs approximated by endpoints)
-      const coords = [...(attrs.get('d') ?? '').matchAll(/[ML]\s*([\d.-]+)[ ,]([\d.-]+)/g)].map(c => ({ x: num(c[1]), y: num(c[2]) }))
+      // path-form edges (bendRadius>0): take M/L corner points; a rounded
+      // corner `Q c e` contributes its control point c, the corner of the
+      // orthogonal route it rounds (its end e lies on the next run). Other
+      // arcs are approximated by their endpoints.
+      const coords = [...(attrs.get('d') ?? '').matchAll(/([MLQ])\s*([\d.-]+)[ ,]([\d.-]+)/g)].map(c => ({ x: num(c[2]), y: num(c[3]) }))
       if (coords.length >= 2) edges.push({ from, to, pts: coords, ...drawn })
     }
   }

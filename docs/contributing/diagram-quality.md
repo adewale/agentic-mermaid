@@ -213,10 +213,10 @@ finding was added; a flag judged a false positive tightened the definition.
 
 | Command | Question it answers | When |
 |---|---|---|
-| `bun run quality:report [--all] [--json f]` | Which real diagrams have a reader-visible defect today? | Start of any quality work: pick targets from this list, not from generated graphs. |
-| `bun run quality:impact --base <rev>` / `--revert <commit>` | Which real diagrams does this change touch, and are they better or worse? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
+| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look? | Start of any quality work: pick targets from this list, not from generated graphs. |
+| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
-| `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? | Before pushing; CI gate. Must report 0 hard. |
+| `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. | Before pushing; CI gate. Must report 0 hard in the default style; hard findings drawn only in a look are listed apart and fail only with `--strict-looks` until fixed. |
 | `bun run layout:gate --base <rev> --balanced` | Did the objective improve or regress, per input, against the base, with timing? | Per PR, in CI. Real inputs are judged; robustness inputs break only on hard losses, and their objective moves are listed for information. |
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
 
@@ -226,6 +226,18 @@ between the crossings it costs less than and the bends it costs more than. Both 
 checkout's scorer, so a scorer change does not masquerade as a layout change;
 the other side's painting is read by this checkout's
 `eval/shared/painted-text.ts` from that side's own render.
+
+### Looks
+
+A look (a registered style) that changes font size, padding, bend radius or
+stroke width changes the layout, so a real diagram can be clean in the
+default style and broken in a look: official Block #0 in
+accessible-high-contrast runs C --> D along D's top. `quality:report --look
+<name>` and `quality:impact --look <name>` lay out and render in that look;
+`audit:ugly` audits every real diagram in the looks that measurement chose
+([ugly-layouts.md](../design/system/ugly-layouts.md#looks) lists the set, why,
+and the hard findings it reports at 65fe0379b). Paint-only looks (hand-drawn,
+excalidraw, pen-and-ink, freehand, watercolor) lay out exactly as the default.
 
 ## 5. Adding a real diagram
 

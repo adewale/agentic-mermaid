@@ -9,8 +9,11 @@
 // Use it before building or keeping a layout rule: a rule that changes no real
 // diagram serves only synthetic inputs and is a candidate to drop.
 //
-//   bun run quality:impact --base origin/main
-//   bun run quality:impact --revert <commit>
+// `--look <name>` lays out and renders both sides in one registered look, so
+// a change is judged where that look draws it.
+//
+//   bun run quality:impact --base origin/main [--look <name>]
+//   bun run quality:impact --revert <commit> [--look <name>]
 // ============================================================================
 
 import { createHash } from 'node:crypto'
@@ -24,8 +27,8 @@ import { bentArrowheads, FINDINGS, misleadingCount, paintedGlyphs, placementCoun
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
-const base = arg('--base'), revert = arg('--revert')
-if (!base === !revert) { console.error('usage: quality:impact --base <revision> | --revert <commit>'); process.exit(2) }
+const base = arg('--base'), revert = arg('--revert'), look = arg('--look')
+if (!base === !revert) { console.error('usage: quality:impact --base <revision> | --revert <commit> [--look <name>]'); process.exit(2) }
 
 const git = (args: string[], cwd = ROOT) => {
   const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' })
@@ -40,11 +43,12 @@ const git = (args: string[], cwd = ROOT) => {
 const CAPTURE = `
 const api = await import(process.env.Q_ROOT + '/src/agent/index.ts')
 const paint = await (await import(process.env.Q_SELF + '/eval/shared/painted-text.ts')).paintedTextApi(process.env.Q_ROOT)
+const look = process.env.Q_LOOK || undefined
 const out = {}
 for (const d of JSON.parse(await Bun.file(process.env.Q_IN).text())) {
   try {
-    const layout = api.layoutMermaidWithReceipt(d.source).layout
-    const { svg, painting } = paint(d.source)
+    const layout = api.layoutMermaidWithReceipt(d.source, look ? { style: [look] } : {}).layout
+    const { svg, painting } = paint(d.source, { look })
     out[d.id] = { layout, painting, svg }
   } catch (e) { out[d.id] = { error: String(e && e.message || e).split('\\n')[0] } }
 }
@@ -55,7 +59,7 @@ function capture(root: string, diagrams: RealDiagram[], work: string, name: stri
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
   const r = Bun.spawnSync(['bun', '-e', CAPTURE], { cwd: root, stdout: 'inherit', stderr: 'inherit',
-    env: { ...process.env, Q_ROOT: root, Q_SELF: ROOT, Q_IN: input, Q_OUT: output, AGENTIC_MERMAID_ELK_CACHE: '0' } })
+    env: { ...process.env, Q_ROOT: root, Q_SELF: ROOT, Q_IN: input, Q_OUT: output, Q_LOOK: look ?? '', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   if (r.exitCode !== 0) throw new Error(`capture failed in ${root}`)
   return JSON.parse(readFileSync(output, 'utf8'))
 }
@@ -77,7 +81,7 @@ try {
   const head = capture(ROOT, diagrams, work, 'head'), then = capture(other, diagrams, work, 'other')
   // Geometry plus the glyph boxes, bent arrowheads and painting the scorer reads, not the rest of the SVG.
   const digest = ({ layout, svg, painting }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : [], svg ? bentArrowheads(svg) : 0, painting ?? null])).digest('hex') : undefined
-  const label = revert ? `with ${revert} reverted` : base!
+  const label = `${revert ? `with ${revert} reverted` : base!}${look ? ` (both in the ${look} look)` : ''}`
   const rows: string[] = []
   let better = 0, worse = 0
   for (const d of diagrams) {
