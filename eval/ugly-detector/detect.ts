@@ -244,10 +244,10 @@ export function parseSvg(svg: string): Rendered {
 
 export function detectSvg(svg: string): Finding[] { return detect(parseSvg(svg)) }
 
-/** Severity of text drawn over other text. It hides content, so it is meant
- * to be hard; it stays soft while official Quadrant #2 and Wardley #15 still
- * draw it (docs/contributing/diagram-quality.md, "What we detect"). */
-const TEXT_OVER_TEXT: Finding['severity'] = 'soft'
+/** Severity of text drawn over other text: it hides content, so a finished
+ * render must have none (docs/contributing/diagram-quality.md, "What we
+ * detect"). */
+const TEXT_OVER_TEXT: Finding['severity'] = 'hard'
 
 /** Text other paint covers, in the painting of any family's render
  * (eval/shared/painted-text.ts): two texts whose glyphs overlap, and text

@@ -45,13 +45,17 @@ describe('rendered output has no ugly-layout defects', () => {
     }
   })
 
-  test('text over other text in any family is reported from the painting of its render', async () => {
-    // Official Quadrant #2 draws the point label "Campaign A" over the
-    // quadrant label "High Reach". Soft until the renderer stops drawing it
-    // there (eval/ugly-detector/detect.ts, TEXT_OVER_TEXT).
-    const source = officialDiagrams().find(diagram => diagram.id === 'official/quadrant:quadrantChart.md#2')!.source
-    const { painting } = (await paintedTextApi())(source)
-    expect(detectText(painting).filter(finding => finding.kind === 'text-over-text')).toEqual([{ kind: 'text-over-text', severity: 'soft', detail: '"Campaign A" overlaps "High Reach"' }])
+  test('text over other text in any family is reported, hard, from the painting of its render', async () => {
+    // No real diagram draws one any more (Quadrant #2 and Wardley #15 did), so
+    // paint a real render and lay one label's glyphs over another's: the
+    // painting is what the detector reads, whatever drew it.
+    const { painting } = (await paintedTextApi())('flowchart LR\n  A[Alpha] --> B[Beta]')
+    expect(detectText(painting).filter(finding => finding.kind === 'text-over-text')).toEqual([])
+    const alpha = painting.texts.find(text => text.text === 'Alpha')!, beta = painting.texts.find(text => text.text === 'Beta')!
+    const covered = { ...painting, texts: painting.texts.map(text => text === beta ? { ...beta, lines: alpha.lines } : text) }
+    const findings = detectText(covered).filter(finding => finding.kind === 'text-over-text')
+    expect(findings.map(finding => finding.severity)).toEqual(['hard'])
+    expect(findings[0]!.detail).toMatch(/"(Alpha|Beta)" overlaps "(Alpha|Beta)"/)
   })
 
   test('CJK Gantt label regions do not include timeline glyphs', () => {

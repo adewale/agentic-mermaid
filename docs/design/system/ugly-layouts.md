@@ -36,7 +36,7 @@ bodies, foreign label halos and occupied parallel lanes, and no added proper
 crossings. A short jog forced by a parallel relation's label is not a proven
 hitch. This conservative local search does not establish globally minimal bends.
 
-### Covered text (soft findings, every family)
+### Covered text (every family)
 
 Read from the painting the SVG was written from (`eval/shared/painted-text.ts`,
 shared with `quality:report`), so ownership comes from the scene, not from SVG
@@ -47,11 +47,9 @@ attributes:
 | **text-over-text** | one label's glyphs drawn over another's, hiding content | two texts' glyph boxes (advance wide, one font size tall per line) overlap by more than 2px |
 | **text-over-mark** | another subject's outline runs through a label, or an opaque shape is painted over it | outline or certified painted bounds of a shape the text does not belong to, sit inside, or carry on its own card |
 
-Both are soft for now. text-over-text is meant to be hard (it hides content)
-and becomes hard, by the `TEXT_OVER_TEXT` constant in
-`eval/ugly-detector/detect.ts`, once official Quadrant #2 and Wardley #15 no
-longer draw it. text-over-mark stays soft: the text remains readable with
-effort. Connectors, hairlines, Quadrant plates and Sankey flow bands are not
+text-over-text is hard (it hides content; `TEXT_OVER_TEXT` in
+`eval/ugly-detector/detect.ts`). text-over-mark is soft: the text remains
+readable with effort. Connectors, hairlines, Quadrant plates and Sankey flow bands are not
 obstacles.
 
 ### Soft ranking (good layouts minimize these, in this priority order)

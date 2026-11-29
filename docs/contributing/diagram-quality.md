@@ -91,7 +91,7 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | `cornerEnds` | an arrow ends at a node's corner, ambiguous between two sides | `routeClearanceFindings` |
 | `captionConflicts` | an edge caption overlaps another caption, a node, another route, or a group's title band or frame | `labelConflicts` |
 | `labelInkOverlaps` | a node label's or edge caption's text is covered by other ink by more than 2px on both axes: another caption's pill, another node, an icon or image glyph (the node's own included), or a route that does not end at the labelled node (routes are not counted against Flowchart and State captions, whose opaque pill masks them). Unlike `captionConflicts` it measures the text, not the padded pill, and covers node labels and glyphs; mermaid#4813's hidden "Profit Centers" and the image placeholder drawn over each image node's label are examples | `eval/quality/score.ts` (glyph boxes read from the SVG of Flowchart and Mindmap) |
-| `textOverText` | two texts drawn over each other, in any family, so neither reads whole (official Wardley #15's axis label "Commodity" under the annotation "3. Data persistence"; official Sankey #0 before 4edf53480, where "District heating" ran over "Thermal generation") | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-text` |
+| `textOverText` | two texts drawn over each other, in any family, so neither reads whole (official Wardley #15's axis label "Commodity" under the annotation legend before 6d3ba0e02; official Quadrant #2's "Campaign A" over the axis label "High Reach" before 157c12d27; official Sankey #0 before 4edf53480, where "District heating" ran over "Thermal generation") | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-text` |
 | `textOverMark` | a shape of another subject drawn through or over a text, in any family: a node, a bar, a point, a leader line, the edge of a frame (official Gantt #10's "0" under its milestone diamond before 70ff58fac; Wardley #18's leader lines through note text; Sankey #0 before 4edf53480, "Marine algae" over the Bio-conversion bar) | `eval/shared/painted-text.ts`; `audit:ugly` reports it as `text-over-mark` (soft) |
 | hitch | a short perpendicular jog on a run whose lane is clear | `audit:ugly` (hard) |
 | self-loop occupancy | another route leaves through a self-loop's seat | `ROUTE_SELF_LOOP_OCCUPANCY` |
@@ -145,10 +145,10 @@ label boxes only, and `audit:ugly` parsed Flowchart node groups only. On
 `4edf53480~1` the painting flags #0 with 4 `textOverText` and 10
 `textOverMark`; after 4edf53480, 0.
 
-In `audit:ugly` both are **soft** for now. Text over text hides content, so it
-is meant to be hard; it stays soft while official Quadrant #2 ("Campaign A"
-over the axis label "High Reach") and Wardley #15 still draw it. Text over a
-mark leaves the text readable with effort and stays soft.
+In `audit:ugly` text over text is **hard**: it hides content, and no real
+diagram draws it since Wardley (6d3ba0e02) and Quadrant (157c12d27) placed
+their labels clear of each other. Text over a mark leaves the text readable
+with effort and stays soft.
 
 ### Placement findings
 
