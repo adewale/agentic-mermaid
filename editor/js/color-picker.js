@@ -1,4 +1,4 @@
-import { COLOR_PRESETS, cfgColors, readConfig, updateColorUI } from './config-panel.js';
+import { COLOR_PRESETS, cfgColors, readConfig, renderedColor, updateColorUI } from './config-panel.js';
 import { createPopupController, positionAnchoredPopup } from './helpers.js';
 import { closeFontPopup } from './font-picker.js';
 import { scheduleRender } from './rendering.js';
@@ -11,9 +11,12 @@ export function openColorPopup(key, anchorEl) {
   var labels = { bg:'Background', fg:'Foreground', accent:'Accent', line:'Line', muted:'Muted', surface:'Surface' };
   document.getElementById('color-popup-title').textContent = labels[key] || key;
 
-  var val = cfgColors[key] || '#ffffff';
+  // Start from what the slot paints now; the hex field stays empty for an
+  // inherited colour so opening the picker does not imply an override.
+  var hex6 = /^#[0-9a-fA-F]{6}$/;
+  var val = [cfgColors[key], renderedColor(key)].find(function(c) { return hex6.test(c || ''); }) || '#ffffff';
   colorHexInput.value = cfgColors[key] || '';
-  if (/^#[0-9a-fA-F]{6}$/.test(val)) colorNative.value = val;
+  colorNative.value = val;
 
   colorPopupController.open({ focusFirst: true });
 }
