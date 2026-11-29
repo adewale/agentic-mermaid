@@ -8,7 +8,7 @@
 // innerHTML.
 // ============================================================================
 
-import { inspectSvgOnce } from './svg-inspection-cache.ts'
+import { createSvgInspector } from './svg-inspection-cache.ts'
 import { asciiXmlNameEnd } from './shared/xml-name.ts'
 
 export const OUTPUT_SECURITY_POLICY_VERSION = 2 as const
@@ -148,13 +148,15 @@ function hasWellFormedXmlReferences(source: string): boolean {
   return true
 }
 
+const inspectDocumentEnvelope = createSvgInspector('xml-envelope', (svg: string) => verifyDocumentEnvelope(svg))
+
 /** Linear, dependency-free XML well-formedness gate shared by backend
  * admission and every final SVG result. It deliberately accepts only the
  * bounded XML subset an SVG serializer needs: one paired `<svg>` root,
  * quoted attributes, no DTD/processing instructions, balanced tags, valid
  * characters/references, and no duplicate attributes. */
 export function verifySvgDocumentEnvelope(svg: string): boolean {
-  return inspectSvgOnce('xml-envelope', svg, () => verifyDocumentEnvelope(svg))
+  return inspectDocumentEnvelope(svg)
 }
 
 /** Element kinds and style ranges recorded during one envelope walk, so the
@@ -456,9 +458,7 @@ interface SecurityFindings {
   readonly refs: readonly string[]
 }
 
-function securityFindings(svg: string): SecurityFindings {
-  return inspectSvgOnce('security', svg, () => inspectSecurity(svg))
-}
+const securityFindings = createSvgInspector('security', inspectSecurity)
 
 function inspectAttributeSecurity(qualified: string, value: string, refs: string[], active: string[]): void {
   const lower = qualified.toLowerCase()
@@ -544,46 +544,49 @@ export function verifyNoExternalRefs(svg: string): { ok: boolean; refs: string[]
   return { ok: refs.length === 0, refs: [...refs] }
 }
 
-function inspectFinalSvg(svg: string, useWritten = false): SecurityFindings | false {
-  return inspectSvgOnce('final-security', svg, () => {
-    const refs: string[] = []
-    const active: string[] = []
-    let failed = false
-    let failure: unknown
-    const document: WrittenDocumentInspection | undefined = useWritten ? { elements: 0, styleStarts: [], styleEnds: [] } : undefined
-    const valid = verifyDocumentEnvelope(svg, (name, rawValue) => {
-      if (failed) return
-      try {
-        inspectAttributeSecurity(name, rawValue, refs, active)
-      } catch (error) {
-        // Finish XML validation before surfacing security errors: malformed
-        // envelopes have always taken precedence, including invalid CSS escapes.
-        failed = true
-        failure = error
-      }
-    }, document)
-    if (!valid) return false
-    if (failed) throw failure
-    if (document) {
-      let end = -1, closing = 0
-      const styles: string[] = []
-      for (const start of document.styleStarts) {
-        if (start < end) continue
-        const open = svg.indexOf('>', start)
-        while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
-        const close = document.styleEnds[closing]
-        if (!close) break
-        end = close.end
-        styles.push(svg.slice(start, end))
-      }
-      return inspectSecurityTail(styles.join('').replace(/<!--[\s\S]*?-->/g, ''), refs, active, document.elements)
+function inspectFinalDocument(svg: string, useWritten = false): SecurityFindings | false {
+  const refs: string[] = []
+  const active: string[] = []
+  let failed = false
+  let failure: unknown
+  const document: WrittenDocumentInspection | undefined = useWritten ? { elements: 0, styleStarts: [], styleEnds: [] } : undefined
+  const valid = verifyDocumentEnvelope(svg, (name, rawValue) => {
+    if (failed) return
+    try {
+      inspectAttributeSecurity(name, rawValue, refs, active)
+    } catch (error) {
+      // Finish XML validation before surfacing security errors: malformed
+      // envelopes have always taken precedence, including invalid CSS escapes.
+      failed = true
+      failure = error
     }
-    return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
-  })
+  }, document)
+  if (!valid) return false
+  if (failed) throw failure
+  if (document) {
+    let end = -1, closing = 0
+    const styles: string[] = []
+    for (const start of document.styleStarts) {
+      if (start < end) continue
+      const open = svg.indexOf('>', start)
+      while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
+      const close = document.styleEnds[closing]
+      if (!close) break
+      end = close.end
+      styles.push(svg.slice(start, end))
+    }
+    return inspectSecurityTail(styles.join('').replace(/<!--[\s\S]*?-->/g, ''), refs, active, document.elements)
+  }
+  return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
 }
 
+// Private owners: public inspectSvgOnce probes cannot supply these decisions,
+// and the written walk never answers for the full public inspection.
+const inspectFinalSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg))
+const inspectFinalWrittenSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg, true))
+
 function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: boolean): OutputSecurityResult {
-  const inspection = inspectFinalSvg(svg, useWritten)
+  const inspection = useWritten ? inspectFinalWrittenSvg(svg) : inspectFinalSvg(svg)
   if (!inspection) {
     throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
   }

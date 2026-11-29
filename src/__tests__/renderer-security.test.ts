@@ -4,7 +4,8 @@
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
+import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs, verifySvgDocumentEnvelope } from '../index.ts'
+import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.ts'
 
 const svgDocument = (body: string, attributes = '') =>
   `<svg xmlns="http://www.w3.org/2000/svg"${attributes}>${body}</svg>`
@@ -314,6 +315,22 @@ xychart
 
   test('a clean inline SVG passes', () => {
     expect(verifyNoExternalRefs('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')).toEqual({ ok: true, refs: [] })
+  })
+
+  test.each([
+    { name: 'XML envelope', owner: 'xml-envelope', svg: svgDocument('<g>'), forged: true,
+      check: (svg: string) => expect(verifySvgDocumentEnvelope(svg)).toBe(false) },
+    { name: 'active content', owner: 'final-security', svg: svgDocument('<script>alert(1)</script>'), forged: { active: [], refs: [] },
+      check: (svg: string) => expect(() => applyOutputSecurityPolicy(svg)).toThrow('rejected active content') },
+    { name: 'strict external references', owner: 'final-security', svg: svgDocument('<a href="https://example.invalid/"/>'), forged: { active: [], refs: [] },
+      check: (svg: string) => expect(() => applyOutputSecurityPolicy(svg, 'strict')).toThrow('strict verification failed') },
+    { name: 'reference inspection', owner: 'security', svg: svgDocument('<a href="https://example.invalid/"/>'), forged: { active: [], refs: [] },
+      check: (svg: string) => expect(verifyNoExternalRefs(svg)).toEqual({ ok: false, refs: ['https://example.invalid/'] }) },
+  ])('public inspection probes cannot replace $name decisions', ({ owner, svg, forged, check }) => {
+    withSvgInspectionCache(() => {
+      inspectSvgOnce(owner, svg, () => forged)
+      check(svg)
+    })
   })
 
   test('final inspection preserves raw attribute decoding and reference diagnostic order', () => {
