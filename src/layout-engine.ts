@@ -600,6 +600,8 @@ function mermaidToElk(
       // Compaction must not merge two edges' verticals that meet end to end:
       // the shared corner reads as two edges that do not exist.
       'agentic.layered.compaction.separateMeetingSegments': 'true',
+      // Nor slide an edge's vertical up to a node it overlaps across the flow.
+      'agentic.layered.compaction.keepSegmentsOffNodes': 'true',
       // The rightward compaction pass keeps a free child on its siblings' rank.
       'agentic.layered.compaction.lockFreeChildren': 'true',
       // A free child (every incoming edge from one parent) sits right after

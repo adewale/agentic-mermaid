@@ -561,6 +561,25 @@ class OneDimensionalCompactor {
     for (const action of schedule) action()
     schedule.length = 0
     if (booleanOption(this.options, 'agentic.layered.compaction.separateMeetingSegments', false)) this.separateMeetingSegments()
+    if (booleanOption(this.options, 'agentic.layered.compaction.keepSegmentsOffNodes', false)) this.keepSegmentsOffNodes()
+  }
+  /** Extension: the scanline links a box only to its neighbours in the sweep.
+   * When a node's own self-loop segment, inside its margin, lies between the
+   * node and another edge's vertical, the vertical is held only against that
+   * loop, whose offset in the node's group lets compaction slide the node
+   * past the vertical or the vertical up to the node's face: mermaid#5060's
+   * captioned arrival into B, under a look's larger sizes, kept a 3px shaft
+   * and ran along B's border. Hold each vertical that overlaps a node or a
+   * caption across the layer axis on the side of it the router chose. */
+  private keepSegmentsOffNodes(): void {
+    const boxes = this.graph.nodes.filter(node => !(node.origin instanceof VerticalSegment) && (node.origin.type === 'NORMAL' || node.origin.type === 'LABEL'))
+    for (const segment of this.graph.nodes) if (segment.origin instanceof VerticalSegment) for (const box of boxes) {
+      if (segment.group === box.group) continue
+      const overlap = Math.min(segment.hitbox.y + segment.hitbox.height, box.hitbox.y + box.hitbox.height) - Math.max(segment.hitbox.y, box.hitbox.y)
+      if (overlap <= 0.0001) continue
+      const [left, right] = segment.hitbox.x + segment.hitbox.width <= box.hitbox.x ? [segment, box] : box.hitbox.x + box.hitbox.width <= segment.hitbox.x ? [box, segment] : []
+      if (left && right && !left.constraints.includes(right)) left.constraints.push(right)
+    }
   }
   /** Extension: ELK skips the spacing at a segment end that meets a node's
    * port row, so two edges' verticals where one ends as the other begins get

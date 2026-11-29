@@ -129,8 +129,9 @@ test.each([
 
 // A route that runs along one of its own ends' borders beyond its shaft reads
 // as part of that outline; routeClearanceFindings judges only borders a route
-// does not attach to. mermaid#5060 draws A --> B cleanly in the default style;
-// status-dashboard's sizes send it along an end's border. Official
+// does not attach to. mermaid#5060's captioned arrivals into B ran along B's
+// top in status-dashboard and publication-figure until ELK's compaction held
+// each vertical off the nodes it overlaps across the flow. Official
 // block.md#0 and #22 did so in accessible-high-contrast until db1bae463
 // linked blocks through facing faces in every look. Official
 // stateDiagram.md#13's routes leave a choice diamond and run 3px below its
@@ -148,8 +149,10 @@ test('a route along its own end\'s border is a border run, in the look that draw
     expect([id, runs(id)]).toEqual([id, [[], 0]])
     expect([id, runs(id, 'accessible-high-contrast')]).toEqual([id, [[], 0]])
   }
-  expect(runs('fixture/mermaid-5060')).toEqual([[], 0])
-  expect(runs('fixture/mermaid-5060', 'status-dashboard')).toEqual([['A->B'], 1])
+  for (const look of [undefined, 'status-dashboard', 'publication-figure']) expect([look, runs('fixture/mermaid-5060', look)]).toEqual([look, [[], 0]])
+  // An arrival that turns 3px above B's top runs along it for 30px.
+  const along = { nodes: [{ id: 'A', x: 0, y: 0, w: 40, h: 20 }, { id: 'B', x: 0, y: 100, w: 40, h: 20 }], groups: [], edges: [{ id: 'e', from: 'A', to: 'B', path: [[20, 20], [20, 60], [60, 60], [60, 97], [10, 97], [10, 100]] }] } as unknown as RenderedLayout
+  expect(ownBorderRuns(along).map(edge => edge.id)).toEqual(['e'])
   expect(runs('official/state:stateDiagram.md#13')).toEqual([[], 0])
   for (const look of [undefined, 'status-dashboard']) expect([look, runs('official/usecase:usecase.md#4', look)]).toEqual([look, [[], 0]])
 })
