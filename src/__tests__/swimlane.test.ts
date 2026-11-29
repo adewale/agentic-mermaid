@@ -209,6 +209,28 @@ test.each(['config:\n  layout: swimlane', 'config:\n  flowchart:\n    layout: sw
   expect(geometry(layoutMermaid(plain.value))).not.toEqual(geometry(layoutMermaid(native.value)))
 })
 
+// Probe (no real diagram in the corpus nests lanes): a pool of two lanes
+// inside a lane. Every task takes a step on the axis all lanes share, so the
+// "Invoice" hand-off never runs against the flow, and each nested frame spans
+// exactly its own tasks, inside its lane.
+test('tasks in groups nested in a lane take steps on the shared axis, framed by their groups', () => {
+  const pool = 'swimlane-beta LR\n  subgraph Buyer[Buyer Co.]\n    subgraph Req[Requester]\n      need[Raise request]\n    end\n    subgraph Proc[Procurement]\n      po[Issue PO]\n      pay[Pay invoice]\n    end\n  end\n  subgraph Supplier\n    ship[Ship goods]\n    bill[Send invoice]\n  end\n  need --> po\n  po -.->|PO| ship\n  ship --> bill\n  bill -.->|Invoice| pay'
+  for (const direction of ['LR', 'TB', 'RL', 'BT'] as const) {
+    const layout = layoutSwimlane(parseSwimlane(pool.replace('LR', direction)))
+    const horizontal = direction === 'LR' || direction === 'RL', sign = direction === 'RL' || direction === 'BT' ? -1 : 1
+    const node = new Map(layout.nodes.map(item => [item.id, item]))
+    const along = (id: string) => { const box = node.get(id)!; return sign * (horizontal ? box.x + box.width / 2 : box.y + box.height / 2) }
+    for (const edge of layout.edges) expect(along(edge.target), `${direction} ${edge.source} -> ${edge.target}`).toBeGreaterThanOrEqual(along(edge.source))
+    const buyer = layout.groups.find(group => group.id === 'Buyer')!
+    for (const group of buyer.children) {
+      const members = layout.nodes.filter(item => item.x >= group.x && item.y >= group.y && item.x + item.width <= group.x + group.width && item.y + item.height <= group.y + group.height).map(item => item.id)
+      expect(members, `${direction} ${group.id}`).toEqual(group.id === 'Req' ? ['need'] : ['po', 'pay'])
+      expect(group.x >= buyer.x && group.y >= buyer.y && group.x + group.width <= buyer.x + buyer.width && group.y + group.height <= buyer.y + buyer.height).toBe(true)
+    }
+    expect(rectsOverlap(buyer.children[0]!, buyer.children[1]!, 0)).toBe(false)
+  }
+})
+
 /** Length two orthogonal polylines draw along the same line. */
 function sharedInk(a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[]): number {
   let shared = 0

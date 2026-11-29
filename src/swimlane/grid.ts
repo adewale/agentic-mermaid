@@ -3,8 +3,15 @@ import type { Direction, GraphLayoutHints, MermaidEdge, MermaidGraph, MermaidSub
 import type { SwimlanePartition } from './model.ts'
 
 /** What Swimlane places along the flow: a task, or a group nested in a lane
- * with everything inside it. */
+ * that holds no task (drawn as a box of its own). A task inside nested groups
+ * is a cell of its own lane, so it takes a step on the shared axis; its
+ * groups' frames span their members (`LaneGrid.nested`). */
 export interface LaneCell { readonly id: string; readonly lane: number; readonly index: number; readonly nodes: readonly string[]; readonly group?: MermaidSubgraph }
+
+/** A group nested in a lane that holds tasks: the band of tracks its frame
+ * spans across the lane, from `track` for `tracks`, its nesting depth below
+ * the lane (0 for a lane's own group) and every task it holds. */
+export interface NestedGroup { readonly group: MermaidSubgraph; readonly lane: number; readonly depth: number; readonly cells: readonly LaneCell[]; readonly track: number; readonly tracks: number }
 
 /** Each cell's step along the authored flow (its rank) and its track across
  * its lane. Every lane is one band of tracks; ranks are shared by all lanes,
@@ -18,6 +25,8 @@ export interface LaneGrid {
   /** Tracks per lane (at least one). */
   readonly tracks: readonly number[]
   readonly ranks: number
+  /** Groups nested in lanes that hold tasks, each before the groups inside it. */
+  readonly nested: readonly NestedGroup[]
   /** The cells at a lane and rank, in track order. */
   at(lane: number, rank: number): readonly LaneCell[]
   /** The source cell of a straight hand-off crossing this lane at this rank. */
@@ -28,42 +37,85 @@ export interface LaneGrid {
   linked(from: LaneCell, to: LaneCell): boolean
 }
 
-/** Cells in authored order: each task of a lane, and each group nested in a
- * lane as one cell holding all its contents. */
-function laneCells(graph: MermaidGraph, lanes: readonly SwimlanePartition[]): { cells: LaneCell[]; cellOf: Map<string, LaneCell> } {
-  const top = new Map<string, { lane: number; group: MermaidSubgraph }>()
-  const groupOf = new Map<string, string>()
-  lanes.forEach((lane, index) => {
-    for (const group of lane.source?.children ?? []) {
-      top.set(group.id, { lane: index, group })
-      const visit = (inner: MermaidSubgraph): void => {
-        groupOf.set(inner.id, group.id)
-        for (const id of inner.nodeIds) if (graph.nodes.has(id) && !groupOf.has(id)) groupOf.set(id, group.id)
-        inner.children.forEach(visit)
-      }
-      visit(group)
-    }
-  })
+type GroupTree = { group: MermaidSubgraph; lane: number; nodes: string[]; children: GroupTree[] }
+
+/** The groups nested in each lane with the tasks each holds directly, and
+ * which groups hold any task. */
+function laneGroups(graph: MermaidGraph, lanes: readonly SwimlanePartition[]): { tree: GroupTree[]; holding: Set<string> } {
+  const claimed = new Set<string>(), holding = new Set<string>()
+  const build = (group: MermaidSubgraph, lane: number): GroupTree => {
+    const nodes = group.nodeIds.filter(id => graph.nodes.has(id) && !claimed.has(id))
+    nodes.forEach(id => claimed.add(id))
+    const children = group.children.map(child => build(child, lane))
+    if (nodes.length || children.some(child => holding.has(child.group.id))) holding.add(group.id)
+    return { group, lane, nodes, children }
+  }
+  return { tree: lanes.flatMap((lane, index) => (lane.source?.children ?? []).map(group => build(group, index))), holding }
+}
+
+/** Cells in authored order: each task of a lane, wherever it is nested, then
+ * each group nested in a lane or a group that holds no task (a box of its
+ * own). */
+function laneCells(graph: MermaidGraph, lanes: readonly SwimlanePartition[], tree: readonly GroupTree[], holding: ReadonlySet<string>): { cells: LaneCell[]; cellOf: Map<string, LaneCell> } {
   const laneOf = new Map<string, number>()
   lanes.forEach((lane, index) => { for (const id of lane.nodes) laneOf.set(id, index) })
-  const cells: LaneCell[] = [], cellOf = new Map<string, LaneCell>(), members = new Map<LaneCell, string[]>()
-  const add = (id: string, lane: number, group?: MermaidSubgraph): string[] => {
-    let cell = cellOf.get(id)
-    if (!cell) { cell = { id, lane, index: cells.length, nodes: [], ...(group ? { group } : {}) }; cells.push(cell); cellOf.set(id, cell); members.set(cell, cell.nodes as string[]) }
-    return members.get(cell)!
+  const cells: LaneCell[] = [], cellOf = new Map<string, LaneCell>()
+  const add = (id: string, lane: number, nodes: string[], group?: MermaidSubgraph): void => {
+    const cell = { id, lane, index: cells.length, nodes, ...(group ? { group } : {}) }
+    cells.push(cell); cellOf.set(id, cell)
   }
   for (const id of graph.nodes.keys()) {
     const lane = laneOf.get(id)
-    if (lane === undefined) continue
-    const owner = groupOf.get(id)
-    if (owner) {
-      add(owner, top.get(owner)!.lane, top.get(owner)!.group).push(id)
-      cellOf.set(id, cellOf.get(owner)!)
-    } else add(id, lane).push(id)
+    if (lane !== undefined) add(id, lane, [id])
   }
-  for (const [id, { lane, group }] of top) add(id, lane, group)
-  for (const [id, owner] of groupOf) if (!cellOf.has(id)) cellOf.set(id, cellOf.get(owner)!)
+  const empty = (node: GroupTree): void => { if (holding.has(node.group.id)) node.children.forEach(empty); else add(node.group.id, node.lane, [], node.group) }
+  tree.forEach(empty)
   return { cells, cellOf }
+}
+
+/** Gives each group nested in a lane a band of tracks of its own. Its members
+ * keep their steps; where the steps of two groups, or of a group and a task
+ * beside it, overlap, the later (by track, then authored order) takes the
+ * first band clear of the earlier, so no frame holds a task or frame it does
+ * not own. Lanes without nested groups keep their tracks. */
+function nestTracks(tree: readonly GroupTree[], holding: ReadonlySet<string>, cells: readonly LaneCell[], cellOf: ReadonlyMap<string, LaneCell>, rank: ReadonlyMap<LaneCell, number>, track: Map<LaneCell, number>): NestedGroup[] {
+  type Unit = { cell?: LaneCell; group?: MermaidSubgraph; children: Unit[]; from: number; to: number; tracks: number; order: number; base: number }
+  const leaf = (cell: LaneCell): Unit => ({ cell, children: [], from: rank.get(cell)!, to: rank.get(cell)!, tracks: 1, order: track.get(cell)! * 1e6 + cell.index, base: 0 })
+  const arrange = (unit: Unit): Unit => {
+    const placed: Unit[] = []
+    for (const child of [...unit.children].sort((p, q) => p.order - q.order)) {
+      let base = 0
+      while (placed.some(other => other.from <= child.to && child.from <= other.to && other.base < base + child.tracks && base < other.base + other.tracks)) base++
+      child.base = base
+      placed.push(child)
+    }
+    unit.from = Math.min(...unit.children.map(child => child.from)); unit.to = Math.max(...unit.children.map(child => child.to))
+    unit.tracks = Math.max(1, ...unit.children.map(child => child.base + child.tracks)); unit.order = Math.min(...unit.children.map(child => child.order))
+    return unit
+  }
+  const unitOf = (node: GroupTree): Unit | undefined => holding.has(node.group.id)
+    ? arrange({ group: node.group, children: [...node.nodes.flatMap(id => cellOf.has(id) ? [leaf(cellOf.get(id)!)] : []), ...node.children.map(child => unitOf(child) ?? leaf(cellOf.get(child.group.id)!))], from: 0, to: 0, tracks: 0, order: 0, base: 0 })
+    : undefined
+  const byLane = new Map<number, Unit[]>()
+  for (const node of tree) { const unit = unitOf(node); if (unit) byLane.set(node.lane, [...byLane.get(node.lane) ?? [], unit]) }
+  const nested: NestedGroup[] = []
+  for (const [lane, groups] of byLane) {
+    const inGroup = new Set<LaneCell>()
+    const mark = (unit: Unit): void => { if (unit.cell) inGroup.add(unit.cell); unit.children.forEach(mark) }
+    groups.forEach(mark)
+    const root = arrange({ children: [...groups, ...cells.filter(cell => cell.lane === lane && !inGroup.has(cell)).map(leaf)], from: 0, to: 0, tracks: 0, order: 0, base: 0 })
+    const assign = (unit: Unit, offset: number, depth: number): LaneCell[] => {
+      const at = offset + unit.base
+      if (unit.cell) { track.set(unit.cell, at); return [unit.cell] }
+      const entry = unit.group ? { group: unit.group, lane, depth, cells: [] as LaneCell[], track: at, tracks: unit.tracks } : undefined
+      if (entry) nested.push(entry)
+      const members = unit.children.flatMap(child => assign(child, at, unit.group ? depth + 1 : depth))
+      if (entry) entry.cells.push(...members)
+      return members
+    }
+    assign(root, 0, 0)
+  }
+  return nested
 }
 
 /** Ranks the cells along the flow, lane by lane. A step inside one lane takes
@@ -73,7 +125,8 @@ function laneCells(graph: MermaidGraph, lanes: readonly SwimlanePartition[]): { 
  * other along it, except a task that continues its own lane's flow from the
  * previous rank: it may share that rank on a further track, as a branch. */
 export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartition[], hints?: GraphLayoutHints): LaneGrid {
-  const { cells, cellOf } = laneCells(graph, lanes)
+  const { tree, holding } = laneGroups(graph, lanes)
+  const { cells, cellOf } = laneCells(graph, lanes, tree, holding)
   // Links between distinct cells, in authored order.
   const links: { from: LaneCell; to: LaneCell; edge: MermaidEdge }[] = []
   for (const edge of graph.edges) {
@@ -109,6 +162,7 @@ export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartit
   const key = (lane: number, at: number) => `${lane}:${at}`
   const nextFree = lanes.map(() => 0)
   // The grid as placed so far.
+  let nested: NestedGroup[] = []
   const gridView = (): LaneGrid => {
     const tracks = lanes.map(() => 1)
     let ranks = 0
@@ -117,7 +171,7 @@ export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartit
       ranks = Math.max(ranks, at + 1)
     }
     return {
-      cells, cellOf, rank, track, tracks, ranks,
+      cells, cellOf, rank, track, tracks, ranks, nested,
       straight: cell => straightTo.get(cell) ?? [],
       linked: (from, to) => authored.has(`${from.index}:${to.index}`),
       at: (lane, at) => occupied.get(key(lane, at)) ?? [],
@@ -210,6 +264,9 @@ export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartit
       }
     }
   }
+  nested = nestTracks(tree, holding, cells, cellOf, rank, track)
+  // Bands move tasks across their lanes: keep each rank's cells in track order.
+  if (nested.length) for (const list of occupied.values()) list.sort((p, q) => track.get(p)! - track.get(q)!)
   return gridView()
 }
 

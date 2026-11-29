@@ -57,7 +57,12 @@ flow shared by all lanes, so a task is never drawn earlier than the task handing
 lane advances; a handoff to another lane may stay at the same step and run
 straight across, and otherwise turns once where that is clear of other tasks.
 A lane holds one task per step, so disconnected tasks follow each other along
-it; a branch of the lane's own flow takes a further track. Decisions and
+it; a branch of the lane's own flow takes a further track. A task inside a group
+nested in a lane is placed as a task of that lane, on the shared steps, and
+the group's frame spans its tasks with its padding and title band; where the
+steps of two groups, or of a group and a task beside it, overlap, the later
+takes a band of tracks of its own, so no frame holds what it does not own. A
+nested group holding no task is drawn as a box of its own on one step. Decisions and
 start/end circles stay near a task's scale, so one does not thicken its lane:
 a diamond is a flatter rhombus, at least 64px and three text lines tall and at
 most 2.5 times as wide as tall, holding its text 6px clear of the outline, and

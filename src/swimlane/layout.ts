@@ -154,9 +154,10 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     return { lane, local, title }
   })
   const localNodes = new Map<string, PositionedNode>(), localGroups = new Map<string, PositionedGroup>()
+  const collectLocal = (group: PositionedGroup): void => { localGroups.set(group.id, group); group.children.forEach(collectLocal) }
   for (const { local } of measured) {
     for (const node of local.nodes) localNodes.set(node.id, node)
-    for (const group of local.groups) localGroups.set(group.id, group)
+    local.groups.forEach(collectLocal)
   }
   const cellBox = (cell: LaneCell): MeasuredBox => (cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id)) ?? { x: 0, y: 0, width: 0, height: 0 }
   const alongOf = (box: MeasuredBox) => horizontal ? box.width : box.height, acrossOf = (box: MeasuredBox) => horizontal ? box.height : box.width
@@ -169,10 +170,34 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const before = reserve ? (alongOf(box) - (horizontal ? reserve.W + reserve.E : reserve.N + reserve.S)) / 2 + (horizontal ? reserve.W : reserve.N) : alongOf(box) / 2
     return [before, alongOf(box) - before]
   }
+  // A group nested in a lane frames its members: around them its padding,
+  // and its title band across its top. Each member at the frame's edge keeps
+  // that room before (left or above) or after it, along the flow and across
+  // its lane, for every frame whose edge it lies on; a frame one step long is
+  // as long as its title too.
+  const margins = new Map<LaneCell, { alongBefore: number; alongAfter: number; acrossBefore: number; acrossAfter: number }>()
+  for (const nest of grid.nested) {
+    const header = localGroups.get(nest.group.id)?.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
+    const frame = horizontal ? { alongBefore: padX, alongAfter: padX, acrossBefore: header + padY, acrossAfter: padY } : { alongBefore: header + padY, alongAfter: padY, acrossBefore: padX, acrossAfter: padX }
+    const ranks = nest.cells.map(cell => grid.rank.get(cell)!), from = Math.min(...ranks), to = Math.max(...ranks)
+    const title = (localGroups.get(nest.group.id)?.labelBlock?.width ?? 0) + 2 * (style.groupLabelPaddingX ?? style.groupPaddingX)
+    // The title runs along a horizontal flow, and across a vertical one.
+    const short = horizontal ? from === to : nest.tracks === 1
+    const content = Math.max(...nest.cells.map(cell => horizontal ? alongOf(cellBox(cell)) : acrossOf(cellBox(cell)))) + 2 * padX
+    const widen = short ? Math.max(0, title - content) / 2 : 0
+    for (const cell of nest.cells) {
+      const margin = margins.get(cell) ?? { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }, at = grid.rank.get(cell)!, track = grid.track.get(cell)!
+      if (at === (forward ? from : to)) margin.alongBefore += frame.alongBefore + (horizontal ? widen : 0)
+      if (at === (forward ? to : from)) margin.alongAfter += frame.alongAfter + (horizontal ? widen : 0)
+      if (track === nest.track) margin.acrossBefore += frame.acrossBefore + (horizontal ? 0 : widen)
+      if (track === nest.track + nest.tracks - 1) margin.acrossAfter += frame.acrossAfter + (horizontal ? 0 : widen)
+      margins.set(cell, margin)
+    }
+  }
   const rankBefore = Array.from({ length: grid.ranks }, () => 0), rankAfter = Array.from({ length: grid.ranks }, () => 0), rankGap = Array.from({ length: grid.ranks }, () => layerGap)
   for (const cell of grid.cells) {
-    const at = grid.rank.get(cell)!, [before, after] = extent(cell)
-    rankBefore[at] = Math.max(rankBefore[at]!, before); rankAfter[at] = Math.max(rankAfter[at]!, after)
+    const at = grid.rank.get(cell)!, [before, after] = extent(cell), margin = margins.get(cell)
+    rankBefore[at] = Math.max(rankBefore[at]!, before + (margin?.alongBefore ?? 0)); rankAfter[at] = Math.max(rankAfter[at]!, after + (margin?.alongAfter ?? 0))
   }
   // A captioned route to the next rank of its lane widens the gap it runs
   // along to hold its caption between its ends; one between lanes widens the
@@ -212,10 +237,17 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     ? Math.max(32, ...measured.map(item => item.title.width + 2 * style.groupLabelPaddingX))
     : Math.max(40, ...measured.map(item => item.title.height + 16))
   // Each lane is a band of tracks; each track is as thick as its thickest cell.
+  // A track keeps room before and after it for the frames whose edge it lies on.
   const trackSize = lanes.map((_, lane) => Array.from({ length: grid.tracks[lane]! }, () => 0))
-  for (const cell of grid.cells) trackSize[cell.lane]![grid.track.get(cell)!] = Math.max(trackSize[cell.lane]![grid.track.get(cell)!]!, acrossOf(cellBox(cell)))
+  const trackBefore = trackSize.map(tracks => tracks.map(() => 0)), trackAfter = trackSize.map(tracks => tracks.map(() => 0))
+  for (const cell of grid.cells) {
+    const track = grid.track.get(cell)!, margin = margins.get(cell)
+    trackSize[cell.lane]![track] = Math.max(trackSize[cell.lane]![track]!, acrossOf(cellBox(cell)))
+    trackBefore[cell.lane]![track] = Math.max(trackBefore[cell.lane]![track]!, margin?.acrossBefore ?? 0)
+    trackAfter[cell.lane]![track] = Math.max(trackAfter[cell.lane]![track]!, margin?.acrossAfter ?? 0)
+  }
   const laneBands = measured.map((item, lane) => {
-    const tracks = trackSize[lane]!, used = tracks.reduce((sum, size) => sum + size, 0) + contentGap * (tracks.length - 1)
+    const tracks = trackSize[lane]!, used = tracks.reduce((sum, size, track) => sum + size + trackBefore[lane]![track]! + trackAfter[lane]![track]!, 0) + contentGap * (tracks.length - 1)
     const least = horizontal ? Math.max(48, item.title.height + 16) : Math.max(80, item.title.width + 2 * inset)
     // Tasks in neighbouring lanes sit `gap` (nodeSpacing) apart across a
     // closed divider: each lane keeps half of it between its tracks and its edge.
@@ -244,16 +276,37 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     // Content runs from the title band's inner edge.
     const contentStart = (horizontal ? x : y) + (headerSide === 'right' ? 0 : header) + inset
     let trackStart = cursor + leadIn + (band.thickness - band.used) / 2
-    const trackCentre = trackSize[lane]!.map(size => { const centre = trackStart + size / 2; trackStart += size + contentGap; return centre })
-    const children: PositionedGroup[] = []
+    const trackCentre = trackSize[lane]!.map((size, track) => {
+      trackStart += trackBefore[lane]![track]!
+      const centre = trackStart + size / 2
+      trackStart += size + trackAfter[lane]![track]! + contentGap
+      return centre
+    })
+    const children: PositionedGroup[] = [], laneChildren = item.lane.source?.children ?? []
     for (const cell of grid.cells) {
       if (cell.lane !== lane) continue
       const box = cellBox(cell), lead = contentStart + rankCentre[grid.rank.get(cell)!]! - extent(cell)[0], centreAcross = trackCentre[grid.track.get(cell)!]!
       const dx = (horizontal ? lead : centreAcross - box.width / 2) - box.x, dy = (horizontal ? centreAcross - box.height / 2 : lead) - box.y
       for (const id of cell.nodes) { const node = localNodes.get(id); if (node) { node.x += dx; node.y += dy } }
       const group = cell.group && localGroups.get(cell.id)
-      if (group) { shiftGroup(group, dx, dy); children.push(group) }
+      if (group) shiftGroup(group, dx, dy)
     }
+    // Each nested group's frame spans its members (innermost first), with
+    // its padding and title band.
+    const frames = new Map<string, PositionedGroup>()
+    for (const nest of [...grid.nested].reverse()) {
+      if (nest.lane !== lane) continue
+      const group = localGroups.get(nest.group.id)!, inner = nest.group.children.flatMap(child => frames.get(child.id) ?? localGroups.get(child.id) ?? [])
+      const boxes: MeasuredBox[] = [...nest.cells.map(cellBox), ...inner]
+      const header = group.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
+      let x0 = Math.min(...boxes.map(box => box.x)) - padX, x1 = Math.max(...boxes.map(box => box.x + box.width)) + padX
+      const y0 = Math.min(...boxes.map(box => box.y)) - padY - header, y1 = Math.max(...boxes.map(box => box.y + box.height)) + padY
+      const title = (group.labelBlock?.width ?? 0) + 2 * (style.groupLabelPaddingX ?? padX)
+      if (x1 - x0 < title) { const grow = (title - (x1 - x0)) / 2; x0 -= grow; x1 += grow }
+      Object.assign(group, { x: x0, y: y0, width: x1 - x0, height: y1 - y0, children: inner, nodeIds: nest.group.nodeIds.filter(id => graph.nodes.has(id)) })
+      frames.set(group.id, group)
+    }
+    for (const child of laneChildren) { const group = localGroups.get(child.id); if (group) children.push(group) }
     nodes.push(...item.local.nodes)
     groups.push({ id: item.lane.id, label: item.lane.label, labelContent: item.lane.source?.labelContent,
       x, y, width: horizontal ? laneLength : band.thickness + leadIn, height: horizontal ? band.thickness + leadIn : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
