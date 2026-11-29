@@ -238,6 +238,7 @@ test('mergeEdges choices keep separate cold entries and replay their own warm ge
       assert.ok(cold.every(result => result.stages.includes('elk')))
       assert.notEqual(cold[0].value.svg, cold[1].value.svg)
       assert.equal(cold[1].value.svg, cold[2].value.svg)
+      // Cache/request identity retains authored options, including explicit defaults, rather than pixel equivalence.
       assert.equal(new Set(cold.map(result => result.value.receipt.sharedRequestDigest)).size, 3)
       for (const i of [2, 0, 1, 0]) {
         const warm = observe(() => renderMermaidSVGWithReceipt(source, { ...choices[i], idPrefix: 'bundling-cache' }))
