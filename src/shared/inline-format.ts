@@ -17,14 +17,19 @@ export const FORMAT_TAG_SOURCE = '<\\/?(?:b|strong|i|em|u|s|del)\\s*>'
 const FORMAT_TAG_REGEX = /<(\/)?(?:(b|strong)|(i|em)|(u)|(s|del))\s*>/gi
 export const HAS_FORMAT_TAGS = new RegExp(FORMAT_TAG_SOURCE, 'i')
 
-/** Parse one line into styled runs. Unclosed opening tags intentionally keep
- * their style through end-of-line, matching SVG's normalized line model. */
-export function parseInlineFormatting(line: string): StyledSegment[] {
+/** The styles open at a point in a label. */
+export interface InlineFormatState { bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean }
+
+export const openInlineFormat = (): InlineFormatState => ({ bold: false, italic: false, underline: false, strikethrough: false })
+
+/** Parse one line into styled runs. An opening tag keeps its style until its
+ * closing tag. A multi-line label passes one `state` to every line in order,
+ * so `<b>first\nsecond</b>` keeps both lines bold; the state is updated to
+ * the styles still open at the end of the line. Without `state` the line
+ * starts unstyled and unclosed tags last to its end. */
+export function parseInlineFormatting(line: string, state: InlineFormatState = openInlineFormat()): StyledSegment[] {
   const segments: StyledSegment[] = []
-  let bold = false
-  let italic = false
-  let underline = false
-  let strikethrough = false
+  let { bold, italic, underline, strikethrough } = state
   let lastIndex = 0
   FORMAT_TAG_REGEX.lastIndex = 0
 
@@ -44,13 +49,15 @@ export function parseInlineFormatting(line: string): StyledSegment[] {
   if (lastIndex < line.length) {
     segments.push({ text: line.slice(lastIndex), bold, italic, underline, strikethrough })
   }
+  state.bold = bold; state.italic = italic; state.underline = underline; state.strikethrough = strikethrough
   return segments
 }
 
 /** Canonical formatting-tag serialization used when wrapping reconstructs a
  * line from styled runs. */
 export function plainTextFromInlineFormatting(text: string): string {
-  return text.split('\n').map(line => parseInlineFormatting(line).map(segment => segment.text).join('')).join('\n')
+  const state = openInlineFormat()
+  return text.split('\n').map(line => parseInlineFormatting(line, state).map(segment => segment.text).join('')).join('\n')
 }
 
 export function serializeStyledSegment(segment: StyledSegment): string {

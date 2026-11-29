@@ -2,7 +2,7 @@ import { performanceExperimentEnabled } from '../experimental-performance.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
-import { parseInlineFormatting, serializeStyledSegment, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
+import { openInlineFormat, parseInlineFormatting, serializeStyledSegment, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
 import { graphemes } from './graphemes.ts'
 import { createImmutableParts } from './immutable-parts.ts'
 import { sanitizeTextControls } from './text-controls.ts'
@@ -150,12 +150,15 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
   let offset = 0
   const lineStarts: number[] = []
   const empty = immutableDisplayParts.freeze([]) as readonly DisplayRun[]
+  // Styles opened on one line stay open on the next until their closing tag.
+  const open = openInlineFormat()
   const lines = source.split('\n').map(line => {
     lineStarts.push(offset)
     if (line === '') { offset++; return empty }
     let runs: DisplayRun[]
     if (display === 'literal' || !HAS_FORMAT_TAGS.test(line)) {
-      runs = [{ text: line, bold: false, italic: false, underline: false, strikethrough: false, sourceStart: offset, sourceEnd: offset + line.length }]
+      const style = display === 'literal' ? openInlineFormat() : open
+      runs = [{ text: line, bold: style.bold, italic: style.italic, underline: style.underline, strikethrough: style.strikethrough, sourceStart: offset, sourceEnd: offset + line.length }]
     } else {
       const tags = new RegExp(FORMAT_TAG_SOURCE, 'gi')
       const spans: Array<{ start: number; end: number }> = []
@@ -165,7 +168,7 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
         cursor = tag.index! + tag[0].length
       }
       if (cursor < line.length) spans.push({ start: cursor, end: line.length })
-      runs = parseInlineFormatting(line).map((run, i) => ({ ...run, sourceStart: offset + spans[i]!.start, sourceEnd: offset + spans[i]!.end }))
+      runs = parseInlineFormatting(line, open).map((run, i) => ({ ...run, sourceStart: offset + spans[i]!.start, sourceEnd: offset + spans[i]!.end }))
     }
     runs = runs.map(run => {
       let sourceAt = run.sourceStart

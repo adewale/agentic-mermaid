@@ -9,6 +9,7 @@ import { prepareCellText } from '../ascii/prepared-text.ts'
 import { labelDisplayLength } from '../agent/label-metrics.ts'
 import { preparePixelText, fitPixelText } from '../shared/prepared-text.ts'
 import { renderMultilineText } from '../multiline-utils.ts'
+import { measureMultilineText } from '../text-metrics.ts'
 import { nodeWorldBounds } from '../scene/bounds.ts'
 import * as marks from '../scene/marks.ts'
 import { nodeProblems } from '../scene/fidelity.ts'
@@ -508,4 +509,26 @@ it('retains all visible cluster source spans when unused hints join equal-style 
   expect(block.lineBlocks[0]!.runs.map(run => run.text).join('')).toBe('abcd')
   expect(block.lineBlocks[0]!.runs.flatMap(run => run.clusters ?? []).map(cluster => [cluster.text, cluster.sourceStart, cluster.sourceEnd]))
     .toEqual([['a', 3, 4], ['b', 4, 5], ['c', 13, 14], ['d', 14, 15]])
+})
+
+describe('formatting across line breaks', () => {
+  // A style opened on one line stays open on the next until its closing tag,
+  // in the prepared runs, in measurement and in both SVG write paths.
+  const cases: Array<[string, Array<Array<[string, boolean, boolean]>>]> = [
+    ['<b>first\nsecond</b>', [[['first', true, false]], [['second', true, false]]]],
+    ['<i>one\ntwo\nthree</i>', [[['one', false, true]], [['two', false, true]], [['three', false, true]]]],
+    ['<b>a <i>b\nc</i> d</b>', [[['a ', true, false], ['b', true, true]], [['c', true, true], [' d', true, false]]]],
+    ['<b>closed</b>\nplain', [[['closed', true, false]], [['plain', false, false]]]],
+  ]
+  it.each(cases)('%j keeps its open styles on the next line', (source, expected) => {
+    expect(prepareDisplayText(source).lines.map(line => line.map(run => [run.text, run.bold, run.italic]))).toEqual(expected)
+    const svg = renderMultilineText(source, 0, 0, 14, 'text-anchor="middle"')
+    expect([...svg.matchAll(/<tspan font-weight="bold"[^>]*>([^<]*)</g)].map(match => match[1])).toEqual(expected.flat().filter(([, bold]) => bold).map(([text]) => text))
+  })
+  it('measures a continued bold line as bold', () => {
+    expect(measureMultilineText('<b>x\nWWWWWWWW</b>', 14, 400).width).toBe(measureMultilineText('<b>WWWWWWWW</b>', 14, 400).width)
+  })
+  it('leaves literal text unstyled across lines', () => {
+    expect(prepareDisplayText('<b>a\nb</b>', 'literal').lines.flat().every(run => !run.bold)).toBe(true)
+  })
 })

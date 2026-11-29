@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { isWideRange, isZeroWidth, VS_EMOJI, VS_TEXT } from './shared/unicode-ranges.ts'
-import { HAS_FORMAT_TAGS, parseInlineFormatting } from './shared/inline-format.ts'
+import { HAS_FORMAT_TAGS, openInlineFormat, parseInlineFormatting, type InlineFormatState } from './shared/inline-format.ts'
 import { graphemes } from './shared/graphemes.ts'
 import type { DisplayTextInput } from './shared/display-text.ts'
 import { customTextMeasurementActive, profileTextWidth } from './text-measurement-profile.ts'
@@ -272,8 +272,9 @@ export function measureFormattedTextWidth(
   letterSpacing = 0,
   fontStyle: 'normal' | 'italic' = 'normal',
   fontFamily?: string,
+  state?: InlineFormatState,
 ): number {
-  const segments = HAS_FORMAT_TAGS.test(text) ? parseInlineFormatting(text) : [{ text, bold: false }]
+  const segments = state || HAS_FORMAT_TAGS.test(text) ? parseInlineFormatting(text, state) : [{ text, bold: false }]
   const glyphText = segments.map(segment => segment.text).join('')
   // Untracked text (the common case) needs no grapheme segmentation.
   const tracking = letterSpacing === 0 ? 0 : Math.max(0, graphemes(glyphText).length - 1) * letterSpacing
@@ -334,8 +335,10 @@ export function measureMultilineText(
 
   // Width = max of all line widths
   let maxWidth = 0
+  // A style opened on one line stays open on the next, as it is drawn.
+  const state = HAS_FORMAT_TAGS.test(text) ? openInlineFormat() : undefined
   for (const line of lines) {
-    const w = measureFormattedTextWidth(line, fontSize, fontWeight, letterSpacing)
+    const w = measureFormattedTextWidth(line, fontSize, fontWeight, letterSpacing, 'normal', undefined, state)
     if (w > maxWidth) maxWidth = w
   }
 

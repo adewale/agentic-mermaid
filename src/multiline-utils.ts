@@ -220,9 +220,12 @@ export function renderMultilineText(
   const hasAttribute = (name: string): boolean => new RegExp(`(?:^|\\s)${name}=`).test(attrs)
   const nativeShaping = block && /[^\x20-\x7e]/u.test(block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join(''))
   const fragmented = block && (block.letterSpacing !== 0 || nativeShaping)
+  // Formatting tags are read across the whole label, so a style opened on one
+  // line stays open on the next until its closing tag.
+  const formattedLines = !block && display !== 'literal' && HAS_FORMAT_TAGS.test(value) ? prepareDisplayText(value, display).lines : undefined
   const renderLine = (line: string, index: number) => block
     ? renderPreparedLine(block, index, cx, anchor)
-    : renderDisplayLine(line, display)
+    : formattedLines ? renderDisplayRuns(formattedLines[index]!) : renderDisplayLine(line, display)
   const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !hasAttribute('data-literal-text')
   if (literal) attrs += ' data-literal-text="true"'
   const visible = block ? block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join('\n') : displayText(value, display)
