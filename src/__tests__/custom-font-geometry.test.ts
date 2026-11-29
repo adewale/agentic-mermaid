@@ -139,15 +139,19 @@ describe('deterministic custom-font geometry', () => {
     }
   })
 
-  test('named stacks remain authored, unsafe faces are source errors, and unavailable glyphs retain PNG diagnostics', () => {
+  test('named stacks remain authored, unsafe local faces use the diagram font, and missing glyphs retain PNG diagnostics', () => {
     const source = String.raw`flowchart TB
 A[Latin] --> B[Other]
 style A font-family:Missing Font\, Inter`
     expect(renderMermaidSVG(source)).toContain('font-family="Missing Font, Inter"')
     for (const value of ['url(remote-font)', 'expression(font)', 'Foo(Bar)', 'var(--font, Foo(Bar))', String.raw`u\72l(remote-font)`, String.raw`expre\73sion(font)`]) {
-      const invalid = `flowchart TB\nA[Label]\nstyle A font-family:${value}`
-      expect(() => renderMermaidSVG(invalid)).toThrow('font-family')
-      expect(verifyMermaid(invalid).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('font-family') })]))
+      const base = 'flowchart TB\nA[Label]'
+      const projected = `${base}\nstyle A font-family:${value},fill:red`
+      const options = { font: 'Georgia' }
+      expect(renderMermaidSVG(projected, options)).toBe(renderMermaidSVG(`${base}\nstyle A fill:red`, options))
+      const verified = verifyMermaid(projected, { renderOptions: options })
+      expect(verified.ok).toBe(true)
+      expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'local_font_projection', node: 'A' }))
     }
     const cjk = 'flowchart TB\nA[漢字漢字 漢字漢字] --> B[Done]\nstyle A font-family:monospace'
     const warnings: Array<{ code: string }> = []

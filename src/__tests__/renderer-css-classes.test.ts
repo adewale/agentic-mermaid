@@ -8,7 +8,7 @@ import { verifyMermaid } from '../agent/index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
-import { applyOps } from '../agent/core.ts'
+import { applyOps, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
 import { parseMermaid } from '../parser.ts'
 import { resolveNodeInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
 
@@ -143,7 +143,7 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
   })
 
   test('PNG paints group fill in a rounded corner and leaves gaps in the stroked node border', () => {
-    const paint = 'flowchart TD\nsubgraph g [Panel]\nA[Working rectangle]\nend\nstyle g fill:#ccddcc\nstyle A fill:#ffcc66,stroke:#553311,stroke-width:3,stroke-dasharray:8 8,rx:15,ry:9'
+    const paint = 'flowchart TD\nsubgraph g [Panel]\nA[Working rectangle]\nend\nstyle g fill:#ccddcc\nstyle A fill:#ffcc66,stroke:#553311,stroke-width:3,stroke-dasharray:8 8 !important,rx:15px ! IMPORTANT,ry:9!important'
     const node = layoutGraphSync(parseMermaid(paint)).nodes[0]!
     const image = decodePng(renderMermaidPNG(paint, { scale: 2 }))
     const pixel = (x: number, y: number): string => {
@@ -235,13 +235,51 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     expect(renderMermaidSVG(state(',rx:17,ry:3,stroke-dasharray:4 2'))).toBe(renderMermaidSVG(state('')))
   })
 
-  test('invalid stroke patterns and radii name the rejected property at source', () => {
-    for (const [style, property] of [['stroke-dasharray:3 -1', 'stroke-dasharray'], ['rx:12junk', 'rx'], ['ry:1e999', 'ry']] as const) {
-      const invalid = `flowchart LR\nA --> B\nclassDef broken ${style}\nclass A broken`
-      expect(() => renderMermaidSVG(invalid)).toThrow(property)
-      expect(() => renderMermaidASCII(invalid)).toThrow(property)
-      expect(verifyMermaid(invalid).ok).toBe(false)
+  test.each([
+    ['rx', 'auto'], ['rx', '-2'], ['rx', '12junk'], ['ry', '1e999'],
+    ['stroke-dasharray', 'inherit'], ['stroke-dasharray', 'var(--dash)'],
+    ['stroke-dasharray', '3 -1'], ['stroke-dasharray', '5!important 2'],
+  ] as const)('retains %s:%s as source and uses the intrinsic node outline', (property, value) => {
+    const control = 'flowchart LR\nA(Rounded) --> B\nstyle A fill:red'
+    const source = control + `,${property}:${value}`
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw Error('Expected a registered Flowchart')
+    const canonical = serializeMermaid(parsed.value)
+    expect(parseMermaid(canonical).nodeStyles.get('A')).toMatchObject({ fill: 'red', [property]: value })
+    const expectedSvg = renderMermaidSVG(control)
+    const expectedTerminal = renderMermaidASCII(control)
+    for (const input of [source, parsed.value, canonical]) {
+      expect(renderMermaidSVG(input)).toBe(expectedSvg)
+      expect(renderMermaidASCII(input)).toBe(expectedTerminal)
+      const checked = verifyMermaid(input)
+      expect(checked.ok).toBe(true)
+      expect(checked.warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_outline_length_unit')).toEqual([
+        expect.objectContaining({ node: 'A', message: expect.stringContaining(`${property}:${value}`) }),
+      ])
     }
+  })
+
+  test('dash priority reaches the assigned outline while a subgraph keeps its unprojectable border in source', () => {
+    const base = 'flowchart TD\nsubgraph G [Panel]\nA[Ready] --> B[Done]\nend\nclassDef d fill:red,stroke-dasharray:5 5\nclass A d\nstyle G fill:#ccddcc'
+    const source = base.replace('5 5', '5px 5 !important') + ',stroke-dasharray:var(--group-dash)'
+    const original = parseMermaid(source)
+    expect(original.classDefs.get('d')?.['stroke-dasharray']).toBe('5px 5 !important')
+    expect(original.nodeStyles.get('G')?.['stroke-dasharray']).toBe('var(--group-dash)')
+    const svg = renderMermaidSVG(source)
+    expect(svg).toBe(renderMermaidSVG(base))
+    expect(nodeG(svg, 'node-shape:A')).toContain('stroke-dasharray="5 5"')
+    expect(renderMermaidPNG(source)).toEqual(renderMermaidPNG(base))
+    expect(renderMermaidASCII(source)).toBe(renderMermaidASCII(base))
+    const projected = verifyMermaid(source).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_outline_length_unit')
+    expect(projected).toEqual([expect.objectContaining({ node: 'G', message: expect.stringContaining('stroke-dasharray') })])
+    for (const solid of ['none !important', '0 0!IMPORTANT']) {
+      const classified = verifyMermaid(base + ',stroke-dasharray:' + solid)
+      expect(classified.ok).toBe(true)
+      expect(classified.warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_outline_length_unit')).toBe(false)
+    }
+  })
+
+  test('radii assigned to a nonrectangular outline retain its shape and name its owner', () => {
     const receipt = verifyMermaid('flowchart LR\nA{Choice}\nstyle A rx:8')
     expect(receipt.warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', node: 'A', syntax: 'flowchart_shape_radius' }))
   })

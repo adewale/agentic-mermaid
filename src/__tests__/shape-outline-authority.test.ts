@@ -57,7 +57,7 @@ describe('canonical shape outline authority', () => {
   })
 
   test('authored rectangle radii govern paint, curved contact, straight attachment spans and cache invalidation', () => {
-    const positioned = { ...node('rectangle'), inlineStyle: { rx: '30px', ry: '10' } }
+    const positioned = { ...node('rectangle'), inlineStyle: { rx: '30px !IMPORTANT', ry: '10!important' } }
     const profile = shapeRoutingProfile(positioned)
     expect(shapeOutline(positioned, PAINT).geometry).toMatchObject({ rx: 30, ry: 10 })
     expect(profile.sides.N).toMatchObject({ kind: 'dynamic', lo: 40, hi: 80 })
