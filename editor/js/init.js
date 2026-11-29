@@ -1,7 +1,7 @@
 import { ui } from './context.js';
 import { DEFAULT_EDITOR_PALETTE, editorPaletteColors, editorPaletteInput, state } from './state.js';
 import { editor, themeMenu } from './elements.js';
-import { discardEditorDraft, draftRestoreFailure, getHashSource, getQueryExampleId, hasOwnConfig, hashDecodeFailure, readEditorDraft, safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet, sanitizeEditorConfig, sanitizeEditorStyle } from './sharing.js';
+import { discardEditorDraft, draftRestoreFailure, getHashState, getQueryExampleId, hasOwnConfig, hashDecodeFailure, readEditorDraft, safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet, sanitizeEditorConfig, sanitizeEditorStyle } from './sharing.js';
 import { scheduleRender } from './rendering.js';
 import { hydrateConfigControls, refreshAllColorUIs } from './config-panel.js';
 import { createListboxPopupController, setEditorErrorLine } from './helpers.js';
@@ -39,6 +39,7 @@ export function updateThemeButton() {
 
 
 export function setTheme(key) {
+  ++ui.editorIntentVersion;
   state.palette = key ? editorPaletteInput(key) : "";
   ui.diagramThemeIsAuto = false;
   if (key) {
@@ -71,6 +72,7 @@ export function updateStyleButton() {
 
 
 export function setStyle(key) {
+  ++ui.editorIntentVersion;
   state.style = key || "crisp";
   if (state.style !== "crisp") {
     safeLocalStorageSet("bm-editor-style", state.style);
@@ -103,6 +105,7 @@ export function showDraftRestoredNotice() {
 
 
 export function discardRestoredDraft() {
+  ++ui.editorIntentVersion;
   if (typeof discardEditorDraft === "function") discardEditorDraft();
   hideDraftNotice();
   editor.value = DEFAULT_SOURCE;
@@ -235,10 +238,16 @@ draftNoticeTimer = null;
 if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDraft);
 
 
-// getHashSource decodes compressed share links asynchronously, so the initial
+// getHashState decodes compressed share links asynchronously, so the initial
 // source pick runs in an async IIFE; nothing below in this file depends on it.
 (async function initializeEditorSource() {
-  var hashSource = await getHashSource();
+  var initialVersion = ui.editorIntentVersion;
+  var initialUrl = window.location.href;
+  var sharedState = await getHashState();
+  // User edits/settings own the document; automatic fitting and resize renders
+  // do not. An obsolete decode must not change source, settings or URL.
+  if (ui.editorIntentVersion !== initialVersion || window.location.href !== initialUrl) return;
+  var hashSource = sharedState && sharedState.source;
   // A share link that exists but cannot be decoded must say so — silently
   // showing the recipient their old draft or the default diagram would let
   // them believe they are looking at what was shared.
@@ -253,6 +262,7 @@ if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDr
   var queryEmptyEditor = shouldOpenEmptyEditor();
   var loadedInitialExample = false;
   if (hashSource) {
+    Object.keys(sharedState).forEach(function(key) { if (key !== 'source') state[key] = sharedState[key]; });
     editor.value = hashSource;
     updateThemeButton();
     updateStyleButton();
@@ -268,7 +278,7 @@ if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDr
     else refreshAllColorUIs();
     window.history.replaceState(null, '', window.location.pathname);
   } else if (queryExampleId && typeof loadEditorExample === 'function' && findEditorExample(queryExampleId)) {
-    loadEditorExample(queryExampleId);
+    loadEditorExample(queryExampleId, true);
     loadedInitialExample = true;
   } else if (queryEmptyEditor) {
     editor.value = '';

@@ -43,6 +43,68 @@ function makeLoader(respond: (req: IsolateRequest) => Response | Error): { loade
 
 const okResponse = (payload: unknown) => new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } })
 
+describe('hosted response lifetime', () => {
+  test.each(['execute', 'tool'] as const)('%s cancels a stalled body at its deadline and permits the next request', async kind => {
+    let cancelled = false
+    let signal: AbortSignal | null | undefined
+    let calls = 0
+    const loader: WorkerLoaderBinding = {
+      get() {
+        return { getEntrypoint() { return { async fetch(_url, init) {
+          signal = init?.signal
+          if (++calls > 1) return okResponse({ ok: true, value: 2, logs: [] })
+          return new Response(new ReadableStream({ cancel() { cancelled = true } }))
+        } } } }
+      },
+    }
+    const run = kind === 'execute'
+      ? () => createLoaderExecute(loader, 'H', 0)('1 + 1', 5)
+      : () => createLoaderToolRunner(loader, 'H', 0)({ name: 'verify', args: {} }, 5)
+    const result = await run()
+    expect(result).toMatchObject(kind === 'execute'
+      ? { ok: false, code: 'EXECUTE_TIMEOUT' }
+      : { ok: false, error: { code: 'RENDER_TIMEOUT' } })
+    expect(cancelled).toBe(true)
+    expect(signal?.aborted).toBe(true)
+    expect(await run()).toMatchObject({ ok: true })
+  }, 1000)
+
+  test.each(['execute', 'tool'] as const)('%s contains body failures without retrying user code', async kind => {
+    let calls = 0
+    const { loader } = makeLoader(() => {
+      calls++
+      return new Response(new ReadableStream({ start(controller) {
+        controller.error(new SyntaxError('Unexpected token in broken response stream'))
+      } }))
+    })
+    const result = kind === 'execute'
+      ? await createLoaderExecute(loader, 'H')('1 + 1', 5000)
+      : await createLoaderToolRunner(loader, 'H')({ name: 'verify', args: {} }, 5000)
+    expect(result).toMatchObject(kind === 'execute'
+      ? { ok: false, error: expect.stringContaining('broken response stream') }
+      : { ok: false, error: { code: 'RENDER_WORKER_FAILED' } })
+    expect(calls).toBe(1)
+  })
+
+  test.each(['execute', 'tool'] as const)('%s cancels a body whose headers arrive after its deadline', async kind => {
+    let headers!: (response: Response) => void
+    let cancelled!: () => void
+    const cancellation = new Promise<void>(resolve => { cancelled = resolve })
+    const loader: WorkerLoaderBinding = { get() { return { getEntrypoint() { return {
+      fetch: () => new Promise<Response>(resolve => { headers = resolve }),
+    } } } } }
+    const result = kind === 'execute'
+      ? await createLoaderExecute(loader, 'H', 0)('1', 5)
+      : await createLoaderToolRunner(loader, 'H', 0)({ name: 'verify', args: {} }, 5)
+    expect(result.ok).toBe(false)
+    headers(new Response(new ReadableStream({ cancel() {
+      cancelled()
+      return new Promise<void>(() => {})
+    } })))
+    await cancellation
+  }, 1000)
+})
+
 describe('hosted execute loader glue', () => {
   test('expression-form isolate wins when it starts; code is hash-keyed with no network and no env', async () => {
     const { loader, requests } = makeLoader(() => okResponse({ ok: true, value: 2, logs: [] }))
@@ -237,6 +299,16 @@ describe('readCapped', () => {
     expect(await readCapped(streamOf([bytes]), 16)).toBe('a'.repeat(16))
     expect(await readCapped(streamOf([bytes]), 15)).toBeNull()
   })
+
+  test('an overrun returns without waiting for a stalled source cancellation', async () => {
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(17)) },
+      cancel() { cancelled = true; return new Promise<void>(() => {}) },
+    })
+    expect(await readCapped(stream, 16)).toBeNull()
+    expect(cancelled).toBe(true)
+  }, 1000)
 
   test('the cap counts bytes across chunk boundaries, not per chunk', async () => {
     // Two 10-byte chunks against a 15-byte cap must overrun (the naive per-chunk

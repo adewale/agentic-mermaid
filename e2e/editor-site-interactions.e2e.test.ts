@@ -86,7 +86,155 @@ async function wrapAdapter(page: Page, name: string, wrapper: string) {
   })
 }
 
+async function holdShareDecode(page: Page) {
+  await page.addInitScript(() => {
+    const NativeDecoder = DecompressionStream
+    Object.defineProperty(window, 'DecompressionStream', { value: class {
+      readable: ReadableStream
+      writable: WritableStream
+      constructor(format: CompressionFormat) {
+        const decoder = new NativeDecoder(format)
+        const gate = new Promise<void>(resolve => { (window as any).__releaseShareDecode = resolve })
+        this.writable = decoder.writable
+        this.readable = decoder.readable.pipeThrough(new TransformStream({
+          async transform(chunk, controller) { await gate; controller.enqueue(chunk) },
+          flush() { setTimeout(() => { (window as any).__shareDecodeFinished = true }, 0) },
+        }))
+      }
+    } })
+  })
+}
+
 describe('editor and site interactions in a real browser', () => {
+  test('saved pane fitting refreshes cannot discard a pending shared source and settings', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    try {
+      await page.addInitScript(() => localStorage.setItem('bm-editor-fit-labels', 'true'))
+      await holdShareDecode(page)
+      await wrapAdapter(page, 'cancelPendingRender', `function(original) { return function() {
+        window.__scheduledRenders = (window.__scheduledRenders || 0) + 1;
+        return original.apply(this, arguments);
+      }; }`)
+      const source = 'pie title Shared pane fitting\n"Done": 2\n"Todo": 3'
+      await page.goto(`${base}/editor/#${shareHash({ source, palette: 'paper', style: 'hand-drawn', seed: 7, config: { padding: 24 } })}`)
+      // No user action has happened. With the saved preference restored, the
+      // first ResizeObserver delivery schedules the initial pane-fit refresh.
+      await page.waitForFunction(() => (window as any).__scheduledRenders > 0 && typeof (window as any).__releaseShareDecode === 'function')
+      await page.evaluate(() => (window as any).__releaseShareDecode())
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished)
+      mkdirSync(SCREENSHOTS, { recursive: true })
+      await page.screenshot({ path: join(SCREENSHOTS, 'current-startup-fitted-share.png'), animations: 'disabled' })
+      expect(await page.locator('#code-editor').inputValue()).toBe(source)
+      expect(await page.locator('#cfg-fit-labels').isChecked()).toBe(true)
+      expect(await page.locator('#style-btn-label').textContent()).toContain('Hand')
+      expect(JSON.parse(await page.locator('#cfg-advanced-options').inputValue())).toEqual({ padding: 24 })
+      await waitForVerifiedRender(page)
+      expect(await page.locator('#preview-inner svg').textContent()).toContain('Shared pane fitting')
+      await page.screenshot({ path: join(SCREENSHOTS, 'current-startup-fitted-share.png'), animations: 'disabled' })
+    } finally { await page.close() }
+  }, 30_000)
+
+  test('share decoding cannot replace newer source and style selections', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    try {
+      await page.addInitScript(() => localStorage.setItem('bm-editor-fit-labels', 'true'))
+      await holdShareDecode(page)
+      await wrapAdapter(page, 'cancelPendingRender', `function(original) { return function() {
+        window.__scheduledRenders = (window.__scheduledRenders || 0) + 1;
+        return original.apply(this, arguments);
+      }; }`)
+      await page.goto(`${base}/editor/#${shareHash({ source: 'flowchart LR\nOld[Shared source] --> State', palette: '', style: 'crisp', seed: 3, config: { padding: 80 } })}`)
+      await page.waitForFunction(() => (window as any).__scheduledRenders > 0 && typeof (window as any).__releaseShareDecode === 'function', undefined, { timeout: 10_000 })
+      const authored = 'pie title Keep my draft\n"New work": 2\n"Keep": 3'
+      await page.locator('#code-editor').fill(authored)
+      await page.locator('#style-dropdown-btn').click()
+      await page.locator('#style-dropdown-menu [data-style="hand-drawn"]').click()
+      // Finish the authored render at the old width before resizing. Pending
+      // preparation may otherwise consume the new width and coalesce the
+      // observer's refresh, legitimately leaving the schedule count unchanged.
+      await page.locator('#export-svg-btn:not(:disabled)').waitFor({ state: 'attached', timeout: 10_000 })
+      const scheduled = await page.evaluate(() => (window as any).__scheduledRenders)
+      await page.setViewportSize({ width: 1100, height: 900 })
+      await page.waitForFunction(previous => (window as any).__scheduledRenders > previous, scheduled, { timeout: 10_000 })
+      await page.evaluate(() => (window as any).__releaseShareDecode())
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished, undefined, { timeout: 10_000 })
+      await page.locator('#export-svg-btn:not(:disabled)').waitFor({ state: 'attached', timeout: 10_000 })
+      expect(await page.locator('#code-editor').inputValue()).toBe(authored)
+      expect(await page.locator('#style-btn-label').textContent()).toContain('Hand')
+      expect(await page.locator('#preview-inner svg').textContent()).toContain('Keep my draft')
+      mkdirSync(SCREENSHOTS, { recursive: true })
+      await page.screenshot({ path: join(SCREENSHOTS, 'current-startup-owned-draft.png'), animations: 'disabled' })
+    } finally { await page.close() }
+  }, 30_000)
+
+  test('clearing a blank editor while a shared snapshot loads retains the explicit blank intent', async () => {
+    const page = await browser.newPage()
+    try {
+      await holdShareDecode(page)
+      await page.goto(`${base}/editor/#${shareHash({ source: 'flowchart LR\nOld --> Shared', style: 'hand-drawn', config: { padding: 24 } })}`)
+      await page.waitForFunction(() => typeof (window as any).__releaseShareDecode === 'function')
+      await page.locator('#examples-sidebar-btn').click()
+      await page.locator('#examples-sidebar [data-action="clear-editor"]').click()
+      await page.evaluate(() => (window as any).__releaseShareDecode())
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished)
+      expect(await page.locator('#code-editor').inputValue()).toBe('')
+      expect(await page.locator('#preview-placeholder').count()).toBe(1)
+      expect(new URL(page.url()).hash).toBe('')
+    } finally { await page.close() }
+  }, 30_000)
+
+  test('a settings-only change while a shared snapshot loads retains the chosen settings', async () => {
+    const page = await browser.newPage()
+    try {
+      await holdShareDecode(page)
+      await page.goto(`${base}/editor/#${shareHash({ source: 'flowchart LR\nOld --> Shared', config: { padding: 80 } })}`)
+      await page.waitForFunction(() => typeof (window as any).__releaseShareDecode === 'function')
+      await page.locator('#settings-btn').click()
+      await page.locator('#cfg-padding').fill('12')
+      await page.evaluate(() => (window as any).__releaseShareDecode())
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished)
+      expect(await page.locator('#code-editor').inputValue()).toBe('')
+      expect(await page.locator('#cfg-padding').inputValue()).toBe('12')
+      expect(JSON.parse(await page.locator('#cfg-advanced-options').inputValue())).toEqual({ padding: 12 })
+    } finally { await page.close() }
+  }, 30_000)
+
+  test.each(['loaded', 'failed', 'hash'] as const)('deferred example navigation ignores an obsolete %s request', async outcome => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    let release!: () => void
+    let requested!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { requested = resolve })
+    try {
+      await page.addInitScript(() => { Object.defineProperty(window, 'IntersectionObserver', { value: undefined }) })
+      await page.route(/\/examples\/fragments\//, async route => {
+        const path = new URL(route.request().url()).pathname
+        if (path.includes('/diagrams-')) {
+          requested()
+          await held
+          if (outcome === 'failed') { await route.abort('failed'); return }
+        }
+        await route.fulfill({ status: 200, contentType: 'text/html', body: readFileSync(join(SITE, path.slice(1) + '.html'), 'utf8') })
+      })
+      await page.goto(`${base}/examples/`)
+      await page.locator('a[data-example-deferred="diagrams"][href$="#flowchart"]').evaluate((link: HTMLAnchorElement) => link.click())
+      await started
+      const latest = 'style-palette-flowchart'
+      if (outcome === 'hash') await page.evaluate(id => { location.hash = id }, latest)
+      else await page.locator(`a[data-example-deferred="style-palette"][href$="#${latest}"]`).evaluate((link: HTMLAnchorElement) => link.click())
+      await page.waitForFunction(id => document.activeElement?.id === id, latest)
+      release()
+      await page.waitForFunction(expected => document.querySelector('[data-example-kind="diagrams"][data-example-fragment]')?.getAttribute('data-example-state') === expected, outcome === 'failed' ? 'failed' : 'loaded')
+      if (outcome === 'loaded') {
+        mkdirSync(SCREENSHOTS, { recursive: true })
+        await page.screenshot({ path: join(SCREENSHOTS, 'current-latest-example-navigation.png'), animations: 'disabled' })
+      }
+      expect(new URL(page.url()).pathname).toBe('/examples/')
+      expect(new URL(page.url()).hash).toBe('#' + latest)
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe(latest)
+    } finally { release(); await page.close() }
+  }, 30_000)
+
   beforeAll(async () => {
     if (!existsSync(join(SITE, 'editor', 'index.html'))) throw new Error('website/public is missing — run `bun run website` first')
     const served = serveWithAvailablePort({

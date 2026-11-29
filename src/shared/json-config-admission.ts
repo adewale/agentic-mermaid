@@ -7,14 +7,8 @@
 import { boundedUtf8ByteLength } from './utf8.ts'
 import { isPlainRecord } from './plain-data.ts'
 
-export const JSON_CONFIG_ADMISSION_LIMITS = Object.freeze({
-  maxDepth: 64,
-  maxNodes: 100_000,
-  maxItemsPerContainer: 4_096,
-  maxAggregateTextCharacters: 5_000_000,
-  maxAggregateTextBytes: 10_000_000,
-  maxDiagnostics: 64,
-})
+import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
+export { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
 
 export type JsonConfigAdmissionProblemCode =
   | 'JSON_DEPTH_LIMIT'

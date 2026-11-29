@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "initial": {
-    "requests": 6,
-    "raw": 18000,
-    "gzip": 7000,
-    "brotli": 6000
+    "requests": 7,
+    "raw": 21000,
+    "gzip": 8000,
+    "brotli": 8000
   },
   "families": {
     "flowchart": {
@@ -148,7 +148,7 @@
     "eventmodeling": {
       "requests": 30,
       "raw": 657000,
-      "gzip": 212000,
+      "gzip": 224000,
       "brotli": 190000
     },
     "zenuml": {

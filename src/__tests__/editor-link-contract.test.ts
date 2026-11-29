@@ -79,7 +79,7 @@ describe('editor link producer/consumer contract', () => {
     const consumer = browserShareConsumer()
     expect(Array.from(consumer.api.EDITOR_SHARE_STATE_KEYS)).toEqual(Array.from(EDITOR_SHARE_STATE_KEYS))
 
-    // Every field the producer can emit is accepted and restored by the browser.
+    // Every producer field decodes without changing the live editor state.
     const complete = {
       source: 'flowchart TD\n  Shared --> Link',
       palette: 'paper',
@@ -89,16 +89,16 @@ describe('editor link producer/consumer contract', () => {
     }
     expect(Object.keys(complete).sort()).toEqual(Array.from(EDITOR_SHARE_STATE_KEYS).sort())
     consumer.window.location.hash = editorStateHref(complete).split('/editor/')[1]!
-    expect(await consumer.api.getHashSource()).toBe(complete.source)
+    expect(await consumer.api.getHashState()).toEqual(complete)
     expect(consumer.api.hashDecodeFailure).toBeNull()
-    expect(consumer.state).toEqual({ palette: 'paper', style: 'hand-drawn', seed: 7, config: { padding: 24 } })
+    expect(consumer.state).toEqual({ palette: '', style: 'crisp', seed: 0, config: {} })
 
     // A field outside the shared schema (the producer refuses to emit one) is
     // refused by the consumer rather than partially applied.
     expect(() => editorStateHref({ ...complete, theme: 'paper' } as any)).toThrow('Unknown editor share state field: theme')
     const extended = browserShareConsumer()
     extended.window.location.hash = '#deflate:' + deflateRawSync(Buffer.from(JSON.stringify({ ...complete, theme: 'paper' }))).toString('base64url')
-    expect(await extended.api.getHashSource()).toBeNull()
+    expect(await extended.api.getHashState()).toBeNull()
     expect(extended.api.hashDecodeFailure).toBe('corrupt')
   })
 })
@@ -117,7 +117,7 @@ function browserShareConsumer() {
   const state = { palette: '', style: 'crisp', seed: 0, config: {} as Record<string, unknown> }
   const api = evaluateBrowserScript<{
     EDITOR_SHARE_STATE_KEYS: readonly string[]
-    getHashSource(): Promise<string | null>
+    getHashState(): Promise<Record<string, unknown> | null>
     readonly hashDecodeFailure: string | null
   }>(sharingModule, {
     window,
@@ -126,6 +126,6 @@ function browserShareConsumer() {
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     editorPaletteInput: (value: unknown) => (value === 'paper' ? 'paper' : ''),
     DEFAULT_EDITOR_PALETTE: 'paper',
-  }, '{ EDITOR_SHARE_STATE_KEYS, getHashSource, get hashDecodeFailure() { return hashDecodeFailure; } }')
+  }, '{ EDITOR_SHARE_STATE_KEYS, getHashState, get hashDecodeFailure() { return hashDecodeFailure; } }')
   return { api, window, state }
 }
