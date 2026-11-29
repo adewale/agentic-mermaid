@@ -26,7 +26,9 @@ authored order and titled at their leading edge: down the left side of each
 lane for `LR` (the right side for `RL`), across the top of each lane for `TB`
 and `BT`. The lanes tile one pool frame: neighbouring lanes share one divider
 line, drawn once, by the lane after it, so an author's `style` stroke on a
-lane colours its leading divider, its sides and its title band's edge. Every
+lane colours its leading divider, its sides and its title band's edge. The
+dividers meet the frame square; the pool's four outer corners take the radius
+the look gives a group (square in the default look). Every
 second lane's body is tinted halfway to its title band's paint, so a long lane
 reads along its length; a lane the author fills keeps their fill (an author
 stroke or text colour leaves the tint). Lanes keep a gap between their tasks

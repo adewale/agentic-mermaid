@@ -265,6 +265,34 @@ test.each([['official #9 LR', officialNine], ['official #9 BT', officialNine.rep
   }
 })
 
+// The pool frame drew square corners in every look, overriding a look that
+// rounds its groups (status-dashboard, publication-figure, accessible
+// contrast). Its four outer corners take the radius the look gives a group,
+// in the outline and in the fills beneath it; the dividers between lanes
+// still meet the frame square.
+test.each([['official #9 LR', officialNine], ['official #9 BT', officialNine.replace('swimlane-beta LR', 'swimlane-beta BT')]])('a Swimlane pool rounds its outer corners as the look rounds a group: %s', (_name, input) => {
+  const ids = layoutSwimlane(parseSwimlane(input)).groups.map(lane => lane.id)
+  const arcs = (d: string) => [...d.matchAll(/A([\d.]+),([\d.]+)/g)].map(match => Number(match[1]))
+  for (const look of ['crisp', 'status-dashboard', 'publication-figure', 'accessible-high-contrast']) {
+    const radius = Number(renderMermaidSVG('flowchart LR\n  subgraph G\n    a\n  end', { style: [look] }).match(/rx="([^"]+)"[^>]*data-id="group-rect:G"/)![1])
+    const svg = renderMermaidSVG(input, { style: [look] })
+    const lanes = ids.map(id => {
+      const [, body, band, outline] = svg.match(new RegExp(`data-id="${id}" data-region="subgraph"[^>]*>\\s*(<[^>]*>)\\s*<path d="([^"]+)"[^>]*>\\s*<path d="([^"]+)"[^>]*data-id="group-outline:${id}"`))!
+      return { body: body!.startsWith('<path') ? arcs(body!.match(/ d="([^"]+)"/)![1]!) : [Number(body!.match(/rx="([^"]+)"/)![1])].filter(Boolean), band: arcs(band!), outline: arcs(outline!) }
+    })
+    // The pool's first and last lanes each hold two of its corners: their
+    // outline and body round them, and so does a title band on that edge.
+    const corners = (index: number) => radius > 0 && (index === 0 || index === ids.length - 1) ? [radius, radius] : []
+    expect(lanes.map(lane => [lane.outline, lane.body]), look).toEqual(ids.map((_, index) => [corners(index), corners(index)]))
+    const bands = lanes.flatMap(lane => lane.band)
+    expect(bands.every(arc => arc === radius), look).toBe(true)
+    // LR titles every lane at the pool's left edge, so the first and last
+    // bands each hold one corner; BT titles them across the top, which only
+    // the first and last lanes' outer corners reach.
+    expect(bands.length, look).toBe(radius > 0 ? 2 : 0)
+  }
+})
+
 // The pool kept a 48px or wider gap between every two lanes, though most
 // held nothing: up to a fifth of the drawing across the lanes was empty. A gap
 // stays only where a hand-off caption sits in it, as the lead of the lane

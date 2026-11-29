@@ -118,9 +118,11 @@ export function lowerGraphDrawing<T>(
 
   // 1. Subgraph backgrounds (group rectangles with header bands)
   // Every second Swimlane lane's body is tinted, so a long lane reads along
-  // its length.
-  for (const [index, group] of (composition?.surfaces === false ? [] : graph.groups).entries()) {
-    parts.push(renderGroup(marks, group, font, style, undefined, group.poolLane !== undefined && index % 2 === 1))
+  // its length; the pool's first and last lanes round its outer corners.
+  const surfaces = composition?.surfaces === false ? [] : graph.groups
+  for (const [index, group] of surfaces.entries()) {
+    const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
+    parts.push(renderGroup(marks, group, font, style, undefined, pool))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -171,7 +173,7 @@ export function lowerGraphDrawing<T>(
 // Group rendering (subgraph backgrounds)
 // ============================================================================
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: string, style: ResolvedRenderStyle, parentId?: string, tinted = false): T {
+function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: string, style: ResolvedRenderStyle, parentId?: string, poolLane?: PoolLanePaint): T {
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
@@ -198,15 +200,18 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   // Outer rectangle. A State composite's class paint fills its body and
   // outlines it, as Mermaid's classDef rules paint the cluster's body rect.
   // A Swimlane pool lane fills its body and band only: its outline is drawn
-  // once, below, so lanes tiling one pool share single divider lines.
+  // once, below, so lanes tiling one pool share single divider lines. Its
+  // dividers meet square; only the pool's outer corners take the look's
+  // group corner radius.
   const paint = group.inlineStyle
-  const pool = group.poolLane
+  const pool = group.poolLane ? poolLane ?? { tinted: false, corners: NO_CORNERS } : undefined
   const radius = pool ? 0 : style.groupCornerRadius
+  const poolRadius = pool ? clampedPoolRadius(group, band, style.groupCornerRadius) : 0
   // A tinted lane's body lies halfway between the body and the title band
   // paints; a lane the author fills keeps their fill. An author stroke or
   // text colour names no fill, so it leaves the tint alone.
   const bodyFill = style.groupFillColor ?? 'var(--_group-fill)', headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
-  const tint = tinted && !paint?.fill && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
+  const tint = !!pool?.tinted && !paint?.fill && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
   const rectFill = paint?.fill ?? (tint ? `color-mix(in srgb, ${headerFill} 50%, ${bodyFill})` : bodyFill)
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
@@ -216,13 +221,17 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
     node: marks.shape({
       id: `group-rect:${group.id}`,
       role: 'group',
-      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: radius, ry: radius },
+      geometry: pool && poolRadius > 0 && hasCorner(pool.corners)
+        ? { kind: 'path', d: cornerRoundedRectPath(group.x, group.y, group.width, group.height, poolRadius, pool.corners) }
+        : { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: radius, ry: radius },
       paint: { fill: rectFill, ...outlinePaint },
     }),
   })
 
   // Header band
-  const headerPath = group.sideHeader
+  const headerPath = pool
+    ? cornerRoundedRectPath(band.x, band.y, band.width, band.height, poolRadius, bandCorners(group, pool.corners))
+    : group.sideHeader
     ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side)
     : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
   children.push({
@@ -240,7 +249,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
       node: marks.shape({
         id: `group-outline:${group.id}`,
         role: 'group',
-        geometry: { kind: 'path', d: poolLaneOutline(group, band) },
+        geometry: { kind: 'path', d: poolLaneOutline(group, band, poolRadius, pool.corners) },
         paint: { fill: 'none', stroke: rectStroke, strokeWidth: rectStrokeWidth },
       }),
     })
@@ -292,13 +301,60 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   })
 }
 
+interface Corners { readonly tl: boolean; readonly tr: boolean; readonly br: boolean; readonly bl: boolean }
+interface PoolLanePaint { readonly tinted: boolean; readonly corners: Corners }
+type Box = { x: number; y: number; width: number; height: number }
+const NO_CORNERS: Corners = { tl: false, tr: false, br: false, bl: false }
+const hasCorner = (c: Corners) => c.tl || c.tr || c.br || c.bl
+
+/** The pool's outer corners a lane holds. Lanes titled at their side stack
+ *  down the pool, so its first lane holds the top corners and its last the
+ *  bottom ones; lanes titled across the top sit side by side. */
+function poolLaneCorners(group: PositionedGroup, first: boolean, last: boolean): Corners {
+  return group.sideHeader
+    ? { tl: first, tr: first, br: last, bl: last }
+    : { tl: first, tr: last, br: last, bl: first }
+}
+
+/** The lane's corners its title band shares: the band's outer side. */
+function bandCorners(group: PositionedGroup, c: Corners): Corners {
+  const side = group.sideHeader?.side
+  return side === 'left' ? { ...NO_CORNERS, tl: c.tl, bl: c.bl } : side === 'right' ? { ...NO_CORNERS, tr: c.tr, br: c.br } : { ...NO_CORNERS, tl: c.tl, tr: c.tr }
+}
+
+/** The look's group radius, no larger than the lane or its band allows. */
+function clampedPoolRadius(group: PositionedGroup, band: Box, radius: number): number {
+  const bandDepth = group.sideHeader ? band.width : band.height
+  return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
+}
+
+/** A rectangle whose named corners are rounded by `r`, the others square. */
+function cornerRoundedRectPath(x: number, y: number, width: number, height: number, r: number, c: Corners): string {
+  const x1 = x + width, y1 = y + height
+  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, br = c.br ? r : 0, bl = c.bl ? r : 0
+  if (tl + tr + br + bl === 0) return `M${x},${y} H${x1} V${y1} H${x} Z`
+  return [
+    `M${x + tl},${y}`, `H${x1 - tr}`, tr ? `A${tr},${tr} 0 0 1 ${x1},${y + tr}` : '',
+    `V${y1 - br}`, br ? `A${br},${br} 0 0 1 ${x1 - br},${y1}` : '',
+    `H${x + bl}`, bl ? `A${bl},${bl} 0 0 1 ${x},${y1 - bl}` : '',
+    `V${y + tl}`, tl ? `A${tl},${tl} 0 0 1 ${x + tl},${y}` : '', 'Z',
+  ].filter(Boolean).join(' ')
+}
+
 /** A pool lane's outline: its leading edge and sides, its far edge only where
  *  no later lane draws it as their shared divider, and its title band's inner
- *  edge. */
-function poolLaneOutline(group: PositionedGroup, band: { x: number; y: number; width: number; height: number }): string {
+ *  edge. The pool's outer corners it holds are rounded by `r`. */
+function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corners): string {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
   const open = group.poolLane?.openSide
-  const frame = open === 'bottom' ? `M${x},${y1} V${y} H${x1} V${y1}` : open === 'right' ? `M${x1},${y} H${x} V${y1} H${x1}` : `M${x},${y} H${x1} V${y1} H${x} Z`
+  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
+  const arc = (radius: number, sweep: 0 | 1, toX: number, toY: number) => radius ? ` A${radius},${radius} 0 0 ${sweep} ${toX},${toY}` : ''
+  // A lane that leaves its far edge open holds no corner on that edge.
+  const frame = open === 'bottom'
+    ? `M${x},${y1} V${y + tl}${arc(tl, 1, x + tl, y)} H${x1 - tr}${arc(tr, 1, x1, y + tr)} V${y1}`
+    : open === 'right'
+    ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
+    : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
   const side = group.sideHeader?.side
   const inner = side === 'left' ? `M${band.x + band.width},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
   return `${frame} ${inner}`
