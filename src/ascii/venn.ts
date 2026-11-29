@@ -3,6 +3,14 @@ import { parseVennDiagram, vennRegionId } from '../venn/parser.ts'
 import { TerminalDocument } from './terminal-document.ts'
 import { terminalArtifact } from './terminal-artifact.ts'
 import { wrapText } from './wrap.ts'
+/** A region's size, when the author gave one. The typed body keeps only the
+ * value, and a region without one carries Mermaid's 10 / n²; that value,
+ * which says nothing about the region, is not printed. Others print without
+ * floating-point noise. */
+function vennSizeText(sets: number, size: number): string {
+  return size === 10 / sets ** 2 ? '' : ` (${Number(size.toPrecision(12))})`
+}
+
 export function renderVennTerminal(ctx: AsciiContext) {
   const body = parseVennDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody),
     document = new TerminalDocument()
@@ -14,7 +22,7 @@ export function renderVennTerminal(ctx: AsciiContext) {
   if (title) line('title', title)
   for (const subset of body.subsets) {
     const id = vennRegionId(subset.sets)
-    line(id, `${subset.sets.join(ctx.config.useAscii ? ' & ' : ' ∩ ')}${subset.label === undefined ? '' : `: ${subset.label}`} (${subset.size})`)
+    line(id, `${subset.sets.join(ctx.config.useAscii ? ' & ' : ' ∩ ')}${subset.label === undefined ? '' : `: ${subset.label}`}${vennSizeText(subset.sets.length, subset.size)}`)
     for (const node of body.textNodes.filter(node => vennRegionId(node.sets) === id)) line(node.id, `  ${node.label ?? node.id}`)
   }
   for (const node of body.textNodes.filter(node => !body.subsets.some(subset => vennRegionId(subset.sets) === vennRegionId(node.sets)))) line(node.id, `${node.sets.join(' & ')}: ${node.label ?? node.id}`)

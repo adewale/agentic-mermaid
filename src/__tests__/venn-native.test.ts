@@ -127,6 +127,18 @@ describe('native Venn', () => {
     expect(renderMermaidSVG(zero)).toContain('Still retained')
     expect(renderMermaidASCII(zero)).toContain('Empty set')
   })
+  // venn.md#0 printed "Desirable (10)" and "Ship it (1.1111111111111112)":
+  // sizes nobody wrote, Mermaid's 10 / n² defaults with their float noise.
+  test('terminal output prints only the sizes the author gave', () => {
+    const unsized = 'venn-beta\n  title What makes a good feature\n  set Desirable\n  set Feasible\n  set Viable\n  union Desirable,Feasible["Buildable"]\n  union Feasible,Viable["Sustainable"]\n  union Desirable,Viable["Marketable"]\n  union Desirable,Feasible,Viable["Ship it"]'
+    for (const useAscii of [true, false]) {
+      const text = renderMermaidASCII(unsized, { useAscii })
+      expect(text).toContain('Ship it')
+      expect(text).not.toMatch(/\(\d/)
+      const sized = renderMermaidASCII('venn-beta\nset A["Alpha"]:20\nset B:0.30000000000000004\nunion A,B["Shared"]:3', { useAscii })
+      for (const shown of ['Alpha (20)', 'B (0.3)', 'Shared (3)']) expect(sized).toContain(shown)
+    }
+  })
   test('keeps frontmatter accessibility and maps actual statement locations', () => {
     const result = parseRegisteredMermaid('---\ntitle: Membership\n---\nvenn-beta\naccTitle: A title\nset A:10\nset B:5\nunion A,B:2')
     if (!result.ok || result.value.body.kind !== 'venn') throw Error('Expected native Venn')
