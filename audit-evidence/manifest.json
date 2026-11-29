@@ -72,8 +72,8 @@
   },
   {
     "id": "paint",
-    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
-    "head": "568eb93e4452fd9ff55dcac52129d13d0d4479d0",
+    "base": "99c4ae7bf3d118a3bf490f88d31bf622b59c85a0",
+    "head": "ea4c7fdde52e0e130ab0a29ca9834ec335de724e",
     "fixtures": [
       {
         "id": "authored-paint",
@@ -122,13 +122,22 @@
         "renderOptions": {},
         "pngScale": 2,
         "captureLayout": true
+      },
+      {
+        "id": "priority-outline-projection",
+        "title": "Supported outline priority and unavailable dash context preserve the drawing",
+        "source": "flowchart LR\nsubgraph G [Panel]\nA(Rounded) --> B[Done]\nend\nclassDef d fill:#ffcc66,stroke:#553311,stroke-width:3,stroke-dasharray:8px 8 !important,rx:15px ! IMPORTANT,ry:9!important\nclass A d\nstyle G fill:#ccddcc,stroke-dasharray:var(--group-dash)\n",
+        "cue": "Inspect rounded node asymmetric15\u00d79 corners and8/8 dash gaps. The Panel unresolved dash uses its intrinsic solid outline and emits an owner warning; source is retained. Baseline main is a visual comparison; the strict intermediate PR regression is independently demonstrated red\u2192green in tests. This is not full CSS cascade support.",
+        "renderOptions": {},
+        "pngScale": 2,
+        "captureLayout": true
       }
     ]
   },
   {
     "id": "fonts",
-    "base": "568eb93e4452fd9ff55dcac52129d13d0d4479d0",
-    "head": "f5f4358af480d5b20a4b82da673f2d3124ca0d49",
+    "base": "ea4c7fdde52e0e130ab0a29ca9834ec335de724e",
+    "head": "eb92867982f231e54caf737b304aa8c88b1b6225",
     "fixtures": [
       {
         "id": "zombie-mermaid-57",
@@ -257,6 +266,30 @@
         "title": "Swimlane retains its prepared local face through sizing and Scene",
         "source": "swimlane-beta LR\nsubgraph lane[Team]\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nend\nstyle A font-family:Share Tech Mono",
         "cue": "Inspect A using the selected monospace face while B and the lane title retain the diagram face. This is the shared wrapping consumer; source/Scene/owner warnings for unsupported spellings are independently tested.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "priority-local-font",
+        "title": "Local monospace CSS priority uses one face for measurement and paint",
+        "source": "flowchart TB\nA[Priority] --> B[Control]\nclassDef m font-family:monospace !important\nclass A m",
+        "cue": "Inspect Priority monospace glyphs and fitted card; Control retains globalInter. The baseline dependency has no local font projection. Intermediate strict-font regression is separately red\u2192green tested across five families.",
+        "renderOptions": {
+          "font": "Inter",
+          "embedFontImport": false
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "inert-source-font",
+        "title": "Unemittable local font is retained in source with safe drawing fallback",
+        "source": "flowchart TB\nA[Fallback] --> B[Control]\nstyle A font-family:BadFamily(Example),fill:red",
+        "cue": "The same complete drawing and red fill survive; unsafe font syntax is not emitted or fetched. The source and owner warning are recorded by independent tests. Pixel identity with baseline is an intentional fallback control, not support for the arbitrary function.",
         "renderOptions": {
           "font": "Inter",
           "embedFontImport": false
