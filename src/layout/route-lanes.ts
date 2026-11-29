@@ -265,7 +265,8 @@ function collectLaneBlockers(
       if (!firstOnly) blockers!.push({ kind: 'node', id: group.id })
       return true
     }
-    for (const group of ctx.groups) if (foreignPass(group) && firstOnly) return true
+    // Membership is judged only when both ends are placed boxes.
+    if (ends.length === 2) for (const group of ctx.groups) if (foreignPass(group) && firstOnly) return true
   }
 
   const channels = ctx.routeChannelGeometry
