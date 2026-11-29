@@ -1763,7 +1763,7 @@ function extractNodesAndGroups(
       extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y)
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
-      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : undefined
+      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : resolveNodeInlineStyle(child.id, graph)
       groups.push({
         id: child.id,
         label: mermaidSg?.label ?? '',
