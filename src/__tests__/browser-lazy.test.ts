@@ -11,7 +11,8 @@ import { DeferredDependencyError as BackendDeferredDependencyError } from '../la
 import { HtmlEntityTableNotLoadedError } from '../shared/html-entity-table.ts'
 import { detectDiagramTypeFromFirstLine, normalizeMermaidSource } from '../mermaid-source.ts'
 import { sequenceFamilySource, sequenceGrammarTrace } from '../sequence/family-source.ts'
-import type { ConfigDiagnostic } from '../types.ts'
+import type { ConfigDiagnostic, RenderOptions } from '../types.ts'
+import { RenderConfigError, resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { MermaidRuntimeConfig } from '../mermaid-source.ts'
 
 describe('async browser SVG entry', () => {
@@ -39,12 +40,21 @@ describe('async browser SVG entry', () => {
     const source = 'pie\n "One" : 1', style = 'palette:test/public-lazy-snapshot'
     let dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#0000ff' } })
     try {
-      const expected = await renderMermaidSVGWithReceiptAsync(source, { style })
-      const pending = renderMermaidSVGWithReceiptAsync(source, { style })
+      const options = { style: ['crisp', 'dracula', { colors: { accent: '#123456' } }, style, 'dracula', style] }
+      const canonical = resolveRenderRequestForExecution(source, options, 'svg')
+      expect(canonical.appearance.styleReferences).toEqual([
+        { input: 'dracula', canonicalId: 'palette:dracula' },
+        { input: style, canonicalId: style },
+        { input: 'dracula', canonicalId: 'palette:dracula' },
+        { input: style, canonicalId: style },
+      ])
+      const expected = await renderMermaidSVGWithReceiptAsync(source, options)
+      expect(expected.receipt.appearanceDigest).toBe(canonical.appearance.digest)
+      const pending = renderMermaidSVGWithReceiptAsync(source, options)
       dispose()
       dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#ff0000' } })
       expect(await pending).toEqual(expected)
-      expect((await renderMermaidSVGWithReceiptAsync(source, { style })).svg).not.toBe(expected.svg)
+      expect((await renderMermaidSVGWithReceiptAsync(source, options)).svg).not.toBe(expected.svg)
     } finally { dispose() }
   })
 
@@ -83,6 +93,48 @@ describe('async browser SVG entry', () => {
     const pending = renderMermaidSVGAsync('pie\n "One" : 1', { mermaidConfig: value as unknown as MermaidRuntimeConfig })
     Object.setPrototypeOf(value, Object.prototype)
     await expect(pending).rejects.toMatchObject({ name: 'RenderConfigError' })
+  })
+
+  test.each([
+    {
+      name: 'nested object container', path: 'layoutHints.ranks',
+      options: () => ({ layoutHints: { ranks: Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`node${index}`, index])) } }),
+    },
+    {
+      name: 'nested array container', path: 'mermaidConfig.rowStyle[0]',
+      options: () => ({ mermaidConfig: { rowStyle: [Array.from({ length: 4097 }, () => 0)] } }),
+    },
+    {
+      name: 'prototype key inside an array item', path: 'mermaidConfig.rules[0].constructor',
+      options: () => ({ mermaidConfig: { rules: [JSON.parse('{"constructor": {}}')] } }),
+    },
+    {
+      name: 'prototype key in a nested record', path: 'mermaidConfig.extra.__proto__',
+      options: () => ({ mermaidConfig: { extra: JSON.parse('{"__proto__": {}}') } }),
+    },
+    {
+      name: 'nesting limit', path: `mermaidConfig${'.nested'.repeat(64)}`,
+      options: () => {
+        let nested: object = {}
+        for (let index = 0; index < 65; index++) nested = { nested }
+        return { mermaidConfig: nested }
+      },
+    },
+  ])('public lazy admission retains the canonical diagnostic path for $name', async ({ path, options }) => {
+    const source = 'pie\n "One" : 1'
+    const input = options() as RenderOptions
+    let canonical: unknown
+    try { renderMermaidSVG(source, input) } catch (error) { canonical = error }
+    expect(canonical).toBeInstanceOf(RenderConfigError)
+    expect((canonical as Error).message).toContain(path)
+    for (const render of [renderMermaidSVGAsync, renderMermaidSVGWithReceiptAsync]) {
+      let actual: unknown
+      try { await render(source, input) } catch (error) { actual = error }
+      expect(actual).toBeInstanceOf(RenderConfigError)
+      expect((actual as Error).constructor).toBe((canonical as Error).constructor)
+      expect((actual as Error & { code?: string }).code).toBe((canonical as Error & { code?: string }).code)
+      expect((actual as Error).message).toContain(path)
+    }
   })
 
   test('deferred authored positions replay the real Sequence grammar trace', async () => {

@@ -26,7 +26,8 @@ import { checkArchitectureRenderOptionColors, checkFamilyConfigColors, checkThem
 import {
   inferBackend,
   isStyledSpec,
-  resolveStyleReference,
+  resolveNamedStyleReferences,
+  type ResolvedStyleReference,
   resolveStyleStack,
   resolveStyleStackWithFace,
   styleRegistryRevision,
@@ -564,10 +565,7 @@ export interface ResolvedAppearance {
   readonly digest: string
 }
 
-export interface ResolvedStyleReference {
-  readonly input: string
-  readonly canonicalId: string
-}
+export type { ResolvedStyleReference } from './scene/style-registry.ts'
 
 export interface ResolvedRenderRequest {
   readonly version: typeof RENDER_CONTRACT_VERSION
@@ -1384,7 +1382,7 @@ export function captureRenderOptions(options: RenderOptions): Readonly<RenderOpt
   const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
-  const references = asyncStyle?.references ?? namedStyleReferences(admitted.serializable.style)
+  const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
   const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
@@ -1474,19 +1472,6 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
     }
   }
   return immutableSnapshot(resolved)
-}
-
-function namedStyleReferences(input: RenderOptions['style']): readonly ResolvedStyleReference[] {
-  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
-  return immutableSnapshot(entries.flatMap((entry): ResolvedStyleReference[] => {
-    if (typeof entry !== 'string' || entry === 'crisp') return []
-    const resolution = resolveStyleReference(entry)
-    if (!resolution) return [] // resolveStyleStack supplies the actionable unknown-name error.
-    return [{
-      input: entry,
-      canonicalId: resolution.canonicalId,
-    }]
-  }))
 }
 
 function unsafeThemeColorKeys(source: NormalizedMermaidSource): readonly string[] {
@@ -1922,7 +1907,7 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   )
 
   const colors = immutableSnapshot(normalized.colors)
-  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? namedStyleReferences(options.style)
+  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? resolveNamedStyleReferences(options.style)
   const rejectedThemeColors = unsafeThemeColorKeys(source)
   const appearanceReceipt = {
     version: RENDER_CONTRACT_VERSION,

@@ -1,6 +1,6 @@
 // Async entry admission stays independent of the rendering/family graph.
 import type { RenderOptions } from './types.ts'
-import type { resolveStyleStackWithFace } from './scene/style-registry.ts'
+import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
 import { snapshotDeclarativeStyleValue } from './shared/declarative-style.ts'
 
 /** Typed configuration refusal shared by early async admission and the
@@ -14,7 +14,7 @@ export class RenderConfigError extends TypeError {
 
 export interface CapturedOptionStyle {
   readonly resolved: ReturnType<typeof resolveStyleStackWithFace>
-  readonly references: readonly { readonly input: string; readonly canonicalId: string }[]
+  readonly references: readonly ResolvedStyleReference[]
 }
 let styleCapture: ((style: RenderOptions['style']) => CapturedOptionStyle) | undefined
 const snapshots = new WeakMap<object, { style?: CapturedOptionStyle; failure?: { error: unknown } }>()
@@ -58,7 +58,7 @@ export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<Ren
   let snapshot: Readonly<RenderOptions>
   try { snapshot = snapshotDeclarativeStyleValue(own, true) as Readonly<RenderOptions> }
   catch (error) {
-    throw new RenderConfigError(`Invalid RenderOptions: ${error instanceof Error ? error.message.replace(/Style/g, 'render option') : String(error)}`)
+    throw new RenderConfigError(`Invalid RenderOptions: ${error instanceof Error ? error.message.replace(/^Style\b/, 'render option') : String(error)}`)
   }
   const state = { style: styleCapture?.(snapshot.style) }
   snapshots.set(snapshot, state)

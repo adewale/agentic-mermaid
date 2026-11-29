@@ -128,6 +128,12 @@ export interface StyleDescriptor {
   readonly isDefault: boolean
 }
 
+/** Canonical identities for the named entries of one authored style stack. */
+export interface ResolvedStyleReference {
+  readonly input: string
+  readonly canonicalId: string
+}
+
 export interface StyleReferenceResolution {
   readonly canonicalId: string
   readonly spec: StyleSpec
@@ -328,6 +334,17 @@ export function resolveStyleReference(name: string): StyleReferenceResolution | 
     canonicalId,
     spec,
   })
+}
+
+/** Keep author order and repeated names; inline specs and the default carry
+ * no named reference. Stack resolution owns errors for unknown names. */
+export function resolveNamedStyleReferences(input: StyleInput | StyleInput[] | undefined): readonly ResolvedStyleReference[] {
+  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
+  return Object.freeze(entries.flatMap(entry => {
+    if (typeof entry !== 'string' || entry === 'crisp') return []
+    const reference = resolveStyleReference(entry)
+    return reference ? [Object.freeze({ input: entry, canonicalId: reference.canonicalId })] : []
+  }))
 }
 
 export function getStyle(name: string): StyleSpec | undefined {
@@ -901,14 +918,7 @@ registerBuiltInStyle({
 
 // The lazy browser entry cannot eagerly load the registry. Once registrations
 // are possible, capture their exact style and receipt identity before imports.
-installOptionStyleCapture(input => {
-  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
-  return Object.freeze({
-    resolved: snapshotDeclarativeStyleValue(resolveStyleStackWithFace(input)) as ReturnType<typeof resolveStyleStackWithFace>,
-    references: Object.freeze(entries.flatMap(entry => {
-      if (typeof entry !== 'string' || entry === 'crisp') return []
-      const reference = resolveStyleReference(entry)
-      return reference ? [Object.freeze({ input: entry, canonicalId: reference.canonicalId })] : []
-    })),
-  })
-})
+installOptionStyleCapture(input => Object.freeze({
+  resolved: snapshotDeclarativeStyleValue(resolveStyleStackWithFace(input)) as ReturnType<typeof resolveStyleStackWithFace>,
+  references: resolveNamedStyleReferences(input),
+}))
