@@ -150,6 +150,10 @@ test('a route along its own end\'s border is a border run, in the look that draw
     expect([id, runs(id, 'accessible-high-contrast')]).toEqual([id, [[], 0]])
   }
   for (const look of [undefined, 'status-dashboard', 'publication-figure']) expect([look, runs('fixture/mermaid-5060', look)]).toEqual([look, [[], 0]])
+  // beautiful-mermaid#64: equalizing A2's height to its peers' left its
+  // route's start inside the old box; the safety net reconnected it from
+  // A2's side, along A2's bottom, in publication-figure.
+  for (const look of [undefined, 'publication-figure']) expect([look, runs('fixture/beautiful-mermaid-64', look)]).toEqual([look, [[], 0]])
   // An arrival that turns 3px above B's top runs along it for 30px.
   const along = { nodes: [{ id: 'A', x: 0, y: 0, w: 40, h: 20 }, { id: 'B', x: 0, y: 100, w: 40, h: 20 }], groups: [], edges: [{ id: 'e', from: 'A', to: 'B', path: [[20, 20], [20, 60], [60, 60], [60, 97], [10, 97], [10, 100]] }] } as unknown as RenderedLayout
   expect(ownBorderRuns(along).map(edge => edge.id)).toEqual(['e'])

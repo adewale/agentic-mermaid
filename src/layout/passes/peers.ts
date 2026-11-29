@@ -13,7 +13,7 @@ import { edgeInk, finiteBox, type GraphPaintStyle } from '../graph-paint-support
 import { nodePaintBounds } from '../../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { shapeOutline } from '../../shape-outline.ts'
-import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES } from '../route-geometry.ts'
+import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, terminalHookLength } from '../route-geometry.ts'
 
 /** Make room for a parent without changing any disconnected tree internally.
  * This is a bounded cross-axis packing proposal over complete painted supports;
@@ -270,7 +270,58 @@ export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: Posit
         const old = before![index]!
         node.x = old.x; node.y = old.y; node.width = old.width; node.height = old.height
       })
+    } else reanchorFlowEnds(before!, nodes, edges, graph.direction, style)
+  }
+}
+
+/** A pass that moves or resizes a node re-anchors the routes it leaves or
+ * enters (obstacle-routing.ts). An end on the node's flow-facing side keeps
+ * its offset from the node's centre on the new side, and the turn after it
+ * stays a terminal hook clear of that side: a peer grown to its siblings'
+ * height otherwise leaves its route's start inside the old box, which the
+ * safety net later reconnects from a side face (beautiful-mermaid#64's
+ * A2 --> A under publication-figure, whose fan-in no trunk replaces). An end
+ * on another side, or a route of another shape, is left to the safety nets. */
+function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNode[], edges: PositionedEdge[], direction: MermaidGraph['direction'], style: LabelMetricsStyle): void {
+  const f = layoutFlow(direction)
+  const span = (box: { x: number; y: number; width: number; height: number }, axis: 'x' | 'y') => axis === 'x' ? box.width : box.height
+  const face = (box: { x: number; y: number; width: number; height: number }, outward: number) => box[f.main] + (outward > 0 ? span(box, f.main) : 0)
+  const changed = new Map<string, [PositionedNode, PositionedNode]>()
+  nodes.forEach((node, index) => {
+    const old = before[index]!
+    if (old.x !== node.x || old.y !== node.y || old.width !== node.width || old.height !== node.height) changed.set(node.id, [old, node])
+  })
+  for (const edge of edges) for (const fromEnd of [false, true]) {
+    const boxes = changed.get(fromEnd ? edge.target : edge.source)
+    if (!boxes || edge.source === edge.target || edge.points.length < 4) continue
+    const [old, now] = boxes, outward = fromEnd ? -f.sign : f.sign, last = edge.points.length - 1
+    const at = (k: number) => fromEnd ? last - k : k
+    const end = edge.points[at(0)]!, turn = edge.points[at(1)]!, next = edge.points[at(2)]!, after = edge.points[at(3)]!
+    // An orthogonal hook off the flow side: end -> turn along the flow, turn
+    // -> next across it, next -> after along it again.
+    if (Math.abs(end[f.main] - face(old, outward)) > 0.5 || Math.abs(end[f.cross] - turn[f.cross]) > 0.5
+      || Math.abs(turn[f.main] - next[f.main]) > 0.5 || Math.abs(next[f.cross] - after[f.cross]) > 0.5) continue
+    const delta = now[f.cross] + span(now, f.cross) / 2 - (old[f.cross] + span(old, f.cross) / 2)
+    const level = face(now, outward) + outward * terminalHookLength(style, edge, fromEnd ? 'end' : 'start')
+    const points = edge.points.map(point => ({ ...point }))
+    points[at(0)]![f.cross] += delta
+    points[at(0)]![f.main] = face(now, outward)
+    points[at(1)]![f.cross] += delta
+    if ((turn[f.main] - level) * outward < 0) {
+      // The pushed level may not pass the route's next turn, nor lay its run
+      // across the flow on another route's (official usecase.md#4's actors,
+      // whose turns would all meet on one line in status-dashboard).
+      const lo = Math.min(points[at(1)]![f.cross], next[f.cross]), hi = Math.max(points[at(1)]![f.cross], next[f.cross])
+      const alongside = edges.some(other => other !== edge && other.style !== 'invisible' && other.points.some((q, k) => {
+        const p = other.points[k - 1]
+        return !!p && Math.abs(p[f.main] - q[f.main]) < 1e-6 && Math.abs(q[f.main] - level) < 2
+          && Math.min(hi, Math.max(p[f.cross], q[f.cross])) - Math.max(lo, Math.min(p[f.cross], q[f.cross])) > 0.5
+      }))
+      if ((after[f.main] - level) * outward <= 0 || alongside) continue
+      points[at(1)]![f.main] = level
+      points[at(2)]![f.main] = level
     }
+    edge.points = points
   }
 }
 
