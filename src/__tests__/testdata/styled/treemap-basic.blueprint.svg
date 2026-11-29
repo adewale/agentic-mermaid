@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="532" viewBox="0 0 960 532" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-10coc0v1wa7mwo">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="532" viewBox="0 0 960 532" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-0k8fnbc0ebp68i">
 <style>
-  svg.am-10coc0v1wa7mwo { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-10coc0v1wa7mwo {
+  svg.am-0k8fnbc0ebp68i { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-0k8fnbc0ebp68i {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #eaf2fb;
     --_text-sec:      #b8cfe6;
@@ -88,7 +88,8 @@
   <line x1="0" y1="528" x2="960" y2="528" stroke="#dbe9f7" stroke-width="0.5" opacity="0.10" />
 </g>
 <g data-id="treemap-0" data-role="group">
-  <path d="M15.81 15.94 C329.73 16.25, 643.92 16.39, 944.1 15.92 M943.78 16.01 C944.04 128.21, 944.37 239.93, 943.71 516.22 M943.76 516.31 C634.27 516.01, 324.43 516.08, 15.82 516.03 M16.31 515.84 C16.13 319.61, 16.4 122.66, 16.14 16.13" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-id="cell:treemap-0" data-role="bar" />
+  <rect style="stroke:none" x="16" y="16" width="928" height="500" fill="#4e6e8e" stroke="#123a63" stroke-width="1" data-id="cell:treemap-0" data-role="bar" />
+  <path d="M15.81 15.94 C329.73 16.25, 643.92 16.39, 944.1 15.92 M943.78 16.01 C944.04 128.21, 944.37 239.93, 943.71 516.22 M943.76 516.31 C634.27 516.01, 324.43 516.08, 15.82 516.03 M16.31 515.84 C16.13 319.61, 16.4 122.66, 16.14 16.13" fill="none" stroke="#123a63" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
   <text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="480" y="31.1" text-anchor="middle" font-family="Share Tech Mono" font-size="14" font-weight="500" fill="#eaf2fb" data-prepared-text="true" dy="4.9" textLength="58.8" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Product</text>
   <text paint-order="stroke" stroke="#123a63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="480" y="52" text-anchor="middle" font-family="Share Tech Mono" font-size="12" font-weight="400" fill="#eaf2fb" data-prepared-text="true" dy="4.2" textLength="21.6" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">100</text>
   <g data-parent="treemap-0" data-id="treemap-1" data-role="node">
