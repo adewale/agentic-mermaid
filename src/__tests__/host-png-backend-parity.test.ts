@@ -61,6 +61,7 @@ describe('host-selected graphical backend parity', () => {
       seed: 7,
       security: 'strict',
       padding: 18,
+      font: "'Fixture Absent', 'Share Tech Mono'",
     } as const satisfies RenderOptions
     try {
       const svgArtifact = svg.renderMermaidSVGWithReceipt(source, options)
@@ -92,6 +93,7 @@ describe('host-selected graphical backend parity', () => {
         nativeArtifact.receipt.sharedRequestDigest,
         browserArtifact.receipt.sharedRequestDigest,
       ]).size).toBe(1)
+      expect(browserSvg).toContain("font-family: 'Fixture Absent','Share Tech Mono', system-ui, sans-serif")
       // Both rasterizers consume the exact same secured PNG graphical request.
       expect(nativeArtifact.receipt).toEqual(browserArtifact.receipt)
       expect(nativeArtifact.receipt.graphicalProjectionDigest).toBeDefined()
