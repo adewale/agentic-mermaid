@@ -1046,7 +1046,7 @@ function verifyExtension(d: ExtensionValidDiagram, cap: number, opts: VerifyOpti
 }
 
 function localFontProjectionWarnings(kind: string, positioned: import('../types.ts').PositionedDiagram): LayoutWarning[] {
-  if (!['flowchart', 'state', 'agentflow', 'usecase'].includes(kind) || !isPositionedGraph(positioned)) return []
+  if (!['flowchart', 'state', 'agentflow', 'swimlane', 'usecase'].includes(kind) || !isPositionedGraph(positioned)) return []
   const warnings: LayoutWarning[] = []
   for (const node of positioned.nodes) {
     const value = node.inlineStyle?.['font-family']
