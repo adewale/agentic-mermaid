@@ -144,17 +144,21 @@ describe('editor and site interactions in a real browser', () => {
         return original.apply(this, arguments);
       }; }`)
       await page.goto(`${base}/editor/#${shareHash({ source: 'flowchart LR\nOld[Shared source] --> State', palette: '', style: 'crisp', seed: 3, config: { padding: 80 } })}`)
-      await page.waitForFunction(() => (window as any).__scheduledRenders > 0 && typeof (window as any).__releaseShareDecode === 'function')
+      await page.waitForFunction(() => (window as any).__scheduledRenders > 0 && typeof (window as any).__releaseShareDecode === 'function', undefined, { timeout: 10_000 })
       const authored = 'pie title Keep my draft\n"New work": 2\n"Keep": 3'
       await page.locator('#code-editor').fill(authored)
       await page.locator('#style-dropdown-btn').click()
       await page.locator('#style-dropdown-menu [data-style="hand-drawn"]').click()
+      // Finish the authored render at the old width before resizing. Pending
+      // preparation may otherwise consume the new width and coalesce the
+      // observer's refresh, legitimately leaving the schedule count unchanged.
+      await page.locator('#export-svg-btn:not(:disabled)').waitFor({ state: 'attached', timeout: 10_000 })
       const scheduled = await page.evaluate(() => (window as any).__scheduledRenders)
       await page.setViewportSize({ width: 1100, height: 900 })
-      await page.waitForFunction(previous => (window as any).__scheduledRenders > previous, scheduled)
+      await page.waitForFunction(previous => (window as any).__scheduledRenders > previous, scheduled, { timeout: 10_000 })
       await page.evaluate(() => (window as any).__releaseShareDecode())
-      await page.waitForFunction(() => (window as any).__shareDecodeFinished)
-      await waitForVerifiedRender(page)
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished, undefined, { timeout: 10_000 })
+      await page.locator('#export-svg-btn:not(:disabled)').waitFor({ state: 'attached', timeout: 10_000 })
       expect(await page.locator('#code-editor').inputValue()).toBe(authored)
       expect(await page.locator('#style-btn-label').textContent()).toContain('Hand')
       expect(await page.locator('#preview-inner svg').textContent()).toContain('Keep my draft')
