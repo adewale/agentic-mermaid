@@ -152,7 +152,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
   let groupFrames: GroupFrame[] = []
   const allocateEntities = () => {
   placed.clear()
-  const horizontalGap = Math.max(8, labelWidth + 4) + channel, verticalGap = Math.max(8, labelHeight + 6) + channel
+  const horizontalGap = Math.max(8, labelWidth + 6) + channel, verticalGap = Math.max(8, labelHeight + 6) + channel
   const marginX = 4 + channel, marginY = Math.max(0, 4 + channel - trim)
   const marginAxis = horizontal ? marginX : marginY, marginCross = horizontal ? marginY : marginX
   let componentCross = marginCross
@@ -205,13 +205,15 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
       for (const child of ordered) {
         const x = alongX ? axis : frameClearance, y = alongX ? headerHeight + frameClearance : axis
         move(child, x - child.x, y - child.y)
-        axis += (alongX ? child.width : child.height) + 8 + channel
+        axis += alongX ? child.width + horizontalGap : child.height + verticalGap
       }
       const size = faceSizes.get(id)
       const frame: GroupFrame = {
         id, parentId: group.parentId, children, labelLines, members: [...group.entityIds, ...children.filter(child => 'children' in child).map(child => child.id)],
         container: true, headerHeight,
-        x: 0, y: 0, width: Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), ...children.map(child => child.x + child.width + frameClearance), size?.width ?? 0),
+        // A column of cards leaves room for a caption beside the line down
+        // its middle, a blank column off it and clear of the frame.
+        x: 0, y: 0, width: Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), ...children.map(child => child.x + child.width + frameClearance), ...(alongX || !labelWidth ? [] : children.map(child => child.x + Math.ceil(child.width / 2) + labelWidth + 4)), size?.width ?? 0),
         height: Math.max(labelLines.length + 4, ...children.map(child => child.y + child.height + frameClearance), size?.height ?? 0),
       }
       groupFrames.push(frame); return frame
@@ -224,7 +226,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     let axis = marginAxis
     for (const item of ordered) {
       const x = horizontal ? axis : marginX, y = horizontal ? marginY : axis
-      move(item, x - item.x, y - item.y); axis += (horizontal ? item.width : item.height) + 8 + channel
+      move(item, x - item.x, y - item.y); axis += horizontal ? item.width + horizontalGap : item.height + verticalGap
     }
     // Routes cross a group's header band like its other borders, around its label.
     for (const frame of groupFrames) frame.headerLabel = { x: frame.x + 1, y: frame.y, width: Math.max(0, ...frame.labelLines.map(visualWidth)) + 2, height: frame.labelLines.length }

@@ -513,6 +513,64 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     return undefined
   }
   /**
+   * A route's caption seated on its own line: the rectangle runs along one
+   * straight segment of the route, within the segment's extent, on the row
+   * just above or below a horizontal run, or a blank column right or left of
+   * a vertical one (text against a vertical stroke reads as one word). Its
+   * clearance (one blank cell round it) touches no card, other text, other
+   * route or unrelated endpoint approach; its own route and approaches may
+   * border it above and below, never beside a text row. Seats nearest `anchor` along the route come first. Undefined
+   * when no seat is free (a corridor too narrow for the caption).
+   */
+  const seatedCaption = (lines: readonly string[] | undefined, points: readonly GridCoord[], anchor: Readonly<GridCoord>, source: BoxPort, target: BoxPort): BoxText | undefined => {
+    if (!lines?.some(line => line.length > 0)) return undefined
+    const measured = measuredText(lines), { width, height } = measured
+    const own = new Set(points.map(gridKey)), approaches = new Set([...approachCells(source, BOX_ROUTE_APPROACH_DISTANCE + 1), ...approachCells(target, BOX_ROUTE_APPROACH_DISTANCE + 1)])
+    const at = Math.max(0, points.findIndex(point => point.x === anchor.x && point.y === anchor.y))
+    const free = (bounds: TerminalBounds) => {
+      const clearance = { x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 }
+      if (bounds.x < 0 || bounds.y < 0 || textObstacles.some(box => overlaps(clearance, box)) || textBounds.some(other => overlaps(clearance, other))) return false
+      for (let y = clearance.y; y < clearance.y + clearance.height; y++) for (let x = clearance.x; x < clearance.x + clearance.width; x++) {
+        // The cells either side of a text row stay blank: a glyph there,
+        // even its own line's, would read as part of the word.
+        const key = `${x},${y}`, inside = overlaps(bounds, { x, y, width: 1, height: 1 })
+        const beside = y >= bounds.y && y < bounds.y + bounds.height && (x < bounds.x || x >= bounds.x + bounds.width)
+        if (inside || beside ? routeCells.has(key) || markerCells.has(key) : (routeCells.has(key) && !own.has(key)) || (markerCells.has(key) && !approaches.has(key))) return false
+      }
+      return true
+    }
+    // Straight segments as index ranges; a corner ends one and starts the next.
+    const candidates: Array<{ bounds: TerminalBounds; distance: number; order: number }> = []
+    for (let start = 0; start < points.length - 1;) {
+      const horizontal = points[start]!.y === points[start + 1]!.y
+      let end = start + 1
+      while (end + 1 < points.length && (horizontal ? points[end + 1]!.y === points[start]!.y : points[end + 1]!.x === points[start]!.x)) end++
+      const a = points[start]!, b = points[end]!
+      if (horizontal) {
+        const low = Math.min(a.x, b.x), high = Math.max(a.x, b.x)
+        for (let x = low; x + width - 1 <= high; x++) {
+          const centre = x + (width - 1) / 2, distance = Math.abs(start + Math.abs(centre - a.x) - at)
+          candidates.push({ bounds: { x, y: a.y - height, width, height }, distance, order: 0 }, { bounds: { x, y: a.y + 1, width, height }, distance, order: 1 })
+        }
+      } else {
+        const low = Math.min(a.y, b.y), high = Math.max(a.y, b.y)
+        for (let y = low; y + height - 1 <= high; y++) {
+          const centre = y + (height - 1) / 2, distance = Math.abs(start + Math.abs(centre - a.y) - at)
+          candidates.push({ bounds: { x: a.x + 2, y, width, height }, distance, order: 2 }, { bounds: { x: a.x - width - 1, y, width, height }, distance, order: 3 })
+        }
+      }
+      start = end
+    }
+    candidates.sort((p, q) => p.distance - q.distance || p.order - q.order || p.bounds.y - q.bounds.y || p.bounds.x - q.bounds.x)
+    const seat = candidates.find(candidate => free(candidate.bounds))?.bounds
+    if (!seat) return undefined
+    textBounds.push(seat); occupy(seat)
+    // Later routes keep out of its clearance where they can: a line along it
+    // would read as the caption's own. A route with no other way crosses it.
+    for (let y = seat.y - 1; y <= seat.y + seat.height; y++) for (let x = seat.x - 1; x <= seat.x + seat.width; x++) if (x >= 0 && y >= 0 && !occupied.has(`${x},${y}`)) occupied.set(`${x},${y}`, blocker)
+    return Object.freeze({ ...seat, lines: Object.freeze([...lines]), text: measured })
+  }
+  /**
    * Every bus is drawn before any other route searches, at fixed cells: from
    * each shared source port straight across the gap to the collector run,
    * along it to the junction, along the trunk to the distributor run, along
@@ -747,7 +805,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     record(points)
     retireReservations(source, target)
     if (plan.loop !== undefined) for (const point of points) loopCells.add(gridKey(point))
-    const label = (plan.loop === undefined ? undefined : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [captionAnchor?.(relation, points) ?? points[Math.floor(points.length / 2)]!, source, target])
+    const anchor = captionAnchor?.(relation, points) ?? points[Math.floor(points.length / 2)]!
+    const label = (plan.loop === undefined ? seatedCaption(relation.lines, points, anchor, source, target) : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [anchor, source, target])
     routes[relationIndex] = sealRoute({ relation, source, target, points, ...(label ? { label } : {}), ...(fromLabel ? { fromLabel } : {}), ...(toLabel ? { toLabel } : {}) })
   }
   return routes

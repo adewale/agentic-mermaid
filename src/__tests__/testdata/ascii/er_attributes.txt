@@ -10,10 +10,10 @@ erDiagram
   }
   CUSTOMER ||--o{ ORDER : places
 ---
-    +-----------------+          +-------------------+
-    | CUSTOMER        |          | ORDER             |
-    +-----------------+  +-----o<+-------------------+
-    | PK string name  ||-+       | PK int id         |
-    | UK string email |          |     string status |
-    |     int age     |  places  +-------------------+
+    +-----------------+            +-------------------+
+    | CUSTOMER        |  places    | ORDER             |
+    +-----------------+  +-------o<+-------------------+
+    | PK string name  ||-+         | PK int id         |
+    | UK string email |            |     string status |
+    |     int age     |            +-------------------+
     +-----------------+
