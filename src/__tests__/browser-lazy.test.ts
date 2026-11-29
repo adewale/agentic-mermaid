@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { getFamily, knownBuiltinFamilies } from '../agent/families.ts'
 import type { FamilyDescriptor } from '../agent/families.ts'
-import { BrowserFamilyDetectionError, renderMermaidSVGAsync } from '../browser-lazy.ts'
+import { BrowserFamilyDetectionError, renderMermaidSVGAsync, renderMermaidSVGWithReceiptAsync } from '../browser-lazy.ts'
 import { detectBrowserBuiltinFamilyFromFirstLine } from '../browser-lazy/generated/catalog.ts'
 import { renderLoadedFamilySvg, renderLoadedFamilySvgWithReceipt } from '../browser-lazy/render-core.ts'
 import { registerStyle } from '../scene/style-registry.ts'
@@ -15,6 +15,76 @@ import type { ConfigDiagnostic } from '../types.ts'
 import type { MermaidRuntimeConfig } from '../mermaid-source.ts'
 
 describe('async browser SVG entry', () => {
+  test.each([renderMermaidSVGAsync, renderMermaidSVGWithReceiptAsync])('public lazy rendering captures caller options and callbacks before loading', async render => {
+    const source = 'pie\n "One" : 1'
+    const diagnostics: ConfigDiagnostic[] = []
+    let background = '#ffffff', reads = 0
+    const options = {
+      get bg() { reads++; return background },
+      mermaidConfig: { pie: { textPosition: 2 } },
+      onConfigDiagnostic: (diagnostic: ConfigDiagnostic) => diagnostics.push(diagnostic),
+    }
+    const expected = renderMermaidSVG(source, { bg: background, mermaidConfig: { pie: { textPosition: 2 } } })
+    const pending = render(source, options)
+    background = '#ff0000'
+    options.mermaidConfig.pie.textPosition = 0.5
+    options.onConfigDiagnostic = () => { throw new Error('replacement callback must not run') }
+    const result = await pending
+    expect(typeof result === 'string' ? result : result.svg).toBe(expected)
+    expect(reads).toBe(1)
+    expect(diagnostics.map(value => value.field)).toEqual(['pie.textPosition'])
+  })
+
+  test('public lazy rendering retains a registered palette replaced before its imports settle', async () => {
+    const source = 'pie\n "One" : 1', style = 'palette:test/public-lazy-snapshot'
+    let dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#0000ff' } })
+    try {
+      const expected = await renderMermaidSVGWithReceiptAsync(source, { style })
+      const pending = renderMermaidSVGWithReceiptAsync(source, { style })
+      dispose()
+      dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#ff0000' } })
+      expect(await pending).toEqual(expected)
+      expect((await renderMermaidSVGWithReceiptAsync(source, { style })).svg).not.toBe(expected.svg)
+    } finally { dispose() }
+  })
+
+  test('cold public lazy rendering captures options before its first family import', async () => {
+    const child = Bun.spawn([process.execPath, '-e', `
+      import { renderMermaidSVGWithReceiptAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
+      const source = 'pie\\n "One" : 1';
+      const options = { bg: '#ffffff', mermaidConfig: { pie: { textPosition: 0.5 } } };
+      const pending = renderMermaidSVGWithReceiptAsync(source, options);
+      options.bg = '#ff0000';
+      options.mermaidConfig.pie.textPosition = 0.1;
+      const actual = await pending;
+      const expected = await renderMermaidSVGWithReceiptAsync(source, { bg: '#ffffff', mermaidConfig: { pie: { textPosition: 0.5 } } });
+      console.log(JSON.stringify({ retained: actual.svg === expected.svg }));
+    `], { stdout: 'pipe', stderr: 'pipe' })
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    expect(exitCode, stderr).toBe(0)
+    expect(JSON.parse(stdout)).toEqual({ retained: true })
+  })
+
+  test('cold lazy requests cannot acquire a palette registered after invocation', async () => {
+    const child = Bun.spawn([process.execPath, '-e', `
+      import { renderMermaidSVGWithReceiptAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
+      const pending = renderMermaidSVGWithReceiptAsync('pie\\n "One" : 1', { style: 'palette:test/late-registration' }).then(() => 'accepted', error => error.name);
+      const { registerStyle } = await import(${JSON.stringify(new URL('../scene/style-registry.ts', import.meta.url).pathname)});
+      const dispose = registerStyle({ formatVersion: 1, name: 'palette:test/late-registration', colors: { fg: '#ff0000' } });
+      try { console.log(JSON.stringify({ outcome: await pending })); } finally { dispose(); }
+    `], { stdout: 'pipe', stderr: 'pipe' })
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    expect(exitCode, stderr).toBe(0)
+    expect(JSON.parse(stdout)).toEqual({ outcome: 'StyleSpecError' })
+  })
+
+  test('public lazy admission rejects an exotic options value before its prototype can change', async () => {
+    const value = new Date()
+    const pending = renderMermaidSVGAsync('pie\n "One" : 1', { mermaidConfig: value as unknown as MermaidRuntimeConfig })
+    Object.setPrototypeOf(value, Object.prototype)
+    await expect(pending).rejects.toMatchObject({ name: 'RenderConfigError' })
+  })
+
   test('deferred authored positions replay the real Sequence grammar trace', async () => {
     const facade = await import('../shared/parser-source.lazy.ts')
     const source = normalizeMermaidSource('---\ntitle: T\n---\nsequenceDiagram\n  A->>B: &amp;nbsp;; accDescr { Meta\n};  A->>B: second')

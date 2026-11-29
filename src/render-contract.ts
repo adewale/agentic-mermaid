@@ -1,3 +1,5 @@
+import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
+export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
@@ -699,17 +701,6 @@ export class RenderCapabilityError extends Error {
   }
 }
 
-/** Configuration the request waist refuses: invalid RenderOptions, or Mermaid
- * config the selected security mode or layout safety forbids. It stays a
- * TypeError, as these refusals always were, but is typed so verify attributes
- * it to configuration rather than to an engine defect. */
-export class RenderConfigError extends TypeError {
-  constructor(message: string) {
-    super(message)
-    this.name = 'RenderConfigError'
-  }
-}
-
 const EXECUTION_PLAN_BY_REQUEST = new WeakMap<ResolvedRenderRequest, InternalRenderExecutionPlan>()
 
 /** Internal consumer seam for layout/render adapters. Not re-exported by a
@@ -1389,10 +1380,11 @@ const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleRefe
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
   if (CAPTURED_OPTIONS.has(options)) return options
   const admitted = admitRenderOptionsInput(options)
-  const capturedStyle = immutableSnapshot(resolveStyleStackWithFace(admitted.serializable.style))
+  const asyncStyle = capturedOptionStyle(options)
+  const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
-  const references = namedStyleReferences(admitted.serializable.style)
+  const references = asyncStyle?.references ?? namedStyleReferences(admitted.serializable.style)
   const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)

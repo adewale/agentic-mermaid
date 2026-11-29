@@ -1,4 +1,4 @@
-import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-admission.ts'
+import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
 import { isPlainRecord } from './plain-data.ts'
 
 /** Style admission reads caller-owned accessors while reducing a public
@@ -31,7 +31,7 @@ export function withStyleAdmission<T>(admit: () => T): T {
  * proxy that presents a plain-record surface is safely reduced to frozen data;
  * other object kinds remain intact so the canonical validator rejects them.
  */
-export function snapshotDeclarativeStyleValue(value: unknown): unknown {
+export function snapshotDeclarativeStyleValue(value: unknown, rejectNonPlain = false): unknown {
   const snapshots = new WeakMap<object, unknown>()
   const active = new WeakSet<object>()
   const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
@@ -73,7 +73,10 @@ export function snapshotDeclarativeStyleValue(value: unknown): unknown {
       return Object.freeze(copy)
     }
 
-    if (!isPlainRecord(candidate)) return candidate
+    if (!isPlainRecord(candidate)) {
+      if (rejectNonPlain) throw new TypeError('Style input must contain only plain JSON objects')
+      return candidate
+    }
     const entries = Object.entries(candidate)
     if (entries.length > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer) {
       throw new TypeError(`Style object must contain at most ${JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer} properties`)

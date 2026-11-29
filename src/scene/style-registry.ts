@@ -1,3 +1,4 @@
+import { installOptionStyleCapture } from '../render-options-snapshot.ts'
 import { PACKAGE_VERSION } from '../version.ts'
 // ============================================================================
 // Style registry — ONE primitive for "how should this diagram look".
@@ -896,4 +897,18 @@ registerBuiltInStyle({
     edge: { fontSize: 12, fontWeight: 600, textColor: 'var(--fg)', lineWidth: 1.45, bendRadius: 8, strokeColor: 'var(--fg)' },
     group: { fontSize: 12, fontWeight: 700, textColor: 'var(--fg)', textTransform: 'uppercase', letterSpacing: 0.08, paddingX: 24, paddingY: 22, cornerRadius: 7, lineWidth: 1.35, borderColor: 'var(--fg)' },
   },
+})
+
+// The lazy browser entry cannot eagerly load the registry. Once registrations
+// are possible, capture their exact style and receipt identity before imports.
+installOptionStyleCapture(input => {
+  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
+  return Object.freeze({
+    resolved: snapshotDeclarativeStyleValue(resolveStyleStackWithFace(input)) as ReturnType<typeof resolveStyleStackWithFace>,
+    references: Object.freeze(entries.flatMap(entry => {
+      if (typeof entry !== 'string' || entry === 'crisp') return []
+      const reference = resolveStyleReference(entry)
+      return reference ? [Object.freeze({ input: entry, canonicalId: reference.canonicalId })] : []
+    })),
+  })
 })

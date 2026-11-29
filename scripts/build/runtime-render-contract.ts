@@ -87,7 +87,7 @@ function runtimeSource(source: string, path: string, schemaDocumentation: boolea
 
 interface BrowserBuild {
   onLoad(options: { filter: RegExp }, callback: (args: { path: string }) => { contents: string; loader: 'ts'; resolveDir: string } | undefined): void
-  onResolve(options: { filter: RegExp }, callback: (args: { path: string; resolveDir: string; kind?: string }) => { path: string } | undefined): void
+  onResolve(options: { filter: RegExp }, callback: (args: { path: string; resolveDir: string; kind?: string; importer?: string }) => { path: string } | undefined): void
 }
 
 /** Inline only canonical declaration leaves; runtime imports or initialization
@@ -427,7 +427,9 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         build.onResolve({ filter: /[\\/]deterministic-order\.ts$/ }, args => resolve(args.resolveDir, args.path) === orderPath ? { path: backendPath } : undefined)
         for (const name of ['plain-data', 'utf8']) {
           const leafPath = resolve(dirname(backendPath), '../shared/' + name + '.ts')
-          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
+          // Async option admission needs this predicate before any layout code.
+          // Keep its leaf separate instead of promoting the backend to startup.
+          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]declarative-style\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
         }
         build.onResolve({ filter: /[\\/]link-rank-gap\.ts$/ }, args => resolve(args.resolveDir, args.path) === gapPath ? { path: backendPath } : undefined)
         build.onResolve({ filter: /[\\/]generated-identity\.ts$/ }, args => resolve(args.resolveDir, args.path) === identityPath ? { path: backendPath } : undefined)
