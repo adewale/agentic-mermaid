@@ -190,10 +190,11 @@ describe('sankey integration · deterministic layout invariants', () => {
 
   test('incompatible flow width and node width grow the flow area instead of placing nodes off-canvas', () => {
     const chart = layout('sankey-beta\n  A,B,1', { width: 1, nodeWidth: 200 })
-    expect(chart.nodes.map(node => [node.x0, node.x1])).toEqual([
-      [24, 224],
-      [224, 424],
-    ])
+    // The second layer starts no earlier than the first ends (it moves further
+    // right only to clear the two labels that face each other in the gap).
+    const [a, b] = chart.nodes
+    expect([a!.x0, a!.x1, b!.x1 - b!.x0]).toEqual([24, 224, 200])
+    expect(b!.x0).toBeGreaterThanOrEqual(a!.x1)
     for (const node of chart.nodes) {
       expect(node.x0).toBeGreaterThanOrEqual(0)
       expect(node.x1).toBeLessThanOrEqual(chart.width)
