@@ -325,12 +325,14 @@ function expectRetainedErRouteInk({ direction, backend, framesOnly, vocabulary, 
   const headers = new Map(rectangles.flatMap(attrs => attrs['data-id']?.startsWith('er-group:') && attrs['data-id'].endsWith(':header') ? [[attrs['data-id'].slice('er-group:'.length, -7), rect(attrs)] as const] : []))
   const glyphPieces = new Map<string, InkBox[]>()
   let currentGlyph: string | undefined
-  const tags = [...rendered.svg.matchAll(/<(line|circle|polygon|rect|polyline|path|text)\b[^>]*>/g)]
+  // Each glyph's pieces are the painted children of its own identity group.
+  const tags = [...rendered.svg.matchAll(/<(\/g|g|line|circle|polygon|rect|polyline|path|text)\b[^>]*>/g)]
   for (const match of tags) {
     const attrs = attributes(match[0]), tag = match[1]!
-    if (attrs['data-id']) currentGlyph = attrs['data-id'].startsWith('card:') ? attrs['data-id'] : undefined
-    if (!['line', 'circle', 'polygon'].includes(tag)) currentGlyph = undefined
+    if (tag === 'g') { currentGlyph = attrs['data-role'] === 'cardinality' ? attrs['data-id'] : undefined; continue }
+    if (tag === '/g') { currentGlyph = undefined; continue }
     if (!currentGlyph) continue
+    expect(tag).toMatch(/^(?:line|circle|polygon)$/)
     const half = Number(attrs['stroke-width'] ?? 0) / 2
     let box: InkBox
     if (tag === 'line') {

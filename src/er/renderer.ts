@@ -135,7 +135,7 @@ export function lowerErDrawing<T>(
     const pairKey = relationshipPairKey(rel)
     const k = cardOccurrence.get(pairKey) ?? 0
     cardOccurrence.set(pairKey, k + 1)
-    parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`))
+    parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`, `rel:${pairKey}#${k}`))
   }
 
   // 4. Relationship labels — positions are collision-separated first: two
@@ -565,7 +565,7 @@ function renderRelationshipLabel<T>(
  *   'many':      ─│<─  (one tick + crow's foot: one or more)
  *   'zero-many': ─o<─  (circle + crow's foot)
  */
-function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string): T[] {
+function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string, relationshipId: string): T[] {
   if (rel.points.length < 2) {
     // Old renderer pushed '' for degenerate relationships — keep the empty
     // slot (a compound shape with no children writes '').
@@ -586,14 +586,16 @@ function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelatio
   const pN1 = rel.points[rel.points.length - 2]!
 
   return [
-    crowsFootMark(marks, p1, p2, rel.cardinality1, style, `${sceneId}:1`),
-    crowsFootMark(marks, pN, pN1, rel.cardinality2, style, `${sceneId}:2`),
+    crowsFootMark(marks, p1, p2, rel.cardinality1, style, `${sceneId}:1`, relationshipId, 'start', rel.entity1),
+    crowsFootMark(marks, pN, pN1, rel.cardinality2, style, `${sceneId}:2`, relationshipId, 'end', rel.entity2),
   ]
 }
 
-/** Build the shape mark for one crow's foot glyph from its pieces. The glyph
- * is stroked; a zero-minimum circle also fills with the page background, so
- * then each piece carries its own paint. */
+/** Build one crow's foot glyph from its pieces. The glyph is stroked; a
+ * zero-minimum circle also fills with the page background, so then each piece
+ * carries its own paint. The glyph's identity goes on a group around all of
+ * its pieces, which names the relationship and endpoint it belongs to: every
+ * line and circle resolves to this glyph through its nearest `data-id`. */
 function crowsFootMark<T>(
   marks: DrawingFactory<T>,
   point: { x: number; y: number },
@@ -601,19 +603,33 @@ function crowsFootMark<T>(
   cardinality: Cardinality,
   style: ResolvedRenderStyle,
   sceneId: string,
+  relationshipId: string,
+  end: 'start' | 'end',
+  endpoint: string,
 ): T {
   const paint: MarkPaint = {
     stroke: style.edgeStrokeColor ?? 'var(--_line)',
     strokeWidth: String(style.lineWidth + 0.25),
   }
   const pieces = erCardinalityPieces(point, toward, cardinality, paint)
-  return marks.shape({
-    id: sceneId,
+  const glyph: SceneOwner = { id: sceneId, role: 'cardinality' }
+  return marks.group({
+    id: `${sceneId}:glyph`,
     role: 'cardinality',
-    geometry: { kind: 'compound', children: pieces.map(p => p.geometry) },
-    paint,
-    ...(pieces.some(p => p.paint !== paint) ? { childPaints: pieces.map(p => p.paint) } : {}),
+    owner: { id: relationshipId, role: 'relationship' },
+    open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-end="${end}" data-endpoint="${escapeAttr(endpoint)}">`,
+    close: '</g>',
     channels: { category: cardinality },
+    children: [{ indent: 2, node: marks.shape({
+      id: sceneId,
+      role: 'cardinality',
+      identity: false,
+      owner: glyph,
+      geometry: { kind: 'compound', children: pieces.map(p => p.geometry) },
+      paint,
+      ...(pieces.some(p => p.paint !== paint) ? { childPaints: pieces.map(p => p.paint) } : {}),
+      channels: { category: cardinality },
+    }) }],
   })
 }
 

@@ -20,6 +20,8 @@ import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
+import { visitSceneNodes } from '../scene/walk.ts'
+import type { SceneNode } from '../scene/ir.ts'
 import { parseRegisteredMermaid, serializeMermaid, mutate, renderMermaidSVG, renderMermaidASCII } from '../agent/core.ts'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
@@ -32,7 +34,8 @@ function markerFor(glyphs: string): { lines: number; circles: number; category: 
     colors: { bg: '#ffffff', fg: '#27272A' },
     resolved: { renderOptions: {} },
   })
-  const mark = scene.parts.find(p => p.kind === 'shape' && p.role === 'cardinality' && p.id.endsWith(':1'))
+  let mark: SceneNode | undefined
+  visitSceneNodes(scene.parts, node => { if (!mark && node.kind === 'shape' && node.role === 'cardinality' && node.id.endsWith(':1')) mark = node })
   if (!mark || mark.kind !== 'shape' || mark.geometry.kind !== 'compound') throw new Error('marker not found')
   const kinds = mark.geometry.children.map(g => g.kind)
   return {
@@ -84,7 +87,8 @@ describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
     const native = parseErDiagram(toMermaidLines(written))
     expect(native.relationships[0]).toMatchObject({ entity1: 'RELEASE', cardinality1: 'parent', cardinality2: 'zero-many' })
     const scene = lowerErScene({ positioned: layoutErDiagram(native), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
-    const marker = scene.parts.find(part => part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1'))
+    let marker: SceneNode | undefined
+    visitSceneNodes(scene.parts, part => { if (!marker && part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1')) marker = part })
     if (!marker || marker.kind !== 'shape' || marker.geometry.kind !== 'compound') throw new Error('Expected parent geometry')
     expect(marker.channels?.category).toBe('parent')
     expect(marker.geometry.children.map(piece => piece.kind)).toEqual(['polygon'])
