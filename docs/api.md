@@ -418,6 +418,7 @@ for precedence and custom looks. This table is generated from runtime descriptor
 | `fontMetrics` | `'estimate' \| 'bundled-inter'` | `estimate` | Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates. Not consumed by terminal output. |
 | `layoutHints` | `{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }` | unset | Relative ranks, sibling adjacency and short-edge preferences. Built-in families: flowchart, state, usecase, swimlane, agentflow. Not consumed by terminal output. |
 | `graphLayout` | `{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }` | `elk`, no fallback | ELK graph placement and bounded quality preferences. Native selection and backend fallback have been removed. Built-in families: flowchart, state, architecture, class, er, requirement. |
+| `mergeEdges` | `boolean` | `true` | Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain. Built-in families: flowchart, state, usecase, agentflow. Not consumed by terminal output. |
 | `layoutSafety` | `'report' \| 'strict'` | `report` | Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence. |
 | `bg` | `string` | `#FFFFFF` | Background color or CSS variable. |
 | `fg` | `string` | `#27272A` | Primary foreground and text color. |
@@ -458,6 +459,14 @@ receipt. `onConfigDiagnostic` is a library callback outside serializable options
 For untrusted JSON, use `validateSerializableRenderOptions` or the
 [render-options JSON Schema](https://agentic-mermaid.dev/schemas/render-options.schema.json).
 Terminal-only controls are in the [ASCII reference](./ascii.md).
+
+For graphical Flowchart, State, Usecase and Agentflow output, `mergeEdges: false` skips the optional
+post-layout fan-in/fan-out trunk pass. It preserves every authored edge, marker
+and caption; it does not guarantee disjoint routes, since ELK and endpoint
+routing can naturally converge. Omitted or `true` keeps the current default.
+The bounded layout-cost profile can still disable this optional pass even when
+`mergeEdges` is `true`. The field is a library/CodeMode/MCP render option, not a
+Mermaid source directive or a terminal-cell routing control.
 
 ### PNG options
 

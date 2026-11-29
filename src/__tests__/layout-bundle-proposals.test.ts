@@ -1,3 +1,4 @@
+import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
@@ -150,6 +151,101 @@ describe('bundle complete foreign ink admission', () => {
     for (let i = 0; i < edges.length; i++) expect(edges[i]!.points).toBe(before[i]!)
   })
 
+})
+
+describe('public mergeEdges control', () => {
+  const realSource = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/beautiful-mermaid-68-fan-in-groups.mmd'), 'utf8')
+  const renderedRoutes = (svg: string) => scanSvgStartTags(svg).filter(tag => tag.attributes.some(a => a.name === 'data-role' && a.value === 'edge'))
+    .map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
+  const points = (route: Record<string, string>) => route.points!.split(/\s+/).map(token => token.split(',').map(Number))
+
+  test('false removes optional fan-in trunks from actual output while preserving the six authored edges', () => {
+    const on = renderMermaidSVGWithReceipt(realSource, { mergeEdges: true, idPrefix: 'bundle-control' })
+    const off = renderMermaidSVGWithReceipt(realSource, { mergeEdges: false, idPrefix: 'bundle-control' })
+    const omitted = renderMermaidSVGWithReceipt(realSource, { idPrefix: 'bundle-control' })
+    expect(omitted.svg).toBe(on.svg)
+    expect(off.svg).not.toBe(on.svg)
+    const bundled = renderedRoutes(on.svg), separate = renderedRoutes(off.svg)
+    const semantics = (routes: typeof separate) => routes.map(route => [route['data-from'], route['data-to'], route['data-arrow-start'], route['data-arrow-end']])
+    const authored = parseMermaid(realSource).edges.map(edge => [edge.source, edge.target, String(edge.hasArrowStart), String(edge.hasArrowEnd)])
+    expect(semantics(bundled)).toEqual(authored)
+    expect(semantics(separate)).toEqual(authored)
+    for (const target of ['A', 'B']) {
+      const yes = bundled.filter(route => route['data-to'] === target).map(points)
+      const no = separate.filter(route => route['data-to'] === target).map(points)
+      expect(yes[0]!.at(-1)).toEqual(yes[1]!.at(-1))
+      expect(no.every(route => route.length === 2 && route[0]![0] === route[1]![0])).toBe(true)
+      expect(no[0]!.at(-1)).not.toEqual(no[1]!.at(-1))
+    }
+    expect(on.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+    expect(off.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+    expect(new Set([on, off, omitted].map(result => result.receipt.sharedRequestDigest)).size).toBe(3)
+    expect(renderMermaidASCIIWithReceipt(realSource, { mergeEdges: false }).text).toBe(renderMermaidASCIIWithReceipt(realSource).text)
+    expect(renderMermaidSVGWithReceipt(realSource, { mergeEdges: false, idPrefix: 'bundle-control' })).toEqual(off)
+  })
+
+  test('State fan-out uses separate source seats when optional bundling is disabled', () => {
+    const source = 'stateDiagram-v2\nA --> B\nA --> C\nA --> D'
+    const yes = renderMermaidSVGWithReceipt(source, { mergeEdges: true, idPrefix: 'state-bundle-control' })
+    const no = renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'state-bundle-control' })
+    const seats = (svg: string) => renderedRoutes(svg).map(route => points(route)[0]!.join(','))
+    expect(new Set(seats(yes.svg)).size).toBe(1)
+    expect(new Set(seats(no.svg)).size).toBe(3)
+    expect(no.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  })
+
+  test.each([
+    { family: 'Usecase', source: 'usecase-beta\nA1("a1")\nA2("a2")\nA("a")\nB("b")\nA1 --> A\nA2 --> A\nA --> B' },
+    { family: 'Agentflow', source: realSource.replace('graph TD', 'agentflow-beta TB') },
+  ])('$family consumers retain the option without an inapplicability diagnostic', ({ source }) => {
+    const yes = renderMermaidSVGWithReceipt(source, { idPrefix: 'consumer-control' })
+    const no = renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'consumer-control' })
+    expect(no.svg).not.toBe(yes.svg)
+    const arrivals = (svg: string) => renderedRoutes(svg).filter(route => route['data-to'] === 'A').map(route => points(route).at(-1)!.join(','))
+    expect(new Set(arrivals(yes.svg)).size).toBe(1)
+    expect(new Set(arrivals(no.svg)).size).toBe(2)
+    expect(no.receipt.diagnostics?.some(diagnostic => diagnostic.code === 'RENDER_OPTION_NOT_APPLICABLE')).toBe(false)
+    expect(no.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  })
+
+  test('false preserves captions, markers and duplicate edge occurrences', () => {
+    const source = 'flowchart LR\nA -->|first| B\nA o--o B\nA --> C\nA --> D'
+    const graph = parseMermaid(source), selected = layoutGraphSync(graph, { mergeEdges: false })
+    expect(selected.edges.map(edge => [edge.edgeIndex, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd])).toEqual(
+      graph.edges.map((edge, i) => [i, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd]))
+    const output = renderMermaidSVGWithReceipt(source, { mergeEdges: false })
+    expect(renderedRoutes(output.svg)).toHaveLength(4)
+    expect(output.svg).toContain('first')
+    // Circle markers already have a bounded unverified ink check in report mode.
+    // The option must preserve that evidence rather than silently claiming a pass.
+    const baseline = renderMermaidSVGWithReceipt(source)
+    expect(output.receipt.layoutCertification).toMatchObject({
+      status: baseline.receipt.layoutCertification?.status, issues: baseline.receipt.layoutCertification?.issues,
+    })
+  })
+
+  test('the singleton fast path and bounded cost relaxation obey the same bundling decision', () => {
+    const first = LAYOUT_PIPELINE[0]!, run = first.run
+    const observed: boolean[] = []
+    first.run = context => { observed.push(context.mergeEdges); run(context) }
+    try {
+      for (const mergeEdges of [undefined, true, false]) {
+        observed.length = 0
+        const selected = layoutGraphSync(parseMermaid('flowchart TB\nA'), { mergeEdges })
+        expect(observed).toEqual([mergeEdges !== false])
+        expect(selected.certification?.status).toBe('passed')
+      }
+      const graph = parseMermaid(realSource)
+      const cost = { estimate: { nodes: 7, edges: 6, layers: 3, dummySegments: 0, maxGapEdges: 4, bundleWork: 0 }, relaxed: ['edge-bundling'] as const, maxCandidates: 1, maxElkAttemptsPerCandidate: 1 }
+      for (const mergeEdges of [undefined, true, false]) {
+        observed.length = 0
+        const selected = layoutGraphSync(graph, { mergeEdges, layoutCost: { ...cost, relaxed: [...cost.relaxed] } })
+        expect(observed.length).toBeGreaterThan(0)
+        expect(observed.every(value => value === false)).toBe(true)
+        expect(selected.edges.filter(edge => edge.target === 'A').every(edge => edge.points.length === 2)).toBe(true)
+      }
+    } finally { first.run = run }
+  })
 })
 
 describe('bounded generic bundle proposals', () => {
