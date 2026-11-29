@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 export default defineConfig({
   entry: {
     index: 'src/index.ts',
+    ascii: 'src/ascii.ts',
     svg: 'src/svg.ts',
     'svg-styles': 'src/svg-styles.ts',
     agent: 'src/agent/index.ts',
@@ -23,7 +24,7 @@ export default defineConfig({
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
-  dts: { resolve: ['elkjs'], entry: { index: 'src/index.ts', zenuml: 'src/zenuml/index.ts', svg: 'src/svg.ts', 'svg-styles': 'src/svg-styles.ts', agent: 'src/agent/index.ts', 'agent-core': 'src/agent/core.ts' } },
+  dts: { resolve: ['elkjs'], entry: { index: 'src/index.ts', ascii: 'src/ascii.ts', zenuml: 'src/zenuml/index.ts', svg: 'src/svg.ts', 'svg-styles': 'src/svg-styles.ts', agent: 'src/agent/index.ts', 'agent-core': 'src/agent/core.ts' } },
   // Node/bundler ESM entries share the renderer and agent substrate. The
   // directly served optional ZenUML browser ESM is built separately so it
   // cannot inherit bare Node-runtime dependency imports from these chunks.
