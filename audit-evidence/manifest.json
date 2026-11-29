@@ -2,7 +2,7 @@
   {
     "id": "sequence",
     "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
-    "head": "63def1834554278038b47fc497c3c22f82ee06e9",
+    "head": "200622cf7e9b1e76fd48c670f0c39387f4725505",
     "fixtures": [
       {
         "id": "shared-note-span",
