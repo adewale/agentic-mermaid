@@ -83,7 +83,7 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | Finding | What the reader sees | Detector |
 |---|---|---|
 | `touches` | two unrelated routes meet at a corner or T, suggesting a junction | `measureRouteContacts` |
-| `sharedRuns` | two unrelated routes overlap along a run; you cannot tell which edge continues | `measureRouteContacts` |
+| `sharedRuns` | two routes from different sources overlap along a run, so you cannot tell which edge continues. Routes into one target count too, unless they join and run on into one shared arrowhead (a fan-in); a join still counts when the shared stretch reads as one route's exit from its own source | `measureRouteContacts`, `eval/quality/score.ts` |
 | `nearRuns` | two unrelated routes run side by side closer than the 4px route clearance (and not touching) for at least 20px; they read as one line | `eval/quality/score.ts` |
 | `detachedCaptions` | a Flowchart or State caption whose pill does not touch its own route (self-loop captions excepted), so the reader cannot tell which route it names | `eval/quality/score.ts` |
 | `borderRuns` | a route runs along a node's or group's border and reads as part of the outline | `routeClearanceFindings` |
