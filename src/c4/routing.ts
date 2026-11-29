@@ -115,10 +115,21 @@ const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
 
 /** How far a route crossing a boundary's header band keeps from its title. */
 const TITLE_CLEARANCE = 12
-/** The x span of a boundary's header title, drawn centred in the band or, for
- * a `left`/`right` alignment, `padding` in from that side (renderer.ts). */
+/** A port moved beside a title stays this share of its face from either
+ * corner, where its arrow would be ambiguous between two faces. */
+const BESIDE_TITLE_REACH = 0.1
+/** Where a boundary's header title is drawn: start-anchored `padding` in
+ * from the left, as graph group headers draw theirs (graph-group-header.ts),
+ * or end-anchored `padding` in from the right for a `right` alignment. A
+ * centred title would cover the middle of a single child's top face, where
+ * its straight entry crosses the header; beside a start-anchored title the
+ * right of the band stays free in one piece. */
+export function c4BoundaryTitleAnchor(frame: { x: number; width: number }, alignment: 'left' | 'right' | undefined, padding: number): { x: number; anchor: 'start' | 'end' } {
+  return alignment === 'right' ? { x: frame.x + frame.width - padding, anchor: 'end' } : { x: frame.x + padding, anchor: 'start' }
+}
+/** The x span of a boundary's header title (c4BoundaryTitleAnchor). */
 export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWidth: number, alignment: 'left' | 'right' | undefined, padding: number): readonly [number, number] {
-  const lo = alignment === 'left' ? frame.x + padding : alignment === 'right' ? frame.x + frame.width - padding - titleWidth : frame.x + frame.width / 2 - titleWidth / 2
+  const { x, anchor } = c4BoundaryTitleAnchor(frame, alignment, padding), lo = anchor === 'start' ? x : x - titleWidth
   return [lo, lo + titleWidth]
 }
 
@@ -197,8 +208,26 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const { edge, source, target, startSide, endSide } = plan
     const cursor = (box: C4Box, side: Side) => { const key = `${box.id}\0${side}`, index = cursors.get(key) ?? 0; cursors.set(key, index + 1); return { index, count: counts.get(key)! } }
     const startPort = cursor(source, startSide), endPort = cursor(target, endSide)
-    const start = port(source, startSide, startPort.index, startPort.count)
-    const end = source.id === target.id ? port(target, endSide, endPort.index, endPort.count) : facingPort(start, startSide, target, endSide, endPort.index, endPort.count)
+    // The header of a boundary holding exactly one end is crossed, not
+    // avoided: its band blocks only runs along it, its title every run.
+    const crossed = containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
+    // Without a title span the whole band is the title.
+    const titleSpan = (frame: C4Box) => titles.get(frame.id) ?? [frame.x, frame.x + frame.width] as const
+    // A top face alone on its port, under the title of a header its route
+    // crosses, takes the port beside the title nearest its centre, where a
+    // straight run crosses the band (graph-group-header.ts), when one is on
+    // the face away from its corners.
+    const besideTitle = (item: C4Box, side: Side, count: number, point: Point): Point => {
+      if (side !== 'T' || count !== 1) return point
+      const spans = crossed.filter(frame => holds(frame, item)).map(frame => { const [lo, hi] = titleSpan(frame); return [lo - TITLE_CLEARANCE, hi + TITLE_CLEARANCE] as const })
+      const under = (x: number) => spans.some(([lo, hi]) => x > lo && x < hi)
+      if (!under(point.x)) return point
+      const first = item.x + item.width * BESIDE_TITLE_REACH, last = item.x + item.width * (1 - BESIDE_TITLE_REACH)
+      const clear = spans.flatMap(([lo, hi]) => [lo, hi]).filter(x => x >= first && x <= last && !under(x)).sort((a, b) => Math.abs(a - point.x) - Math.abs(b - point.x) || a - b)[0]
+      return clear === undefined ? point : portAt(item, side, (clear - item.x) / item.width)
+    }
+    const start = besideTitle(source, startSide, startPort.count, port(source, startSide, startPort.index, startPort.count))
+    const end = besideTitle(target, endSide, endPort.count, source.id === target.id ? port(target, endSide, endPort.index, endPort.count) : facingPort(start, startSide, target, endSide, endPort.index, endPort.count))
     const startSign = source.container && source.id !== target.id && contains(source, target) ? -1 : 1
     const endSign = target.container && source.id !== target.id && contains(target, source) ? -1 : 1
     const pair = pairs.get(JSON.stringify([source.id, target.id].sort()))!
@@ -216,14 +245,10 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const walls = boundaryWalls(source, target)
     const own = new Set([edge.source, edge.target])
     for (const frame of containers) if (holds(frame, source) || holds(frame, target)) own.add(headerOf.get(frame.id)!)
-    // The header of a boundary holding exactly one end is crossed, not
-    // avoided: its band blocks only runs along it, its title every run.
-    const crossed = containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
     const crossedHeaders = new Set(crossed.map(frame => headerOf.get(frame.id)!))
     const nodesFor = physicalObstacles.filter(node => !crossedHeaders.has(node.id))
-    // Without a title span the whole band is the title.
     const titleBoxes = crossed.map(frame => {
-      const [lo, hi] = titles.get(frame.id) ?? [frame.x, frame.x + frame.width]
+      const [lo, hi] = titleSpan(frame)
       return { x0: lo - TITLE_CLEARANCE, y0: frame.y, x1: hi + TITLE_CLEARANCE, y1: frame.y + (frame.headerHeight ?? 0) }
     })
     const bands = crossed.map(frame => ({ x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + (frame.headerHeight ?? 0) }))

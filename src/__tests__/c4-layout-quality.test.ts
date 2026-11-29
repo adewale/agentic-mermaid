@@ -209,6 +209,31 @@ describe('C4 measured pixel layout quality', () => {
     expect(at(deployment, 'web').y).toBeGreaterThan(at(deployment, 'spa').y)
   })
 
+  // Official fence #4: Oracle - Primary holds only the Database, and its
+  // centred title (and bigbank-db01's above it) covered the middle of the
+  // Database's top face, so API Application -> Database could not enter
+  // straight from above and came round to its left face. A start-anchored
+  // title leaves the right of the band free, and a lone top port under a
+  // crossed title moves beside it.
+  test('official fence #4 enters the database straight down beside its boundary titles', () => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#4')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value), edge = layout.edges.find(item => item.from === 'api' && item.to === 'db')!
+    const db = layout.nodes.find(node => node.id === 'db')!, api = layout.nodes.find(node => node.id === 'api')!
+    expect(edge.path).toHaveLength(2)
+    const [x0, y0] = edge.path[0]!, [x1, y1] = edge.path[1]!
+    expect(x0).toBe(x1)
+    expect(y0).toBeCloseTo(api.y + api.h, 1)
+    expect(y1).toBeLessThan(db.y + 9)
+    expect(x1).toBeGreaterThan(db.x + db.w * 0.1)
+    expect(x1).toBeLessThan(db.x + db.w * 0.9)
+    // Unaligned boundary titles start at the frame's left padding.
+    for (const id of ['bigbankdb01', 'oracle']) {
+      const frame = layout.groups.find(group => group.id === id)!, title = layout.labels!.find(label => label.id === `boundary-label:${id}`)!.bounds!
+      expect(title.x).toBeCloseTo(frame.x + 16, 0)
+    }
+  })
+
   test('the official deployment fence draws no two relationships along one line', () => {
     const source = extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#4')!.source
     const parsed = parseRegisteredMermaid(source)

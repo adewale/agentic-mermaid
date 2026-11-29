@@ -16,6 +16,7 @@ import { resolveRoleStyle } from '../scene/style-registry.ts'
 import { sanitizeDisplayLines } from '../shared/text-controls.ts'
 import { c4LabelRect } from './pixel-labels.ts'
 import { c4SourceLine } from './projection.ts'
+import { c4BoundaryTitleAnchor } from './routing.ts'
 
 /** C4 cards and frames are typed Scene shapes. Shared graph lowering supplies
  * native routed connectors, marker resources, edge labels and title chrome. */
@@ -32,7 +33,7 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     ...(link(item.effectiveLink ?? item.link) ? [link(item.effectiveLink ?? item.link)] : []),
     ...(item.sprite ? [`data-sprite="${escapeAttr(item.sprite)}"`] : []),
     ...(c4SourceLine(body, item.statementId) !== undefined ? [`data-source-line="${c4SourceLine(body, item.statementId)}"`] : []),
-    ...('external' in item ? [`data-external="${item.external}"`, `data-c4-shape="${item.shape}"`, `data-effective-c4-shape="${effectiveC4Shape(item)}"`] : [`data-alignment="${item.alignment ?? 'center'}"`]),
+    ...('external' in item ? [`data-external="${item.external}"`, `data-c4-shape="${item.shape}"`, `data-effective-c4-shape="${effectiveC4Shape(item)}"`] : [`data-alignment="${item.alignment ?? 'left'}"`]),
   ].join(' ')
   const card = (item: C4Element, node: PositionedNode): T => {
     const { x, y, width, height } = node, appearance = c4Appearance(item, config), renderedShape = effectiveC4Shape(item)
@@ -71,7 +72,7 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     const band = topRoundedRectPath(x, y, width, headerHeight, style.groupCornerRadius)
     const bandGeometry = { kind: 'path', d: band } as const, bandPaint = { fill: headerFill, stroke, strokeWidth: String(style.groupLineWidth) }
     add(marks.shape({ id: id(item.id, 'boundary-band'), role: 'group-header', geometry: bandGeometry, paint: bandPaint }))
-    const block = group.labelBlock!, anchor = item.alignment === 'left' ? 'start' : item.alignment === 'right' ? 'end' : 'middle', cx = item.alignment === 'left' ? x + config.padding : item.alignment === 'right' ? x + width - config.padding : x + width / 2, cy = y + headerHeight / 2
+    const block = group.labelBlock!, { x: cx, anchor } = c4BoundaryTitleAnchor(group, item.alignment, config.padding), cy = y + headerHeight / 2
     // The block is measured in the appearance's font, else the group font; the writer draws that face.
     add(marks.text({ id: id(item.id, 'boundary-text'), role: 'group-header', text: block.text, block, x: cx, y: cy, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor, paint: { fill: color } }))
     for (const child of group.children) add(frame(child))
