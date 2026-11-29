@@ -168,7 +168,7 @@ export function hasOwnConfig(config) {
 }
 
 
-export async function getHashSource() {
+export async function getHashState() {
   var hash = window.location.hash.slice(1);
   if (!hash) return null;
   var decoded = await decodeSource(hash);
@@ -189,27 +189,24 @@ export async function getHashSource() {
       // A share payload is a complete per-diagram snapshot. Reset omitted
       // appearance fields before projection so recipient browser preferences cannot
       // silently alter crisp/default links.
-      state.palette = DEFAULT_EDITOR_PALETTE;
-      state.style = 'crisp';
-      state.seed = 0;
-      state.config = {};
+      var snapshot = { source: obj.source, palette: DEFAULT_EDITOR_PALETTE, style: 'crisp', seed: 0, config: {} };
       var hasPalette = Object.prototype.hasOwnProperty.call(obj, 'palette');
       var sharedPalette = obj.palette;
       if (hasPalette) {
-        if (sharedPalette === '') state.palette = '';
+        if (sharedPalette === '') snapshot.palette = '';
         else {
           var importedPalette = editorPaletteInput(sharedPalette);
-          if (importedPalette) state.palette = importedPalette;
+          if (importedPalette) snapshot.palette = importedPalette;
         }
       }
       var importedStyle = sanitizeEditorStyle(obj.style);
-      if (importedStyle) { state.style = importedStyle; }
-      if (typeof obj.seed === 'number' && Number.isFinite(obj.seed)) { state.seed = obj.seed; }
-      if (hasOwnConfig(obj.config)) { state.config = sanitizeEditorConfig(obj.config); }
-      return obj.source;
+      if (importedStyle) { snapshot.style = importedStyle; }
+      if (typeof obj.seed === 'number' && Number.isFinite(obj.seed)) { snapshot.seed = obj.seed; }
+      if (hasOwnConfig(obj.config)) { snapshot.config = sanitizeEditorConfig(obj.config); }
+      return snapshot;
     }
   } catch(e) {}
-  return decoded || null;
+  return decoded ? { source: decoded } : null;
 }
 
 
