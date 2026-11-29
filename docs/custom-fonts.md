@@ -80,8 +80,8 @@ writeFileSync('diagram.png', png)
 
 ## Which font value wins
 
-For `renderMermaidSVG`, font selection follows this precedence, from strongest
-to weakest:
+For the diagram-wide font, `renderMermaidSVG` follows this precedence, from
+strongest to weakest:
 
 1. The render call's explicit `font` option.
 2. Mermaid `fontFamily` configuration.
@@ -102,6 +102,69 @@ library stack.
 
 `validateStyleSpec` checks that `font` is a string. It cannot prove that the
 family is installed, present under `fontDirs`, or available to a browser.
+
+## Per-node graph labels
+
+Flowchart, State, Agentflow, Swimlane and Usecase labels can select a local family through
+an authored `style` or an explicitly assigned `classDef`:
+
+```mermaid
+graph LR
+  A[Local monospace] --> B[Diagram font]
+  classDef code font-family:monospace
+  class A code
+```
+
+Assigned classes apply in order. A direct `style A font-family:...` wins over
+the classes. The source retains a trailing `!important` on the selected
+declaration. Measurement and paint use the family preceding that modifier.
+The local family wins over the diagram-wide font for that label.
+Other labels, group headers and code/member roles retain their own typography.
+Size, weight, tracking, formatting and text transformations still follow their
+existing rules. The same prepared block supplies wrapping, node dimensions,
+connector placement and final SVG/PNG advances.
+
+A leading unquoted generic `monospace` or `ui-monospace` is resolved locally to
+`'Share Tech Mono', monospace` (or the corresponding authored generic stack).
+Share Tech Mono is already bundled with the PNG renderer. This makes local
+monospace PNGs use actual monospace glyphs even when system fonts are disabled.
+The SVG declares the resolved stack; its viewer must still make that named
+face available, or use the generic fallback. This does not load a browser font
+or change the diagram-wide font policy.
+
+Safe named families and named stacks retain their selection. Their availability
+remains the host's responsibility: use `fontDirs` for PNG or preload faces in
+the SVG viewer. A missing named face may fall back; the library does not claim
+a font is installed merely because its family is declared. Local values outside
+the portable CSS grammar remain in the source. Graphical output and host
+measurement use the captured diagram font, and `verify` reports
+`UNSUPPORTED_SYNTAX` with `local_font_projection` for the affected node.
+This also covers unsupported functions and malformed local family values.
+Existing missing-glyph PNG warnings apply to CJK and other scripts outside
+the loaded faces' coverage.
+
+Native raster input normalizes outer commas in family lists using the existing
+quote-aware CSS reader. This compensates for a pinned rasterizer quirk where a
+space before a quoted fallback could hide an available face. Family order and
+commas/spaces inside quoted names are preserved. Authored source, public SVG
+and host metric inputs retain their original stack; this performs no font
+availability lookup. The common boundary also feeds browser/WASM raster hosts.
+
+Relative `inherit`, `unset`, `revert` and `revert-layer`, and the renderer-owned
+whole `var(--font)` reference, use the captured diagram font. A whole external
+`var()` reference with a concrete fallback uses that fallback before layout;
+nested fallbacks are supported. The source keeps its authored declarations.
+Unicode and escaped literal family spellings outside the portable grammar,
+an unsupplied external variable, platform-defined `initial` and expressions
+that need host CSS also use the captured diagram font. Use a concrete family
+or fallback when those host semantics matter. External stylesheets and later
+CSS changes remain outside the geometry certificate.
+
+Host `textMeasurement` callbacks receive this same resolved local stack and
+monospace flag. Local faces participate in prepared-text caching; source edits
+remain distinct in positioned-layout cache and receipt identity. Terminal cells
+retain source styles and report their typography projection rather than loading
+fonts.
 
 ## Trusted font measurement profiles
 

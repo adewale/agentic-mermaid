@@ -57,6 +57,7 @@ import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarn
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
+import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { labelOverflowWarning } from './label-metrics.ts'
 import { admitVerifyOptions } from './verify-options.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -1064,11 +1065,27 @@ function flowchartOutlineWarnings(kind: string, positioned: import('../types.ts'
   return warnings
 }
 
+function localFontProjectionWarnings(kind: string, positioned: import('../types.ts').PositionedDiagram): LayoutWarning[] {
+  if (!['flowchart', 'state', 'agentflow', 'swimlane', 'usecase'].includes(kind) || !isPositionedGraph(positioned)) return []
+  const warnings: LayoutWarning[] = []
+  for (const node of positioned.nodes) {
+    const value = node.inlineStyle?.['font-family']
+    authoredNodeFontFamily(value, reason => warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'local_font_projection', node: node.id,
+      message: `Node ${node.id} font-family ${JSON.stringify(value)} is preserved in source, but ${reason}. Use an explicit family or a concrete var() fallback for portable geometry.`,
+    }))
+  }
+  return warnings
+}
+
 function familyLayoutForVerify(d: ParsedDiagram, positioned: VerificationArtifact): { layout: RenderedLayout; warnings: LayoutWarning[] } {
   try {
     const artifact = positioned()
     return artifact
-      ? { layout: artifact.rendered, warnings: flowchartOutlineWarnings(d.kind, artifact.positioned) }
+      ? {
+          layout: artifact.rendered,
+          warnings: [...flowchartOutlineWarnings(d.kind, artifact.positioned), ...localFontProjectionWarnings(d.kind, artifact.positioned)],
+        }
       : {
           layout: emptyRenderedLayout(d.kind),
           warnings: [
@@ -1112,7 +1129,7 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   }
   const positioned = artifact.positioned
   const layout = artifact.rendered
-  const warnings: LayoutWarning[] = [...structural, ...flowchartOutlineWarnings(d.kind, positioned)]
+  const warnings: LayoutWarning[] = [...structural, ...flowchartOutlineWarnings(d.kind, positioned), ...localFontProjectionWarnings(d.kind, positioned)]
 
   // Tier 1 + Tier 2 — box and polyline geometry.
   warnings.push(...graphGeometryWarnings(positioned, graph))
