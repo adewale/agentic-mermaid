@@ -20,10 +20,13 @@ Node outlines accept `stroke-dasharray`. Complete rectangular nodes accept
 and each radius is capped at half the corresponding dimension. A zero
 radius on either axis gives square corners. Routing uses the same curved
 outline as SVG and PNG. Verification reports radii assigned to other
-outlines and preserves CSS lengths in other recognized units with a diagnostic.
-Negative, nonfinite or malformed lengths on an applicable outline reject.
-Terminal receipts identify graphical properties projected to
-cell borders and labels.
+outlines. A trailing `!important` is removed when interpreting a selected
+radius or dash declaration. The existing assignment order still selects the
+declaration. An unsupported, negative or nonfinite radius retains the shape’s
+intrinsic corners on both axes. An unsupported dash pattern uses the normal
+border. Verification names the affected owner and property, and the source
+retains the authored value. Terminal receipts identify graphical properties
+projected to cell borders and labels.
 
 Status: living contract for the flowchart-family elevation
 (plan §Flowchart items 3, 6, 7, 8; repo issues #44 and #102).

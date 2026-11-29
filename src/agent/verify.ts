@@ -1044,11 +1044,31 @@ function verifyExtension(d: ExtensionValidDiagram, cap: number, opts: VerifyOpti
   return finalize([...warnings, ...layoutOutcome.warnings], layoutOutcome.layout, opts, false)
 }
 
+function flowchartOutlineWarnings(kind: string, positioned: import('../types.ts').PositionedDiagram): LayoutWarning[] {
+  if (kind !== 'flowchart' || !isPositionedGraph(positioned)) return []
+  const warnings: LayoutWarning[] = []
+  const checkShape = (item: { id: string; inlineStyle?: Record<string, string> }, rectangular: boolean): void => {
+    if (!item.inlineStyle) return
+    if (!rectangular && (item.inlineStyle.rx !== undefined || item.inlineStyle.ry !== undefined)) warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_shape_radius', node: item.id,
+      message: `Flowchart rx/ry apply to complete rectangular and rounded node outlines. "${item.id}" retains its own shape.`,
+    })
+    for (const property of projectedOutlineLengths(item.inlineStyle, rectangular)) warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_outline_length_unit', node: item.id,
+      message: `Flowchart "${item.id}" keeps ${property}:${item.inlineStyle[property]} in source. The drawing uses the default for this property. Supported lengths are finite, nonnegative SVG user units or px.`,
+    })
+  }
+  for (const node of positioned.nodes) checkShape(node, hasCompleteRectangle(node))
+  const groups = [...positioned.groups]
+  for (const group of groups) { checkShape(group, false); groups.push(...group.children) }
+  return warnings
+}
+
 function familyLayoutForVerify(d: ParsedDiagram, positioned: VerificationArtifact): { layout: RenderedLayout; warnings: LayoutWarning[] } {
   try {
     const artifact = positioned()
     return artifact
-      ? { layout: artifact.rendered, warnings: [] }
+      ? { layout: artifact.rendered, warnings: flowchartOutlineWarnings(d.kind, artifact.positioned) }
       : {
           layout: emptyRenderedLayout(d.kind),
           warnings: [
@@ -1092,24 +1112,7 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   }
   const positioned = artifact.positioned
   const layout = artifact.rendered
-  const warnings: LayoutWarning[] = [...structural]
-
-  if (d.kind === 'flowchart') {
-    const checkShape = (item: { id: string; inlineStyle?: Record<string, string> }, rectangular: boolean): void => {
-      if (!item.inlineStyle) return
-      if (!rectangular && (item.inlineStyle.rx !== undefined || item.inlineStyle.ry !== undefined)) warnings.push({
-        code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_shape_radius', node: item.id,
-        message: `Flowchart rx/ry apply to complete rectangular and rounded node outlines. "${item.id}" retains its own shape.`,
-      })
-      for (const property of projectedOutlineLengths(item.id, item.inlineStyle, rectangular)) warnings.push({
-        code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_outline_length_unit', node: item.id,
-        message: `Flowchart "${item.id}" keeps ${property}:${item.inlineStyle[property]} in source. Its outline uses SVG user units or px; this unit has no geometric projection.`,
-      })
-    }
-    for (const node of positioned.nodes) checkShape(node, hasCompleteRectangle(node))
-    const groups = [...positioned.groups]
-    for (const group of groups) { checkShape(group, false); groups.push(...group.children) }
-  }
+  const warnings: LayoutWarning[] = [...structural, ...flowchartOutlineWarnings(d.kind, positioned)]
 
   // Tier 1 + Tier 2 — box and polyline geometry.
   warnings.push(...graphGeometryWarnings(positioned, graph))
