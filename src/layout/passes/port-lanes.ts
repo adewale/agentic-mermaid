@@ -1,23 +1,23 @@
-import type { DiamondFacet, Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import { setLabelAxis, shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portEndpointRate, segmentThroughShape } from '../../layout-rubric.ts'
-import { centerOutLabelSamples, diamondFacetPorts, invalidEndpointApproaches, labelPaintClearance, labelRect, laneContextFor, PORT_EXACT, recertifyReroutedEdge, shapePorts, simplifyPolyline, straightLaneFor } from '../../route-contracts.ts'
+import { diamondFacetPorts, invalidEndpointApproaches, labelRect, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
-import { corankFanInSpokes } from './peers.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
 import { positionedEdgeForwardish } from './shared.ts'
 import { symmetricFanout } from './fanout.ts'
-import { tryStraighten } from '../route-lanes.ts'
-import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
+import { seatMeetingArrivals } from './arrival-slots.ts'
+import { misleadingSharedArrivals, ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
+import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
-import { geometryBounds, nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../../scene/bounds.ts'
+import { nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../../scene/bounds.ts'
 import type { AxisAlignedBox } from '../../shared/transformed-bounds.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { MAX_PREFERENCE_EDGES, MAX_PREFERENCE_NODES } from '../route-geometry.ts'
 import { STROKE_WIDTHS } from '../../styles.ts'
-import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
 
-import { writtenGeometry, finiteBox, boxesMeet, edgeInk, type GraphPaintStyle as PortLaneStyle } from '../graph-paint-support.ts'
+import { finiteBox, boxesMeet, edgeInk, shaftBreaksHeader, type GraphPaintStyle as PortLaneStyle } from '../graph-paint-support.ts'
 
 export function withinPortLaneBudget(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[]): boolean {
   if (nodes.length > MAX_PREFERENCE_NODES || edges.length > MAX_PREFERENCE_EDGES) return false
@@ -52,7 +52,7 @@ export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readon
       const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)',
         stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)',
         strokeWidth: formatSvgNumericAttribute('stroke-width', node.inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)) }, style.cornerRadius)
-      cards.set(node, nodePaintBounds({ kind: 'shape', id: node.id, role: 'node', geometry: writtenGeometry(piece.geometry), paint: piece.paint, ...(piece.childPaints ? { childPaints: piece.childPaints } : {}) }))
+      cards.set(node, nodePaintBounds({ kind: 'shape', id: node.id, role: 'node', geometry: piece.geometry, paint: piece.paint, ...(piece.childPaints ? { childPaints: piece.childPaints } : {}) }))
     }
     return cards.get(node)
   }
@@ -92,7 +92,7 @@ export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readon
         if (route.label && (!work() || boxesMeet(box, route.label))) return false
       }
     }
-    return portLaneHeadersClear(nodes, edges, beforeNodes, beforeEdges, groups, ink, card, work)
+    return portLaneHeadersClear(nodes, edges, beforeNodes, beforeEdges, groups, ink, card, work, style)
   } catch {
     // Invalid/unsupported artwork is handled by the mandatory final gate.
     // This optional cosmetic pass must not publish an unproved replacement.
@@ -117,6 +117,44 @@ function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge
   })
 }
 
+/** Final candidate admission for this node mover. Groups stay live and are
+ * never flattened into a stale obstacle cache. An absent retained header uses
+ * the whole frame conservatively, as in the shared lane predictor. Unchanged
+ * pre-existing defects remain for the final gate; every changed subject must
+ * clear the band, including old contacts of a route that the move rewrites. */
+function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean, style: PortLaneStyle): boolean {
+  const changedNodes = nodes.filter((node, index) => node.x !== beforeNodes[index]!.x || node.y !== beforeNodes[index]!.y)
+  const changedEdges = edges.filter((edge, ordinal) => edge.style !== 'invisible' && routeChanged(edge, beforeEdges[ordinal]!))
+  const clear = (group: PositionedGroup): boolean => {
+    if (!work()) return false
+    if (!group.concurrencyRegion && group.width !== 0) {
+      const height = group.headerHeight ?? group.height
+      if (!Number.isFinite(group.width) || group.width < 0 || !Number.isFinite(height) || height < 0) return false
+      if (height > 0 && group.width > 0) {
+        // The semantic reservation stays live; boxesMeet's error term covers
+        // its decimal emission.
+        const band = { x0: group.x, y0: group.y, x1: group.x + group.width, y1: group.y + height }
+        if (!finiteBox(band)) return false
+        for (const node of changedNodes) {
+          if (!work()) return false
+          const painted = card(node)
+          if (!finiteBox(painted)) return false
+          const footprint = unionSceneBounds(painted, { x0: node.x, y0: node.y, x1: node.x + node.width, y1: node.y + node.height })!
+          if (!finiteBox(footprint) || boxesMeet(footprint, band)) return false
+        }
+        for (const edge of changedEdges) {
+          const supports = ink(edge)
+          if (!supports) return false
+          for (const support of supports.shafts) if (!work() || shaftBreaksHeader(support, band, group, edge.points, style)) return false
+          for (const marker of supports.markers) if (!work() || !finiteBox(marker.bounds) || boxesMeet(marker.bounds, band)) return false
+        }
+      }
+    }
+    return group.children.every(clear)
+  }
+  return groups.every(clear)
+}
+
 /**
  * Port-lane alignment, the placement repair for "straight but off-port":
  * a 2-point flow-axis edge whose endpoints' midpoint ports sit on different
@@ -138,322 +176,20 @@ function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge
  * The target node is tried first (often alone in its layer, the freest),
  * then the source.
  */
-/**
- * Restore the source mid-port for a labelled edge that ELK pushed off it.
- *
- * When a labelled edge is handed to ELK it reserves a cell for the inline label
- * dummy, and that cell displaces the edge's lane off the source node's mid-port:
- * the edge stays straight but exits the source off-centre (the "warnings →
- * warnings line not using the mid-point port" defect). alignPortLanes would
- * slide the node to fix exactly this, but every one of its slide loops EXCLUDES
- * labelled edges (`if (e.label) continue`), so the labelled case is never
- * repaired — which is what made global label-decoupling look necessary.
- *
- * The source's exit is whatever cross-LANE the certifying straightener
- * (applyRouteContracts) finally settles the edge onto — and that lane is chosen
- * downstream: it depends on the target's span, the label pill's fit, and any
- * fan-in. Aligning the source's mid to the TARGET's mid (the previous fix) only
- * works when the straightener happens to pick the shared mid lane; with a wide
- * label the pill cannot sit on the centred lane (so the straightener drops to an
- * off-centre lane), and with a fan-in skew the mids are too far apart for any
- * single lane to be port-exact at both ends. Both leave the source off-port.
- *
- * The general fix is to move the source onto the lane the straightener WILL use,
- * BEFORE the freeze, so the exit lands on the moved source's mid-port. We ask
- * the straightener's own read-only predictor (`straightLaneFor`) which lane it
- * will pick, iterating to a fixed point because moving the source shifts its
- * attach span (which can change the feasible lane). Then we slide the source by
- * that delta and re-anchor its exit endpoint exactly onto the mid-port. The
- * source may carry incoming edges (degree >= 2): their terminal run translates
- * with the node (anchored at the far end, the same machinery alignPortLanes
- * uses), so no edge is dragged off its other endpoint. Gated on the slid box
- * clearing every other node and foreign edge corridor (the occlusion doctrine
- * the other slides enforce); the independent hard-invariant gate is the backstop.
- */
-export function alignLabeledSourcePort(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  graph: MermaidGraph,
-  direction: Direction,
-  style: PortLaneStyle,
-): void {
-  if (layoutEnvFlag('APL_NO_LABELED_SOURCE_PORT')) return
-  if (!withinPortLaneBudget(nodes, edges, groups)) return
-  if (!edges.some(edge => edge.label)) return
-  const candidate = portLaneCandidate(nodes, edges)
-  alignLabeledSourcePortCandidate(candidate.nodes, candidate.edges, groups, graph, direction, style)
-  const budget = portLaneInkWork()
-  if (!portLaneInkClear(candidate.nodes, candidate.edges, nodes, edges, groups, style, budget)) {
-    if (budget.remaining < 0) return
-    // The source slide predicts the straightener's lane. Before publication,
-    // materialize that same lane and its proved label seat on the private edge.
-    const { ctx, axis } = laneContextFor(candidate.nodes, candidate.edges, direction, style, groups)
-    for (let index = 0; index < candidate.edges.length; index++) {
-      const edge = candidate.edges[index]!
-      if (!edge.label || !routeChanged(edge, edges[index]!)) continue
-      const source = candidate.nodes.find(node => node.id === edge.source), target = candidate.nodes.find(node => node.id === edge.target)
-      if (!source || !target || !tryStraighten(edge, source, target, ctx, axis, edge.points[0]![axis.cross]).applied) return
-      recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
-    }
-    const exhausted = Symbol()
-    const work = (): boolean => --budget.remaining >= 0
-    const pay = (): void => { if (!work()) throw exhausted }
-    try {
-      const paint = labelPaintClearance({ ...candidate, groups }, style, pay)
-      const clearSeat = (edge: PositionedEdge, previous: PositionedEdge): boolean => {
-        pay()
-        const rect = labelRect(edge, style)
-        if (!rect) return false
-        const pill = paint.clearPaintRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
-        if (!pill) return false
-        const box = { x0: pill.x, y0: pill.y, x1: pill.x + pill.w, y1: pill.y + pill.h }
-        for (const peer of candidate.edges) {
-          pay()
-          const ink = edgeInk(peer, style, work)
-          if (!ink || ink.markers.some(marker => { pay(); return boxesMeet(box, marker.bounds!) })) return false
-          if (peer === edge) continue
-          if (ink.shafts.some(shaft => { pay(); return boxesMeet(box, shaft) })) return false
-          const other = labelRect(peer, style)
-          if (other) {
-            pay()
-            const halo = labelHaloExtension(peer, style.lineWidth ?? 1)
-            if (boxesMeet(box, { x0: other.x - halo, y0: other.y - halo, x1: other.x + other.w + halo, y1: other.y + other.h + halo })) return false
-          }
-        }
-        return portLaneInkClear(candidate.nodes, [edge], nodes, [previous], groups, style, budget)
-      }
-      for (let index = 0; index < candidate.edges.length; index++) {
-        pay()
-        const edge = candidate.edges[index]!, previous = edges[index]!
-        if (!edge.label || !routeChanged(edge, previous) || clearSeat(edge, previous)) continue
-        const inner = labelRect(edge, style), a = edge.points[0]!, b = edge.points[1]!
-        if (!inner || edge.points.length !== 2) return
-        const length = Math.hypot(b.x - a.x, b.y - a.y), half = (axis.main === 'x' ? inner.w : inner.h) / 2
-        if (!(length > 2 * half)) return
-        let seated = false
-        for (const t of centerOutLabelSamples(half / length, pay)) {
-          pay()
-          edge.labelPosition = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
-          if (clearSeat(edge, previous)) { seated = true; break }
-        }
-        if (!seated) return
-      }
-    } catch (error) {
-      if (error === exhausted) return
-      throw error
-    }
-    if (!portLaneInkClear(candidate.nodes, candidate.edges, nodes, edges, groups, style, budget)) return
-  }
-  publishPortLaneCandidate(nodes, edges, candidate.nodes, candidate.edges)
-}
-
-function alignLabeledSourcePortCandidate(
-  nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, direction: Direction, style: LabelMetricsStyle,
-): void {
-  // A labeled source feeding a co-ranked, symmetrized mixed-label fan-in hub
-  // must YIELD: its spoke is now part of a symmetric convergence (the hub is
-  // centered on its sources' barycenter and the spokes are mirror doglegs).
-  // Re-straightening it onto the source mid-port would pull the spoke off the
-  // converged shape and de-center the hub — the older "labeled source exits
-  // straight at mid-port" contract is, for a fan-in, superseded by the
-  // symmetric-convergence principle (the spoke still EXITS at the mid-port, it
-  // just bends to converge). A labeled source whose target is single-input (no
-  // fan-in) is unaffected and still straightened below. We skip the hub's whole
-  // incoming spoke set via the shared corankFanInSpokes predicate, so this pass,
-  // the bend exemption, and the hitch oracle all agree on the same spokes.
-  const corankFanInTargets = new Set<string>()
-  for (const [hubId] of corankFanInSpokes(nodes, edges, groups, graph)) corankFanInTargets.add(hubId)
-  const isHorizontal = direction === 'LR' || direction === 'RL'
-  const cross = isHorizontal ? ('y' as const) : ('x' as const)
-  const main = isHorizontal ? ('x' as const) : ('y' as const)
-  const exitSide: 'N' | 'E' | 'S' | 'W' = isHorizontal
-    ? (direction === 'LR' ? 'E' : 'W')
-    : (direction === 'BT' ? 'N' : 'S')
-  const crossSize = (n: PositionedNode) => (isHorizontal ? n.height : n.width)
-  const portCross = (n: PositionedNode) => n[cross] + crossSize(n) / 2
-  // Clear actual overlap only (the slide moves a node to meet its own edge; a
-  // tight gap to an unrelated node is acceptable, and the independent
-  // hard-invariant gate is the real backstop against any overlap regression).
-  const GAP = 2
-
-  const flat: PositionedGroup[] = []
-  const collect = (gs: PositionedGroup[]) => { for (const g of gs) { flat.push(g); collect(g.children) } }
-  collect(groups)
-  const inGroup = (n: PositionedNode) => flat.some(g =>
-    n.x >= g.x - 0.5 && n.y >= g.y - 0.5 &&
-    n.x + n.width <= g.x + g.width + 0.5 && n.y + n.height <= g.y + g.height + 0.5)
-
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  // The exit-side main coordinate of S's forward port (right edge for LR, etc).
-  const exitMain = (n: PositionedNode) => (main === 'x'
-    ? (exitSide === 'E' ? n.x + n.width : n.x)
-    : (exitSide === 'S' ? n.y + n.height : n.y))
-
-  // Gather S plus every upstream predecessor that must travel WITH it so its
-  // own incoming edge keeps its mid-port: each single-out, PORT_EXACT and
-  // ungrouped. Returns null if the chain is fed by a fan-out hub or an
-  // unmovable single-out source — we then leave S put rather than knock another
-  // source off its port (the degree-2 defect the narrow slide used to create).
-  const gatherMovableChain = (root: PositionedNode, labelled: PositionedEdge): Set<string> | null => {
-    const set = new Set<string>([root.id])
-    const stack = [root.id]
-    while (stack.length) {
-      const nId = stack.pop()!
-      for (const o of edges) {
-        if (o.target !== nId || o === labelled) continue // incoming edges only
-        const P = nodeMap.get(o.source)
-        // An edge from a subgraph frame cannot travel with the chain; sliding
-        // would leave its endpoint at the old port, off the moved outline.
-        if (!P) return null
-        if (set.has(P.id)) continue
-        if (edges.filter(x => x.source === P.id).length !== 1) return null // fan-out hub upstream
-        if (!PORT_EXACT.has(P.shape) || inGroup(P)) return null            // unmovable source
-        set.add(P.id); stack.push(P.id)
-      }
-    }
-    return set
-  }
-
-  for (const e of edges) {
-    if (!e.label || e.points.length < 2 || e.source === e.target) continue
-    // Yield to a symmetric mixed-label fan-in: never re-straighten a spoke that
-    // converges into a co-ranked, centered hub (see the note at the top).
-    if (corankFanInTargets.has(e.target)) continue
-    const S = nodeMap.get(e.source)
-    if (!S || !PORT_EXACT.has(S.shape) || inGroup(S)) continue
-    // S must emit exactly this one forward edge — its lane is then S's sole
-    // claim on the exit side, so re-centring it onto that lane is unambiguous.
-    // (S MAY have incoming edges; their nodes translate with the slide.)
-    if (edges.some(o => o !== e && o.source === S.id && o.target !== S.id)) continue
-    // The edge must actually leave S from its forward exit side, so sliding S
-    // along the cross axis re-centres a genuine side-exit (not a corner stub).
-    if (Math.abs(e.points[0]![main] - exitMain(S)) > 1) continue
-    const T = nodeMap.get(e.target)
-    if (!T || !PORT_EXACT.has(T.shape) || inGroup(T)) continue
-
-    // Find the lane the straightener will settle e onto, then the delta to put
-    // S's mid there. Moving S shifts its attach span, which can change the
-    // feasible lane, so iterate to a fixed point (converges in 1-2 rounds; the
-    // candidate set is discrete). Probe on a CLONE of S so the search never
-    // mutates committed geometry; commit only the converged delta.
-    const { ctx, axis } = laneContextFor(nodes, edges, direction, style, groups)
-    let delta = 0
-    let converged = false
-    const probe = { ...S }
-    for (let iter = 0; iter < 4; iter++) {
-      const lane = straightLaneFor(e, probe, T, ctx, axis)
-      if (lane === null) break
-      const step = lane - portCross(probe)
-      delta += step
-      probe[cross] += step
-      if (Math.abs(step) <= 0.5) { converged = true; break }
-    }
-    if (!converged || Math.abs(delta) <= 1) continue
-
-    // S's slide must carry its whole upstream chain, so no incoming source is
-    // left off its mid-port. Gather it; abort the slide if it can't move cleanly.
-    const chain = gatherMovableChain(S, e)
-    if (!chain) continue
-    const chainNodes = [...chain].map(id => nodeMap.get(id)).filter(Boolean) as PositionedNode[]
-    const movedRect = (n: PositionedNode) => ({
-      x: isHorizontal ? n.x : n.x + delta,
-      y: isHorizontal ? n.y + delta : n.y,
-      width: n.width, height: n.height,
-    })
-    // Every moved box must clear every UNMOVED node (with margin) and not cut a
-    // foreign edge corridor — never create a node overlap or edge-through-node.
-    const hitsNode = nodes.some(o => !chain.has(o.id) && chainNodes.some(n => {
-      const m = movedRect(n)
-      return m.x - GAP < o.x + o.width && m.x + m.width + GAP > o.x &&
-        m.y - GAP < o.y + o.height && m.y + m.height + GAP > o.y
-    }))
-    if (hitsNode) continue
-    // Intra-chain edges move WITH their nodes, so they are exempt from the
-    // foreign-corridor cut test; only edges incident to no moved node count.
-    const cutsEdge = edges.some(o => !chain.has(o.source) && !chain.has(o.target) &&
-      chainNodes.some(n => {
-        const m = movedRect(n)
-        return o.points.some((p, i) => {
-          if (i === 0) return false
-          const q = o.points[i - 1]!
-          return Math.max(p.x, q.x) > m.x + 0.5 && Math.min(p.x, q.x) < m.x + m.width - 0.5 &&
-            Math.max(p.y, q.y) > m.y + 0.5 && Math.min(p.y, q.y) < m.y + m.height - 0.5
-        })
-      }))
-    if (cutsEdge) continue
-
-    // Commit: translate every chain node, and every intra-chain edge, rigidly by
-    // delta — so each incoming edge stays straight and exits its source at mid.
-    for (const n of chainNodes) { if (isHorizontal) n.y += delta; else n.x += delta }
-    for (const o of edges) {
-      if (!chain.has(o.source) || !chain.has(o.target)) continue
-      for (const p of o.points) p[cross] += delta
-      // A label rides with its rigidly translated route (a chain self-loop's
-      // pill would otherwise be left beside where its loop used to be).
-      if (o.labelPosition) o.labelPosition = { ...o.labelPosition, [cross]: o.labelPosition[cross] + delta }
-    }
-    const port = e.points[0] = shapePorts(S)[exitSide]
-    // The slide puts the exit on the predicted lane. When the old first bend
-    // is off that lane, rejoin the route where it first reaches the lane, so
-    // the moved exit never leaves a diagonal first segment.
-    const first = e.points[1]
-    if (first && first.x !== port.x && first.y !== port.y) {
-      const rejoin = e.points.findIndex((point, index) => index > 1 && point[cross] === port[cross])
-      if (rejoin > 1) e.points = [port, ...e.points.slice(rejoin)]
-    }
-  }
-}
-
-/** Final candidate admission for this node mover. Groups stay live and are
- * never flattened into a stale obstacle cache. An absent retained header uses
- * the whole frame conservatively, as in the shared lane predictor. Unchanged
- * pre-existing defects remain for the final gate; every changed subject must
- * clear the band, including old contacts of a route that the move rewrites. */
-function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean): boolean {
-  const changedNodes = nodes.filter((node, index) => node.x !== beforeNodes[index]!.x || node.y !== beforeNodes[index]!.y)
-  const changedEdges = edges.filter((edge, ordinal) => edge.style !== 'invisible' && routeChanged(edge, beforeEdges[ordinal]!))
-  const clear = (group: PositionedGroup): boolean => {
-    if (!work()) return false
-    if (!group.concurrencyRegion && group.width !== 0) {
-      const height = group.headerHeight ?? group.height
-      if (!Number.isFinite(group.width) || group.width < 0 || !Number.isFinite(height) || height < 0) return false
-      if (height > 0 && group.width > 0) {
-        // The semantic reservation stays live. Include its written rectangle
-        // as well, so decimal emission cannot shrink the clearance proof.
-        const band = unionSceneBounds({ x0: group.x, y0: group.y, x1: group.x + group.width, y1: group.y + height },
-          geometryBounds(writtenGeometry({ kind: 'rect', x: group.x, y: group.y, width: group.width, height })))
-        if (!finiteBox(band)) return false
-        for (const node of changedNodes) {
-          if (!work()) return false
-          const painted = card(node)
-          if (!finiteBox(painted)) return false
-          const footprint = unionSceneBounds(painted, { x0: node.x, y0: node.y, x1: node.x + node.width, y1: node.y + node.height })!
-          if (!finiteBox(footprint) || boxesMeet(footprint, band)) return false
-        }
-        for (const edge of changedEdges) {
-          const supports = ink(edge)
-          if (!supports) return false
-          for (const support of supports.shafts) if (!work() || boxesMeet(support, band)) return false
-          for (const marker of supports.markers) if (!work() || !finiteBox(marker.bounds) || boxesMeet(marker.bounds, band)) return false
-        }
-      }
-    }
-    return group.children.every(clear)
-  }
-  return groups.every(clear)
-}
-
 export function alignPortLanes(
   nodes: PositionedNode[],
   edges: PositionedEdge[],
   groups: PositionedGroup[],
   direction: Direction,
   style: PortLaneStyle,
+  terminals: TerminalAssignment = terminalAssignment(edges),
 ): void {
   if (!withinPortLaneBudget(nodes, edges, groups)) return
   const { nodes: candidateNodes, edges: candidateEdges } = portLaneCandidate(nodes, edges)
-  alignPortLaneCandidate(candidateNodes, candidateEdges, groups, direction, style)
+  alignPortLaneCandidate(candidateNodes, candidateEdges, groups, direction, style, terminals)
+  // Rebuilt port-to-port runs may meet at one port. Those that may not share
+  // its arrowhead take their planned slots before any proof below.
+  seatMeetingArrivals(candidateNodes, candidateEdges, candidateEdges.filter((edge, index) => routeChanged(edge, edges[index]!)), terminals)
   // Admit the actual transformed geometry, including every incident run and
   // stretched hop. A node-only lane proof cannot see a reserved header band.
   const budget = portLaneInkWork()
@@ -462,7 +198,7 @@ export function alignPortLanes(
     // Peer sizing can leave incident endpoints stale before this pass. Repair
     // only changed private routes, then admit the geometry we actually publish.
     const changedEdges = candidateEdges.filter((edge, index) => routeChanged(edge, edges[index]!))
-    reanchorOffOutlineEndpoints(candidateNodes, changedEdges, { direction }, style)
+    reanchorOffOutlineEndpoints(candidateNodes, changedEdges, { direction }, style, { nodes: candidateNodes, edges: candidateEdges, groups })
     if (!portLaneInkClear(candidateNodes, candidateEdges, nodes, edges, groups, style, budget)) return
   }
   // Centering is preparatory, but may not silently break more canonical
@@ -478,11 +214,15 @@ export function alignPortLanes(
       if (after > 0 && after > countEdgeCrossings(edges, moved)) return
     }
   }
+  // No later pass separates arrivals left on one arrowhead that cannot
+  // stand for both; such a candidate is not published.
+  if (misleadingSharedArrivals(candidateEdges) > misleadingSharedArrivals(edges)) return
   publishPortLaneCandidate(nodes, edges, candidateNodes, candidateEdges)
 }
 
 export function alignPortLaneCandidate(
   nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], direction: Direction, style: LabelMetricsStyle,
+  terminals: TerminalAssignment = terminalAssignment(edges),
 ): void {
   const isHorizontal = direction === 'LR' || direction === 'RL'
   const cross = isHorizontal ? ('y' as const) : ('x' as const)
@@ -653,28 +393,8 @@ export function alignPortLaneCandidate(
   // far end leaves a diagonal stub that applyRouteContracts re-anchors onto the
   // merged port lane. Staircase runs never reach the far endpoint, so the flag
   // is a no-op for them.
-  const shiftRun = (e: PositionedEdge, fromEnd: boolean, delta: number, anchorFar = false): void => {
-    const pts = e.points
-    const idx = fromEnd ? pts.length - 1 : 0
-    const step = fromEnd ? -1 : 1
-    const farIdx = fromEnd ? 0 : pts.length - 1
-    const ref = pts[idx]![cross]
-    let mainLo = Infinity
-    let mainHi = -Infinity
-    for (let i = idx; i >= 0 && i < pts.length; i += step) {
-      if (Math.abs(pts[i]![cross] - ref) > 0.5) break
-      if (anchorFar && i === farIdx) break
-      mainLo = Math.min(mainLo, pts[i]![main])
-      mainHi = Math.max(mainHi, pts[i]![main])
-      pts[i]![cross] += delta
-    }
-    // A label pill riding the shifted run must follow its lane.
-    if (e.labelPosition &&
-      Math.abs(e.labelPosition[cross] - ref) <= 12 &&
-      e.labelPosition[main] >= mainLo - 0.5 && e.labelPosition[main] <= mainHi + 0.5) {
-      e.labelPosition[cross] += delta
-    }
-  }
+  // A label pill riding the shifted run follows its lane.
+  const shiftRun = (e: PositionedEdge, fromEnd: boolean, delta: number, anchorFar = false): void => shiftTerminalRun(e, fromEnd, cross, delta, anchorFar)
 
   const apply = (node: PositionedNode, delta: number, aligned: PositionedEdge): void => {
     if (isHorizontal) node.y += delta
@@ -684,8 +404,7 @@ export function alignPortLaneCandidate(
       const srcTouch = e.source === node.id
       const tgtTouch = e.target === node.id
       if (srcTouch && tgtTouch) {
-        for (const p of e.points) p[cross] += delta
-        if (e.labelPosition) e.labelPosition[cross] += delta
+        shiftRoute(e, cross, delta)
         continue
       }
       if (tgtTouch) shiftRun(e, true, delta)
@@ -705,7 +424,7 @@ export function alignPortLaneCandidate(
         shapePorts(nodeMap.get(aligned.source)!)[exitSide as 'N' | 'E' | 'S' | 'W'],
         shapePorts(nodeMap.get(aligned.target)!)[entrySide as 'N' | 'E' | 'S' | 'W'],
       ]
-      if (aligned.labelPosition) aligned.labelPosition[cross] = portCross(nodeMap.get(aligned.source)!)
+      setLabelAxis(aligned, cross, portCross(nodeMap.get(aligned.source)!))
     } else {
       // A staircase: translate the moved end's terminal run and let the
       // certifying straightener collapse it onto the (now shared) port lane
@@ -843,11 +562,10 @@ export function alignPortLaneCandidate(
       const srcTouch = ids.has(e.source)
       const tgtTouch = ids.has(e.target)
       if (srcTouch && tgtTouch) {
-        for (const p of e.points) p[cross] += delta
-        if (e.labelPosition) e.labelPosition[cross] += delta
+        shiftRoute(e, cross, delta)
       } else if (straight.has(e)) {
         e.points = straight.get(e)!
-        if (e.labelPosition) e.labelPosition[cross] = e.points[0]![cross]
+        setLabelAxis(e, cross, e.points[0]![cross])
       } else if (tgtTouch) {
         shiftRun(e, true, delta, /* anchorFar */ true)
       } else if (srcTouch) {
@@ -1004,7 +722,7 @@ export function alignPortLaneCandidate(
           for (const o of edges) {
             if (o === e) continue
             const sT = o.source === tgt.id, tT = o.target === tgt.id
-            if (sT && tT) { for (const p of o.points) p[cross] += delta; if (o.labelPosition) o.labelPosition[cross] += delta }
+            if (sT && tT) shiftRoute(o, cross, delta)
             else if (tT) shiftRun(o, true, delta)
             else if (sT) shiftRun(o, false, delta)
           }
@@ -1015,87 +733,11 @@ export function alignPortLaneCandidate(
           { x: l.src.x, y: l.src.y },
           shapePorts(tgt)[entrySide as 'N' | 'E' | 'S' | 'W'],
         ]
-        if (e.labelPosition) e.labelPosition[cross] = l.cross
+        setLabelAxis(e, cross, l.cross)
         facetAligned.add(e)
         frozen.add(e.target)
       }
       frozen.add(src.id)
-    }
-  }
-
-  // ---- Diamond side-input → perpendicular vertex (K) -------------------
-  // A single forward edge whose source sits fully to one CROSS side of a
-  // diamond target — below it for LR — when the target's facing cardinal port
-  // (W for LR) is already taken by the labelled main branch, routes into the
-  // diamond's perpendicular vertex (the S vertex when the source is below)
-  // instead of floating on the facet. Proof-gated: the source slides onto the
-  // vertex's cross lane (moveSafe) and the resulting straight lane must clear.
-  if (!layoutEnvFlag('APL_NO_SVERTEX')) {
-    for (const e of edges) {
-      if (facetAligned.has(e) || e.points.length < 2 || e.source === e.target) continue
-      const src = nodeMap.get(e.source)
-      const tgt = nodeMap.get(e.target)
-      if (!src || !tgt || tgt.shape !== 'diamond') continue
-      if (frozen.has(src.id) || frozen.has(tgt.id) || inGroup(src) || inGroup(tgt)) continue
-      if (!isForwardMonotone(e) || e.label) continue
-      // The facing cardinal entry port must be CLAIMED by another forward edge
-      // (the labelled main branch lands there), forcing this side input onto
-      // a different designated point.
-      // Another forward edge into this diamond owns the facing cardinal port:
-      // its source sits roughly ON the diamond's flow-axis centerline (so it
-      // claims the W/E/N/S midpoint), unlike this off-cross side input. The
-      // re-anchor onto that exact port happens later in the pipeline; here we
-      // detect the contention by the source's cross alignment.
-      const tgtCross0 = tgt[cross] + crossSize(tgt) / 2
-      const entryTaken = edges.some(o => {
-        if (o === e || o.target !== tgt.id || !isForwardMonotone(o) || o.points.length < 2) return false
-        const os = nodeMap.get(o.source)
-        if (!os) return false
-        return Math.abs(os[cross] + crossSize(os) / 2 - tgtCross0) <= crossSize(tgt) / 2
-      })
-      if (!entryTaken) continue
-      // Source must sit on ONE cross side of the diamond and below/above its
-      // body: its center is beyond the diamond's center on the cross axis, and
-      // it clears the diamond's cross extent enough to face the vertex.
-      const tgtCenterCross = tgt[cross] + crossSize(tgt) / 2
-      const srcCenterCross = src[cross] + crossSize(src) / 2
-      const below = srcCenterCross > tgtCenterCross
-      // The perpendicular vertex toward the source (S for LR-below, N above).
-      const vertexSide = isHorizontal ? (below ? 'S' : 'N') : (below ? 'E' : 'W')
-      const vertex = shapePorts(tgt)[vertexSide as 'N' | 'E' | 'S' | 'W']
-      // The source must be far enough onto that side that a straight lane at
-      // the vertex's cross level approaches it from the flow direction — i.e.
-      // the source center is past the diamond's facing-entry cross extent.
-      const facingHalf = crossSize(tgt) / 2
-      if (Math.abs(srcCenterCross - tgtCenterCross) < facingHalf * 0.5) continue
-      const delta = vertex[cross] - portCross(src)
-      if (Math.abs(delta) > 0.5 && !moveSafe(src, delta, e, true)) continue
-      // The straight lane from the source's facing port to the vertex must be
-      // clear and run forward.
-      const srcExit = isHorizontal ? (sign > 0 ? 'E' : 'W') : (sign > 0 ? 'S' : 'N')
-      const exitPort = shapePorts(src)[srcExit as 'N' | 'E' | 'S' | 'W']
-      const laneLo = Math.min(exitPort[main], vertex[main])
-      const laneHi = Math.max(exitPort[main], vertex[main])
-      if ((vertex[main] - exitPort[main]) * sign <= 0.5) continue
-      if (laneBlocked(vertex[cross], laneLo, laneHi, new Set([src.id, tgt.id]))) continue
-      layoutDebug('[apl] svertex', e.source, '->', e.target, 'into', vertexSide, 'vertex')
-      if (Math.abs(delta) > 0.5) {
-        if (isHorizontal) src.y += delta; else src.x += delta
-        for (const o of edges) {
-          if (o === e) continue
-          const sT = o.source === src.id, tT = o.target === src.id
-          if (sT && tT) { for (const p of o.points) p[cross] += delta; if (o.labelPosition) o.labelPosition[cross] += delta }
-          else if (tT) shiftRun(o, true, delta)
-          else if (sT) shiftRun(o, false, delta)
-        }
-      }
-      e.points = [
-        { x: shapePorts(src)[srcExit as 'N' | 'E' | 'S' | 'W'].x, y: shapePorts(src)[srcExit as 'N' | 'E' | 'S' | 'W'].y },
-        { x: vertex.x, y: vertex.y },
-      ]
-      facetAligned.add(e)
-      frozen.add(src.id)
-      frozen.add(tgt.id)
     }
   }
 
@@ -1125,6 +767,12 @@ export function alignPortLaneCandidate(
     // Primary-forward shape: a monotone staircase along the flow axis (a
     // feedback loop or container route must not be retargeted at a port).
     if (!isForwardMonotone(e) || simplifyPolyline(e.points).length > 4) continue
+    // A straight edge is re-anchored onto the target's entry port. When an
+    // arrival that may not share its arrowhead (a twin, another stroke, a
+    // second caption) already ends there, the slide would merge them.
+    const entry = shapePorts(tgt)[isHorizontal ? (sign > 0 ? 'W' : 'E') : (sign > 0 ? 'N' : 'S')]
+    if (e.points.length === 2 && Math.abs(e.points[0]![cross] - e.points[1]![cross]) <= 0.5 && e.hasArrowEnd && edges.some(o => o !== e && o.target === e.target
+      && o.hasArrowEnd && o.points.length >= 2 && Math.hypot(o.points.at(-1)!.x - entry.x, o.points.at(-1)!.y - entry.y) <= 0.5 && !terminals.shares(e, o, 'end'))) continue
     // A fan-out the symmetric emitter owns stays where it is: sliding its
     // source over one child leaves the other branch carrying the whole
     // offset, so only the child may move onto the source's lane.

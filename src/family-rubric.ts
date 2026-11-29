@@ -36,6 +36,7 @@
  * diagram, the same geometry the SVG renderer draws.
  */
 
+import { frameContains, segmentEntersBox, type ContainmentAxes, type FrameBox } from './shared/frame-containment.ts'
 import type { DiagramKind, RenderedLayout, RenderedLayoutGroup, RenderedLayoutNode } from './agent/types.ts'
 import type { PositionedJourneyDiagram } from './journey/types.ts'
 import type { PositionedSankeyChart } from './sankey/types.ts'
@@ -143,11 +144,11 @@ const GROUP_CONTAINMENT_AXES: Partial<Record<DiagramKind, 'both' | 'x' | 'center
  * intrusion). This is deliberately an explicit allow-list, not the 'both'
  * default: many families draw non-ownership groups (radar's concentric grid
  * rings, chart plot regions, journey bands) that data marks legitimately sit
- * inside. Flowchart/state subgraphs are also ownership frames but are scored by
- * layout-rubric.ts, not this module. Architecture groups, class namespaces,
- * ER groups, and timeline sections are ownership frames in RenderedLayout.
+ * inside. Flowchart/state subgraphs and composites, architecture groups, class
+ * namespaces, ER groups, C4 boundaries, block groups and timeline sections are
+ * ownership frames in RenderedLayout.
  */
-const REGION_OWNERSHIP_KINDS = /* @__PURE__ */ new Set<DiagramKind>(['architecture', 'class', 'er', 'timeline'])
+const REGION_OWNERSHIP_KINDS = /* @__PURE__ */ new Set<DiagramKind>(['flowchart', 'state', 'architecture', 'class', 'er', 'c4', 'block', 'timeline'])
 
 function isBox(node: RenderedLayoutNode): boolean {
   return node.role ? node.role === 'box' : BOX_SHAPES.has(node.shape)
@@ -167,10 +168,8 @@ function rectOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: 
   return ox > TOL && oy > TOL
 }
 
-function rectContains(outer: { x: number; y: number; w: number; h: number }, inner: { x: number; y: number; w: number; h: number }, axes: 'both' | 'x' | 'center' = 'both'): boolean {
-  const xOk = axes === 'center' ? inner.x + inner.w / 2 >= outer.x - TOL && inner.x + inner.w / 2 <= outer.x + outer.w + TOL : inner.x >= outer.x - TOL && inner.x + inner.w <= outer.x + outer.w + TOL
-  const yOk = axes === 'x' || (axes === 'center' ? inner.y + inner.h / 2 >= outer.y - TOL && inner.y + inner.h / 2 <= outer.y + outer.h + TOL : inner.y >= outer.y - TOL && inner.y + inner.h <= outer.y + outer.h + TOL)
-  return xOk && yOk
+function rectContains(outer: FrameBox, inner: FrameBox, axes: ContainmentAxes = 'both'): boolean {
+  return frameContains(outer, inner, TOL, axes)
 }
 
 /** Whether `ancestor` is on `group`'s parentId chain (flattened group trees). */
@@ -190,14 +189,63 @@ function isAncestor(ancestor: RenderedLayoutGroup, group: RenderedLayoutGroup, b
  * members of every descendant group (a node in a nested child still belongs
  * inside its ancestor's region, so it is not an intruder).
  */
-function groupOccupants(group: RenderedLayoutGroup, groups: RenderedLayoutGroup[], byId: Map<string, RenderedLayoutGroup>): Set<string> {
+function groupOccupants(group: RenderedLayoutGroup, groups: RenderedLayoutGroup[], byId: Map<string, RenderedLayoutGroup>, nodes: readonly RenderedLayoutNode[] = []): Set<string> {
   const occupants = new Set<string>(group.members)
   for (const other of groups) {
     if (other.id !== group.id && isAncestor(group, other, byId)) {
+      occupants.add(other.id)
       for (const memberId of other.members) occupants.add(memberId)
     }
   }
+  // A node may name its container by parentId instead of being listed.
+  for (const node of nodes) {
+    const parent = node.parentId ? byId.get(node.parentId) : undefined
+    if (parent && (parent.id === group.id || isAncestor(group, parent, byId))) occupants.add(node.id)
+  }
   return occupants
+}
+
+export interface GroupRespectFinding { readonly kind: 'groupIntrusion' | 'foreignGroupPass' | 'groupExit'; readonly detail: string }
+
+/** How a layout keeps its ownership frames honest, for families whose groups
+ * are frames (REGION_OWNERSHIP_KINDS): a non-member node does not sit inside a
+ * group (its centre strictly inside reads as membership); a visible route does
+ * not pass through a group that neither of its ends belongs to; and a route
+ * between two members of a group stays inside it. Groups with no painted
+ * outline (State concurrency regions) bound no route. */
+export function groupRespectFindings(layout: RenderedLayout): GroupRespectFinding[] {
+  if (!REGION_OWNERSHIP_KINDS.has(layout.kind as DiagramKind)) return []
+  const findings: GroupRespectFinding[] = []
+  const byId = new Map(layout.groups.map(g => [g.id, g]))
+  const frames = layout.groups.filter(g => finiteRect(g.x, g.y, g.w, g.h))
+  const occupantsOf = new Map(frames.map(g => [g.id, groupOccupants(g, layout.groups, byId, layout.nodes)]))
+  for (const g of frames) {
+    const occupants = occupantsOf.get(g.id)!
+    for (const n of layout.nodes) {
+      if (occupants.has(n.id) || byId.has(n.id) || !finiteRect(n.x, n.y, n.w, n.h)) continue
+      const cx = n.x + n.w / 2, cy = n.y + n.h / 2
+      if (cx > g.x + TOL && cx < g.x + g.w - TOL && cy > g.y + TOL && cy < g.y + g.h - TOL) findings.push({ kind: 'groupIntrusion', detail: `${n.id} intrudes into ${g.id}` })
+    }
+  }
+  // An open-interior test with a 1px inset: a route on or along a frame line
+  // is a frame contact, measured elsewhere, not a pass through the group.
+  // A run through the frame's interior, 1px in from its outline.
+  const passesThrough = (a: readonly number[], b: readonly number[], g: RenderedLayoutGroup): boolean => segmentEntersBox(a[0]!, a[1]!, b[0]!, b[1]!, g, 1)
+  const outside = (p: readonly number[], g: RenderedLayoutGroup): boolean => p[0]! < g.x - TOL || p[0]! > g.x + g.w + TOL || p[1]! < g.y - TOL || p[1]! > g.y + g.h + TOL
+  for (const e of layout.edges) {
+    if (e.visibility === 'hidden' || e.path.length < 2) continue
+    for (const g of frames) {
+      if (g.outline === 'none' || e.from === g.id || e.to === g.id) continue
+      const occupants = occupantsOf.get(g.id)!
+      const fromIn = occupants.has(e.from), toIn = occupants.has(e.to)
+      if (!fromIn && !toIn) {
+        for (let i = 1; i < e.path.length; i++) if (passesThrough(e.path[i - 1]!, e.path[i]!, g)) { findings.push({ kind: 'foreignGroupPass', detail: `${e.from}->${e.to} passes through ${g.id}` }); break }
+      } else if (fromIn && toIn && !byId.has(e.from) && !byId.has(e.to) && e.path.some(p => outside(p, g))) {
+        findings.push({ kind: 'groupExit', detail: `${e.from}->${e.to} leaves ${g.id}` })
+      }
+    }
+  }
+  return findings
 }
 
 /**
@@ -334,22 +382,10 @@ function finishFamilyLayout(layout: RenderedLayout, assessment: FamilyLayoutAsse
   // group or any of the group's descendants reads as belonging to the wrong
   // cluster. Only meaningful where groups are true bounding frames.
   let regionIntrusions = 0
-  if (REGION_OWNERSHIP_KINDS.has(layout.kind as DiagramKind)) {
-    for (const g of layout.groups) {
-      if (!finiteRect(g.x, g.y, g.w, g.h)) continue
-      const occupants = groupOccupants(g, layout.groups, groupById)
-      for (const n of layout.nodes) {
-        if (occupants.has(n.id) || !finiteRect(n.x, n.y, n.w, n.h)) continue
-        // Skip nodes that ARE a group's frame box (a group can surface as a node).
-        if (groupById.has(n.id)) continue
-        const cx = n.x + n.w / 2
-        const cy = n.y + n.h / 2
-        if (cx > g.x + TOL && cx < g.x + g.w - TOL && cy > g.y + TOL && cy < g.y + g.h - TOL) {
-          regionIntrusions++
-          violations.push({ metric: 'regionIntrusions', detail: `${n.id} intrudes into ${g.id}` })
-        }
-      }
-    }
+  for (const finding of groupRespectFindings(layout)) {
+    if (finding.kind !== 'groupIntrusion') continue
+    regionIntrusions++
+    violations.push({ metric: 'regionIntrusions', detail: finding.detail })
   }
 
   // Label presence on semantic boxes and labelled data marks. Shapes alone

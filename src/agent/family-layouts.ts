@@ -1,3 +1,4 @@
+import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { positionedPaintCertification } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { PaintLayoutCertificationError, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
@@ -42,7 +43,7 @@ import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
-import { clonePositioned, isRetainedPositionedSnapshot } from '../experimental/position-cache.ts'
+import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -153,7 +154,7 @@ export function projectResolvedFamilyLayout(request: ResolvedRenderRequest, resu
   assertFamilyLayoutProjection(request)
   const retained = retainedFamilyProjection(result)
   if (retained) return stampFamilyKind(descriptor.id, isRetainedPositionedSnapshot(result) ? clonePositioned(retained) : retained)
-  const snapshot = isRetainedPositionedSnapshot(result) ? clonePositioned(result) : result
+  const snapshot = isRetainedPositionedSnapshot(result) && !sharesPositioned(result) ? clonePositioned(result) : result
   try {
     const view = withTextMeasurementExecution(plan.textMeasurement, () =>
       descriptor.projectPositioned!({ positioned: snapshot.positioned, options }))
@@ -347,7 +348,7 @@ export function layoutGeometryWarnings(layout: RenderedLayout, opts: { edgeAncho
       for (const memberId of g.members) {
         const n = nodeById.get(memberId)
         if (!n) continue
-        const inside = opts.groupContainment === 'center' ? n.x + n.w / 2 >= g.x - TOL && n.y + n.h / 2 >= g.y - TOL && n.x + n.w / 2 <= g.x + g.w + TOL && n.y + n.h / 2 <= g.y + g.h + TOL : n.x >= g.x - TOL && n.y >= g.y - TOL && n.x + n.w <= g.x + g.w + TOL && n.y + n.h <= g.y + g.h + TOL
+        const inside = frameContains(g, n, RENDERED_ROUNDING, opts.groupContainment === 'center' ? 'center' : 'both')
         if (!inside) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
       }
     }
@@ -384,8 +385,7 @@ export function ganttGeometryWarnings(layout: RenderedLayout): LayoutWarning[] {
     for (const memberId of g.members) {
       const n = nodeById.get(memberId)
       if (!n) continue
-      const inside = n.x >= g.x - TOL && n.y >= g.y - TOL && n.x + n.w <= g.x + g.w + TOL && n.y + n.h <= g.y + g.h + TOL
-      if (!inside) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
+      if (!frameContains(g, n, RENDERED_ROUNDING)) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
     }
   }
   return warnings

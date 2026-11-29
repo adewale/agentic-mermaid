@@ -1,12 +1,17 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
 import { onShapeOutline, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../layout-rubric.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from '../bundle-routes.ts'
-import { calculatePathMidpoint, layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
+import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
+import { seatCaption, type SeatGraph } from '../label-seat.ts'
+import { resolveRenderStyle } from '../../styles.ts'
+import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes } from './shared.ts'
 import { invalidEndpointApproaches, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { shapeRoutingProfile } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
+import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
+
+const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
 /**
  * Post-freeze safety net for STALE edge endpoints. A pass that MOVES a node is
@@ -24,9 +29,10 @@ import { isOutwardShapeApproach } from '../../shape-clipping.ts'
  * never has — so it is a strict no-op there and byte-exact equivalence holds. A
  * rebuilt route is adopted only when it clears every other node (an on-outline
  * endpoint is not worth trading for an edgeThroughNode); self-loops are skipped
- * (their stub is the renderer's). Deterministic; label re-centred on the new route.
+ * (their stub is the renderer's). Deterministic; the caption is seated on the new
+ * route by the one seat rule.
  */
-export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, style: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeBendRadius'> = {}): void {
+export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, style: LabelMetricsStyle = DEFAULT_STYLE, seatGraph: SeatGraph = { nodes, edges }): void {
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   const f = layoutFlow(graph.direction)
   for (const edge of edges) {
@@ -44,7 +50,7 @@ export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: Posi
     const savedCert = edge.routeCertificate
     edge.points = route
     recertifyReroutedEdge(edge, savedCert, source, target)
-    if (edge.label) edge.labelPosition = calculatePathMidpoint(route)
+    seatCaption(edge, seatGraph, style)
   }
 }
 
@@ -82,7 +88,7 @@ export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: Posi
  * how many routes it rebuilt and how many of those entered a title band: the
  * caller ranks such placements against alternatives that needed no repair.
  */
-export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, chargeWork?: (operations: number) => void, groups: readonly PositionedGroup[] = []): { titleBandRepairs: number; repaired: number } {
+export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, chargeWork?: (operations: number) => void, groups: readonly PositionedGroup[] = [], terminals: TerminalAssignment = terminalAssignment(edges), style: LabelMetricsStyle = DEFAULT_STYLE): { titleBandRepairs: number; repaired: number } {
   const f = layoutFlow(graph.direction)
   chargeWork?.(nodes.length)
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
@@ -99,8 +105,11 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     }
     return false
   }
-  // Headers are live reserved geometry, including endpoint ancestors. A node
-  // detour may not trade an opaque card crossing for a reserved-band crossing.
+  // Headers are live geometry, including endpoint ancestors: a route entering
+  // or leaving a group may cross its header band edge to edge with a vertical
+  // segment beside the title (crossesHeaderBesideTitle), never travel inside
+  // it or end in it. A node detour may not trade an opaque card crossing for a
+  // header breach.
   const clearHeaders = (pts: readonly Point[]): boolean => {
     const visit = (group: PositionedGroup): boolean => {
       chargeWork?.(1)
@@ -108,12 +117,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       // Final pipeline retains the writer's measured height. Missing metadata
       // cannot prove a clear candidate; a measured band may exceed its frame.
       if (group.width !== 0 && (height === undefined || !Number.isFinite(height) || height < 0)) return false
-      if (height !== undefined && height > 0 && group.width > 0) for (let i = 1; i < pts.length; i++) {
-        chargeWork?.(1)
-        const a = pts[i - 1]!, b = pts[i]!
-        if (Math.max(a.x, b.x) > group.x && Math.min(a.x, b.x) < group.x + group.width
-          && Math.max(a.y, b.y) > group.y && Math.min(a.y, b.y) < group.y + height) return false
-      }
+      if (height !== undefined && routeBreaksHeader(pts, group, height, style)) return false
       for (const child of group.children) if (!visit(child)) return false
       return true
     }
@@ -330,7 +334,17 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       return adjacent && isOutwardShapeApproach(start ? source : target, pts[start ? 0 : pts.length - 1]!, adjacent)
     }
     const wasOutward = [outward(edge.points, true), outward(edge.points, false)]
-    const keepsApproach = (trial: Point[]): boolean => [true, false].every((start, end) => wasOutward[end] !== true || outward(trial, start) === true)
+    // A detour that moves the arrival may not land it on a terminal the
+    // assignment does not let it share, nor redraw a repeated occurrence.
+    const oldEnd = edge.points.at(-1)!
+    const sharesLanding = (trial: Point[]): boolean => {
+      const end = trial.at(-1)!
+      if (Math.abs(end.x - oldEnd.x) < 0.5 && Math.abs(end.y - oldEnd.y) < 0.5) return true
+      return !edges.some(other => other !== edge && other.target === edge.target && other.style !== 'invisible' && other.points.length >= 2
+        && Math.abs(other.points.at(-1)!.x - end.x) < 0.5 && Math.abs(other.points.at(-1)!.y - end.y) < 0.5
+        && (edge.hasArrowEnd && other.hasArrowEnd ? !terminals.shares(edge, other, 'end') : other.source === edge.source))
+    }
+    const keepsApproach = (trial: Point[]): boolean => [true, false].every((start, end) => wasOutward[end] !== true || outward(trial, start) === true) && sharesLanding(trial)
     let route = shiftInteriorSegment(edge.points, skip, keepsApproach) ?? bracketOverBand(edge.points, skip, keepsApproach)
       ?? detourTerminalSegment(edge.points, skip, keepsApproach)
     if (!route) {
@@ -344,43 +358,11 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     const savedCert = edge.routeCertificate
     edge.points = route
     recertifyReroutedEdge(edge, savedCert, nodeMap.get(edge.source), nodeMap.get(edge.target))
-    if (edge.label) edge.labelPosition = calculatePathMidpoint(route)
+    seatCaption(edge, { nodes, edges, groups }, style)
     if (entersBand) titleBandRepairs++
     repaired++
   }
   return { titleBandRepairs, repaired }
-}
-
-export function collapseTinyBundledHitches(nodes: PositionedNode[], edges: PositionedEdge[], bundled: Set<PositionedEdge>): void {
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  for (const edge of edges) {
-    if (!bundled.has(edge) || edge.label || edge.points.length !== 4) continue
-    const bundle = bundleRouteBeforeRewrite(edge)
-    const [a, b, c, d] = edge.points
-    if (!a || !b || !c || !d) continue
-    const target = nodeMap.get(edge.target)
-    if (!target || target.shape !== 'rectangle') continue
-    const exclude = new Set([edge.source, edge.target])
-    if (Math.abs(a.y - b.y) < 0.01 && Math.abs(b.x - c.x) < 0.01 && Math.abs(c.y - d.y) < 0.01 && Math.abs(b.y - c.y) <= 6) {
-      const end = { x: d.x, y: a.y }
-      const onTargetSide = Math.abs(d.x - target.x) < 0.01 || Math.abs(d.x - (target.x + target.width)) < 0.01
-      if (onTargetSide && end.y >= target.y - 0.5 && end.y <= target.y + target.height + 0.5 && routeClearOfNodes([a, end], nodes, exclude)) {
-        edge.points = [a, end]
-        edge.routeCertificate = undefined
-        retainBundleRouteAfterRewrite(edge, bundle)
-      }
-      continue
-    }
-    if (Math.abs(a.x - b.x) < 0.01 && Math.abs(b.y - c.y) < 0.01 && Math.abs(c.x - d.x) < 0.01 && Math.abs(b.x - c.x) <= 6) {
-      const end = { x: a.x, y: d.y }
-      const onTargetSide = Math.abs(d.y - target.y) < 0.01 || Math.abs(d.y - (target.y + target.height)) < 0.01
-      if (onTargetSide && end.x >= target.x - 0.5 && end.x <= target.x + target.width + 0.5 && routeClearOfNodes([a, end], nodes, exclude)) {
-        edge.points = [a, end]
-        edge.routeCertificate = undefined
-        retainBundleRouteAfterRewrite(edge, bundle)
-      }
-    }
-  }
 }
 
 /** No segment enters a group's reserved title band (the certification
@@ -414,11 +396,11 @@ const TERMINAL_STUB = 12
  * orthogonal and simple, clears every card (exact shapes) and its own card's
  * box, clears every title band, and has fewer invalid approaches than before.
  * Bundle-owned routes and self-loops keep their own owners. Fires only on an
- * invalid approach, which no certified layout has. A `residual` call, made
- * after marker terminals are repaired, also tries a halfway jog that keeps
- * the clear point's own arrival axis (the point may be the far endpoint).
+ * invalid approach, which no certified layout has. Runs after marker
+ * terminals are repaired, and also tries a halfway jog that keeps the clear
+ * point's own arrival axis (the point may be the far endpoint).
  */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, residual = false): number {
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
   const outsideBox = (point: Point, node: PositionedNode): boolean =>
@@ -460,7 +442,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
           // own arrival along the same axis (it may be the far endpoint);
           // or a stub out of the side first when the point is not beyond it.
           const tails = gap >= TERMINAL_STUB
-            ? [[port, at(beyond[along], port[cross]), beyond], ...(residual ? [[port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]] : [])]
+            ? [[port, at(beyond[along], port[cross]), beyond], [port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]]
             : [[port, at(port[along] + sign * TERMINAL_STUB, port[cross]), at(port[along] + sign * TERMINAL_STUB, beyond[cross]), beyond]]
           for (const tail of tails) {
             const trial = simplifyPolyline([...tail, ...oriented.slice(j + 1)])
@@ -482,97 +464,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     const savedCert = edge.routeCertificate
     edge.points = points
     recertifyReroutedEdge(edge, savedCert, source, target)
-    if (edge.label) edge.labelPosition = calculatePathMidpoint(points)
-    repairs++
-  }
-  return repairs
-}
-
-/** An endpoint either stays put or remains on its card's outline. */
-function onShapeOutlineOrSame(point: Point, original: Point, owner: PositionedNode | undefined): boolean {
-  return point.x === original.x && point.y === original.y || (owner !== undefined && onShapeOutline(owner, point, 0.01))
-}
-
-/**
- * Post-freeze repair for a diagonal segment left in an otherwise orthogonal
- * route (the rubric's diagonalSegments check). A node mover translates an
- * endpoint and its adjacent point but not the rest of a run that shared their
- * coordinate (ELK emits collinear interior points), or re-anchors an exit onto
- * a new lane without moving the next bend; when no later rebuild owns the
- * route, the step survives as a slanted segment. The repair keeps both
- * endpoints on their outlines and tries, in order: sliding a terminal step's
- * endpoint along its own side onto the other point's lane, moving the
- * diagonal's far run onto the near point's coordinate, the near run onto the
- * far point's, an elbow at either corner, and a halfway jog that keeps both
- * segment directions. A candidate is adopted only when the route becomes
- * orthogonal and simple, clears every other card (exact shapes, and boxes for
- * the changed segments), clears every title band, and has no more invalid
- * endpoint approaches. Fires only on a diagonal, which no certified layout has.
- */
-export function repairResidualDiagonals(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false): number {
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
-  // The rubric's diagonal: both offsets beyond 0.01px (sub-hundredth slopes are roundoff).
-  const diagonalAt = (pts: readonly Point[]): number => pts.findIndex((point, index) => index > 0 && Math.abs(point.x - pts[index - 1]!.x) > 0.01 && Math.abs(point.y - pts[index - 1]!.y) > 0.01)
-  let repairs = 0
-  for (const edge of edges) {
-    if (edge.source === edge.target || edge.style === 'invisible' || edge.points.length < 2 || skipEdge(edge)) continue
-    const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
-    const invalid = invalidEndpointApproaches(edge, source, target)
-    const others = new Set([edge.source, edge.target])
-    let points = edge.points
-    for (let guard = 0; guard < edge.points.length; guard++) {
-      const i = diagonalAt(points)
-      if (i < 0) break
-      const current = points, a = current[i - 1]!, b = current[i]!, last = current.length - 1
-      // Carry a run: every consecutive interior point sharing the start
-      // point's coordinate on `axis` moves to `to`; endpoints never move.
-      const carry = (start: number, step: number, axis: 'x' | 'y', to: number): Point[] | undefined => {
-        if (start <= 0 || start >= last) return undefined
-        const old = current[start]![axis], next = current.map(point => ({ ...point }))
-        for (let k = start; k > 0 && k < last && current[k]![axis] === old; k += step) next[k]![axis] = to
-        return next
-      }
-      const candidates: Array<Point[] | undefined> = []
-      // A terminal step straightens by sliding that endpoint along its own
-      // side to the other point's lane, when the lane meets the outline there.
-      const slideEnd = (index: number, toward: Point, owner: PositionedNode | undefined): Point[] | undefined => {
-        if (!owner) return undefined
-        for (const axis of ['x', 'y'] as const) {
-          const moved = { ...current[index]!, [axis]: toward[axis] }
-          if (onShapeOutline(owner, moved, 0.01)) return current.map((point, k) => (k === index ? moved : point))
-        }
-        return undefined
-      }
-      if (i === 1) candidates.push(slideEnd(0, b, source))
-      if (i === last) candidates.push(slideEnd(last, a, target))
-      for (const axis of ['x', 'y'] as const) candidates.push(carry(i, 1, axis, a[axis]), carry(i - 1, -1, axis, b[axis]))
-      candidates.push([...current.slice(0, i), { x: b.x, y: a.y }, ...current.slice(i)], [...current.slice(0, i), { x: a.x, y: b.y }, ...current.slice(i)])
-      // A step between two terminal rays: jog halfway, keeping both rays.
-      const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2
-      candidates.push([...current.slice(0, i), { x: a.x, y: midY }, { x: b.x, y: midY }, ...current.slice(i)], [...current.slice(0, i), { x: midX, y: a.y }, { x: midX, y: b.y }, ...current.slice(i)])
-      let fixed: Point[] | undefined
-      for (const candidate of candidates) {
-        if (!candidate) continue
-        const route = simplifyPolyline(candidate)
-        if (route.length < 2 || !onShapeOutlineOrSame(route[0]!, current[0]!, source) || !onShapeOutlineOrSame(route.at(-1)!, current[last]!, target)) continue
-        if (!simpleOrthogonal(route)) continue
-        const fresh = (point: Point): boolean => !current.some(old => old.x === point.x && old.y === point.y)
-        const touched = route.filter((point, index) => fresh(point) || (index > 0 && fresh(route[index - 1]!)) || (index < route.length - 1 && fresh(route[index + 1]!)))
-        if (touched.length > 1 && !routeClearOfNodes(touched, nodes, others)) continue
-        if (nodes.some(other => !others.has(other.id) && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, other)))) continue
-        if (!routeClearsTitleBands(route, groups)) continue
-        if (invalidEndpointApproaches({ ...edge, points: route }, source, target) > invalid) continue
-        fixed = route
-        break
-      }
-      if (!fixed) break
-      points = fixed
-    }
-    if (points === edge.points || diagonalAt(points) >= 0) continue
-    const savedCert = edge.routeCertificate
-    edge.points = points
-    recertifyReroutedEdge(edge, savedCert, source, target)
-    if (edge.label) edge.labelPosition = calculatePathMidpoint(points)
+    seatCaption(edge, { nodes, edges, groups }, style)
     repairs++
   }
   return repairs

@@ -86,7 +86,7 @@ export function trackedExamples(): TrackedExample[] {
     intent: 'every clear-lane edge straight; feedback loops outside; labels on their routes' })
 
   // Group 6 — label CENTRING on symmetric doglegs. A2/B2 feed A/B so the co-rank
-  // squares A->B into a converging dogleg (markCorankFanInBundles), and C fans out
+  // squares A->B into a converging dogleg, and C fans out
   // to D/E (applySymmetricFanoutEmissions). Both re-routes used to leave their
   // label hugging an endpoint (fan-in labelOff 0.28, fan-out 0.16) while staying
   // HARD-clean, so only the NEW worstLabelOffset metric sees it — this example

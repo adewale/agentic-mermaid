@@ -9,7 +9,9 @@ The builder derives the family inventory from the product registry, draws only
 from committed provenance-bearing sources, deduplicates exact source text, and
 fails if any family cannot fill its quota. Its deterministic priority is:
 upstream documentation (at most two), layout fixture, skill fixture, dedicated
-family corpus, then the registry discovery and editor examples. Mindmap,
+family corpus, real diagrams from user issues (the gate fixtures that name an
+issue URL, filed under the family their header routes to), then the registry
+discovery and editor examples. Mindmap,
 GitGraph, radar, Sankey, and the
 sparsely documented families therefore receive the same weight as flowchart.
 

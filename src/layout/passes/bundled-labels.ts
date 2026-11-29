@@ -4,6 +4,7 @@ import { ARROW_HEAD, FLOWCHART_DOTTED_DASH } from '../../styles.ts'
 import { graphEdgeTextBlock } from '../../graph-text.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, polylineLength, rectsOverlap } from '../geometry.ts'
+import { seatCaption, type SeatGraph } from '../label-seat.ts'
 
 export function labelBoxAt(edge: PositionedEdge, center: Point, style: LabelMetricsStyle): { x: number; y: number; width: number; height: number } {
   const metrics = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
@@ -225,10 +226,6 @@ export function bundledLabelCandidates(edge: PositionedEdge, points: Point[], no
   return raw.map((candidate, rank) => ({ ...candidate, rank }))
 }
 
-export function bestBundledLabelPosition(edge: PositionedEdge, points: Point[], nodes: PositionedNode[], direction: Direction, style: LabelMetricsStyle): Point {
-  return bundledLabelCandidates(edge, points, nodes, direction, style)[0]?.point ?? calculatePathMidpoint(points)
-}
-
 export function bundledLabelAssignmentCost(chosen: BundledLabelCandidate[], direction: Direction): number {
   const f = layoutFlow(direction)
   const mainValues = chosen.map(candidate => candidate.point[f.main])
@@ -273,116 +270,41 @@ function labelArcFraction(pt: Point, points: Point[]): number {
 }
 
 /**
- * The point on a (rectilinear) dogleg at the route's MAIN-AXIS midpoint — dagre's
- * centred edge-label placement. Walks segments for the one straddling the
- * main-axis midpoint, preferring a flow-aligned segment so the label sits on a
- * straight run / across the converging elbow rather than along the cross jog.
- *
- * The midpoint of a symmetric converging dogleg sits AT (or beside) the elbow — an
- * INTERIOR bend, not a node-adjacent endpoint — so no port-stub reservation
- * applies there; the caller's node-overlap and terminal-marker guards are the only
- * clearances that matter, and they are checked in recenterBundledLabelOnMainAxis.
- * Null if no flow-aligned segment spans the midpoint (degenerate route).
- * Pure/deterministic.
+ * Seat the captions of a rebuilt fan-out or fan-in on their proposed routes.
+ * `seats` is the graph the captions are seated in: its nodes and groups, and
+ * its edges with each proposed edge carrying its proposed route. Where the
+ * bundled slots give no seat (none clears the nodes and markers, or no set of
+ * them parts the sibling pills), each caption is seated by the one seat rule
+ * (label-seat.ts) instead, nearest the slot the bundled ranking preferred.
  */
-function mainAxisMidpointOnRoute(points: Point[], direction: Direction): Point | null {
-  const f = layoutFlow(direction)
-  const mains = points.map(p => p[f.main])
-  const mid = (Math.min(...mains) + Math.max(...mains)) / 2
-  let fallback: Point | null = null
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!
-    const lo = Math.min(a[f.main], b[f.main]), hi = Math.max(a[f.main], b[f.main])
-    if (mid < lo - 1e-6 || mid > hi + 1e-6) continue
-    const span = b[f.main] - a[f.main]
-    if (Math.abs(span) <= 1e-6) continue // cross-aligned segment: not a straight run
-    const t = (mid - a[f.main]) / span
-    const point = { [f.main]: mid, [f.cross]: a[f.cross] + t * (b[f.cross] - a[f.cross]) } as unknown as Point
-    // Prefer a flow-aligned segment (source/target cross coords equal).
-    if (Math.abs(a[f.cross] - b[f.cross]) < 0.01) return point
-    fallback ??= point
-  }
-  return fallback
-}
-
-/**
- * Re-centre a bundled symmetric-dogleg label onto the route's main-axis midpoint
- * (dagre's centred placement) when that strictly improves centring and stays
- * clean. The candidate placer ranks by per-SEGMENT midpoint, so on a converging
- * dogleg it parks the label at the middle of the longest flow-aligned segment —
- * which is near an endpoint of the whole ROUTE (the symmetric-fan-in/fan-out
- * hugging). This re-homes it to the route's main-axis centre.
- *
- * Label-only, post-route, HARD-safe: the re-centred point lies ON the route by
- * construction (it is a point on a segment), so labelOffRoute stays 0; and we
- * only move the label if the box there clears every node (same 2px margin the
- * candidate generator uses), clears the terminal arrow markers (same check the
- * candidate generator uses), clears the sibling labels, AND is more central than
- * the old spot. If any guard fails the original placement stands — we never push
- * a label off-route, into a collision, or onto an arrow head, and never disturb
- * an already-centred label.
- */
-function recenterBundledLabelOnMainAxis(
-  edge: PositionedEdge,
-  points: Point[],
-  nodes: PositionedNode[],
-  direction: Direction,
-  style: LabelMetricsStyle,
-  siblingBoxes: ReadonlyArray<{ x: number; y: number; width: number; height: number }> = [],
-  siblingGap = 0,
-): void {
-  if (!edge.label || !edge.labelPosition) return
-  const target = mainAxisMidpointOnRoute(points, direction)
-  if (!target) return
-  // Only re-centre if it is actually more central than the current placement.
-  const currentOffset = Math.abs(labelArcFraction(edge.labelPosition, points) - 0.5)
-  const targetOffset = Math.abs(labelArcFraction(target, points) - 0.5)
-  if (targetOffset >= currentOffset - 1e-6) return
-  const box = labelBoxAt(edge, target, style)
-  if (nodes.some(node => rectsOverlap(box, node, 2))) return
-  if (siblingBoxes.some(other => rectsOverlap(box, other, siblingGap))) return
-  // Terminal-marker clearance on the segment the re-centred point lands on (the
-  // same guard the candidate generator applies), so re-centring never parks the
-  // label over a start/end arrow head.
-  const f = layoutFlow(direction)
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!
-    const lo = Math.min(a[f.main], b[f.main]), hi = Math.max(a[f.main], b[f.main])
-    if (Math.abs(b[f.main] - a[f.main]) <= 1e-6) continue
-    if (target[f.main] < lo - 1e-6 || target[f.main] > hi + 1e-6) continue
-    if (!clearsTerminalMarkers(edge, points, i, target, box, style)) return
-    break
-  }
-  edge.labelPosition = target
-}
-
 export function assignBundledFanoutLabels(
   proposed: Array<{ edge: PositionedEdge; points: Point[] }>,
-  nodes: PositionedNode[],
+  seats: SeatGraph & { nodes: PositionedNode[] },
   direction: Direction,
   style: LabelMetricsStyle,
-  // Re-centre each placed label onto its route's main-axis midpoint afterward.
-  // Opt-IN, used only by the co-rank fan-in (markCorankFanInBundles): its
-  // converging dogleg parks the label at a segment midpoint that hugs the route
-  // end. The fan-out emitter does NOT opt in — its terminal-segment labels are
-  // deliberately corridor-balanced (terminalLabelRunLength / issue #38), a
-  // placement re-centring would disturb; leaving that path untouched keeps the
-  // change scoped to the new regression.
-  recenter = false,
   admit?: (edge: PositionedEdge, point: Point) => boolean,
 ): boolean {
+  const nodes = seats.nodes
   const labeled = proposed.filter(({ edge }) => edge.label)
   if (labeled.length === 0) return true
+  // Start from each caption's preferred bundled slot (its route midpoint when
+  // it has none), so siblings are measured where they stand, then seat each
+  // by the one rule.
+  const seatByRule = (preferred: Array<Point | undefined>): void => {
+    labeled.forEach(({ edge, points }, i) => { edge.labelPosition = preferred[i] ?? calculatePathMidpoint(points) })
+    labeled.forEach(({ edge }, i) => seatCaption(edge, seats, style, preferred[i]))
+  }
   if (labeled.length === 1) {
     const only = labeled[0]!
     const candidates = bundledLabelCandidates(only.edge, only.points, nodes, direction, style, admit)
     if (admit && candidates.length === 0) return false
-    only.edge.labelPosition = candidates[0]?.point ?? calculatePathMidpoint(only.points)
+    if (candidates[0]) only.edge.labelPosition = candidates[0].point
+    else seatByRule([undefined])
   } else {
     const candidateSets = labeled.map(({ edge, points }) => bundledLabelCandidates(edge, points, nodes, direction, style, admit))
     if (candidateSets.some(candidates => candidates.length === 0)) {
       if (admit) return false
-      for (const { edge, points } of labeled) edge.labelPosition = bestBundledLabelPosition(edge, points, nodes, direction, style)
+      seatByRule(candidateSets.map(candidates => candidates[0]?.point))
     } else {
       const gap = readableLabelGap(style)
       let best: BundledLabelCandidate[] | undefined
@@ -408,33 +330,12 @@ export function assignBundledFanoutLabels(
 
       if (!best) {
         if (admit) return false
-        for (const { edge, points } of labeled) edge.labelPosition = bestBundledLabelPosition(edge, points, nodes, direction, style)
+        seatByRule(candidateSets.map(candidates => candidates[0]!.point))
       } else {
         for (let i = 0; i < labeled.length; i++) labeled[i]!.edge.labelPosition = best[i]!.point
       }
     }
   }
 
-  // Opt-in re-centre: snap each placed label to its route's main-axis midpoint
-  // (dagre's centred placement) when that is strictly more central and stays
-  // clean. The per-segment candidate ranking above parks a label at the middle of
-  // the longest flow-aligned segment, which on the co-rank fan-in's converging
-  // dogleg hugs the route end. Label-only, post-route, HARD-safe; a re-centre that
-  // would collide with a node OR a sibling label already re-centred here is
-  // declined, so sibling separation is preserved.
-  if (!recenter) return true
-  const siblingBoxes: Array<{ x: number; y: number; width: number; height: number }> = []
-  const gap = readableLabelGap(style)
-  for (const { edge } of labeled) {
-    if (edge.labelPosition) siblingBoxes.push(labelBoxAt(edge, edge.labelPosition, style))
-  }
-  for (let i = 0; i < labeled.length; i++) {
-    const { edge, points } = labeled[i]!
-    const before = edge.labelPosition
-    const others = siblingBoxes.filter((_, j) => j !== i)
-    recenterBundledLabelOnMainAxis(edge, points, nodes, direction, style, others, gap)
-    // Keep the sibling-box list current so a later edge sees this one's new spot.
-    if (edge.labelPosition && edge.labelPosition !== before) siblingBoxes[i] = labelBoxAt(edge, edge.labelPosition, style)
-  }
   return true
 }

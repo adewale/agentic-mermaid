@@ -356,7 +356,7 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
   },
   EDGE_UNDER_GROUP_TITLE: {
     summary:
-      'Flowchart, state, class namespace, architecture and C4 groups: a visible horizontal route segment runs inside a titled group between the bottom of its title band and the top of its first member or child group, crowding the title and padding the group. Payload carries `edge`, `group`, `clearancePx` (distance below the band) and `message`. Routes entering the title band itself are refused by layout certification instead.',
+      'Flowchart, state, class namespace, architecture and C4 groups: a visible horizontal route segment runs inside a titled group between the bottom of its title band and the top of its first member or child group, crowding the title and padding the group. Payload carries `edge`, `group`, `clearancePx` (distance below the band) and `message`. Routes that run inside the title band, cross the title or end in the band are refused by layout certification instead; a route may cross the band edge to edge beside the title.',
     what: 'a visible edge runs horizontally just below a group’s title, above everything the group contains.',
     triggers:
       'An edge entering or crossing a group is routed along the strip between the group’s title band and its first member, so the route reads as underlining the title and the group grows to make room for it.',

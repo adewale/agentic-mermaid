@@ -4,6 +4,7 @@ import type { RenderOptions, TextTransform } from '../types.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
+import { PAINT_MARGIN } from '../scene/paint-margin.ts'
 
 // Deterministic spacing defaults, shared with layout.ts so the
 // idealEdgeLengthMultiplier mapping and the layout fallback cannot drift.
@@ -69,6 +70,8 @@ export interface ArchitectureLayoutMetrics {
   groupTextTransform?: TextTransform
   groupPaddingX: number
   groupPaddingY: number
+  /** Space before and after a group title; the frame is at least title wide. */
+  groupLabelPaddingX?: number
   groupCornerRadius: number
   groupLineWidth: number
   serviceFontSize: number
@@ -300,7 +303,7 @@ export function resolveArchitectureRenderOptions(
   if (padding === undefined && nodeSpacing === undefined && layerSpacing === undefined) return options
   return {
     ...options,
-    padding: options.padding ?? padding,
+    padding: options.padding ?? (padding === undefined ? undefined : Math.max(PAINT_MARGIN, padding)),
     nodeSpacing: options.nodeSpacing ?? nodeSpacing,
     layerSpacing: options.layerSpacing ?? layerSpacing,
   }
@@ -317,6 +320,7 @@ export function architectureLayoutMetrics(visual: ArchitectureVisualConfig): Arc
     groupFont: visual.groupFont,
     groupTextTransform: visual.groupTextTransform,
     groupPaddingX: visual.groupPaddingX,
+    groupLabelPaddingX: visual.groupLabelPaddingX,
     groupPaddingY: visual.groupPaddingY,
     groupCornerRadius: visual.groupCornerRadius,
     groupLineWidth: visual.groupLineWidth,

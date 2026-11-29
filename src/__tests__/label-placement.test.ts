@@ -3,8 +3,7 @@
 //
 // labelOffRoute (HARD) proves only that a label sits ON its route (the
 // Kakoulis–Tollis edge-label association); it says NOTHING about WHERE along the
-// route the label sits. A symmetric re-route — the co-rank mixed-label fan-in's
-// converging dogleg (markCorankFanInBundles) or the fan-out's
+// route the label sits. A symmetric re-route — the fan-out's
 // (applySymmetricFanoutEmissions) — can leave a label HARD-clean yet hugging an
 // endpoint, where it reads as belonging to the node rather than the edge. That
 // hugging slipped past labelOffRoute, the HARD gate, the byte-exact equivalence
@@ -19,22 +18,12 @@
 // (src/layout-rubric.ts): 0 is perfectly centred, →0.5 is jammed at an endpoint.
 // dagre places edge labels at the route midpoint, so a correct layout scores ≈0.
 //
-// THRESHOLD = 0.18. Rationale: on the repro graph the NEW fan-in regression hugs
-// at 0.277 BEFORE the fix — above 0.18, so this gate is RED on the pre-fix tree
-// (the proof it catches the bug). The fix re-centres the co-rank fan-in's dogleg
-// label onto the route's main-axis midpoint, dropping it to ~0.05 — under 0.18.
-//
-// The threshold deliberately TOLERATES the pre-existing fan-out hugging (0.160):
-// that fan-out label is placed by the fan-out emitter's terminal-corridor
-// BALANCER (terminalLabelRunLength / issue #38), which intentionally splits the
-// outside-source corridor into three equal visible runs rather than centring on
-// the full route — a placement re-centring would disturb (it breaks the tested
-// expectBalancedTerminalLabelCorridor invariant). So the fix is scoped to the
-// fan-in (the genuine regression) and the threshold is set just above the
-// pre-existing fan-out so this gate does not demand undoing that deliberate
-// design. 0.18 sits between the bug (0.277) and the tolerated fan-out (0.160).
-// Reverting the fan-in re-centre turns this gate RED again — it is a
-// bug-discriminating test, not a static guard.
+// THRESHOLD = 0.18. It sits just above the fan-out label's deliberate
+// placement (0.160): that label is placed by the fan-out emitter's
+// terminal-corridor BALANCER (terminalLabelRunLength / issue #38), which splits
+// the outside-source corridor into three equal visible runs rather than centring
+// on the full route. A fan-in label hugging its endpoint (0.277 in the original
+// regression) fails it.
 
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
@@ -58,11 +47,10 @@ const SYMMETRIC = [
   '  C -->|ok| E["ok"]',
 ].join('\n')
 
-// Scope note: this gate targets the SYMMETRIC-dogleg re-routes —
-// markCorankFanInBundles (the fan-in regression) and applySymmetricFanoutEmissions
-// (the pre-existing fan-out). A uniform all-labelled fan-in (e.g. three spokes all
-// labelled into one hub) is NOT a co-rank mixed-label case and does NOT take the
-// bundle re-route; its outer spokes are generic 'explained-detour' routes whose
+// Scope note: this gate targets the SYMMETRIC-dogleg re-route of
+// applySymmetricFanoutEmissions (the fan-out). A uniform all-labelled fan-in (e.g.
+// three spokes all labelled into one hub) is NOT a co-rank mixed-label case; its
+// outer spokes are generic 'explained-detour' routes whose
 // labels are placed by the general edge-label placer, a separate mechanism. We
 // deliberately do not include such a graph here so the gate stays scoped to the
 // one concern (the symmetric re-route's centring); that generic-detour hugging is

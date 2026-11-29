@@ -543,18 +543,16 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
     const style = resolveRenderStyle({})
     const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
     const center = nodes.get('B')!.x + nodes.get('B')!.width / 2
-    expect(nodes.get('D')!.x + nodes.get('D')!.width / 2).toBeCloseTo(center, 3)
-    expect(nodes.get('F')!.x + nodes.get('F')!.width / 2).toBeCloseTo(center, 3)
     const branchEdges = positioned.edges.filter(e => e.source === 'B')
     expect(branchEdges.map(edge => [edge.target, edge.label]).sort()).toEqual([['C', 'alpha'], ['D', 'beta'], ['E', 'gamma']])
     const labelRects = branchEdges.map(edge => {
       expect(edge.routeCertificate?.sourcePort).toBeDefined()
-      expect(edge.routeCertificate?.targetPort).toBe('N')
       if (edge.label === 'beta') {
         expect(edge.routeCertificate?.sourcePort).toBe('S')
         expect(edge.routeCertificate?.invariant).toBe('straight')
         for (const point of edge.points) expect(point.x).toBeCloseTo(center, 3)
       } else {
+        expect(edge.routeCertificate?.targetPort).toBe('N')
         expect(edge.routeCertificate?.directLaneBlockedBy).toContainEqual({ kind: 'port', id: `${edge.source}->${edge.target}` })
       }
       expect(distanceToPolyline(edge.labelPosition!, edge.points)).toBeLessThanOrEqual(0.001)

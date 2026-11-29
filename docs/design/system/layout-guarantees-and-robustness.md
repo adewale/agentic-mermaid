@@ -16,7 +16,7 @@ This doc is the *map*. The route-engine details live in
 [`layout-rubric.md`](./layout-rubric.md).
 
 Implemented boundary: the Flowchart/State graph engine certifies final retained
-geometry and hard rubric invariants over at most four deterministic strategy
+geometry and hard rubric invariants over at most three deterministic strategy
 candidates, then returns a receipt or explicit failure. Per-pass metric budgets
 are enforced in production, alongside pass order and frozen-geometry contracts.
 This does not implement every construction or exact-predicate proposal below. Every native family's final
@@ -87,12 +87,14 @@ never perturbed by a label.** The two systems that reserve in-band label space
 (Graphviz's `label` dummy-node; yFiles' integrated mode) *both document it as
 distorting the layout* — Graphviz's FAQ: edge labels as dummy nodes "can
 dramatically distort the layout," and `xlabel` (post-layout placement) is offered
-as the escape hatch. That `xlabel` is our `APL_DECOUPLE_LABELS`.
+as the escape hatch.
 
-**Verdict: making "a label can never move a node" a structural invariant is
-correct, and the literature says make decoupling the default.** Already built and
-validated (fixes the sym A→B port and the minimal repro, zero corpus-quality cost,
-deterministic). The only blocker to default-on is problem 2.
+**Verdict: measured, decoupling loses on real diagrams, and it was removed.** An
+opt-in switch (`APL_DECOUPLE_LABELS`) omitted labels from ELK and placed them
+after layout. On the 143 real labelled flowchart and state diagrams it drew 3
+better and 39 worse (misleading route findings 11 → 357, crossings 154 → 187),
+because nodes packed without label room leave captions no clean seat. The sym
+A→B port it was built for is fixed on the default path.
 
 ### 2. Label on a shared trunk (the bent-duplicate regressions) → split verdict
 
@@ -172,15 +174,12 @@ labelled and an unlabelled edge) used to land asymmetric: ELK reserves an
 inline-label dummy rank for the labelled edge only, so its source ranked one layer
 early and the hub could not be squared up. The fix (default; `APL_NO_CORANK_FANIN`
 to disable) gives each unlabelled sibling a layout-only balancing label so all the
-sources **co-rank**, then centres the hub on their barycentre; the spokes converge
-as symmetric doglegs (`markCorankFanInBundles` re-routes them port-to-port and
-marks them bundle-owned). That *bends the labelled spoke*, which the older
-"labelled source exits straight at its mid-port" contract forbade — but under the
-symmetric-bend principle that is a **corrected contract, not a regression**: the
-spoke still exits at the source mid-port, it just bends to converge. The
-labelled-source-straightening pass (`alignLabeledSourcePort`) accordingly *yields*
-to a fan-in hub and still straightens only a labelled source into a single-input
-target.
+sources **co-rank**, then centres the hub on their barycentre. The route
+pipeline then routes the spokes; where they converge as symmetric doglegs, the
+symmetric-bend principle treats those bends as a **corrected contract, not a
+regression**: each spoke still exits at its source mid-port. A step that re-routed
+co-ranked spokes port to port, and a separate labelled-source slide, were both
+removed when they stopped changing any real layout.
 
 ## The bigger architectural opportunity (larger scope, separate track)
 
@@ -226,9 +225,8 @@ The implemented boundary above defines the present certification scope.
 ## Candidate sequence (not scheduled)
 
 1. **Minimal (recommended first):** extend duplicate-lane repair to labeled bent
-   duplicates + veto-and-fallback → flip `APL_DECOUPLE_LABELS` to default-on; add
-   the net-benefit gate to `bundleEdgePaths`. Retires problems 1 and 3, enforces
-   problem 2. Lowest risk; ships the validated decoupling win.
+   duplicates + veto-and-fallback; add the net-benefit gate to `bundleEdgePaths`.
+   Retires problem 3 and enforces problem 2.
 2. **Robustness hardening:** exact integer predicates on snapped coordinates +
    one independent total checker run on every output. Attacks the 1–2px fuzz class
    at the root.
@@ -332,7 +330,7 @@ strtDeficit 74, crossings 1** over 74 tracked diagrams.
 | --- | --- | --- | --- | --- | --- |
 | **HEAD** (BK BALANCED + 6 passes) | 70 | 351 | 74 | **1** | reference |
 | Bundling net-benefit gate (bends+crossings) | — | — | — | — | wash; trades bend wins for `offCardinal`/sym regressions → reverted |
-| Flip `APL_DECOUPLE_LABELS` default | (6↑ / 23↓ vs baseline incl. **+2 crossings**) | | | | net-regressive; opt-in confirmed correct |
+| Flip `APL_DECOUPLE_LABELS` default | (6↑ / 23↓ vs baseline incl. **+2 crossings**) | | | | net-regressive; on real diagrams later 3↑ / 39↓, so the switch was removed |
 | **Network-simplex** + `favorStraightEdges` | 64 | 354 | 71 | **3** | lateral: cardinal/straight ↓ but **+2 crossings** |
 | Network-simplex + `nodeFlexibility=PORT_POSITION` | 64 | 354 | 71 | 3 | **no-op** — inert against our `FIXED_SIDE` ports |
 | BK + `bk.edgeStraightening=IMPROVE_STRAIGHTNESS` | 70 | 351 | 74 | 1 | **no-op** — already BK's default |

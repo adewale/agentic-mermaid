@@ -1,6 +1,9 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BUILTIN_FAMILY_METADATA } from '../../src/agent/families.ts'
+import { detectDiagramType } from '../../src/mermaid-source.ts'
+import { issueUrl } from '../quality/real-diagrams.ts'
+import { extractOfficialCorpus, type OfficialFence } from '../shared/official-fences.ts'
 
 export const FAMILY_QUOTA = 4
 
@@ -8,7 +11,7 @@ export interface PortfolioEntry {
   family: string
   source: string
   origin: string
-  sourceClass: 'upstream-docs' | 'layout-fixture' | 'skill-fixture' | 'family-corpus' | 'registry-example'
+  sourceClass: 'upstream-docs' | 'layout-fixture' | 'skill-fixture' | 'family-corpus' | 'user-issue' | 'registry-example'
 }
 
 function compareCodePoints(a: string, b: string): number { return a < b ? -1 : a > b ? 1 : 0 }
@@ -34,6 +37,18 @@ export function buildBalancedPortfolio(repo: string): PortfolioEntry[] {
     for (const entry of docsByFamily.get(family) ?? []) {
       addCandidate(candidates, { family, source: entry.source, origin: `eval/mermaid-docs-corpus/${entry.origin}#${entry.index}`, sourceClass: 'upstream-docs' })
       if (candidates.get(family)!.length === 2) break
+    }
+  }
+  // The pinned upstream documentation (eval/shared/official-fences.ts) covers
+  // the families the legacy docs corpus predates (Cynefin, Railroad, Treeview,
+  // Usecase, Venn, Wardley, ZenUML, ...). It tops each family up to the same
+  // two docs examples; families the legacy corpus already fills are unchanged.
+  const fencesByFamily = new Map<string, OfficialFence[]>()
+  for (const fence of extractOfficialCorpus()) fencesByFamily.set(fence.family, [...(fencesByFamily.get(fence.family) ?? []), fence])
+  for (const family of BUILTIN_FAMILY_METADATA.map(entry => entry.id)) {
+    for (const fence of fencesByFamily.get(family) ?? []) {
+      if (candidates.get(family)!.length >= 2) break
+      addCandidate(candidates, { family, source: fence.source.trim(), origin: `upstream docs ${fence.id}`, sourceClass: 'upstream-docs' })
     }
   }
 
@@ -65,9 +80,29 @@ export function buildBalancedPortfolio(repo: string): PortfolioEntry[] {
   const radar = JSON.parse(readFileSync(join(repo, 'eval/mermaid-radar-bench/harvest.json'), 'utf8')) as { examples: Array<{ id: string; source: string }> }
   for (const entry of radar.examples) addCandidate(candidates, { family: 'radar', source: entry.source.trim(), origin: `eval/mermaid-radar-bench/harvest.json#${entry.id}`, sourceClass: 'family-corpus' })
 
+  // Real diagrams from user issues (the fixtures that name an issue URL, as
+  // eval/quality/real-diagrams.ts defines them), filed under the family their
+  // header routes to. They precede the registry examples, which are written
+  // by us and already run as their own workloads.
+  for (const name of readdirSync(join(repo, 'eval/layout-compare/fixtures')).filter(file => file.endsWith('.mmd')).sort(compareCodePoints)) {
+    const path = `eval/layout-compare/fixtures/${name}`
+    const source = readSource(repo, path)
+    if (!issueUrl(source)) continue
+    const family = detectDiagramType(source)
+    if (family && candidates.has(family)) addCandidate(candidates, { family, source, origin: path, sourceClass: 'user-issue' })
+  }
+
   for (const family of BUILTIN_FAMILY_METADATA) {
     addCandidate(candidates, { family: family.id, source: family.example.trim(), origin: `src/agent/families.ts#${family.id}`, sourceClass: 'registry-example' })
     addCandidate(candidates, { family: family.id, source: family.editorExample.trim(), origin: `src/agent/families.ts#${family.editorExampleId}`, sourceClass: 'registry-example' })
+  }
+
+  // A family still short of the quota takes further pinned docs examples.
+  for (const family of BUILTIN_FAMILY_METADATA.map(entry => entry.id)) {
+    for (const fence of fencesByFamily.get(family) ?? []) {
+      if (candidates.get(family)!.length >= FAMILY_QUOTA) break
+      addCandidate(candidates, { family, source: fence.source.trim(), origin: `upstream docs ${fence.id}`, sourceClass: 'upstream-docs' })
+    }
   }
 
   const portfolio: PortfolioEntry[] = []

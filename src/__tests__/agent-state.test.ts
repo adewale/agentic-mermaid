@@ -582,6 +582,26 @@ describe('state verify — geometric Tier 2 projection (parity with flowchart)',
     ])
   })
 
+  test('GROUP_BREACH agrees with certification on every side of a composite frame', () => {
+    // Certification refuses a member that crosses its frame by more than
+    // floating-point roundoff; verify's geometric check uses the same rule
+    // (frameContains), so a 0.3px overhang on any side is reported and an
+    // exact contact is not.
+    const r = parseMermaid('stateDiagram-v2\n  state S {\n    A --> B\n  }\n  [*] --> S')
+    if (!r.ok || r.value.body.kind !== 'state') throw new Error('expected a state body')
+    const graph = stateBodyToGraph(r.value.body)
+    const positioned = positionFamilyArtifact(r.value)!.positioned as PositionedGraph
+    const frame = positioned.groups.find(group => group.id === 'S')!
+    const a = positioned.nodes.find(node => node.id === 'A')!
+    const placed = (box: Partial<PositionedGraph['nodes'][number]>): PositionedGraph =>
+      ({ ...positioned, nodes: positioned.nodes.map(node => (node.id === 'A' ? { ...node, ...box } : node)) })
+    const breaches = (layout: PositionedGraph) => graphGeometryWarnings(layout, graph).filter(warning => warning.code === 'GROUP_BREACH')
+    expect(breaches(positioned)).toEqual([])
+    for (const box of [{ x: frame.x - 0.3 }, { y: frame.y - 0.3 }, { x: frame.x + frame.width - a.width + 0.3 }, { y: frame.y + frame.height - a.height + 0.3 }])
+      expect(breaches(placed(box)), JSON.stringify(box)).toEqual([{ code: 'GROUP_BREACH', group: 'S', member: 'A' }])
+    expect(breaches(placed({ x: frame.x + frame.width - a.width }))).toEqual([])
+  })
+
   test('dense state source: geometric path runs and lays out every state', () => {
     // Verify returns the real positioned layout for state (positioned nodes
     // for every modeled state); the empty-layout fallback would yield zero
