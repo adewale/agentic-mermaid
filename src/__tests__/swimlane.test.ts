@@ -16,6 +16,7 @@ import { graphGroupHeader } from '../graph-group-header.ts'
 import { labelBoxAt } from '../layout/passes/bundled-labels.ts'
 import { rectsOverlap } from '../layout/geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { countEdgeCrossings } from '../layout-rubric.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const source = `swimlane-beta LR
@@ -308,6 +309,46 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s hand-offs between over
     expect(along).toBeLessThanOrEqual(Math.min(a1!, b1!))
   }
   expect(straight).toBeGreaterThan(0)
+})
+
+// Reduced from two real reciprocal hand-offs, a TrekLink rent lifecycle's
+// request and answer on one step and a review loop around a decision: both
+// directions ran round the outside of the diagram on occurrence channels.
+test('a reciprocal hand-off between neighbouring lanes crosses their gap, the two directions side by side', () => {
+  const request = 'subgraph system[System]\n  check[Asset check]\nend\nsubgraph staff[Staff]\n  confirm[Confirm asset]\n  device[Device check]\nend\nconfirm --> check\ncheck --> confirm\nconfirm --> device'
+  const review = 'subgraph author[Author]\n  draft[Write draft]\n  revise[Revise page]\nend\nsubgraph reviewer[Reviewer]\n  check{Ready to publish?}\nend\ndraft -->|Request review| check\ncheck -->|Changes needed| revise\nrevise --> check'
+  const ends = new Set(['check', 'confirm', 'revise'])
+  const pairOf = (chart: PositionedGraph) => chart.edges.filter(edge => ends.has(edge.source) && ends.has(edge.target))
+  for (const [direction, body] of [['TB', request], ['BT', request], ['LR', review]] as const) {
+    const chart = layoutSwimlane(parseSwimlane(`swimlane-beta ${direction}\n${body}`))
+    const [one, two] = chart.groups
+    const pair = pairOf(chart)
+    expect(pair.map(edge => `${edge.source}->${edge.target}`).sort()).toEqual(body === request ? ['check->confirm', 'confirm->check'] : ['check->revise', 'revise->check'])
+    for (const edge of pair) {
+      // Nothing runs beyond the two lanes.
+      for (const point of edge.points) {
+        expect(point.x).toBeGreaterThanOrEqual(one!.x - 1e-6); expect(point.x).toBeLessThanOrEqual(two!.x + two!.width + 1e-6)
+        expect(point.y).toBeGreaterThanOrEqual(one!.y - 1e-6); expect(point.y).toBeLessThanOrEqual(two!.y + two!.height + 1e-6)
+      }
+      if (body === request) expect(edge.points, `${edge.source}->${edge.target}`).toHaveLength(2)
+      else {
+        // A staircase whose run along the flow lies in the gap between the
+        // lanes, which are stacked down the page.
+        expect(edge.points, `${edge.source}->${edge.target}`).toHaveLength(4)
+        expect(edge.points[1]!.y).toBe(edge.points[2]!.y)
+        expect(edge.points[1]!.y).toBeGreaterThan(one!.y + one!.height); expect(edge.points[1]!.y).toBeLessThan(two!.y)
+      }
+    }
+    expect(countEdgeCrossings(chart.edges)).toBe(0)
+    expect(sharedInk(pair[0]!.points, pair[1]!.points)).toBe(0)
+  }
+  // Right to left the decision's "Request review" caption sits over the
+  // return's contact, so direct routes would cross each other: the pair
+  // keeps its outside channels, and its two directions still never cross.
+  for (const direction of ['RL', 'BT', 'TB', 'LR']) {
+    const pair = pairOf(layoutSwimlane(parseSwimlane(`swimlane-beta ${direction}\n${review}`)))
+    expect(countEdgeCrossings(pair), direction).toBe(0)
+  }
 })
 
 // mermaid#8568: A2→E leaves A2 by the port A2→B already leaves by. It once

@@ -27,6 +27,12 @@ export { swimlanePartitions } from './model.ts'
  * Swimlane owns band placement and all final routes; ELK supplies measured
  * placement without generic Flowchart route completion. */
 export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]> = {}, diagramTitle?: string): PositionedGraph {
+  return layoutLanes(graph, options, diagramTitle, new Set())
+}
+
+/** `channelled` names the reciprocal pairs (by occurrence key) that keep
+ * their outside channels because their direct routes crossed. */
+function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]>, diagramTitle: string | undefined, channelled: ReadonlySet<string>): PositionedGraph {
   assertMermaidGraphWork(graph)
   const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
   const padding = options.padding ?? 40, inset = 24, gap = Math.max(48, options.nodeSpacing ?? 32)
@@ -65,6 +71,15 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     pair.push(edge); occurrences.set(key, pair)
   }
   for (const [key, pair] of occurrences) if (pair.length < 2 && pair[0]!.source !== pair[0]!.target) occurrences.delete(key)
+  // A reciprocal hand-off between two tasks in neighbouring lanes (a request
+  // and its answer, work and its rework) runs directly across the gap the
+  // lanes share, the two directions side by side, instead of round the
+  // outside on occurrence channels. Two side-by-side routes hold one caption
+  // between them, not two: a pair captioned both ways keeps its channels, as
+  // does a pair whose direct routes cross (layoutLanes tries again).
+  const reciprocal = new Map([...occurrences].filter(([key, pair]) => pair.length === 2 && pair[0]!.source === pair[1]!.target && pair[0]!.target === pair[1]!.source
+    && pair.filter(edge => edge.label).length < 2 && !channelled.has(key)
+    && graph.nodes.has(pair[0]!.source) && graph.nodes.has(pair[0]!.target) && Math.abs(owners.get(pair[0]!.source)! - owners.get(pair[0]!.target)!) === 1))
   // Independent caption seating needs genuine room between lanes for its
   // terminal markers and visible shaft, including ordinary hand-offs that
   // interact with an occurrence channel. Measure that space once, before packing.
@@ -258,7 +273,49 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   }
   groups.forEach(addHeader)
   const fail = (reason: string): never => { throw new Error(`Swimlane routing: ${reason}`) }
-  const channels = handoffChannels(byId, occurrences, headers, owners, horizontal, style, stubGap, loops)
+  const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key))), headers, owners, horizontal, style, stubGap, loops)
+  // Each direction of a reciprocal hand-off meets the two facing faces at
+  // its own third, the lower third on both for one and the higher for the
+  // other. Where one face lies within the other's span along the flow, the
+  // thirds are of that shared span, so each route runs straight across;
+  // otherwise they are of each face's half nearer the other task, clear of a
+  // route met at the face's centre, and the two routes turn along the gap,
+  // the one through the lower thirds on the side of the task later along
+  // that axis and the other on the earlier task's side, so they never cross.
+  const reciprocalEnds = new Map<PositionedEdge, { source: Terminal; target: Terminal }>()
+  for (const pair of reciprocal.values()) {
+    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
+    const towardB: RouterDirection = horizontal ? (owners.get(b.id)! > owners.get(a.id)! ? 'S' : 'N') : (owners.get(b.id)! > owners.get(a.id)! ? 'E' : 'W')
+    const axis = horizontal ? 'x' : 'y', size = horizontal ? 'width' : 'height'
+    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
+    const shared = hi - lo >= Math.min(a[size], b[size]) - 1e-6
+    // Each lane's frame line facing the other lane, and the gap between them.
+    const facing = (node: PositionedNode, side: RouterDirection) => {
+      const lane = groups[owners.get(node.id)!]!
+      return side === 'S' ? lane.y + lane.height : side === 'N' ? lane.y : side === 'E' ? lane.x + lane.width : lane.x
+    }
+    const frames = new Map([[a, facing(a, towardB)], [b, facing(b, OPPOSITE[towardB])]]), middle = (frames.get(a)! + frames.get(b)!) / 2
+    const later = b[axis] + b[size] / 2 > a[axis] + a[size] / 2 ? b : a
+    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
+      const other = node === a ? b : a, half = node[size] / 2
+      const start = other[axis] + other[size] / 2 > node[axis] + half ? node[axis] + half : node[axis]
+      const along = shared ? lo + (hi - lo) * third / 3 : start + half * third / 3
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
+        ?? (horizontal ? { x: along, y: side === 'S' ? node.y + node.height : node.y } : { x: side === 'E' ? node.x + node.width : node.x, y: along })
+      // Where it is clear, a route leads out of its own lane before it turns,
+      // so its run along the flow lies in the gap, not along the lane's edge;
+      // from the far lane it leads on into its own half of the gap.
+      const plain = terminal(node, port, side, stubGap), at = horizontal ? port.y : port.x
+      const runsBeside = shared ? node : (third === 1) === (later === node) ? node : other
+      const exit = Math.abs(frames.get(node)! - at) + Math.max(CLEARANCE, clearance)
+      const lead = runsBeside === node ? exit : Math.max(exit, Math.abs(middle + Math.sign(frames.get(runsBeside)! - middle) * Math.max(6, clearance) / 2 - at))
+      return lead > plain.stub ? { ...plain, lead } : plain
+    }
+    pair.forEach((edge, index) => {
+      const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
+      reciprocalEnds.set(edge, { source: contact(forwardEdge ? a : b, side, index + 1), target: contact(forwardEdge ? b : a, OPPOSITE[side], index + 1) })
+    })
+  }
   // Occurrence detours run outside the content, so they keep painted
   // clearance from every card they pass on the way.
   const obstacles = channels.size ? [...nodes.map(box => routerBox(box, clearance)), ...headers.map(box => routerBox(box, 2))] : [...nodes.map(box => routerBox(box, CLEARANCE)), ...headers.map(box => routerBox(box))]
@@ -286,8 +343,8 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   // Each route's terminals, and the stubs they fix before any route is drawn.
   const stubOf = (end: Terminal): readonly [Point, Point] => [end.port, { x: end.port.x + STEP[end.side].x * end.stub, y: end.port.y + STEP[end.side].y * end.stub }]
   const terminals = edges.map(edge => {
-    const channel = channels.get(edge)
-    const source = channel?.source ?? ports(edge.source, edge.target, 'source'), target = channel?.target ?? ports(edge.target, edge.source, 'target')
+    const fixed = channels.get(edge) ?? reciprocalEnds.get(edge)
+    const source = fixed?.source ?? ports(edge.source, edge.target, 'source'), target = fixed?.target ?? ports(edge.target, edge.source, 'target')
     return { source, target, stubs: [stubOf(source), stubOf(target)] }
   })
   // Centred ports on facing faces of offset tasks jog a few pixels between
@@ -455,7 +512,13 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       if (policy === 2) throw error
     }
   }
-  if (channels.size) {
+  // Two directions that cross each other read as one tangle, not a request
+  // and its answer: such a pair goes round the outside after all.
+  const tangled = [...reciprocal].filter(([, pair]) => routesCross(pair[0]!.points, pair[1]!.points)).map(([key]) => key)
+  if (tangled.length) return layoutLanes(graph, options, diagramTitle, new Set([...channelled, ...tangled]))
+  // Outside channels, and captions seated on reciprocal hand-offs, can reach
+  // beyond the lanes: the canvas holds them.
+  if (channels.size || reciprocal.size) {
     let halo = 0
     for (const edge of edges) if (edge.label) halo = Math.max(halo, labelHaloExtension(edge, style.lineWidth))
     translateGeometryToNonNegativeOrigin(nodes, edges, groups, padding, style, halo)
@@ -550,6 +613,15 @@ function routeCost(route: readonly Point[]): number {
   return (route.length - 2) * 1e4 + length
 }
 
+/** Whether two orthogonal routes cross: a level run of one passes through an
+ * upright run of the other, strictly inside both. */
+function routesCross(a: readonly Point[], b: readonly Point[]): boolean {
+  const runs = (points: readonly Point[]) => points.slice(1).map((point, index) => [points[index]!, point] as const)
+  const between = (value: number, p: number, q: number) => Math.min(p, q) + 1e-6 < value && value < Math.max(p, q) - 1e-6
+  return runs(a).some(([p, q]) => runs(b).some(([r, t]) => (p.y === q.y && r.x === t.x && between(r.x, p.x, q.x) && between(p.y, r.y, t.y))
+    || (p.x === q.x && r.y === t.y && between(p.x, r.x, t.x) && between(r.y, p.y, q.y))))
+}
+
 /** The parts of axis-aligned segment `segment` farther than `margin` from
  * the box of segment `stub`. */
 function outside(segment: readonly [Point, Point], stub: readonly [Point, Point], margin: number): (readonly [Point, Point])[] {
@@ -570,8 +642,10 @@ function routerBox(box: MeasuredBox, margin = 0): RouterBox {
 /** Occurrences (parallel and reciprocal hand-offs, self-loops on a lane or
  * group) each run on their own channel outside the content, alternating
  * sides, with a straight stretch long enough for the complete caption; a
- * task's self-loops run beside it instead. The shared router reaches the
- * channel from each port around every card, header and other caption. */
+ * task's self-loops run beside it instead, and a reciprocal hand-off between
+ * neighbouring lanes across their gap (layoutLanes). The shared router
+ * reaches the channel from each port around every card, header and other
+ * caption. */
 type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: MeasuredBox }[][]; direction: Direction; region?: RouterBox }
 
 function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGroup>, allPairs: ReadonlyMap<string, PositionedEdge[]>, headers: MeasuredBox[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan>): Map<PositionedEdge, HandoffChannel> {

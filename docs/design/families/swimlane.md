@@ -30,7 +30,12 @@ lane advances; a handoff to another lane may stay at the same step and run
 straight across, and otherwise turns once where that is clear of other tasks.
 A lane holds one task per step, so disconnected tasks follow each other along
 it; a branch of the lane's own flow takes a further track. Independent
-handoffs retain distinct routes instead of sharing an unlabelled bus. Terminal
+handoffs retain distinct routes instead of sharing an unlabelled bus. A
+reciprocal handoff between neighbouring lanes (a request and its answer, work
+and its rework) runs across the gap the lanes share, its two directions side
+by side and never crossing; parallel handoffs, reciprocal ones captioned both
+ways or between lanes further apart, and pairs whose direct routes would
+cross run on their own channels round the outside. Terminal
 layout owns cell-space lanes, parent regions and endpoint-connected handoffs
 independently of pixel placement.
 
