@@ -56,6 +56,27 @@ subject's stroke included, but not where it ends inside it (a leader pointing
 at its label) or is masked there by an opaque surface under the text. Quadrant
 plates, Sankey flow bands and a caption's own route are not obstacles.
 
+### Paint certification (every family, every audited look)
+
+Every SVG render issues a final paint certification
+(`src/scene/paint-certification.ts`) with the bytes it writes, and the audit
+reads the one its own render issued (`eval/shared/painted-text.ts` returns it
+beside the painting):
+
+| Verdict | What it means | Audit |
+|---|---|---|
+| **failed** | artwork covers or crosses other artwork (`TEXT_OCCLUDED`, `MARKER_OCCLUDED`, `CONNECTOR_CARD_CROSSING`), text runs past its declared region (`LABEL_CONTAINMENT`), or retained paint lies past the final canvas | one hard `paint-uncertified` finding per failing issue, naming its code, element and occluder |
+| **unverified** | the proof stops short: a rough or freehand backend it does not cover (`OUTPUT_SCOPE`, every chalkboard render), filled artwork near text or a marker whose exact ink it cannot decide (`POTENTIAL_OCCLUSION`), conditional paint | counted in the summary and the JSON `coverage.paintCertification`, not a finding |
+| **passed** | — | counted |
+
+A proof that fails where paint would be clipped refuses the render
+(`PaintLayoutCertificationError`), so it is reported as a render error, not
+again as a finding. A `CONNECTOR_CARD_CROSSING` for a route and obstacle that
+`edge-through-node` (flowchart markup) or `foreignGroupPass` (group respect)
+already reports in the same render is not counted twice; no other detector
+reports the remaining failure codes. `text-over-mark` is soft and keeps its
+own report when a proof also finds the text fully covered.
+
 ### Soft ranking (good layouts minimize these, in this priority order)
 
 This historical ranking is superseded by the current policy in

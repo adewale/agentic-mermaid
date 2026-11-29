@@ -21,6 +21,7 @@ import { resolve } from 'node:path'
 import type { Geometry, SceneDoc, SceneNode, SceneRole } from '../../src/scene/ir.ts'
 import type { ScenePaintPrimitive } from '../../src/scene/inspection.ts'
 import type { AffineMatrix } from '../../src/scene/transforms.ts'
+import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 type Point = readonly [number, number]
@@ -61,9 +62,10 @@ export interface PaintOptions { look?: string }
 
 /** A function that renders one source with the renderer of the checkout at
  * `root` and returns its SVG (renderMermaidSVG's output with
- * `embedFontImport: false`, and `style: [look]` when a look is given) and its
- * painting. */
-export async function paintedTextApi(root = ROOT): Promise<(source: string, options?: PaintOptions) => { svg: string; painting: Painting }> {
+ * `embedFontImport: false`, and `style: [look]` when a look is given), its
+ * painting, and the final paint certification the render issued with that
+ * SVG (absent for a family the Scene does not draw). */
+export async function paintedTextApi(root = ROOT): Promise<(source: string, options?: PaintOptions) => { svg: string; painting: Painting; certification?: PaintLayoutCertification }> {
   await import(`${root}/src/index.ts`)
   const api: Api = {
     ...await import(`${root}/src/agent/render-input.ts`),
@@ -79,9 +81,9 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
     const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
     const layout = api.positionFamilyForNativeRender(request)
     const capture = api.createScenePartCapture()
-    const { svg } = api.renderPositionedMermaidSVG(request, layout, [], capture)
+    const { svg, layoutCertification } = api.renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene) throw new Error('the renderer did not lower a Scene')
-    return { svg, painting: painting(capture.scene, api) }
+    return { svg, painting: painting(capture.scene, api), ...layoutCertification ? { certification: layoutCertification } : {} }
   }
 }
 

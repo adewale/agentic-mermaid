@@ -63,7 +63,8 @@ earlier one.
    certifies this before returning (`LAYOUT_UNCERTIFIED` /
    `LAYOUT_CERTIFICATION_FAILED`). On rendered output `audit:ugly` must report
    **0 hard findings** (diagonals, routes through nodes, floating endpoints,
-   node overlap, hitches, labels off their route).
+   node overlap, hitches, labels off their route, a failed final paint
+   certification).
 2. **Misleading routes.** A crossing is clutter; a **contact** lies. Two
    unrelated routes that touch draw a junction that does not exist, and two
    that share a run hide which edge owns it. Placement selection prefers fewer

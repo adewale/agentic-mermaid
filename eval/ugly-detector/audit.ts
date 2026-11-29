@@ -12,7 +12,9 @@
  * present, so it doubles as a CI gate. Real diagrams are audited again in
  * each look of AUDIT_LOOKS (SVG and structure only); a hard finding drawn
  * only in a look fails the command like one in the default style. SVG is
- * authoritative; PNG inherits SVG structure plus a pixel sanity pass;
+ * authoritative, and every SVG render's final paint certification is read:
+ * a failed proof is a hard finding. PNG inherits SVG structure plus a pixel
+ * sanity pass;
  * terminal outputs are fidelity-degraded glyph-grid checks.
  */
 import { readFileSync, readdirSync } from 'node:fs'
@@ -26,7 +28,7 @@ import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
-import { detect, parseSvg, detectPngPixels, detectAscii, detectText, type Finding } from './detect.ts'
+import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
@@ -150,6 +152,9 @@ export interface Result {
   error?: string
   structuralAdmission?: StructuralAdmission
   svgMarkupAdmission?: { nodes: number; edges: number }
+  /** The final paint certification's verdict on the SVG; absent when the
+   * render issued none (a family the Scene does not draw). */
+  paintCertification?: 'passed' | 'failed' | 'unverified'
 }
 
 function inspectRenderedLayout(source: string, look?: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string } {
@@ -204,6 +209,7 @@ export function auditOne(d: Diagram): Result[] {
   let markup = { nodes: 0, edges: 0 }
   let svgError: string | undefined = structure.error
   let svgFindings = [...structure.findings]
+  let paintCertification: Result['paintCertification']
   try {
     // renderMermaidSVG(d.source, { embedFontImport: false }), with the Scene
     // ownership and text lines it was written from.
@@ -214,6 +220,12 @@ export function auditOne(d: Diagram): Result[] {
     const parsedSvg = sketched(d.look) ? { nodes: [], edges: [] } : parseSvg(svg)
     markup = { nodes: parsedSvg.nodes.length, edges: parsedSvg.edges.length }
     svgFindings = [...svgFindings, ...detect(parsedSvg), ...detectText(rendered.painting)]
+    // The paint proof the render issued with this SVG. A proof that fails
+    // where paint would be clipped refuses the render, which is reported
+    // below as a render error; one that fails on artwork still in the
+    // drawing renders, and is reported here.
+    paintCertification = rendered.certification?.status
+    svgFindings = [...svgFindings, ...detectPaintCertification(rendered.certification, svgFindings)]
   } catch (error) {
     const renderError = String(error)
     svgError = svgError ? `${svgError}; ${renderError}` : renderError
@@ -225,6 +237,7 @@ export function auditOne(d: Diagram): Result[] {
     ...(svgError ? { error: svgError } : {}),
     ...(structure.admission ? { structuralAdmission: structure.admission } : {}),
     svgMarkupAdmission: markup,
+    ...(paintCertification ? { paintCertification } : {}),
   })
   // A look changes the graphical layout and paint only: the PNG is a raster
   // of that SVG, and terminal output does not read the look.
@@ -282,6 +295,7 @@ function main(): void {
   const coverage = {
     renderedLayoutStructural: svgResults.filter(result => result.structuralAdmission).length,
     svgMarkupStructural: svgResults.filter(result => (result.svgMarkupAdmission?.nodes ?? 0) + (result.svgMarkupAdmission?.edges ?? 0) > 0).length,
+    paintCertification: Object.fromEntries((['passed', 'unverified', 'failed'] as const).map(status => [status, svgResults.filter(result => result.paintCertification === status).length])) as Record<'passed' | 'unverified' | 'failed', number>,
   }
 
   if (asJson) {
@@ -310,6 +324,7 @@ function main(): void {
   console.log('—'.repeat(64))
   console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${soft.length} soft · ${errors.length} render-errors`)
   console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters`)
+  console.log(`paint certification: ${coverage.paintCertification.passed} passed, ${coverage.paintCertification.unverified} unverified, ${coverage.paintCertification.failed} failed of ${diagrams.length} SVG renders`)
   console.log(`official examples skipped: ${officialSkipped.length ? officialSkipped.join('; ') : 'none'}\n`)
 
   if (hard.length) {

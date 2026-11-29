@@ -2,7 +2,7 @@
 // (eval/ugly-detector/detect.ts, specified by docs/design/system/ugly-layouts.md).
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { detect, detectAscii, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
+import { detect, detectAscii, detectPaintCertification, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
 import { auditOne } from '../../eval/ugly-detector/audit.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi } from '../../eval/shared/painted-text.ts'
@@ -57,6 +57,27 @@ describe('rendered output has no ugly-layout defects', () => {
     const findings = detectText(covered).filter(finding => finding.kind === 'text-over-text')
     expect(findings.map(finding => finding.severity)).toEqual(['hard'])
     expect(findings[0]!.detail).toMatch(/"(Alpha|Beta)" overlaps "(Alpha|Beta)"/)
+  })
+
+  test('a render whose final paint certification fails is a hard finding, once per failing issue', async () => {
+    // No real diagram fails its paint proof, so take a real render's proof
+    // and fail it the way a drawing would: covered text, and a connector
+    // across an unrelated card that the markup check already names.
+    const source = 'flowchart LR\n  A[Alpha] --> B[Beta]'
+    const { certification } = (await paintedTextApi())(source)
+    expect(certification?.status).toBe('passed')
+    expect(auditOne({ corpus: 'test', name: 'clean', source })[0]).toMatchObject({ paintCertification: 'passed', findings: [] })
+    const occluded = { code: 'TEXT_OCCLUDED' as const, id: 'node-label:A', by: 'node-shape:B', message: 'Retained text is fully covered by later opaque artwork owned by B' }
+    const crossing = { code: 'CONNECTOR_CARD_CROSSING' as const, id: 'edge:A->B#0', by: 'node-shape:C', message: 'Final connector shaft crosses opaque artwork owned by unrelated card C' }
+    const unverified = { code: 'POTENTIAL_OCCLUSION' as const, id: 'edge:A->B#0', by: 'node-shape:B', message: 'Later filled artwork overlaps an endpoint marker; its exact ink intersection is unverified' }
+    const failed = { ...certification!, status: 'failed' as const, issues: [unverified, occluded, crossing] }
+    expect(detectPaintCertification(failed).map(finding => `${finding.severity} ${finding.kind}: ${finding.detail}`)).toEqual([
+      'hard paint-uncertified: TEXT_OCCLUDED node-label:A by node-shape:B: Retained text is fully covered by later opaque artwork owned by B',
+      'hard paint-uncertified: CONNECTOR_CARD_CROSSING edge:A->B#0 by node-shape:C: Final connector shaft crosses opaque artwork owned by unrelated card C',
+    ])
+    expect(detectPaintCertification(failed, [{ kind: 'edge-through-node', severity: 'hard', detail: 'A->B crosses C' }]).map(finding => finding.detail)).toEqual([expect.stringMatching(/^TEXT_OCCLUDED /)])
+    // An unverified proof marks where the proof stops, not a defect.
+    expect(detectPaintCertification({ ...certification!, status: 'unverified', issues: [unverified] })).toEqual([])
   })
 
   test('real diagrams that once drew a hard defect only in a look audit clean in it', () => {

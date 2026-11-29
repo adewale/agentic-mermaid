@@ -16,6 +16,7 @@ import { countPolylineCrossings } from '../../src/shared/edge-crossings.ts'
 import { routeCandidateMarkersClear } from '../../src/layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../../src/styles.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
+import { DRAWABLE_PAINT_FAILURES, type PaintCertificationIssue, type PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -258,6 +259,36 @@ const TEXT_OVER_TEXT: Finding['severity'] = 'hard'
  * readable with effort, so text-over-mark is soft. */
 export function detectText(painting: Painting): Finding[] {
   return sortByImpact(textCollisions(painting).map(c => ({ kind: c.kind, severity: c.kind === 'text-over-text' ? TEXT_OVER_TEXT : 'soft', detail: c.detail })))
+}
+
+/** The final paint certification a render issued with its SVG
+ * (src/scene/paint-certification.ts), read as findings. A failed proof is a
+ * drawing whose artwork covers or crosses other artwork (covered text or
+ * markers, a connector across an unrelated card, text past its region) or
+ * paint past the canvas: each failing issue is a hard `paint-uncertified`
+ * finding. An unverified proof only marks where the proof stops (a rough
+ * backend, a potential overlap it cannot decide), so it is no finding. A
+ * connector across a card that the markup or group checks already report
+ * for the same route and obstacle (`edge-through-node`, `foreignGroupPass`)
+ * is not counted again. */
+export function detectPaintCertification(certification: Pick<PaintLayoutCertification, 'status' | 'issues'> | undefined, reported: readonly Finding[] = []): Finding[] {
+  if (certification?.status !== 'failed') return []
+  let failing = certification.issues.filter(issue => DRAWABLE_PAINT_FAILURES.has(issue.code))
+  // The only other failure is retained paint the final viewport clips.
+  if (!failing.length) failing = certification.issues.filter(issue => issue.code === 'UNMEASURED_PAINT' && issue.message.startsWith('Final viewport'))
+  if (!failing.length) return [{ kind: 'paint-uncertified', severity: 'hard', detail: 'final paint certification failed past its bounded issue list' }]
+  const subject = (id: string | undefined) => id?.slice(id.indexOf(':') + 1).replace(/#\d+$/, '')
+  const alreadyReported = (issue: PaintCertificationIssue) => {
+    if (issue.code !== 'CONNECTOR_CARD_CROSSING') return false
+    const route = subject(issue.id), obstacle = subject(issue.by)
+    return reported.some(finding => finding.severity === 'hard'
+      && (finding.kind === 'edge-through-node' && finding.detail === `${route} crosses ${obstacle}` || finding.kind === 'foreignGroupPass' && finding.detail === `${route} passes through ${obstacle}`))
+  }
+  return failing.filter(issue => !alreadyReported(issue)).map(issue => ({
+    kind: 'paint-uncertified',
+    severity: 'hard',
+    detail: `${issue.code} ${issue.id ?? 'scene'}${issue.by ? ` by ${issue.by}` : ''}: ${issue.message}`,
+  }))
 }
 
 // --------------------------------------------------------------------------
