@@ -389,7 +389,8 @@ test('distinct paint resolutions observe the palette supplied for each value', (
   let palettes = 0
   const doc: SceneDoc = {
     ...scene([first, second, cover('first-cover', 10, 'var(--surface)'), cover('second-cover', 55, 'var(--surface, #fff)')]),
-    get colors() { return { bg: '#fff', fg: '#111', surface: palettes++ === 0 ? '#fff' : '#ffffff00' } },
+    // Inspection reads the palette once for the document face; each paint resolution reads it again.
+    get colors() { return { bg: '#fff', fg: '#111', surface: palettes++ <= 1 ? '#fff' : '#ffffff00' } },
   }
   const proof = certifyScenePaint(doc)
   expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'text', by: 'first-cover' }))

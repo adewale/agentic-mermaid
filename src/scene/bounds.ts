@@ -5,6 +5,8 @@ import { connectorEndpointAnchors, connectorMidpoints } from './connector-geomet
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
+import { measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
+import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 
 function pointsBounds(points: Array<{ x: number; y: number }>): AxisAlignedBox | undefined {
   if (points.length === 0) return undefined
@@ -411,9 +413,110 @@ export function connectorInlineLabelVisualBounds(
   }, halo)
 }
 
+/** Glyph ink a bundled face draws outside the box text is laid out in, in
+ * ems. The box spans the advance horizontally and, per line, 1em above to
+ * 0.3em below the baseline. Measured by rasterizing each face with resvg at
+ * 96-128px over weights 400-700, normal and italic (resvg draws these faces'
+ * italic upright); a touched pixel counts as ink, so values err high, and
+ * they are rounded up to 0.01em.
+ *
+ * `fitted` lines are drawn as the writer fits prepared ASCII text: textLength
+ * = the default estimated width, lengthAdjust="spacingAndGlyphs". The
+ * estimate pads each run by 0.15em, so short runs are stretched most. Every
+ * one- and two-glyph printable-ASCII line was measured (the second glyph and
+ * pair kerning included), and every ASCII line of the real-diagram corpus
+ * stays within the result. Only lines that start with a glyph in `edges[0]`
+ * reach left of their advance, and only lines that end with one in
+ * `edges[1]` reach right of it (`undefined`: any glyph). `monospace`: the
+ * same at 0.6em per character. `natural`: unfitted glyphs of printable ASCII,
+ * Latin-1 and Latin Extended-A, as native shaping draws a line holding
+ * non-ASCII text. `below`: descent past 0.3em. */
+interface TextInkOverhang {
+  readonly fitted: readonly [left: number, right: number]
+  readonly monospace: readonly [left: number, right: number]
+  readonly edges: readonly [left: string | undefined, right: string | undefined]
+  readonly natural: readonly [left: number, right: number]
+  readonly below: number
+}
+const TEXT_INK_OVERHANG: Readonly<Record<string, TextInkOverhang>> = {
+  'inter': { fitted: [0.05, 0], monospace: [0.07, 0], edges: ['j', ''], natural: [0.08, 0.07], below: 0 },
+  'dejavu sans': { fitted: [0.15, 0.05], monospace: [0.12, 0.05], edges: ['JTY_j', 'KTY_fk'], natural: [0.07, 0.16], below: 0 },
+  'caveat': { fitted: [0.18, 0.58], monospace: [0.31, 0.89], edges: [']Jjy', undefined], natural: [0.09, 0.31], below: 0 },
+  'eb garamond': { fitted: [0.18, 0.18], monospace: [0.16, 0.24], edges: ['AJXj', '47AKQRVWYfgkvwy'], natural: [0.08, 0.17], below: 0 },
+  'architects daughter': { fitted: [0.25, 0.12], monospace: [0.45, 0.19], edges: [',;j', '#*{'], natural: [0.13, 0.13], below: 0.13 },
+  'share tech mono': { fitted: [0, 0], monospace: [0, 0], edges: ['', ''], natural: [0, 0], below: 0 },
+}
+
+/** The bundled face a CSS family stack resolves to when only bundled fonts
+ * are installed: its first bundled family, else the default family, Inter.
+ * Other installed faces draw ink this table does not describe. */
+function bundledTextFace(stack: string | undefined): TextInkOverhang {
+  for (const family of (stack ?? '').split(',')) {
+    const face = TEXT_INK_OVERHANG[family.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()]
+    if (face) return face
+  }
+  return TEXT_INK_OVERHANG.inter!
+}
+
+/** How much a fitted advance stretches glyphs beyond the default estimate
+ * the overhang table was measured at; a host measurement that reports wider
+ * text stretches the glyphs, and their overhang, by the same factor. */
+function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean): number {
+  const weight = bold ? Math.max(700, block.fontWeight) : block.fontWeight
+  const estimate = withTextMeasurementExecution(undefined, () => block.monospace
+    ? measureMonospaceTextWidth(text, block.fontSize)
+    : measureTextWidth(text, block.fontSize, weight))
+  return estimate > 0 ? Math.max(1, width / estimate) : 1
+}
+
+/** Whether a fitted line's edge glyph can reach past its advance. A space
+ * edge is not measured on its own; the glyph behind it may reach through. */
+function edgeReaches(edges: string | undefined, glyph: string | undefined): boolean {
+  return edges === undefined || glyph === undefined || glyph === ' ' || edges.includes(glyph)
+}
+
+/** Horizontal and downward ink allowance for one text node, in px. A line is
+ * fitted (textLength) when the writer draws it from its prepared block, it is
+ * ASCII, and either it has its own fragments or no line needs native shaping. */
+function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): { left: number; right: number; below: number } {
+  const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
+  const face = bundledTextFace(block.fontFamily ?? documentFont)
+  // Monospace class text names families we do not bundle, so it falls back
+  // to the default face; text set in a bundled monospace face keeps it.
+  const inter = TEXT_INK_OVERHANG.inter!
+  const monospace: readonly [number, number] = [Math.max(face.monospace[0], inter.monospace[0]), Math.max(face.monospace[1], inter.monospace[1])]
+  const ascii = (text: string) => !/[^\x20-\x7e]/u.test(text)
+  const lineText = (line: PixelTextBlock['lineBlocks'][number]) => line.runs.map(run => run.text).join('')
+  const shaped = block.lineBlocks.some(line => !ascii(lineText(line)))
+  const written = node.measurement === 'prepared' && node.block !== undefined
+  const em = node.fontSize
+  let left = 0, right = 0
+  for (const line of block.lineBlocks) {
+    const text = lineText(line)
+    if (text === '') continue
+    if (!written || !ascii(text) || (shaped && !line.fragments)) {
+      left = Math.max(left, face.natural[0] * em)
+      right = Math.max(right, face.natural[1] * em)
+      continue
+    }
+    const extent = block.monospace ? monospace : face.fitted
+    const reachLeft = edgeReaches(face.edges[0], text[0]) || (block.monospace && edgeReaches(inter.edges[0], text[0]))
+    const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
+    if (!reachLeft && !reachRight) continue
+    const stretch = line.fragments
+      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.width, line.runs[fragment.runIndex]?.bold ?? false)), 1)
+      : fittedStretch(block, text, line.width, false)
+    if (reachLeft) left = Math.max(left, extent[0] * em * stretch)
+    if (reachRight) right = Math.max(right, extent[1] * em * stretch)
+  }
+  return { left, right, below: face.below * em }
+}
+
 /** World-space visual bounds for typed Scene geometry. Connector paths use
- * routed source points and include stroke, endpoint markers, and label bounds. */
-export function nodeWorldBounds(node: SceneNode): AxisAlignedBox | undefined {
+ * routed source points and include stroke, endpoint markers, and label bounds.
+ * Text encloses the glyph ink of the bundled face `documentFont` resolves to
+ * (a block's own family wins), not only its advance box. */
+export function nodeWorldBounds(node: SceneNode, documentFont?: string): AxisAlignedBox | undefined {
   let local: AxisAlignedBox | undefined
   if (node.kind === 'shape') local = geometryBounds(node.geometry)
   else if (node.kind === 'connector') local = connectorLocalBounds(node)
@@ -422,7 +525,8 @@ export function nodeWorldBounds(node: SceneNode): AxisAlignedBox | undefined {
     const width = metrics.width
     const x0 = node.anchor === 'middle' ? node.x - width / 2 : node.anchor === 'end' ? node.x - width : node.x
     const offsetY = 'offsetY' in metrics ? metrics.offsetY : -node.fontSize * 0.35
-    local = { x0, y0: node.y + offsetY - metrics.height / 2, x1: x0 + width, y1: node.y + offsetY + metrics.height / 2 }
+    const ink = textInkAllowance(node, documentFont)
+    local = { x0: x0 - ink.left, y0: node.y + offsetY - metrics.height / 2, x1: x0 + width + ink.right, y1: node.y + offsetY + metrics.height / 2 + ink.below }
   } else return undefined
   return local ? transformedBounds(local, node.transform) : undefined
 }
@@ -589,11 +693,11 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
 /** Conservative painted bounds, independent of legacy layout/hit envelopes.
  * Pass the ancestor transform before stroke expansion, so non-scaling strokes
  * retain their world-space width. Unknown artwork is wholly unmeasured. */
-export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransform): AxisAlignedBox | undefined {
-  return paintBounds(node, parentTransform)
+export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransform, documentFont?: string): AxisAlignedBox | undefined {
+  return paintBounds(node, parentTransform, documentFont)
 }
 
-function paintBounds(node: SceneNode, parentTransform?: SceneTransform): AxisAlignedBox | undefined {
+function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): AxisAlignedBox | undefined {
   const transform = composedTransform(parentTransform, node.transform)
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
   let local: AxisAlignedBox | undefined
@@ -619,14 +723,14 @@ function paintBounds(node: SceneNode, parentTransform?: SceneTransform): AxisAli
   } else if (node.kind === 'text') {
     // nodeWorldBounds already uses the retained occupied band/offset. Apply
     // the transform only once, after optional text stroke expansion.
-    local = nodeWorldBounds({ ...node, transform: undefined })
+    local = nodeWorldBounds({ ...node, transform: undefined }, documentFont)
     const extent = paintedStrokeExtent(node.paint, false)
     if (!local || extent === undefined) return undefined
     return paintedBox(local, extent, node.paint.vectorEffect === 'non-scaling-stroke', transform)
   } else if (node.kind === 'group') {
     for (const child of node.children) {
       if (child.node.kind === 'document' && child.node.nonPaint) continue
-      const bounds = paintBounds(child.node, transform)
+      const bounds = paintBounds(child.node, transform, documentFont)
       if (!bounds) return undefined
       local = unionSceneBounds(local, bounds)
     }

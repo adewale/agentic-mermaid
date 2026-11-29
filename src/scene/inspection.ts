@@ -150,7 +150,8 @@ export interface NativePaintEntry {
   readonly conditional?: boolean
   readonly groupOpacity?: number
 }
-export type PaintInspectionHeader = Pick<SceneDoc, 'family' | 'width' | 'height'>
+/** `colors.font` names the document face, which text paint bounds enclose. */
+export type PaintInspectionHeader = Pick<SceneDoc, 'family' | 'width' | 'height'> & { readonly colors?: Readonly<Partial<SceneDoc['colors']>> }
 
 const ownedAncestors = new WeakSet<readonly SceneOwner[]>()
 const emptyAncestors: readonly SceneOwner[] = Object.freeze([])
@@ -204,6 +205,7 @@ function nativePaintSource(node: Exclude<SceneNode, { kind: 'group' }>): NativeP
 }
 
 function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, native = false) {
+  const documentFont = header.colors?.font
   const primitives: ScenePaintGeometry[] = []
   const coverage = { measured: 0, unmeasured: 0, nonPainting: 0, preparedText: 0, fallbackText: 0 }
   const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): void => {
@@ -213,7 +215,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     const [a, b, c, d, e, f] = parent ?? IDENTITY_MATRIX
     const parentTransform: SceneTransform | undefined = parent || node.transform ? { kind: 'matrix', a, b, c, d, e, f } : undefined
     const matrix = !parent && !node.transform ? IDENTITY_PAINT_MATRIX : Object.freeze(composeMatrices(parent ?? IDENTITY_MATRIX, transformMatrix(node.transform)))
-    const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform)
+    const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)
     const measured = !!bounds && finite(bounds)
     const status = hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured'
     const primitive: ScenePaintGeometry = Object.freeze({

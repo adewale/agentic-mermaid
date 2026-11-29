@@ -20,6 +20,8 @@ import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.
 import { Resvg } from '@resvg/resvg-js'
 import { join } from 'node:path'
 import { createTextMeasurementExecution, withTextMeasurementExecution, type ProfileTextMeasurementInput } from '../text-measurement-profile.ts'
+import { drawNative } from '../scene/native-drawing.ts'
+import type { DrawingProducer } from '../scene/drawing.ts'
 
 beforeAll(() => renderedTextReady())
 const typography = { fontSize: 18, fontWeight: 600 }
@@ -464,10 +466,82 @@ describe('prepared text at the graphical boundary', () => {
     const block = preparePixelText('WIDE\nSECOND\nTHIRD', { fontSize: 24, fontWeight: 800, letterSpacing: 2 })
     const node = marks.text({ id: 'label', role: 'label', text: block.text, block, x: 100, y: 100, fontSize: 24, anchor: 'middle', paint: {}, transform: { kind: 'rotate', angle: 90, cx: 100, cy: 100 } })
     const bounds = nodeWorldBounds(node)!
+    const flat = nodeWorldBounds({ ...node, transform: undefined })!
     expect(bounds.x1 - bounds.x0).toBeCloseTo(3 * 24 * 1.3)
-    expect(bounds.y1 - bounds.y0).toBeCloseTo(block.width)
+    expect(flat.y1 - flat.y0).toBeCloseTo(3 * 24 * 1.3)
+    expect(bounds.y1 - bounds.y0).toBeCloseTo(flat.x1 - flat.x0)
+    expect(flat.x1 - flat.x0).toBeGreaterThanOrEqual(block.width)
     expect(node.fontWeight).toBe(800)
     expect(node.letterSpacing).toBe(2)
+  })
+})
+
+describe('certified text bounds enclose bundled glyph ink', () => {
+  const fontFiles = ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'Inter-Bold.ttf', 'Caveat.ttf', 'EBGaramond.ttf', 'ArchitectsDaughter.ttf', 'ShareTechMono.ttf', 'DejaVuSans.ttf', 'DejaVuSans-Bold.ttf']
+    .map(file => join(import.meta.dir, '..', '..', 'assets', 'fonts', file))
+  interface InkCase { id: string; text: string; block: ReturnType<typeof preparePixelText>; fontStyle?: 'italic' }
+  /** Draw each case through the native writer in a cell of its own and count
+   * raster ink pixels whose cell lies wholly outside the text's certified
+   * paint bounds (a sample may cover only part of a pixel). */
+  function inkOutsideBounds(font: string, cases: readonly InkCase[]): { outside: Record<string, number>; inked: number } {
+    const cell = { width: 360, height: 150 }, columns = 4
+    const width = cell.width * columns, height = cell.height * Math.ceil(cases.length / columns)
+    const colors = { bg: '#fff', fg: '#111', font }, context = { positioned: { width, height }, colors, resolved: { renderOptions: {} } }
+    const at = (index: number) => ({ x: (index % columns) * cell.width + 110, y: Math.floor(index / columns) * cell.height + 75 })
+    const producer: DrawingProducer = factory => ({ family: 'flowchart', width, height, transparent: true, colors, parts: [
+      factory.documentOpen({ id: 'root', width, height, colors, transparent: true, font, hasMonoFont: false }, `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="font-family:'${font}'">`),
+      ...cases.map((ink, index) => factory.text({ id: ink.id, role: 'label', text: ink.text, block: ink.block, ...at(index), fontSize: ink.block.fontSize, anchor: 'start', ...(ink.fontStyle ? { fontStyle: ink.fontStyle } : {}), paint: { fill: '#111' } })),
+      factory.documentClose(),
+    ] })
+    const { svg, paint } = drawNative(producer, context as never, 'flowchart')
+    const raster = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Inter' } }).render()
+    const pixels = raster.pixels
+    const outside: Record<string, number> = {}
+    let inked = 0
+    cases.forEach((ink, index) => {
+      const bounds = paint.primitives.find(primitive => primitive.id === ink.id)!.bounds!
+      const left = (index % columns) * cell.width, top = Math.floor(index / columns) * cell.height
+      let count = 0
+      for (let y = top; y < top + cell.height; y++) for (let x = left; x < left + cell.width; x++) {
+        if (pixels[(y * raster.width + x) * 4 + 3] === 0) continue
+        inked++
+        if (x + 1 <= bounds.x0 || x >= bounds.x1 || y + 1 <= bounds.y0 || y >= bounds.y1) count++
+      }
+      outside[ink.id] = count
+    })
+    return { outside, inked }
+  }
+
+  it('host-shaped bold j bounds enclose its stretched fitted ink', () => {
+    // Inter Bold j: advance 555/2048em, outline x -50..443. A host
+    // measurement of 18.72px fits it to textLength 18.72 at 48px, which
+    // stretches the glyph and its negative left bearing by 1.44.
+    const measurement = createTextMeasurementExecution({ id: 'test:inter-bold-ink', version: '1.0.0', measure: () => 18.72 }, 'Inter')!
+    const block = withTextMeasurementExecution(measurement, () => preparePixelText('<b>j</b>', { fontSize: 48, fontWeight: 400 }))
+    expect(block.width).toBe(18.72)
+    const { outside, inked } = inkOutsideBounds('Inter', [{ id: 'bold-j', text: '<b>j</b>', block }])
+    expect(inked).toBeGreaterThan(0)
+    expect(outside).toEqual({ 'bold-j': 0 })
+  })
+
+  // The glyphs each face draws furthest past its fitted advance, box top or
+  // bottom: descender hooks (j J g), wide bracket and quote strokes in the
+  // script faces, accented capitals and tails at both ends of a line.
+  const samples = ['j', 'J', '[', "'", 'jJ', 'Jf', '^{', 'if', '{g', 'Wj', 'Ky', '4W', ',#', ']*', 'A_', 'Tk', 'Hello jig', 'ÅĥîĢ']
+  it.each(['Inter', 'DejaVu Sans', 'Caveat', 'EB Garamond', 'Architects Daughter', 'Share Tech Mono'])('%s ink stays inside certified bounds across weights, italic, monospace and host stretch', font => {
+    const wide = createTextMeasurementExecution({ id: 'test:wide-host', version: '1.0.0', measure: ({ text, fontSize }) => (text.length * 0.9 + 0.2) * fontSize }, font)!
+    const cases: InkCase[] = []
+    for (const fontWeight of [400, 700]) for (const fontStyle of [undefined, 'italic'] as const) for (const text of samples) {
+      const tag = `${fontWeight}${fontStyle ? 'i' : ''}:${text}`
+      cases.push({ id: `p:${tag}`, text, block: preparePixelText(text, { fontSize: 40, fontWeight, display: 'literal' }), ...(fontStyle ? { fontStyle } : {}) })
+    }
+    for (const text of ['j', 'Jf', '[l', "''"]) {
+      cases.push({ id: `mono:${text}`, text, block: preparePixelText(text, { fontSize: 40, fontWeight: 400, display: 'literal', monospace: true }) })
+      cases.push({ id: `wide:${text}`, text, block: withTextMeasurementExecution(wide, () => preparePixelText(text, { fontSize: 40, fontWeight: 400, display: 'literal' })) })
+    }
+    const { outside, inked } = inkOutsideBounds(font, cases)
+    expect(inked).toBeGreaterThan(0)
+    expect(Object.entries(outside).filter(([, count]) => count > 0)).toEqual([])
   })
 })
 
