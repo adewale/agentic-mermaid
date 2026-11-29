@@ -62,7 +62,10 @@ bounded before canvas arithmetic.
 Safe `themeVariables.radar.*` fields are also wired and diagnosed: axis/graticule colors
 and stroke widths, axis/legend font sizes, curve/graticule opacity, curve stroke width,
 and legend box size. Global `themeVariables.fontSize`, `themeVariables.titleColor`, and
-`cScale0..11` control the measured title and curve palette. Invalid color values
+`cScale0..11` control the measured title and curve palette. Derived curve colors
+(`src/radar/colors.ts`) take evenly spaced members of the shared categorical hue wheel,
+so overlapping areas differ in hue rather than only in shade (a single curve keeps the
+accent); authored `cScaleN` colors stay exact. Invalid color values
 produce a named `INVALID_THEME_COLOR` error before rendering; unknown or
 out-of-budget non-color fields produce `INEFFECTIVE_CONFIG` rather than silently vanishing.
 An explicit `themeVariables.radar.axisColor` remains authoritative for spokes and labels;
