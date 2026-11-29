@@ -158,6 +158,84 @@ describeBrowser('editor theme switcher re-themes the diagram, never the chrome',
     await page.close()
   }, 60_000)
 
+  test('changing page colour mode preserves the verified Blueprint SVG and export', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' })
+    await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
+    await pickTheme(page, '')
+    await page.click('#style-dropdown-btn')
+    await page.click('.theme-dropdown-item[data-style="blueprint"]')
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
+    // Snapshot the verified render, then compare against it straight after
+    // each toggle, inside the click task (a synchronous revocation, as
+    // scheduleRender does, cannot recover before the read), and again once
+    // deferred work has run (a re-render queued for a later frame or timer
+    // would replace the node or clear the digest).
+    await page.evaluate(() => {
+      const preview = document.getElementById('preview-inner')!
+      const svg = preview.querySelector('svg')!
+      Object.assign(window, { __verified: { digest: preview.dataset.sharedRequestDigest, svg, markup: svg.outerHTML } })
+    })
+    const toggle = () => page.evaluate(async () => {
+      const verified = (window as any).__verified
+      const read = () => {
+        const preview = document.getElementById('preview-inner')!
+        const svg = preview.querySelector('svg')
+        return {
+          scheme: document.documentElement.dataset.scheme,
+          sameVerifiedRequest: !!verified.digest && preview.dataset.sharedRequestDigest === verified.digest,
+          exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
+          sameSvgNode: svg === verified.svg,
+          sameArtwork: svg?.outerHTML === verified.markup,
+        }
+      }
+      document.getElementById('dark-light-btn')!.click()
+      const immediate = read()
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 500)))
+      return { immediate, settled: read() }
+    })
+    const preserved = { sameVerifiedRequest: true, exportEnabled: true, sameSvgNode: true, sameArtwork: true }
+
+    expect(await toggle()).toEqual({ immediate: { scheme: 'dark', ...preserved }, settled: { scheme: 'dark', ...preserved } })
+    expect(await toggle()).toEqual({ immediate: { scheme: 'light', ...preserved }, settled: { scheme: 'light', ...preserved } })
+    await page.close()
+  }, 60_000)
+
+  test('a palette change keeps the preview and settings swatches on rendered Blueprint colours', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
+    const verified = () => page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
+    // Inherited swatch labels for slots with no override (src/scene/style-registry.ts
+    // Blueprint, src/palette-catalog.ts tokyo-night): the palette paints over
+    // Blueprint, slots it leaves unset keep Blueprint's colour.
+    const swatches = () => page.evaluate(() => Object.fromEntries(['bg', 'surface'].map(key =>
+      [key, document.getElementById(`cfg-${key}-label`)!.textContent!.toLowerCase()])))
+    await page.click('#style-dropdown-btn')
+    await page.click('.theme-dropdown-item[data-style="blueprint"]')
+    await pickTheme(page, 'tokyo-night')
+    await verified()
+    expect(await swatches()).toEqual({ bg: '#1a1b26', surface: '#1c4a78' })
+    // Leaving tokyo-night for Default hands the colours back to Blueprint.
+    // Until the renderer says what that looks like, the preview must keep the
+    // last rendered picture (with export revoked), never a guessed colour set.
+    await page.click('#theme-dropdown-btn')
+    const before = await page.evaluate(() => {
+      const preview = document.getElementById('preview-inner')!
+      const artwork = preview.querySelector('svg')!.outerHTML
+      document.querySelector<HTMLElement>('.theme-dropdown-item[data-theme=""]')!.click()
+      return {
+        artwork,
+        sameArtwork: preview.querySelector('svg')!.outerHTML === artwork,
+        exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
+        bgSwatch: document.getElementById('cfg-bg-label')!.textContent!.toLowerCase(),
+      }
+    })
+    expect({ ...before, artwork: undefined }).toEqual({ artwork: undefined, sameArtwork: true, exportEnabled: false, bgSwatch: '#1a1b26' })
+    await verified()
+    expect(await page.evaluate(() => document.querySelector('#preview-inner svg')!.outerHTML)).not.toBe(before.artwork)
+    expect(await swatches()).toEqual({ bg: '#123a63', surface: '#1c4a78' })
+    await page.close()
+  }, 60_000)
+
   test('verification is the authority gate for export, copy, and share links', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
