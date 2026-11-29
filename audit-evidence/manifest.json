@@ -69,5 +69,60 @@
         "captureLayout": true
       }
     ]
+  },
+  {
+    "id": "paint",
+    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
+    "head": "568eb93e4452fd9ff55dcac52129d13d0d4479d0",
+    "fixtures": [
+      {
+        "id": "authored-paint",
+        "title": "Nested authored surfaces, dashes and elliptical corners",
+        "source": "flowchart LR\nsubgraph outer [Dispatch]\n  subgraph inner [Work queue]\n    A[Ready] --> B[Running]\n  end\n  C[Done]\n  B --> C\nend\nclassDef panel fill:#e4f3ed,stroke:#176648,stroke-width:3px,color:#154d37\nclass inner panel\nstyle outer fill:#f1f4fa,stroke:#355582,stroke-width:3px\nclassDef task fill:#ffd36c,stroke:#7b470e,stroke-width:3px,stroke-dasharray:6 4\nclass A task\nstyle B fill:#cbdff9,stroke:#285a96,stroke-width:3px,rx:18px,ry:8px\n",
+        "cue": "Inspect nested green/grey surfaces, Ready dash gaps and Running corner showing the group fill; unstyled Done remains a control.",
+        "renderOptions": {},
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "translucent-groups",
+        "title": "Translucent group header and body share one composition",
+        "source": "flowchart LR\nsubgraph P [Night shift]\n  subgraph G [Pale overlay]\n    A[Ready] --> B[Running]\n  end\nend\nstyle P fill:#19212a,stroke:#36485b,stroke-width:3px\nstyle G fill:#ffffff10,stroke:#9baab8,stroke-width:2px\n",
+        "cue": "Inspect pale nested overlay against its dark parent: header and body compose once, with automatically legible title ink. This is a named PNG witness, not arbitrary external CSS proof.",
+        "renderOptions": {},
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "sketch-radii",
+        "title": "Sketch output honors distinct vertical corner radii",
+        "source": "flowchart LR\nA[Square] --> B[Shallow] --> C[Round]\nclassDef outline fill:none,stroke:#225544,stroke-width:3px,rx:17\nclass A,B,C outline\nstyle A ry:0\nstyle B ry:2\nstyle C ry:17\n",
+        "cue": "Compare Square ry0, Shallow ry2 and Round ry17; all have rx17. Independent typed/ink checks validate intrinsic and partial-border controls separately.",
+        "renderOptions": {
+          "style": "hand-drawn",
+          "seed": 7651
+        },
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "zm2550",
+        "title": "Exact reported group paint",
+        "source": "flowchart TD\nsubgraph one [First Title]\n  A-->B\nend\nstyle one fill:#fdd,stroke:#f00,stroke-width:3px\n",
+        "cue": "Inspect authored group fill and border in the exact upstream source; identities and labels remain intact.",
+        "renderOptions": {},
+        "pngScale": 2,
+        "captureLayout": true
+      },
+      {
+        "id": "zm2551",
+        "title": "Exact reported node outline paint",
+        "source": "flowchart LR\nA\nB\nstyle A fill:#ff0,stroke-dasharray:5 5\nstyle B rx:10,ry:10\n",
+        "cue": "Inspect node dashes and authored corner intent in the exact upstream source. Relative units have explicit fallback warnings; this input exercises supported absolute values.",
+        "renderOptions": {},
+        "pngScale": 2,
+        "captureLayout": true
+      }
+    ]
   }
 ]
