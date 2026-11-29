@@ -14,10 +14,14 @@ export interface ExactJsonRpcId { sentinel: string; raw: string }
  *
  * Only an individual request object's `id` is protected: nested `params.id`
  * values remain ordinary application data. Direct batch-item ids are included.
+ * Stdio may opt into protecting a cancellation notification's params.requestId;
+ * fractional targets are protected too so identity validation sees their exact value.
  */
-export function preserveExactJsonRpcIds(body: string): { body: string; ids: ExactJsonRpcId[] } {
-  const replacements: Array<ExactJsonRpcId & { start: number; end: number }> = []
-  const stack: Array<'{' | '['> = []
+export function preserveExactJsonRpcIds(body: string, options: { cancellationTarget?: boolean } = {}): { body: string; ids: ExactJsonRpcId[] } {
+  const candidates: Array<{ raw: string; start: number; end: number }> = []
+  const strings = new Set<string>()
+  const stack: Array<{ kind: '{' | '['; key?: string }> = []
+  let property: string | undefined
   let i = 0
   const stringEnd = (start: number): number => {
     let j = start + 1
@@ -34,32 +38,59 @@ export function preserveExactJsonRpcIds(body: string): { body: string; ids: Exac
       const end = stringEnd(i)
       let key: unknown
       try { key = JSON.parse(body.slice(i, end)) } catch { i = end; continue }
-      const rpcObject = (stack.length === 1 && stack[0] === '{')
-        || (stack.length === 2 && stack[0] === '[' && stack[1] === '{')
+      if (typeof key === 'string') strings.add(key)
+      const rpcObject = (stack.length === 1 && stack[0]!.kind === '{')
+        || (stack.length === 2 && stack[0]!.kind === '[' && stack[1]!.kind === '{')
       let cursor = end
       while (/\s/.test(body[cursor] ?? '')) cursor++
-      if (rpcObject && key === 'id' && body[cursor] === ':') {
+      if (body[cursor] === ':') property = typeof key === 'string' ? key : undefined
+      const cancellationTarget = options.cancellationTarget && stack.length === 2
+        && stack[0]!.kind === '{' && stack[1]!.kind === '{' && stack[1]!.key === 'params' && key === 'requestId'
+      if (((rpcObject && key === 'id') || cancellationTarget) && body[cursor] === ':') {
         cursor++
         while (/\s/.test(body[cursor] ?? '')) cursor++
         const number = body.slice(cursor).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/)?.[0]
-        if (number && isIntegerNumberToken(number) && !isSafelyRoundTrippableInteger(number)) {
-          let sentinel = `__agentic_mermaid_exact_id_${replacements.length}__`
-          while (body.includes(sentinel)) sentinel += '_'
-          replacements.push({ sentinel, raw: number, start: cursor, end: cursor + number.length })
+        if (number && (cancellationTarget || isIntegerNumberToken(number)) && !isSafelyRoundTrippableInteger(number)) {
+          candidates.push({ raw: number, start: cursor, end: cursor + number.length })
         }
       }
       i = end
       continue
     }
-    if (ch === '{' || ch === '[') stack.push(ch)
+    if (ch === '{' || ch === '[') { stack.push({ kind: ch, key: property }); property = undefined }
     else if (ch === '}' || ch === ']') stack.pop()
     i++
   }
+  // Decode every string before choosing sentinels, including strings after a
+  // duplicate ID field; JSON's final value must never inherit an earlier ID.
+  const replacements = candidates.map((candidate, index) => {
+    let sentinel = `__agentic_mermaid_exact_id_${index}__`
+    while (body.includes(sentinel) || strings.has(sentinel)) sentinel += '_'
+    return { ...candidate, sentinel }
+  })
   let protectedBody = body
   for (const replacement of replacements.slice().reverse()) {
     protectedBody = protectedBody.slice(0, replacement.start) + JSON.stringify(replacement.sentinel) + protectedBody.slice(replacement.end)
   }
   return { body: protectedBody, ids: replacements.map(({ sentinel, raw }) => ({ sentinel, raw })) }
+}
+
+/** Connection identity is independent of temporary wire sentinels. Decimal
+ * coefficient/exponent normalization preserves unsafe integers without expanding
+ * large exponents or rounding through Number. String IDs remain a separate domain. */
+export function jsonRpcIdKey(id: number | string | undefined, exactIds: readonly ExactJsonRpcId[] = []): string | undefined {
+  if (id === undefined) return undefined
+  const exact = typeof id === 'string' ? exactIds.find(entry => entry.sentinel === id) : undefined
+  if (typeof id === 'string' && !exact) return `string:${id}`
+  const token = exact?.raw ?? String(id)
+  if (!Number.isFinite(Number(token))) return undefined
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(token)
+  if (!match) return undefined
+  const digits = `${match[2]}${match[3] ?? ''}`.replace(/^0+/, '')
+  if (digits === '') return 'number:0'
+  const coefficient = digits.replace(/0+$/, '')
+  const exponent = BigInt(match[4] ?? '0') - BigInt((match[3] ?? '').length) + BigInt(digits.length - coefficient.length)
+  return exponent < 0n ? undefined : `number:${match[1]}${coefficient}e${exponent}`
 }
 
 function isIntegerNumberToken(token: string): boolean {
