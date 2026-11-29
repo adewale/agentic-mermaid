@@ -626,6 +626,20 @@ describe('layoutArchitectureDiagram', () => {
     expect(right).toBeLessThan(Math.min(...members.filter(node => node.shape !== 'circle').map(node => node.w)))
   })
 
+  // mermaid#6194: six bidirectional relations authored on vCenter's right
+  // side shared one contact and one trunk, so no relation could be followed
+  // past the trunk. Each now takes its own contact along that side, facing
+  // its other end where it can (CNode 3, straight across, stays straight).
+  it('gives mermaid#6194\'s relations on one side of vCenter their own contacts and runs', () => {
+    const source = collectSamples().find(sample => sample.id === 'fixture/mermaid-6194.mmd')!.source
+    const { layout: projected } = layoutMermaidWithReceipt(source)
+    const quality = measureQuality(projected)
+    expect([quality.edgeCrossings, quality.routeContacts?.overlaps]).toEqual([0, 0])
+    const into = projected.edges.filter(edge => edge.to === 'vcenter_server')
+    expect(new Set(into.map(edge => edge.path.at(-1)!.join())).size).toBe(6)
+    expect(into.find(edge => edge.from === 'cnode3')!.path).toHaveLength(2)
+  })
+
   // mermaid#6519: the junction's route into Service C priced its crossings
   // against the other relations' first-pass routes. One of them moved in the
   // second pass, so the route took a 2,653px loop under the whole drawing to

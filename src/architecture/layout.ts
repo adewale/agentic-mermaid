@@ -271,6 +271,44 @@ export function layoutArchitectureDiagram(
       if (alignmentFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-alignments', violations: alignmentFailures }])
     }
 
+    // Relations from different sources arriving on one side of one service
+    // each take their own contact along that side, in the order of their
+    // sources, so a reader can follow each back (mermaid#6194: six
+    // bidirectional relations into vCenter's right side drew one trunk).
+    // Relations leaving one contact fan out from it and keep sharing it, as
+    // does a side too short for a contact pitch each.
+    const spread: Array<{ source?: number; target?: number }> = diagram.edges.map(() => ({}))
+    const sharedSides = new Map<string, Array<{ index: number; end: 'source' | 'target' }>>()
+    diagram.edges.forEach((edge, index) => {
+      if (edge.source.id === edge.target.id) return
+      for (const end of ['target'] as const) {
+        const endpoint = edge[end]
+        if (endpoint.boundary === 'group' || !serviceBounds.has(endpoint.id)) continue
+        const key = `${endpoint.id}:${endpoint.side}`
+        sharedSides.set(key, [...sharedSides.get(key) ?? [], { index, end }])
+      }
+    })
+    for (const members of sharedSides.values()) {
+      if (new Set(members.map(member => diagram.edges[member.index]!.source.id)).size < 2) continue
+      const { index, end } = members[0]!, endpoint = diagram.edges[index]![end], bounds = serviceBounds.get(endpoint.id)!
+      const vertical = endpoint.side === 'L' || endpoint.side === 'R', axis = vertical ? 'y' : 'x'
+      const lo = vertical ? bounds.y : bounds.x, length = vertical ? bounds.height : bounds.width
+      const min = lo + SPREAD_CONTACT_MARGIN, max = lo + length - SPREAD_CONTACT_MARGIN
+      if ((members.length - 1) * SPREAD_CONTACT_PITCH > max - min) continue
+      // Each contact sits facing its other end where it can, a pitch from its
+      // neighbours: a relation straight across keeps its straight run.
+      const far = (member: { index: number; end: 'source' | 'target' }): number => {
+        const other = diagram.edges[member.index]![member.end === 'source' ? 'target' : 'source']
+        const box = serviceBounds.get(other.id) ?? junctionBounds.get(other.id)
+        return box ? box[axis] + (vertical ? box.height : box.width) / 2 : lo + length / 2
+      }
+      const ordered = members.toSorted((a, b) => far(a) - far(b) || a.index - b.index)
+      const at = ordered.map(member => Math.min(max, Math.max(min, far(member))))
+      for (let rank = 1; rank < at.length; rank++) at[rank] = Math.max(at[rank]!, at[rank - 1]! + SPREAD_CONTACT_PITCH)
+      for (let rank = at.length - 1; rank >= 0; rank--) at[rank] = Math.min(at[rank]!, rank + 1 < at.length ? at[rank + 1]! - SPREAD_CONTACT_PITCH : max)
+      ordered.forEach((member, rank) => { spread[member.index]![member.end] = at[rank] })
+    }
+    const spreadSide = (end: ArchitectureEndpoint): boolean => diagram.edges.some((edge, index) => edge.target === end && spread[index]!.target !== undefined)
     const routeOnce = (drawnFor: (index: number) => readonly Point[][], apartFor: (index: number, routed: readonly PositionedArchitectureEdge[]) => readonly Point[][] = () => []) => diagram.edges.reduce<PositionedArchitectureEdge[]>((routed, edge, index) => (routed.push(
       routeArchitectureEdge(
         edge,
@@ -285,6 +323,7 @@ export function layoutArchitectureDiagram(
         drawnFor(index),
         labelPadding,
         apartFor(index, routed),
+        spread[index],
       )), routed), [])
     // A detour should not cross the other relations. Route once without them,
     // then route again knowing every other relation's route: only detours
@@ -302,13 +341,62 @@ export function layoutArchitectureDiagram(
       const others = first.map(edge => edge.points)
       const contact = (end: ArchitectureEndpoint): string => `${end.boundary ?? 'item'}:${end.id}:${end.side}`
       const sharesContact = (a: ArchitectureDiagram['edges'][number], b: ArchitectureDiagram['edges'][number]): boolean =>
-        [a.source, a.target].some(end => [b.source, b.target].some(other => contact(end) === contact(other)))
+        [a.source, a.target].some(end => !spreadSide(end) && [b.source, b.target].some(other => contact(end) === contact(other)))
       const pass = (others: readonly Point[][]) => routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
         routed.filter((_, other) => !sharesContact(diagram.edges[index]!, diagram.edges[other]!)).map(edge => edge.points))
       const second = pass(others)
       return pass(second.map(edge => edge.points))
     }
-    const edges = routeEdges()
+    let edges = routeEdges()
+    // A side whose spread contacts leave an arrival more than its one turn
+    // (no lane for it beside its neighbours, so it detours: mermaid#6194's
+    // iscsiHead --> veeam in status-dashboard), or two arrivals on one line
+    // (cnode1 and cnode6 in chalkboard), keeps its one shared contact.
+    const runsTogether = (a: Point[], b: Point[]): boolean => a.some((p, i) => i > 0 && b.some((q, k) => {
+      if (k === 0) return false
+      const p0 = a[i - 1]!, q0 = b[k - 1]!
+      const vertical = p0.x === p.x && q0.x === q.x && p.x === q.x, horizontal = p0.y === p.y && q0.y === q.y && p.y === q.y
+      if (!vertical && !horizontal) return false
+      const axis = vertical ? 'y' : 'x'
+      return Math.min(Math.max(p0[axis], p[axis]), Math.max(q0[axis], q[axis])) - Math.max(Math.min(p0[axis], p[axis]), Math.min(q0[axis], q[axis])) > ROUTE_EPSILON
+    }))
+    let respread = false
+    for (const members of sharedSides.values()) {
+      const moved = members.filter(member => spread[member.index]!.target !== undefined)
+      if (!moved.some((member, i) => edges[member.index]!.points.length > 4 || moved.slice(i + 1).some(other => runsTogether(edges[member.index]!.points, edges[other.index]!.points)))) continue
+      for (const member of members) delete spread[member.index]!.target
+      respread = true
+    }
+    if (respread) edges = routeEdges()
+    // Two arrivals at spread contacts of one side that each turn once onto
+    // their contact cross when the router laid their lanes out of nesting
+    // order (mermaid#6194 in accessible-high-contrast). Swapping the two
+    // lanes, when that removes their crossing and adds none elsewhere,
+    // nests them.
+    const lanePair = (a: Point[], b: Point[]): boolean => a.length === 4 && b.length === 4
+      && a[1]!.y === a[0]!.y && a[2]!.y === a[3]!.y && a[1]!.x === a[2]!.x && b[1]!.y === b[0]!.y && b[2]!.y === b[3]!.y && b[1]!.x === b[2]!.x
+    const swapped = (a: Point[], x: number): Point[] => [a[0]!, { x, y: a[1]!.y }, { x, y: a[2]!.y }, a[3]!]
+    for (const members of sharedSides.values()) for (const [i, first] of members.entries()) for (const second of members.slice(i + 1)) {
+      const a = edges[first.index]!, b = edges[second.index]!
+      if (spread[first.index]!.target === undefined || spread[second.index]!.target === undefined || !lanePair(a.points, b.points)) continue
+      const routes = edges.map(edge => ({ points: edge.points })), involved = new Set([first.index, second.index])
+      const before = countPolylineCrossings(routes, involved)
+      if (before === 0) continue
+      const pa = swapped(a.points, b.points[1]!.x), pb = swapped(b.points, a.points[1]!.x)
+      routes[first.index] = { points: pa }; routes[second.index] = { points: pb }
+      if (countPolylineCrossings(routes, involved) >= before) continue
+      // Each swapped lane clears what the router keeps the route clear of.
+      const clear = (index: number, points: Point[]): boolean => {
+        const edge = diagram.edges[index]!
+        return routeClearsObstacles(points, architectureRouteObstacles(edge, servicesById, flatGroups, services, junctionBounds, labelPadding))
+          && !runsAlongFrame(points, ancestorFrameLines(edge, servicesById, flatGroups, junctionBounds))
+      }
+      if (!clear(first.index, pa) || !clear(second.index, pb)) continue
+      if (edges.some((edge, index) => !involved.has(index) && (runsTogether(pa, edge.points) || runsTogether(pb, edge.points)))) continue
+      a.points = pa; b.points = pb
+      if (a.labelPosition) a.labelPosition = edgeMidpoint(pa)
+      if (b.labelPosition) b.labelPosition = edgeMidpoint(pb)
+    }
     edges.forEach((edge, index) => { edge.labelBlock = edgeText[index] })
     separateEdgeLabels(edges, services, metrics)
 
@@ -1431,6 +1519,7 @@ function routeArchitectureEdge(
   drawn: readonly Point[][],
   labelPadding: number,
   apart: readonly Point[][] = [],
+  spread: { source?: number; target?: number } = {},
 ): PositionedArchitectureEdge {
   const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById, labelPadding)
   const strips = titleStrips(groups, services, junctionsById)
@@ -1513,7 +1602,7 @@ function routeArchitectureEdge(
     if (extended && extended !== points && routeClearsObstacles(extended, obstacles)) points = extended
     return { source, target, points }
   }
-  let { source, target, points } = routeFrom({})
+  let { source, target, points } = routeFrom(spread)
   // A `{group}` contact may sit anywhere along its group's side. When the
   // default contact puts this route on another relation's line, slide each
   // group contact to the clear place with the fewest crossings, then bends
@@ -1585,6 +1674,8 @@ interface RouteObstacle extends Bounds {
 }
 
 const ROUTE_CLEARANCE = 6
+/** Contacts several relations take along one side of one service. */
+const SPREAD_CONTACT_PITCH = 6, SPREAD_CONTACT_MARGIN = 6
 /** How far a route crossing a header band keeps from the title's text. */
 const TITLE_CLEARANCE = 2 * ROUTE_CLEARANCE
 const ROUTE_BEND_COST = 1e4
@@ -1948,6 +2039,7 @@ function resolveEndpoint(
   const serviceBoundsEntry = serviceBounds.get(endpoint.id)
   if (serviceBoundsEntry) {
     const anchor = rectAnchor(serviceBoundsEntry, endpoint.side)
+    if (along !== undefined) anchor[endpoint.side === 'L' || endpoint.side === 'R' ? 'y' : 'x'] = along
     return { anchor, exit: movePoint(anchor, endpoint.side, Math.max(EDGE_EXIT_GAP, lead)) }
   }
 
