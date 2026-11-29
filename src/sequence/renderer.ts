@@ -150,7 +150,11 @@ export function lowerSequenceDrawing<T>(
   }
 
   // 2. Lifelines (dashed vertical lines from actor to bottom)
-  const visibleSpans = messageLabelOcclusion(diagram.messages)
+  // A fragment's section conditions (`[Alice to John]`) clear the lifelines
+  // and activation bars under them like message captions; its title sits on
+  // the opaque header tab painted above them.
+  const visibleSpans = messageLabelOcclusion(diagram.messages, diagram.blocks.flatMap(block => block.dividers.flatMap((divider, index) =>
+    divider.label && divider.labelPosition ? [{ key: `${blockSceneIds.get(block)!}:divider#${index}:label`, bounds: divider.labelPosition.bounds }] : [])))
   const externalActors = new Set(diagram.actors.filter(actor => actor.external).map(actor => actor.id))
   for (const lifeline of diagram.lifelines) {
     if (externalActors.has(lifeline.actorId)) continue

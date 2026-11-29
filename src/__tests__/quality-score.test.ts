@@ -89,8 +89,10 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // Wardley #15's "Commodity" clear of the annotation legend and #18's caption
 // leaders clear of notes and the "[buy]" tag, Timeline #5's rail stopping at
 // section titles (since 66a46c528), XY #5's point labels off the series
-// line (since 91f3aba03), and Wardley #6's and #18's captions clear of their
-// own component's dependency lines (since 73c09bee8).
+// line (since 91f3aba03), Wardley #6's and #18's captions clear of their
+// own component's dependency lines (since 73c09bee8), and Sequence #27-#29's
+// section conditions ("[Alice to John]", "[Network timeout]") clear of the
+// lifelines that ran through them.
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 const over = (text: string, role: string, owner: string) => `text-over-mark: ${JSON.stringify(text)} over ${role} ${JSON.stringify(owner)}`
@@ -112,6 +114,9 @@ test.each([
   ['official/zenuml:zenuml.md#7', []],
   ['official/gitgraph:gitgraph.md#9', []],
   ['official/gitgraph:gitgraph.md#11', []],
+  ['official/sequence:sequenceDiagram.md#27', []],
+  ['official/sequence:sequenceDiagram.md#28', []],
+  ['official/sequence:sequenceDiagram.md#29', []],
 ] as const satisfies ReadonlyArray<readonly [string, readonly string[]]>)('%s: covered text', (id, expected) => {
   const source = official.get(id)!
   const { painting } = paint(source)
