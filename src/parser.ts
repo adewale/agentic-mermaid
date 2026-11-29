@@ -139,7 +139,7 @@ function expandInlineHeaderStatements(lines: string[]): string[] {
 export function splitInlineHeaderStatements(line: string): { header: string; statements: string[] } | undefined {
   if (!line.includes(';')) return undefined
   // The header's direction (`graph >`) is not a statement: split after it.
-  const header = line.match(/^(?:(?:graph|flowchart|swimlane)(?:[ \t]+(?:TD|TB|LR|BT|RL|[<>^v])(?![\w-]))?|stateDiagram(?:-v2)?)(?=$|[\s;])/i)
+  const header = line.match(/^(?:(?:graph|flowchart)(?:[ \t]+(?:TD|TB|LR|BT|RL|[<>^v])(?![\w-]))?|stateDiagram(?:-v2)?)(?=$|[\s;])/i)
   if (!header) return undefined
   const rest = line.slice(header[0].length).trim()
   if (!rest.startsWith(';')) return undefined
@@ -337,7 +337,7 @@ function assertGraphNodeInsertion(graph: MermaidGraph): void {
 }
 
 function parseFlowchart(lines: string[], breaks: ReadonlyArray<readonly number[] | undefined> = [], locationAt?: (index: number, offset: number) => MermaidSyntaxErrorLocation): MermaidGraph {
-  const headerMatch = lines[0]!.match(/^(?:(?:graph|swimlane)\s+(TD|TB|LR|BT|RL|[<>^v])|flowchart(?:\s+(TD|TB|LR|BT|RL|[<>^v]))?)\s*$/i)
+  const headerMatch = lines[0]!.match(/^(?:graph\s+(TD|TB|LR|BT|RL|[<>^v])|flowchart(?:\s+(TD|TB|LR|BT|RL|[<>^v]))?)\s*$/i)
   if (!headerMatch) {
     throw new Error(`Invalid mermaid header: "${lines[0]}". Expected "graph TD", "flowchart LR", "stateDiagram-v2", etc.`)
   }

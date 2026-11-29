@@ -65,8 +65,9 @@ earlier one.
 2. **Misleading routes.** A crossing is clutter; a **contact** lies. Two
    unrelated routes that touch draw a junction that does not exist, and two
    that share a run hide which edge owns it. Placement selection prefers fewer
-   contacts before it reads the objective (mermaid#7822: 32 fewer crossings
-   were not worth 11 shared runs). See section 3 for the full list.
+   contacts before it reads the objective (mermaid#7822 drawn as a
+   flowchart: 32 fewer crossings were not worth 11 shared runs). See section 3
+   for the full list.
 3. **The declared objective**, `compareLayoutPreference` in
    `src/layout/certification.ts`: unreadable titles, then crossings, label
    conflicts, bends, non-canonical endpoint rate, peer balance, area. Candidate

@@ -537,7 +537,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     maturity: 'stable',
     label: 'Flowchart',
     headers: ['flowchart', 'graph'],
-    aliases: ['swimlane'],
     narrower: 'asFlowchart',
     editorDiagramType: 'Flowchart',
     editorLabel: 'Flowchart',
@@ -1479,7 +1478,10 @@ gitGraph LR:
   },
   {
     id: 'swimlane', upstreamId: 'swimlane', maturity: 'beta', label: 'Swimlane',
-    headers: ['swimlane-beta'], narrower: 'asSwimlane',
+    // Bare `swimlane` was the header of Mermaid's unreleased Swimlane preview
+    // (mermaid#7791); 12.2.0 recognises only `swimlane-beta`. Read it as the
+    // lanes its author meant, warn, and write the beta header.
+    headers: ['swimlane-beta'], aliases: ['swimlane'], narrower: 'asSwimlane',
     editorDiagramType: 'Swimlane', editorLabel: 'Swimlane workflow',
     editorDescription: 'Responsibility lanes with source-ordered tasks and directed connections.',
     editorExampleId: 'swimlane-workflow', editorGlyph: 'SL',

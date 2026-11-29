@@ -133,12 +133,25 @@ test('implicit lane identities cannot collide with authored nodes and unsupporte
   expect(serializeMermaid(parsed.value).trimEnd()).toBe(unsafe)
 })
 
-test('the bare upstream graph keyword keeps its established Flowchart identity', () => {
-  const legacy = parseRegisteredMermaid('swimlane LR;A-->B;')
-  expect(legacy.ok && legacy.value.body.kind).toBe('flowchart')
-  expect(renderMermaidSVG('swimlane LR;A-->B;')).toContain('A')
-  const native = parseRegisteredMermaid('swimlane-beta LR;A-->B;')
-  expect(native.ok && native.value.body.kind).toBe('swimlane')
+// mermaid#7822 wrote the unreleased preview's bare `swimlane` header for a
+// real ten-lane process. Read generously, warn on the authored line, write the
+// header pinned Mermaid reads.
+test('the bare swimlane header draws lanes, warns, and serializes as swimlane-beta', () => {
+  const bare = '---\ntitle: Purchasing\n---\nswimlane TD\nsubgraph Requestor\n  A[Request]\nend\nsubgraph Approver\n  B[Approve]\nend\nA --> B'
+  const parsed = parseRegisteredMermaid(bare), beta = parseRegisteredMermaid(bare.replace('swimlane TD', 'swimlane-beta TD'))
+  if (!parsed.ok || !beta.ok) throw new Error('expected both headers to parse')
+  expect(parsed.value.body.kind).toBe('swimlane')
+  expect(serializeMermaid(parsed.value)).toContain('\nswimlane-beta TD\n')
+  expect(serializeMermaid(parsed.value)).toBe(serializeMermaid(beta.value))
+  expect(verifyMermaid(bare).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_bare_header', line: 4 }))
+  expect(layoutMermaid(parsed.value)).toMatchObject({ kind: 'swimlane', groups: [{ id: 'Requestor' }, { id: 'Approver' }] })
+  const native = 'swimlane-beta LR;A-->B;'
+  expect(verifyMermaid(native).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
+  // Preserved source keeps its authored header and still carries the warning.
+  const preserved = 'swimlane LR\nA --> B\nclick A callback'
+  const opaque = parseRegisteredMermaid(preserved)
+  expect(opaque.ok && opaque.value.body).toMatchObject({ kind: 'opaque', family: 'swimlane' })
+  expect(verifyMermaid(preserved).warnings).toContainEqual(expect.objectContaining({ syntax: 'swimlane_bare_header', line: 1 }))
 })
 
 /** Length two orthogonal polylines draw along the same line. */

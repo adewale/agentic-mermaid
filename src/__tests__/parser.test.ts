@@ -70,14 +70,6 @@ describe('parseMermaid – graph header', () => {
     expect(g.edges).toHaveLength(1)
   })
 
-  it('accepts swimlane as a flowchart header alias', () => {
-    const g = parseMermaid('swimlane LR;A-->B;')
-    expect(g.direction).toBe('LR')
-    expect(g.nodes.has('A')).toBe(true)
-    expect(g.nodes.has('B')).toBe(true)
-    expect(g.edges).toHaveLength(1)
-  })
-
   it('parses quoted rectangle labels containing bracket characters', () => {
     const g = parseMermaid('graph TD;A["chimpansen hoppar ()[]"] --> C;')
     expect(g.nodes.get('A')?.label).toBe('chimpansen hoppar ()[]')

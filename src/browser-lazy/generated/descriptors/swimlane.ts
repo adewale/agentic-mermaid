@@ -11,7 +11,9 @@ const descriptorData = Object.freeze({
   "headers": [
     "swimlane-beta"
   ],
-  "aliases": [],
+  "aliases": [
+    "swimlane"
+  ],
   "config": {
     "section": "swimlane",
     "keys": [

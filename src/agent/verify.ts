@@ -48,6 +48,7 @@ import { requirementUnsupportedSyntaxWarnings } from './requirement-body.ts'
 import { classUnsupportedSyntaxWarnings } from './class-body.ts'
 import { ganttUnsupportedSyntaxWarnings } from './gantt-body.ts'
 import { journeyUnsupportedSyntaxWarnings } from './journey-body.ts'
+import { swimlaneUnsupportedSyntaxWarnings } from './swimlane-body.ts'
 import { erUnsupportedSyntaxWarnings } from './er-body.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from './family-router.ts'
@@ -546,6 +547,7 @@ const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalS
   sankey: sankeyUnsupportedSyntaxWarnings,
   sequence: sequenceUnsupportedSyntaxWarnings,
   state: stateUnsupportedSyntaxWarnings,
+  swimlane: swimlaneUnsupportedSyntaxWarnings,
   timeline: timelineUnsupportedSyntaxWarnings,
   xychart: xychartUnsupportedSyntaxWarnings,
 }

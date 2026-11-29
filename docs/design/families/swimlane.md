@@ -13,9 +13,11 @@ their lane. Node shapes, authored edge identities, labels and parentage remain
 part of the graph rather than being flattened into lane captions.
 
 Use `asSwimlane` after parsing and `describeOps('swimlane')` for the current
-operation schema. Unsupported graph syntax stays opaque. The older bare
-`swimlane` graph keyword retains its established Flowchart identity; use the
-beta header to request native responsibility lanes.
+operation schema. Unsupported graph syntax stays opaque. The bare `swimlane`
+header of Mermaid's unreleased Swimlane preview is also read as a Swimlane, as
+its authors meant (mermaid#7822); Mermaid 12.2.0 rejects it, so `verify`
+reports `UNSUPPORTED_SYNTAX` (`swimlane_bare_header`) and canonical output
+writes `swimlane-beta`. See [divergences](../../project/divergences.md).
 
 ## Placement and limitations
 

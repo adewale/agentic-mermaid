@@ -1,6 +1,6 @@
 import { graphLabels } from './graph-labels.ts'
 import type { FamilyOperations } from './families.ts'
-import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, MutationError, ParseError, Result } from './types.ts'
+import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, mutateFlowchart, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
 import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
@@ -24,6 +24,23 @@ export function renderSwimlane(body: SwimlaneBody): string {
 export function mutateSwimlane(body: SwimlaneBody, op: FlowchartMutationOp): Result<SwimlaneBody, MutationError> {
   const result = mutateFlowchart({ kind: 'flowchart', graph: body.graph }, op)
   return result.ok ? ok({ kind: 'swimlane', graph: result.value.graph }) : result
+}
+
+/** Bare `swimlane` was the header of Mermaid's unreleased Swimlane preview
+ * (mermaid#7791). Pinned Mermaid recognises only `swimlane-beta`, so the
+ * authored header is reported on its line; canonical source writes the beta
+ * header. */
+export function swimlaneUnsupportedSyntaxWarnings(canonicalSource: string, authoredLine?: (canonicalLine: number) => string | undefined): LayoutWarning[] {
+  const lines = canonicalSource.split(/\r?\n/)
+  const header = lines.findIndex(line => /^\s*swimlane(?:-beta)?(?=[\s;]|$)/i.test(line))
+  const bare = /^\s*swimlane(?=[\s;]|$)/i
+  if (header < 0 || !bare.test(authoredLine?.(header + 1) ?? lines[header]!)) return []
+  // Preserved (opaque) source keeps its authored header.
+  const written = bare.test(lines[header]!) ? 'the source is preserved as written; use swimlane-beta for upstream portability' : 'canonical serialization writes swimlane-beta'
+  return [{
+    code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_bare_header', line: header + 1,
+    message: `The bare swimlane header is read as a Swimlane diagram. Mermaid 12.2.0 recognises only swimlane-beta and rejects this source; ${written}.`,
+  }]
 }
 
 export const SWIMLANE_SOURCE_HOOKS = {
