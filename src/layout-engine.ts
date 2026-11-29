@@ -60,6 +60,7 @@ import {
   type LinkRankFallback,
   repairInwardEndpointApproaches,
   rerouteEdgesThroughNodes,
+  seatArrivalsOnSourceLanes,
   translateGeometryToNonNegativeOrigin,
 } from './layout/passes/index.ts'
 
@@ -1452,8 +1453,20 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { applyParallelDuplicateLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style, undefined) },
   },
   {
+    id: 'seatArrivalsOnSourceLanes', doc: 'seat a forward arrival that jogs within one slot of its own source lane on that lane, stepping the arrivals ahead of it aside to the least slot pitch, so it runs straight',
+    after: ['applyParallelDuplicateLanes'], mutates: ['edges'],
+    mayChangeMetrics: { bends: 'improve-only', crossings: 'improve-only' },
+    // A seat must survive the route contracts' own merges, so each candidate
+    // is judged by what those contracts make of it on private copies.
+    run: c => {
+      seatArrivalsOnSourceLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.bundled, c.style, (edges, bundled) => {
+        applyRouteContracts({ nodes: c.nodes.map(node => ({ ...node })), edges, groups: c.groups, terminals: terminalAssignment(edges) }, c.graph, bundled, c.style, undefined)
+      })
+    },
+  },
+  {
     id: 'applyRouteContracts', doc: 'classify -> simplify -> straighten (fixed-point) -> certify; FREEZES node geometry',
-    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes'], mutates: ['edges'], freezesNodes: true,
+    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'seatArrivalsOnSourceLanes'], mutates: ['edges'], freezesNodes: true,
     // An uncertified two-point route can still be diagonal or cross a node.
     // Hard/terminal repairs and fewer crossings may cost up to four bends
     // per removed defect. Mere preferred-port or symmetry changes may not.

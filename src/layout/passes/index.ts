@@ -7,6 +7,7 @@ export { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes } from './
 export { alignPortLanes } from './port-lanes.ts'
 export { alignLayerNodes } from './layer-alignment.ts'
 export { bundleEdgePaths } from './edge-bundling.ts'
+export { seatArrivalsOnSourceLanes } from './arrival-slots.ts'
 export { orthogonalizeEdgePoints } from './orthogonalize.ts'
 export { extractEdgesRecursively, keepGroupEndsOffCorners } from './elk-edges.ts'
 export { translateGeometryToNonNegativeOrigin } from '../route-geometry.ts'

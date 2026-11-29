@@ -9,11 +9,18 @@
 // Nothing repairs a misleading merge later: the rubric's indistinct-occurrence
 // check fails certification instead.
 
-import type { Point, PositionedEdge, PositionedNode } from '../../types.ts'
+import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { captionRidesRun, shiftLabel } from '../route-values.ts'
-import { type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
+import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
+import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
+import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
+import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
+import { measureLabelConflicts } from '../label-conflicts.ts'
+import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
+import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { routeClearOfNodes } from './shared.ts'
 
 const FACE_MARGIN = 5
 const EPS = 0.5
@@ -79,6 +86,135 @@ function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: Posi
     restore()
   }
   if (best) seat(best.plan, node, along, end)
+}
+
+/** A forward arrival whose one jog stays within a slot pitch of its own
+ * source lane was seated by a plan made without that lane: duplicate lanes
+ * spread around the target's centre (cyclic-labelled-19), or a face's
+ * arrivals spread around its port (flowchart.md's c1 --> a2 beside a1 --> a2).
+ * Such an arrival takes its source lane instead, and the arrivals ahead of
+ * it on the face step aside to the least slot pitch, so the line runs
+ * straight. The move is kept only when the straight lane proves clear as the
+ * straightener proves it (a hexagon's slanted side is no lane, so
+ * mermaid-v13#674's Act --> LLM API keeps its jog), every moved arrowhead
+ * clears the other markers, and it adds no crossing, caption conflict or
+ * indistinct arrival.
+ *
+ * A vacated slot can let the route contracts merge alike arrivals at the
+ * target's port and run one source's route out along another's (an arrival
+ * moved off mermaid-v13#674's six-arrival LLM API face let all six collapse
+ * onto one arrowhead). When `settle` runs those contracts on private copies,
+ * a seat is kept only if, once settled, no target shows fewer distinct
+ * arrowheads and no two routes from different sources share more runs than
+ * without it. */
+export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], direction: Direction, bundled: ReadonlySet<PositionedEdge>, style: LabelMetricsStyle, settle?: (copies: PositionedEdge[], bundled: ReadonlySet<PositionedEdge>) => void): void {
+  /** `routes` (index-aligned with `edges`) as the route contracts would
+   * settle them, on copies carrying the bundle ownership a publish keeps. */
+  const settled = (routes: readonly PositionedEdge[]): PositionedEdge[] => {
+    const copies = routes.map((route, at) => {
+      const copy = { ...route, points: route.points.map(point => ({ ...point })) }, live = edges[at]!
+      const owned = bundleRouteBeforeRewrite(live)
+      transferConstructedBundleRoute(live, copy)
+      retainBundleRouteAfterRewrite(copy, owned)
+      return copy
+    })
+    settle!(copies, new Set(copies.filter((_, at) => bundled.has(edges[at]!))))
+    return copies
+  }
+  let reference: { arrowheads: Map<string, number>; runs: number } | undefined
+  const { axis } = laneContextFor(nodes, edges, direction, style, groups)
+  const { main, cross: along } = axis
+  const nodeMap = new Map(nodes.map(node => [node.id, node]))
+  for (const [index, edge] of edges.entries()) {
+    if (edge.style === 'invisible' || edge.source === edge.target || edge.curve) continue
+    const points = simplifyPolyline(edge.points)
+    if (points.length !== 4) continue
+    const [p0, p1, p2, p3] = points as [Point, Point, Point, Point]
+    if (Math.abs(p0[along] - p1[along]) > 1e-6 || Math.abs(p1[main] - p2[main]) > 1e-6 || Math.abs(p2[along] - p3[along]) > 1e-6) continue
+    const lane = p0[along], jog = lane - p3[along]
+    if (Math.abs(jog) < EPS || Math.abs(jog) >= ARRIVAL_SLOT_PITCH || (p3[main] - p0[main]) * axis.sign <= 0) continue
+    const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+    if (!source || !target) continue
+    const lo = target[along] + FACE_MARGIN, hi = target[along] + (along === 'x' ? target.width : target.height) - FACE_MARGIN
+    if (lane < lo || lane > hi) continue
+    // The face's other ends: arrivals and departures on the same face line.
+    const face = edges.flatMap(other => other === edge || other.style === 'invisible' || other.points.length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
+      const tip = terminalPoint(other, end)
+      return (end === 'end' ? other.target : other.source) === edge.target && Math.abs(tip[main] - p3[main]) < EPS && faceAxis(other, end) === along
+        ? [{ other, end, at: tip[along] }] : []
+    }))
+    // An arrowhead shared with another arrival stays where they meet.
+    if (face.some(end => Math.abs(end.at - p3[along]) < EPS)) continue
+    const ahead = Math.sign(jog)
+    const slots: Array<{ ends: typeof face; at: number }> = []
+    for (const end of face.filter(end => (end.at - p3[along]) * ahead > 0).sort((a, b) => (a.at - b.at) * ahead)) {
+      const slot = slots.at(-1)
+      if (slot && Math.abs(slot.at - end.at) < EPS) slot.ends.push(end)
+      else slots.push({ ends: [end], at: end.at })
+    }
+    const moves: Array<{ other: PositionedEdge; offset: number }> = []
+    let previous = lane, movable = true
+    for (const slot of slots) {
+      if ((slot.at - previous) * ahead >= MIN_ARRIVAL_SLOT_PITCH) break
+      const next = previous + ahead * MIN_ARRIVAL_SLOT_PITCH
+      // Only private bent arrivals step aside; a departure, a constructed
+      // bundle lane or a straight route keeps its place, and the move fails.
+      if (next < lo || next > hi || slot.ends.some(end => end.end !== 'end' || bundled.has(end.other) || simplifyPolyline(end.other.points).length < 3)) { movable = false; break }
+      for (const end of slot.ends) moves.push({ other: end.other, offset: next - slot.at })
+      previous = next
+    }
+    if (!movable) continue
+    const staged = edges.slice(), involved = new Set([index])
+    for (const { other, offset } of moves) {
+      const moved = { ...other }, at = edges.indexOf(other)
+      if (!slideTerminalRun(moved, target, along, offset) || !routeClearOfNodes(moved.points, nodes, new Set([other.source, other.target]))) { movable = false; break }
+      staged[at] = moved
+      involved.add(at)
+    }
+    if (!movable) continue
+    const { ctx } = laneContextFor(nodes, staged, direction, style, groups)
+    const search = laneSearch(edge, source, target, ctx, axis, lane)
+    if (!search || search.emptyRelaxed) continue
+    const proven = proveLane(edge, source, target, lane, ctx, axis, search)
+    if ('blockers' in proven) continue
+    staged[index] = { ...edge, points: [proven.start, proven.end], ...(edge.label ? { labelPosition: proven.slot ?? undefined } : {}) }
+    if ([...involved].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
+    if (countEdgeCrossings(staged, involved) > countEdgeCrossings(edges, involved)) continue
+    if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
+    if (measureLabelConflicts({ nodes, edges: staged, groups }, style, involved).total > measureLabelConflicts({ nodes, edges, groups }, style, involved).total) continue
+    let outcome: typeof reference
+    // Merging and riding need another source's arrival at this target.
+    if (settle && edges.some(other => other.target === edge.target && other.source !== edge.source && other.style !== 'invisible')) {
+      reference ??= settledReadings(settled(edges))
+      outcome = settledReadings(settled(staged))
+      if ([...reference.arrowheads].some(([target, count]) => (outcome!.arrowheads.get(target) ?? 0) < count) || outcome.runs > reference.runs) continue
+    }
+    for (const at of involved) {
+      const original = edges[at]!, next = staged[at]!
+      // Removing the jog keeps a constructed lane's ownership.
+      const owned = bundleRouteBeforeRewrite(original)
+      original.points = next.points
+      original.labelPosition = next.labelPosition
+      retainBundleRouteAfterRewrite(original, owned)
+    }
+    reference = outcome
+  }
+}
+
+/** What settled routes let a reader tell apart: the distinct arrowheads at
+ * each target, and the runs shared by routes from different sources (a
+ * shared run reads as one route, so a route seems to leave the other's
+ * source; routes from one source may run together). */
+function settledReadings(routes: readonly PositionedEdge[]): { arrowheads: Map<string, number>; runs: number } {
+  const heads = new Map<string, Point[]>()
+  for (const route of routes) {
+    if (!route.hasArrowEnd || route.style === 'invisible' || route.source === route.target || route.points.length < 2) continue
+    const tip = route.points.at(-1)!, seen = heads.get(route.target)
+    if (!seen) heads.set(route.target, [tip])
+    else if (!seen.some(point => near(point, tip))) seen.push(tip)
+  }
+  const runs = measureRouteContacts(routes.map((route, at) => ({ points: route.points, visible: route.style !== 'invisible', ends: [route.source, `\0${at}`] as const }))).overlaps
+  return { arrowheads: new Map([...heads].map(([target, tips]) => [target, tips.length])), runs }
 }
 
 /** Slide `edge`'s `end` terminal run along its face of `node` so it ends at
