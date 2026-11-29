@@ -21,13 +21,14 @@ if (!file || file.startsWith('--') || !url || !issueUrl(url)) {
   console.error('usage: quality:add-real <diagram.mmd> --url https://github.com/<owner>/<repo>/issues/<n> [--name <file>]')
   process.exit(2)
 }
-// Drop an existing leading %% comment line; keep the author's diagram verbatim.
+// Drop existing leading %% comment lines, but not a %%{ directive (which may
+// span lines); keep the author's diagram verbatim.
 const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n')
-while (lines[0]?.startsWith('%%')) lines.shift()
+while (lines[0]?.startsWith('%%') && !lines[0].startsWith('%%{')) lines.shift()
 const body = lines.join('\n').trim()
 const normalized = (text: string) => text.split('\n').filter(line => !line.trim().startsWith('%%')).join('\n').trim()
 for (const name of readdirSync(FIXTURES_DIR).filter(f => f.endsWith('.mmd'))) {
-  if (normalized(readFileSync(join(FIXTURES_DIR, name), 'utf8')) === body) { console.error(`already a fixture: ${name}`); process.exit(1) }
+  if (normalized(readFileSync(join(FIXTURES_DIR, name), 'utf8')) === normalized(body)) { console.error(`already a fixture: ${name}`); process.exit(1) }
 }
 const [, owner, repo, number] = url.match(/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)/)!
 const name = arg('--name') ?? `${repo === 'mermaid' && owner === 'mermaid-js' ? 'mermaid' : repo}-${number}.mmd`
