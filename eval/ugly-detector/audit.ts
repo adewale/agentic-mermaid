@@ -7,13 +7,11 @@
  *   bun run eval/ugly-detector/audit.ts --verbose  # also list soft findings
  *   bun run eval/ugly-detector/audit.ts --json      # machine-readable report
  *   bun run eval/ugly-detector/audit.ts --shard 1/4 # every 4th diagram, from the first
- *   bun run eval/ugly-detector/audit.ts --strict-looks  # also fail on hard findings under a look
  *
- * Exit code is non-zero if any HARD finding in the default style, or any
- * render/corpus error, is present, so it doubles as a CI gate. Real diagrams
- * are audited again in each look of AUDIT_LOOKS (SVG and structure only);
- * their hard findings are reported apart and fail the command only with
- * --strict-looks until the defects they name are fixed. SVG is
+ * Exit code is non-zero if any HARD finding or any render/corpus error is
+ * present, so it doubles as a CI gate. Real diagrams are audited again in
+ * each look of AUDIT_LOOKS (SVG and structure only); a hard finding drawn
+ * only in a look fails the command like one in the default style. SVG is
  * authoritative; PNG inherits SVG structure plus a pixel sanity pass;
  * terminal outputs are fidelity-degraded glyph-grid checks.
  */
@@ -268,17 +266,16 @@ export function auditOne(d: Diagram): Result[] {
 
 function main(): void {
   const args = process.argv.slice(2)
-  const verbose = args.includes('--verbose'), asJson = args.includes('--json'), strictLooks = args.includes('--strict-looks')
+  const verbose = args.includes('--verbose'), asJson = args.includes('--json')
   const shard = args[args.indexOf('--shard') + 1]?.match(/^(\d+)\/(\d+)$/)
   if (args.includes('--shard') && (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) { console.error('usage: --shard <k>/<n>, 1 <= k <= n'); process.exit(2) }
   const diagrams = collectCorpusDiagrams().filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1)
   const all: Result[] = []
   for (const d of diagrams) all.push(...auditOne(d))
 
-  // Hard findings under a look are reported apart: they fail the command
-  // only with --strict-looks until the defects they name are fixed.
-  const found = all.flatMap(r => r.findings.filter(f => f.severity === 'hard').map(f => ({ r, f })))
-  const hard = found.filter(({ r }) => !r.d.look || strictLooks), lookHard = found.filter(({ r }) => r.d.look && !strictLooks)
+  // A hard finding under a look fails like one in the default style: a
+  // reader who picks the look sees that drawing.
+  const hard = all.flatMap(r => r.findings.filter(f => f.severity === 'hard').map(f => ({ r, f })))
   const soft = all.flatMap(r => r.findings.filter(f => f.severity === 'soft').map(f => ({ r, f })))
   const errors = all.filter(r => r.error)
   const svgResults = all.filter(result => result.format === 'svg')
@@ -291,7 +288,6 @@ function main(): void {
     console.log(JSON.stringify({
       diagrams: diagrams.length, audits: all.length, coverage,
       hard: hard.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
-      lookHard: lookHard.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       soft: soft.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       errors: errors.map(r => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, error: r.error })),
     }, null, 2))
@@ -312,7 +308,7 @@ function main(): void {
     console.log(c.padEnd(16), String(ds.length).padStart(9), `   ${h('svg')} / ${h('png')} / ${h('ascii')} / ${h('unicode')}`.padEnd(30), String(s).padStart(4), String(err).padStart(10))
   }
   console.log('—'.repeat(64))
-  console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${lookHard.length} hard under a look (reported, not failing) · ${soft.length} soft · ${errors.length} render-errors`)
+  console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${soft.length} soft · ${errors.length} render-errors`)
   console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters`)
   console.log(`official examples skipped: ${officialSkipped.length ? officialSkipped.join('; ') : 'none'}\n`)
 
@@ -321,10 +317,6 @@ function main(): void {
     for (const { r, f } of hard) console.log(`  [${r.d.corpus}/${r.d.name}] (${r.format}) ${f.kind}: ${f.detail}`)
   } else {
     console.log('✓ no hard ugly-layout defects in any rendered diagram')
-  }
-  if (lookHard.length) {
-    console.log(`\nHard findings under a look (${AUDIT_LOOKS.join(', ')}; reported, not failing: pass --strict-looks to fail on them):`)
-    for (const { r, f } of lookHard) console.log(`  [${r.d.corpus}/${r.d.name}] (${r.format}) ${f.kind}: ${f.detail}`)
   }
   if (verbose && soft.length) {
     console.log('\nSoft findings (minimized in good layouts):')

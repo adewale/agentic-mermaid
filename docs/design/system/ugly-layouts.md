@@ -118,7 +118,6 @@ bun run audit:ugly                    # render every enrolled source to SVG/PNG/
 bun run audit:ugly -- --verbose       # also list soft findings
 bun run audit:ugly -- --json          # machine-readable report
 bun run audit:ugly -- --shard 2/4     # every 4th source from the second (memory-constrained runs)
-bun run audit:ugly -- --strict-looks  # also fail on hard findings drawn only in a look
 ```
 
 The runner (`eval/ugly-detector/audit.ts`) renders every enrolled quality
@@ -164,17 +163,16 @@ status-dashboard, look:tufte (0.8px strokes only), chalkboard and
 publication-figure. It draws 69 of the 76. Each look adds about 13 to 15
 seconds over the real diagrams.
 
-Hard findings under a look are listed apart and do not fail the command until
-the defects they name are fixed; `--strict-looks` makes them fail. At
-65fe0379b they named official Block #0 and #22, Usecase #4, mermaid#5060,
-mermaid#4790, beautiful-mermaid#64, frankenmermaid#14, nullean/mermaider#49,
-mermaid-v13#674 and xmiksay/mermaid#397. All but two are fixed (each fix's
-commit names its look); the two that remain are:
-
-| Look | Diagram | Finding |
-|---|---|---|
-| look:tufte | mermaid-v13#674 (agentflow markers) | `hitch`: Act --> LLM API keeps a 2.7px jog. Act's right side is a hexagon's slanted point, which the straightener does not take as a lane (`seatArrivalsOnSourceLanes`); the detector reads a clear straight lane there |
-| look:tufte | xmiksay/mermaid#397 | `hitch`: cases --> intel keeps a 5.3px jog where its outer route meets zone-2's border port; no pass removes a jog more than one segment from the route's end |
+A hard finding under a look fails the command like one in the default style:
+a reader who picks a look sees that drawing. Until every look-only hard
+finding was fixed they were listed apart and failed only with
+`--strict-looks`; that flag is gone. At 65fe0379b they named official Block
+#0 and #22, Usecase #4, mermaid#5060, mermaid#4790, beautiful-mermaid#64,
+frankenmermaid#14, nullean/mermaider#49, mermaid-v13#674 and
+xmiksay/mermaid#397 (each fix's commit names its look). The last two were
+look:tufte hitches the settled-route closer now straightens: Act --> LLM
+API's jog off a hexagon's slanted side, and Case manager --> Intel store's
+final jog after it doubles back along zone-2.
 
 Current diagram, format, and adapter totals are deliberately not copied into
 this prose: `bun run audit:ugly -- --json` is the live receipt. Its `coverage`
