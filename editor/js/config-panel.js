@@ -1,10 +1,10 @@
 import { ui } from './context.js';
-import { editorPaletteColors, state } from './state.js';
+import { state } from './state.js';
 import { scheduleRender } from './rendering.js';
 import { safeLocalStorageGet, safeLocalStorageSet, scheduleDraftSave, updateHash } from './sharing.js';
 import { PRESET_FONTS, fontSelectLabel, paddingNum, paddingSlider } from './font-picker.js';
 import { showToast } from './toast.js';
-import { configView } from './elements.js';
+import { configView, previewInner } from './elements.js';
 import { createPopupController } from './helpers.js';
 import { setMobilePanel } from './tabs.js';
 export var cfgColors, advancedOptionsInput, advancedOptionsApply, advancedOptionsSchema, advancedOptionsStatus, COLOR_PRESETS, THEME_COLOR_MAP, configResetBtn, settingsBtn, settingsCloseBtn, settingsPopup;
@@ -78,15 +78,19 @@ export function readConfig() {
 }
 
 
-export function getThemeColor(key) {
-  var colors = editorPaletteColors(state.palette);
-  return colors ? colors[THEME_COLOR_MAP[key]] || null : null;
+// The renderer resolves every colour slot from the whole style stack (config
+// style, Style look, palette, overrides, ink carried to a new page colour) and
+// writes the result as CSS variables on the SVG root (docs/theming.md). Read
+// the mounted render rather than re-deriving a subset from the palette alone.
+export function renderedColor(key) {
+  var svg = previewInner ? previewInner.querySelector('svg') : null;
+  return (svg && svg.style.getPropertyValue('--' + THEME_COLOR_MAP[key]).trim()) || null;
 }
 
 
 export function updateColorUI(key) {
   var override = cfgColors[key];
-  var themeVal = getThemeColor(key);
+  var themeVal = renderedColor(key);
   var effective = override || themeVal;
   var label  = document.getElementById('cfg-' + key + '-label');
   var swatch = document.getElementById('cfg-' + key + '-swatch');
@@ -228,6 +232,11 @@ THEME_COLOR_MAP = { bg: 'bg', fg: 'fg', accent: 'accent', line: 'line', muted: '
 
 
 refreshAllColorUIs();
+// Inherited values come from the mounted render, so follow every replacement
+// of it: a new render, an error, or the empty preview.
+if (previewInner && typeof MutationObserver === 'function') {
+  new MutationObserver(refreshAllColorUIs).observe(previewInner, { childList: true });
+}
 
 
 configResetBtn = document.getElementById('config-reset-btn');
