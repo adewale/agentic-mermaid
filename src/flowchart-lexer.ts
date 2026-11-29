@@ -32,7 +32,6 @@
  */
 
 import { decodeXML } from 'entities'
-import { authoredShapeLength, authoredStrokeDasharray } from './graph-shape-style.ts'
 import { parseAccessibilityDirective } from './shared/accessibility-directives.ts'
 import { scanMetadataBlock } from './shared/metadata-block-scan.ts'
 import { TERMINAL_CONTROL_RE } from './shared/mermaid-entities.ts'
@@ -575,9 +574,6 @@ export function checkedFlowchartStyleProps<T extends Readonly<Record<string, str
       example: 'style A background:#bbb,border:1px solid red',
     })
   }
-  if (style.rx !== undefined) authoredShapeLength('rx', style.rx)
-  if (style.ry !== undefined) authoredShapeLength('ry', style.ry)
-  authoredStrokeDasharray(style['stroke-dasharray'])
   return style
 }
 /** Text that is style properties alone (`stroke:#0a0, stroke-width:2px`):

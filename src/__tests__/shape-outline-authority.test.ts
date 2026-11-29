@@ -50,14 +50,10 @@ describe('canonical shape outline authority', () => {
     expect(shapeRoutingProfile(positioned).boundary.kind).toBe('rect')
   })
   test('compound outlines dash each stroked piece and leave the fill-only body intact', () => {
-    const positioned = { ...node('cylinder'), inlineStyle: { 'stroke-dasharray': '5px,2' } }
-    const paints = shapeOutline(positioned, PAINT).childPaints!
+    const positioned = node('cylinder')
+    const paints = shapeOutline(positioned, { ...PAINT, strokeDasharray: '5 2' }).childPaints!
     expect(paints[0]).toEqual({ fill: '#fff', stroke: 'none' })
     for (const piece of paints.slice(1)) expect(piece.strokeDasharray).toBe('5 2')
-    for (const solid of ['0 0', 'none']) {
-      positioned.inlineStyle['stroke-dasharray'] = solid
-      expect(shapeOutline(positioned, PAINT).childPaints!.every(piece => piece.strokeDasharray === undefined)).toBe(true)
-    }
   })
 
   test('authored rectangle radii govern paint, curved contact, straight attachment spans and cache invalidation', () => {

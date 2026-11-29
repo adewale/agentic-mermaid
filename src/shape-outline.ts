@@ -1,4 +1,4 @@
-import { authoredRectRadii, authoredStrokeDasharray, hasCompleteRectangle } from './graph-shape-style.ts'
+import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
@@ -8,8 +8,7 @@ import { recordRevision, sameRevision, type RecordRevision } from './shared/reco
  * contract for open/decorated Bezier symbols; it is never presented as the
  * painted silhouette. */
 export type ShapeRoutingBoundary =
-  | { kind: 'rect'; x: number; y: number; width: number; height: number }
-  | { kind: 'rounded-rect'; x: number; y: number; width: number; height: number; rx: number; ry: number }
+  | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
   | { kind: 'cylinder'; cx: number; y: number; width: number; height: number; capRadiusY: number }
@@ -57,7 +56,7 @@ interface CachedShapeRoutingProfile {
  * per-node entry and reuse it only while every field of the node is unchanged. */
 const ROUTING_PROFILE_CACHE = new WeakMap<PositionedNode, CachedShapeRoutingProfile>()
 
-interface Paint { fill: string; stroke: string; strokeWidth: string }
+interface Paint { fill: string; stroke: string; strokeWidth: string; strokeDasharray?: string }
 
 const surface = (paint: Paint): MarkPaint => ({ fill: paint.fill, stroke: paint.stroke, strokeWidth: paint.strokeWidth })
 const outline = (paint: Paint): MarkPaint => ({ stroke: paint.stroke, strokeWidth: paint.strokeWidth })
@@ -91,7 +90,7 @@ export function shapeOutline(
   cornerRadius?: number,
 ): RenderedShapeOutline {
   const shape = buildShapeOutline(node, paint, cornerRadius)
-  const dash = authoredStrokeDasharray(node.inlineStyle?.['stroke-dasharray'])
+  const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
       if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
@@ -265,11 +264,10 @@ function dynamicSideSpan(
   side: PortSide,
 ): { lo: number; hi: number } | null {
   const [crossLo, crossHi] = crossBounds(boundary, side)
-  if (boundary.kind === 'rounded-rect') {
+  if (boundary.kind === 'rect') {
     const radius = side === 'E' || side === 'W' ? boundary.ry : boundary.rx
-    return insetSpan(crossLo, crossHi, Math.max(4, radius))
+    return insetSpan(crossLo, crossHi, Math.max(4, radius ?? 0))
   }
-  if (boundary.kind === 'rect') return insetSpan(crossLo, crossHi, 4)
   if (boundary.kind === 'stadium' && (side === 'N' || side === 'S')) {
     return insetSpan(boundary.cx - (boundary.halfWidth - boundary.radius), boundary.cx + (boundary.halfWidth - boundary.radius), 2)
   }
@@ -326,7 +324,6 @@ function isCardinalDiamond(points: readonly Point[], bounds: { x: number; y: num
 
 function routingBounds(boundary: ShapeRoutingBoundary): { x: number; y: number; width: number; height: number } | null {
   switch (boundary.kind) {
-    case 'rounded-rect':
     case 'rect':
     case 'envelope': return { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height }
     case 'ellipse': return { x: boundary.cx - boundary.rx, y: boundary.cy - boundary.ry, width: boundary.rx * 2, height: boundary.ry * 2 }
@@ -352,7 +349,6 @@ function boundaryIntersection(
   const choose = (values: number[]): number | null => values.length === 0 ? null : (positive ? Math.max(...values) : Math.min(...values))
   const point = (main: number): Point => mainAxis === 'x' ? { x: main, y: cross } : { x: cross, y: main }
   switch (boundary.kind) {
-    case 'rounded-rect':
     case 'rect':
     case 'envelope': {
       const lo = mainAxis === 'x' ? boundary.y : boundary.x
@@ -361,7 +357,7 @@ function boundaryIntersection(
       const low = mainAxis === 'x' ? boundary.x : boundary.y
       const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
       let inset = 0
-      if (boundary.kind === 'rounded-rect') {
+      if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
         const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
         const crossRadius = mainAxis === 'x' ? boundary.ry : boundary.rx
         const distance = Math.max(0, lo + crossRadius - cross, cross - (hi - crossRadius))
@@ -489,13 +485,11 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
 
 function rect(node: PositionedNode, paint: Paint, radius: number): RenderedShapeOutline {
   const { x, y, width, height } = node
-  const radii = hasCompleteRectangle(node) ? authoredRectRadii(node.inlineStyle, width, height) : undefined
+  const radii = authoredRectRadii(node.inlineStyle, width, height)
   return {
     geometry: { kind: 'rect', x, y, width, height, ...(radii ?? { rx: radius, ry: radius }) },
     paint: surface(paint),
-    routing: radii && radii.rx > 0 && radii.ry > 0
-      ? { kind: 'rounded-rect', x, y, width, height, ...radii }
-      : { kind: 'rect', x, y, width, height },
+    routing: { kind: 'rect', x, y, width, height, ...(radii?.rx && radii.ry ? radii : {}) },
   }
 }
 function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeOutline {

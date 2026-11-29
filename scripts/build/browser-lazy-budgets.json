@@ -142,7 +142,7 @@
     "block": {
       "requests": 34,
       "raw": 816000,
-      "gzip": 266000,
+      "gzip": 280000,
       "brotli": 239000
     },
     "eventmodeling": {

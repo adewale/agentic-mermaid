@@ -196,9 +196,14 @@ function opsToSvg(
   return out.join('\n')
 }
 
-function roundedRectPath(x: number, y: number, w: number, h: number, r: number): string {
-  const rr = Math.min(r, w / 2, h / 2)
-  return `M ${x + rr} ${y} L ${x + w - rr} ${y} Q ${x + w} ${y} ${x + w} ${y + rr} L ${x + w} ${y + h - rr} Q ${x + w} ${y + h} ${x + w - rr} ${y + h} L ${x + rr} ${y + h} Q ${x} ${y + h} ${x} ${y + h - rr} L ${x} ${y + rr} Q ${x} ${y} ${x + rr} ${y} Z`
+function roundedRectPath(x: number, y: number, w: number, h: number, rx: number, ry: number): string {
+  if (rx === ry) {
+    // Keep the established sketch and seeded rough strokes for circular corners.
+    const rr = rx
+    return `M ${x + rr} ${y} L ${x + w - rr} ${y} Q ${x + w} ${y} ${x + w} ${y + rr} L ${x + w} ${y + h - rr} Q ${x + w} ${y + h} ${x + w - rr} ${y + h} L ${x + rr} ${y + h} Q ${x} ${y + h} ${x} ${y + h - rr} L ${x} ${y + rr} Q ${x} ${y} ${x + rr} ${y} Z`
+  }
+  const right = x + w, bottom = y + h
+  return `M ${x + rx} ${y} H ${right - rx} A ${rx} ${ry} 0 0 1 ${right} ${y + ry} V ${bottom - ry} A ${rx} ${ry} 0 0 1 ${right - rx} ${bottom} H ${x + rx} A ${rx} ${ry} 0 0 1 ${x} ${bottom - ry} V ${y + ry} A ${rx} ${ry} 0 0 1 ${x + rx} ${y} Z`
 }
 
 /** Draw one geometry with rough.js. `fill` undefined means outline-only.
@@ -234,8 +239,10 @@ function sketchGeometry(
   try {
     switch (geom.kind) {
       case 'rect': {
-        if ((geom.rx ?? 0) > 0.5) {
-          return opsToSvg(gen.path(roundedRectPath(geom.x, geom.y, geom.width, geom.height, geom.rx!), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        const rx = Math.min(geom.rx ?? geom.ry ?? 0, geom.width / 2)
+        const ry = Math.min(geom.ry ?? geom.rx ?? 0, geom.height / 2)
+        if (rx > 0 && ry > 0) {
+          return opsToSvg(gen.path(roundedRectPath(geom.x, geom.y, geom.width, geom.height, rx, ry), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
         }
         return opsToSvg(gen.rectangle(geom.x, geom.y, geom.width, geom.height, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       }

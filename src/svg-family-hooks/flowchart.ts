@@ -1,3 +1,4 @@
+import { checkFlowchartShapeStyles } from '../flowchart-shape-style.ts'
 import { withParserSource } from '../shared/parser-source.ts'
 import { diagnoseFlowchartConfig } from '../flowchart/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
@@ -27,6 +28,7 @@ export const FLOWCHART_SVG_HOOKS = {
   layout: ctx => {
     const graph = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody))
     checkAllGraphAuthoredStyles(graph)
+    checkFlowchartShapeStyles(graph)
     applyFlowchartLabelWrapping(graph, ctx.renderOptions, ctx.styleFace)
     const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
     return layoutResult(ctx.renderOptions.graphLayout?.viewport

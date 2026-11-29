@@ -1,3 +1,4 @@
+import { checkFlowchartShapeStyles } from './flowchart-shape-style.ts'
 import { RAILROAD_SVG_HOOKS } from './svg-family-hooks/railroad.ts'
 import { renderRailroadTerminal } from './ascii/railroad.ts'
 import { CYNEFIN_SVG_HOOKS } from './svg-family-hooks/cynefin.ts'
@@ -102,6 +103,7 @@ type BuiltinRenderHooks = Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' |
 function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(ctx.source.originalText, ctx.source.familyBody)): TerminalArtifact {
   const parsed = model.graph()
   checkAllGraphAuthoredStyles(parsed)
+  checkFlowchartShapeStyles(parsed)
   const config = { ...ctx.config }
 
   if (parsed.direction === 'LR' || parsed.direction === 'RL') {
