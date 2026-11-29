@@ -1,6 +1,6 @@
-// The quality scorer's same-target shared runs and covered text (eval/quality/score.ts).
+// The quality scorer's same-target shared runs, border runs and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
-import { bentArrowheads, labelInkOverlaps, score, sameTargetRuns } from '../../eval/quality/score.ts'
+import { bentArrowheads, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -116,4 +116,24 @@ test.each([
   expect(collisions.map(c => `${c.kind}: ${c.detail}`)).toEqual([...expected])
   const scored = score(layoutMermaidWithReceipt(source).layout, { painting, source })
   expect([scored.textOverText, scored.textOverMark]).toEqual([collisions.filter(c => c.kind === 'text-over-text').length, collisions.filter(c => c.kind === 'text-over-mark').length])
+})
+
+// A route that runs along one of its own ends' borders beyond its shaft reads
+// as part of that outline; routeClearanceFindings judges only borders a route
+// does not attach to. Official block.md#0 and #22 draw C --> D straight down
+// in the default style; accessible-high-contrast's larger blocks send it
+// along D's top, round its corner and into its side. Official
+// stateDiagram.md#13's routes leave a choice diamond and run 3px below its
+// box, where the diamond draws no side.
+test('a route along its own end\'s border is a border run, in the look that draws it', () => {
+  const runs = (id: string, look?: string) => {
+    const source = official.get(id)!
+    const layout = layoutMermaidWithReceipt(source, look ? { style: [look] } : {}).layout
+    return [ownBorderRuns(layout).map(edge => `${edge.from}->${edge.to}`), score(layout).borderRuns]
+  }
+  for (const id of ['official/block:block.md#0', 'official/block:block.md#22']) {
+    expect([id, runs(id)]).toEqual([id, [[], 0]])
+    expect([id, runs(id, 'accessible-high-contrast')]).toEqual([id, [['C->D'], 1]])
+  }
+  expect(runs('official/state:stateDiagram.md#13')).toEqual([[], 0])
 })

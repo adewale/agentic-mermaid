@@ -29,6 +29,7 @@ layouts only when forced, and ranked below.
 | **Node overlap** | two node bodies overlapping | bbox/footprint intersection |
 | **Hitch / dogleg** | a short perpendicular jog on a run whose lane is clear | a segment much shorter than its collinear neighbours, perpendicular, with a clear straight alternative |
 | **Label off its route** | a label pill sitting away from the edge it names | label centroid far from its edge's polyline |
+| **Edge along its own end** | an edge that runs along its own source's or target's border beyond its shaft, so it reads as part of that outline (official Block #0 in accessible-high-contrast) | `edge-along-own-border`: a run longer than 6px within 4px of an end's side where the outline is drawn, other than the end's shaft (`ownBorderRuns`, read from each family's `RenderedLayout`) |
 
 The rendered hitch detector tests the two existing lanes and their midpoint.
 It requires valid endpoint attachment, orthogonal joins, clearance from node

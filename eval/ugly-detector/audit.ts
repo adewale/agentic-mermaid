@@ -26,6 +26,7 @@ import { detect, parseSvg, detectPngPixels, detectAscii, detectText, type Findin
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
+import { ownBorderRuns } from '../quality/score.ts'
 
 /** Renders the SVG with the painting the text checks read. */
 const paint = await paintedTextApi()
@@ -153,6 +154,9 @@ function inspectRenderedLayout(source: string): { admission?: StructuralAdmissio
   // an unrelated group, or a route that leaves the group its ends share all
   // misstate membership.
   for (const finding of groupRespectFindings(layout)) findings.push({ kind: finding.kind, severity: 'hard', detail: finding.detail })
+  // A route that runs along one of its own ends' borders beyond its shaft
+  // reads as part of that outline (eval/quality/score.ts ownBorderRuns).
+  for (const edge of ownBorderRuns(layout)) findings.push({ kind: 'edge-along-own-border', severity: 'hard', detail: `${edge.from}->${edge.to} runs along an end's border beyond its shaft` })
   return {
     admission: { source: 'rendered-layout', nodes: layout.nodes.length, edges: layout.edges.length, groups: layout.groups.length },
     findings,
