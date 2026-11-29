@@ -147,7 +147,11 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     const from = byId.get(link.source), to = byId.get(link.target)
     if (!from || !to) throw new Error('Wardley dependency has no positioned endpoint')
     const foreign = nodes.filter(node => node !== from && node !== to)
-    const turns = captionDetour(from, to, foreign.flatMap(node => node.label ? [box(node.label)] : []), foreign.map(markBox))
+    // Its own components' authored captions too: the line attaches at the
+    // mark, and the caption the author placed beside it stays unstruck.
+    // A caption over its own mark cannot be avoided and is left out.
+    const covers = (rect: Box, point: Point) => point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
+    const turns = captionDetour(from, to, nodes.flatMap(node => node.label && !covers(box(node.label), from) && !covers(box(node.label), to) ? [box(node.label)] : []), foreign.map(markBox))
     const points = turns.length
       ? [nodeContact(from, turns[0]!, style.nodeLineWidth), ...turns, nodeContact(to, turns.at(-1)!, style.nodeLineWidth)]
       : retainSegmentDirection(from, to, nodeContact(from, to, style.nodeLineWidth), nodeContact(to, from, style.nodeLineWidth))
@@ -237,14 +241,15 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     const dx = node.x - placed.x, dy = node.y - placed.y, t = Math.min(dx ? placed.block.width / (2 * Math.abs(dx)) : Infinity, dy ? placed.block.height / (2 * Math.abs(dy)) : Infinity)
     return [{ x: node.x, y: node.y }, { x: placed.x + dx * t, y: placed.y + dy * t }]
   }
-  // An automatic caption clears every line that does not attach to its
-  // component; a leader to a moved caption passes no other text or mark.
+  // An automatic caption clears every line, its own component's included:
+  // those attach at the mark, and the caption sits on a side none leaves by.
+  // A leader to a moved caption passes no other text or mark.
   let overflowY = plot.y + plot.height + 96
   for (const node of nodes) if (!node.label) {
     const preferred = { ...node, x: node.x + 14, y: node.y - 14 }
     const offset = search(box(preferred), node.block.height, 12, (dx, dy) => {
       const candidate = { ...preferred, x: preferred.x + dx, y: preferred.y + dy }, rect = box(candidate)
-      if (intersects(rect) || crossed(rect, node.id)) return false
+      if (intersects(rect) || crossed(rect)) return false
       if (Math.hypot(dx, dy) <= 1) return true
       const [a, b] = leaderFor(node, candidate)
       return !leaderBlocked(node, a!, b!)
@@ -269,7 +274,10 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // all of those are taken does it search the rings around its anchor.
   for (const tag of group('strategy:')) {
     const half = tag.block.width / 2, drop = tag.y - byId.get(tag.id.slice('strategy:'.length))!.y, rect = box(tag), clear = clearOf(rect)
-    const beside = [[0, 0], [0, -2 * drop], [half + 8, 0], [-half - 8, 0], [half + 14, -drop], [-half - 14, -drop], [half + 8, -2 * drop], [-half - 8, -2 * drop]].find(([dx, dy]) => clear(dx!, dy!))
+    // Flush against the mark's clearance box, when a line passes close by.
+    const flush = 10 + rect.height / 2 - drop
+    const beside = [[0, 0], [0, -2 * drop], [half + 8, 0], [-half - 8, 0], [half + 14, -drop], [-half - 14, -drop], [half + 8, -2 * drop], [-half - 8, -2 * drop],
+      [0, flush], [0, -2 * drop - flush], [half + 8, flush], [-half - 8, flush], [half + 8, -2 * drop - flush], [-half - 8, -2 * drop - flush]].find(([dx, dy]) => clear(dx!, dy!))
     const offset = beside ? { x: beside[0]!, y: beside[1]! } : search(rect, tag.block.height, 3, clear)
     tag.x += offset?.x ?? 0; tag.y += offset?.y ?? 0; add(box(tag))
   }

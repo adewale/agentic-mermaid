@@ -217,7 +217,13 @@ test('Wardley labels are clear of other labels, marks and lines that do not belo
       for (const other of texts.slice(i + 1)) expect(t.x0 < other.x1 && other.x0 < t.x1 && t.y0 < other.y1 && other.y0 < t.y1, `${name}: "${t.text}" overlaps "${other.text}"`).toBe(false)
       for (const node of chart.nodes) if (node.id !== t.owner) expect(t.x0 < node.x + 7 && node.x - 7 < t.x1 && t.y0 < node.y + 7 && node.y - 7 < t.y1, `${name}: "${t.text}" covers ${node.id}`).toBe(false)
       for (const line of lines) {
-        if (t.owner && line.owners.includes(t.owner)) continue
+        // A caption's own leader reaches it, and a dependency label sits on
+        // its own route; a component's own dependencies attach at its mark
+        // and do not strike through its caption (#6, #7, #18), unless the
+        // author placed the caption over the mark itself.
+        if (t.owner && (line.id === `${t.owner}:leader` || line.id === t.owner)) continue
+        const mark = t.owner ? byId.get(t.owner) : undefined
+        if (mark && line.owners.includes(mark.id) && mark.x > t.x0 && mark.x < t.x1 && mark.y > t.y0 && mark.y < t.y1) continue
         for (let k = 1; k < line.points.length; k++) {
           const a = line.points[k - 1]!, b = line.points[k]!, steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
           const inside = Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }))
@@ -230,6 +236,12 @@ test('Wardley labels are clear of other labels, marks and lines that do not belo
       expect(node.x).toBeCloseTo(chart.plot.x + node.node.x! / 100 * chart.plot.width)
       expect(node.y).toBeCloseTo(chart.plot.y + (1 - node.node.y! / 100) * chart.plot.height)
       if (node.node.labelOffsetX !== undefined) expect([node.label!.x - node.x, node.label!.y - node.y]).toEqual([node.node.labelOffsetX, node.node.labelOffsetY ?? -14])
+    }
+    // A sourcing tag stays against its mark (#18 left "[build]" under an
+    // evolution arrow well below "Web App").
+    for (const tag of chart.labels.filter(label => label.id.startsWith('strategy:'))) {
+      const node = byId.get(tag.id.slice('strategy:'.length))!
+      expect(Math.hypot(tag.x - node.x, tag.y - node.y), `${name}: ${tag.id} distance`).toBeLessThan(tag.block.width / 2 + 40)
     }
     // A turned dependency still leaves and reaches its own component marks.
     for (const edge of chart.edges.filter(edge => !edge.trend)) {
