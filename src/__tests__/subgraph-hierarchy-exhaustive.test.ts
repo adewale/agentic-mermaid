@@ -10,6 +10,7 @@ import { parseMermaid } from '../parser.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { routeBreaksHeader } from '../graph-group-header.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
 import { extractEdgesRecursively, type ElkHierarchySegment } from '../layout/passes/elk-edges.ts'
@@ -239,18 +240,19 @@ describe('public hierarchy endpoints', () => {
       }
       const header = measureRenderedText(svg).texts.find(text => text.content === 'Box')!
       expect(header.box, `${backend} Box has visible title glyphs`).toBeDefined()
-      const group = layout.groups.find(group => group.id === 'Box')!
-      const headerHeight = positioned.groups.find(group => group.id === 'Box')!.headerHeight!
+      const group = positioned.groups.find(group => group.id === 'Box')!
+      const headerHeight = group.headerHeight!
       expect(headerHeight).toBeGreaterThan(0)
       for (let i = 1; i < points.length; i++) {
         const [x1, y1] = points[i - 1]!, [x2, y2] = points[i]!, box = header.box!
         const clear = Math.max(x1, x2) <= box.x || Math.min(x1, x2) >= box.x + box.width
           || Math.max(y1, y2) <= box.y || Math.min(y1, y2) >= box.y + box.height
         expect(clear, `${backend} emitted shaft crosses Box title glyphs`).toBe(true)
-        const headerClear = Math.max(x1, x2) <= group.x || Math.min(x1, x2) >= group.x + group.w
-          || Math.max(y1, y2) <= group.y || Math.min(y1, y2) >= group.y + headerHeight
-        expect(headerClear, `${backend} emitted shaft crosses Box header band`).toBe(true)
       }
+      // The header rule (graph-group-header.ts): a route may cross the band
+      // only edge to edge beside the title, and only when it enters or
+      // leaves the group; it never ends or travels inside the band.
+      expect(routeBreaksHeader(points.map(([x, y]) => ({ x, y })), group, headerHeight, resolveRenderStyle()), `${backend} emitted route breaks Box header`).toBe(false)
       for (const [id, start] of [[from, true], [to, false]] as const) {
         const node = layout.nodes.find(node => node.id === id)!
         const path = start ? points : points.toReversed()
