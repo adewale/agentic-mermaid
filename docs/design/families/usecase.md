@@ -27,7 +27,10 @@ The serializer's independent portability check remains in place.
 ## Placement and limitations
 
 Actors retain their person silhouette and use cases their ellipses, with labels
-measured as part of their envelopes. System boundaries retain owned members.
+measured as part of their envelopes. A markdown string ("`…`") label, on a
+node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
+`~~strike~~` in SVG and terminal output; the body keeps the text as authored
+and the writer emits it back unchanged. System boundaries retain owned members.
 Include/extend dependencies keep their stereotype and dashed shaft; graph
 projection preserves typed endpoints. A qualified unconstrained forest can use
 the native producer; compounds, cycles and explicit choices keep their existing

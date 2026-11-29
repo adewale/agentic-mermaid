@@ -8,6 +8,7 @@ import { parseUsecaseDiagram } from '../usecase/parser.ts'
 import { serializeUsecase } from '../usecase/serializer.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import fixture from './testdata/usecase/docs.json'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const upstream = startUpstreamMermaid()
 afterAll(() => upstream.close())
@@ -339,4 +340,22 @@ test('UseCase dependency stereotypes retain visibly dashed carrier paint', () =>
   const carrier = svg.match(/<polyline\b[^>]*data-relationship="include"[^>]*>/)?.[0]
   expect(carrier).toBeDefined()
   expect(carrier!).toContain('stroke-dasharray=')
+})
+
+// A markdown string ("`…`") formats its emphasis wherever the label is shown;
+// the official #22 note printed its `**` (the note and node display paths).
+test('UseCase markdown strings format their emphasis in notes, nodes and terminal output', () => {
+  const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#22')!.source
+  const runsOf = (source: string, id: string) => layoutUsecaseDiagram(parseUsecaseDiagram(source)).nodes.find(node => node.id === id)!.labelBlock!.lineBlocks.flatMap(line => line.runs)
+  for (const [source, id, text, bold] of [
+    [official, 'note-0', 'Validates the cart before payment', 'cart'],
+    ['usecase-beta\nA("`Pay **now**`")', 'A', 'Pay now', 'now'],
+  ] as const) {
+    const runs = runsOf(source, id)
+    expect(runs.map(run => run.text).join('')).toBe(text)
+    expect(runs.filter(run => run.bold).map(run => run.text)).toEqual([bold])
+    expect(renderMermaidASCII(source)).not.toContain('**')
+  }
+  // A plain string shows its stars.
+  expect(runsOf('usecase-beta\nA("Pay **now**")', 'A').map(run => run.text).join('')).toBe('Pay **now**')
 })
