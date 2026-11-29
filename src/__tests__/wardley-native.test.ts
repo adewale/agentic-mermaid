@@ -151,6 +151,17 @@ describe('Wardley native source and geometry', () => {
   })
 })
 
+// wardley.md#18 printed "evolution 55.00000000000001%": the map stores
+// fractions times 100, and terminal output printed the float noise.
+test('Wardley terminal percentages print the authored values', () => {
+  const source = 'wardley-beta\nevolution Genesis@0.25 -> Custom@0.55 -> Product@0.75 -> Commodity@1.0\ncomponent "Auth Service" [0.55, 0.55] (outsource)\ncomponent Db [0.125, 0.07]\nevolve "Auth Service" 0.85\nnote "Pivot" [0.55, 0.3]\naccelerator "Cloud" [0.55, 0.85]'
+  for (const useAscii of [true, false]) {
+    const text = renderMermaidASCII(source, { useAscii })
+    for (const shown of ['Custom <= 55%', 'Auth Service [visibility 55%, evolution 55%]', 'Db [visibility 12.5%, evolution 7%]', '-> 85% evolution', 'Note [55%, 30%]', 'Accelerator Cloud [55%, 85%]']) expect(text).toContain(shown)
+    expect(text).not.toMatch(/\d\.\d{6,}/)
+  }
+})
+
 // Text placement may adapt; authored map coordinates may not.
 test('Wardley separates ordinary dense component captions without changing map coordinates', () => {
   const body = parseWardleyBody(['wardley-beta', ...Array.from({ length: 30 }, (_, i) => `component Component${i} [${0.1 + Math.floor(i / 10) * 0.35}, ${0.05 + i % 10 * 0.1}]`)].join('\n')), chart = layoutWardley(body)

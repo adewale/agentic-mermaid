@@ -28,6 +28,8 @@ Dependency carriers meet visible component outlines, including stroke and inerti
 rings; evolution keeps its exact authored destination. Intentionally overlapping
 marks can still hide arrowheads. When overlap consumes a short carrier, it keeps
 the authored direction without moving the components or claiming visibility.
+Terminal output lists coordinates as percentages at twelve significant digits,
+so a stored fraction times 100 prints as authored (55%, not 55.00000000000001%).
 
 ## Executable evidence
 
