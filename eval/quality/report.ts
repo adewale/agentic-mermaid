@@ -43,7 +43,8 @@ console.log(`| diagram | ${FINDINGS.join(' | ')} | crossings | note |`)
 console.log(`|---|${FINDINGS.map(() => '---:').join('|')}|---:|---|`)
 for (const row of shown) {
   const s = row.score
-  console.log(`| ${row.id} | ${FINDINGS.map(key => s ? s[key] || '' : '').join(' | ')} | ${s?.crossings ?? ''} | ${row.error ? `error: ${row.error}` : row.uncertified ? `uncertified: ${row.uncertified}` : row.url ?? ''} |`)
+  const note = [row.error ? `error: ${row.error}` : row.uncertified ? `uncertified: ${row.uncertified}` : row.url, s?.sprawl ? `sprawl ${s.sprawlRatio}× family median` : undefined]
+  console.log(`| ${row.id} | ${FINDINGS.map(key => s ? s[key] || '' : '').join(' | ')} | ${s?.crossings ?? ''} | ${note.filter(Boolean).join('; ')} |`)
 }
 const totals = Object.fromEntries(FINDINGS.map(key => [key, rows.reduce((sum, row) => sum + (row.score?.[key] ?? 0), 0)]))
 console.log(`\nTotals: ${FINDINGS.map(key => `${key} ${totals[key]}`).join(', ')}; errors ${rows.filter(r => r.error).length}; uncertified ${rows.filter(r => r.uncertified).length}`)

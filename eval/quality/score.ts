@@ -10,11 +10,16 @@ import type { RenderedLayout } from '../../src/agent/types.ts'
 export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows. Ranked after crossings. */
-export const PLACEMENT = ['siblingRowSplit', 'directionMismatch'] as const
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'sprawl'] as const
 export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
-export interface Score extends Record<Finding, number> { crossings: number; bends: number; area: number }
+export interface Score extends Record<Finding, number> {
+  crossings: number; bends: number; area: number
+  /** Drawn extent per unit of node area against the family's corpus median,
+   * for the layered families; `sprawl` is set when it is SPRAWL_FACTOR or more. */
+  sprawlRatio?: number
+}
 
 /** What the scorer reads besides the layout: the rendered SVG, for paint the
  * layout does not retain (icon and image glyphs), and the source, for the
@@ -309,6 +314,35 @@ export function directionMismatch(layout: RenderedLayout, source = ''): number {
   return other >= 2 && advancing <= other ? other : 0
 }
 
+/** Median drawn extent per unit of node area (spread, below) over the real
+ * diagrams with at least SPRAWL_MIN_NODES nodes, measured on the 638-diagram
+ * corpus at ef7d73140 (n: flowchart 72, state 27, ER 18, swimlane 16, class 14;
+ * p95 is 2.9x, 3.4x, 2.8x, 1.9x and 2.2x the median). */
+const SPREAD_MEDIAN: Readonly<Record<string, number>> = { flowchart: 5.6, state: 7.0, class: 3.3, er: 3.8, swimlane: 7.2 }
+/** Spread this many times the family median marks a clear outlier: it is
+ * above the 95th percentile of Flowchart, Class, ER and Swimlane, and in State
+ * it separates the three diagrams at 3.1x to 5.1x from the next at 2.2x. */
+const SPRAWL_FACTOR = 3
+/** Smaller graphs are dominated by a single node or edge's size. */
+const SPRAWL_MIN_NODES = 3
+
+/** Area of the box around everything drawn (nodes, groups, visible routes,
+ * captions), canvas padding excluded, divided by the total node area: how
+ * much space the drawing takes for the boxes it shows. */
+export function spread(layout: RenderedLayout): number | undefined {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, nodeArea = 0
+  const add = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) }
+  const addBox = (b: Box) => { add(b.x, b.y); add(b.x + b.w, b.y + b.h) }
+  for (const node of layout.nodes) { addBox(node); nodeArea += node.w * node.h }
+  layout.groups.forEach(addBox)
+  for (const edge of layout.edges) {
+    if (edge.visibility === 'hidden') continue
+    for (const [x, y] of edge.path) add(x, y)
+    if (edge.label?.bounds) addBox(edge.label.bounds)
+  }
+  return nodeArea > 0 ? (x1 - x0) * (y1 - y0) / nodeArea : undefined
+}
+
 /** Families whose edges are not routed connectors: Sankey draws flows as
  * ribbons that cross by design, and sequence and ZenUML messages are straight
  * runs that start and end on lifelines and activation bars. Route findings do
@@ -333,7 +367,15 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),
+    ...sprawl(layout),
   }
+}
+
+function sprawl(layout: RenderedLayout): { sprawl: number; sprawlRatio?: number } {
+  const median = SPREAD_MEDIAN[layout.kind], value = layout.nodes.length >= SPRAWL_MIN_NODES ? spread(layout) : undefined
+  if (median === undefined || value === undefined) return { sprawl: 0 }
+  const sprawlRatio = Math.round(value / median * 10) / 10
+  return { sprawl: sprawlRatio >= SPRAWL_FACTOR ? 1 : 0, sprawlRatio }
 }
 
 const total = (keys: readonly Finding[]) => (s: Score): number => keys.reduce((sum, key) => sum + s[key], 0)
