@@ -1,6 +1,7 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
+import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
@@ -565,7 +566,7 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
     undefined
 
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
-  const media = renderFlowchartMedia(marks, node, ink)
+  const media = renderFlowchartMedia(marks, node, ink, style)
   if (media) children.push({ indent: 2, node: media })
   if (label) {
     children.push({ indent: 2, node: label })
@@ -586,7 +587,7 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
   })
 }
 
-function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode, ink: string): T | null {
+function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode, ink: string, style: ResolvedRenderStyle): T | null {
   const size = Math.min(28, node.height * 0.4)
   const cx = node.x + node.width / 2
   const y = node.y + 6
@@ -607,16 +608,24 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
       x: cx, y: y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
       attributes: { className: 'flowchart-icon-fallback', data: { icon: node.icon } } })
   }
-  if (node.image) {
-    const left = cx - size / 2
-    const d = `M${left + 2} ${y + size * 0.66}L${left + size * 0.36} ${y + size * 0.36}L${left + size * 0.52} ${y + size * 0.5}L${left + size * 0.7} ${y + size * 0.32}L${left + size - 2} ${y + size * 0.66}`
+  if (node.image && node.imageFrame) {
+    // The output-security policy admits no `<image>` in any mode (SECURITY.md:
+    // the renderer never fetches authored URLs), so a neutral placeholder
+    // fills exactly the picture area the node reserved beside its label.
+    const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+    const { image: area } = flowchartImagePlacement(node, node.imageFrame, block)
+    const glyph = Math.min(area.width, area.height) * 0.6
+    const left = area.x + (area.width - glyph) / 2
+    const top = area.y + (area.height - glyph * 0.72) / 2
+    const d = `M${left + glyph * 0.08} ${top + glyph * 0.62}L${left + glyph * 0.36} ${top + glyph * 0.34}L${left + glyph * 0.52} ${top + glyph * 0.48}L${left + glyph * 0.7} ${top + glyph * 0.3}L${left + glyph * 0.92} ${top + glyph * 0.62}`
     const paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }
     const owner = { id: node.id, role: 'node' as const }
+    const frame = node.imageFrame
     return marks.group({ id: `node:${node.id}:image`, role: 'icon', owner,
-      open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(node.image)}">`, close: '</g>', join: '',
+      open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(node.image)}" data-image-width="${frame.width}" data-image-height="${frame.height}" data-image-pos="${frame.pos}" data-image-constraint="${frame.constraint}">`, close: '</g>', join: '',
       children: [
-        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: left, y, width: size, height: size * 0.72, rx: 2 }, paint }) },
-        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: left + size * 0.72, cy: y + size * 0.2, r: size * 0.08 }, paint }) },
+        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
+        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: left + glyph * 0.72, cy: top + glyph * 0.14, r: glyph * 0.07 }, paint }) },
         { indent: 0, node: marks.shape({ id: `node:${node.id}:image:landscape`, role: 'icon', owner, geometry: { kind: 'path', d }, paint }) },
       ],
     })
@@ -666,11 +675,10 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
     if (!node.label) return null
   }
 
-  const cx = node.x + node.width / 2
-  const cy = node.y + node.height / 2
-
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text
+  const cx = node.x + node.width / 2
+  const cy = node.image && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
 
   return marks.text({
     id: `node-label:${node.id}`,

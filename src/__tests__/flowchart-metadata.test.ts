@@ -166,3 +166,86 @@ describe('flowchart @{...} node metadata preservation (issue #29)', () => {
     )
   })
 })
+
+// Image nodes from real diagrams (official example #69, mermaid #6844, #7308,
+// #8113, opencode #62893). `pos: t` puts the label above the picture; any other
+// value, or none, puts it below. A missing `w`/`h` follows the given side.
+const IMAGE_NODE_CASES = [
+  {
+    name: 'official example: height only, label on top',
+    source: 'flowchart TD\n  A@{ img: "https://mermaid.js.org/favicon.svg", label: "My example image label", pos: "t", h: 60, constraint: "on" }\n',
+    nodes: { A: { label: 'My example image label', width: 60, height: 60, labelOnTop: true } },
+  },
+  {
+    name: 'inline on edge statements, sprite fragment, constraint off',
+    source: 'flowchart TD\n  A(["Start"])\n  A --> B@{ img: "https://example.com/a.svg", label: "Decision", pos: "t", w: 60, h: 60, constraint: "off" }\n  B --> C@{ img: "https://example.com/s.svg#one", label: "Option A", pos: "t", w: 60, h: 60, constraint: "off" }\n',
+    nodes: { B: { label: 'Decision', width: 60, height: 60, labelOnTop: true }, C: { label: 'Option A', width: 60, height: 60, labelOnTop: true } },
+  },
+  {
+    name: 'inside a subgraph with no pos',
+    source: 'flowchart LR\n  subgraph vpc["VPC"]\n    elb@{ img: "https://example.com/elb.svg", label: "ELB", w: 60, h: 60, constraint: "on" }\n  end\n  user["User"] --> elb\n',
+    nodes: { elb: { label: 'ELB', width: 60, height: 60, labelOnTop: false } },
+  },
+  {
+    name: 'data URI with a two-line label',
+    source: 'flowchart LR\n  A[Alpha]\n  B@{ img: "data:image/svg+xml,%3Csvg%20xmlns=\'http://www.w3.org/2000/svg\'%3E%3C/svg%3E", label: "Image Node<br/>Second Line", w: 64, h: 64, constraint: "on" }\n  A --> B\n',
+    nodes: { B: { label: 'Image NodeSecond Line', width: 64, height: 64, labelOnTop: false } },
+  },
+  {
+    name: 'relative path, wide picture, label below',
+    source: 'flowchart TB\n  a["start"]\n  b@{ img: "assets/image.png", label: "image node", pos: "b", w: 90, h: 53, constraint: "on" }\n  a --> b\n',
+    nodes: { b: { label: 'image node', width: 90, height: 53, labelOnTop: false } },
+  },
+] as const
+
+type Box = { x: number; y: number; w: number; h: number }
+const numberAttr = (tag: string, name: string): number => Number(new RegExp(`\\s${name}="([^"]+)"`).exec(tag)![1])
+const inside = (inner: Box, outer: Box): boolean => inner.x >= outer.x - 0.01 && inner.y >= outer.y - 0.01
+  && inner.x + inner.w <= outer.x + outer.w + 0.01 && inner.y + inner.h <= outer.y + outer.h + 0.01
+
+describe('flowchart image nodes reserve a picture area beside the label', () => {
+  for (const c of IMAGE_NODE_CASES) {
+    test(c.name, () => {
+      const verify = verifyMermaid(c.source)
+      expect(verify.ok).toBe(true)
+      // verify says the picture was not embedded, once per image node.
+      expect(verify.warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_image_placeholder')).toHaveLength(Object.keys(c.nodes).length)
+      for (const security of ['default', 'strict'] as const) {
+        const svg = renderMermaidSVG(c.source, { security, embedFontImport: false })
+        // No security mode admits an `<image>`: the authored URL stays inert data.
+        expect(svg).not.toMatch(/<image\b/)
+        for (const [id, expected] of Object.entries(c.nodes)) {
+          const node = verify.layout.nodes.find(n => n.id === id)!
+          const nodeBox: Box = { x: node.x, y: node.y, w: node.w, h: node.h }
+          const group = new RegExp(`<g class="node" data-id="${id}"[\\s\\S]*?\\n</g>`).exec(svg)![0]
+          const placeholder = /<g class="flowchart-image-placeholder"[^>]*>([\s\S]*?)<\/g>/.exec(group)!
+          const frameTag = /<rect\b[^>]*>/.exec(placeholder[1]!)![0]
+          const frame: Box = { x: numberAttr(frameTag, 'x'), y: numberAttr(frameTag, 'y'), w: numberAttr(frameTag, 'width'), h: numberAttr(frameTag, 'height') }
+          expect({ w: frame.w, h: frame.h }).toEqual({ w: expected.width, h: expected.height })
+          expect(inside(frame, nodeBox)).toBe(true)
+          // Placeholder artwork stays inside the picture area.
+          for (const circle of placeholder[1]!.match(/<circle\b[^>]*>/g) ?? []) {
+            const r = numberAttr(circle, 'r')
+            expect(inside({ x: numberAttr(circle, 'cx') - r, y: numberAttr(circle, 'cy') - r, w: 2 * r, h: 2 * r }, frame)).toBe(true)
+          }
+          for (const path of placeholder[1]!.match(/<path\b[^>]*>/g) ?? []) {
+            for (const point of /\sd="([^"]+)"/.exec(path)![1]!.matchAll(/(-?[\d.]+)\s+(-?[\d.]+)/g)) {
+              expect(inside({ x: Number(point[1]), y: Number(point[2]), w: 0, h: 0 }, frame)).toBe(true)
+            }
+          }
+          // The public label box and the drawn label agree, sit in the node,
+          // and are stacked on the authored side of the picture.
+          const label = node.labelBounds!
+          expect(inside(label, nodeBox)).toBe(true)
+          const text = /<text\b[^>]*>[\s\S]*?<\/text>/.exec(group.slice(group.indexOf(placeholder[0]) + placeholder[0].length))![0]
+          expect(text.replace(/<[^>]*>/g, '')).toBe(expected.label)
+          const textY = numberAttr(text, 'y')
+          expect(textY).toBeGreaterThan(label.y)
+          expect(textY).toBeLessThan(label.y + label.h)
+          if (expected.labelOnTop) expect(label.y + label.h).toBeLessThanOrEqual(frame.y)
+          else expect(frame.y + frame.h).toBeLessThanOrEqual(label.y)
+        }
+      }
+    })
+  }
+})

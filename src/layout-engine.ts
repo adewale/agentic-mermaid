@@ -910,7 +910,7 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
 }
 
 function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: { width: number; height: number }, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
-  const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock)
+  const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
   if (!placementSize && markerPortDemand) {
@@ -1803,6 +1803,7 @@ function extractNodesAndGroups(
           classNames,
           ...(mNode.icon ? { icon: mNode.icon } : {}),
           ...(mNode.image ? { image: mNode.image } : {}),
+          ...(mNode.imageFrame ? { imageFrame: mNode.imageFrame } : {}),
           ...(mNode.iconForm ? { iconForm: mNode.iconForm } : {}),
           ...(mNode.href ? { href: mNode.href } : {}),
         })

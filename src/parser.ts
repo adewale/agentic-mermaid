@@ -5,6 +5,7 @@ import { resolveStateIdentities, type StateIdentities } from './state/identity.t
 import type { LabelContent } from './shared/display-text.ts'
 import { parseFlowchartLabel, unquoteFlowchartLabel } from './flowchart-labels.ts'
 import { normalizeV11Shape } from './flowchart-shapes.ts'
+import { flowchartImageFrame } from './flowchart-image.ts'
 import { normalizeBrTags } from './multiline-utils.ts'
 import { assertDiagramWorkLimit } from './shared/diagram-limits.ts'
 import { appendGraphClass } from './shared/graph-classes.ts'
@@ -1673,7 +1674,8 @@ function applyNodeMetadata(
   const shapeFields = v11 ? { shape: v11.geometry, semanticShape: v11.canonical, authoredShape: shapeName! }
     : icon || image ? { shape: iconForm === 'circle' ? ('circle' as const) : iconForm === 'rounded' ? ('rounded' as const) : ('rectangle' as const), semanticShape: icon ? 'icon' : 'image' }
     : {}
-  const mediaFields = { ...(icon ? { icon } : {}), ...(image ? { image } : {}), ...(iconForm ? { iconForm } : {}) }
+  // An icon wins over an image in the same metadata, as the shape kind does.
+  const mediaFields = { ...(icon ? { icon } : {}), ...(image ? { image, ...(!icon ? { imageFrame: flowchartImageFrame(entries) } : {}) } : {}), ...(iconForm ? { iconForm } : {}) }
   const existing = graph.nodes.get(id)
   if (existing) {
     graph.nodes.set(id, {

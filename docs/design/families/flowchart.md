@@ -125,6 +125,12 @@ Upstream schema verified 2026-07-10
   (undocumented shapes and unknown keys also get the `flowchart_node_metadata`
   lint — the #29 safety floor: label renders on a rectangle, metadata keys
   never become nodes).
+- Image nodes: the render parser reads `w`, `h`, `pos` and `constraint` into
+  `imageFrame` (`src/flowchart-image.ts`). Node sizing, label placement, the
+  public `labelBounds` and the drawn placeholder share that one geometry: a
+  `w`×`h` picture area stacked with the label (label above for `pos: t`,
+  below otherwise). No security mode emits `<image>`, so the area holds a
+  placeholder and verify reports `flowchart_image_placeholder`.
 - Ops: `set_shape` (and `add_node.shape`) accept both geometry names and any
   documented v11 name/alias; v11 names set `semanticShape`/`authoredShape`,
   geometry names clear them.

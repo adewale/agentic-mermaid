@@ -5,15 +5,18 @@ import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
 import type { ResolvedStateVisualConfig } from '../state/config.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import type { Direction, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import type { Direction, FlowchartImageFrame, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import { flowchartImageContent } from '../flowchart-image.ts'
 
 // ============================================================================
 // Graph node sizing
 // ============================================================================
 
-export function estimateNodeSize(id: string, label: DisplayTextInput, shape: string, style: ResolvedRenderStyle, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, labelBlock?: PixelTextBlock): { width: number; height: number } {
+export function estimateNodeSize(id: string, label: DisplayTextInput, shape: string, style: ResolvedRenderStyle, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, labelBlock?: PixelTextBlock, imageFrame?: FlowchartImageFrame): { width: number; height: number } {
   void id
-  const metrics = labelBlock ?? graphTextBlock(label, style, 'node')
+  const block = labelBlock ?? graphTextBlock(label, style, 'node')
+  // An image node's shape encloses its picture area stacked with the label.
+  const metrics = imageFrame ? flowchartImageContent(imageFrame, block) : block
 
   // State pseudostates (plan §State 2): fork/join bars run PERPENDICULAR to
   // the flow (wide+thin in vertical flows, tall+thin in horizontal flows);
