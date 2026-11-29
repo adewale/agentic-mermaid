@@ -19,8 +19,62 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { WARNING_TIER } from '../agent/types.ts'
 import { evaluateBrowserScript, FakeDocument, manualTimers, type FakeElement } from './browser-script-harness.ts'
 
-const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'rendering.js', 'sharing.js'].map(async name => [name, await editorModuleScript(name)] as const)))
+const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'rendering.js', 'sharing.js', 'init.js'].map(async name => [name, await editorModuleScript(name)] as const)))
 const editorScript = (name: string) => moduleScripts.get(name)!
+
+describe('editor startup ownership', () => {
+  function startup() {
+    const document = new FakeDocument()
+    for (const id of ['theme-btn-label', 'theme-btn-swatch', 'theme-dropdown-btn', 'style-btn-label', 'style-dropdown-btn', 'style-dropdown-menu']) document.element('div', { id })
+    const editor = document.element('textarea')
+    const state = { palette: 'paper', style: 'crisp', seed: 0, config: {} }
+    const urls: string[] = []
+    const toasts: string[] = []
+    let complete!: (snapshot: unknown) => void
+    const decoded = new Promise(resolve => { complete = resolve })
+    const api = evaluateBrowserScript<{ change(): void; refresh(): void }>(editorScript('init.js'), {
+      document, editor, state, themeMenu: document.element('div'),
+      window: { location: { href: '/editor/#deflate:pending', search: '', pathname: '/editor/' }, history: { replaceState(_s: unknown, _t: string, url: string) { urls.push(url) } } },
+      getHashState: () => decoded, renderRequestVersion: 0,
+      hashDecodeFailure: 'corrupt', getQueryExampleId: () => '',
+      safeLocalStorageGet: () => null, editorPaletteInput: (key: string) => key,
+      DEFAULT_EDITOR_PALETTE: 'paper', sanitizeEditorStyle: () => '',
+      applyColorMode() {}, applyThemeToPage() {}, editorPaletteColors: () => null,
+      createListboxPopupController: () => ({ setOpen() {} }),
+      hydrateConfigControls() {}, refreshAllColorUIs() {}, scheduleRender() {},
+      updateLineNumbers() {}, showToast: (message: string) => toasts.push(message),
+    }, '{ change() { editorIntentVersion++; renderRequestVersion++; }, refresh() { renderRequestVersion++; } }')
+    return { api, complete, decoded, editor, state, urls, toasts }
+  }
+
+  test.each(['source', 'settings', 'empty', 'failure'] as const)('pending share decoding preserves newer %s intent', async kind => {
+    const pane = startup()
+    pane.editor.value = kind === 'empty' || kind === 'settings' ? '' : 'flowchart LR\nNew --> Draft'
+    if (kind === 'settings') {
+      pane.state.style = 'hand-drawn'
+      pane.state.config = { padding: 12 }
+    }
+    pane.api.change()
+    const retained = JSON.stringify(pane.state)
+    pane.complete(kind === 'failure' ? null : { source: 'flowchart LR\nOld --> Share', palette: '', style: 'crisp', seed: 9, config: {} })
+    await pane.decoded
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pane.editor.value).toBe(kind === 'empty' || kind === 'settings' ? '' : 'flowchart LR\nNew --> Draft')
+    expect(JSON.stringify(pane.state)).toBe(retained)
+    expect(pane.urls).toEqual([])
+    expect(pane.toasts).toEqual([])
+  })
+
+  test('automatic render refreshes preserve ownership of the source and appearance snapshot', async () => {
+    const pane = startup()
+    pane.api.refresh()
+    pane.complete({ source: 'flowchart LR\nShared --> State', palette: '', style: 'hand-drawn', seed: 7, config: { padding: 24 } })
+    await pane.decoded
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pane.editor.value).toBe('flowchart LR\nShared --> State')
+    expect(pane.state).toEqual({ palette: '', style: 'hand-drawn', seed: 7, config: { padding: 24 } })
+  })
+})
 
 describe('editor render-option boundary', () => {
   const dependencies = {

@@ -31,7 +31,7 @@ function memoryStorage() {
 
 // Mirror of the production harness in editor-security-closures.test.ts, extended to
 // expose the two additional untrusted-input entry points we want to fuzz:
-// sanitizeEditorConfig (config projection) and getHashSource (full share-hash parse).
+// sanitizeEditorConfig (config projection) and getHashState (full share-hash parse).
 function sharingHarness() {
   const localStorage = memoryStorage()
   const sessionStorage = memoryStorage()
@@ -39,7 +39,7 @@ function sharingHarness() {
   const state = { palette: 'paper', style: 'crisp', seed: 0, config: {} as Record<string, unknown> }
   const toasts: string[] = []
   const replacedUrls: string[] = []
-  // getHashSource reads window.location.hash and window.__mermaid.SHARED_RENDER_OPTION_FIELDS.
+  // getHashState reads window.location.hash and window.__mermaid.SHARED_RENDER_OPTION_FIELDS.
   const window: Record<string, unknown> = {
     location: { hash: '', pathname: '/editor/', search: '' },
     history: { replaceState(_s: unknown, _t: string, url: string) { replacedUrls.push(url) } },
@@ -48,7 +48,7 @@ function sharingHarness() {
       knownStyleDescriptors: () => [{ kind: 'look', inputName: 'hand-drawn' }],
     },
   }
-  // editorPaletteInput is an imported palette resolver; stub it so getHashSource's
+  // editorPaletteInput is an imported palette resolver; stub it so getHashState's
   // palette-import branch is exercised without a ReferenceError.
   const editorPaletteInput = (value: unknown) => (typeof value === 'string' && value ? value : null)
   const api = evaluateBrowserScript<any>(sharingSource, {
@@ -57,7 +57,7 @@ function sharingHarness() {
     showToast: (message: string) => toasts.push(message),
     editorPaletteInput, hasCurrentVerifiedSvgArtifact: () => true, DEFAULT_EDITOR_PALETTE: 'paper',
   }, `{
-    decodeSource, encodeSourceCompressed, updateHash, getHashSource,
+    decodeSource, encodeSourceCompressed, updateHash, getHashState,
     sanitizeEditorConfig, readEditorDraft, saveEditorDraft, discardEditorDraft,
     get hashDecodeFailure() { return hashDecodeFailure; },
     MAX_SHARE_DECODED_BYTES, MAX_SHARE_ENCODED_BYTES, DRAFT_STORAGE_KEY,
@@ -116,14 +116,14 @@ describe('editor-codec fuzz: encode -> decode round-trip', () => {
     }), fcParameters({ numRuns: NUM_RUNS }))
   }, 60_000)
 
-  it('full share-hash JSON round-trips source, and getHashSource never throws', async () => {
+  it('full share-hash JSON round-trips source, and getHashState never throws', async () => {
     await fc.assert(fc.asyncProperty(wellFormedStringArb, async (src0) => {
       const src = src0 || 'flowchart TD\n A --> B'
       const { api, window } = sharingHarness()
       const encoded = await api.encodeSourceCompressed(JSON.stringify({ source: src }))
       ;(window.location as { hash: string }).hash = '#' + encoded
-      const recovered = await api.getHashSource()
-      expect(recovered).toBe(src)
+      const recovered = await api.getHashState()
+      expect(recovered?.source).toBe(src)
     }), fcParameters({ numRuns: NUM_RUNS }))
   }, 60_000)
 })
@@ -172,25 +172,25 @@ describe('editor-codec fuzz: sanitizeEditorConfig allowlist', () => {
       seed: 0,
     }))
     ;(window.location as { hash: string }).hash = '#' + encoded
-    expect(await api.getHashSource()).toContain('flowchart TD')
-    expect(state).toEqual({ palette: '', style: 'crisp', seed: 0, config: {} })
+    expect(await api.getHashState()).toEqual({ source: 'flowchart TD\n  A --> B', palette: '', style: 'crisp', seed: 0, config: {} })
+    expect(state).toEqual({ palette: 'recipient-palette', style: 'hand-drawn', seed: 7, config: { seed: 99 } })
 
     const hostileSeed = await api.encodeSourceCompressed(
       '{"source":"flowchart TD\\n A --> B","seed":1e309}',
     )
     ;(window.location as { hash: string }).hash = '#' + hostileSeed
     state.seed = 23
-    expect(await api.getHashSource()).toBe('flowchart TD\n A --> B')
+    expect(await api.getHashState()).toMatchObject({ source: 'flowchart TD\n A --> B', seed: 0 })
     expect(api.hashDecodeFailure).toBeNull()
-    expect(state.seed).toBe(0)
+    expect(state.seed).toBe(23)
 
     const fractionalSeed = await api.encodeSourceCompressed(JSON.stringify({
       source: 'flowchart TD\n  A --> B',
       seed: 1.5,
     }))
     ;(window.location as { hash: string }).hash = '#' + fractionalSeed
-    await api.getHashSource()
-    expect(state.seed).toBe(1.5)
+    expect(await api.getHashState()).toMatchObject({ seed: 1.5 })
+    expect(state.seed).toBe(23)
   })
 
   it('rejects removed or unknown top-level state fields instead of silently dropping them', async () => {
@@ -200,7 +200,7 @@ describe('editor-codec fuzz: sanitizeEditorConfig allowlist', () => {
       theme: 'zinc-dark',
     }))
     ;(window.location as { hash: string }).hash = '#' + encoded
-    expect(await api.getHashSource()).toBeNull()
+    expect(await api.getHashState()).toBeNull()
     expect(api.hashDecodeFailure).toBe('corrupt')
     expect(state).toEqual({ palette: 'paper', style: 'crisp', seed: 0, config: {} })
   })

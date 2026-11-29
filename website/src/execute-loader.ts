@@ -54,28 +54,39 @@ export async function deployTag(harnessSource: string): Promise<string> {
 }
 
 /** Read a body with a hard byte cap, cancelling the stream on overrun. */
-export async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string | null> {
+export async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number, signal?: AbortSignal): Promise<string | null> {
   if (!body) return ''
   const reader = body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {})
-      return null
+  // Cancellation must not await a broken underlying source's cleanup promise.
+  const cancel = () => { void reader.cancel(signal?.reason).catch(() => {}) }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    if (signal?.aborted) cancel()
+    signal?.throwIfAborted()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      signal?.throwIfAborted()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        cancel()
+        return null
+      }
+      chunks.push(value)
     }
-    chunks.push(value)
+    const joined = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      joined.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return new TextDecoder().decode(joined)
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+    reader.releaseLock()
   }
-  const joined = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    joined.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return new TextDecoder().decode(joined)
 }
 
 function isSyntaxStartupFailure(message: string): boolean {
@@ -90,6 +101,33 @@ function isSyntaxStartupFailure(message: string): boolean {
 // gives up on a hung fetch. Overridable for tests (a hung fake loader would
 // otherwise force a multi-second wait).
 export const DEFAULT_BACKSTOP_MARGIN_MS = 1_500
+
+/** Headers and body share one deadline. A late fetch also relinquishes its
+ * body even when a loader ignores the AbortSignal. */
+async function withLoaderResponse<T>(entrypoint: DynamicWorkerEntrypoint, url: string, init: RequestInit, cpuMs: number, marginMs: number, consume: (response: Response, signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`exceeded its ${cpuMs}ms CPU budget`)
+      reject(error)
+      controller.abort(error)
+    }, cpuMs + marginMs)
+  })
+  const work = async () => {
+    const response = await entrypoint.fetch(url, { ...init, signal: controller.signal })
+    if (controller.signal.aborted) {
+      void response.body?.cancel().catch(() => {})
+      throw controller.signal.reason
+    }
+    try { return await consume(response, controller.signal) }
+    finally {
+      if (!response.body?.locked) void response.body?.cancel().catch(() => {})
+    }
+  }
+  try { return await Promise.race([work(), deadline]) }
+  finally { clearTimeout(timer) }
+}
 
 export function createLoaderExecute(loader: WorkerLoaderBinding, harnessSource: string, backstopMarginMs: number = DEFAULT_BACKSTOP_MARGIN_MS): (code: string, timeoutMs: number, onTelemetry?: (telemetry: HostedExecuteTelemetry) => void) => Promise<ExecuteResult> {
   const tag = deployTag(harnessSource)
@@ -111,42 +149,23 @@ export function createLoaderExecute(loader: WorkerLoaderBinding, harnessSource: 
         env: {},
       }))
       const entrypoint = stub.getEntrypoint(null, { limits: { cpuMs: timeoutMs, subRequests: 0 } })
-      // cpuMs is the real budget (enforced in production); the wall-clock race
-      // is a backstop for environments that don't enforce isolate limits
-      // (wrangler dev) and for loader hangs, so /mcp always answers. Clear the
-      // timer once the race settles so a winning fetch leaves no dangling timer.
-      let timer: ReturnType<typeof setTimeout> | undefined
-      let response: Response
-      try {
-        response = await Promise.race([
-          entrypoint.fetch('https://execute.internal/', { method: 'POST' }),
-          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`execute exceeded its ${timeoutMs}ms CPU budget`)), timeoutMs + backstopMarginMs) }),
-        ])
-      } finally {
-        if (timer !== undefined) clearTimeout(timer)
-      }
-      if (!response.ok) return { ok: false, error: `sandbox returned HTTP ${response.status}`, logs: [] }
-      // Outputs are bounded like inputs, without buffering past the cap: the
-      // harness also caps logs/results at the source, so this is the backstop
-      // against a harness bug or a hand-rolled oversized response.
-      const text = await readCapped(response.body, MAX_RESULT_BYTES)
-      if (text === null) {
-        return { ok: false, error: `sandbox result exceeded ${MAX_RESULT_BYTES} bytes; reduce console output or returned data`, logs: [] }
-      }
-      // An empty or non-JSON body is a malformed isolate response, not a syntax
-      // error in the agent's code — route it to the clean malformed-result
-      // message instead of leaking a raw JSON.parse error through failure().
-      if (text === '') return { ok: false, error: 'sandbox returned a malformed result', logs: [] }
-      let result: HarnessResult
-      try {
-        result = JSON.parse(text) as HarnessResult
-      } catch {
-        return { ok: false, error: 'sandbox returned a malformed result', logs: [] }
-      }
-      if (typeof result?.ok !== 'boolean') return { ok: false, error: 'sandbox returned a malformed result', logs: [] }
-      // The isolate reports an uncaught error's frame in user.js coordinates;
-      // this side knows the code and the wrap, so it owns the mapping.
-      return toAgentResult(result, code, variant === 'e' ? 'expression' : 'statement')
+      return withLoaderResponse(entrypoint, 'https://execute.internal/', { method: 'POST' }, timeoutMs, backstopMarginMs, async (response, signal): Promise<ExecuteResult> => {
+        if (!response.ok) return { ok: false, error: `sandbox returned HTTP ${response.status}`, logs: [] }
+        let text: string | null
+        try { text = await readCapped(response.body, MAX_RESULT_BYTES, signal) }
+        catch (error) {
+          // A response means user code already ran. A body SyntaxError must
+          // never trigger the expression-to-statement startup retry.
+          return failure(error instanceof Error ? error.message : String(error), timeoutMs)
+        }
+        if (text === null) return { ok: false, error: `sandbox result exceeded ${MAX_RESULT_BYTES} bytes; reduce console output or returned data`, logs: [] }
+        if (text === '') return { ok: false, error: 'sandbox returned a malformed result', logs: [] }
+        let result: HarnessResult
+        try { result = JSON.parse(text) as HarnessResult }
+        catch { return { ok: false, error: 'sandbox returned a malformed result', logs: [] } }
+        if (typeof result?.ok !== 'boolean') return { ok: false, error: 'sandbox returned a malformed result', logs: [] }
+        return toAgentResult(result, code, variant === 'e' ? 'expression' : 'statement')
+      })
     }
 
     const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -197,40 +216,34 @@ export function createLoaderToolRunner(loader: WorkerLoaderBinding, harnessSourc
   const tag = deployTag(harnessSource)
   return async (request, cpuMs, onStart): Promise<HostedToolPayload> => {
     const failure = (code: string, message: string): HostedToolPayload => ({ ok: false, error: { code, message } })
-    const stub = loader.get(`tool-${await tag}`, async () => ({
-      compatibilityDate: DYNAMIC_WORKER_COMPAT_DATE,
-      mainModule: 'harness.js',
-      modules: { 'harness.js': harnessSource, 'user.js': 'export default undefined' },
-      globalOutbound: null,
-      env: {},
-    }))
-    const entrypoint = stub.getEntrypoint(null, { limits: { cpuMs, subRequests: 0 } })
-    onStart?.(cpuMs)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let response: Response
     try {
-      response = await Promise.race([
-        entrypoint.fetch('https://tool.internal/tool', { method: 'POST', body: JSON.stringify(request), headers: { 'content-type': 'application/json' } }),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`exceeded its ${cpuMs}ms CPU budget`)), cpuMs + backstopMarginMs) }),
-      ])
+      const stub = loader.get(`tool-${await tag}`, async () => ({
+        compatibilityDate: DYNAMIC_WORKER_COMPAT_DATE,
+        mainModule: 'harness.js',
+        modules: { 'harness.js': harnessSource, 'user.js': 'export default undefined' },
+        globalOutbound: null,
+        env: {},
+      }))
+      const entrypoint = stub.getEntrypoint(null, { limits: { cpuMs, subRequests: 0 } })
+      onStart?.(cpuMs)
+      return await withLoaderResponse(entrypoint, 'https://tool.internal/tool', { method: 'POST', body: JSON.stringify(request), headers: { 'content-type': 'application/json' } }, cpuMs, backstopMarginMs, async (response, signal) => {
+        if (!response.ok) return failure('RENDER_WORKER_FAILED', `The rendering isolate returned HTTP ${response.status}`)
+        const text = await readCapped(response.body, MAX_TOOL_RESULT_BYTES, signal)
+        if (text === null) return failure('RENDER_OUTPUT_LIMIT', `Rendering result exceeds ${MAX_TOOL_RESULT_BYTES} bytes`)
+        try {
+          const payload = JSON.parse(text)
+          if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || typeof payload.ok !== 'boolean') throw new TypeError('malformed')
+          return payload as HostedToolPayload
+        } catch {
+          return failure('RENDER_WORKER_FAILED', 'The rendering isolate returned a malformed result')
+        }
+      })
     } catch (error) {
       // The loader surfaces a cpuMs or memory overrun as a thrown exception.
       const message = error instanceof Error ? error.message : String(error)
       if (/memory/i.test(message)) return failure('RENDER_MEMORY_LIMIT', 'Rendering exceeded its isolate memory limit')
       if (/cpu|exceeded|limit/i.test(message)) return hostedToolTimeout(cpuMs)
       return failure('RENDER_WORKER_FAILED', 'The rendering isolate failed without a result')
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
-    }
-    if (!response.ok) return failure('RENDER_WORKER_FAILED', `The rendering isolate returned HTTP ${response.status}`)
-    const text = await readCapped(response.body, MAX_TOOL_RESULT_BYTES)
-    if (text === null) return failure('RENDER_OUTPUT_LIMIT', `Rendering result exceeds ${MAX_TOOL_RESULT_BYTES} bytes`)
-    try {
-      const payload = JSON.parse(text)
-      if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || typeof payload.ok !== 'boolean') throw new TypeError('malformed')
-      return payload as HostedToolPayload
-    } catch {
-      return failure('RENDER_WORKER_FAILED', 'The rendering isolate returned a malformed result')
     }
   }
 }
