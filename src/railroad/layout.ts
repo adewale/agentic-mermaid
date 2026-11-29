@@ -4,13 +4,16 @@ import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle, type Positi
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { Point, RenderOptions } from '../types.ts'
 import type { RailroadBody, RailroadNode } from './types.ts'
-import { railroadDisplayChildren, railroadDisplayNode, railroadRuleId } from './identity.ts'
+import { railroadDisplayChildren, railroadDisplayNode, railroadPredicateText, railroadRuleId } from './identity.ts'
 
 interface Label { id: string; ruleId: string; kind: string; block: PixelTextBlock; x: number; y: number; width: number; height: number }
 interface Track { id: string; ruleId: string; points: Point[] }
-interface Plan { width: number; height: number; baseline: number; labels: Label[]; tracks: Track[]; children: Array<{ plan: Plan; x: number; y: number }> }
+/** A predicate's dashed frame hangs below the track it does not consume
+ * from; `tap` is where its dashed stem meets that track. */
+interface Frame { id: string; ruleId: string; x: number; y: number; width: number; height: number; tap: Point }
+interface Plan { width: number; height: number; baseline: number; labels: Label[]; tracks: Track[]; frames: Frame[]; children: Array<{ plan: Plan; x: number; y: number }> }
 export interface PositionedRailroad {
-  width: number; height: number; body: RailroadBody; labels: Label[]; tracks: Track[]
+  width: number; height: number; body: RailroadBody; labels: Label[]; tracks: Track[]; frames: Frame[]
   rules: Array<{ id: string; name: PixelTextBlock; x: number; y: number; width: number; height: number }>
   title?: PositionedDiagramTitle
 }
@@ -27,7 +30,7 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
   })
   const build = (node: RailroadNode, id: string, ruleId: string): Plan => {
     node = railroadDisplayNode(node)
-    const labels: Label[] = [], tracks: Track[] = [], placements: Plan['children'] = []
+    const labels: Label[] = [], tracks: Track[] = [], frames: Frame[] = [], placements: Plan['children'] = []
     const line = (points: Point[]) => tracks.push({ id: `track:${id}:${tracks.length}`, ruleId, points })
     const attach = (plan: Plan, x: number, y: number) => {
       placements.push({ plan, x, y })
@@ -37,9 +40,24 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
       const block = measure(value), width = block.width + 24 + 2 * style.nodePaddingX, height = Math.max(32, block.height + 2 * style.nodePaddingY), baseline = height / 2
       labels.push({ id, ruleId, kind: node.type, block, x: 12, y: 0, width: width - 24, height })
       line([{ x: 0, y: baseline }, { x: 12, y: baseline }]); line([{ x: width - 12, y: baseline }, { x: width, y: baseline }])
-      return { width, height, baseline, labels, tracks, children: placements }
+      return { width, height, baseline, labels, tracks, frames, children: placements }
     }
-    if (node.type === 'sequence' || node.type === 'predicate' || node.type === 'exception') {
+    if (node.type === 'predicate') {
+      // A lookahead tests the text ahead without consuming it: the track
+      // runs straight past, and the tested expression hangs below it in a
+      // dashed frame named by what it asserts.
+      const child = build(node.element, `${id}/0`, ruleId), block = measure(railroadPredicateText(node.operator), 'edge')
+      const inner = Math.max(child.width + 24, block.width + 24), width = inner + 32, baseline = 16
+      const frame = { x: 16, y: baseline + 12, width: inner, height: 6 + block.height + 6 + child.height + 12 }
+      const childX = frame.x + (inner - child.width) / 2, childY = frame.y + 6 + block.height + 6, cy = childY + child.baseline
+      line([{ x: 0, y: baseline }, { x: width, y: baseline }])
+      line([{ x: frame.x, y: cy }, { x: childX, y: cy }]); line([{ x: childX + child.width, y: cy }, { x: frame.x + inner, y: cy }])
+      frames.push({ id: `${id}/frame`, ruleId, ...frame, tap: { x: frame.x + inner / 2, y: baseline } })
+      labels.push({ id: `${id}/lookahead`, ruleId, kind: 'annotation', block, x: frame.x + 12, y: frame.y + 6, width: block.width, height: block.height })
+      attach(child, childX, childY)
+      return { width, height: frame.y + frame.height, baseline, labels, tracks, frames, children: placements }
+    }
+    if (node.type === 'sequence' || node.type === 'exception') {
       const elements = railroadDisplayChildren(node)
       const children = elements.map((element, index) => build(element, `${id}/${index}`, ruleId))
       const baseline = Math.max(16, ...children.map(child => child.baseline))
@@ -51,7 +69,7 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
         if (child !== children.at(-1)) { line([{ x: width, y: baseline }, { x: width + 24, y: baseline }]); width += 24 }
       }
       if (!children.length) { width = 32; line([{ x: 0, y: baseline }, { x: width, y: baseline }]) }
-      return { width, height, baseline, labels, tracks, children: placements }
+      return { width, height, baseline, labels, tracks, frames, children: placements }
     }
     if (node.type === 'choice' || node.type === 'optional') {
       const choices = railroadDisplayChildren(node)
@@ -70,7 +88,7 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
         labels.push({ id: `${id}/order`, ruleId, kind: 'annotation', block, x: 32, y: y - 16, width: block.width, height: block.height })
         y += block.height
       }
-      return { width, height: Math.max(32, y - 24), baseline, labels, tracks, children: placements }
+      return { width, height: Math.max(32, y - 24), baseline, labels, tracks, frames, children: placements }
     }
     const child = build(node.element, `${id}/0`, ruleId), skip = node.min === 0 ? 32 : 0
     const block = measure(`repeat ${node.min}..${node.max ?? 'unbounded'}`, 'edge')
@@ -82,10 +100,10 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
     const loopY = skip + child.height + 24
     line([{ x: width - 16, y: cy }, { x: width - 16, y: loopY }, { x: 16, y: loopY }, { x: 16, y: cy }])
     labels.push({ id: `${id}/count`, ruleId, kind: 'annotation', block, x: 32, y: loopY + 5, width: block.width, height: block.height })
-    return { width, height: loopY + block.height + 12, baseline, labels, tracks, children: placements }
+    return { width, height: loopY + block.height + 12, baseline, labels, tracks, frames, children: placements }
   }
   const band = diagramTitleBand(body.title ?? title, style)
-  const chart: PositionedRailroad = { width: 80, height: 40, body, labels: [], tracks: [], rules: [], ...(band ? { title: positionDiagramTitle(band, 80, 20) } : {}) }
+  const chart: PositionedRailroad = { width: 80, height: 40, body, labels: [], tracks: [], frames: [], rules: [], ...(band ? { title: positionDiagramTitle(band, 80, 20) } : {}) }
   let y = 20 + (band?.height ?? 0)
   for (const [index, rule] of body.rules.entries()) {
     const id = railroadRuleId(index, rule.name), plan = build(rule.definition, `${id}/expression`, id), name = measure(rule.name, 'group')
@@ -97,6 +115,7 @@ export function layoutRailroad(body: RailroadBody, options: RenderOptions = {}, 
       const placed = pending.pop()!
       for (const label of placed.plan.labels) chart.labels.push({ ...label, x: label.x + placed.x, y: label.y + placed.y })
       for (const track of placed.plan.tracks) chart.tracks.push({ ...track, points: track.points.map(point => ({ x: point.x + placed.x, y: point.y + placed.y })) })
+      for (const frame of placed.plan.frames) chart.frames.push({ ...frame, x: frame.x + placed.x, y: frame.y + placed.y, tap: { x: frame.tap.x + placed.x, y: frame.tap.y + placed.y } })
       for (let i = placed.plan.children.length - 1; i >= 0; i--) {
         const child = placed.plan.children[i]!
         pending.push({ plan: child.plan, x: placed.x + child.x, y: placed.y + child.y })

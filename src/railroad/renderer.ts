@@ -26,6 +26,14 @@ export function lowerRailroadDrawing<T>(marks: DrawingFactory<T>, { positioned: 
     if (tracks.length) children.push(marks.shape({ id: `rails:${rule.id}`, role: 'group', identity: false, owner: { id: rule.id, role: 'group' },
       geometry: { kind: 'path', d: tracks.map(track => track.points.map((point, index) => `${index ? 'L' : 'M'}${formatSvgNumber(point.x)} ${formatSvgNumber(point.y)}`).join(' ')).join(' ') },
       paint: { fill: 'none', stroke: style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(style.lineWidth) } }))
+    // A predicate's frame and stem are dashed: what they enclose is tested,
+    // never travelled.
+    for (const frame of chart.frames.filter(frame => frame.ruleId === rule.id)) {
+      const n = formatSvgNumber, x1 = frame.x + frame.width, y1 = frame.y + frame.height
+      children.push(marks.shape({ id: `frame:${frame.id}`, role: 'group', identity: false, owner: { id: rule.id, role: 'group' },
+        geometry: { kind: 'path', d: `M${n(frame.tap.x)} ${n(frame.tap.y)} L${n(frame.tap.x)} ${n(frame.y)} M${n(frame.x)} ${n(frame.y)} L${n(x1)} ${n(frame.y)} L${n(x1)} ${n(y1)} L${n(frame.x)} ${n(y1)} Z` },
+        paint: { fill: 'none', stroke: style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(style.lineWidth), strokeDasharray: '6 4' } }))
+    }
     for (const label of labelsByRule.get(rule.id) ?? []) {
       if (label.kind !== 'annotation') children.push(marks.shape({ id: label.id, role: 'node', owner: { id: rule.id, role: 'group' },
         geometry: { kind: 'rect', x: label.x, y: label.y, width: label.width, height: label.height, rx: label.kind === 'terminal' ? label.height / 2 : style.cornerRadius ?? 3 },

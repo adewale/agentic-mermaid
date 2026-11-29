@@ -15,18 +15,23 @@ export function railroadDisplayNode(node: RailroadNode): RailroadNode {
 }
 
 /** Child ordinals belong to the displayed expression, including operator
- * labels and the empty optional branch; maps and labels use the same IDs. */
+ * labels and the empty optional branch; maps and labels use the same IDs.
+ * A predicate's only child is the expression it tests: it consumes nothing,
+ * so its operator is the frame's annotation, not a box on the track. */
 export function railroadDisplayChildren(node: RailroadNode): readonly RailroadNode[] {
   switch (node.type) {
     case 'sequence': return node.elements
     case 'choice': return node.alternatives
     case 'optional': return [{ type: 'sequence', elements: [] }, node.element]
-    case 'predicate': return [{ type: 'special', text: `lookahead ${node.operator}` }, node.element]
+    case 'predicate': return [node.element]
     case 'exception': return [node.base, { type: 'special', text: 'except' }, node.except]
     case 'repetition': return [node.element]
     default: return []
   }
 }
+
+/** What a predicate asserts about the text after it, which it does not consume. */
+export const railroadPredicateText = (operator: '!' | '&'): string => operator === '!' ? 'not followed by' : 'followed by'
 
 export function walkRailroadOwners(root: RailroadNode, id: string, visit: (node: RailroadNode, id: string) => void): void {
   const pending = [{ node: root, id }]

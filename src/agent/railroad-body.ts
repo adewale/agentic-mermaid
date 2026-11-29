@@ -90,6 +90,7 @@ export const RAILROAD_SOURCE_HOOKS = {
         }
         if (node.type === 'choice' && node.ordered) record('labels', `${owner}/order`)
         if (node.type === 'repetition') record('labels', `${owner}/count`)
+        if (node.type === 'predicate') record('labels', `${owner}/lookahead`)
       })
     }, () => parseRailroad(text), { mutations: ['add-rule'] })
   }),

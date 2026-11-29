@@ -21,7 +21,10 @@ silently losing grammar constructs.
 ## Placement and limitations
 
 Measured leaves and recursive track placement keep each production's branches
-connected. Decorative rails are owned artwork, not fabricated relationships.
+connected. A PEG predicate consumes nothing, so the track runs straight past
+it and the tested expression hangs below in a dashed frame annotated "not
+followed by" (`!`) or "followed by" (`&`); terminal output names the same
+assertion and that it consumes nothing. Decorative rails are owned artwork, not fabricated relationships.
 A shared rule/expression identity scheme connects source maps, layout and ink.
 Terminal output expresses the grammar independently in text; it does not claim
 the same pixel-track geometry.
