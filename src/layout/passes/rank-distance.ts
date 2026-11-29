@@ -120,7 +120,7 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   // moved coordinate can land one roundoff away from where routes touched it.
   const originalMain = new Map(nodes.map(node => [node.id, node[f.main]]))
   const changed = new Set<PositionedNode>()
-  const moveSet = (starts: string[], delta: number): void => {
+  const moveSet = (starts: string[], delta: number, downstream = true): void => {
     if (Math.abs(delta) < 0.5) return
     const seen = new Set<string>()
     const stack = [...starts]
@@ -135,7 +135,7 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
         if (n[f.main] !== previous) changed.add(n)
         mainDelta.set(id, (mainDelta.get(id) ?? 0) + delta)
       }
-      for (const next of outgoing.get(id) ?? []) stack.push(next)
+      if (downstream) for (const next of outgoing.get(id) ?? []) stack.push(next)
     }
   }
 
@@ -221,6 +221,12 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     changed.clear()
   }
 
+  // Each node moves once, by the largest shove that reaches it: a long link
+  // pushes its target unit ahead of the link's source by the gap it lacks,
+  // and every node is pushed at least as far as its forward predecessors.
+  // Summing shoves instead moved a node reached by several long links once
+  // per link (mermaid#6138: DISH sat four shoves below Preparation).
+  const links: Array<{ sources: string[]; targets: string[]; deficit: number }> = []
   for (let i = 0; i < graph.edges.length; i++) {
     const spec = graph.edges[i]!
     const constraint = rankConstraint(i)
@@ -229,10 +235,25 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     if (!isForwardish(constraint.source, constraint.target)) continue
     const exitS = endpointExit(constraint.source), entryT = endpointEntry(constraint.target)
     if (exitS === null || entryT === null) continue
-    const currentGap = (entryT - exitS) * f.sign
-    const minGap = minimumLinkRankGap(length, DEFAULTS.layerSpacing)
-    if (currentGap < minGap) moveSet(movableUnit(constraint.source, constraint.target), (minGap - currentGap) * f.sign)
+    const deficit = minimumLinkRankGap(length, DEFAULTS.layerSpacing) - (entryT - exitS) * f.sign
+    if (deficit >= 0.5) links.push({ sources: unitNodes(constraint.source), targets: movableUnit(constraint.source, constraint.target), deficit })
   }
+  const shove = new Map<string, number>()
+  const raise = (id: string, delta: number): boolean => {
+    if (delta < 0.5 || delta <= (shove.get(id) ?? 0)) return false
+    shove.set(id, delta)
+    return true
+  }
+  // Monotone over a forward (acyclic) graph: settles within one round per node.
+  for (let round = 0, raised = links.length > 0; raised && round <= nodes.length; round++) {
+    raised = false
+    for (const { sources, targets, deficit } of links) {
+      const base = Math.max(0, ...sources.map(id => shove.get(id) ?? 0))
+      for (const id of targets) raised = raise(id, base + deficit) || raised
+    }
+    for (const [id, delta] of [...shove]) for (const next of outgoing.get(id) ?? []) raised = raise(next, delta) || raised
+  }
+  for (const [id, delta] of shove) moveSet([id], delta * f.sign, false)
   // Containment does not impose a forward sibling rank. With no actual move,
   // its existing inside-facing frame route must not be rebuilt as a dogleg.
   if (!changed.size) return

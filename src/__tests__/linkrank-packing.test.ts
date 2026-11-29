@@ -17,6 +17,7 @@ import { auditRouteContracts, invalidEndpointApproaches } from '../route-contrac
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { honorLinkRankDistance } from '../layout/passes/rank-distance.ts'
+import { minimumLinkRankGap } from '../layout/link-rank-gap.ts'
 import { LayoutCertificationError as RankReconnectCertificationError } from '../layout/certification-error.ts'
 import type { Point, PositionedNode, PositionedEdge, PositionedGroup, RenderOptions } from '../types.ts'
 import { segmentEntersMeasuredBox } from '../layout/measured-route-safety.ts'
@@ -136,6 +137,18 @@ describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocke
 // three ranks in every direction (Bug 1), and overlap repair must not compress
 // the N7 ----> N0 rank constraint again (Bug 2). These gaps were previously
 // asserted only by the gallery generator; they now gate every run.
+// mermaid-js/mermaid#6138: Store reaches Preparation through two long links
+// (`--->`) and their children. A node moves once, by the largest shove that
+// reaches it; summing the shoves pushed Preparation one shove per link.
+test('a node reached by several long links moves once, by the largest shove', () => {
+  const graph = parseMermaid('flowchart TD\nS ---> A\nS ---> B\nA --> P\nB --> P\nP --> D')
+  const box = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 10, height: 10 })
+  const nodes = [box('S', 20, 0), box('A', 0, 40), box('B', 40, 40), box('P', 20, 80), box('D', 20, 120)]
+  honorLinkRankDistance(nodes, [], [], graph)
+  // A and B take the long-link gap below S; P and D keep their 30px gaps.
+  expect(nodes.map(node => node.y)).toEqual([0, 10 + minimumLinkRankGap(2), 10 + minimumLinkRankGap(2), 50 + minimumLinkRankGap(2), 90 + minimumLinkRankGap(2)])
+})
+
 describe('issue #87 link-rank evidence fixtures keep the requested gap', () => {
   const FIXTURES = join(import.meta.dir, '..', '..', 'eval', 'linkrank-feedback-packing', 'fixtures')
   const fixtures = [
