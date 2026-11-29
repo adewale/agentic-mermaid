@@ -707,6 +707,17 @@ describe('timeline verify', () => {
     const r = verifyMermaid(`timeline\n  2020 : ${'x'.repeat(60)}`)
     expect(r.warnings.some(w => w.code === 'LABEL_OVERFLOW')).toBe(true)
   })
+  // Timeline and Kanban wrap their text to its box, so a long sentence is
+  // drawn on several short lines: only an unbroken word can overflow.
+  test.each([
+    ['timeline sentence', `timeline\n  2020 : ${'word '.repeat(14).trim()}`, []],
+    ['timeline long word', `timeline\n  2020 : a ${'x'.repeat(45)} b`, [45]],
+    ['kanban sentence', `kanban\n  Todo\n    t1[${'word '.repeat(14).trim()}]`, []],
+    ['kanban long word', `kanban\n  Todo\n    t1[a ${'x'.repeat(45)} b]`, [45]],
+  ] as const)('LABEL_OVERFLOW on wrapped text counts the longest word: %s', (_name, source, counts) => {
+    const overflow = verifyMermaid(source).warnings.flatMap(w => w.code === 'LABEL_OVERFLOW' ? [w.charCount] : [])
+    expect(overflow).toEqual([...counts])
+  })
   test('section-only timeline is renderable header furniture, not EMPTY_DIAGRAM (upstream parity)', () => {
     const r = verifyMermaid('timeline\n  section Phase 1')
     expect(r.warnings.filter(w => w.code === 'EMPTY_DIAGRAM')).toEqual([])

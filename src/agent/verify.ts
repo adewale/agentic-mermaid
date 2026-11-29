@@ -1414,9 +1414,10 @@ function verifyTimeline(d: ValidDiagram & { body: import('./types.ts').TimelineB
   // renders as header/section furniture. Only a timeline with NOTHING is empty.
   const hasContent = body.sections.length > 0 || body.title !== undefined || body.accessibilityTitle !== undefined || body.accessibilityDescription !== undefined
   if (!hasContent) return finalize([{ code: 'EMPTY_DIAGRAM' }], layout, opts)
-  // Timeline draws its text as written (an exact `<br>` is already a newline).
+  // Timeline draws its text as written (an exact `<br>` is already a newline)
+  // and wraps its title, sections, periods and events to their boxes.
   const overflow = (target: string, text: string | undefined) => {
-    const w = text !== undefined ? labelOverflowWarning(target, text, cap, 'literal') : null
+    const w = text !== undefined ? labelOverflowWarning(target, text, cap, 'literal', true) : null
     if (w) warnings.push(w)
   }
   overflow('title', body.title)
