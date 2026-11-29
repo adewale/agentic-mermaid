@@ -360,7 +360,7 @@ class OneDimensionalCompactor {
   direction: Direction | 'UNDEFINED' = 'UNDEFINED'
   private finished = false
   lockFunction?: (node: CNode, direction: Direction) => boolean
-  constructor(readonly graph: CGraph, readonly spacings: CompactionSpacings, private constraintStrategy: 'QUADRATIC' | 'SCANLINE', private options: Options) {
+  constructor(readonly graph: CGraph, readonly spacings: CompactionSpacings, private constraintStrategy: 'QUADRATIC' | 'SCANLINE', private options: Options, private heldOff: ReadonlySet<string> = new Set()) {
     this.calculateGroupOffsets()
     for (const node of graph.nodes) {
       if (node.group === undefined) createGroup(graph, node)
@@ -561,7 +561,7 @@ class OneDimensionalCompactor {
     for (const action of schedule) action()
     schedule.length = 0
     if (booleanOption(this.options, 'agentic.layered.compaction.separateMeetingSegments', false)) this.separateMeetingSegments()
-    if (booleanOption(this.options, 'agentic.layered.compaction.keepSegmentsOffNodes', false)) this.keepSegmentsOffNodes()
+    if (this.heldOff.size) this.keepSegmentsOffNodes()
   }
   /** Extension: the scanline links a box only to its neighbours in the sweep.
    * When a node's own self-loop segment, inside its margin, lies between the
@@ -569,16 +569,13 @@ class OneDimensionalCompactor {
    * loop, whose offset in the node's group lets compaction slide the node
    * past the vertical or the vertical up to the node's face: mermaid#5060's
    * captioned arrival into B, under a look's larger sizes, kept a 3px shaft
-   * and ran along B's border. Hold each vertical that overlaps a node or a
-   * caption across the layer axis on the side of it the router chose. */
+   * and ran along B's border. Hold each such vertical (compactGraph finds
+   * them, `heldOff`) on the side of the node the router chose. */
   private keepSegmentsOffNodes(): void {
-    const boxes = this.graph.nodes.filter(node => !(node.origin instanceof VerticalSegment) && (node.origin.type === 'NORMAL' || node.origin.type === 'LABEL'))
-    for (const segment of this.graph.nodes) if (segment.origin instanceof VerticalSegment) for (const box of boxes) {
-      if (segment.group === box.group) continue
-      const overlap = Math.min(segment.hitbox.y + segment.hitbox.height, box.hitbox.y + box.hitbox.height) - Math.max(segment.hitbox.y, box.hitbox.y)
-      if (overlap <= 0.0001) continue
-      const [left, right] = segment.hitbox.x + segment.hitbox.width <= box.hitbox.x ? [segment, box] : box.hitbox.x + box.hitbox.width <= segment.hitbox.x ? [box, segment] : []
-      if (left && right && !left.constraints.includes(right)) left.constraints.push(right)
+    for (const [segment, box] of segmentBoxPairs(this.graph)) {
+      if (!this.heldOff.has(segmentBoxKey(segment, box))) continue
+      const [left, right] = segment.hitbox.x + segment.hitbox.width <= box.hitbox.x ? [segment, box] : [box, segment]
+      if (!left.constraints.includes(right)) left.constraints.push(right)
     }
   }
   /** Extension: ELK skips the spacing at a segment end that meets a node's
@@ -596,6 +593,41 @@ class OneDimensionalCompactor {
       a.constraints.push(b)
     }
   }
+}
+
+const edgeIds = new WeakMap<Edge, number>()
+let nextEdgeId = 0
+const edgeId = (edge: Edge): number => { let id = edgeIds.get(edge); if (id === undefined) { id = nextEdgeId++; edgeIds.set(edge, id) }; return id }
+/** A vertical segment and a node or caption dummy it overlaps across the
+ * layer axis and lies wholly to one side of, before compaction. */
+function* segmentBoxPairs(graph: CGraph): Generator<[CNode, CNode]> {
+  const boxes = graph.nodes.filter(node => !(node.origin instanceof VerticalSegment) && (node.origin.type === 'NORMAL' || node.origin.type === 'LABEL'))
+  for (const segment of graph.nodes) if (segment.origin instanceof VerticalSegment) for (const box of boxes) {
+    if (segment.group === box.group) continue
+    const a = segment.hitboxPreCompaction, b = box.hitboxPreCompaction
+    if (Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) <= 0.0001) continue
+    if (a.x + a.width <= b.x || b.x + b.width <= a.x) yield [segment, box]
+  }
+}
+/** Identifies one segment-box pair across two compactions of one graph. */
+function segmentBoxKey(segment: CNode, box: CNode): string {
+  const origin = segment.origin as VerticalSegment
+  return `${origin.representedLEdges.map(edgeId).sort((p, q) => p - q).join(',')}@${segment.hitboxPreCompaction.x.toFixed(3)}|${(box.origin as Node).id}@${box.hitboxPreCompaction.x.toFixed(3)}`
+}
+/** Pairs the compaction brought closer than their spacing: the gap between
+ * the segment and the box, on the side the router laid it, ends below the
+ * edge-node spacing and below where it started, but not below zero. A
+ * segment compacted into a node's span belongs to a stub of that node the
+ * later passes route again (contact-sheet AJ, mermaid#5060's own back
+ * edges); holding those as well changes layouts nothing repairs. */
+function crowdedSegments(compacted: Compacted, spacings: CompactionSpacings): Set<string> {
+  const crowded = new Set<string>()
+  for (const [segment, box] of segmentBoxPairs(compacted.graph)) {
+    const leftOfBox = segment.hitboxPreCompaction.x + segment.hitboxPreCompaction.width <= box.hitboxPreCompaction.x
+    const gap = (from: 'hitbox' | 'hitboxPreCompaction') => leftOfBox ? box[from].x - (segment[from].x + segment[from].width) : segment[from].x - (box[from].x + box[from].width)
+    if (gap('hitbox') > -0.01 && gap('hitbox') < spacings.horizontal(segment, box) - 0.01 && gap('hitbox') < gap('hitboxPreCompaction') - 0.01) crowded.add(segmentBoxKey(segment, box))
+  }
+  return crowded
 }
 
 /**
@@ -621,8 +653,14 @@ export function compactGraph(layers: Node[][], options: Options, state: { width:
   // merge (mermaid-rs-renderer#29). A merged group that closes a cycle of
   // constraints (it then never becomes a sink) is dropped.
   const lockFree = booleanOption(options, 'agentic.layered.compaction.lockFreeChildren', false)
-  const plain = compactOnce(layers, options, strategy, constraints, lockFree, false)!
-  const merged = lockFree && strategy === 'LEFT_RIGHT_CONSTRAINT_LOCKING' ? compactOnce(layers, options, strategy, constraints, lockFree, true) : undefined
+  let plain = compactOnce(layers, options, strategy, constraints, lockFree, false)!
+  // Agentic Mermaid: with keepSegmentsOffNodes, a vertical that the plain
+  // compaction left beside a node it overlaps, closer than the edge-node
+  // spacing (crowdedSegments), is held off that node, and the compaction runs
+  // again with only those constraints added.
+  const held = booleanOption(options, 'agentic.layered.compaction.keepSegmentsOffNodes', false) ? crowdedSegments(plain, new CompactionSpacings(options)) : new Set<string>()
+  if (held.size) plain = compactOnce(layers, options, strategy, constraints, lockFree, false, held)!
+  const merged = lockFree && strategy === 'LEFT_RIGHT_CONSTRAINT_LOCKING' ? compactOnce(layers, options, strategy, constraints, lockFree, true, held) : undefined
   ;(merged && splitsSiblings(plain, merged) && movesSiblingsAlone(plain, merged) ? merged : plain).transformer.applyLayout(state)
 }
 
@@ -699,11 +737,11 @@ interface Compacted { transformer: LGraphToCGraphTransformer; graph: CGraph }
 /** One compaction of the layered graph, not yet applied to it. With
  * `siblings`, free siblings share a group; that attempt is abandoned
  * (undefined) when a group is never placed. */
-function compactOnce(layers: Node[][], options: Options, strategy: 'LEFT' | 'RIGHT' | 'LEFT_RIGHT_CONSTRAINT_LOCKING' | 'LEFT_RIGHT_CONNECTION_LOCKING', constraints: 'QUADRATIC' | 'SCANLINE', lockFree: boolean, siblings: boolean): Compacted | undefined {
+function compactOnce(layers: Node[][], options: Options, strategy: 'LEFT' | 'RIGHT' | 'LEFT_RIGHT_CONSTRAINT_LOCKING' | 'LEFT_RIGHT_CONNECTION_LOCKING', constraints: 'QUADRATIC' | 'SCANLINE', lockFree: boolean, siblings: boolean, heldOff: ReadonlySet<string> = new Set()): Compacted | undefined {
   const transformer = new LGraphToCGraphTransformer(layers)
   const graph = transformer.transform()
   if (siblings) groupFreeSiblings(graph, layers)
-  const compactor = new OneDimensionalCompactor(graph, new CompactionSpacings(options), constraints, options)
+  const compactor = new OneDimensionalCompactor(graph, new CompactionSpacings(options), constraints, options, heldOff)
   if (strategy === 'RIGHT') compactor.changeDirection('RIGHT').compact()
   else {
     compactor.compact()

@@ -60,19 +60,21 @@ describe('rendered output has no ugly-layout defects', () => {
   })
 
   test('real diagrams are audited in a look, where a hard defect the default style does not draw is reported', () => {
-    // status-dashboard's sizes send mermaid#5060's A --> B along an end's
-    // border; the default draws it clear. (Official block.md#0 did so in
-    // accessible-high-contrast until db1bae463.) A look changes the graphical
+    // look:tufte's 0.8px strokes leave xmiksay/mermaid#397's cases --> intel
+    // a 5.3px jog the default style does not draw. (mermaid#5060's A --> B ran
+    // along an end's border in status-dashboard until 34707e669, official
+    // block.md#0 in accessible-high-contrast until db1bae463.) A look changes the graphical
     // render only, so only its
     // SVG and structure are audited. The look's 10px bend radius draws routes
     // as paths with rounded `Q` corners, which the SVG adapter reads by their
     // control points (official flowchart.md#6's bends once read as diagonals).
     const hard = (id: string, look?: string) => auditOne({ corpus: 'official', name: id, source: officialDiagrams().find(diagram => diagram.id === id)!.source, ...look ? { look } : {} })
       .flatMap(result => [...result.error ? [`${result.format} error`] : [], ...result.findings.filter(f => f.severity === 'hard').map(f => `${result.format} ${f.kind}: ${f.detail}`)])
-    const fixture = (look?: string) => auditOne({ corpus: 'fixtures', name: 'mermaid-5060', source: readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8'), ...look ? { look } : {} })
+    const fixture = (name: string, look?: string) => auditOne({ corpus: 'fixtures', name, source: readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8'), ...look ? { look } : {} })
       .flatMap(result => [...result.error ? [`${result.format} error`] : [], ...result.findings.filter(f => f.severity === 'hard').map(f => `${result.format} ${f.kind}: ${f.detail}`)])
-    expect(fixture()).toEqual([])
-    expect(fixture('status-dashboard')).toEqual(["svg edge-along-own-border: A->B runs along an end's border beyond its shaft"])
+    expect(fixture('xmiksay-mermaid-397')).toEqual([])
+    expect(fixture('xmiksay-mermaid-397', 'look:tufte')).toEqual(['svg hitch: cases->intel 5.3px jog on a clear lane'])
+    expect(fixture('mermaid-5060', 'status-dashboard')).toEqual([])
     expect(hard('official/block:block.md#0', 'accessible-high-contrast')).toEqual([])
     expect(hard('official/flowchart:flowchart.md#6', 'accessible-high-contrast')).toEqual([])
   })
