@@ -1,5 +1,6 @@
 // The quality scorer's same-target shared runs, border runs and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { bentArrowheads, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
@@ -71,11 +72,10 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // Text covered by other text, or drawn over another subject's mark, read from
 // the painting of real official examples. The defects are today's renders
 // (a renderer fix empties its row). Strokes without an area count where they
-// run through a glyph box, whoever draws them: Timeline #5's rail through the
-// second section title, Wardley #6's dependency link through its own
-// component's label and stage boundaries through labels, Class #27's route
-// through its own caption "rides" (not on a pill), an XY series line through a
-// point label, Gantt and Quadrant grid rules through labels. The clean rows
+// run through a glyph box, whoever draws them: Wardley #6's dependency link
+// through its own component's label and stage boundaries through labels,
+// Class #27's route through its own caption "rides" (not on a pill), Gantt and
+// Quadrant grid rules through labels. The clean rows
 // hold text the reader can read beside paint that is not an obstacle: Sankey
 // labels over flow bands (and, since 4edf53480, clear of the next layers' bars
 // and labels), Venn intersection labels inside other sets' circles, ZenUML
@@ -87,15 +87,17 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // milestone label beside its diamond (since 70ff58fac), Quadrant #2's point
 // labels clear of the axis labels (Campaign A once ran under "High Reach"),
 // Wardley #15's "Commodity" clear of the annotation legend and #18's caption
-// leaders clear of notes and the "[buy]" tag.
+// leaders clear of notes and the "[buy]" tag, Timeline #5's rail stopping at
+// section titles (since 66a46c528) and XY #5's point labels off the series
+// line (since 91f3aba03).
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 const over = (text: string, role: string, owner: string) => `text-over-mark: ${JSON.stringify(text)} over ${role} ${JSON.stringify(owner)}`
 test.each([
-  ['official/timeline:timeline.md#5', [over('2023 Q2 \n Release XYZ Tier', 'rail', 'rail')]],
+  ['official/timeline:timeline.md#5', []],
   ['official/wardley:wardley.md#6', [over('Legacy System', 'edge', 'dependency:0'), over('New Platform', 'rail', 'stage-boundary:1')]],
   ['official/class:classDiagram.md#27', [over('rides', 'relationship', 'rel:Student->Bike#0')]],
-  ['official/xychart:xyChart.md#5', [over('LLaMA-65B', 'series', 'series:line-0')]],
+  ['official/xychart:xyChart.md#5', []],
   ['official/wardley:wardley.md#15', [over('[2]', 'rail', 'stage-boundary:1')]],
   ['official/wardley:wardley.md#18', [
     over('Web App', 'rail', 'stage-boundary:2'), over('Web App', 'edge', 'dependency:3'),
@@ -120,20 +122,23 @@ test.each([
 
 // A route that runs along one of its own ends' borders beyond its shaft reads
 // as part of that outline; routeClearanceFindings judges only borders a route
-// does not attach to. Official block.md#0 and #22 draw C --> D straight down
-// in the default style; accessible-high-contrast's larger blocks send it
-// along D's top, round its corner and into its side. Official
+// does not attach to. mermaid#5060 draws A --> B cleanly in the default style;
+// status-dashboard's sizes send it along an end's border. Official
+// block.md#0 and #22 did so in accessible-high-contrast until db1bae463
+// linked blocks through facing faces in every look. Official
 // stateDiagram.md#13's routes leave a choice diamond and run 3px below its
 // box, where the diamond draws no side.
 test('a route along its own end\'s border is a border run, in the look that draws it', () => {
   const runs = (id: string, look?: string) => {
-    const source = official.get(id)!
+    const source = id.startsWith('fixture/') ? readFileSync(new URL(`../../eval/layout-compare/fixtures/${id.slice(8)}.mmd`, import.meta.url), 'utf8') : official.get(id)!
     const layout = layoutMermaidWithReceipt(source, look ? { style: [look] } : {}).layout
     return [ownBorderRuns(layout).map(edge => `${edge.from}->${edge.to}`), score(layout).borderRuns]
   }
   for (const id of ['official/block:block.md#0', 'official/block:block.md#22']) {
     expect([id, runs(id)]).toEqual([id, [[], 0]])
-    expect([id, runs(id, 'accessible-high-contrast')]).toEqual([id, [['C->D'], 1]])
+    expect([id, runs(id, 'accessible-high-contrast')]).toEqual([id, [[], 0]])
   }
+  expect(runs('fixture/mermaid-5060')).toEqual([[], 0])
+  expect(runs('fixture/mermaid-5060', 'status-dashboard')).toEqual([['A->B'], 1])
   expect(runs('official/state:stateDiagram.md#13')).toEqual([[], 0])
 })
