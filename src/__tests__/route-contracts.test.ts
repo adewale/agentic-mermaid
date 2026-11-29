@@ -7,7 +7,7 @@ import { bendCount } from '../layout/route-geometry.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
 import { seatLabelsOnOwnRoutes } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline, segmentThroughShape } from '../layout-rubric.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -3760,4 +3760,33 @@ it.each(['beautiful-mermaid-25', 'beautiful-mermaid-25-overflow'])('%s: no end l
   }
   expect(cornered).toEqual([])
   expect(alongBorder).toEqual([])
+})
+
+describe('marker terminal repair', () => {
+  // A node mover can leave a turn closer to an arrowhead than the head is
+  // deep (cyclic-labelled-19 after rank alignment). The repair slides that
+  // turn back for labelled routes too: a caption belongs to the route, not
+  // to each of its runs, and the terminal run is always shorter than it.
+  it('restores a labelled route\'s terminal run without hiding the moved turn under its caption', () => {
+    const graph = parseMermaid('flowchart TD\nA -->|a caption| B')
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: 0, y: 0, width: 100, height: 40 },
+      { ...graph.nodes.get('B')!, x: 200, y: 200, width: 100, height: 40 },
+    ]
+    const style = resolveRenderStyle()
+    const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 50, y: 40 }, { x: 50, y: 194 }, { x: 250, y: 194 }, { x: 250, y: 200 }] }
+    // Seat the caption on the long run with its halo ending just above the
+    // drawn turn, where a repaired turn would fall beneath it.
+    const pill = labelRect({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
+    edge.labelPosition = { x: 50, y: 193 - pill.h / 2 - 4 }
+    repairMarkerTerminals({ nodes, edges: [edge], groups: [] }, graph, style)
+    const [end, turn] = [edge.points.at(-1)!, edge.points.at(-2)!]
+    expect(end).toEqual({ x: 250, y: 200 })
+    expect(turn.x).toBe(250)
+    expect(end.y - turn.y).toBeGreaterThanOrEqual(12) // an 8px head with visible shaft before the turn
+    const rect = labelRect(edge, style)!
+    const halo = { x0: rect.x - 4, x1: rect.x + rect.w + 4, y0: rect.y - 4, y1: rect.y + rect.h + 4 }
+    expect(edge.points.slice(1, -1).filter(p => p.x > halo.x0 && p.x < halo.x1 && p.y > halo.y0 && p.y < halo.y1)).toEqual([])
+    expect(Math.abs(edge.labelPosition!.x - 50)).toBeLessThan(0.5) // still on its own run
+  })
 })

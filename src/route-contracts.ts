@@ -1903,15 +1903,48 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
     const source = ctx.nodes.find(node => node.id === edge.source), target = ctx.nodes.find(node => node.id === edge.target)
     const candidate = { ...edge, points }
     if (invalidEndpointApproaches(candidate, source, target) || routeAddsCrossings(points, edge, ctx) || !routeCandidateMarkersClear(edge, points, positioned.edges, style)) continue
+    // The caption is not a lane property of each run: label seating runs
+    // next and settles it on the repaired route. Asking every run to carry
+    // it refused every labelled route, whose terminal run is always shorter.
     let clear = true
     for (let i = 1; i < points.length && clear; i++) {
       const a = points[i - 1]!, b = points[i]!, axis = axisFor(a.x === b.x ? 'TB' : 'LR')
-      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis)
+      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false)
     }
     if (!clear) continue
+    const caption = captionKeptOffMovedTurn(edge, points, positioned, style)
     edge.points = points
+    if (caption) edge.labelPosition = caption
     recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
   }
+}
+
+/** A terminal repair slides a turn along its neighbouring run. When that
+ * brings the turn under the route's own caption halo, the caption slides with
+ * it, so the repair does not hide the bend it drew; a caption that cannot
+ * move clear stays where it was. */
+function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[], positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle): Point | undefined {
+  const rect = labelRect(edge, style), seat = edge.labelPosition
+  if (!rect || !seat) return undefined
+  const padding = labelHaloPadding(edge, style)
+  const masks = (halo: ReturnType<typeof labelHaloRect>, p: Point) => p.x > halo.x && p.x < halo.x + halo.w && p.y > halo.y && p.y < halo.y + halo.h
+  const halo = labelHaloRect(rect, padding)
+  for (let i = 1; i < points.length - 1; i++) {
+    const before = edge.points[i]!, after = points[i]!
+    if (before.x === after.x && before.y === after.y || !masks(halo, after) || masks(halo, before)) continue
+    const dx = after.x - before.x, dy = after.y - before.y, moved = { x: seat.x + dx, y: seat.y + dy }
+    if (seatOnRoute(seat, edge.points) && !seatOnRoute(moved, points)) return undefined
+    const pill = { ...rect, x: rect.x + dx, y: rect.y + dy }, next = labelHaloRect(pill, padding)
+    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRect(pill, padding, edge)) return undefined
+    if (positioned.edges.some(other => {
+      const r = other !== edge && labelRect(other, style)
+      if (!r) return false
+      const o = labelHaloRect(r, labelHaloPadding(other, style))
+      return Math.min(next.x + next.w, o.x + o.w) > Math.max(next.x, o.x) && Math.min(next.y + next.h, o.y + o.h) > Math.max(next.y, o.y)
+    })) return undefined
+    return moved
+  }
+  return undefined
 }
 
 /** Each group frame the route crosses, with its crossing count. A shortcut
