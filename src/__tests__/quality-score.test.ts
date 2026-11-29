@@ -1,6 +1,6 @@
 // The quality scorer's same-target shared runs and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
-import { score, sameTargetRuns } from '../../eval/quality/score.ts'
+import { labelInkOverlaps, score, sameTargetRuns } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -24,6 +24,23 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
     const sameSource = { edges: [{ id: 'a', from: 'A', to: 'T', path: a }, { id: 'b', from: 'A', to: 'T', path: b }] } as unknown as RenderedLayout
     expect(sameTargetRuns(sameSource)).toBe(0)
   }
+})
+
+// labelInkOverlaps judges only the ink the painting's covered-text findings
+// leave out: glyphs (a node's own image placeholder over its label) and routes
+// through text. A caption's pill over another caption is textOverMark's, read
+// with paint order (mermaid#4813's "Vendor Partners" is painted over the pill
+// that hides "Profit Centers", so only one of the two is hidden).
+test('label ink counts glyphs and routes over text, not pills or nodes', () => {
+  const label = { x: 10, y: 10, w: 40, h: 12 }
+  const node = { id: 'N', x: 0, y: 0, w: 60, h: 40, label: 'N', labelBounds: label }
+  const caption = (x: number) => ({ id: `e${x}`, from: 'P', to: 'Q', path: [[x, 100], [x, 200]], label: { text: 'c', bounds: { x: x - 20, y: 140, w: 40, h: 12 } } })
+  for (const [name, layout, glyphs, expected] of [
+    ['own glyph over its label', { kind: 'flowchart', nodes: [node], edges: [] }, [{ owner: 'N', box: { x: 20, y: 5, w: 24, h: 24 } }], 1],
+    ['route through a Class label', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'Q', path: [[30, -10], [30, 60]] }] }, [], 1],
+    ['route ending at the labelled node', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'N', path: [[30, -10], [30, 60]] }] }, [], 0],
+    ['caption pill over another caption', { kind: 'flowchart', nodes: [], edges: [caption(100), caption(130)] }, [], 0],
+  ] as const) expect([name, labelInkOverlaps(layout as unknown as RenderedLayout, glyphs)]).toEqual([name, expected])
 })
 
 // Text covered by other text, or drawn over another subject's mark, read from
