@@ -2,7 +2,7 @@ import { serializeMermaid } from '../agent/serialize.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { projectUsecaseGraph } from '../usecase/graph.ts'
 import { resolveNodeInlineStyle } from '../color-resolver.ts'
-import { scanSvgStartTags } from '../svg-structure.ts'
+import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
 import {
   createMermaidBrowserPNGRenderer,
@@ -29,6 +29,14 @@ import { pngFixture } from './helpers/png-fixture.ts'
 
 const SOURCE = 'flowchart TD\n  A[Hello world]'
 const RADAR_SOURCE = 'radar-beta\naxis a["AB"],b["CD"],c["EF"]\ncurve v["GH"]{1,2,3}'
+
+const LOCAL_FONT_GRAPHS = [
+  ['Flowchart', 'flowchart TB\nA[HHHiiii] --> B[HHHiiii]'],
+  ['State', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B'],
+  ['Agentflow', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]'],
+  ['Swimlane', 'swimlane-beta LR\nsubgraph lane[Team]\nA[HHHiiii] --> B[HHHiiii]\nend'],
+  ['Usecase', 'usecase-beta\nA("HHHiiii")\nB("HHHiiii")\nA --> B'],
+]
 
 function profile(measure: TextMeasurementProfile['measure'] = ({ text }) => [...text].length * 10): TextMeasurementProfile {
   return { id: 'test:font-metrics', version: '1.0.0', measure }
@@ -225,14 +233,9 @@ describe('trusted host pixel measurement profiles', () => {
     expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
   })
 
-  test.each([
-    ['Flowchart', 'flowchart TB\nA[HHHiiii] --> B[HHHiiii]'],
-    ['State', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B'],
-    ['Agentflow', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]'],
-    ['Swimlane', 'swimlane-beta LR\nsubgraph lane[Team]\nA[HHHiiii] --> B[HHHiiii]\nend'],
-    ['Usecase', 'usecase-beta\nA("HHHiiii")\nB("HHHiiii")\nA --> B'],
-  ])('%s local CSS values inherit captured diagram metrics or disclose a bounded projection', (_family, base) => {
-    for (const value of ['inherit', 'unset', 'revert', 'revert-layer', 'var(--font)', 'var(--font, Caveat)', 'initial', 'var(--external-font)']) {
+  test.each(LOCAL_FONT_GRAPHS)('%s local CSS values inherit captured diagram metrics or disclose a bounded projection', (_family, base) => {
+    const projected = ['initial', 'var(--external-font)', 'BadFamily(Example) !important']
+    for (const value of ['inherit', 'unset', 'revert', 'revert-layer', 'var(--font)', 'var(--font, Caveat)', 'var(--font, Caveat) !important', ...projected]) {
       const inputs: ProfileTextMeasurementInput[] = []
       const renderer = createMermaidRenderer({ textMeasurement: profile(input => {
         inputs.push(input)
@@ -247,8 +250,35 @@ describe('trusted host pixel measurement profiles', () => {
       expect(result.svg.match(/textLength="119"/g)).toHaveLength(2)
       expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
       const checked = verifyMermaid(source, { renderOptions: { font: 'Share Tech Mono' } })
-      expect(checked.warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection')).toBe(value === 'initial' || value === 'var(--external-font)')
+      expect(checked.warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection' && warning.node === 'A')).toBe(projected.includes(value))
     }
+  })
+
+  test.each(LOCAL_FONT_GRAPHS)('%s keeps declaration priority in source and uses the selected family for graphical text', (_family, base) => {
+    const source = `${base}\nclassDef local font-family:monospace !important\nclass A local\nstyle B font-family:serif ! Important`
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw Error('Expected retained graph styles')
+    const canonical = serializeMermaid(parsed.value)
+    expect(canonical).toContain('monospace !important')
+    expect(canonical).toContain('serif ! Important')
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.monospace ? 12 : 6)) })
+    for (const input of [source, parsed.value, canonical]) {
+      const { svg } = renderer.renderMermaidSVGWithReceipt(input, { font: 'Inter' })
+      const paintedFonts = scanSvgStartTags(svg).filter(tag => tag.name === 'text').map(tag => [
+        decodedSvgAttributeValue(tag, 'font-family'), decodedSvgAttributeValue(tag, 'textLength'),
+      ])
+      expect(paintedFonts).toContainEqual(["'Share Tech Mono', monospace", '84'])
+      expect(paintedFonts).toContainEqual(['serif', '42'])
+      const checked = verifyMermaid(input)
+      expect(checked.ok).toBe(true)
+      expect(checked.warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection')).toBe(false)
+    }
+    expect(serializeMermaid(parsed.value)).toBe(canonical)
+    const plain = renderMermaidASCIIWithReceipt(`${base}\nclassDef local font-family:monospace\nclass A local\nstyle B font-family:serif`, { colorMode: 'none' })
+    const terminal = renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })
+    expect(terminal.text).toContain('HHHiiii')
+    expect(terminal.text).toBe(plain.text)
+    expect(terminal.terminalStyle.diagnostics.map(item => item.feature)).toEqual(plain.terminalStyle.diagnostics.map(item => item.feature))
   })
 
   test('baseline-admitted literal family spellings retain source and neighboring paint with an explicit projection', () => {

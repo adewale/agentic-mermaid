@@ -1,5 +1,5 @@
 import { safeCssFontFamily } from './css-font.ts'
-import { syntaxError } from './syntax-error.ts'
+import { withoutCssImportant } from './css-priority.ts'
 
 /** Recognize inert family data without decoding or admitting it to SVG/CSS.
  * Legacy source can retain Unicode and CSS escapes beyond the emission grammar. */
@@ -21,15 +21,12 @@ function inertFamilySpelling(value: string): 'literal' | 'inherited' | undefined
 export function authoredNodeFontFamily(value: string | undefined, onProjection?: (reason: string) => void): string | undefined {
   if (value === undefined) return undefined
   const project = (reason: string): undefined => { onProjection?.(reason); return undefined }
-  const safe = safeCssFontFamily(value)
-  const inert = safe === undefined ? inertFamilySpelling(value) : undefined
-  if (inert === 'inherited') return undefined
-  if (inert === 'literal') return project('the literal family spelling is outside the portable font grammar; the captured diagram font is used')
-  if (safe === undefined) throw syntaxError({
-    what: `Invalid font-family ${JSON.stringify(value)}`,
-    expectedForm: 'a safe non-fetching CSS family or family stack',
-    example: 'style A font-family:monospace',
-  })
+  const selected = withoutCssImportant(value)
+  const safe = safeCssFontFamily(selected)
+  if (safe === undefined) {
+    if (inertFamilySpelling(selected) === 'inherited') return undefined
+    return project('the renderer uses the captured diagram font for this unsupported CSS font-family value')
+  }
   let family = safe
   // Each fallback is a strict substring of the at-most-256-character input.
   while (true) {

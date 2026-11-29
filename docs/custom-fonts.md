@@ -115,8 +115,10 @@ graph LR
   class A code
 ```
 
-Assigned classes apply in order; a direct `style A font-family:...` wins over
-the classes. The local family wins over the diagram-wide font for that label.
+Assigned classes apply in order. A direct `style A font-family:...` wins over
+the classes. The source retains a trailing `!important` on the selected
+declaration. Measurement and paint use the family preceding that modifier.
+The local family wins over the diagram-wide font for that label.
 Other labels, group headers and code/member roles retain their own typography.
 Size, weight, tracking, formatting and text transformations still follow their
 existing rules. The same prepared block supplies wrapping, node dimensions,
@@ -133,10 +135,13 @@ or change the diagram-wide font policy.
 Safe named families and named stacks retain their selection. Their availability
 remains the host's responsibility: use `fontDirs` for PNG or preload faces in
 the SVG viewer. A missing named face may fall back; the library does not claim
-a font is installed merely because its family is declared. Graphical preparation
-and verification reject unsafe or malformed local CSS family values with a
-source error. Existing missing-glyph PNG warnings remain applicable for CJK and
-other scripts not covered by the loaded faces.
+a font is installed merely because its family is declared. Local values outside
+the portable CSS grammar remain in the source. Graphical output and host
+measurement use the captured diagram font, and `verify` reports
+`UNSUPPORTED_SYNTAX` with `local_font_projection` for the affected node.
+This also covers unsupported functions and malformed local family values.
+Existing missing-glyph PNG warnings apply to CJK and other scripts outside
+the loaded faces' coverage.
 
 Native raster input normalizes outer commas in family lists using the existing
 quote-aware CSS reader. This compensates for a pinned rasterizer quirk where a
@@ -149,12 +154,9 @@ Relative `inherit`, `unset`, `revert` and `revert-layer`, and the renderer-owned
 whole `var(--font)` reference, use the captured diagram font. A whole external
 `var()` reference with a concrete fallback uses that fallback before layout;
 nested fallbacks are supported. The source keeps its authored declarations.
-Unicode/escaped literal family spellings outside the existing portable emission
-grammar also retain source and use this explicit projection; they are not
-decoded or emitted as CSS. An unsupplied external variable, platform-defined
-`initial`, or another safe
-font expression that needs host CSS projects to the diagram font, and `verify`
-reports `UNSUPPORTED_SYNTAX` with `local_font_projection`. Use a concrete family
+Unicode and escaped literal family spellings outside the portable grammar,
+an unsupplied external variable, platform-defined `initial` and expressions
+that need host CSS also use the captured diagram font. Use a concrete family
 or fallback when those host semantics matter. External stylesheets and later
 CSS changes remain outside the geometry certificate.
 
