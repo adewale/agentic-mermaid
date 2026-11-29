@@ -109,6 +109,11 @@ Current SVG rendering decisions:
   is too short (`showDataLabelOutsideBar: true` prefers beyond). A bar with no
   room for either keeps its bar and loses only its own label, which
   `verify` reports (`LABELS_HIDDEN`, `target: "data-labels"`)
+- labels keep off every line series' stroke, their own and the others'. A
+  bar's value label that a line crosses slides along the bar, deeper inside
+  (or farther out) until it is clear, and keeps its place if no position is;
+  a line point's label takes the first clear place of above/below, the four
+  corners and the sides, staying in the plot and off the other labels
 - labels inside a bar use the black or white ink with the higher WCAG contrast
   against that bar's fill (at least 4.58:1 for any opaque fill); labels beyond
   a bar use the page text color. The sketch looks repaint bars as hatching or
