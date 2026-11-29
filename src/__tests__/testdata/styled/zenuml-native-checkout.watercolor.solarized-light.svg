@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="577.676" height="541.4" viewBox="0 0 577.676 541.4" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-1eip61c07ct5q0">
+<svg xmlns="http://www.w3.org/2000/svg" width="577.676" height="541.4" viewBox="0 0 577.676 541.4" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-0eb9ett1sb1tbs">
 <style>
-  svg.am-1eip61c07ct5q0 { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-1eip61c07ct5q0 {
+  svg.am-0eb9ett1sb1tbs { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-0eb9ett1sb1tbs {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #657b83;
     --_text-sec:      #93a1a1;
@@ -48,8 +48,12 @@
 </g>
 <line stroke-opacity="0" class="lifeline" data-actor="Buyer" x1="75.133" y1="105.4" x2="75.133" y2="511.4" stroke="#839193" stroke-width="0.75" stroke-dasharray="6 4" data-relationship="lifeline" data-direction="undirected" />
 <path d="M75.39 105.47 C76.83 265.57, 76.02 426.65, 75.88 511.36" fill="none" stroke="#839193" stroke-width="1.125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" />
-<line stroke-opacity="0" class="lifeline" data-actor="API" x1="215.133" y1="105.4" x2="215.133" y2="511.4" stroke="#839193" stroke-width="0.75" stroke-dasharray="6 4" data-relationship="lifeline" data-direction="undirected" />
-<path d="M215.19 104.67 C216.32 248.01, 217.01 390.61, 215.75 511.63" fill="none" stroke="#839193" stroke-width="1.125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" />
+<g class="lifeline" data-actor="API">
+  <line stroke-opacity="0" x1="215.133" y1="105.4" x2="215.133" y2="199.75" stroke="#839193" stroke-width="0.75" stroke-dasharray="6 4" stroke-dashoffset="0" data-relationship="lifeline" data-direction="undirected" />
+  <path d="M215.9 105.47 C213.65 141.17, 213.63 176.5, 214.32 198.38" fill="none" stroke="#839193" stroke-width="1.125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" stroke-dashoffset="0" />
+  <line stroke-opacity="0" x1="215.133" y1="218.05" x2="215.133" y2="511.4" stroke="#839193" stroke-width="0.75" stroke-dasharray="6 4" stroke-dashoffset="2.65" data-relationship="lifeline" data-direction="undirected" />
+  <path d="M216.19 216.84 C214.96 332.12, 216.01 447.24, 215.69 510.06" fill="none" stroke="#839193" stroke-width="1.125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" stroke-dashoffset="2.65" />
+</g>
 <g class="lifeline" data-actor="Stock">
   <line stroke-opacity="0" x1="355.133" y1="105.4" x2="355.133" y2="352.25" stroke="#839193" stroke-width="0.75" stroke-dasharray="6 4" stroke-dashoffset="0" data-relationship="lifeline" data-direction="undirected" />
   <path d="M356.33 105.87 C356.15 157.02, 353.91 205.94, 355.39 353.08" fill="none" stroke="#839193" stroke-width="1.125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" stroke-dashoffset="0" />
@@ -67,9 +71,10 @@
 <path d="M490.098,391.725 L500.995,392.701 L500.445,471.315 L488.978,470.984 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="activation:ticket:Ticket#0" data-role="activation" />
 <path d="M490.098,391.725 L500.995,392.701 L500.445,471.315 L488.978,470.984 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
 <path d="M489.87 391 C493.01 390.67, 496.36 392.1, 500.39 390.73 M501.91 392.12 C498.76 415.56, 499.87 443.3, 500.79 472.66 M500.27 471.51 C495.32 470.73, 492.96 471.9, 489.84 470.52 M490.67 471.5 C490 455.43, 490.99 438.64, 491.61 390.85" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
-<path d="M209.942,130.288 L220.068,131.859 L218.909,489.979 L211.484,492.264 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="activation:API#0" data-role="activation" />
-<path d="M209.942,130.288 L220.068,131.859 L218.909,489.979 L211.484,492.264 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
-<path d="M209.5 132.27 C212.14 130.74, 213.96 132.21, 220.19 132.23 M219.26 132.41 C218.76 240, 218.94 346.27, 219.93 491.62 M220.66 491.3 C217.73 490.78, 214.9 492.22, 209.87 491.26 M210.77 490.98 C211.5 368.95, 212.03 244.92, 210.01 131.85" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
+<g class="activation" data-actor="API" data-id="activation:API#0" data-role="activation">
+  <path d="M 210.133 131.4 h 10 V 199.75 h -10 Z M 210.133 218.05 h 10 V 491.4 h -10 Z" fill="#ead9b9" fill-opacity="0.3" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" data-id="part:[&quot;activation:API#0&quot;,&quot;fill&quot;]" data-role="activation" />
+  <path d="M210.14 130.1 C208.65 158.61, 211.27 185.36, 209.58 199.46 M220.67 133.1 C219.53 152.33, 221.21 172.58, 219.43 200.34 M209.39 130.84 C214.23 130.63, 217.98 131.77, 220.49 131.06 M211.48 219.23 C208.17 306.36, 207.79 395.16, 210.73 490.34 M219.69 216.86 C220.19 305.7, 219.81 392.4, 220.65 491.01 M209.4 490.99 C212.78 491.33, 215.2 492.13, 219.28 491.26" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" data-id="part:[&quot;activation:API#0&quot;,&quot;border&quot;]" data-role="activation" />
+</g>
 <g class="sequence-block-header-overlay" pointer-events="none" aria-hidden="true" data-id="statement:3:header-overlay" data-role="block">
 <path d="M165.953,197.929 L253.561,198.872 L254.619,218.623 L164.66,217.98 Z" fill="#f5f0de" fill-opacity="0.3" stroke="none" data-id="statement:3:tab" data-role="block" />
 <path d="M165.953,197.929 L253.561,198.872 L254.619,218.623 L164.66,217.98 Z" fill="none" stroke="#f5f0de" stroke-width="1.4" stroke-opacity="0.34" />
