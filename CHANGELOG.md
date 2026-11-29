@@ -287,6 +287,16 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Fixed
 
+- `idPrefix` keeps every SVG resource and reference pointing at the same
+  thing. A document that already held both `arrowhead` and `p-arrowhead`
+  came out with two markers named `p-arrowhead` (and `p-p-arrowhead` for an
+  encoded ID), so edges drew the wrong marker; now an ID that already has the
+  prefix keeps its name and a collision gets the next free `-N` suffix that
+  no existing or unresolved reference uses. References written with XML
+  character references, such as `u&#114;l(#a)`, are rewritten, while
+  tag-like text inside CDATA, attribute text and `<style>` comments is left
+  alone.
+
 - A typed sequence edit could write source Mermaid 12.2.0 rejects for
   activation balance ("Trying to inactivate an inactive participant"):
   removing `A->>+B` left the `deactivate B` (or `B-->>-A`) after it, and

@@ -142,13 +142,13 @@
     "block": {
       "requests": 34,
       "raw": 816000,
-      "gzip": 266000,
+      "gzip": 280000,
       "brotli": 239000
     },
     "eventmodeling": {
       "requests": 30,
       "raw": 657000,
-      "gzip": 212000,
+      "gzip": 223000,
       "brotli": 190000
     },
     "zenuml": {
