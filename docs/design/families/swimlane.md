@@ -59,7 +59,9 @@ for the caption and the arriving arrowhead. Only hand-offs cross
 a divider, and no route runs along one. Every task takes a step along the
 flow shared by all lanes, so a task is never drawn earlier than the task handing off to it. A step inside a
 lane advances; a handoff to another lane may stay at the same step and run
-straight across, and otherwise turns once where that is clear of other tasks.
+straight across, and otherwise turns once where that is clear of other tasks. A hand-off back along
+its lane returns along the lane's leading side, and the lane keeps a further
+stub's room there, so the return runs nearer its tasks than the lane's frame.
 A lane holds one task per step, so disconnected tasks follow each other along
 it; a branch of the lane's own flow takes a further track. A task inside a group
 nested in a lane is placed as a task of that lane, on the shared steps, and

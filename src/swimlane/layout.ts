@@ -251,12 +251,23 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     trackBefore[cell.lane]![track] = Math.max(trackBefore[cell.lane]![track]!, margin?.acrossBefore ?? 0)
     trackAfter[cell.lane]![track] = Math.max(trackAfter[cell.lane]![track]!, margin?.acrossAfter ?? 0)
   }
+  // A hand-off back along its lane returns along the lane's leading side,
+  // past its first track (gridPortSides): that lane keeps a further stub's
+  // room there, so the return runs nearer its tasks than the lane's frame
+  // and does not read as a second frame line.
+  const returnRoom = lanes.map(() => 0)
+  for (const edge of edges) {
+    const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
+    if (edge.style === 'invisible' || !from || !to || from === to || from.lane !== to.lane || grid.rank.get(to)! >= grid.rank.get(from)!) continue
+    if (Math.min(grid.track.get(from)!, grid.track.get(to)!) === 0) returnRoom[from.lane] = stubGap
+  }
   const laneBands = measured.map((item, lane) => {
     const tracks = trackSize[lane]!, used = tracks.reduce((sum, size, track) => sum + size + trackBefore[lane]![track]! + trackAfter[lane]![track]!, 0) + contentGap * (tracks.length - 1)
     const least = horizontal ? Math.max(48, item.title.height + 16) : Math.max(80, item.title.width + 2 * inset)
     // Tasks in neighbouring lanes sit `gap` (nodeSpacing) apart across a
     // closed divider: each lane keeps half of it between its tracks and its edge.
-    return { thickness: Math.max(least, used + 2 * Math.max(inset, gap / 2)), used }
+    const room = returnRoom[lane]!
+    return { thickness: Math.max(least, used + 2 * Math.max(inset, gap / 2)) + room, used, room }
   })
   const laneLength = header + 2 * inset + content
   const nodes: PositionedNode[] = [], groups: PositionedGroup[] = []
@@ -280,7 +291,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     inner.push(cursor + leadIn)
     // Content runs from the title band's inner edge.
     const contentStart = (horizontal ? x : y) + (headerSide === 'right' ? 0 : header) + inset
-    let trackStart = cursor + leadIn + (band.thickness - band.used) / 2
+    let trackStart = cursor + leadIn + band.room + (band.thickness - band.room - band.used) / 2
     const trackCentre = trackSize[lane]!.map((size, track) => {
       trackStart += trackBefore[lane]![track]!
       const centre = trackStart + size / 2

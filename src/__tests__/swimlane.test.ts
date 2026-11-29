@@ -462,6 +462,19 @@ test.each([
   expect(square.h).toBeGreaterThan(tallest)
 })
 
+// Official #5: the return "Fix issues -> Do work" ran 12px inside the pool's
+// top edge, as near the frame as the tasks, so it read as a second frame line.
+test.each(['LR', 'RL', 'TB', 'BT'] as const)('a %s return along its lane runs nearer its tasks than the lane frame', direction => {
+  const input = extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#5')!.source.replace('swimlane-beta LR', `swimlane-beta ${direction}`)
+  const chart = layoutSwimlane(parseSwimlane(input)), horizontal = direction === 'LR' || direction === 'RL'
+  const route = chart.edges.find(edge => edge.source === 'fix' && edge.target === 'task')!, lane = chart.groups.find(group => group.id === 'Intake')!
+  const tasks = chart.nodes.filter(node => node.id === 'fix' || node.id === 'task')
+  const run = route.points.slice(1).map((point, index) => [route.points[index]!, point] as const).find(([a, b]) => horizontal ? a.y === b.y : a.x === b.x)!
+  const at = horizontal ? run[0].y : run[0].x, edge = horizontal ? lane.y : lane.x
+  const nearestTask = Math.min(...tasks.map(node => horizontal ? node.y - at : node.x - at))
+  expect(at - edge, `${direction} run to frame`).toBeGreaterThan(nearestTask)
+})
+
 // mermaid-7964: a route detouring around a task between its ends was drawn on
 // that task's border for 238px, so it read as attached to the task.
 test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the route clearance from its border', direction => {
