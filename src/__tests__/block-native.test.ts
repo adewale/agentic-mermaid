@@ -541,6 +541,22 @@ describe('native block', () => {
       expect(vertical ? [node.y, node.y + node.h] : [node.x, node.x + node.w], `${id}: end on its face`).toContain(vertical ? y : x)
     }
   })
+  // block.md#0: C → D bent over to join ID → D's arrowhead, so the shared
+  // stretch read as ID's route leaving C. A connector alone on its source
+  // face runs straight into a target face other ends share, its own
+  // arrowhead a slot pitch (14px) from theirs.
+  test('a connector alone on its source face runs straight into a shared target face', () => {
+    const source = 'block\ncolumns 1\n  db(("DB"))\n  blockArrowId6<["&nbsp;&nbsp;&nbsp;"]>(down)\n  block:ID\n    A\n    B["A wide one in the middle"]\n    C\n  end\n  space\n  D\n  ID --> D\n  C --> D\n  style B fill:#969,stroke:#333,stroke-width:4px'
+    const layout = layoutMermaid(structured(source))
+    const c = layout.nodes.find(node => node.id === 'C')!, d = layout.nodes.find(node => node.id === 'D')!
+    const route = layout.edges.find(edge => edge.from === 'C' && edge.to === 'D')!.path, peer = layout.edges.find(edge => edge.from === 'ID' && edge.to === 'D')!.path
+    expect(route).toHaveLength(2)
+    const [sx, sy] = route[0]!, [tx, ty] = route[1]!
+    expect([Number(sx) === Number(tx), Number(sy), Number(ty)]).toEqual([true, c.y + c.h, d.y])
+    expect(sx).toBeGreaterThanOrEqual(c.x + c.w / 4 - 1)
+    expect(sx).toBeLessThanOrEqual(c.x + c.w * 3 / 4 + 1)
+    expect(Math.abs(tx - peer.at(-1)![0]!)).toBeGreaterThanOrEqual(14)
+  })
   test('nested composites retain actual Scene containment and independent semantic Style roles', () => {
     const source = 'block\nblock:outer["Outer"]\nblock:inner["Inner"]\nA["API"]\nend\nend',
       options = { style: { roles: { node: { textColor: '#b91c1c' }, group: { textColor: '#174ea6', fontSize: 22, fontWeight: 800, paddingX: 36, paddingY: 28, cornerRadius: 17, lineWidth: 3, borderColor: '#008800', headerFillColor: '#fef3c7' } } } },

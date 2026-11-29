@@ -9,6 +9,7 @@ import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { NodeShape, Point, PositionedEdge, PositionedNode, RenderOptions } from '../types.ts'
 import { arrowMask, arrowSize, blockArrowPoints } from './arrows.ts'
+import { ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 import { type Cell, layout as layoutGrid } from './grid.ts'
 import { blockTextPlan } from './text.ts'
 import type { Block, BlockBody, PositionedBlock, PositionedBlockDiagram } from './types.ts'
@@ -281,17 +282,32 @@ export function layoutBlockDiagram(model: BlockBody, options: RenderOptions = {}
   // their faces overlap (mermaid#5313). A connector whose two faces carry no
   // other end moves both ends along their faces, within the middle half of
   // each, to one straight run, where that run keeps every rule its route
-  // was searched under.
+  // was searched under. A connector alone on its source face may also run
+  // straight into a target face other ends share (official block.md#0:
+  // C --> D bent over to join ID --> D's arrowhead, riding most of that
+  // short drop): its source end stays within the middle half of its face,
+  // nearest its centre, and its target end lands clear of that face's
+  // corners and a slot pitch from every other end on it.
   for (const [index, { request, exit }] of straightenable) {
     const edge = edges[index]!
     if (edge.points.length === 2) continue
     const source = byId.get(edge.start!)!, target = byId.get(edge.end!)!
-    if (faceUse.get(faceKey(source.id, exit)) !== 1 || faceUse.get(faceKey(target.id, REVERSE[exit])) !== 1) continue
-    const across = exit === 'N' || exit === 'S'
+    if (faceUse.get(faceKey(source.id, exit)) !== 1) continue
+    const shared = faceUse.get(faceKey(target.id, REVERSE[exit])) !== 1
+    const across = exit === 'N' || exit === 'S', along = across ? 'x' : 'y'
     const middle = (node: PositionedBlock) => (across ? [node.x + node.width / 4, node.x + node.width * 3 / 4] : [node.y + node.height / 4, node.y + node.height * 3 / 4]) as [number, number]
-    const slide = { start: middle(source), end: middle(target) }
-    const straight = routeStraight({ ...request, stub: BLOCK_STUB }, slide) ?? routeStraight(request, slide)
+    const face = (node: PositionedBlock) => (across ? [node.x + ARRIVAL_SLOT_PITCH, node.x + node.width - ARRIVAL_SLOT_PITCH] : [node.y + ARRIVAL_SLOT_PITCH, node.y + node.height - ARRIVAL_SLOT_PITCH]) as [number, number]
+    const slide = { start: middle(source), end: shared ? face(target) : middle(target) }
+    const prefer = shared ? request.start[along] : undefined
+    const straight = routeStraight({ ...request, stub: BLOCK_STUB }, slide, prefer) ?? routeStraight(request, slide, prefer)
     if (!straight) continue
+    if (shared) {
+      // The other ends on the target's face, as the routes now stand.
+      const tip = straight.at(-1)!
+      const crowded = edges.some((other, at) => at !== index && other.points.length >= 2 && ([[other.start, other.points[0]!, other.points[1]!], [other.end, other.points.at(-1)!, other.points.at(-2)!]] as const)
+        .some(([id, end, next]) => id === target.id && travel(end, next) === REVERSE[exit] && Math.abs(end[along] - tip[along]) < ARRIVAL_SLOT_PITCH))
+      if (crowded) continue
+    }
     edge.points = straight.map(point => ({ x: point.x, y: point.y }))
     edge.labelPosition = { x: (straight[0]!.x + straight[1]!.x) / 2, y: (straight[0]!.y + straight[1]!.y) / 2 }
   }
