@@ -275,7 +275,14 @@ ${body}`
             const crossesHeader = a.x === b.x
               ? a.x > namespace.x && a.x < namespace.x + namespace.width && Math.max(a.y, b.y) > namespace.y && Math.min(a.y, b.y) < namespace.y + namespace.headerHeight
               : a.y > namespace.y && a.y < namespace.y + namespace.headerHeight && Math.max(a.x, b.x) > namespace.x && Math.min(a.x, b.x) < namespace.x + namespace.width
-            expect(crossesHeader, `${direction} ${relationship} crosses ${namespace.id} header`).toBe(false)
+            // The one permitted crossing (src/graph-group-header.ts): a route
+            // entering or leaving this namespace crosses its band vertically,
+            // edge to edge, clear of the painted title.
+            const inside = (p: { x: number, y: number }) => p.x > namespace.x && p.x < namespace.x + namespace.width && p.y > namespace.y && p.y < namespace.y + namespace.height
+            const entersOrLeaves = inside(relation.points[0]!) !== inside(relation.points.at(-1)!)
+            const titleLo = namespace.x + CLASS_GROUP_LABEL_PADDING_X, titleHi = titleLo + namespace.labelBlock!.width
+            const besideTitle = a.x === b.x && entersOrLeaves && Math.min(a.y, b.y) <= namespace.y && Math.max(a.y, b.y) >= namespace.y + namespace.headerHeight && (a.x <= titleLo || a.x >= titleHi)
+            expect(crossesHeader && !besideTitle, `${direction} ${relationship} crosses ${namespace.id} header`).toBe(false)
           }
         }
       }
@@ -293,7 +300,9 @@ ${body}`
     const target = positioned.classes.find(node => node.id === 'Worker')!
     const header = positioned.namespaces.find(namespace => namespace.id === 'Vendor.Platform')!
     const end = relation.points.at(-1)!, previous = relation.points.at(-2)!
-    expect(end.y).toBe(target.y)
+    // A route seated beside a title is written in emitted coordinates
+    // ("compared as written"), so it meets the card's face at that precision.
+    expect(end.y).toBeCloseTo(target.y, 6)
     expect(end.x).toBeGreaterThan(target.x)
     expect(end.x).toBeLessThan(target.x + target.width)
     expect(previous.x).toBe(end.x)
@@ -309,7 +318,11 @@ ${body}`
         const crossesHeader = a.x === b.x
           ? a.x > namespace.x - 0.5 && a.x < namespace.x + namespace.width + 0.5 && Math.max(a.y, b.y) > namespace.y - 0.5 && Math.min(a.y, b.y) < namespace.y + namespace.headerHeight + 0.5
           : a.y > namespace.y - 0.5 && a.y < namespace.y + namespace.headerHeight + 0.5 && Math.max(a.x, b.x) > namespace.x - 0.5 && Math.min(a.x, b.x) < namespace.x + namespace.width + 0.5
-        expect(crossesHeader, `shaft enters ${namespace.id} header`).toBe(false)
+        const inside = (p: { x: number, y: number }) => p.x > namespace.x && p.x < namespace.x + namespace.width && p.y > namespace.y && p.y < namespace.y + namespace.height
+        const entersOrLeaves = inside(relation.points[0]!) !== inside(relation.points.at(-1)!)
+        const titleLo = namespace.x + CLASS_GROUP_LABEL_PADDING_X, titleHi = titleLo + namespace.labelBlock!.width
+        const besideTitle = a.x === b.x && entersOrLeaves && Math.min(a.y, b.y) <= namespace.y && Math.max(a.y, b.y) >= namespace.y + namespace.headerHeight && (a.x <= titleLo || a.x >= titleHi)
+        expect(crossesHeader && !besideTitle, `shaft enters ${namespace.id} header`).toBe(false)
       }
     }
     const svg = renderMermaidSVG(source, options)
