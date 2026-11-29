@@ -5,16 +5,16 @@
 // checkout and lists each one with a reader-visible defect: a layout error, a
 // lost certification, unrelated routes that touch or share a run, a run along
 // a node's border, a terminal shaft too short for its arrowhead, an arrow end
-// at a corner, or a caption conflict. Start improvement work here, not from
-// generated graphs.
+// at a corner, a caption conflict, or label text covered by other ink. Start
+// improvement work here, not from generated graphs.
 //
 //   bun run quality:report [--all] [--json out.json]
 // ============================================================================
 
 import { writeFileSync } from 'node:fs'
-import { layoutMermaidWithReceipt } from '../../src/agent/index.ts'
+import { layoutMermaidWithReceipt, renderMermaidSVG } from '../../src/agent/index.ts'
 import { realDiagrams } from './real-diagrams.ts'
-import { FINDINGS, findingCount, score, type Score } from './score.ts'
+import { FINDINGS, GLYPH_FAMILIES, findingCount, score, type Score } from './score.ts'
 
 interface Row { id: string; url?: string; error?: string; uncertified?: string; score?: Score }
 
@@ -24,7 +24,8 @@ for (const diagram of await realDiagrams()) {
     const { layout, receipt } = layoutMermaidWithReceipt(diagram.source)
     const certification = receipt?.layoutCertification
     const geometry = certification && 'geometry' in certification ? certification.geometry : undefined
-    rows.push({ id: diagram.id, url: diagram.url, score: score(layout),
+    const svg = GLYPH_FAMILIES.has(layout.kind) ? renderMermaidSVG(diagram.source) : undefined
+    rows.push({ id: diagram.id, url: diagram.url, score: score(layout, { svg }),
       ...(geometry ? { uncertified: [...new Set(geometry.violations.map(v => v.kind))].join(', ') } : {}) })
   } catch (error) {
     rows.push({ id: diagram.id, url: diagram.url, error: String((error as Error)?.message ?? error).split('\n')[0]!.slice(0, 140) })

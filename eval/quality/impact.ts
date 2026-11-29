@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { realDiagrams, type RealDiagram } from './real-diagrams.ts'
-import { FINDINGS, findingCount, score, type Score } from './score.ts'
+import { FINDINGS, GLYPH_FAMILIES, findingCount, paintedGlyphs, score, type Score } from './score.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
@@ -32,21 +32,26 @@ const git = (args: string[], cwd = ROOT) => {
   return r.stdout.toString().trim()
 }
 
-// Lays out the given diagrams in another checkout's own process and module graph.
+// Lays out the given diagrams in another checkout's own process and module
+// graph, and renders the SVG of families whose glyphs the scorer reads.
 const CAPTURE = `
 const api = await import(process.env.Q_ROOT + '/src/agent/index.ts')
+const glyphFamilies = new Set(JSON.parse(process.env.Q_GLYPH))
 const out = {}
 for (const d of JSON.parse(await Bun.file(process.env.Q_IN).text())) {
-  try { out[d.id] = { layout: api.layoutMermaidWithReceipt(d.source).layout } } catch (e) { out[d.id] = { error: String(e && e.message || e).split('\\n')[0] } }
+  try {
+    const layout = api.layoutMermaidWithReceipt(d.source).layout
+    out[d.id] = { layout, ...(glyphFamilies.has(layout.kind) ? { svg: api.renderMermaidSVG(d.source) } : {}) }
+  } catch (e) { out[d.id] = { error: String(e && e.message || e).split('\\n')[0] } }
 }
 await Bun.write(process.env.Q_OUT, JSON.stringify(out))
 `
-type Captured = Record<string, { layout?: RenderedLayout; error?: string }>
+type Captured = Record<string, { layout?: RenderedLayout; svg?: string; error?: string }>
 function capture(root: string, diagrams: RealDiagram[], work: string, name: string): Captured {
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
   const r = Bun.spawnSync(['bun', '-e', CAPTURE], { cwd: root, stdout: 'inherit', stderr: 'inherit',
-    env: { ...process.env, Q_ROOT: root, Q_IN: input, Q_OUT: output, AGENTIC_MERMAID_ELK_CACHE: '0' } })
+    env: { ...process.env, Q_ROOT: root, Q_IN: input, Q_OUT: output, Q_GLYPH: JSON.stringify([...GLYPH_FAMILIES]), AGENTIC_MERMAID_ELK_CACHE: '0' } })
   if (r.exitCode !== 0) throw new Error(`capture failed in ${root}`)
   return JSON.parse(readFileSync(output, 'utf8'))
 }
@@ -66,15 +71,16 @@ try {
   // The same real diagrams on both sides: this checkout's list.
   const diagrams = await realDiagrams()
   const head = capture(ROOT, diagrams, work, 'head'), then = capture(other, diagrams, work, 'other')
-  const digest = (layout?: RenderedLayout) => layout ? createHash('sha256').update(JSON.stringify(layout)).digest('hex') : undefined
+  // Geometry plus the glyph boxes the scorer reads, not the rest of the SVG.
+  const digest = ({ layout, svg }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : []])).digest('hex') : undefined
   const label = revert ? `with ${revert} reverted` : base!
   const rows: string[] = []
   let better = 0, worse = 0
   for (const d of diagrams) {
     const h = head[d.id]!, o = then[d.id]!
     if (h.error || o.error) { if (h.error !== o.error) { if (h.error) worse++; else better++; rows.push(`| ${d.id} | ${h.error ? 'worse' : 'better'} | ${o.error ? 'error' : 'lays out'} → ${h.error ? `error: ${h.error.slice(0, 80)}` : 'lays out'} | |`) }; continue }
-    if (digest(h.layout) === digest(o.layout)) continue
-    const [sh, so] = [score(h.layout!), score(o.layout!)]
+    if (digest(h) === digest(o)) continue
+    const [sh, so] = [score(h.layout!, h), score(o.layout!, o)]
     const moved = ([...FINDINGS, 'crossings', 'bends'] as (keyof Score)[]).filter(key => sh[key] !== so[key])
     const delta = moved.map(key => `${key} ${so[key]} → ${sh[key]}`).join(', ') || 'geometry only'
     // Misleading findings first, then crossings, then bends: a reader is misled

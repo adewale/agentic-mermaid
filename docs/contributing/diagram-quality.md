@@ -87,6 +87,7 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | `shortShafts` | the last segment is too short for its arrowhead, so the arrow points the wrong way | `routeClearanceFindings` |
 | `cornerEnds` | an arrow ends at a node's corner, ambiguous between two sides | `routeClearanceFindings` |
 | `captionConflicts` | an edge caption overlaps another caption, a node, another route, or a group's title band or frame | `labelConflicts` |
+| `labelInkOverlaps` | a node label's or edge caption's text is covered by other ink by more than 2px on both axes: another caption's pill, another node, an icon or image glyph (the node's own included), or a route that does not end at the labelled node (routes are not counted against Flowchart and State captions, whose opaque pill masks them). Unlike `captionConflicts` it measures the text, not the padded pill, and covers node labels and glyphs; mermaid#4813's hidden "Profit Centers" and the image placeholder drawn over each image node's label are examples | `eval/quality/score.ts` (glyph boxes read from the SVG of Flowchart and Mindmap) |
 | hitch | a short perpendicular jog on a run whose lane is clear | `audit:ugly` (hard) |
 | self-loop occupancy | another route leaves through a self-loop's seat | `ROUTE_SELF_LOOP_OCCUPANCY` |
 
