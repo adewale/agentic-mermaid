@@ -33,12 +33,15 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
 // (and, since 4edf53480, clear of the next layers' bars and labels), Venn
 // intersection labels inside other sets' circles, a Gantt milestone label
 // beside its diamond (since 70ff58fac placed it by the drawn diamond), ZenUML note cards laid
-// over an activation bar, and turned Gitgraph commit labels across their
-// branch rails.
+// over an activation bar, turned Gitgraph commit labels across their
+// branch rails, and Wardley maps (since Wardley placed every label clear of
+// other labels and foreign lines: #15 hid "Commodity" under the annotation
+// legend; #18 ran caption leaders through notes and a "[buy]" tag).
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 test.each([
-  ['official/wardley:wardley.md#15', ['text-over-text: "Commodity" overlaps "3. Data persistence"']],
+  ['official/wardley:wardley.md#15', []],
+  ['official/wardley:wardley.md#18', []],
   ['official/quadrant:quadrantChart.md#2', [
     'text-over-text: "Campaign A" overlaps "High Reach"',
     'text-over-mark: "Campaign A" over chrome "border"',

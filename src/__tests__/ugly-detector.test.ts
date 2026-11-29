@@ -46,12 +46,12 @@ describe('rendered output has no ugly-layout defects', () => {
   })
 
   test('text over other text in any family is reported from the painting of its render', async () => {
-    // Official Wardley #15 draws its evolution-axis label "Commodity" under
-    // the annotation "3. Data persistence". Soft until the renderer stops
-    // drawing it there (eval/ugly-detector/detect.ts, TEXT_OVER_TEXT).
-    const source = officialDiagrams().find(diagram => diagram.id === 'official/wardley:wardley.md#15')!.source
+    // Official Quadrant #2 draws the point label "Campaign A" over the
+    // quadrant label "High Reach". Soft until the renderer stops drawing it
+    // there (eval/ugly-detector/detect.ts, TEXT_OVER_TEXT).
+    const source = officialDiagrams().find(diagram => diagram.id === 'official/quadrant:quadrantChart.md#2')!.source
     const { painting } = (await paintedTextApi())(source)
-    expect(detectText(painting)).toEqual([{ kind: 'text-over-text', severity: 'soft', detail: '"Commodity" overlaps "3. Data persistence"' }])
+    expect(detectText(painting).filter(finding => finding.kind === 'text-over-text')).toEqual([{ kind: 'text-over-text', severity: 'soft', detail: '"Campaign A" overlaps "High Reach"' }])
   })
 
   test('CJK Gantt label regions do not include timeline glyphs', () => {

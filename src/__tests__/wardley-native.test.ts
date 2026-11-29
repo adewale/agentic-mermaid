@@ -8,6 +8,7 @@ import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import type { RenderOptions } from '../types.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const source = `wardley-beta
 title Platform evolution
@@ -168,54 +169,56 @@ test('Wardley separates ordinary dense component captions without changing map c
   expect(svg).not.toContain('NaN')
 })
 
-// Official wardley.md example #18: "Mobile App" -> "API Gateway" ran through
-// the authored "Web App" caption. Authored offsets stay exact, so the
-// dependency turns around the caption; automatic captions avoid passing lines.
-const officialPlatformStrategy = `wardley-beta
-title Software Platform Strategy
-size [1100, 800]
-evolution Genesis@0.25 -> Custom@0.5 -> Product@0.75 -> Commodity@1.0
-anchor Customer [0.90, 0.95]
-component "Mobile App" [0.80, 0.85] (build)
-component "Web App" [0.75, 0.80] label [-60, 10] (build)
-component "API Gateway" [0.70, 0.65] (buy)
-component "Auth Service" [0.60, 0.55] (outsource)
-component "Database" [0.50, 0.45] (buy) (inertia)
-component "Cloud Platform" [0.30, 0.95] (market)
-Customer -> "Mobile App"
-Customer -> "Web App"
-"Mobile App" -> "API Gateway"
-"Web App" -> "API Gateway"
-"API Gateway" -> "Auth Service"
-"API Gateway" -> "Database"
-"Database" -> "Cloud Platform"
-evolve "API Gateway" 0.85
-evolve "Database" 0.75
-note "Build mobile-first experience" [0.85, 0.90]
-note "Migrate to cloud-native database" [0.60, 0.50]`
-
-test('Wardley component captions are not crossed by lines that do not attach to their component', () => {
-  for (const [name, text] of [
-    ['official #18', officialPlatformStrategy],
+// Every Wardley label (axis and stage labels, component captions, sourcing
+// tags, notes, annotation numbers and legend, forces, dependency labels) is
+// clear of every other label, of other components' marks, and of every line
+// that does not belong to it: dependencies and evolution arrows belong to
+// their components (and a dependency label to its own route), a leader to its
+// component, pipeline frames and the axes to none. Stage boundaries are the
+// map's grid. Official wardley.md #15 hid "Commodity" under the annotation
+// legend; #18 ran leaders through notes and a "[buy]" tag and "Mobile App" ->
+// "API Gateway" through the authored "Web App" caption; the pipeline frame
+// ran through the authored "Service" caption. Authored offsets and component
+// coordinates stay exact; dependencies turn around authored captions. The
+// high-contrast look's larger labels claim more of the map.
+test('Wardley labels are clear of other labels, marks and lines that do not belong to them', () => {
+  for (const [example, text] of [
+    ...extractOfficialCorpus().filter(fence => fence.family === 'wardley').map(fence => [fence.id, fence.source] as const),
     ['authored offset on a passing dependency', 'wardley-beta\ncomponent A [0.80, 0.85]\ncomponent B [0.75, 0.80] label [-60, 10]\ncomponent C [0.70, 0.65]\nA -> C\nA -> B'],
-    ['automatic caption on a passing dependency', source],
-  ] as const) {
-    const body = parseWardleyBody(text), chart = layoutWardley(body)
+    ['authored caption across its pipeline frame', source],
+  ] as const) for (const style of [undefined, 'accessible-high-contrast']) {
+    const name = style ? `${example} (${style})` : example, options: RenderOptions = style ? { style: [style] } : {}
+    const body = parseWardleyBody(text), chart = layoutWardley(body, options, resolveStyleStackWithFace(options.style).face)
     const byId = new Map(chart.nodes.map(node => [node.id, node]))
+    const p = chart.plot
+    const lines = [
+      ...chart.edges.map(edge => ({ id: edge.id, points: edge.points, owners: [edge.from, edge.to, edge.id] })),
+      ...chart.nodes.flatMap(node => node.leader ? [{ id: `${node.id}:leader`, points: node.leader, owners: [node.id] }] : []),
+      ...chart.pipelines.map(({ id, x, y, width, height }) => ({ id, points: [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }, { x, y }], owners: [] as string[] })),
+      { id: 'axes', points: [{ x: p.x, y: p.y }, { x: p.x, y: p.y + p.height }, { x: p.x + p.width, y: p.y + p.height }], owners: [] as string[] },
+    ]
+    const texts = [
+      ...chart.labels.map(label => ({ label, owner: undefined as string | undefined })),
+      ...chart.nodes.map(node => ({ label: node.label!, owner: node.id })),
+      ...chart.edges.flatMap(edge => edge.label ? [{ label: edge.label, owner: edge.id }] : []),
+    ].map(({ label, owner }) => ({ text: label.text, owner, x0: label.x - label.block.width / 2, y0: label.y - label.block.height / 2, x1: label.x + label.block.width / 2, y1: label.y + label.block.height / 2 }))
+    for (const [i, t] of texts.entries()) {
+      for (const other of texts.slice(i + 1)) expect(t.x0 < other.x1 && other.x0 < t.x1 && t.y0 < other.y1 && other.y0 < t.y1, `${name}: "${t.text}" overlaps "${other.text}"`).toBe(false)
+      for (const node of chart.nodes) if (node.id !== t.owner) expect(t.x0 < node.x + 7 && node.x - 7 < t.x1 && t.y0 < node.y + 7 && node.y - 7 < t.y1, `${name}: "${t.text}" covers ${node.id}`).toBe(false)
+      for (const line of lines) {
+        if (t.owner && line.owners.includes(t.owner)) continue
+        for (let k = 1; k < line.points.length; k++) {
+          const a = line.points[k - 1]!, b = line.points[k]!, steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
+          const inside = Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }))
+            .some(point => point.x > t.x0 && point.x < t.x1 && point.y > t.y0 && point.y < t.y1)
+          expect(inside, `${name}: ${line.id} crosses "${t.text}"`).toBe(false)
+        }
+      }
+    }
     for (const node of chart.nodes) {
       expect(node.x).toBeCloseTo(chart.plot.x + node.node.x! / 100 * chart.plot.width)
       expect(node.y).toBeCloseTo(chart.plot.y + (1 - node.node.y! / 100) * chart.plot.height)
       if (node.node.labelOffsetX !== undefined) expect([node.label!.x - node.x, node.label!.y - node.y]).toEqual([node.node.labelOffsetX, node.node.labelOffsetY ?? -14])
-      const caption = node.label!, left = caption.x - caption.block.width / 2, top = caption.y - caption.block.height / 2
-      for (const edge of chart.edges) {
-        if (edge.from === node.id || edge.to === node.id) continue
-        for (let i = 1; i < edge.points.length; i++) {
-          const a = edge.points[i - 1]!, b = edge.points[i]!, steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
-          const inside = Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }))
-            .some(point => point.x > left && point.x < left + caption.block.width && point.y > top && point.y < top + caption.block.height)
-          expect(inside, `${name}: ${edge.id} crosses the "${caption.text}" caption`).toBe(false)
-        }
-      }
     }
     // A turned dependency still leaves and reaches its own component marks.
     for (const edge of chart.edges.filter(edge => !edge.trend)) {
