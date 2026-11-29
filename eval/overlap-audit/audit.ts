@@ -3,14 +3,17 @@
 // ownership via <g> groups where present (flowchart/state/timeline) or via
 // containment where absent (gantt/pie), and reports:
 //   TEXT-TEXT     two labels' boxes intersect (different owners)
-//   TEXT-STRADDLE a label partially overlaps a primitive box (not contained, not its owner)
+//   TEXT-STRADDLE a label partially overlaps a primitive box (not contained, not its owner,
+//                 not masked by an opaque surface painted over the primitive and under the label)
 //   BOX-BOX       two primitives interpenetrate (neither contains the other, different owners)
 import { measureTextWidth } from '../../src/text-metrics.ts'
 import { rotateBoxBounds } from '../../src/shared/transformed-bounds.ts'
+import { opaque } from '../shared/painted-text.ts'
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-export interface TextBox extends Box { text: string; owner: string }
-export interface PrimBox extends Box { kind: string; owner: string }
+/** `order` is the element's offset in the SVG: document order is paint order. */
+export interface TextBox extends Box { text: string; owner: string; order: number }
+export interface PrimBox extends Box { kind: string; owner: string; order: number; opaque?: true }
 export interface OverlapFinding { kind: 'TEXT-TEXT' | 'TEXT-STRADDLE' | 'BOX-BOX' | 'OFF-CANVAS'; a: string; b: string; pen: number }
 
 const num = (s: string | undefined): number => Number(s ?? 'NaN')
@@ -79,13 +82,15 @@ export function extract(svg: string): { texts: TextBox[]; prims: PrimBox[] } {
       // y is the baseline anchor (renderer centers with dy); approximate the em box
       let box: Box = { x0, y0: ln.y - fs * 0.55, x1: x0 + w, y1: ln.y + fs * 0.55 }
       if (rot) box = rotateBoxBounds(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
-      texts.push({ text: clean, owner, ...box })
+      texts.push({ text: clean, owner, order: m.index, ...box })
     }
   }
   const prims: PrimBox[] = []
-  const push = (kind: string, pos: number, x0: number, y0: number, x1: number, y1: number): void => {
+  const attr = (tag: string, name: string): string | undefined => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag)?.[1]
+  const push = (kind: string, pos: number, x0: number, y0: number, x1: number, y1: number, tag: string): void => {
     if (!(Number.isFinite(x0) && Number.isFinite(y0) && x1 > x0 && y1 > y0)) return
-    prims.push({ kind, owner: innermostGroup(spans, pos) ?? `prim#${prims.length}`, x0, y0, x1, y1 })
+    const filled = opaque({ fill: attr(tag, 'fill'), fillOpacity: attr(tag, 'fill-opacity'), opacity: attr(tag, 'opacity') })
+    prims.push({ kind, owner: innermostGroup(spans, pos) ?? `prim#${prims.length}`, order: pos, x0, y0, x1, y1, ...(filled ? { opaque: true as const } : {}) })
   }
   for (const r of svg.matchAll(/<rect\b([^>]*)>/g)) {
     const attrs = r[1]!
@@ -98,16 +103,16 @@ export function extract(svg: string): { texts: TextBox[]; prims: PrimBox[] } {
     if (rot && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height)) {
       box = rotateBoxBounds(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
     }
-    push('rect', r.index!, box.x0, box.y0, box.x1, box.y1)
+    push('rect', r.index!, box.x0, box.y0, box.x1, box.y1, attrs)
   }
   for (const e of svg.matchAll(/<ellipse\b[^>]*?cx="([\d.e+-]+)"[^>]*?cy="([\d.e+-]+)"[^>]*?rx="([\d.e+-]+)"[^>]*?ry="([\d.e+-]+)"[^>]*>/g))
-    push('ellipse', e.index!, num(e[1]) - num(e[3]), num(e[2]) - num(e[4]), num(e[1]) + num(e[3]), num(e[2]) + num(e[4]))
+    push('ellipse', e.index!, num(e[1]) - num(e[3]), num(e[2]) - num(e[4]), num(e[1]) + num(e[3]), num(e[2]) + num(e[4]), e[0])
   for (const c of svg.matchAll(/<circle\b[^>]*?cx="([\d.e+-]+)"[^>]*?cy="([\d.e+-]+)"[^>]*?r="([\d.e+-]+)"[^>]*>/g))
-    push('circle', c.index!, num(c[1]) - num(c[3]), num(c[2]) - num(c[3]), num(c[1]) + num(c[3]), num(c[2]) + num(c[3]))
+    push('circle', c.index!, num(c[1]) - num(c[3]), num(c[2]) - num(c[3]), num(c[1]) + num(c[3]), num(c[2]) + num(c[3]), c[0])
   for (const p of svg.matchAll(/<polygon\b[^>]*?points="([^"]+)"[^>]*>/g)) {
     const ps = p[1]!.trim().split(/\s+/).map(q => q.split(',').map(Number))
     if (ps.length < 3) continue
-    push('polygon', p.index!, Math.min(...ps.map(q => q[0]!)), Math.min(...ps.map(q => q[1]!)), Math.max(...ps.map(q => q[0]!)), Math.max(...ps.map(q => q[1]!)))
+    push('polygon', p.index!, Math.min(...ps.map(q => q[0]!)), Math.min(...ps.map(q => q[1]!)), Math.max(...ps.map(q => q[0]!)), Math.max(...ps.map(q => q[1]!)), p[0])
   }
   return { texts, prims }
 }
@@ -163,6 +168,11 @@ export function audit(svg: string, opts: { textText?: number; textStraddle?: num
       const { w, h } = inter(t, p)
       if (w <= TS || h <= TS) continue
       if (contains(p, t, 2)) continue        // fully inside a container/owner box: legitimate
+      // Masked: an opaque surface painted over the primitive and under the
+      // label holds the label, so the primitive does not show through it (a
+      // radar value label's knockout box over its ring). The rule painted-text
+      // textCollisions applies on the Scene.
+      if (prims.some(s => s.opaque && s.order > p.order && s.order < t.order && contains(s, t, 2))) continue
       findings.push({ kind: 'TEXT-STRADDLE', a: `"${t.text}"(${t.owner})`, b: `${p.kind}(${p.owner})`, pen: Math.min(w, h) })
     }
   }

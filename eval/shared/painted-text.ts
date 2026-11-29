@@ -179,7 +179,7 @@ function ends(geometry: Extract<Geometry, { kind: 'line' | 'polyline' }>, m: Aff
 }
 
 /** Paint that hides what is under it: a fill neither absent nor transparent. */
-const opaque = (paint: { fill?: string; fillOpacity?: string; opacity?: string }) =>
+export const opaque =(paint: { fill?: string; fillOpacity?: string; opacity?: string }) =>
   !!paint.fill && !/^(?:none|transparent)$/i.test(paint.fill.trim()) && Number(paint.fillOpacity ?? 1) !== 0 && Number(paint.opacity ?? 1) !== 0
 
 function painting(scene: SceneDoc, api: Api): Painting {
