@@ -124,6 +124,17 @@ describe('C4 measured pixel layout quality', () => {
     }
   })
 
+  // xmiksay-396: zone-2's title covered all of Workflow's top face, so
+  // Workflow -> CI server left that face, ran left along under the band and
+  // crossed it at the frame's corner; Tool gateway -> Case manager ran 9px
+  // under zone-1's band over two cards. A top face under the title of a
+  // header its route crosses gives way to the side face towards the free
+  // band, and no route runs along the strip between a band and its first row.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s runs no relationship along under a boundary title', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE').map(warning => warning.message)).toEqual([])
+  })
+
   // A relationship between two cards of one boundary stays inside the
   // innermost boundary holding both, and none passes through a boundary that
   // holds neither of its ends. Official fence #4: API Application ->

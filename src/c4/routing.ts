@@ -202,20 +202,61 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const crossings = { segments: drawn, cost: CROSSING }
   const keepOff = (segments: readonly (readonly [Point, Point])[]) => ({ segments, separation: 8, gap: 16 })
   const routed = new Map<PositionedEdge, Point[]>()
-  const counts = new Map<string, number>(), cursors = new Map<string, number>()
-  const plans = edges.flatMap(edge => { const source = boxes.get(edge.source), target = boxes.get(edge.target); if (!source || !target) return []; const [startSide, endSide] = sides(source, target); for (const [id, side] of [[source.id, startSide], [target.id, endSide]]) { const key = `${id}\0${side}`; counts.set(key, (counts.get(key) ?? 0) + 1) }; return [{ edge, source, target, startSide, endSide }] })
+  const counts = new Map<string, number>()
+  // The header of a boundary holding exactly one end is crossed, not
+  // avoided: its band blocks only runs along it, its title every run.
+  const crossedBy = (source: C4Box, target: C4Box) => containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
+  // Without a title span the whole band is the title.
+  const titleSpan = (frame: C4Box) => titles.get(frame.id) ?? [frame.x, frame.x + frame.width] as const
+  // A top face whose every port sits under the title of a header its route
+  // crosses has no straight run across the band: a route from it could only
+  // run along under the band to beside the title (xmiksay-396's Workflow ->
+  // CI server, under zone-2's title). It leaves by the side face towards the
+  // free part of the band instead, from that face's top port.
+  const underTitle = (item: C4Box, frames: readonly C4Box[]): Side | undefined => {
+    const first = item.x + item.width * BESIDE_TITLE_REACH, last = item.x + item.width * (1 - BESIDE_TITLE_REACH)
+    for (const frame of frames) if (holds(frame, item)) {
+      const [lo, hi] = titleSpan(frame)
+      if (lo - TITLE_CLEARANCE <= first && hi + TITLE_CLEARANCE >= last) return frame.x + frame.width - hi >= lo - frame.x ? 'R' : 'L'
+    }
+    return undefined
+  }
+  // The strip between a boundary's header band and its first row is no
+  // lane: a run along it reads as underlining the title (xmiksay-396's Tool
+  // gateway -> Case manager ran 9px under zone-1's band, over two cards).
+  // Routes cross it, never run along it.
+  const strips = new Map(containers.flatMap(frame => {
+    const inside = [...boxes.values()].filter(item => holds(frame, item))
+    const y0 = frame.y + (frame.headerHeight ?? 0), y1 = Math.min(...inside.map(item => item.y))
+    return inside.length && y1 > y0 ? [[frame.id, { x0: frame.x, y0, x1: frame.x + frame.width, y1 }] as const] : []
+  }))
+  const raised = new Set<string>()
+  const plans = edges.flatMap((edge, at) => {
+    const source = boxes.get(edge.source), target = boxes.get(edge.target)
+    if (!source || !target) return []
+    let [startSide, endSide] = sides(source, target)
+    const crossing = crossedBy(source, target), startAside = startSide === 'T' ? underTitle(source, crossing) : undefined, endAside = endSide === 'T' ? underTitle(target, crossing) : undefined
+    if (startAside) { startSide = startAside; raised.add(`${at}\0start`) }
+    if (endAside) { endSide = endAside; raised.add(`${at}\0end`) }
+    for (const [id, side] of [[source.id, startSide], [target.id, endSide]]) { const key = `${id}\0${side}`; counts.set(key, (counts.get(key) ?? 0) + 1) }
+    return [{ edge, at, source, target, startSide, endSide }]
+  })
+  // A face's ports go to its relationships in order, the ones moved off a
+  // top face first: the side face's top port is the one nearest the band.
+  const order = new Map<string, string[]>()
+  for (const raisedFirst of [true, false]) for (const plan of plans) for (const [end, box, side] of [['start', plan.source, plan.startSide], ['end', plan.target, plan.endSide]] as const) {
+    if (raised.has(`${plan.at}\0${end}`) !== raisedFirst) continue
+    const key = `${box.id}\0${side}`, list = order.get(key) ?? []
+    list.push(`${plan.at}\0${end}`); order.set(key, list)
+  }
   const pairs = new Map<string, typeof plans>()
   for (const plan of plans) { const key = JSON.stringify([plan.source.id, plan.target.id].sort()); const members = pairs.get(key) ?? []; members.push(plan); pairs.set(key, members) }
   const claimed = new Set<string>()
   for (const [index, plan] of plans.entries()) {
-    const { edge, source, target, startSide, endSide } = plan
-    const cursor = (box: C4Box, side: Side) => { const key = `${box.id}\0${side}`, index = cursors.get(key) ?? 0; cursors.set(key, index + 1); return { index, count: counts.get(key)! } }
-    const startPort = cursor(source, startSide), endPort = cursor(target, endSide)
-    // The header of a boundary holding exactly one end is crossed, not
-    // avoided: its band blocks only runs along it, its title every run.
-    const crossed = containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
-    // Without a title span the whole band is the title.
-    const titleSpan = (frame: C4Box) => titles.get(frame.id) ?? [frame.x, frame.x + frame.width] as const
+    const { edge, at, source, target, startSide, endSide } = plan
+    const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => ({ index: order.get(`${box.id}\0${side}`)!.indexOf(`${at}\0${end}`), count: counts.get(`${box.id}\0${side}`)! })
+    const startPort = cursor(source, startSide, 'start'), endPort = cursor(target, endSide, 'end')
+    const crossed = crossedBy(source, target)
     // A top face alone on its port, under the title of a header its route
     // crosses, takes the port beside the title nearest its centre, where a
     // straight run crosses the band (graph-group-header.ts), when one is on
@@ -254,7 +295,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       const [lo, hi] = titleSpan(frame)
       return { x0: lo - TITLE_CLEARANCE, y0: frame.y, x1: hi + TITLE_CLEARANCE, y1: frame.y + (frame.headerHeight ?? 0) }
     })
-    const bands = crossed.map(frame => ({ x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + (frame.headerHeight ?? 0) }))
+    const bands = [...crossed.map(frame => ({ x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + (frame.headerHeight ?? 0) })),
+      ...containers.flatMap(frame => (holds(frame, source) || holds(frame, target)) && strips.has(frame.id) ? [strips.get(frame.id)!] : [])]
     const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
     const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
     const lead = (point: Point, side: Side, sign: number, owner: string, length: number) => exit(point, side, sign, Math.max(lane, length ? length + (style.edgeBendRadius ?? 0) : 0), owner)
