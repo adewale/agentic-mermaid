@@ -24,6 +24,7 @@ import { serializeMermaid } from '../agent/serialize.ts'
 import { mutate } from '../agent/mutate.ts'
 import { asSequence } from '../agent/types.ts'
 import { wcagContrastRatio } from '../shared/color-math.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function parse(text: string) {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%'))
@@ -249,6 +250,27 @@ describe('sequence box layout', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(p.width)
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.y + box.height).toBeLessThanOrEqual(p.height)
+  })
+
+  // Official sequenceDiagram.md#16: "Hello Bob, how is Charley?" (A in the
+  // purple box to B in the next) was centred across the purple frame's edge.
+  // J->>B has no clear spot inside either frame, so the gap between them
+  // must hold it.
+  const official16 = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#16')!.source
+  it.each([
+    ['official #16', official16],
+    ['a long label between adjacent members of two boxes', `${official16}\n    J->>B: Hello Bob, a long label across frames`],
+  ])('%s: message labels do not straddle a box frame edge', (_name, source) => {
+    const p = layoutSequenceDiagram(parse(source))
+    const findings = p.messages.filter(m => !m.isSelf && m.label).flatMap(m => {
+      const b = m.labelPosition.bounds
+      const out = p.boxes.flatMap(box => [box.x, box.x + box.width])
+        .filter(edge => b.x < edge && b.x + b.width > edge)
+        .map(edge => `"${m.label}" across the frame edge at x=${edge}`)
+      if (b.x < Math.min(m.x1, m.x2) || b.x + b.width > Math.max(m.x1, m.x2)) out.push(`"${m.label}" leaves its message`)
+      return out
+    })
+    expect(findings).toEqual([])
   })
 
   it('unboxed diagrams keep their geometry (no reserved title band)', () => {
