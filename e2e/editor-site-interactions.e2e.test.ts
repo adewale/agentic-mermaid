@@ -87,6 +87,78 @@ async function wrapAdapter(page: Page, name: string, wrapper: string) {
 }
 
 describe('editor and site interactions in a real browser', () => {
+  test('share decoding cannot replace newer source and style selections', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    try {
+      await page.addInitScript(() => {
+        const NativeDecoder = DecompressionStream
+        Object.defineProperty(window, 'DecompressionStream', { value: class {
+          readable: ReadableStream
+          writable: WritableStream
+          constructor(format: CompressionFormat) {
+            const decoder = new NativeDecoder(format)
+            const gate = new Promise<void>(resolve => { (window as any).__releaseShareDecode = resolve })
+            this.writable = decoder.writable
+            this.readable = decoder.readable.pipeThrough(new TransformStream({
+              async transform(chunk, controller) { await gate; controller.enqueue(chunk) },
+              flush() { setTimeout(() => { (window as any).__shareDecodeFinished = true }, 0) },
+            }))
+          }
+        } })
+      })
+      await page.goto(`${base}/editor/#${shareHash({ source: 'flowchart LR\nOld[Shared source] --> State', palette: '', style: 'crisp', seed: 3, config: { padding: 80 } })}`)
+      await page.waitForFunction(() => typeof (window as any).__releaseShareDecode === 'function')
+      const authored = 'flowchart LR\nNew[Keep my draft] --> Work[New work]'
+      await page.locator('#code-editor').fill(authored)
+      await page.locator('#style-dropdown-btn').click()
+      await page.locator('#style-dropdown-menu [data-style="hand-drawn"]').click()
+      await page.evaluate(() => (window as any).__releaseShareDecode())
+      await page.waitForFunction(() => (window as any).__shareDecodeFinished)
+      await waitForVerifiedRender(page)
+      expect(await page.locator('#code-editor').inputValue()).toBe(authored)
+      expect(await page.locator('#style-btn-label').textContent()).toContain('Hand')
+      expect(await page.locator('#preview-inner svg').textContent()).toContain('Keep my draft')
+      mkdirSync(SCREENSHOTS, { recursive: true })
+      await page.screenshot({ path: join(SCREENSHOTS, 'current-startup-owned-draft.png'), animations: 'disabled' })
+    } finally { await page.close() }
+  }, 30_000)
+
+  test.each(['loaded', 'failed', 'hash'] as const)('deferred example navigation ignores an obsolete %s request', async outcome => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    let release!: () => void
+    let requested!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { requested = resolve })
+    try {
+      await page.addInitScript(() => { Object.defineProperty(window, 'IntersectionObserver', { value: undefined }) })
+      await page.route(/\/examples\/fragments\//, async route => {
+        const path = new URL(route.request().url()).pathname
+        if (path.includes('/diagrams-')) {
+          requested()
+          await held
+          if (outcome === 'failed') { await route.abort('failed'); return }
+        }
+        await route.fulfill({ status: 200, contentType: 'text/html', body: readFileSync(join(SITE, path.slice(1) + '.html'), 'utf8') })
+      })
+      await page.goto(`${base}/examples/`)
+      await page.locator('a[data-example-deferred="diagrams"][href$="#flowchart"]').evaluate((link: HTMLAnchorElement) => link.click())
+      await started
+      const latest = 'style-palette-flowchart'
+      if (outcome === 'hash') await page.evaluate(id => { location.hash = id }, latest)
+      else await page.locator(`a[data-example-deferred="style-palette"][href$="#${latest}"]`).evaluate((link: HTMLAnchorElement) => link.click())
+      await page.waitForFunction(id => document.activeElement?.id === id, latest)
+      release()
+      await page.waitForFunction(expected => document.querySelector('[data-example-kind="diagrams"][data-example-fragment]')?.getAttribute('data-example-state') === expected, outcome === 'failed' ? 'failed' : 'loaded')
+      if (outcome === 'loaded') {
+        mkdirSync(SCREENSHOTS, { recursive: true })
+        await page.screenshot({ path: join(SCREENSHOTS, 'current-latest-example-navigation.png'), animations: 'disabled' })
+      }
+      expect(new URL(page.url()).pathname).toBe('/examples/')
+      expect(new URL(page.url()).hash).toBe('#' + latest)
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe(latest)
+    } finally { release(); await page.close() }
+  }, 30_000)
+
   beforeAll(async () => {
     if (!existsSync(join(SITE, 'editor', 'index.html'))) throw new Error('website/public is missing — run `bun run website` first')
     const served = serveWithAvailablePort({

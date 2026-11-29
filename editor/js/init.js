@@ -1,8 +1,8 @@
 import { ui } from './context.js';
 import { DEFAULT_EDITOR_PALETTE, editorPaletteColors, editorPaletteInput, state } from './state.js';
 import { editor, themeMenu } from './elements.js';
-import { discardEditorDraft, draftRestoreFailure, getHashSource, getQueryExampleId, hasOwnConfig, hashDecodeFailure, readEditorDraft, safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet, sanitizeEditorConfig, sanitizeEditorStyle } from './sharing.js';
-import { scheduleRender } from './rendering.js';
+import { discardEditorDraft, draftRestoreFailure, getHashState, getQueryExampleId, hasOwnConfig, hashDecodeFailure, readEditorDraft, safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet, sanitizeEditorConfig, sanitizeEditorStyle } from './sharing.js';
+import { renderRequestVersion, scheduleRender } from './rendering.js';
 import { hydrateConfigControls, refreshAllColorUIs } from './config-panel.js';
 import { createListboxPopupController, setEditorErrorLine } from './helpers.js';
 import { applyColorMode, isDark } from './dark-mode.js';
@@ -235,10 +235,16 @@ draftNoticeTimer = null;
 if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDraft);
 
 
-// getHashSource decodes compressed share links asynchronously, so the initial
+// getHashState decodes compressed share links asynchronously, so the initial
 // source pick runs in an async IIFE; nothing below in this file depends on it.
 (async function initializeEditorSource() {
-  var hashSource = await getHashSource();
+  var initialVersion = renderRequestVersion;
+  var initialUrl = window.location.href;
+  var sharedState = await getHashState();
+  // Source/settings actions schedule a new render, including clearing back to
+  // an empty value. An obsolete decode must not change source, settings or URL.
+  if (renderRequestVersion !== initialVersion || window.location.href !== initialUrl) return;
+  var hashSource = sharedState && sharedState.source;
   // A share link that exists but cannot be decoded must say so — silently
   // showing the recipient their old draft or the default diagram would let
   // them believe they are looking at what was shared.
@@ -253,6 +259,7 @@ if (draftDiscardBtn) draftDiscardBtn.addEventListener("click", discardRestoredDr
   var queryEmptyEditor = shouldOpenEmptyEditor();
   var loadedInitialExample = false;
   if (hashSource) {
+    Object.keys(sharedState).forEach(function(key) { if (key !== 'source') state[key] = sharedState[key]; });
     editor.value = hashSource;
     updateThemeButton();
     updateStyleButton();
