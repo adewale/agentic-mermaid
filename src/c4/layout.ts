@@ -6,7 +6,7 @@ import { resolveRenderStyle, positionDiagramTitle, DIAGRAM_TITLE_FONT_SIZE, DIAG
 import { resolveC4Config, c4Appearance, effectiveC4Shape, type C4Config, type C4ConfigInput } from './config.ts'
 import { projectC4Graph, c4ElementText, c4BoundaryText, c4RelationshipText } from './projection.ts'
 import { placeC4Boxes, type C4Box } from './placement.ts'
-import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
+import { translateRoute } from '../layout/route-values.ts'
 import { routeC4Pixels, c4StraightPairs, c4BoundaryTitleSpan } from './routing.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
@@ -80,25 +80,25 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   }
   const titleText = options.diagramTitle ?? body.title
   const titleBlock = titleText === undefined ? undefined : preparePixelText(titleText, { display: 'literal', fontSize: DIAGRAM_TITLE_FONT_SIZE, fontWeight: DIAGRAM_TITLE_FONT_WEIGHT, transform: style.groupTextTransform, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, ...(config.maxWidth === undefined ? {} : { maxWidth: Math.max(24, config.maxWidth - config.marginX * 2) }) })
+  const title = titleBlock ? { text: titleBlock.text, width: titleBlock.width, height: titleBlock.height + DIAGRAM_TITLE_GAP, block: titleBlock } : undefined
   // A centerline shared with another interaction needs room for a full opaque
   // halo on either side. A single label band leaves no clear candidate even
-  // when its route, cards and physical ports are individually feasible.
-  const title = titleBlock ? { text: titleBlock.text, width: titleBlock.width, height: titleBlock.height + DIAGRAM_TITLE_GAP, block: titleBlock } : undefined, gapX = Math.max(config.gap, ...edges.map(edge => (edge.labelBlock?.width ?? 0) * 2 + 48)), gapY = Math.max(config.rowGap, ...edges.map(edge => (edge.labelBlock?.height ?? 0) * 2 + 48))
+  // when its route, cards and physical ports are individually feasible. Each
+  // relationship asks that much of the gaps it crosses only: a gap no label
+  // runs through keeps the base spacing.
+  const corridor = (edge: PositionedEdge, factor = 1) => ({ from: edge.source, to: edge.target, x: ((edge.labelBlock?.width ?? 0) * 2 + 48) * factor, y: ((edge.labelBlock?.height ?? 0) * 2 + 48) * factor })
   // Repeated interactions between one pair run in parallel corridors. A
   // pair whose runs are all straight, between facing faces carrying nothing
-  // else, needs only the base gap (mermaid#7183); while any repeated pair
-  // steps between its faces, every gap takes the busiest pair's spacing.
+  // else, needs only its labels' gaps (mermaid#7183); a repeated pair that
+  // steps between its faces takes a corridor per interaction.
+  const pairKey = (edge: PositionedEdge) => JSON.stringify([edge.source, edge.target].sort())
   const pairCounts = new Map<string, number>()
-  for (const edge of edges) {
-    const key = JSON.stringify([edge.source, edge.target].sort())
-    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1)
-  }
-  const busiest = Math.max(1, ...pairCounts.values())
-  const placementOptions = { padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
-  let placement = placeC4Boxes(body, sizes, { ...placementOptions, gapX, gapY })
-  if (busiest > 1) {
-    const straight = c4StraightPairs(placement.boxes, edges)
-    if ([...pairCounts].some(([key, count]) => count > 1 && !straight.has(key))) placement = placeC4Boxes(body, sizes, { ...placementOptions, gapX: gapX * (busiest + 1), gapY: gapY * (busiest + 1) })
+  for (const edge of edges) pairCounts.set(pairKey(edge), (pairCounts.get(pairKey(edge)) ?? 0) + 1)
+  const placementOptions = { gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
+  let placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
+  if ([...pairCounts.values()].some(count => count > 1)) {
+    const straight = c4StraightPairs(placement.boxes, edges), stepping = (edge: PositionedEdge) => pairCounts.get(pairKey(edge))! > 1 && !straight.has(pairKey(edge))
+    if (edges.some(stepping)) placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge, stepping(edge) ? pairCounts.get(pairKey(edge))! + 1 : 1)) })
   }
   for (const node of nodes) Object.assign(node, placement.boxes.get(node.id))
   const roots: PositionedGroup[] = []
@@ -106,12 +106,20 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const titles = new Map(body.boundaries.map(item => [item.id, c4BoundaryTitleSpan(placement.boxes.get(item.id)!, groups.get(item.id)!.labelBlock!.width, item.alignment, config.padding)]))
   routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body), titles)
   placeC4PixelLabels({ nodes, groups: roots, edges }, style.lineWidth, body)
-  const labelBoxes: PositionedNode[] = edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' }] : [] })
-  const markerBoxes: PositionedNode[] = edges.flatMap(edge => c4MarkerRects(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const })))
-  translateGeometryToNonNegativeOrigin([...nodes, ...labelBoxes, ...markerBoxes], edges, roots, Math.max(config.marginX, config.marginY) + (title?.height ?? 0))
-  const allBoxes = [...nodes, ...groups.values(), ...labelBoxes, ...markerBoxes]
-  let width = Math.max(placement.width, ...allBoxes.map(box => box.x + box.width + config.marginX), ...edges.flatMap(edge => [...edge.points.map(p => p.x + config.marginX), (edge.labelPosition?.x ?? 0) + (edge.labelBlock?.width ?? 0) / 2 + config.marginX]), title ? title.width + config.marginX * 2 : 0)
-  let height = Math.max(placement.height, ...allBoxes.map(box => box.y + box.height + config.marginY), ...edges.flatMap(edge => [...edge.points.map(p => p.y + config.marginY), (edge.labelPosition?.y ?? 0) + (edge.labelBlock?.height ?? 0) / 2 + config.marginY]))
+  const paintBoxes = (): PositionedNode[] => [
+    ...edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
+    ...edges.flatMap(edge => c4MarkerRects(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
+  ]
+  // The canvas fits what is drawn, a margin from every side and below the
+  // title: the placement's outer allowance for routes round the outside is
+  // not kept where no route takes it.
+  const drawn = [...nodes, ...groups.values(), ...paintBoxes(), ...edges.flatMap(edge => edge.points.map(point => ({ ...point, width: 0, height: 0 })))]
+  const dx = drawn.length ? config.marginX - Math.min(...drawn.map(box => box.x)) : 0, dy = drawn.length ? config.marginY + (title?.height ?? 0) - Math.min(...drawn.map(box => box.y)) : 0
+  for (const box of [...nodes, ...groups.values()]) { box.x += dx; box.y += dy }
+  for (const edge of edges) translateRoute(edge, dx, dy)
+  const allBoxes = [...nodes, ...groups.values(), ...paintBoxes()]
+  let width = Math.max(drawn.length ? 0 : placement.width, ...allBoxes.map(box => box.x + box.width + config.marginX), ...edges.flatMap(edge => edge.points.map(p => p.x + config.marginX)), title ? title.width + config.marginX * 2 : 0)
+  let height = Math.max(drawn.length ? 0 : placement.height, ...allBoxes.map(box => box.y + box.height + config.marginY), ...edges.flatMap(edge => edge.points.map(p => p.y + config.marginY)))
   const entries = c4LegendEntries(body, config).map(entry => ({ ...entry, block: preparePixelText(entry.label, { display: 'literal', fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, transform: style.edgeTextTransform, ...(config.maxWidth === undefined ? {} : { maxWidth: Math.max(24, config.maxWidth - config.marginX * 2 - 64) }) }) }))
   const legendHeading = preparePixelText('Legend', { display: 'literal', fontSize: styleFace?.text?.fontSize ?? 13, fontWeight: styleFace?.text?.fontWeight ?? 600, letterSpacing: styleFace?.text?.letterSpacing ?? 0, transform: styleFace?.text?.textTransform, ...(config.maxWidth === undefined ? {} : { maxWidth: Math.max(24, config.maxWidth - config.marginX * 2 - 24) }) })
   // A drawing taller than it is wide takes its legend at its side, level with

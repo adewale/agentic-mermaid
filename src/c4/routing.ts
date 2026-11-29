@@ -111,6 +111,9 @@ const OUTER_LINES = 8, OUTER_PITCH = 8
 const WALL = 2
 /** How far a route kept inside its boundaries keeps off the cards it passes. */
 const ROUTE_CLEARANCE = 4
+/** How far a route's runs first keep from its own end cards' outlines: the
+ * routes' separation, so a run beside its card reads as a separate line. */
+const OUTLINE_CLEARANCE = 8
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
 
 /** How far a route crossing a boundary's header band keeps from its title. */
@@ -305,8 +308,13 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // drawn, then the label's halo off the cards; a route that cannot keep
     // within its boundaries at all is searched as before.
     let found: PortRoute | undefined
-    search: for (const bounded of walls.length ? [true, false] : [false]) for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, nodesFor.length + titleBoxes.length), physical]) {
-      found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, avoid })
+    // An end's own card keeps its true size for the leads, so the route
+    // first keeps its runs off that card's outline, where a run would read
+    // as the card's edge.
+    const outlines = { boxes: [source, target].map(item => ({ x0: item.x, y0: item.y, x1: item.x + item.width, y1: item.y + item.height })), clearance: OUTLINE_CLEARANCE }
+    const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, nodesFor.length + titleBoxes.length), physical]) {
+      found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!

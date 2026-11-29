@@ -209,6 +209,45 @@ describe('C4 measured pixel layout quality', () => {
     expect(at(deployment, 'web').y).toBeGreaterThan(at(deployment, 'spa').y)
   })
 
+  // Every gap was as wide as the widest label of the whole diagram needed
+  // (twice its extent plus 48px), and the canvas kept the placement's 40px
+  // outer allowance on every side: official fence #0 fitted to 1920 x 1080
+  // drew its smallest text at 7.4px. A gap widens only for the labels of the
+  // relationships that cross it, and the canvas fits what is drawn.
+  test('official fence #0 widens only the gaps its relationships cross and fits its canvas to the drawing', () => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#0')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value), at = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    // No relationship runs between BankBoundary2 and BankBoundary3, or
+    // between the E-mail system and Banking System D: base spacing.
+    expect(at('b3').y - at('b2').y - at('b2').h).toBeCloseTo(56, 6)
+    expect(at('SystemD').x - at('SystemC').x - at('SystemC').w).toBeCloseTo(56, 6)
+    // "Sends e-mails [SMTP]" crosses the line under the Internet Banking
+    // System, so that gap still takes twice its two-line label.
+    const smtp = layout.edges.find(edge => edge.from === 'SystemAA' && edge.to === 'SystemC')!.label!.bounds!
+    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeGreaterThanOrEqual(smtp.h * 2 + 48)
+    // A margin from the frame on the left and below it (the legend is beside).
+    expect(at('b0').x).toBeCloseTo(24, 6)
+    expect(layout.bounds.h - at('b0').y - at('b0').h).toBeCloseTo(24, 6)
+  })
+
+  // A route keeps its runs off its own cards' outlines, which its leads
+  // reach at their true size. Official fence #0 with tighter gaps ran
+  // E-mail system -> Banking Customer A up along the E-mail system's edge.
+  test.each([...['mermaid-7492', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s runs no route along its own card', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value)
+    for (const edge of layout.edges) for (const card of layout.nodes.filter(node => node.id === edge.from || node.id === edge.to)) for (let i = 1; i < edge.path.length; i++) {
+      const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!
+      const along = ax === bx
+        ? Math.min(Math.max(ay, by), card.y + card.h) - Math.max(Math.min(ay, by), card.y) > 10 && [card.x, card.x + card.w].some(x => Math.abs(x - ax) < 8)
+        : Math.min(Math.max(ax, bx), card.x + card.w) - Math.max(Math.min(ax, bx), card.x) > 10 && [card.y, card.y + card.h].some(y => Math.abs(y - ay) < 8)
+      expect(along, `${edge.id} runs along ${card.id}`).toBe(false)
+    }
+  })
+
   // A caption sits on its own route: its painted halo meets one of the
   // route's runs. Official fence #0's UpdateRelStyle offsets (-50, -40) for
   // "Sends e-mails [SMTP]" were written for Mermaid's straight line and left
