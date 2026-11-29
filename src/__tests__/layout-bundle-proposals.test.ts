@@ -300,6 +300,33 @@ describe('a trunk never costs contact or bends', () => {
     expect(nearArrivals(positioned.edges)).toEqual([])
   })
 
+  /** Routes whose ink joins (one's end or corner on the other's line) read as
+   * one network, whose every source seems to reach every target. Lists the
+   * readings no edge draws. */
+  const falseReadings = (edges: readonly PositionedEdge[]): string[] => {
+    const routes = visible(edges)
+    const joins = (a: PositionedEdge, b: PositionedEdge) => a.points.some(point => segments(b).some(segment => toSegment(point, segment) <= 0.5))
+      || b.points.some(point => segments(a).some(segment => toSegment(point, segment) <= 0.5))
+    const found = new Set<string>(), seen = new Set<PositionedEdge>()
+    for (const seed of routes) {
+      if (seen.has(seed)) continue
+      const network = [seed]
+      seen.add(seed)
+      for (let k = 0; k < network.length; k++) for (const other of routes) if (!seen.has(other) && joins(network[k]!, other)) { seen.add(other); network.push(other) }
+      for (const a of network) for (const b of network) {
+        if (a.source !== b.target && !routes.some(edge => edge.source === a.source && edge.target === b.target)) found.add(`${a.source}->${b.target}`)
+      }
+    }
+    return [...found]
+  }
+
+  // beautiful-mermaid#52: TUaY's fan-out trunk met the fan-in to TL8, so
+  // TQBb's line led on to TUaZ. The same composition joined id1's fan-out to
+  // start's route into id2 (mermaid#1712) and A's to B's (pele#110).
+  test.each(['beautiful-mermaid-52', 'mermaid-1712', 'pele-110'])('%s: joined routes read only drawn edges', name => {
+    expect(falseReadings(layoutOf(name).edges)).toEqual([])
+  })
+
   // a3, a9 and TQBb face their trunk's port across the flow.
   test.each([
     { name: 'mermaid-6476', straight: [['a3', 'a4'], ['a5', 'a9']] },

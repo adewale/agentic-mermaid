@@ -11,7 +11,7 @@ import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, paintsAlike, terminalAssign
 import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
-import { bendCount, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
+import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
 import { joinTerminal } from './arrival-slots.ts'
@@ -288,6 +288,50 @@ export function bundleEdgePaths(
     }
     return near
   }
+  /** Routes whose ink joins (a shared run or one within the route clearance,
+   * or an end or corner on the other's line; a proper crossing is not a join)
+   * read as one network: any of its
+   * sources seems to reach any of its targets. Counts the readings the joined
+   * networks around `seeds` offer that no visible edge draws (beautiful-mermaid#52:
+   * TUaY's fan-out trunk met the fan-in to TL8, so TQBb's line led on to TUaZ). */
+  const falseReadings = (seeds: readonly PositionedEdge[], placed: (edge: PositionedEdge) => readonly Point[]): number => {
+    const live = edges.filter(edge => edge.style !== 'invisible' && placed(edge).length >= 2)
+    const onSegment = (p: Point, a: Point, b: Point): boolean => {
+      const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+      const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
+      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) <= 0.5
+    }
+    // Parallel runs closer than the route clearance read as one line too.
+    const alongside = (p: Point, q: Point, r: Point, t: Point): boolean => {
+      const axis = p.x === q.x && r.x === t.x ? 'y' : p.y === q.y && r.y === t.y ? 'x' : undefined
+      if (!axis) return false
+      const across = axis === 'y' ? 'x' : 'y'
+      const overlap = Math.min(Math.max(p[axis], q[axis]), Math.max(r[axis], t[axis])) - Math.max(Math.min(p[axis], q[axis]), Math.min(r[axis], t[axis]))
+      return Math.abs(p[across] - r[across]) < CLEARANCE && overlap > 0.5
+    }
+    const meet = (a: readonly Point[], b: readonly Point[]): boolean => {
+      for (let i = 1; i < a.length; i++) for (let j = 1; j < b.length; j++) {
+        const p = a[i - 1]!, q = a[i]!, r = b[j - 1]!, t = b[j]!
+        if (onSegment(p, r, t) || onSegment(q, r, t) || onSegment(r, p, q) || onSegment(t, p, q) || alongside(p, q, r, t)) return true
+      }
+      return false
+    }
+    const seen = new Set<PositionedEdge>()
+    let missing = 0
+    for (const seed of seeds) {
+      if (seen.has(seed) || !live.includes(seed)) continue
+      const network = [seed]
+      seen.add(seed)
+      for (let k = 0; k < network.length; k++) for (const other of live) {
+        if (!seen.has(other) && meet(placed(network[k]!), placed(other))) { seen.add(other); network.push(other) }
+      }
+      const sources = new Set(network.map(edge => edge.source)), targets = new Set(network.map(edge => edge.target))
+      for (const source of sources) for (const target of targets) {
+        if (source !== target && !live.some(edge => edge.source === source && edge.target === target)) missing++
+      }
+    }
+    return missing
+  }
   /** The joins a bundle's trade needs, or undefined when it worsens the drawing. */
   const tradeJoins = (members: ReadonlyArray<{ edge: PositionedEdge }>, candidates: ReadonlyMap<PositionedEdge, Point[]>): Map<PositionedEdge, Join> | undefined => {
     const own = new Set(members.map(member => member.edge))
@@ -311,7 +355,9 @@ export function bundleEdgePaths(
       if (other === edge || other.style === 'invisible' || other.points.length < 2 || related(edge, other)) continue
       if (inkContact(edge, join.points, other, placed(other)) > inkContact(edge, edge.points, other, placed(other))) return undefined
     }
-    return crossings > 0 || bends > 0 ? undefined : joins
+    if (crossings > 0 || bends > 0) return undefined
+    const seeds = members.map(member => member.edge)
+    return falseReadings(seeds, placed) > falseReadings(seeds, edge => edge.points) ? undefined : joins
   }
 
   // --- Fan-out: group edges by shared source ---

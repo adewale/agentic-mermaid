@@ -600,7 +600,9 @@ S1["same word ok"] --> D`],
     const graph = parseMermaid('flowchart BT\nN0-->N3\nN3~~~N2\nN0-->N2\nN1-->N3\nN0-.-N2')
     const positioned = layoutGraphSync(graph)
     expect(positioned.certification?.status).toBe('passed')
-    expect(positioned.edges.find(edge => edge.style === 'invisible')?.points).toHaveLength(2)
+    // N0's fan-out no longer bundles into N1's arrival at N3 (it read N1->N2),
+    // so the invisible link may bend; the visible routes stay orthogonal.
+    expect(assessLayout(graph, positioned).metrics.diagonalSegments).toBe(0)
   })
 
   test('canonical contacts may yield to separating actual opposing shared ink', () => {
