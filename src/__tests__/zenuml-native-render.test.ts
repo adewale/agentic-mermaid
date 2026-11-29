@@ -198,3 +198,25 @@ test('nested self-calls and assignments retain activation ink and returned conte
   }
   expect([...depths.values()].every(depth => depth === 0)).toBe(true)
 })
+
+// Official zenuml.md#15: a try/catch/finally scope reads "try" in its header,
+// with its catch and finally sections labelled, in pixels and cells (it was
+// projected as Mermaid's `break` and titled "break [try]").
+test('a try scope is titled try, with catch and finally sections', () => {
+  const source = `zenuml
+    try {
+      Consumer->API: Book something
+      API->BookingService: Start booking process
+    } catch {
+      API->Consumer: show failure
+    } finally {
+      API->BookingService: rollback status
+    }`
+  const svg = renderMermaidSVG(source, { embedFontImport: false })
+  const block = svg.slice(svg.indexOf('<g class="block"'))
+  expect([...block.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].slice(0, 3).map(match => match[1])).toEqual(['try', '[catch]', '[finally]'])
+  const terminal = renderMermaidASCIIWithReceipt(source, { useAscii: false, colorMode: 'none' }).text
+  expect(terminal).toContain('┌try')
+  expect(terminal).not.toContain('break')
+  for (const label of ['[catch]', '[finally]']) expect(terminal).toContain(label)
+})

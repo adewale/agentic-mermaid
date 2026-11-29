@@ -135,7 +135,7 @@ try {
 }`)
   const sequence = projectZenUMLSequence(body)
   expect(sequence.blocks.map(b => [b.type, b.label, b.startIndex, b.endIndex])).toEqual([
-    ['loop', 'forEach (item in items)', 0, -1], ['alt', 'ok', 0, -1], ['opt', '', 0, -1], ['par', '', 0, 2], ['break', 'try', 3, 5],
+    ['loop', 'forEach (item in items)', 0, -1], ['alt', 'ok', 0, -1], ['opt', '', 0, -1], ['par', '', 0, 2], ['try', '', 3, 5],
   ])
   const outer = getSequenceBlockScope(sequence.blocks[0]!)!, conditional = getSequenceBlockScope(sequence.blocks[1]!)!
   expect(outer.childBlockIndices).toEqual([1])

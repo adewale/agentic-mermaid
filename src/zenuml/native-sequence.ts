@@ -140,8 +140,8 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
         case 'fragment': {
           if (pending.length) comments([actor(context.owner)])
           const index = sequence.blocks.length
-          const type: Block['type'] = s.type === 'if' ? 'alt' : s.type === 'par' ? 'par' : s.type === 'opt' ? 'opt' : s.type === 'try' ? 'break' : s.type === 'critical' ? 'critical' : 'loop'
-          const label = ['if', 'opt', 'par', 'critical'].includes(s.type) ? s.condition ?? '' : `${s.type}${s.condition === undefined ? '' : ` (${s.condition})`}`
+          const type: Block['type'] = s.type === 'if' ? 'alt' : s.type === 'par' ? 'par' : s.type === 'opt' ? 'opt' : s.type === 'try' ? 'try' : s.type === 'critical' ? 'critical' : 'loop'
+          const label = ['if', 'opt', 'par', 'critical', 'try'].includes(s.type) ? s.condition ?? '' : `${s.type}${s.condition === undefined ? '' : ` (${s.condition})`}`
           const block: Block = { id: s.id, ...(context.parentId ? { parentId: context.parentId } : {}), type, label, labelContent: literal(label), startIndex: sequence.messages.length, endIndex: sequence.messages.length - 1, dividers: [] }
           sequence.blocks.push(block)
           const scope: SequenceBlockScope = { endMessageExclusive: 0, endNoteExclusive: 0, dividerNoteIndices: [], noteIndices: [], childBlockIndices: [], childSectionIndices: [] }
