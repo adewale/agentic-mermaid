@@ -13,6 +13,7 @@ import { layoutGantt, resolveTicks, GANTT_MAX_TICKS, packCompactLanes } from '..
 import type { EpochMs } from '../gantt/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../render-contract.ts'
 
 function layoutOf(src: string, options: Parameters<typeof layoutGantt>[2] = {}) {
@@ -152,6 +153,46 @@ gantt
         expect(bars[i]!.x).toBeGreaterThanOrEqual(bars[i - 1]!.x + bars[i - 1]!.w - 0.01)
       }
     }
+  })
+
+  // A compact label sits beside its task, so it must clear what the task
+  // draws (a milestone's diamond overhangs its instant) and what its row
+  // neighbours draw. Measured on the rendered marks, not the layout records.
+  test.each([
+    ['the official compact sampler', extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#10')!.source],
+    ['milestones between bars', `---
+displayMode: compact
+---
+gantt
+  dateFormat YYYY-MM-DD
+  section S
+    Build :a, 2024-01-01, 5d
+    Ship :milestone, m1, 2024-01-11, 0d
+    Run :b, 2024-01-16, 5d
+    Gate :milestone, m2, 2024-01-26, 0d
+    Last :c, 2024-01-31, 3d
+`],
+  ])('compact task labels keep clear of every mark in their row: %s', (_case, source) => {
+    const svg = renderMermaidSVG(source)
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
+    const marks = [
+      ...[...svg.matchAll(/<rect class="gantt-bar[^>]*>/g)].map(([tag]) => ({ x: number(tag, 'x'), y: number(tag, 'y'), w: number(tag, 'width'), h: number(tag, 'height') })),
+      ...[...svg.matchAll(/<path class="gantt-milestone[^"]*"[^>]* d="M ([\d.]+) ([\d.]+) L ([\d.]+) [\d.]+ L [\d.]+ ([\d.]+) L ([\d.]+)/g)].map(m => {
+        const [top, right, bottom, left] = [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])]
+        return { x: left, y: top, w: right - left, h: bottom - top }
+      }),
+    ]
+    const labels = [...svg.matchAll(/<text[^>]* class="gantt-task-label"[^>]*>([^<]*)/g)].map(([tag, text]) => {
+      const x = number(tag, 'x')
+      const w = number(tag, 'textLength')
+      return { text, y: number(tag, 'y'), left: tag.includes('text-anchor="end"') ? x - w : x, right: tag.includes('text-anchor="end"') ? x : x + w }
+    })
+    expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
+    const crowded = labels.flatMap(label => marks
+      .filter(mark => label.y > mark.y && label.y < mark.y + mark.h)
+      .filter(mark => label.right > mark.x - 4 && label.left < mark.x + mark.w + 4)
+      .map(mark => ({ label: label.text, mark })))
+    expect(crowded).toEqual([])
   })
 
   test('standard mode keeps one row per task for the same source', () => {

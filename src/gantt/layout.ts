@@ -333,7 +333,10 @@ interface DepAnchor {
   tipX?: number
 }
 
-function depBarRect(bar: GanttBarLayout): DepRect {
+/** What a bar draws: a milestone's diamond around its center, otherwise its
+ *  bar. Labels and dependency routes keep clear of this, not of the task's
+ *  time span, which a milestone's diamond can overhang. */
+function drawnBarRect(bar: GanttBarLayout): DepRect {
   if (bar.milestoneX !== undefined) return { x: bar.milestoneX - bar.h / 2, y: bar.y, w: bar.h, h: bar.h }
   return { x: bar.x, y: bar.y, w: bar.w, h: bar.h }
 }
@@ -401,7 +404,7 @@ function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars
   const edges = ganttDependencyEdges(model)
   if (edges.length === 0) return []
   const barByTask = new Map(bars.map(b => [b.taskIndex, b]))
-  const obstacles = bars.map(depBarRect)
+  const obstacles = bars.map(drawnBarRect)
   const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
   const out: GanttDependencyLayout[] = []
   for (const edge of edges) {
@@ -415,7 +418,7 @@ function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars
     // end (with several `after` refs only the latest end binds).
     const critical = edge.kind === 'after' && fromTask.id !== undefined && toTask.id !== undefined && critIds.has(fromTask.id) && critIds.has(toTask.id) && fromTask.end === toTask.start
     const stub = options.gantt?.dependencyArrows ? dependencyTerminalLead(dependencyStrokeWidth(style.lineWidth, options.gantt.criticalPath === true && critical)) : GANTT_DEP_STUB
-    const route = routeDependency({ rect: depBarRect(fb), tipX: fb.milestoneX }, { rect: depBarRect(tb), tipX: tb.milestoneX }, obstacles, depCorridors(rows, obstacles, plot, stub), stub)
+    const route = routeDependency({ rect: drawnBarRect(fb), tipX: fb.milestoneX }, { rect: drawnBarRect(tb), tipX: tb.milestoneX }, obstacles, depCorridors(rows, obstacles, plot, stub), stub)
     if (!route) continue
     out.push({
       fromTaskIndex: edge.from,
@@ -698,14 +701,16 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     labelRows.set(bar.y, row)
   }
   for (const row of labelRows.values()) {
-    row.sort((a, b) => a.x - b.x)
-    row.forEach((bar, index) => {
+    const drawn = row.map(bar => ({ bar, rect: drawnBarRect(bar) })).sort((a, b) => a.rect.x - b.rect.x)
+    drawn.forEach(({ bar, rect }, index) => {
       const block = bar.labelBlock
       if (!block) return
       const y = bar.y + bar.h / 2
-      const leftLimit = index > 0 ? row[index - 1]!.x + row[index - 1]!.w + 4 : 2
-      const rightLimit = index + 1 < row.length ? row[index + 1]!.x - 4 : width - 2
-      bar.labelPosition = !compact ? { x: 16, y, anchor: 'start' } : bar.x - 6 - block.width >= leftLimit ? { x: bar.x - 6, y, anchor: 'end' } : bar.x + bar.w + 6 + block.width <= rightLimit ? { x: bar.x + bar.w + 6, y, anchor: 'start' } : { x: 16, y, anchor: 'start' }
+      const previous = drawn[index - 1]?.rect
+      const next = drawn[index + 1]?.rect
+      const leftLimit = previous ? previous.x + previous.w + 4 : 2
+      const rightLimit = next ? next.x - 4 : width - 2
+      bar.labelPosition = !compact ? { x: 16, y, anchor: 'start' } : rect.x - 6 - block.width >= leftLimit ? { x: rect.x - 6, y, anchor: 'end' } : rect.x + rect.w + 6 + block.width <= rightLimit ? { x: rect.x + rect.w + 6, y, anchor: 'start' } : { x: 16, y, anchor: 'start' }
     })
   }
   return {
