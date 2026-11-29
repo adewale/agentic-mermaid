@@ -253,7 +253,7 @@ describe('trusted host pixel measurement profiles', () => {
 
   test('baseline-admitted literal family spellings retain source and neighboring paint with an explicit projection', () => {
     const slash = String.fromCharCode(92)
-    const values = [`Foo${slash.repeat(2)}`, `Foo${slash.repeat(2)}Family`, `Foo${slash} Font`, `F${slash}6f o`, 'École', "'日本語'", 'var(--external, École)', `var(--external, var(--other, Foo${slash.repeat(2)}))`, `var(--font, Foo${slash.repeat(2)})`, 'var(--external, var(--font, École))']
+    const values = [`Foo${slash.repeat(2)}`, `Foo${slash.repeat(2)}Family`, `Foo${slash} Font`, `F${slash}6f o`, 'École', "'日本語'", 'var(--external, École)', `var(--external, var(--other, Foo${slash.repeat(2)}))`, `var(--font, Foo${slash.repeat(2)})`, 'var(--external, var(--font, École))', 'var(--external, var(--other, École) )', 'var(--external, var(--font, École) )']
     const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 17 : 3)) })
     for (const base of ['flowchart TB\nA[HHHiiii] --> B[HHHiiii]', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B']) {
       for (const family of values) for (const directive of [`style A font-family:${family},fill:red`, `classDef local font-family:${family},fill:red\nclass A local`]) {
@@ -267,7 +267,7 @@ describe('trusted host pixel measurement profiles', () => {
           expect(result.svg).toMatch(/fill="(?:red|#ff0000)"/)
           expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
           const projected = verifyMermaid(input).warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection' && warning.node === 'A')
-          expect(projected).toBe(!["var(--external, var(--font, École))", `var(--font, Foo${slash.repeat(2)})`].includes(family))
+          expect(projected).toBe(!["var(--external, var(--font, École))", "var(--external, var(--font, École) )", `var(--font, Foo${slash.repeat(2)})`].includes(family))
         }
         expect(parsed.value.body).toEqual(before)
       }
