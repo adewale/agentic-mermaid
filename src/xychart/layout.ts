@@ -196,6 +196,11 @@ export function layoutXYChart(
   return positioned
 }
 
+/** Room between the plot's far category end (right in a vertical chart,
+ * bottom in a horizontal one) and the canvas edge, where no legend or axis
+ * already holds it: the last bar or point never meets the edge. */
+const PLOT_EDGE_MARGIN = 16
+
 /** Width of the grid lines the renderer draws at each value tick. */
 const GRID_LINE_WIDTH = 1
 
@@ -265,7 +270,7 @@ function layoutVertical(chart: XYChart, config: ResolvedXYChartConfig, measure: 
   const plotArea: PlotArea = {
     x: plotX,
     y: plotTop,
-    width: Math.max(0, totalW - plotX - Math.max(legend.size, ink.position)),
+    width: Math.max(0, totalW - plotX - Math.max(legend.size, ink.position, PLOT_EDGE_MARGIN)),
     height: plotHeight,
   }
 
@@ -380,7 +385,7 @@ function layoutHorizontal(chart: XYChart, config: ResolvedXYChartConfig, measure
   const rows = Math.max(1, dataCount)
   const categoryDescent = leftAxisConfig.config.showLabel ? config.xAxis.labelFontSize * LABEL_BELOW_MIDDLE_EM : 0
   const bottomReserve = Math.min(available, Math.max(0, (categoryDescent - available / (2 * rows)) / (1 - 1 / (2 * rows))))
-  const plotHeight = Math.max(0, available - bottomReserve)
+  const plotHeight = Math.max(0, available - Math.max(bottomReserve, PLOT_EDGE_MARGIN))
   const legend = fitLegend(chart, config, remainingLeftBudget, totalW, plotTop, plotHeight, measure)
 
   // Value-axis labels are centered on their ticks, so the end ticks' labels

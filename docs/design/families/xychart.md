@@ -121,6 +121,9 @@ Current SVG rendering decisions:
   page and every label uses the page text color (`TextMark.pageFill`, applied
   by the sketch backend). `themeVariables.xyChart.dataLabelColor` overrides
   all of these
+- the plot's far category end (right in a vertical chart, bottom in a
+  horizontal one) keeps 16px from the canvas edge where no legend or axis
+  already holds that room, so the last bar or point never meets the edge
 - value-axis labels are centered on their ticks, so layout reserves the half
   label that the end ticks reach beyond the plot (top of an untitled vertical
   chart, left and right ends of a horizontal chart's top axis). The same rule

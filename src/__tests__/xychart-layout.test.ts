@@ -53,7 +53,7 @@ describe('xychart layout – dimensions and bounds', () => {
     const source = '---\nconfig:\n  xyChart:\n    showDataLabel: true\n---\nxychart-beta horizontal\nx-axis [c0,c1,c2,c3,c4,c5,c6,c7]\nbar s0 [0,0,0,0,0,0,0,0]'
     const projected = layoutMermaidWithReceipt(source, { style: 'risograph' }).layout
     const plot = projected.groups.find(group => group.id === 'plot')!
-    expect(plot.y + plot.h).toBe(projected.bounds.h)
+    expect(plot.y + plot.h).toBeLessThanOrEqual(projected.bounds.h)
     const svg = renderMermaidSVG(source, { style: 'risograph' })
     expect(svg).toContain('viewBox="0 0 700 500"')
   })
@@ -153,6 +153,26 @@ xychart
       for (const [index, point] of (chart.lines[0]?.points ?? []).entries()) expect(point.x).toBeCloseTo(chart.bars[index]!.x + chart.bars[index]!.width / 2, 5)
       expect(renderMermaidSVG(source), source).toContain('<svg')
     }
+  })
+})
+
+// xychart.md#3, #4 and #5 plotted flush to the canvas: with no legend the
+// last bar ended at x 697.3 of 700. The far category end keeps a margin, in
+// either orientation.
+describe('xychart layout – the plot keeps off the canvas edge', () => {
+  const books = 'x-axis [comedy, romance, mystery, crime, "non fiction", other]\n    y-axis "Number of Books" 0 --> 30\n    bar [12,2,20,25,17,24]'
+  it.each([
+    ['xychart.md#3', `---\nconfig:\n    xyChart:\n        showDataLabel: true\n---\nxychart\n    title "Genres in top 100 book survey of 2025"\n    ${books}`],
+    ['xychart.md#4', `---\nconfig:\n    xyChart:\n        showDataLabel: true\n        showDataLabelOutsideBar: true\n---\nxychart\n    title "Genres in top 100 book survey of 2025"\n    ${books}`],
+    ['xychart.md#5', 'xychart\n    title "Smallest AI models scoring above 60% on MMLU"\n    x-axis "Date" ["Apr 2022", "Feb 2023", "Jul 2023", "Sep 2023", "Apr 2024"]\n    y-axis "Parameters (B)" 0 --> 600\n    line [540 "PaLM", 65 "LLaMA-65B", 34 "Llama 2 34B", 7 "Mistral 7B", 3.8 "Phi-3-mini"]'],
+    ['horizontal', `xychart horizontal\n    ${books}`],
+  ])('%s', (_name, source) => {
+    const chart = layout(source)
+    const far = chart.horizontal
+      ? Math.max(...chart.bars.map(bar => bar.y + bar.height), ...chart.lines.flatMap(line => line.points.map(point => point.y)))
+      : Math.max(...chart.bars.map(bar => bar.x + bar.width), ...chart.lines.flatMap(line => line.points.map(point => point.x)))
+    expect((chart.horizontal ? chart.height : chart.width) - far).toBeGreaterThanOrEqual(10)
+    expect(chart.plotArea.x + chart.plotArea.width).toBeLessThan(chart.width)
   })
 })
 
