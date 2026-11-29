@@ -7,6 +7,8 @@
  *   bun run eval/ugly-detector/audit.ts --verbose  # also list soft findings
  *   bun run eval/ugly-detector/audit.ts --json      # machine-readable report
  *   bun run eval/ugly-detector/audit.ts --shard 1/4 # every 4th diagram, from the first
+ *   bun run eval/ugly-detector/audit.ts --outputs png,terminal --shard 1/8
+ *                                                    # also rasterize through the real PNG path
  *
  * Exit code is non-zero if any HARD finding or any render/corpus error is
  * present, so it doubles as a CI gate. Real diagrams are audited again in
@@ -14,21 +16,25 @@
  * only in a look fails the command like one in the default style. SVG is
  * authoritative, and every SVG render's final paint certification is read:
  * a failed proof is a hard finding. PNG inherits SVG structure plus a pixel
- * sanity pass;
+ * sanity pass; with `--outputs png` every diagram, in the default style and
+ * every look, is also rasterized through the real PNG path, whose lost-text
+ * warnings are hard;
  * terminal outputs are fidelity-degraded glyph-grid checks.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
-import { layoutMermaid, parseRegisteredMermaid } from '../../src/agent/index.ts'
+import { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, type PngRasterWarning } from '../../src/agent/index.ts'
+import { PngRasterBudgetError } from '../../src/png-contract.ts'
+import { PNG_DEFAULT_SCALE } from '../../src/output-policy-versions.ts'
 import { groupRespectFindings } from '../../src/family-rubric.ts'
 import { renderMermaidASCIIWithMeta } from '../../src/ascii/meta.ts'
 import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
-import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, type Finding } from './detect.ts'
+import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, detectPngWarnings, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
@@ -52,6 +58,18 @@ export interface Diagram {
   /** A registered look the diagram is rendered in (the default style when absent). */
   look?: string
 }
+
+/** Outputs besides the SVG an audit can render. `png` rasterizes every
+ * diagram in every look through the real PNG path (renderMermaidPNG); the
+ * pixel sanity pass over the default style's raster runs either way.
+ * `terminal` renders ASCII and Unicode once per diagram. */
+export type AuditOutput = 'png' | 'terminal'
+export const AUDIT_OUTPUTS: readonly AuditOutput[] = ['png', 'terminal']
+/** The real PNG path doubles a sharded audit's time (203s to 398s over six
+ * shards) and keeps memory for every raster, so the whole corpus does not
+ * fit one process: it is selected with `--outputs png`, in shards
+ * (docs/design/system/ugly-layouts.md, "PNG"). */
+export const DEFAULT_OUTPUTS: readonly AuditOutput[] = ['terminal']
 
 /** Looks the real diagrams are audited in besides the default style. A look
  * that changes only paint (colours, rough strokes, fills: hand-drawn,
@@ -199,7 +217,31 @@ function inspectRenderedLayout(source: string, look?: string): { admission?: Str
   }
 }
 
-export function auditOne(d: Diagram): Result[] {
+/** Rasterizes one diagram in its look through the real PNG path and reads
+ * the warnings it emits. A diagram too large for the raster budget at the
+ * default scale is refused with a remedy (a smaller scale or fitTo), not
+ * broken: it is noted soft and audited at the largest scale that fits. */
+export function auditPng(d: Diagram): { findings: Finding[]; error?: string } {
+  const warnings: PngRasterWarning[] = []
+  const options = { ...d.look ? { style: [d.look] } : {}, onWarning: (warning: PngRasterWarning) => { warnings.push(warning) } }
+  const findings: Finding[] = []
+  try {
+    renderMermaidPNG(d.source, options)
+  } catch (error) {
+    if (!(error instanceof PngRasterBudgetError)) return { findings, error: String(error) }
+    const scale = PNG_DEFAULT_SCALE * 0.99 * Math.min(Math.sqrt(error.maxPixels / (error.width * error.height)), error.maxDimension / Math.max(error.width, error.height))
+    findings.push({ kind: 'png-raster-budget', severity: 'soft', detail: `${error.width}×${error.height} at the default scale exceeds the raster budget; audited at scale ${scale.toFixed(2)}` })
+    warnings.length = 0
+    try {
+      renderMermaidPNG(d.source, { ...options, scale })
+    } catch (retry) {
+      return { findings, error: String(retry) }
+    }
+  }
+  return { findings: [...findings, ...detectPngWarnings(warnings)] }
+}
+
+export function auditOne(d: Diagram, outputs: readonly AuditOutput[] = DEFAULT_OUTPUTS): Result[] {
   const res: Result[] = []
   // Every registered family admits its renderer-owned RenderedLayout for
   // family-generic finite/path/shared-label checks. The SVG parser adds deeper
@@ -239,9 +281,15 @@ export function auditOne(d: Diagram): Result[] {
     svgMarkupAdmission: markup,
     ...(paintCertification ? { paintCertification } : {}),
   })
-  // A look changes the graphical layout and paint only: the PNG is a raster
-  // of that SVG, and terminal output does not read the look.
-  if (d.look) return res
+  // The real PNG path, in the diagram's look: its raster is drawn from its
+  // own render of the SVG, with the bundled fonts a reader's PNG gets.
+  const png = outputs.includes('png') ? auditPng(d) : undefined
+  // A look changes the graphical layout and paint only: the pixel pass reads
+  // the default style's raster, and terminal output does not read the look.
+  if (d.look) {
+    if (png) res.push({ d, format: 'png', findings: png.findings, ...(png.error ? { error: png.error } : {}) })
+    return res
+  }
 
   // PNG (raster of the SVG: inherit structural findings + pixel sanity pass)
   if (svg) {
@@ -252,7 +300,8 @@ export function auditOne(d: Diagram): Result[] {
       res.push({
         d,
         format: 'png',
-        findings: [...svgFindings, ...pixel],
+        findings: [...svgFindings, ...pixel, ...png?.findings ?? []],
+        ...(png?.error ? { error: png.error } : {}),
         ...(structure.admission ? { structuralAdmission: structure.admission } : {}),
         svgMarkupAdmission: markup,
       })
@@ -260,6 +309,7 @@ export function auditOne(d: Diagram): Result[] {
   } else {
     res.push({ d, format: 'png', findings: [], error: 'SVG render unavailable; PNG audit could not run' })
   }
+  if (!outputs.includes('terminal')) return res
   // Terminal projections are separate contracts: plain ASCII and Unicode must
   // both be exercised rather than reporting the Unicode default as "ASCII".
   for (const format of ['ascii', 'unicode'] as const) {
@@ -282,9 +332,11 @@ function main(): void {
   const verbose = args.includes('--verbose'), asJson = args.includes('--json')
   const shard = args[args.indexOf('--shard') + 1]?.match(/^(\d+)\/(\d+)$/)
   if (args.includes('--shard') && (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) { console.error('usage: --shard <k>/<n>, 1 <= k <= n'); process.exit(2) }
+  const outputs = args.includes('--outputs') ? (args[args.indexOf('--outputs') + 1] ?? '').split(',').filter(Boolean) : [...DEFAULT_OUTPUTS]
+  if (outputs.some(output => !AUDIT_OUTPUTS.includes(output as AuditOutput))) { console.error(`usage: --outputs <list>, a comma-separated subset of ${AUDIT_OUTPUTS.join(',')}`); process.exit(2) }
   const diagrams = collectCorpusDiagrams().filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1)
   const all: Result[] = []
-  for (const d of diagrams) all.push(...auditOne(d))
+  for (const d of diagrams) all.push(...auditOne(d, outputs as AuditOutput[]))
 
   // A hard finding under a look fails like one in the default style: a
   // reader who picks the look sees that drawing.
@@ -300,7 +352,7 @@ function main(): void {
 
   if (asJson) {
     console.log(JSON.stringify({
-      diagrams: diagrams.length, audits: all.length, coverage,
+      diagrams: diagrams.length, audits: all.length, outputs, coverage,
       hard: hard.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       soft: soft.map(({ r, f }) => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, ...f })),
       errors: errors.map(r => ({ corpus: r.d.corpus, name: r.d.name, format: r.format, error: r.error })),
@@ -311,7 +363,8 @@ function main(): void {
   // Per-corpus × per-format summary table.
   const corpusNames = [...new Set(diagrams.map(d => d.corpus))]
   console.log('Ugly-layout audit — rendered SVG / PNG / ASCII / Unicode')
-  console.log('(SVG authoritative; PNG = SVG structure + pixel sanity; terminal projections = display-cell grids)\n')
+  console.log(`(SVG authoritative; PNG = SVG structure + pixel sanity${outputs.includes('png') ? ' + the real PNG path in every look' : ''}; terminal projections = display-cell grids${outputs.includes('terminal') ? '' : ', not selected'})`)
+  console.log(`outputs: svg${outputs.map(output => `,${output}`).join('')}\n`)
   console.log('corpus'.padEnd(16), 'diagrams'.padStart(9), '  hard(svg/png/ascii/unicode)   soft   render-err')
   for (const c of corpusNames) {
     const ds = diagrams.filter(d => d.corpus === c)

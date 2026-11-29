@@ -221,6 +221,7 @@ finding was added; a flag judged a false positive tightened the definition.
 | `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
 | `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
+| `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |
 | `bun run layout:gate --base <rev> --balanced` | Did the objective improve or regress, per input, against the base, with timing? | Per PR, in CI. Real inputs are judged; robustness inputs break only on hard losses, and their objective moves are listed for information. |
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
 

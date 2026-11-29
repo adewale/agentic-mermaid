@@ -2,11 +2,12 @@
 // (eval/ugly-detector/detect.ts, specified by docs/design/system/ugly-layouts.md).
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { detect, detectAscii, detectPaintCertification, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
-import { auditOne } from '../../eval/ugly-detector/audit.ts'
+import { detect, detectAscii, detectPaintCertification, detectPngWarnings, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
+import { auditOne, auditPng } from '../../eval/ugly-detector/audit.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi } from '../../eval/shared/painted-text.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { renderMermaidPNG, type PngRasterWarning } from '../agent/index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 
 describe('rendered output has no ugly-layout defects', () => {
@@ -78,6 +79,24 @@ describe('rendered output has no ugly-layout defects', () => {
     expect(detectPaintCertification(failed, [{ kind: 'edge-through-node', severity: 'hard', detail: 'A->B crosses C' }]).map(finding => finding.detail)).toEqual([expect.stringMatching(/^TEXT_OCCLUDED /)])
     // An unverified proof marks where the proof stops, not a defect.
     expect(detectPaintCertification({ ...certification!, status: 'unverified', issues: [unverified] })).toEqual([])
+  })
+
+  test('the real PNG path in a look fails on text no bundled face draws and notes the rest', () => {
+    // The look's PNG is rasterized by renderMermaidPNG itself, not by the
+    // audit's own raster of the default SVG.
+    const look = (source: string) => auditOne({ corpus: 'test', name: 'png', source, look: 'look:tufte' }, ['png']).filter(result => result.format === 'png')
+    expect(look('flowchart LR\n  A[Alpha] --> B[Beta]')).toMatchObject([{ findings: [] }])
+    expect(look('flowchart LR\n  A[设计] --> B[Beta]')).toMatchObject([{ findings: [{ kind: 'png-font-coverage', severity: 'hard', detail: expect.stringMatching(/^CJK: .*设/) }] }])
+    expect(auditOne({ corpus: 'test', name: 'png', source: 'flowchart LR\n  A --> B', look: 'look:tufte' }).map(result => result.format)).toEqual(['svg'])
+    // Text rasterized below the readable size stays legible with effort.
+    const warnings: PngRasterWarning[] = []
+    renderMermaidPNG('flowchart LR\n  A[Alpha] --> B[Beta]', { scale: 0.25, onWarning: warning => { warnings.push(warning) } })
+    expect(warnings.length).toBeGreaterThan(0)
+    expect(detectPngWarnings(warnings).map(finding => `${finding.severity} ${finding.kind}`)).toEqual(warnings.map(() => 'soft png-below-readable-size'))
+    // A diagram past the raster budget at the default scale is refused with a
+    // remedy, not broken: it is audited at the largest scale that fits.
+    const chain = `flowchart LR\n${Array.from({ length: 90 }, (_, i) => `  N${i}[Step ${i}] --> N${i + 1}[Step ${i + 1}]`).join('\n')}`
+    expect(auditPng({ corpus: 'test', name: 'chain', source: chain })).toEqual({ findings: [expect.objectContaining({ kind: 'png-raster-budget', severity: 'soft' })] })
   })
 
   test('real diagrams that once drew a hard defect only in a look audit clean in it', () => {

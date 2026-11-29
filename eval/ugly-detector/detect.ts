@@ -17,6 +17,7 @@ import { routeCandidateMarkersClear } from '../../src/layout/route-marker-cleara
 import { resolveRenderStyle } from '../../src/styles.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
 import { DRAWABLE_PAINT_FAILURES, type PaintCertificationIssue, type PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
+import type { PngRasterWarning } from '../../src/shared/png-font-warnings.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -329,6 +330,17 @@ export function detectPngPixels(px: Pixels, nodes: RNode[], scale: number): Find
   const frac = diagonalOnly / total
   if (frac > 0.35) out.push({ kind: 'png-diagonal-ink', severity: 'soft', detail: `${(frac * 100).toFixed(0)}% of off-node edge ink is diagonal-only (raster may not match orthogonal SVG)` })
   return out
+}
+
+/** The warnings the real PNG path emits (renderMermaidPNG's onWarning) as
+ * findings. A script no loaded face covers draws as tofu, or misshapes its
+ * grapheme clusters: text is lost, so it is hard. Text rasterized below the
+ * readable size stays legible with effort, so it, and any other warning, is
+ * soft. */
+export function detectPngWarnings(warnings: readonly PngRasterWarning[]): Finding[] {
+  return warnings.map(warning => warning.code === 'PNG_FONT_COVERAGE'
+    ? { kind: 'png-font-coverage', severity: 'hard' as const, detail: `${warning.script}: ${warning.message}` }
+    : { kind: `png-${warning.code.toLowerCase().replaceAll('_', '-')}`, severity: 'soft' as const, detail: warning.message })
 }
 
 // --------------------------------------------------------------------------

@@ -139,6 +139,7 @@ bun run audit:ugly                    # render every enrolled source to SVG/PNG/
 bun run audit:ugly -- --verbose       # also list soft findings
 bun run audit:ugly -- --json          # machine-readable report
 bun run audit:ugly -- --shard 2/4     # every 4th source from the second (memory-constrained runs)
+bun run audit:ugly -- --outputs png,terminal --shard 1/6   # also the real PNG path, in every look (see "PNG")
 ```
 
 The runner (`eval/ugly-detector/audit.ts`) renders every enrolled quality
@@ -165,8 +166,9 @@ accessible-high-contrast sends C --> D along D's top and round its corner,
 while the default draws it straight down. So the audit renders every real
 diagram (official syntax examples and fixtures from users' issues, as
 `eval/quality/real-diagrams.ts` defines them) again in each look of
-`AUDIT_LOOKS`, as corpus `look:<name>`, SVG and structure only: the PNG is a
-raster of that SVG and terminal output does not read the look. A sketched look
+`AUDIT_LOOKS`, as corpus `look:<name>`: SVG and structure, and with
+`--outputs png` the real PNG path (below); terminal output does not read the
+look. A sketched look
 (a rough or freehand backend) draws node outlines the SVG markup adapter
 cannot read back, so for it only the `RenderedLayout` checks and the painting
 run. The SVG adapter reads a rounded corner (`Q`, from a look's bend radius)
@@ -194,6 +196,42 @@ xmiksay/mermaid#397 (each fix's commit names its look). The last two were
 look:tufte hitches the settled-route closer now straightens: Act --> LLM
 API's jog off a hexagon's slanted side, and Case manager --> Intel store's
 final jog after it doubles back along zone-2.
+
+### PNG
+
+The default style's PNG audit is a raster of the audited SVG (resvg at 2×)
+with a pixel sanity pass. That raster is not the one a reader gets:
+`renderMermaidPNG` renders the diagram itself, with only the bundled fonts,
+and reports through `onWarning` the text those fonts cannot draw.
+`--outputs png` rasterizes every audited diagram, in the default style and in
+every audited look, through that path:
+
+| Finding | Severity | Meaning |
+|---|---|---|
+| render error | hard | the PNG path threw |
+| `png-font-coverage` | hard | `PNG_FONT_COVERAGE`: no loaded face covers a script's characters, which draw as tofu ("NO GLYPH" boxes) |
+| `png-below-readable-size` (and any other warning) | soft | `BELOW_READABLE_SIZE`: the smallest text rasterizes below the legibility floor |
+| `png-raster-budget` | soft | the diagram is past the raster budget at the default scale; the PNG path refuses it with a remedy (a smaller scale or `fitTo`), so the audit renders it again at the largest scale that fits and reads that render's warnings |
+
+`--outputs` takes a comma-separated subset of `png,terminal`; SVG and the
+default style's pixel pass always run. The default is `terminal`, because of
+what the real PNG path costs, measured over the whole corpus (4,407 diagrams
+with the looks) on a 4-core machine: six sequential `--shard k/6` runs took
+203s and peaked at 2.3 to 2.8GB each by default, and 398s (62 to 71s each)
+and 6.4 to 7.2GB each with `--outputs png,terminal`. One unsharded default
+run takes about 165s and peaks near 11.7GB. Each PNG render keeps about 5MB
+the process does not return (resvg-js under Bun), so the whole corpus with
+PNG does not fit one process: run it in shards of about 750 diagrams
+(`--shard k/6`) or smaller.
+
+At 72c42268c (the renderer this audit ran), `--outputs png,terminal` over the whole corpus reports 53 hard
+`png-font-coverage` findings and no render errors: CJK and emoji labels (and
+full-width punctuation) the bundled faces do not cover, in 15 diagrams (the
+CJK and multilingual samples and fixtures, official Mindmap #14 and
+TreeView #11's emoji), each again in every look it is audited in. The
+default command does not select PNG, so they do not fail CI until bundled
+coverage is decided; 49 diagrams were past the raster budget at the default
+scale.
 
 Current diagram, format, and adapter totals are deliberately not copied into
 this prose: `bun run audit:ugly -- --json` is the live receipt. Its `coverage`
