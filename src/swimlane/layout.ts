@@ -239,7 +239,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
     node.width = width; node.height = height
   }
-  const laneEnd = cursor - laneGaps.at(-1)!
+  const laneEnd = cursor - (laneGaps.at(-1) ?? 0)
   let width = Math.max(titleBand ? titleBand.width + 2 * padding : 0, horizontal ? laneLength + 2 * padding : Math.max(2 * padding, laneEnd + padding))
   let height = horizontal ? Math.max(2 * padding + (titleBand?.height ?? 0), laneEnd + padding) : laneLength + 2 * padding + (titleBand?.height ?? 0)
   const byId = new Map<string, PositionedNode | PositionedGroup>(nodes.map(node => [node.id, node]))
