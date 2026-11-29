@@ -209,6 +209,26 @@ describe('C4 measured pixel layout quality', () => {
     expect(at(deployment, 'web').y).toBeGreaterThan(at(deployment, 'spa').y)
   })
 
+  // A caption sits on its own route: its painted halo meets one of the
+  // route's runs. Official fence #0's UpdateRelStyle offsets (-50, -40) for
+  // "Sends e-mails [SMTP]" were written for Mermaid's straight line and left
+  // the caption 60px from its route beside another; the seat search also
+  // offered seats 6 and 20px beside a run. Eleven captions of six real
+  // diagrams sat more than 4px off their routes.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s seats every caption on its own route', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const svg = renderMermaidSVG(source), { halos, routes } = painted(svg)
+    for (const halo of halos) {
+      const route = routes.find(item => item.id === halo.id)!
+      const gap = Math.min(...route.points.slice(1).map(([bx, by], i) => {
+        const [ax, ay] = route.points[i]!
+        return Math.hypot(Math.max(halo.x - Math.max(ax, bx), 0, Math.min(ax, bx) - halo.x - halo.width), Math.max(halo.y - Math.max(ay, by), 0, Math.min(ay, by) - halo.y - halo.height))
+      }))
+      expect(gap, `${halo.id} caption off its route`).toBeLessThanOrEqual(4)
+    }
+    expect(verifyMermaid(source).warnings.filter(item => item.code === 'CONTENT_OCCLUDED')).toEqual([])
+  })
+
   // Official fence #4: Oracle - Primary holds only the Database, and its
   // centred title (and bigbank-db01's above it) covered the middle of the
   // Database's top face, so API Application -> Database could not enter
