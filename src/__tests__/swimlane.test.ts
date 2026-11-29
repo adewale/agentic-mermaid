@@ -14,6 +14,7 @@ import { layoutSwimlane, swimlanePartitions } from '../swimlane/layout.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { labelBoxAt } from '../layout/passes/bundled-labels.ts'
+import { rectsOverlap } from '../layout/geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
@@ -172,6 +173,45 @@ test('independent lane hand-offs keep separate short routes instead of an unlabe
   }
 })
 
+// #624: `swimlane-beta LR` stacked lanes with a title band across the top of
+// each and laid every lane out on its own, so hand-offs ran down and back
+// against the flow, and official examples drew two to three times taller than
+// a left-to-right packing. The authored direction is the flow: lanes are bands
+// across it, titled at their leading edge (left or right of a horizontal
+// flow, across the top of a vertical one), every task is placed no earlier
+// along the flow than the task handing off to it, and no route runs against
+// the flow.
+const acyclicOfficial = [6, 8, 12].map(index => extractOfficialCorpus().find(fence => fence.id === `swimlane:official-syntax/swimlanes.md#${index}`)!)
+test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => acyclicOfficial.map(fence => [direction, fence.id, fence.source] as const)))('Swimlane %s flows along the authored direction with lane titles at the leading edge: %s', (direction, _id, input) => {
+  const chart = layoutSwimlane(parseSwimlane(input.replace(/^swimlane-beta LR/m, `swimlane-beta ${direction}`))), style = resolveRenderStyle({})
+  const horizontal = direction === 'LR' || direction === 'RL', sign = direction === 'RL' || direction === 'BT' ? -1 : 1
+  const along = (p: { x: number; y: number }) => sign * (horizontal ? p.x : p.y)
+  const centre = (id: string) => { const node = chart.nodes.find(candidate => candidate.id === id)!; return { x: node.x + node.width / 2, y: node.y + node.height / 2 } }
+  // Lanes are bands across the flow, in authored order, sharing its extent.
+  for (const [index, lane] of chart.groups.entries()) {
+    const first = chart.groups[0]!
+    expect(horizontal ? [lane.x, lane.width] : [lane.y, lane.height]).toEqual(horizontal ? [first.x, first.width] : [first.y, first.height])
+    const previous = chart.groups[index - 1]
+    if (previous) expect(horizontal ? lane.y : lane.x).toBeGreaterThanOrEqual(horizontal ? previous.y + previous.height : previous.x + previous.width)
+    // The title band runs along the lane's leading edge, not across the flow.
+    const { band, title } = graphGroupHeader(lane, style)
+    const expected = horizontal
+      ? { x: sign > 0 ? lane.x : lane.x + lane.width - band.width, y: lane.y, height: lane.height }
+      : { x: lane.x, y: lane.y, width: lane.width }
+    expect(band).toMatchObject(expected)
+    expect(horizontal ? band.width : band.height).toBeLessThan(horizontal ? lane.width / 2 : lane.height / 2)
+    expect(title.x >= band.x && title.x + title.width <= band.x + band.width && title.y >= band.y && title.y + title.height <= band.y + band.height).toBe(true)
+    for (const node of chart.nodes) expect(rectsOverlap(node, band, 0), `${node.id} on ${lane.id}'s title band`).toBe(false)
+  }
+  for (const edge of chart.edges) {
+    const name = `${edge.source}->${edge.target}`
+    // A task never sits earlier along the flow than the task handing off to
+    // it, and a route never runs back against the flow.
+    expect(along(centre(edge.target)) - along(centre(edge.source)), name).toBeGreaterThanOrEqual(-1e-6)
+    for (let index = 1; index < edge.points.length; index++) expect(along(edge.points[index]!) - along(edge.points[index - 1]!), `${name} segment ${index}`).toBeGreaterThanOrEqual(-1e-6)
+  }
+})
+
 // mermaid-7964: a route detouring around a task between its ends was drawn on
 // that task's border for 238px, so it read as attached to the task.
 test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the route clearance from its border', direction => {
@@ -196,8 +236,8 @@ test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the r
 // Engineering lane's top frame and on its title band, although the route
 // crosses the 48px gap between the lanes, where the caption fits clear of
 // both. A caption keeps off title bands and frame lines where its own route
-// has such a seat. (Top to bottom, the route crosses the gap sideways and
-// the caption is wider than it, so no such seat exists.)
+// has such a seat. (Top to bottom, a straight hand-off crosses the gap
+// sideways; the gap widens to hold its caption, #624.)
 // Official Swimlane examples #6 and #9: a route turned at its stub tip just
 // under a lane's header, leaving its caption no clear seat, so the caption
 // fell back onto the band; and a caption's only clear seat in a lane gap was
@@ -205,7 +245,7 @@ test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the r
 // other route.
 const merman242 = readFileSync(new URL('../../eval/layout-compare/fixtures/merman-242.mmd', import.meta.url), 'utf8')
 const captionCases: [string, string][] = [
-  ...(['LR', 'RL'] as const).map(direction => [`merman-242 ${direction}`, merman242.replace('swimlane-beta LR', `swimlane-beta ${direction}`)] as [string, string]),
+  ...(['LR', 'RL', 'TB', 'BT'] as const).map(direction => [`merman-242 ${direction}`, merman242.replace('swimlane-beta LR', `swimlane-beta ${direction}`)] as [string, string]),
   ...extractOfficialCorpus().filter(fence => fence.family === 'swimlane' && /-->\s*\|/.test(fence.source)).map(fence => [fence.id, fence.source] as [string, string]),
 ]
 test.each(captionCases)('Swimlane captions keep off lane titles, frame lines and other routes: %s', (_name, input) => {
@@ -591,11 +631,16 @@ test.each((['TD', 'LR', 'BT', 'RL'] as const).flatMap(direction => [false, true]
   const segments = (path: readonly (readonly [number, number])[]) => path.slice(1).map((point, index) => [path[index]!, point] as const)
   const meets = ([[ax, ay], [bx, by]]: readonly [readonly [number, number], readonly [number, number]], [[cx, cy], [dx, dy]]: readonly [readonly [number, number], readonly [number, number]]) =>
     Math.max(ax, bx) >= Math.min(cx, dx) && Math.max(cx, dx) >= Math.min(ax, bx) && Math.max(ay, by) >= Math.min(cy, dy) && Math.max(cy, dy) >= Math.min(ay, by)
-  // Orthogonal, inside its own lane, and touching no other task.
-  for (const [[ax, ay], [bx, by]] of segments(loop.path)) expect(ax === bx || ay === by).toBe(true)
+  // Orthogonal, inside its own lane and off its title band, and touching no
+  // other task.
+  const band = graphGroupHeader(layoutSwimlane(parseSwimlane(input)).groups.find(group => group.id === 'L2')!, resolveRenderStyle({})).band
+  for (const [[ax, ay], [bx, by]] of segments(loop.path)) {
+    expect(ax === bx || ay === by).toBe(true)
+    expect(Math.max(ax, bx) > band.x && Math.min(ax, bx) < band.x + band.width && Math.max(ay, by) > band.y && Math.min(ay, by) < band.y + band.height, 'on the title band').toBe(false)
+  }
   for (const [x, y] of loop.path) {
     expect(x).toBeGreaterThan(lane.x); expect(x).toBeLessThan(lane.x + lane.w)
-    expect(y).toBeGreaterThan(lane.y + 40); expect(y).toBeLessThan(lane.y + lane.h)
+    expect(y).toBeGreaterThan(lane.y); expect(y).toBeLessThan(lane.y + lane.h)
   }
   const xs = loop.path.map(([x]) => x), ys = loop.path.map(([, y]) => y)
   for (const node of layout.nodes) if (node !== own) {
@@ -618,7 +663,7 @@ test.each((['TD', 'LR', 'BT', 'RL'] as const).flatMap(direction => [false, true]
 // Certification reserves each lane header's painted band: a route crosses it
 // edge to edge, perpendicularly and beside the painted title. The agent-usage
 // rename of this fixture once drew a route jog inside the OPERATIONS band.
-test.each(['LR', 'TD'] as const)('Swimlane %s routes cross the painted lane headers only perpendicularly, beside their titles', direction => {
+test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s routes cross the painted lane headers only perpendicularly, beside their titles', direction => {
   const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/swimlane-native.mmd', import.meta.url), 'utf8')
   const nested = `swimlane-beta LR
 subgraph customer[CUSTOMER]
@@ -672,12 +717,16 @@ invoice --> request`
       const header = marks.get(`group-header:${group.id}`), label = marks.get(`group-label:${group.id}`)
       if (header?.kind !== 'shape' || header.geometry.kind !== 'path' || label?.kind !== 'text' || !label.block) throw new Error(`${group.id}: missing painted header`)
       const band = box(header.geometry.d), title = { x: label.x, y: label.y - label.block.height / 2, width: label.block.width, height: label.block.height }
-      // The band certification reads (retained headerHeight) is the painted band.
-      const painted = [band.x, band.y, band.x + band.width, band.y + band.height], retained = [group.x, group.y, group.x + group.width, group.y + group.headerHeight!]
+      // The band certification reads (retained headerHeight, or the side band
+      // of a lane across a horizontal flow) is the painted band.
+      const side = group.sideHeader
+      const painted = [band.x, band.y, band.x + band.width, band.y + band.height]
+      const retained = side ? [side.side === 'right' ? group.x + group.width - side.width : group.x, group.y, side.side === 'right' ? group.x + group.width : group.x + side.width, group.y + group.height]
+        : [group.x, group.y, group.x + group.width, group.y + group.headerHeight!]
       painted.forEach((value, index) => expect(value).toBeCloseTo(retained[index]!, 6))
       for (const edge of positioned.edges) for (let index = 1; index < edge.points.length; index++) {
         const a = edge.points[index - 1]!, b = edge.points[index]!, where = `${direction} ${JSON.stringify(style ?? 'default')} ${edge.source}->${edge.target} segment ${index} in ${group.id}`
-        expect(a.x !== b.x && enters(a, b, band), `${where}: travels inside the band`).toBe(false)
+        expect((side ? a.y !== b.y : a.x !== b.x) && enters(a, b, band), `${where}: travels inside the band`).toBe(false)
         expect(enters(a, b, title), `${where}: crosses the title`).toBe(false)
       }
     }

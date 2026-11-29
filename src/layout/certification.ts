@@ -225,7 +225,8 @@ function retainAuthoredMembership(graph: MermaidGraph, positioned: PositionedGra
 }
 
 /* How final routes may meet a group's painted header (graphGroupHeader): a
- * header is crossed edge to edge by a vertical segment clear of the title ink;
+ * header is crossed edge to edge by a segment across the band (vertical for a
+ * top band, level for a side band) clear of the title ink;
  * no segment travels inside the band or crosses the title, and no route ends
  * inside the band. With `ownership` (graph subgraphs and State composites, the
  * default) only a route entering or leaving the group may cross its header
@@ -254,7 +255,9 @@ export function positionedHeaderRouteFindings(positioned: PositionedGraph, style
         for (let index = 1; index < points.length && !breach; index++) {
           const a = points[index - 1]!, b = points[index]!
           if (!enters(a, b, band)) continue
-          if (a.x !== b.x) breach = `segment ${index} runs inside the header band`
+          // A band is crossed across its width: vertically for a top band,
+          // level for a side band.
+          if (group.sideHeader ? a.y !== b.y : a.x !== b.x) breach = `segment ${index} runs inside the header band`
           else if (enters(a, b, title)) breach = `segment ${index} crosses the header title`
           else crossed ??= index
         }

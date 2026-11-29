@@ -9,10 +9,16 @@ type HeaderRect = { readonly x: number; readonly y: number; readonly width: numb
 
 /** Painted header geometry of a graph group: the band the renderer fills
  * across the top of the frame and the start-anchored, vertically centred
- * title ink inside it. Renderer, certification and family routers read these
- * rects, so the reserved header is the header that is drawn. */
-export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: HeaderRect; title: HeaderRect } {
+ * title ink inside it, or the band down the side a `sideHeader` names, with
+ * the title centred in it. Renderer, certification and family routers read
+ * these rects, so the reserved header is the header that is drawn. */
+export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: HeaderRect; title: HeaderRect } {
   const block = group.labelBlock ?? graphTextBlock(resolveLabelContent(group.label, group.labelContent), style, 'group')
+  const side = group.sideHeader
+  if (side) {
+    const band = { x: side.side === 'right' ? group.x + group.width - side.width : group.x, y: group.y, width: side.width, height: group.height ?? 0 }
+    return { block, band, title: { x: band.x + band.width / 2 - block.width / 2, y: band.y + band.height / 2 - block.height / 2, width: block.width, height: block.height } }
+  }
   const height = group.headerHeight ?? style.groupHeaderFontSize + 16 + block.height - block.lineHeight
   return {
     block,

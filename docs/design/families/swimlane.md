@@ -19,10 +19,18 @@ beta header to request native responsibility lanes.
 
 ## Placement and limitations
 
-The native layout assigns equal responsibility bands and packs disconnected
-tasks along the process direction. Independent handoffs retain distinct routes
-instead of sharing an unlabelled bus. Terminal layout owns cell-space lanes,
-parent regions and endpoint-connected handoffs independently of pixel placement.
+The authored direction is the flow. Lanes are bands across it, stacked in
+authored order and titled at their leading edge: down the left side of each
+lane for `LR` (the right side for `RL`), across the top of each lane for `TB`
+and `BT`. Every task takes a step along the flow shared by all lanes, so a
+task is never drawn earlier than the task handing off to it. A step inside a
+lane advances; a handoff to another lane may stay at the same step and run
+straight across, and otherwise turns once where that is clear of other tasks.
+A lane holds one task per step, so disconnected tasks follow each other along
+it; a branch of the lane's own flow takes a further track. Independent
+handoffs retain distinct routes instead of sharing an unlabelled bus. Terminal
+layout owns cell-space lanes, parent regions and endpoint-connected handoffs
+independently of pixel placement.
 
 ## Executable evidence
 

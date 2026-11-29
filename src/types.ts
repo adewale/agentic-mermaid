@@ -482,6 +482,10 @@ export interface PositionedGroup {
   /** Authored direct leaf ownership, retained independently of geometry. */
   nodeIds?: string[]
   headerHeight?: number
+  /** A title band down one side of the frame, `width` wide and the frame's
+   *  height, in place of one across its top (`headerHeight` is then 0):
+   *  Swimlane lanes of a horizontal flow title their leading edge. */
+  sideHeader?: { readonly side: 'left' | 'right'; readonly width: number }
   /** @internal Retained family placement request; absent on ordinary graphs. */
   headerMinHeight?: number
   labelBlock?: PixelTextBlock

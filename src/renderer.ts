@@ -9,7 +9,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs } from './theme.ts'
 import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleFields } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
-import { topRoundedRectPath } from './scene/svg-writer.ts'
+import { sideRoundedRectPath, topRoundedRectPath } from './scene/svg-writer.ts'
 import { resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
 import type { ConnectorLabelDescriptor, MarkAttributes, MarkerDescriptor, SemanticChannels } from './scene/ir.ts'
 import { sanitizeDisplayLines } from './shared/text-controls.ts'
@@ -211,7 +211,9 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
 
   // Header band
   const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
-  const headerPath = topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius)
+  const headerPath = group.sideHeader
+    ? sideRoundedRectPath(band.x, band.y, band.width, band.height, style.groupCornerRadius, group.sideHeader.side)
+    : topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius)
   children.push({
     indent: 2,
     node: marks.shape({
@@ -232,7 +234,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
       role: 'group-header',
       text: headerText, block: headerBlock,
       x: title.x,
-      y: band.y + headerHeight / 2,
+      y: title.y + title.height / 2,
       fontSize: style.groupHeaderFontSize,
       anchor: 'start',
       paint: { fill: headerTextColor },
