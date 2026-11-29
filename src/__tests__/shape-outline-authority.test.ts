@@ -5,7 +5,7 @@ import { parseMermaid } from '../parser.ts'
 import { applyRouteContracts, auditRouteContracts, shapePorts } from '../route-contracts.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { clipEdgeToShape, isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../shape-clipping.ts'
-import { paintsNodeFill, pointOnShapeSide, shapeOutline, shapeRoutingProfile } from '../shape-outline.ts'
+import { paintsNodeFill, pointOnRoutingBoundary, pointOnShapeSide, shapeOutline, shapeRoutingProfile } from '../shape-outline.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { NodeShape, PositionedNode } from '../types.ts'
 
@@ -49,6 +49,34 @@ describe('canonical shape outline authority', () => {
     positioned.borders = 'lrtb'
     expect(shapeRoutingProfile(positioned).boundary.kind).toBe('rect')
   })
+  test('compound outlines dash each stroked piece and leave the fill-only body intact', () => {
+    const positioned = node('cylinder')
+    const paints = shapeOutline(positioned, { ...PAINT, strokeDasharray: '5 2' }).childPaints!
+    expect(paints[0]).toEqual({ fill: '#fff', stroke: 'none' })
+    for (const piece of paints.slice(1)) expect(piece.strokeDasharray).toBe('5 2')
+  })
+
+  test('authored rectangle radii govern paint, curved contact, straight attachment spans and cache invalidation', () => {
+    const positioned = { ...node('rectangle'), inlineStyle: { rx: '30px !IMPORTANT', ry: '10!important' } }
+    const profile = shapeRoutingProfile(positioned)
+    expect(shapeOutline(positioned, PAINT).geometry).toMatchObject({ rx: 30, ry: 10 })
+    expect(profile.sides.N).toMatchObject({ kind: 'dynamic', lo: 40, hi: 80 })
+    const edge = clipEdgeToShape([{ x: 10, y: 25 }, { x: -30, y: 25 }], positioned, true)
+    const corner = edge[0]!
+    expect(corner.x).toBeCloseTo(40 - 30 * Math.sqrt(0.75), 8)
+    expect(isOutwardShapeApproach(positioned, corner, edge[1]!)).toBe(true)
+    expect(isOutwardShapeApproach(positioned, { x: 10, y: 25 }, edge[1]!)).toBe(false)
+    expect(pointOnRoutingBoundary(profile.boundary, 'W', 25)).toEqual(corner)
+
+    positioned.inlineStyle.rx = '100'
+    expect(shapeOutline(positioned, PAINT).geometry).toMatchObject({ rx: 50, ry: 10 })
+    expect(shapeRoutingProfile(positioned).sides.N.kind).toBe('port')
+    positioned.inlineStyle.ry = '0'
+    expect(shapeRoutingProfile(positioned).boundary.kind).toBe('rect')
+    const onlyY = { ...node('rounded'), inlineStyle: { ry: '8' } }
+    expect(shapeOutline(onlyY, PAINT).geometry).toMatchObject({ rx: 8, ry: 8 })
+  })
+
   test('ellipse paint and every routed endpoint share the same curved boundary', () => {
     const ellipse = node('ellipse')
     const expected = { kind: 'ellipse' as const, cx: 60, cy: 40, rx: 50, ry: 20 }

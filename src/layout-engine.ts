@@ -1620,6 +1620,7 @@ function elkToPositioned(
   style: ResolvedRenderStyle = resolveRenderStyle({}),
   stateNoteMargin: number = 18,
   linkRankFallback?: LinkRankFallback,
+  stateOutlines = false,
 ): PositionedGraph {
   const nodes: PositionedNode[] = []
   const edges = createLayoutRouteEdges(style)
@@ -1632,7 +1633,7 @@ function elkToPositioned(
   }
 
   // Extract nodes and groups recursively
-  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0)
+  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines)
 
   return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
 }
@@ -1745,7 +1746,8 @@ function extractNodesAndGroups(
   nodes: PositionedNode[],
   groups: PositionedGroup[],
   offsetX: number,
-  offsetY: number
+  offsetY: number,
+  stateOutlines: boolean,
 ): void {
   if (!elkNode.children) return
 
@@ -1760,10 +1762,10 @@ function extractNodesAndGroups(
       const childGroups: PositionedGroup[] = []
 
       // Recursively process children
-      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y)
+      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, stateOutlines)
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
-      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : undefined
+      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : resolveNodeInlineStyle(child.id, graph)
       groups.push({
         id: child.id,
         label: mermaidSg?.label ?? '',
@@ -1782,6 +1784,13 @@ function extractNodesAndGroups(
       const mNode = graph.nodes.get(child.id)
       if (mNode) {
         const inlineStyle = resolveNodeInlineStyle(child.id, graph)
+        // A State node draws its intrinsic shape. Omit only Flowchart's outline
+        // overrides from this owned paint copy; source directives and edge classes stay intact.
+        if (stateOutlines && inlineStyle) {
+          delete inlineStyle.rx
+          delete inlineStyle.ry
+          delete inlineStyle['stroke-dasharray']
+        }
         // User-assigned Mermaid class name(s) for external CSS targeting (#81).
         const assigned = graph.classAssignments.get(child.id)
         const classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
@@ -1810,7 +1819,7 @@ function extractNodesAndGroups(
 
       // Also check for nested children (shouldn't happen for leaf nodes, but be safe)
       if (child.children && child.children.length > 0) {
-        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y)
+        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, stateOutlines)
       }
     }
   }
@@ -1985,7 +1994,7 @@ function layoutCandidate(
   const elkResult = result
   const noteMargin = stateVisual?.noteMargin ?? 18
   const mergeEdges = DEFAULTS.mergeEdges && !options.layoutCost?.relaxed.includes('edge-bundling')
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback)
+  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
