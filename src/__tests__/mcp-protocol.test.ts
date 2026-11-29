@@ -49,6 +49,23 @@ describe('exact JSON-RPC numeric id codec', () => {
     expect(output).toContain(`"value":${JSON.stringify(sentinel)}`)
   })
 
+  test.each([
+    '{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"source":"large\\ntext\\u0020with\\twhitespace","id":9007199254740993}}',
+    String.raw`{"jsonrpc":"2.0","id":"__agentic_mermaid_exact_id_0_\u005f","method":"ping","params":{"source":"escaped \"id\": 1e3"}}`,
+    '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":42,"reason":"keep\\nverbatim"}}',
+  ])('ordinary request text and application fields remain unchanged', raw => {
+    expect(preserveExactJsonRpcIds(raw)).toEqual({ body: raw, ids: [] })
+    expect(preserveExactJsonRpcIds(raw, { cancellationTarget: true })).toEqual({ body: raw, ids: [] })
+  })
+
+  test('an escaped string ID shadowing a numeric field remains a string in the response', () => {
+    const raw = String.raw`{"jsonrpc":"2.0","id":1e3,"id":"__agentic_mermaid_exact_id_0_\u005f","method":"ping"}`
+    const protectedRequest = preserveExactJsonRpcIds(raw)
+    const request = JSON.parse(protectedRequest.body)
+    expect(stringifyJsonRpc({ jsonrpc: '2.0', id: request.id, result: {} }, protectedRequest.ids))
+      .toBe('{"jsonrpc":"2.0","id":"__agentic_mermaid_exact_id_0__","result":{}}')
+  })
+
   test('fractional ids remain numeric so MCP admission can reject them', () => {
     for (const token of ['1.5', '-0.25', '1.255e2', '1e-1']) {
       const raw = `{"jsonrpc":"2.0","id":${token},"method":"ping"}`

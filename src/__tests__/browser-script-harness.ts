@@ -359,7 +359,7 @@ export function evaluateBrowserScript<T>(source: string, globals: Record<string,
     JSON, Object, Array, console, setTimeout, clearTimeout, setInterval, clearInterval, performance,
     TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Blob, Response, Request, Headers,
     CompressionStream, DecompressionStream, URL, URLSearchParams, btoa, atob, structuredClone,
-    ...globals,
+    editorIntentVersion: 0, ...globals,
   })
   return runInContext(`${source}\n;(${exports})`, context) as T
 }

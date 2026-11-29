@@ -95,7 +95,7 @@ export function editorHasUnsavedWork() {
 }
 
 
-export function loadEditorExample(id) {
+export function loadEditorExample(id, initial) {
   var example = findEditorExample(id);
   if (!example) return;
   if (editorHasUnsavedWork()
@@ -103,6 +103,7 @@ export function loadEditorExample(id) {
     return;
   }
 
+  if (!initial) ++ui.editorIntentVersion;
   editor.value = example.source.trim();
   state.config = cloneEditorConfig(example.options);
   if (typeof hydrateConfigControls === 'function') hydrateConfigControls(state.config);

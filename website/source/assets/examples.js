@@ -5,6 +5,12 @@
   var inFlight = new Map();
   var observer;
   var hasExplicitIntent = false;
+  var navigationVersion = 0;
+
+  function isCurrentNavigation(version, hash) {
+    // A native hash change may precede delivery of its hashchange event.
+    return version === navigationVersion && hash === location.hash;
+  }
 
   function claimExplicitIntent() {
     hasExplicitIntent = true;
@@ -137,18 +143,23 @@
       if (!section) return;
       event.preventDefault();
       claimExplicitIntent();
+      var version = ++navigationVersion;
+      var navigationHash = location.hash;
       var destination = new URL(link.href, document.baseURI);
       var requestedId = decodedHashId(destination.hash);
       var alias = aliasForId(requestedId);
       var canonical = canonicalAliasTarget(alias) || requestedId;
       loadSection(section).then(function () {
+        if (!isCurrentNavigation(version, navigationHash)) return;
         if (!focusTarget(canonical)) throw new Error('loaded fragment does not contain ' + canonical);
         history.pushState(null, '', '#' + canonical);
-      }).catch(function () { location.assign(link.href); });
+      }).catch(function () { if (isCurrentNavigation(version, navigationHash)) location.assign(link.href); });
     });
   });
 
   function resolveDeferredHash() {
+    var version = ++navigationVersion;
+    var navigationHash = location.hash;
     var initialId = decodedHashId(location.hash);
     if (!initialId) return;
     var initialAlias = aliasForId(initialId);
@@ -159,6 +170,7 @@
     var initialSection = sectionForKind(initialKind);
     if (initialSection) {
       loadSection(initialSection).then(function () {
+        if (!isCurrentNavigation(version, navigationHash)) return;
         if (!focusTarget(initialCanonical)) throw new Error('loaded fragment does not contain ' + initialCanonical);
         if (initialCanonical !== initialId) history.replaceState(null, '', '#' + initialCanonical);
       }).catch(function () {});
