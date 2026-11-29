@@ -1,11 +1,12 @@
 import { graphTextBlock } from '../graph-text.ts'
 import { resolveMindmapIcon } from '../mindmap/icons.ts'
-import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
+import { type DisplayTextInput, preparedDisplayTextValue, resolveLabelContent } from '../shared/display-text.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
 import type { ResolvedStateVisualConfig } from '../state/config.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import type { Direction, FlowchartImageFrame, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import type { Direction, FlowchartImageFrame, MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { flowchartImageContent } from '../flowchart-image.ts'
 
 // ============================================================================
@@ -86,13 +87,54 @@ export function estimateNodeSize(id: string, label: DisplayTextInput, shape: str
   return { width, height }
 }
 
+/** The title text each titled group draws, by group id. In a top-to-bottom
+ * scope, routes from outside a group drop onto a member's top face, crossing
+ * the header band; the header rule lets them cross only beside the title
+ * (crossesHeaderBesideTitle). A group holding one node spans that node, so
+ * its top face is known before layout: when the one-line title would leave
+ * the node's arrivals from outside less than a slot pitch each beside it,
+ * the title wraps (at word breaks) to free that span, and the arrivals cross
+ * the band beside it instead of being bracketed into the strip under it
+ * (mermaid#6131). Family projections that size their own headers (a minimum
+ * height or a title offset) keep one line. */
+export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges' | 'subgraphs' | 'direction'>, style: ResolvedRenderStyle): ReadonlyMap<string, PixelTextBlock> {
+  const cached = TITLE_BLOCKS.get(graph)
+  if (cached?.style === style) return cached.blocks
+  const blocks = new Map<string, PixelTextBlock>()
+  const visit = (sg: MermaidSubgraph, inherited: Direction): void => {
+    const direction = sg.direction ?? inherited
+    sg.children.forEach(child => visit(child, direction))
+    if (!sg.label || sg.concurrencyRegion) return
+    const content = resolveLabelContent(sg.label, sg.labelContent)
+    const block = graphTextBlock(content, style, 'group')
+    blocks.set(sg.id, block)
+    const id = sg.nodeIds[0], node = id === undefined ? undefined : graph.nodes.get(id)
+    if (!node || id === undefined || sg.nodeIds.length !== 1 || sg.children.length > 0 || direction !== 'TB' && direction !== 'TD' || sg.headerMinHeight !== undefined || sg.titleOffset !== undefined) return
+    const count = graph.edges.filter(edge => edge.style !== 'invisible' && edge.target === id && edge.source !== id && edge.source !== sg.id).length
+    const width = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, undefined, node.labelBlock, node.imageFrame).width
+    // The node's face from the frame's left inset, less the title, holds the arrivals.
+    const room = style.groupPaddingX + width - style.groupLabelPaddingX - TITLE_ARRIVAL_GAP - count * ARRIVAL_SLOT_PITCH
+    if (count === 0 || !(room < block.width)) return
+    const words = (typeof content === 'string' ? content : preparedDisplayTextValue(content)).split(/\s+/).filter(Boolean)
+    const widest = Math.max(...words.map(word => graphTextBlock(word, style, 'group').width))
+    const wrapped = graphTextBlock(content, style, 'group', Math.ceil(Math.max(room, widest)))
+    if (wrapped.width < block.width) blocks.set(sg.id, wrapped)
+  }
+  graph.subgraphs.forEach(sg => visit(sg, graph.direction))
+  TITLE_BLOCKS.set(graph, { style, blocks })
+  return blocks
+}
+const TITLE_BLOCKS = new WeakMap<object, { style: ResolvedRenderStyle; blocks: ReadonlyMap<string, PixelTextBlock> }>()
+/** Clearance between a group title's ink and an arrival crossing beside it. */
+export const TITLE_ARRIVAL_GAP = 8
+
 /** The width a titled group needs so its header title stays inside the frame.
  * A group with nothing in it is laid out without one: it has no frame to hold
  * the title, which is drawn from where the group sits. An explicit family
  * minimum additionally reserves that empty group's actual title footprint. */
-export function groupTitleWidth(sg: Pick<MermaidSubgraph, 'label' | 'labelContent' | 'concurrencyRegion' | 'titleOffset' | 'nodeIds' | 'children' | 'headerMinHeight'>, style: ResolvedRenderStyle): number {
+export function groupTitleWidth(sg: Pick<MermaidSubgraph, 'label' | 'labelContent' | 'concurrencyRegion' | 'titleOffset' | 'nodeIds' | 'children' | 'headerMinHeight'>, style: ResolvedRenderStyle, block?: PixelTextBlock): number {
   if (!sg.label || sg.concurrencyRegion || (sg.headerMinHeight === undefined && sg.nodeIds.length === 0 && sg.children.length === 0)) return 0
-  const width = graphTextBlock(resolveLabelContent(sg.label, sg.labelContent), style, 'group').width
+  const width = (block ?? graphTextBlock(resolveLabelContent(sg.label, sg.labelContent), style, 'group')).width
   return Math.ceil((sg.titleOffset ?? style.groupLabelPaddingX) + width + style.groupLabelPaddingX)
 }
 

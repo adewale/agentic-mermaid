@@ -1,4 +1,4 @@
-import { estimateNodeSize, groupHeaderHeight, groupTitleWidth, retainGraphText } from './layout/graph-measurement.ts'
+import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, retainGraphText } from './layout/graph-measurement.ts'
 import { seatLabelsOnOwnRoutes } from './layout/label-seat.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
@@ -1053,7 +1053,8 @@ function subgraphToElk(
 ): ElkGraphNode {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
-  const measuredHeaderHeight = groupHeaderHeight(sg, style)
+  const titleBlock = graphGroupTitleBlocks(graph, style).get(sg.id)
+  const measuredHeaderHeight = groupHeaderHeight(sg, style, titleBlock)
   const dividerMargin = sg.concurrencyRegion ? (opts.stateVisual?.dividerMargin ?? 0) : 0
   // Effective direction of THIS scope — drives direction-dependent node
   // sizing (fork/join bars) for direct children.
@@ -1084,7 +1085,7 @@ function subgraphToElk(
   // only SEPARATE hierarchy handling honors it (see layoutUntitledGraph).
   // INCLUDE_CHILDREN ignores the width and instead grows a small group by a
   // title line's height, so the constraint is set for SEPARATE layouts alone.
-  const titleWidth = groupTitleWidth(sg, style)
+  const titleWidth = groupTitleWidth(sg, style, titleBlock)
   if (titleWidth > 0 && separateHierarchy) {
     layoutOptions['elk.nodeSize.constraints'] = 'MINIMUM_SIZE'
     layoutOptions['elk.nodeSize.minimum'] = `(${titleWidth}, 0)`
@@ -1652,7 +1653,7 @@ function elkToPositioned(
   }
 
   // Extract nodes and groups recursively
-  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0)
+  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, graphGroupTitleBlocks(graph, style))
 
   return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
 }
@@ -1765,7 +1766,8 @@ function extractNodesAndGroups(
   nodes: PositionedNode[],
   groups: PositionedGroup[],
   offsetX: number,
-  offsetY: number
+  offsetY: number,
+  titles?: ReadonlyMap<string, PixelTextBlock>,
 ): void {
   if (!elkNode.children) return
 
@@ -1780,13 +1782,14 @@ function extractNodesAndGroups(
       const childGroups: PositionedGroup[] = []
 
       // Recursively process children
-      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y)
+      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, titles)
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
       const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : undefined
       groups.push({
         id: child.id,
         label: mermaidSg?.label ?? '',
+        ...(titles?.get(child.id) ? { labelBlock: titles.get(child.id)! } : {}),
         ...(mermaidSg?.labelContent ? { labelContent: ownedLabelContent(mermaidSg.labelContent) } : {}),
         x,
         y,
@@ -1831,7 +1834,7 @@ function extractNodesAndGroups(
 
       // Also check for nested children (shouldn't happen for leaf nodes, but be safe)
       if (child.children && child.children.length > 0) {
-        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y)
+        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, titles)
       }
     }
   }
@@ -2105,7 +2108,7 @@ function withLayoutCost(positioned: PositionedGraph, receipt: LayoutCostReceipt 
 function groupsNarrowerThanTitles(groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
   return groups.some(group => {
     const subgraph = findSubgraph(graph.subgraphs, group.id)
-    return (subgraph !== undefined && group.width + 0.5 < groupTitleWidth(subgraph, style))
+    return (subgraph !== undefined && group.width + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style).get(subgraph.id)))
       || groupsNarrowerThanTitles(group.children, graph, style)
   })
 }

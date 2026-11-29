@@ -1,5 +1,5 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
-import { onShapeOutline, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../layout-rubric.ts'
+import { countEdgeCrossings, onShapeOutline, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../layout-rubric.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
@@ -9,7 +9,8 @@ import { doglegBetween, hookedElbow, routeClearOfNodes } from './shared.ts'
 import { invalidEndpointApproaches, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { shapeRoutingProfile } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
-import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
+import { ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
+import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
@@ -309,6 +310,86 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   }
   collectFrames(groups)
   let titleBandRepairs = 0, repaired = 0
+  // Arrivals that drop from above a group onto a member's top face through
+  // the group's title are seated beside the title instead, in their order
+  // along the face, so each crosses the band as the header rule allows
+  // (crossesHeaderBesideTitle) and keeps a straight drop onto the face; a
+  // long title wraps to leave them that span (graphGroupTitleBlocks). An
+  // arrival that crosses the band beside the title but then jogs level in
+  // the strip under it makes that jog above the frame instead. The run
+  // before each drop slides with it. All of a face's arrivals move together
+  // or none does (mermaid#6131, pele#3).
+  const seatBesideTitle = (group: PositionedGroup): void => {
+    group.children.forEach(seatBesideTitle)
+    // Route passes carry the label-metric style; the title padding is read when present.
+    const block = group.labelBlock, height = group.concurrencyRegion ? 0 : group.headerHeight ?? 0, padding = (style as { readonly groupLabelPaddingX?: number }).groupLabelPaddingX
+    if (!block || !(height > 0) || padding === undefined || group.sideHeader || f.main !== 'y') return
+    const titleLo = group.x + padding, titleHi = titleLo + block.width
+    const inside = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + group.height
+    for (const node of nodes) {
+      chargeWork?.(1)
+      if (node.x <= group.x || node.x + node.width >= group.x + group.width || node.y <= group.y + height || node.y >= group.y + group.height) continue
+      // The top face is the outline above the node's middle (a cylinder's rim curves).
+      const onTopFace = (pts: readonly Point[]): boolean => { const end = pts.at(-1)!, prior = pts.at(-2)!; return prior.x === end.x && prior.y < end.y && end.y < node.y + node.height / 2 && onShapeOutline(node, end) }
+      const face = edges.filter(edge => edge.target === node.id && edge.source !== edge.target && edge.style !== 'invisible' && edge.points.length >= 2 && onTopFace(edge.points))
+      // Every arrival on the face enters the group and drops through the
+      // band from above its frame, straight from its source or after a run
+      // level there; `basis` is that route with any strip jog taken out,
+      // ending in one drop from above the frame.
+      const drops = face.flatMap(edge => {
+        const pts = edge.points, end = pts.at(-1)!
+        if (inside(pts[0]!)) return []
+        const strip = pts.length >= 4 && pts.at(-2)!.x === end.x && pts.at(-3)!.y === pts.at(-2)!.y && pts.at(-4)!.x === pts.at(-3)!.x
+          && pts.at(-4)!.y < group.y && pts.at(-3)!.y > group.y + height && pts.at(-3)!.y < node.y
+        const basis = strip ? [...pts.slice(0, -3), { x: pts.at(-3)!.x, y: end.y }] : pts
+        const prior = basis.at(-2)!, before = basis.at(-3)
+        return prior.x === basis.at(-1)!.x && prior.y < group.y && (before === undefined || before.y === prior.y && before.x !== prior.x) ? [{ edge, basis, at: end.x, strip }] : []
+      })
+      const throughTitle = drops.some(drop => drop.at >= titleLo && drop.at <= titleHi)
+      if (drops.length === 0 || drops.length !== face.length || !throughTitle && !drops.some(drop => drop.strip)) continue
+      const ordered = drops.toSorted((a, b) => a.at - b.at)
+      let seats = ordered.map(drop => drop.at)
+      if (throughTitle) {
+        const margin = ARRIVAL_SLOT_PITCH / 2
+        const lo = Math.max(titleHi + TITLE_ARRIVAL_GAP, node.x + margin), hi = node.x + node.width - margin
+        const pitch = drops.length === 1 ? 0 : Math.min(ARRIVAL_SLOT_PITCH, (hi - lo) / (drops.length - 1))
+        if (hi < lo || drops.length > 1 && pitch < ARRIVAL_SLOT_PITCH * 0.75) continue
+        seats = ordered.map((_, index) => lo + index * pitch)
+      }
+      // First the run before each drop slides along with it; where that would
+      // lay runs over one another or across, each drop instead jogs on a level
+      // of its own between those runs and the frame, the drop nearest the far
+      // end of the move lowest, so the jogs nest.
+      const slid = ordered.every(drop => drop.basis.length > 2) ? ordered.map(({ basis }, index) => simplifyPolyline([...basis.slice(0, -2), { x: seats[index]!, y: basis.at(-2)!.y }, { x: seats[index]!, y: basis.at(-1)!.y }])) : undefined
+      const top = Math.max(...ordered.map(drop => drop.basis.at(-2)!.y)) + JOG_LEVEL_GAP, bottom = group.y - JOG_LEVEL_GAP
+      const rightward = ordered.every((drop, index) => seats[index]! >= drop.basis.at(-1)!.x), leftward = ordered.every((drop, index) => seats[index]! <= drop.basis.at(-1)!.x)
+      const step = ordered.length === 1 ? 0 : Math.min(2 * JOG_LEVEL_GAP, (bottom - top) / (ordered.length - 1))
+      const jogged = (rightward || leftward) && bottom >= top && (ordered.length === 1 || step >= JOG_LEVEL_GAP) ? ordered.map(({ basis }, index) => {
+        const x = seats[index]!, prior = basis.at(-2)!, level = bottom - (rightward ? index : ordered.length - 1 - index) * step
+        return simplifyPolyline([...basis.slice(0, -1), { x: prior.x, y: level }, { x, y: level }, { x, y: basis.at(-1)!.y }])
+      }) : undefined
+      const involved = new Set(ordered.map(drop => edges.indexOf(drop.edge)))
+      const tangles = (): number => countEdgeCrossings(edges, involved) + sharedRuns(edges, involved)
+      const before = tangles(), original = ordered.map(drop => drop.edge.points)
+      const admits = (routes: readonly Point[][]): boolean => {
+        if (!routes.every((route, index) => { const skip = new Set([ordered[index]!.edge.source, ordered[index]!.edge.target]); return !throughNode(route, skip) && routeClearOfNodes(route.slice(Math.max(0, ordered[index]!.basis.length - 3)), nodes, skip, chargeWork) && clearHeaders(route) && simpleOrthogonal(route, chargeWork) })) return false
+        ordered.forEach((drop, index) => { drop.edge.points = routes[index]! })
+        const clear = tangles() <= before
+        ordered.forEach((drop, index) => { drop.edge.points = original[index]! })
+        return clear
+      }
+      const routes = slid && admits(slid) ? slid : jogged && admits(jogged) ? jogged : undefined
+      if (!routes) continue
+      ordered.forEach(({ edge }, index) => {
+        const savedCert = edge.routeCertificate
+        edge.points = routes[index]!
+        recertifyReroutedEdge(edge, savedCert, nodeMap.get(edge.source), nodeMap.get(edge.target))
+        seatCaption(edge, { nodes, edges, groups }, style)
+        repaired++
+      })
+    }
+  }
+  groups.forEach(seatBesideTitle)
   for (const edge of edges) {
     chargeWork?.(1)
     if (edge.source === edge.target || edge.points.length < 2) continue
@@ -468,4 +549,27 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     repairs++
   }
   return repairs
+}
+
+const JOG_LEVEL_GAP = 6
+
+/** Pairs of visible routes, one of them `involved`, laying collinear ink over
+ * one another for more than a pixel. */
+function sharedRuns(edges: readonly PositionedEdge[], involved: ReadonlySet<number>): number {
+  let count = 0
+  for (const i of involved) {
+    const a = edges[i]!
+    if (a.style === 'invisible') continue
+    edges.forEach((b, j) => {
+      if (j === i || b.style === 'invisible' || involved.has(j) && j < i) return
+      for (let p = 1; p < a.points.length; p++) for (let q = 1; q < b.points.length; q++) {
+        const s = a.points[p - 1]!, t = a.points[p]!, u = b.points[q - 1]!, v = b.points[q]!
+        const vertical = Math.abs(s.x - t.x) <= 0.01 && Math.abs(u.x - v.x) <= 0.01 && Math.abs(s.x - u.x) <= 0.5
+        const level = Math.abs(s.y - t.y) <= 0.01 && Math.abs(u.y - v.y) <= 0.01 && Math.abs(s.y - u.y) <= 0.5
+        const along = vertical ? 'y' : 'x'
+        if ((vertical || level) && Math.min(Math.max(s[along], t[along]), Math.max(u[along], v[along])) - Math.max(Math.min(s[along], t[along]), Math.min(u[along], v[along])) > 1) { count++; return }
+      }
+    })
+  }
+  return count
 }

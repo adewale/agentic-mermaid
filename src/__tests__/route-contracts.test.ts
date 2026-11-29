@@ -348,6 +348,40 @@ describe('route proposal crossing consistency', () => {
     }
   })
 
+  // Arrivals from outside a group cross its band beside the title, each with
+  // one straight drop from above the frame onto its member's top face, in
+  // their order, crossing nothing. mermaid#6131: a title as wide as its one
+  // member's face, wrapped to leave the arrivals a span beside it. pele#3:
+  // ten fan-in routes into a cylinder that ELK jogged in the strip under C's
+  // title.
+  const title = 'Lorem Ipsum is simply dummy text of the printing and typesetting industry.'
+  const wide = (arrow: string, count: number) => [
+    'flowchart TD',
+    `  X["${title}"]`, `  Z["${title}"]`,
+    `  subgraph A ["${title}"]`, '    X', '  end',
+    `  subgraph B ["${title}"]`, '    Z', '  end',
+    ...Array.from({ length: count }, () => `  X ${arrow} Z`),
+  ].join('\n')
+  it.each([
+    { name: 'labelled arrivals under a long title', source: wide(`-->|"${title}"|`, 6), group: 'B', target: 'Z', count: 6, lines: 2 },
+    { name: 'plain arrivals under a long title', source: wide('-->', 5), group: 'B', target: 'Z', count: 5, lines: 2 },
+    { name: 'grouped fan-in into a cylinder', source: readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd'), 'utf8'), group: 'C', target: 'store', count: 10, lines: 1 },
+  ])('seats a member\'s outside arrivals beside its group title ($name)', ({ source, group: id, target, count, lines }) => {
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const group = positioned.groups.find(g => g.id === id)!, node = positioned.nodes.find(n => n.id === target)!
+    const style = resolveRenderStyle({})
+    const titleRight = group.x + style.groupLabelPaddingX + group.labelBlock!.width
+    expect(group.labelBlock!.lineBlocks.length).toBe(lines)
+    const arrivals = positioned.edges.filter(edge => edge.target === target)
+    expect(arrivals).toHaveLength(count)
+    for (const edge of arrivals) {
+      const end = edge.points.at(-1)!, prior = edge.points.at(-2)!
+      expect([onShapeOutline(node, end), end.y < node.y + node.height / 2, prior.x === end.x, prior.y < group.y, end.x > titleRight, end.x < node.x + node.width]).toEqual([true, true, true, true, true, true])
+    }
+    expect(countEdgeCrossings(positioned.edges)).toBe(0)
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
   // Port-lane admission (alignPortLanes) and label-seat paint admission read
   // one header rule: a route entering or leaving a group may cross its band
   // vertically beside the title; any other shaft meeting the band is refused.
@@ -3015,7 +3049,7 @@ it('new terminal detour never changes a simple route into selfcontact',()=>{
  expect(edge.points).not.toEqual(old);expect(edge.points[0]).toEqual(old[0]);expect(edge.hasArrowEnd).toBe(true)
  for(const box of[...nodes,...groups])expect(clear(edge.points,box)).toBe(true)
 })
-it('website Cloud source retains all authored nodes, groups, markers and clear literal bands',async()=>{
+it('website Cloud source retains all authored nodes, groups, markers and literal bands crossed only beside their titles',async()=>{
  const source="graph TD\n  subgraph Cloud\n    subgraph us-east [US East Region]\n      A[Web Server] --> B[App Server]\n    end\n    subgraph us-west [US West Region]\n      C[Web Server] --> D[App Server]\n    end\n  end\n  E[Load Balancer] --> A\n  E --> C"
  const result=renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'})
  expect(result.receipt.layoutCertification?.status).toBe('passed')
@@ -3023,11 +3057,14 @@ it('website Cloud source retains all authored nodes, groups, markers and clear l
  expect(tags.map(m=>`${m[1]}->${m[2]}`).sort()).toEqual(['A->B','C->D','E->A','E->C']);expect(tags.every(m=>m[0].includes('marker-end='))).toBe(true)
  for(const id of['A','B','C','D','E'])expect(result.svg).toContain(`data-id="${id}"`)
  expect(result.svg).toContain('data-id="us-east" data-region="subgraph" data-label="US East Region" data-parent-id="Cloud"');expect(result.svg).toContain('data-id="us-west" data-region="subgraph" data-label="US West Region" data-parent-id="Cloud"')
- // Literal measured default headers: independent coordinate oracle, not routing helper.
- const headers=[...result.svg.matchAll(/<g\b[^>]*data-region="subgraph"[^>]*>\s*<rect\b[^>]*>\s*<path\b[^>]*d="([^"]+)"/g)]
+ // Literal measured default headers and drawn titles: independent coordinate oracle, not routing helper.
+ const headers=[...result.svg.matchAll(/<g\b[^>]*data-region="subgraph"[^>]*>\s*<rect\b[^>]*>\s*<path\b[^>]*d="([^"]+)"[^>]*>\s*<text\b[^>]*\bx="([^"]+)"[^>]*textLength="([^"]+)"/g)]
  expect(headers).toHaveLength(3)
- const bands=headers.map(m=>{const n=m[1]!.match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g)!.map(Number);expect(n).toHaveLength(5);expect(n[3]!-n[1]!).toBe(28);return{x:n[0]!,y:n[1]!,width:n[2]!-n[0]!,height:n[3]!-n[1]!}})
- for(const m of tags){const pts=/points="([^"]+)"/.exec(m[0])![1]!.split(/\s+/).map(s=>{const[x,y]=s.split(',').map(Number);return{x,y}});for(const b of bands)expect(clear(pts,b)).toBe(true)}
+ const bands=headers.map(m=>{const n=m[1]!.match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g)!.map(Number);expect(n).toHaveLength(5);expect(n[3]!-n[1]!).toBe(28);return{x:n[0]!,y:n[1]!,width:n[2]!-n[0]!,height:n[3]!-n[1]!,titleLo:Number(m[2]),titleHi:Number(m[2])+Number(m[3])}})
+ // The header rule: a route meets a band only by a vertical run across it,
+ // edge to edge, beside the title's ink.
+ const beside=(a:any,b:any,band:any)=>a.x===b.x&&Math.min(a.y,b.y)<=band.y&&Math.max(a.y,b.y)>=band.y+band.height&&(a.x<band.titleLo||a.x>band.titleHi)
+ for(const m of tags){const pts=/points="([^"]+)"/.exec(m[0])![1]!.split(/\s+/).map(s=>{const[x,y]=s.split(',').map(Number);return{x,y}});for(const b of bands)expect(pts.slice(1).every((p,i)=>!cross(pts[i],p,b)||beside(pts[i],p,b))).toBe(true)}
 })
 
 })
