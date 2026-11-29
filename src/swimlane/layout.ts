@@ -155,7 +155,8 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // A captioned route to the next rank of its lane widens the gap it runs
   // along to hold its caption between its ends; one between lanes widens the
-  // gap it crosses to hold its painted caption clear of both frames (across a
+  // gap it crosses (the lead of the lane after the divider) to hold its
+  // painted caption clear of the divider and that lane's tasks (across a
   // vertical flow, only a straight one: a turning route also runs along a
   // lane).
   const laneGaps = lanes.map(() => laneGap)
@@ -205,13 +206,19 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     group.children.forEach(child => shiftGroup(child, dx, dy))
   }
   const laneTop = padding + (titleBand?.height ?? 0)
+  // The lanes tile one pool, each sharing one divider with the next: the
+  // space between two lanes' bands of tracks leads the lane after it, so a
+  // caption seated there lies wholly inside that lane. `inner` is where each
+  // lane's own band starts across the flow, after that lead.
+  const inner: number[] = []
   let cursor = horizontal ? laneTop : padding
   for (const [lane, item] of measured.entries()) {
-    const band = laneBands[lane]!
+    const band = laneBands[lane]!, lead = lane ? laneGaps[lane - 1]! : 0
     const x = horizontal ? padding : cursor, y = horizontal ? cursor : laneTop
+    inner.push(cursor + lead)
     // Content runs from the title band's inner edge.
     const contentStart = (horizontal ? x : y) + (headerSide === 'right' ? 0 : header) + inset
-    let trackStart = (horizontal ? y : x) + (band.thickness - band.used) / 2
+    let trackStart = cursor + lead + (band.thickness - band.used) / 2
     const trackCentre = trackSize[lane]!.map(size => { const centre = trackStart + size / 2; trackStart += size + contentGap; return centre })
     const children: PositionedGroup[] = []
     for (const cell of grid.cells) {
@@ -224,10 +231,11 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     }
     nodes.push(...item.local.nodes)
     groups.push({ id: item.lane.id, label: item.lane.label, labelContent: item.lane.source?.labelContent,
-      x, y, width: horizontal ? laneLength : band.thickness, height: horizontal ? band.thickness : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
+      x, y, width: horizontal ? laneLength : band.thickness + lead, height: horizontal ? band.thickness + lead : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
       labelBlock: item.title, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
-      nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children })
-    cursor += band.thickness + laneGaps[lane]!
+      nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children,
+      poolLane: lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {} })
+    cursor += band.thickness + lead
   }
   // Across the process direction a task's self-loop reserve is centred:
   // keep the task's centre exactly where placement aligned it.
@@ -239,7 +247,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
     node.width = width; node.height = height
   }
-  const laneEnd = cursor - (laneGaps.at(-1) ?? 0)
+  const laneEnd = cursor
   let width = Math.max(titleBand ? titleBand.width + 2 * padding : 0, horizontal ? laneLength + 2 * padding : Math.max(2 * padding, laneEnd + padding))
   let height = horizontal ? Math.max(2 * padding + (titleBand?.height ?? 0), laneEnd + padding) : laneLength + 2 * padding + (titleBand?.height ?? 0)
   const byId = new Map<string, PositionedNode | PositionedGroup>(nodes.map(node => [node.id, node]))
@@ -289,10 +297,11 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const axis = horizontal ? 'x' : 'y', size = horizontal ? 'width' : 'height'
     const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
     const shared = hi - lo >= Math.min(a[size], b[size]) - 1e-6
-    // Each lane's frame line facing the other lane, and the gap between them.
+    // Where each lane's own band faces the other lane, and the space between
+    // them: the earlier lane's divider and the lead of the later lane.
     const facing = (node: PositionedNode, side: RouterDirection) => {
-      const lane = groups[owners.get(node.id)!]!
-      return side === 'S' ? lane.y + lane.height : side === 'N' ? lane.y : side === 'E' ? lane.x + lane.width : lane.x
+      const index = owners.get(node.id)!, lane = groups[index]!
+      return side === 'S' ? lane.y + lane.height : side === 'E' ? lane.x + lane.width : inner[index]!
     }
     const frames = new Map([[a, facing(a, towardB)], [b, facing(b, OPPOSITE[towardB])]]), middle = (frames.get(a)! + frames.get(b)!) / 2
     const later = b[axis] + b[size] / 2 > a[axis] + a[size] / 2 ? b : a
@@ -331,12 +340,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const swimlaneFrames: SwimlaneFrames = { bands, boxes: frameBoxes }
   const frameClearance = Math.max(CLEARANCE, clearance), frameRules = [{ boxes: frameBoxes, clearance: frameClearance }, undefined]
   const separation = Math.max(6, clearance)
-  // Lines across each gap between lanes, a separation apart, for routes that
-  // find no line of their own on the ordinary grid.
+  // Lines across the lead of each lane after the first, a separation apart,
+  // for routes that find no line of their own on the ordinary grid.
   const gapLines: number[] = []
   for (let k = 1; k < groups.length; k++) {
-    const previous = groups[k - 1]!, next = groups[k]!
-    const from = (horizontal ? previous.y + previous.height : previous.x + previous.width) + frameClearance, to = (horizontal ? next.y : next.x) - frameClearance
+    const next = groups[k]!
+    const from = (horizontal ? next.y : next.x) + frameClearance, to = inner[k]! - frameClearance
     for (let at = from; at <= to + 1e-6; at += separation) gapLines.push(at)
   }
   const gapChannels = horizontal ? { y: gapLines } : { x: gapLines }

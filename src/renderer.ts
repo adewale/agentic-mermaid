@@ -195,34 +195,50 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
 
   // Outer rectangle. A State composite's class paint fills its body and
   // outlines it, as Mermaid's classDef rules paint the cluster's body rect.
+  // A Swimlane pool lane fills its body and band only: its outline is drawn
+  // once, below, so lanes tiling one pool share single divider lines.
   const paint = group.inlineStyle
+  const pool = group.poolLane
+  const radius = pool ? 0 : style.groupCornerRadius
   const rectFill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
+  const outlinePaint = pool ? { stroke: 'none' } : { stroke: rectStroke, strokeWidth: rectStrokeWidth }
   children.push({
     indent: 2,
     node: marks.shape({
       id: `group-rect:${group.id}`,
       role: 'group',
-      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius },
-      paint: { fill: rectFill, stroke: rectStroke, strokeWidth: rectStrokeWidth },
+      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: radius, ry: radius },
+      paint: { fill: rectFill, ...outlinePaint },
     }),
   })
 
   // Header band
   const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
   const headerPath = group.sideHeader
-    ? sideRoundedRectPath(band.x, band.y, band.width, band.height, style.groupCornerRadius, group.sideHeader.side)
-    : topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius)
+    ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side)
+    : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
   children.push({
     indent: 2,
     node: marks.shape({
       id: `group-header:${group.id}`,
       role: 'group-header',
       geometry: { kind: 'path', d: headerPath },
-      paint: { fill: headerFill, stroke: rectStroke, strokeWidth: rectStrokeWidth },
+      paint: { fill: headerFill, ...outlinePaint },
     }),
   })
+  if (pool) {
+    children.push({
+      indent: 2,
+      node: marks.shape({
+        id: `group-outline:${group.id}`,
+        role: 'group',
+        geometry: { kind: 'path', d: poolLaneOutline(group, band) },
+        paint: { fill: 'none', stroke: rectStroke, strokeWidth: rectStrokeWidth },
+      }),
+    })
+  }
 
   // Header label (supports multi-line via <br> tags)
   const headerText = headerBlock.text
@@ -268,6 +284,18 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
     close: '</g>',
     children,
   })
+}
+
+/** A pool lane's outline: its leading edge and sides, its far edge only where
+ *  no later lane draws it as their shared divider, and its title band's inner
+ *  edge. */
+function poolLaneOutline(group: PositionedGroup, band: { x: number; y: number; width: number; height: number }): string {
+  const { x, y } = group, x1 = x + group.width, y1 = y + group.height
+  const open = group.poolLane?.openSide
+  const frame = open === 'bottom' ? `M${x},${y1} V${y} H${x1} V${y1}` : open === 'right' ? `M${x1},${y} H${x} V${y1} H${x1}` : `M${x},${y} H${x1} V${y1} H${x} Z`
+  const side = group.sideHeader?.side
+  const inner = side === 'left' ? `M${band.x + band.width},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
+  return `${frame} ${inner}`
 }
 
 interface RegionSeparator { index: number; x1: number; y1: number; x2: number; y2: number }

@@ -226,6 +226,45 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => acyclicOffici
   }
 })
 
+// Lanes were separate rectangles at least 48px apart, so a Swimlane read as a
+// stack of boxes rather than one pool divided into lanes. The lanes tile one
+// frame: each starts where the one before it ends, and the drawing strokes
+// each divider once (a body or band stroked too would double it, visibly so
+// in a sketched look).
+const officialNine = extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#9')!.source
+const treklink = readFileSync(new URL('../../eval/layout-compare/fixtures/treklink-docs-rent-lifecycle.mmd', import.meta.url), 'utf8')
+test.each([['official #9 LR', officialNine], ['official #9 BT', officialNine.replace('swimlane-beta LR', 'swimlane-beta BT')], ['treklink TB', treklink]])('Swimlane lanes tile one pool frame with a single divider between neighbours: %s', (_name, input) => {
+  const chart = layoutSwimlane(parseSwimlane(input))
+  const horizontal = chart.groups[0]!.sideHeader !== undefined
+  const across = (lane: PositionedGroup) => horizontal ? [lane.y, lane.y + lane.height] : [lane.x, lane.x + lane.width]
+  for (const [index, lane] of chart.groups.entries()) {
+    expect(horizontal ? [lane.x, lane.width] : [lane.y, lane.height]).toEqual(horizontal ? [chart.groups[0]!.x, chart.groups[0]!.width] : [chart.groups[0]!.y, chart.groups[0]!.height])
+    if (index) expect(across(lane)[0], `${lane.id} starts where the lane before it ends`).toBe(across(chart.groups[index - 1]!)[1]!)
+  }
+  // Every stroked run the lanes draw, from M/H/V/Z path commands.
+  const svg = renderMermaidSVG(input), runs: { vertical: boolean; at: number; lo: number; hi: number }[] = []
+  for (const id of chart.groups.map(lane => lane.id)) {
+    // The lane's body and title band are filled, not stroked.
+    const [, body, d] = svg.match(new RegExp(`data-id="${id}" data-region="subgraph"[^>]*>([\\s\\S]*?)<path d="([^"]+)"[^>]*data-id="group-outline:${id}"`))!
+    expect([...body!.matchAll(/stroke="([^"]*)"/g)].map(match => match[1])).toEqual(['none', 'none'])
+    let x = 0, y = 0, startX = 0, startY = 0
+    for (const [, command, args] of d!.matchAll(/([MHVZ])([^MHVZ]*)/g)) {
+      const [a, b] = args!.trim().split(/[\s,]+/).map(Number)
+      const run = (toX: number, toY: number) => { runs.push(toX === x ? { vertical: true, at: x, lo: Math.min(y, toY), hi: Math.max(y, toY) } : { vertical: false, at: y, lo: Math.min(x, toX), hi: Math.max(x, toX) }); x = toX; y = toY }
+      if (command === 'M') { x = startX = a!; y = startY = b! } else if (command === 'H') run(a!, y)
+      else if (command === 'V') run(x, a!)
+      else run(startX, startY)
+    }
+  }
+  const [first, last] = [chart.groups[0]!, chart.groups.at(-1)!]
+  for (const at of [...chart.groups.map(lane => across(lane)[0]!), across(last)[1]!]) {
+    const along = horizontal ? [first.x, first.x + first.width] : [first.y, first.y + first.height]
+    // The SVG writes coordinates rounded to thousandths.
+    const drawn = runs.filter(run => run.vertical === !horizontal && Math.abs(run.at - at) < 0.01 && run.lo < along[1]! && run.hi > along[0]!)
+    expect(drawn.map(run => [run.lo, run.hi].map(value => Math.round(value * 100) / 100)), `divider at ${at}`).toEqual([along.map(value => Math.round(value! * 100) / 100)])
+  }
+})
+
 // mermaid-7964: a route detouring around a task between its ends was drawn on
 // that task's border for 238px, so it read as attached to the task.
 test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the route clearance from its border', direction => {
@@ -332,11 +371,12 @@ test('a reciprocal hand-off between neighbouring lanes crosses their gap, the tw
       }
       if (body === request) expect(edge.points, `${edge.source}->${edge.target}`).toHaveLength(2)
       else {
-        // A staircase whose run along the flow lies in the gap between the
-        // lanes, which are stacked down the page.
+        // A staircase whose run along the flow lies between the two lanes'
+        // tasks, which are stacked down the page, clear of their divider.
         expect(edge.points, `${edge.source}->${edge.target}`).toHaveLength(4)
         expect(edge.points[1]!.y).toBe(edge.points[2]!.y)
-        expect(edge.points[1]!.y).toBeGreaterThan(one!.y + one!.height); expect(edge.points[1]!.y).toBeLessThan(two!.y)
+        expect(edge.points[1]!.y).toBeGreaterThan(one!.y + one!.height + 4)
+        expect(edge.points[1]!.y).toBeLessThan(Math.min(...chart.nodes.filter(node => two!.nodeIds?.includes(node.id)).map(node => node.y)))
       }
     }
     expect(countEdgeCrossings(chart.edges)).toBe(0)
@@ -743,7 +783,7 @@ invoice --> request`
   const box = (d: string) => {
     const xs: number[] = [], ys: number[] = []
     let x = 0, y = 0
-    for (const [, command, args] of d.matchAll(/([MHVA])([^MHVAZ]*)/g)) {
+    for (const [, command, args] of d!.matchAll(/([MHVA])([^MHVAZ]*)/g)) {
       const values = args!.trim().split(/[\s,]+/).map(Number)
       if (command === 'M') [x, y] = values as [number, number]
       else if (command === 'H') x = values[0]!

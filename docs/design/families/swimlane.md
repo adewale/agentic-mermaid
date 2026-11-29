@@ -24,7 +24,11 @@ writes `swimlane-beta`. See [divergences](../../project/divergences.md).
 The authored direction is the flow. Lanes are bands across it, stacked in
 authored order and titled at their leading edge: down the left side of each
 lane for `LR` (the right side for `RL`), across the top of each lane for `TB`
-and `BT`. Every task takes a step along the flow shared by all lanes, so a
+and `BT`. The lanes tile one pool frame: neighbouring lanes share one divider
+line, drawn once, by the lane after it, so an author's `style` stroke on a
+lane colours its leading divider, its sides and its title band's edge. Space
+kept between two lanes' tasks belongs to the lane after the divider, so a
+hand-off caption seated there lies wholly inside one lane. Every task takes a step along the flow shared by all lanes, so a
 task is never drawn earlier than the task handing off to it. A step inside a
 lane advances; a handoff to another lane may stay at the same step and run
 straight across, and otherwise turns once where that is clear of other tasks.
@@ -32,7 +36,7 @@ A lane holds one task per step, so disconnected tasks follow each other along
 it; a branch of the lane's own flow takes a further track. Independent
 handoffs retain distinct routes instead of sharing an unlabelled bus. A
 reciprocal handoff between neighbouring lanes (a request and its answer, work
-and its rework) runs across the gap the lanes share, its two directions side
+and its rework) runs directly between the two lanes, its two directions side
 by side and never crossing; parallel handoffs, reciprocal ones captioned both
 ways or between lanes further apart, and pairs whose direct routes would
 cross run on their own channels round the outside. Terminal

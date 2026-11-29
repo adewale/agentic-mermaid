@@ -486,6 +486,11 @@ export interface PositionedGroup {
    *  height, in place of one across its top (`headerHeight` is then 0):
    *  Swimlane lanes of a horizontal flow title their leading edge. */
   sideHeader?: { readonly side: 'left' | 'right'; readonly width: number }
+  /** Swimlane lanes only: the lanes tile one pool frame, each outlining its
+   *  leading edge, its sides and its title band's inner edge. `openSide`
+   *  names the far edge a lane leaves to the next lane, which outlines it as
+   *  their one shared divider; the pool's last lane has none. */
+  poolLane?: { readonly openSide?: 'bottom' | 'right' }
   /** @internal Retained family placement request; absent on ordinary graphs. */
   headerMinHeight?: number
   labelBlock?: PixelTextBlock
