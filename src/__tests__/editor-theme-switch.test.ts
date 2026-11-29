@@ -200,6 +200,34 @@ describeBrowser('editor theme switcher re-themes the diagram, never the chrome',
     await page.close()
   }, 60_000)
 
+  test('a palette change keeps the rendered Blueprint picture until its replacement renders', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
+    const verified = () => page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled)
+    await page.click('#style-dropdown-btn')
+    await page.click('.theme-dropdown-item[data-style="blueprint"]')
+    await pickTheme(page, 'tokyo-night')
+    await verified()
+    // Leaving tokyo-night for Default hands the colours back to Blueprint.
+    // Until the renderer says what that looks like, the preview must keep the
+    // last rendered picture (with export revoked), never a guessed colour set.
+    await page.click('#theme-dropdown-btn')
+    const before = await page.evaluate(() => {
+      const preview = document.getElementById('preview-inner')!
+      const artwork = preview.querySelector('svg')!.outerHTML
+      document.querySelector<HTMLElement>('.theme-dropdown-item[data-theme=""]')!.click()
+      return {
+        artwork,
+        sameArtwork: preview.querySelector('svg')!.outerHTML === artwork,
+        exportEnabled: !document.querySelector<HTMLButtonElement>('#export-svg-btn')!.disabled,
+      }
+    })
+    expect({ sameArtwork: before.sameArtwork, exportEnabled: before.exportEnabled }).toEqual({ sameArtwork: true, exportEnabled: false })
+    await verified()
+    expect(await page.evaluate(() => document.querySelector('#preview-inner svg')!.outerHTML)).not.toBe(before.artwork)
+    await page.close()
+  }, 60_000)
+
   test('verification is the authority gate for export, copy, and share links', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     await page.goto(baseUrl + '/editor/', { waitUntil: 'networkidle' })
