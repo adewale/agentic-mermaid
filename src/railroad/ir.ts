@@ -157,14 +157,14 @@ function expression(r: Reader): IrExpression {
   }
 }
 
-export function parseIr(src: string): IrAst {
+export function parseIr(src: string, allowFragment = false): IrAst {
   return parseGrammar(src, IR_TOKENS, 'Railroad', T.title, unescape, (r) => {
     const name = r.expect(T.id);
     r.expect(T.equals);
     const definition = expression(r);
     r.expect(T.semicolon);
     return { $type: 'RailroadRule', name, definition };
-  });
+  }, allowFragment);
 }
 
 function node(e: IrExpression, kids: RailroadNode[]): RailroadNode {

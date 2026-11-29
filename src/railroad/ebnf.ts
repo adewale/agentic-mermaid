@@ -229,14 +229,14 @@ function definition(r: Reader): EbnfChoice {
   }
 }
 
-export function parseEbnf(src: string): EbnfAst {
+export function parseEbnf(src: string, allowFragment = false): EbnfAst {
   return parseGrammar(src, EBNF_TOKENS, 'RailroadEbnf', T.title, unescape, (r) => {
     const name = r.expect(T.id);
     if (!r.accept(T.equals)) r.expect(T.defines);
     const rule: EbnfRule = { $type: 'EbnfRule', name, definition: definition(r) };
     r.expect(T.semicolon);
     return rule;
-  });
+  }, allowFragment);
 }
 
 type Part = EbnfChoice | EbnfSequence | EbnfTerm | EbnfPrimary;

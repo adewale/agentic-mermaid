@@ -48,6 +48,13 @@ export interface RadarParseOptions {
   title?: string
 }
 
+/** Decoded `consumeCurveEntry` observation, before keyed first-value-wins
+ * normalization. Index is zero-based within each curve's written value block.
+ * A failed parse may publish the successfully decoded prefix. */
+export type RadarCurveEntryObservation =
+  | { curve: string; index: number; mode: 'positional'; value: number }
+  | { curve: string; index: number; mode: 'keyed'; axis: string; value: number }
+
 /** Split a comma list outside quotes/brackets/braces and reject empty entries. */
 function splitTopLevel(s: string, context: string): string[] {
   const out: string[] = []
@@ -272,17 +279,29 @@ function parseCurveItem(item: string, axes: RadarAxis[]): RadarCurve {
   if (anyKeyed && !allKeyed) {
     throw new Error(`Radar curve "${id}" mixes positional and keyed entries — use one form.`)
   }
-  if (!anyKeyed) return { id, label, values: entries.map(entry => parseRadarNumber(entry, `curve "${id}" value`)) }
+  if (!anyKeyed) return { id, label, values: entries.map((entry, index) => {
+    const value = parseRadarNumber(entry, `curve "${id}" value`)
+    if (parserObservationActive('radar')) {
+      const observation: RadarCurveEntryObservation = { curve: id, index, mode: 'positional', value }
+      observeParserMutation('radar', 'consumeCurveEntry', observation)
+    }
+    return value
+  }) }
 
   if (axes.length === 0) {
     throw new Error(`Radar curve "${id}" uses keyed entries (axis: value) but no axes are declared.`)
   }
   const byAxis = new Map<string, number>()
-  for (const entry of entries) {
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!
     const keyed = entry.match(KEYED_ENTRY_RE)
     if (!keyed) throw new Error(`Radar curve "${id}" has an invalid keyed entry: "${entry}".`)
     const axisId = keyed[1]!
     const value = parseRadarNumber(keyed[2]!, `curve "${id}" entry for "${axisId}"`)
+    if (parserObservationActive('radar')) {
+      const observation: RadarCurveEntryObservation = { curve: id, index, mode: 'keyed', axis: axisId, value }
+      observeParserMutation('radar', 'consumeCurveEntry', observation)
+    }
     // Mermaid resolves duplicate keyed entries with Array.find: first wins.
     if (!byAxis.has(axisId)) {
       byAxis.set(axisId, value)

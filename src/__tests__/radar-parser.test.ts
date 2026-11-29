@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { MAX_RADAR_AXES, parseRadarChart } from '../radar/parser.ts'
+import { withParserObservation, type ParserObservation } from '../shared/parser-observation.ts'
+import { renderMermaidSVG } from '../agent/index.ts'
 
 const lines = (src: string): string[] => src.split('\n').map(l => l.trim()).filter(Boolean)
 
@@ -27,6 +29,78 @@ describe('radar parser', () => {
   test('keyed entries (colon optional) reorder to axis order', () => {
     expect(parseRadarChart(lines('radar-beta\n  axis A,B,C\n  curve m{ C: 3, A: 1, B: 2 }')).curves[0]!.values).toEqual([1, 2, 3])
     expect(parseRadarChart(lines('radar-beta\n  axis A,B,C\n  curve m{ C 3, A 1, B 2 }')).curves[0]!.values).toEqual([1, 2, 3])
+  })
+
+  test.each([
+    {
+      name: 'keyed duplicates before axis-order normalization',
+      body: 'curve m{B:2, A:1, B:9}',
+      expected: [
+        { curve: 'm', index: 0, mode: 'keyed', axis: 'B', value: 2 },
+        { curve: 'm', index: 1, mode: 'keyed', axis: 'A', value: 1 },
+        { curve: 'm', index: 2, mode: 'keyed', axis: 'B', value: 9 },
+      ],
+      curves: [{ id: 'm', label: 'm', values: [1, 2] }],
+    },
+    {
+      name: 'permuted keyed duplicates without colons',
+      body: 'curve m{A 1, B 2, A 8}',
+      expected: [
+        { curve: 'm', index: 0, mode: 'keyed', axis: 'A', value: 1 },
+        { curve: 'm', index: 1, mode: 'keyed', axis: 'B', value: 2 },
+        { curve: 'm', index: 2, mode: 'keyed', axis: 'A', value: 8 },
+      ],
+      curves: [{ id: 'm', label: 'm', values: [1, 2] }],
+    },
+    {
+      name: 'positional numeric decoding in written order',
+      body: 'curve p{2.5,0.0}',
+      expected: [
+        { curve: 'p', index: 0, mode: 'positional', value: 2.5 },
+        { curve: 'p', index: 1, mode: 'positional', value: 0 },
+      ],
+      curves: [{ id: 'p', label: 'p', values: [2.5, 0] }],
+    },
+    {
+      name: 'entry index restarts in each curve',
+      body: 'curve m{B:2,A:1}, p{1,2}',
+      expected: [
+        { curve: 'm', index: 0, mode: 'keyed', axis: 'B', value: 2 },
+        { curve: 'm', index: 1, mode: 'keyed', axis: 'A', value: 1 },
+        { curve: 'p', index: 0, mode: 'positional', value: 1 },
+        { curve: 'p', index: 1, mode: 'positional', value: 2 },
+      ],
+      curves: [{ id: 'm', label: 'm', values: [1, 2] }, { id: 'p', label: 'p', values: [1, 2] }],
+    },
+  ])('observes decoded entries: $name', ({ body, expected, curves }) => {
+    const source = lines('radar-beta\naxis A,B\n' + body), events: ParserObservation[] = []
+    const chart = withParserObservation('radar', event => events.push(event), () => parseRadarChart(source))
+    expect(events.filter(event => event.unit === 'mutation' && event.kind === 'consumeCurveEntry').map(event => event.value)).toEqual([...expected])
+    expect(chart.curves).toEqual(curves.map(curve => ({ ...curve, values: [...curve.values] })))
+    expect(chart).toEqual(parseRadarChart(source))
+  })
+
+  test.each(['native number rejection', 'observer exception'])('entry observation scope is cleaned after %s', failure => {
+    const entries: unknown[] = []
+    const source = lines('radar-beta\naxis A,B\ncurve m{A:1,B:bad}')
+    const observe = () => withParserObservation('radar', event => {
+      if (event.unit !== 'mutation' || event.kind !== 'consumeCurveEntry') return
+      entries.push(event.value)
+      if (failure === 'observer exception') throw Error('entry consumer stopped')
+    }, () => parseRadarChart(source))
+    expect(observe).toThrow(failure === 'observer exception' ? 'entry consumer stopped' : 'not a valid number')
+    // A later unobserved parse must not call the failed consumer. Invalid
+    // numeric input publishes only the prefix actually decoded before failure.
+    expect(parseRadarChart(lines('radar-beta\naxis A,B\ncurve p{3,4}')).curves[0]!.values).toEqual([3, 4])
+    expect(entries).toEqual([{ curve: 'm', index: 0, mode: 'keyed', axis: 'A', value: 1 }])
+  })
+
+  test('observing duplicate entries leaves public SVG output unchanged', () => {
+    const source = 'radar-beta\naxis A,B\ncurve m{B:2,A:1,B:9}\nmax 3'
+    const events: ParserObservation[] = []
+    const observed = withParserObservation('radar', event => events.push(event), () => renderMermaidSVG(source))
+    expect(events.some(event => event.unit === 'mutation' && event.kind === 'consumeCurveEntry')).toBe(true)
+    expect(observed).toBe(renderMermaidSVG(source))
   })
 
   test('resolves keyed curves against the final axis set regardless of statement order', () => {

@@ -215,6 +215,37 @@ classified statements rather than a homologous token stream. The modern
 assessment compares explicitly scoped semantic fields using independent
 reference adapters and records unavailable comparisons honestly.
 
+Radar emits a `consumeCurveEntry` mutation for each decoded curve value, before
+keyed values are reduced to the first value for each axis. Its value has the
+exported `RadarCurveEntryObservation` type: `curve`, zero-based `index`, `mode`
+(`positional` or `keyed`) and numeric `value`, plus `axis` for keyed entries.
+Duplicate axis entries remain separate events in input order. The final chart
+continues to use the first keyed value; observing does not change its model or
+drawing. A parser may emit a prefix before throwing, so use the events as a
+complete successful parse only after the wrapped operation returns.
+
+## Parse Railroad without layout
+
+The root and `agent/core` entries export `parseRailroad(source, notation?)`,
+returning a typed `RailroadBody` and throwing on invalid syntax. With no notation,
+it requires a Railroad header and selects the grammar from that header. For a
+grammar fragment, pass the explicit `RailroadNotation`: `railroad`, `ebnf`,
+`abnf` or `peg`. This selects the same native grammar and makes its matching
+header optional; the supplied text is not rewritten.
+
+```ts
+import { parseRailroad } from 'agentic-mermaid'
+
+const diagram = parseRailroad('railroad-beta\nword = terminal("hello");')
+const fragment = parseRailroad('word = "hello";', 'ebnf')
+```
+
+Both modes enforce parser work limits. This strict API reports syntax errors
+directly; the source-preserving editing API may instead return a preserved body.
+Wrap the root parser in a root `withParserObservation('railroad', ...)` scope
+to inspect the native rule AST before normalization. Import the observer and
+parser from the same package entry so they share an observation scope.
+
 Flowchart/State positioned graphs also carry a `certification` receipt after
 bounded final geometry checking. At most four deterministic candidates are
 considered. This certifies hard graph invariants, not an optimal layout. The

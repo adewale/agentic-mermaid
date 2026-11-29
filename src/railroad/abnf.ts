@@ -164,7 +164,7 @@ function alternation(r: Reader): AbnfAlternation {
   }
 }
 
-export function parseAbnf(src: string): AbnfAst {
+export function parseAbnf(src: string, allowFragment = false): AbnfAst {
   return parseGrammar(
     src,
     ABNF_TOKENS,
@@ -177,7 +177,8 @@ export function parseAbnf(src: string): AbnfAst {
       const definition = alternation(r);
       r.expect(T.semicolon);
       return { $type: 'AbnfRule', name, definition };
-    }
+    },
+    allowFragment
   );
 }
 

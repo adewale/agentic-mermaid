@@ -65,7 +65,9 @@ function prepare(types: readonly TokenType[]): Table {
   return table
 }
 
-export function tokenize(src: string, types: readonly TokenType[], diagram: string): Tokens {
+// A bounded probe returns only a visible-token prefix, without an EOF marker.
+// Full grammar readers omit the bound and retain the complete token stream.
+export function tokenize(src: string, types: readonly TokenType[], diagram: string, maxVisibleTokens?: number): Tokens {
   const kinds: number[] = []
   const starts: number[] = []
   const ends: number[] = []
@@ -112,6 +114,7 @@ export function tokenize(src: string, types: readonly TokenType[], diagram: stri
         kinds.push(kind)
         starts.push(p)
         ends.push(end)
+        if (kinds.length === maxVisibleTokens) return { kinds, starts, ends, src }
       }
       p = end
       continue scan

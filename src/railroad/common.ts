@@ -120,6 +120,7 @@ export interface Grammar<Type extends string, Rule> {
 const ruleSources = new WeakMap<object, ParserObservationSource>()
 
 // Parses the keyword, then any titles and accessibility statements, then rules to the end of the text.
+// Explicit-notation callers may omit the keyword without rewriting the supplied source.
 // Every table starts with its keyword and has TITLE, ACC_TITLE, and ACC_DESCR in a row from `meta`.
 export function parseGrammar<Type extends string, Rule>(
   src: string,
@@ -127,11 +128,13 @@ export function parseGrammar<Type extends string, Rule>(
   $type: Type,
   meta: number,
   unquote: (text: string) => string,
-  rule: (r: Reader) => Rule
+  rule: (r: Reader) => Rule,
+  allowFragment = false
 ): Grammar<Type, Rule> {
   const r = new Reader(tokenize(src, types, 'railroad'), types, 'railroad');
   const ast: Grammar<Type, Rule> = { $type, rules: [] };
-  r.expect(0);
+  if (allowFragment) r.accept(0);
+  else r.expect(0);
   for (;;) {
     const kind = r.kind;
     if (kind === meta) {

@@ -173,14 +173,14 @@ function definition(r: Reader): PegChoice {
   }
 }
 
-export function parsePeg(src: string): PegAst {
+export function parsePeg(src: string, allowFragment = false): PegAst {
   return parseGrammar(src, PEG_TOKENS, 'RailroadPeg', T.title, unescape, (r) => {
     const name = r.expect(T.id);
     r.expect(T.arrow);
     const rule: PegRule = { $type: 'PegRule', name, definition: definition(r) };
     r.expect(T.semicolon);
     return rule;
-  });
+  }, allowFragment);
 }
 
 type Part = PegChoice | PegSequence | PegPrefix | PegSuffix | PegPrimary;

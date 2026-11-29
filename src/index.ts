@@ -33,6 +33,9 @@ export { fromShikiTheme, DEFAULTS, resolveColors, inlineResolvedColors } from '.
 export { resolveDiagramColors } from './color-resolver.ts'
 export { parseRegisteredMermaid } from './agent/parse.ts'
 export * from './diagram-parsers.ts'
+export { parseRailroad } from './railroad/parser.ts'
+export type { Notation as RailroadNotation, RailroadBody, RailroadNode, RailroadRule } from './railroad/types.ts'
+export type { RadarCurveEntryObservation } from './radar/parser.ts'
 export type {
   ParsedDiagram,
   ExtensionValidDiagram,
