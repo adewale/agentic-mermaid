@@ -40,5 +40,34 @@
         "captureLayout": true
       }
     ]
+  },
+  {
+    "id": "bundling",
+    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
+    "head": "92f4e5bdc684d77403d4a7f8acc8f7df6fc497a6",
+    "fixtures": [
+      {
+        "id": "bundling-bm68",
+        "title": "Optional fan-in trunks can be disabled",
+        "source": "%% Two fan-in groups feeding different targets keep distinct trunks: https://github.com/lukilabs/beautiful-mermaid/issues/68\ngraph TD\n    A1 --> A\n    A2 --> A\n    B1 --> B\n    B2 --> B\n    A --> C\n    B --> C\n",
+        "renderOptions": {
+          "mergeEdges": false
+        },
+        "baselineRenderOptions": {},
+        "cue": "Baseline rejects mergeEdges; preserve that error and show its default control. After false, inspect distinct upper arrivals with six authored edges retained; lower natural convergence remains. Default base/head identity and edge ownership are independently checked.",
+        "captureLayout": true
+      },
+      {
+        "id": "bundling-state",
+        "title": "State shares the opt-out contract",
+        "source": "stateDiagram-v2\n  A --> B: one\n  A --> C: two\n  A --> D: three\n",
+        "renderOptions": {
+          "mergeEdges": false
+        },
+        "baselineRenderOptions": {},
+        "cue": "Inspect the three separate source seats in graphical State. Other families and terminal routing have separate applicability.",
+        "captureLayout": true
+      }
+    ]
   }
 ]
