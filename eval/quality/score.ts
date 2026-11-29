@@ -9,7 +9,7 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
  * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows. Ranked after crossings. */
 export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'sprawl'] as const
@@ -24,14 +24,15 @@ export interface Score extends Record<Finding, number> {
 }
 
 /** What the scorer reads besides the layout: the rendered SVG, for paint the
- * layout does not retain (icon and image glyphs); the painting of that render
+ * layout does not retain (icon and image glyphs, arrowhead markers and the
+ * rounded lines they sit on); the painting of that render
  * (eval/shared/painted-text.ts), for text covered by other text or by another
  * subject's mark in any family; and the source, for the authored direction
  * and Flowchart edge lengths. */
 export interface ScoreInput { svg?: string; painting?: Painting; source?: string }
 
-/** Families that paint an icon or image glyph inside a node beside its label.
- * The tools render the SVG only for these, to read the glyph boxes. */
+/** Families that paint an icon or image glyph inside a node beside its label:
+ * the scorer reads glyph boxes from the SVG only for these. */
 export const GLYPH_FAMILIES: ReadonlySet<string> = new Set(['flowchart', 'mindmap'])
 
 type Box = { x: number; y: number; w: number; h: number }
@@ -63,6 +64,89 @@ export function paintedGlyphs(svg: string): PaintedGlyph[] {
     }
   }
   return glyphs.filter(glyph => Object.values(glyph.box).every(Number.isFinite))
+}
+
+const numbers = (value: string) => (value.match(/[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number)
+
+/** The ink of each marker the SVG defines: how far its arrowhead reaches back
+ * from the point it is attached at, in marker units, toward the line's end
+ * (depth) and away from it, and its scale per stroke width. Markers drawn by a
+ * circle or an arc have no straight outline to read and are left out. */
+function markerDepths(svg: string): Map<string, { end: number; start: number; scale: number; units: 'strokeWidth' | 'userSpaceOnUse' }> {
+  const out = new Map<string, { end: number; start: number; scale: number; units: 'strokeWidth' | 'userSpaceOnUse' }>()
+  for (const [, open, body] of svg.matchAll(/<marker\b([^>]*)>([\s\S]*?)<\/marker>/g)) {
+    const ink = body!.match(/<(?:polygon|polyline)\b[^>]*\spoints="([^"]*)"|<path\b[^>]*\sd="([MLZ\d\s.,eE+-]*)"/)
+    const id = open!.match(/\sid="([^"]*)"/)?.[1], refX = attr(open!, 'refX')
+    const coords = ink ? numbers(ink[1] ?? ink[2]!) : []
+    if (!id || !Number.isFinite(refX) || coords.length < 4) continue
+    const xs = coords.filter((_, i) => i % 2 === 0)
+    const box = numbers(open!.match(/\sviewBox="([^"]*)"/)?.[1] ?? '')
+    const width = attr(open!, 'markerWidth'), height = attr(open!, 'markerHeight')
+    const scale = box.length === 4 && box[2]! > 0 && box[3]! > 0 ? Math.min(width / box[2]!, height / box[3]!) : 1
+    const reverse = /\sorient="auto-start-reverse"/.test(open!)
+    const back = refX - Math.min(...xs), ahead = Math.max(...xs) - refX
+    out.set(id, { end: back, start: reverse ? back : ahead, scale: Number.isFinite(scale) ? scale : 1, units: /\smarkerUnits="userSpaceOnUse"/.test(open!) ? 'userSpaceOnUse' : 'strokeWidth' })
+  }
+  return out
+}
+
+/** The vertices a line element draws, in order: polyline points, line ends,
+ * or the end point of each absolute path command (a curve's control points
+ * are not on the line). Relative or arc paths are not read. */
+function drawnVertices(tag: string): number[][] | undefined {
+  const points = tag.match(/\spoints="([^"]*)"/)?.[1]
+  if (points !== undefined) { const n = numbers(points); return n.length >= 4 ? Array.from({ length: n.length >> 1 }, (_, i) => [n[2 * i]!, n[2 * i + 1]!]) : undefined }
+  if (tag.startsWith('<line')) return [[attr(tag, 'x1'), attr(tag, 'y1')], [attr(tag, 'x2'), attr(tag, 'y2')]]
+  const d = tag.match(/\sd="([^"]*)"/)?.[1]
+  if (!d || /[^MLQCZ\d\s.,eE+-]/.test(d)) return undefined
+  return [...d.matchAll(/[MLQC]([^MLQCZ]*)/g)].map(match => numbers(match[1]!).slice(-2)).filter(pair => pair.length === 2)
+}
+
+/** Length of the straight run a line draws back from its end (or start): the
+ * collinear vertices walked back from the tip until the line turns. */
+function terminalRun(vertices: readonly number[][], start: boolean): number {
+  const pairs = start ? [...vertices].reverse() : vertices
+  const tip = pairs.at(-1)!
+  let k = pairs.length - 2
+  while (k >= 0 && Math.hypot(pairs[k]![0]! - tip[0]!, pairs[k]![1]! - tip[1]!) <= 0.01) k--
+  if (k < 0) return 0
+  const dx = pairs[k]![0]! - tip[0]!, dy = pairs[k]![1]! - tip[1]!, length = Math.hypot(dx, dy)
+  let run = 0
+  for (let i = k; i >= 0; i--) {
+    const x = pairs[i]![0]! - tip[0]!, y = pairs[i]![1]! - tip[1]!
+    if (Math.abs(x * dy - y * dx) / length > 1e-6) break
+    const along = (x * dx + y * dy) / length
+    if (along < run) break
+    run = along
+  }
+  return run
+}
+
+/** Slack (px) before an arrowhead counts as reaching past its line's turn. */
+const ARROWHEAD_SLACK = 0.5
+
+/** Arrowheads drawn on a bend: a line end whose straight terminal run is
+ * shorter than its marker's depth, so the head reaches back past the turn and
+ * points along neither leg. Read from the SVG: each marker's ink and refX give
+ * its depth, scaled by its viewBox and, for stroke-width units, by the line's
+ * stroke width. A line with no measurable terminal (a curve to its tip, an arc
+ * path, a circle marker) is not judged. */
+export function bentArrowheads(svg: string): number {
+  const markers = markerDepths(svg)
+  let count = 0
+  for (const [tag] of svg.matchAll(/<(?:path|polyline|line)\b[^>]*\smarker-(?:start|end)="[^"]*"[^>]*>/g)) {
+    let vertices: number[][] | undefined
+    for (const end of ['start', 'end'] as const) {
+      const marker = markers.get(tag.match(new RegExp(`\\smarker-${end}="url\\(#([^)]+)\\)"`))?.[1] ?? '')
+      if (!marker) continue
+      vertices ??= drawnVertices(tag)
+      if (!vertices || vertices.length < 2 || vertices.flat().some(n => !Number.isFinite(n))) break
+      const stroke = Number.parseFloat(tag.match(/\sstroke-width="([^"]*)"/)?.[1] ?? '')
+      const depth = marker[end] * marker.scale * (marker.units === 'userSpaceOnUse' ? 1 : Number.isFinite(stroke) ? stroke : 1)
+      if (depth > 0 && terminalRun(vertices, end === 'start') + ARROWHEAD_SLACK < depth) count++
+    }
+  }
+  return count
 }
 
 /** Route clearance (px): unrelated routes this close along a run read as one. */
@@ -465,6 +549,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     detachedCaptions: detachedCaptions(layout),
     borderRuns: q.routeClearance?.borderRuns ?? 0,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
+    bentArrowheads: input.svg ? bentArrowheads(input.svg) : 0,
     cornerEnds: q.routeClearance?.cornerEnds ?? 0,
     captionConflicts: q.labelConflicts?.total ?? 0,
     labelInkOverlaps: labelInkOverlaps(layout, input.svg && GLYPH_FAMILIES.has(layout.kind) ? paintedGlyphs(input.svg) : []),

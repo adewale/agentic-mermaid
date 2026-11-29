@@ -1,6 +1,6 @@
 // The quality scorer's same-target shared runs and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
-import { labelInkOverlaps, score, sameTargetRuns } from '../../eval/quality/score.ts'
+import { bentArrowheads, labelInkOverlaps, score, sameTargetRuns } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -41,6 +41,27 @@ test('label ink counts glyphs and routes over text, not pills or nodes', () => {
     ['route ending at the labelled node', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'N', path: [[30, -10], [30, 60]] }] }, [], 0],
     ['caption pill over another caption', { kind: 'flowchart', nodes: [], edges: [caption(100), caption(130)] }, [], 0],
   ] as const) expect([name, labelInkOverlaps(layout as unknown as RenderedLayout, glyphs)]).toEqual([name, expected])
+})
+
+// An arrowhead whose line turns closer to the tip than the head is deep sits
+// on the bend (mermaid#6131's 4px arrivals dropped 6px from a run under the
+// group title onto an 8px head). The depth is the marker's own ink back from
+// refX, scaled by its viewBox and, in stroke-width units, by the stroke; a
+// rounded corner ends the straight run where its curve starts.
+test('an arrowhead on a bend is a terminal run shorter than the marker depth', () => {
+  const svg = (line: string) => `<svg><defs>
+    <marker id="fixed" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 4, 0 8" /></marker>
+    <marker id="scaled" markerWidth="16" markerHeight="12" refX="13" refY="6" orient="auto-start-reverse" viewBox="0 0 8 6"><polygon points="7 1, 13 6, 7 11, 1 6" /></marker>
+    <marker id="dot" markerWidth="8" markerHeight="8" refX="4" refY="4"><circle cx="4" cy="4" r="3" /></marker>
+  </defs>${line}</svg>`
+  for (const [name, line, expected] of [
+    ['6px drop onto an 8px head', '<polyline points="0,0 0,50 40,50 40,56" stroke-width="4px" marker-end="url(#fixed)" />', 1],
+    ['10px drop onto an 8px head', '<polyline points="0,0 0,50 40,50 40,60" marker-end="url(#fixed)" />', 0],
+    ['collinear waypoints extend the run', '<polyline points="0,0 0,50 40,50 40,54 40,60" marker-end="url(#fixed)" />', 0],
+    ['rounded corner ends the run where it starts', '<path d="M0,0 L0,46 Q0,50 4,50 L10,50" marker-end="url(#fixed)" />', 1],
+    ['viewBox and stroke scale a start marker', '<polyline points="0,20 0,0 40,0" stroke-width="1" marker-start="url(#scaled)" />', 1],
+    ['circle marker has no depth to read', '<polyline points="0,0 0,50 40,50 40,52" marker-end="url(#dot)" />', 0],
+  ] as const) expect([name, bentArrowheads(svg(line))]).toEqual([name, expected])
 })
 
 // Text covered by other text, or drawn over another subject's mark, read from

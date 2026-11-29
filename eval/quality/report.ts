@@ -4,7 +4,8 @@
 // Lays out every real diagram (docs corpus + fixtures from user issues) on this
 // checkout and lists each one with a reader-visible defect: a layout error, a
 // lost certification, unrelated routes that touch or share a run, a run along
-// a node's border, a terminal shaft too short for its arrowhead, an arrow end
+// a node's border, a terminal shaft too short for its arrowhead, an arrowhead
+// drawn on a bend, an arrow end
 // at a corner, a caption conflict, label text covered by other ink, text drawn
 // over other text or over another subject's mark (any family), or a
 // placement defect (siblings split across ranks, flow drawn along the wrong
