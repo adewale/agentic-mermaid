@@ -19,7 +19,6 @@ export interface ExactJsonRpcId { sentinel: string; raw: string }
  */
 export function preserveExactJsonRpcIds(body: string, options: { cancellationTarget?: boolean } = {}): { body: string; ids: ExactJsonRpcId[] } {
   const candidates: Array<{ raw: string; start: number; end: number }> = []
-  const strings = new Set<string>()
   const stack: Array<{ kind: '{' | '['; key?: string }> = []
   let property: string | undefined
   let i = 0
@@ -36,14 +35,14 @@ export function preserveExactJsonRpcIds(body: string, options: { cancellationTar
     const ch = body[i]!
     if (ch === '"') {
       const end = stringEnd(i)
-      let key: unknown
-      try { key = JSON.parse(body.slice(i, end)) } catch { i = end; continue }
-      if (typeof key === 'string') strings.add(key)
-      const rpcObject = (stack.length === 1 && stack[0]!.kind === '{')
-        || (stack.length === 2 && stack[0]!.kind === '[' && stack[1]!.kind === '{')
       let cursor = end
       while (/\s/.test(body[cursor] ?? '')) cursor++
-      if (body[cursor] === ':') property = typeof key === 'string' ? key : undefined
+      if (body[cursor] !== ':') { i = end; continue }
+      let key: unknown
+      try { key = JSON.parse(body.slice(i, end)) } catch { i = end; continue }
+      const rpcObject = (stack.length === 1 && stack[0]!.kind === '{')
+        || (stack.length === 2 && stack[0]!.kind === '[' && stack[1]!.kind === '{')
+      property = typeof key === 'string' ? key : undefined
       const cancellationTarget = options.cancellationTarget && stack.length === 2
         && stack[0]!.kind === '{' && stack[1]!.kind === '{' && stack[1]!.key === 'params' && key === 'requestId'
       if (((rpcObject && key === 'id') || cancellationTarget) && body[cursor] === ':') {
@@ -61,8 +60,20 @@ export function preserveExactJsonRpcIds(body: string, options: { cancellationTar
     else if (ch === '}' || ch === ']') stack.pop()
     i++
   }
-  // Decode every string before choosing sentinels, including strings after a
-  // duplicate ID field; JSON's final value must never inherit an earlier ID.
+  if (candidates.length === 0) return { body, ids: [] }
+  // Only protected IDs need collision checks. Include decoded strings before
+  // and after duplicate fields without retaining unrelated application text.
+  const strings = new Set<string>()
+  const prefix = '__agentic_mermaid_exact_id_'
+  for (let cursor = 0; cursor < body.length; cursor++) {
+    if (body[cursor] !== '"') continue
+    const end = stringEnd(cursor)
+    try {
+      const value: unknown = JSON.parse(body.slice(cursor, end))
+      if (typeof value === 'string' && value.startsWith(prefix)) strings.add(value)
+    } catch {}
+    cursor = end - 1
+  }
   const replacements = candidates.map((candidate, index) => {
     let sentinel = `__agentic_mermaid_exact_id_${index}__`
     while (body.includes(sentinel) || strings.has(sentinel)) sentinel += '_'
