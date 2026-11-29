@@ -14,6 +14,7 @@ import { nodePaintBounds } from '../../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, terminalHookLength } from '../route-geometry.ts'
+import { captionRidesRun, shiftLabel } from '../route-values.ts'
 
 /** Make room for a parent without changing any disconnected tree internally.
  * This is a bounded cross-axis packing proposal over complete painted supports;
@@ -307,6 +308,10 @@ function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNo
     points[at(0)]![f.cross] += delta
     points[at(0)]![f.main] = face(now, outward)
     points[at(1)]![f.cross] += delta
+    // A caption riding the moved run follows it (captionRidesRun), as one on
+    // the pushed run across the flow follows that run along the flow.
+    const ridesEnd = captionRidesRun(edge, edge.points, Math.min(at(0), at(1)), Math.max(at(0), at(1)), f.cross)
+    let ridesTurn = false
     if ((turn[f.main] - level) * outward < 0) {
       // The pushed level may not pass the route's next turn, nor lay its run
       // across the flow on another route's (official usecase.md#4's actors,
@@ -318,10 +323,13 @@ function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNo
           && Math.min(hi, Math.max(p[f.cross], q[f.cross])) - Math.max(lo, Math.min(p[f.cross], q[f.cross])) > 0.5
       }))
       if ((after[f.main] - level) * outward <= 0 || alongside) continue
+      ridesTurn = captionRidesRun(edge, edge.points, Math.min(at(1), at(2)), Math.max(at(1), at(2)), f.main)
       points[at(1)]![f.main] = level
       points[at(2)]![f.main] = level
     }
     edge.points = points
+    if (ridesEnd) shiftLabel(edge, f.cross, delta)
+    if (ridesTurn) shiftLabel(edge, f.main, level - turn[f.main])
   }
 }
 

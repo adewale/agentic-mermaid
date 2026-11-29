@@ -416,6 +416,35 @@ H --> T["t"]`
     expect(edges).toEqual(edgeBefore)
   })
 
+  // Reduced from the corner-case gate's mixed-label fan-in #18: re-anchoring
+  // a resized peer's flow-side end moved the caption's run (and its pushed
+  // hook) but left the caption behind, off its route or inside the grown box.
+  test.each([
+    { run: 'terminal run moved across the flow', narrow: { y: 0, height: 36 }, points: [[170, 36], [170, 110], [130, 110], [130, 140]], label: [170, 70], rides: [0, 1] },
+    { run: 'hook pushed along the flow', narrow: { y: 8, height: 20 }, points: [[170, 28], [170, 34], [130, 34], [130, 140]], label: [150, 34], rides: [1, 2] },
+  ] as const)('a re-anchored peer end carries the caption on its $run', ({ narrow, points, label, rides }) => {
+    const graph = parseMermaid('flowchart TD\nWide --> Hub\nNarrow -->|ok| Hub')
+    const nodes: PositionedNode[] = [
+      { id: 'Wide', label: 'Wide', shape: 'rectangle', x: 0, y: 0, width: 100, height: 36 },
+      { id: 'Narrow', label: 'Narrow', shape: 'rectangle', x: 140, width: 60, ...narrow },
+      { id: 'Hub', label: 'Hub', shape: 'rectangle', x: 90, y: 140, width: 60, height: 36 },
+    ]
+    const edges: PositionedEdge[] = [
+      { ...graph.edges[0]!, points: [{ x: 50, y: 36 }, { x: 50, y: 100 }, { x: 110, y: 100 }, { x: 110, y: 140 }] },
+      { ...graph.edges[1]!, points: points.map(([x, y]) => ({ x, y })), labelPosition: { x: label[0], y: label[1] } },
+    ]
+    equalizePeerNodeDimensions(nodes, edges, [], graph, resolveRenderStyle({}))
+    const route = edges[1]!.points, caption = edges[1]!.labelPosition!
+    const a = route[rides[0]]!, b = route[rides[1]]!, before = { x: points[rides[0]][0], y: points[rides[0]][1] }
+    // The run moved, and the caption stays on it at its place along it.
+    expect(a).not.toEqual(before)
+    const along = a.x === b.x ? 'y' : 'x', across = along === 'x' ? 'y' : 'x'
+    expect(caption[across]).toBe(a[across])
+    expect(caption[along]).toBe(label[along === 'x' ? 0 : 1])
+    expect(caption[along]).toBeGreaterThanOrEqual(Math.min(a[along], b[along]))
+    expect(caption[along]).toBeLessThanOrEqual(Math.max(a[along], b[along]))
+  })
+
   test('dense parallel labels preserve authored routes without buying outer symmetry with crossings', () => {
     const g = layout(N_DENSE_LABELS)
     const z = node(g, 'Z')
