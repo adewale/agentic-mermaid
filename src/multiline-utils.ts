@@ -42,7 +42,8 @@ export function normalizePlainLabel(label: string, escapedLineBreaks = true): st
   // Strip surrounding double quotes (Mermaid uses them for special chars in labels)
   const unquoted = label.startsWith('"') && label.endsWith('"') ? label.slice(1, -1) : label
   const broken = breakLineTags(unquoted)
-  return (escapedLineBreaks ? broken.replace(/\\n/g, '\n') : broken)
+  // An escaped `\n` is a break spelling too, so its blanks go as `<br>`'s do.
+  return (escapedLineBreaks ? broken.replace(/ *\\n */g, '\n') : broken)
     .replace(/<\/?(?:sub|sup|small|mark)\s*>/gi, '')
 }
 
