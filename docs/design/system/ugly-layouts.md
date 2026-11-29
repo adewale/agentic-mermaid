@@ -166,18 +166,15 @@ seconds over the real diagrams.
 
 Hard findings under a look are listed apart and do not fail the command until
 the defects they name are fixed; `--strict-looks` makes them fail. At
-65fe0379b they are:
+65fe0379b they named official Block #0 and #22, Usecase #4, mermaid#5060,
+mermaid#4790, beautiful-mermaid#64, frankenmermaid#14, nullean/mermaider#49,
+mermaid-v13#674 and xmiksay/mermaid#397. All but two are fixed (each fix's
+commit names its look); the two that remain are:
 
 | Look | Diagram | Finding |
 |---|---|---|
-| accessible-high-contrast | official Block #0, #22 | `edge-along-own-border`: C --> D along D's top and round its corner |
-| accessible-high-contrast, status-dashboard | frankenmermaid#14 | `diagonal-segment`: three routes with a long, slightly sloped run (13px over 2,800px) |
-| accessible-high-contrast | nullean/mermaider#49 | `text-over-text`: two edge captions over each other |
-| status-dashboard | official Usecase #4, mermaid#5060 | `edge-along-own-border` |
-| publication-figure | beautiful-mermaid#64, mermaid#5060 | `edge-along-own-border` |
-| look:tufte | mermaid-v13#674 (agentflow markers), xmiksay/mermaid#397 | `hitch`: a 2.7px and a 5.3px jog on a clear lane |
-| chalkboard | official Block #0, #22 | `edge-along-own-border` |
-| chalkboard | mermaid#4790 | `foreignGroupPass`: a route through an unrelated group |
+| look:tufte | mermaid-v13#674 (agentflow markers) | `hitch`: Act --> LLM API keeps a 2.7px jog. Act's right side is a hexagon's slanted point, which the straightener does not take as a lane (`seatArrivalsOnSourceLanes`); the detector reads a clear straight lane there |
+| look:tufte | xmiksay/mermaid#397 | `hitch`: cases --> intel keeps a 5.3px jog where its outer route meets zone-2's border port; no pass removes a jog more than one segment from the route's end |
 
 Current diagram, format, and adapter totals are deliberately not copied into
 this prose: `bun run audit:ugly -- --json` is the live receipt. Its `coverage`
