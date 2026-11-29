@@ -313,8 +313,10 @@ describe('route proposal crossing consistency', () => {
     const blocked = () => directLaneBlockers(edge, lane, 20, high, ctx, axis)
     expect(blocked()).toContainEqual({ kind: 'group-header', id: 'G' })
     expect(straightLaneFor(edge, source, target, ctx, axis)).toBeNull()
-    // Exact exterior contact and a lane on the header boundary stay legal.
-    expect(directLaneBlockers(edge, horizontal ? group.y : group.x, 20, high, ctx, axis)).toEqual([])
+    // Exact exterior contact and a lane on the header boundary stay legal for
+    // the header; a lane along the frame of a group holding neither end is
+    // too close to that frame (mermaid#4790 in chalkboard).
+    expect(directLaneBlockers(edge, horizontal ? group.y : group.x, 20, high, ctx, axis)).toEqual(ancestor ? [] : [{ kind: 'node', id: 'G' }])
     expect(directLaneBlockers(edge, lane, 80, 100, ctx, axis)).toEqual([])
     if (!ancestor) {
       const dx = horizontal ? 0 : 300, dy = horizontal ? 100 : 0
@@ -324,7 +326,8 @@ describe('route proposal crossing consistency', () => {
       expect(straightLaneFor(edge, source, target, ctx, axis)).toBeNull()
     }
     group.headerHeight = 0
-    expect(blocked()).toEqual([])
+    // Without a band the lane still runs through G, which holds neither end.
+    expect(blocked()).toEqual(ancestor ? [] : [{ kind: 'node', id: 'G' }])
     group.headerHeight = 28; group.concurrencyRegion = true
     expect(blocked()).toEqual([])
     delete group.concurrencyRegion

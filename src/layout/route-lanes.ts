@@ -237,6 +237,35 @@ function collectLaneBlockers(
       return false
     }
     for (const group of ctx.groups) if (headerBlocks(group)) return true
+    // Nor may it run through a group that holds neither end, or along its
+    // frame within the lane clearance: it would read as entering that group
+    // (foreignGroupPass) or as its outline. In chalkboard mermaid#4790's
+    // Service2 --> Database1 straightened 1px inside Service3's frame. A lane
+    // ending at the frame crosses it, which is not this check's to refuse.
+    // The frame stands as a node; State concurrency regions draw no frame
+    // and bound no route.
+    const box = (id: string, groups: readonly PositionedGroup[]): { x: number; y: number; width: number; height: number } | undefined => {
+      for (const group of groups) {
+        if (group.id === id) return group
+        const found = box(id, group.children)
+        if (found) return found
+      }
+      return undefined
+    }
+    const ends = [edge.source, edge.target].map(id => ctx.nodes.find(node => node.id === id) ?? box(id, ctx.groups!)).filter(end => end !== undefined)
+    const holds = (group: PositionedGroup, end: { x: number; y: number; width: number; height: number }): boolean => {
+      const x = end.x + end.width / 2, y = end.y + end.height / 2
+      return x > group.x && x < group.x + group.width && y > group.y && y < group.y + group.height
+    }
+    const foreignPass = (group: PositionedGroup): boolean => {
+      if (ends.some(end => holds(group, end))) return group.children.some(foreignPass)
+      const crossLo = axis.cross === 'x' ? group.x : group.y, crossHi = crossLo + (axis.cross === 'x' ? group.width : group.height)
+      const frameLo = (axis.main === 'x' ? group.x : group.y) + 1, frameHi = frameLo - 2 + (axis.main === 'x' ? group.width : group.height)
+      if (group.concurrencyRegion || c <= crossLo - CLEARANCE || c >= crossHi + CLEARANCE || Math.min(mainHi, frameHi) - Math.max(mainLo, frameLo) <= EPS) return false
+      if (!firstOnly) blockers!.push({ kind: 'node', id: group.id })
+      return true
+    }
+    for (const group of ctx.groups) if (foreignPass(group) && firstOnly) return true
   }
 
   const channels = ctx.routeChannelGeometry
