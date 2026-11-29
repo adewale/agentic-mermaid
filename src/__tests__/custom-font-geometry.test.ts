@@ -87,7 +87,7 @@ describe('deterministic custom-font geometry', () => {
     }
   })
 
-  test.each(['monospace', 'ui-monospace', 'Share Tech Mono'])('local %s paints the bundled monospace glyphs, not the global face', fontFamily => {
+  test.each(['monospace', 'ui-monospace', 'Share Tech Mono', 'var(--missing, monospace)', 'var(--missing, var(--other, monospace))'])('local %s paints the bundled monospace glyphs, not the global face', fontFamily => {
     const source = `flowchart TB\nA[WWWWIIII] --> B[WWWWIIII]\nstyle A font-family:${fontFamily}`
     const options = { font: 'Inter', embedFontImport: false }
     const svg = renderMermaidSVG(source, options)

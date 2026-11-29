@@ -1,3 +1,7 @@
+import { serializeMermaid } from '../agent/serialize.ts'
+import { verifyMermaid } from '../agent/verify.ts'
+import { projectUsecaseGraph } from '../usecase/graph.ts'
+import { resolveNodeInlineStyle } from '../color-resolver.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
 import {
@@ -218,6 +222,55 @@ describe('trusted host pixel measurement profiles', () => {
     expect(Math.hypot(96, 8.45)).toBeLessThan(radius)
     expect(result.svg).toContain('textLength="192"')
     expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  })
+
+  test.each([
+    ['Flowchart', 'flowchart TB\nA[HHHiiii] --> B[HHHiiii]'],
+    ['State', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B'],
+    ['Agentflow', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]'],
+    ['Usecase', 'usecase-beta\nA("HHHiiii")\nB("HHHiiii")\nA --> B'],
+  ])('%s local CSS values inherit captured diagram metrics or disclose a bounded projection', (_family, base) => {
+    for (const value of ['inherit', 'unset', 'revert', 'revert-layer', 'var(--font)', 'var(--font, Caveat)', 'initial', 'var(--external-font)']) {
+      const inputs: ProfileTextMeasurementInput[] = []
+      const renderer = createMermaidRenderer({ textMeasurement: profile(input => {
+        inputs.push(input)
+        return input.text.length * (input.fontFamily === 'Share Tech Mono' ? 17 : 3)
+      }) })
+      const sourceValue = _family === 'Usecase' ? value.replaceAll(',', '\\,') : value
+      const source = `${base}\nclassDef local font-family:Inter\nclass A local\nstyle A font-family:${sourceValue}`
+      const result = renderer.renderMermaidSVGWithReceipt(source, { style: { font: 'Share Tech Mono' } })
+      const labels = inputs.filter(input => input.text === 'HHHiiii')
+      expect({ value, faces: [...new Set(labels.map(input => input.fontFamily))] }).toEqual({ value, faces: ['Share Tech Mono'] })
+      expect(new Set(labels.map(input => input.monospace)).size).toBe(1)
+      expect(result.svg.match(/textLength="119"/g)).toHaveLength(2)
+      expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+      const checked = verifyMermaid(source, { renderOptions: { font: 'Share Tech Mono' } })
+      expect(checked.warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection')).toBe(value === 'initial' || value === 'var(--external-font)')
+    }
+  })
+
+  test('Usecase family lists preserve declaration boundaries for direct/class and serialized source', () => {
+    const family = "'Primary Face', 'Second Face', monospace"
+    const declarations = [`font-family:${family}`, 'fill:rgba(10,20,30,0.5)', 'color:rgb(1,2,3)']
+    const styles = declarations.map(value => value.replaceAll(',', '\\,')).join(',')
+    for (const directive of [`style A ${styles}`, `classDef local ${styles}\nclass A local`]) {
+      const source = `usecase-beta\nactor A("HHHiiii")\nB("Control")\nA --> B\n${directive}`
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw Error('Expected Usecase source')
+      expect(resolveNodeInlineStyle('A', projectUsecaseGraph(parsed.value.body))).toMatchObject({ 'font-family': family, fill: 'rgba(10,20,30,0.5)', color: 'rgb(1,2,3)' })
+      const inputs: ProfileTextMeasurementInput[] = []
+      const renderer = createMermaidRenderer({ textMeasurement: profile(input => {
+        inputs.push(input)
+        return input.text.length * (input.fontFamily === family ? 17 : 3)
+      }) })
+      for (const input of [source, parsed.value, serializeMermaid(parsed.value)]) {
+        inputs.length = 0
+        const result = renderer.renderMermaidSVGWithReceipt(input)
+        expect(inputs.some(value => value.text === 'HHHiiii' && value.fontFamily === family)).toBe(true)
+        expect(result.svg).toContain('textLength="119"')
+        expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+      }
+    }
   })
 
   test('custom shaping widths and negative tracking use one measured band', () => {
