@@ -1,11 +1,12 @@
 import type { FlowchartImageFrame } from './types.ts'
 
 // ============================================================================
-// Flowchart image nodes (`A@{ img: "…", label: "…", pos, w, h, constraint }`).
+// Flowchart image and icon nodes (`A@{ img: "…", label: "…", pos, w, h,
+// constraint }`, `A@{ icon: "…", form, label: "…", pos, h }`).
 //
-// One owner for the box an image node reserves: the picture area and the
-// label are stacked, never overlapped, and node sizing, label placement and
-// the public label bounds all read this geometry.
+// One owner for the box a media node reserves: the picture or icon area and
+// the label are stacked, never overlapped, and node sizing, label placement,
+// the drawn media and the public label bounds all read this geometry.
 // ============================================================================
 
 /** Picture side used when the author gives neither `w` nor `h`. The renderer
@@ -37,6 +38,17 @@ export function flowchartImageFrame(entries: ReadonlyMap<string, unknown>): Flow
     pos: pos === 't' ? 't' : 'b',
     constraint: constraint === 'on' ? 'on' : 'off',
   }
+}
+
+/** Icon side when the author gives no `w`/`h`; upstream's icon shapes use it. */
+export const DEFAULT_FLOWCHART_ICON_SIZE = 48
+
+/** Read an icon node's square area from its metadata as upstream sizes the
+ * icon: the larger of `w` and `h`, each defaulting to 48. `pos: t` puts the
+ * label above the icon; anything else below. */
+export function flowchartIconFrame(entries: ReadonlyMap<string, unknown>): FlowchartImageFrame {
+  const size = Math.max(imageDimension(entries.get('w')) ?? DEFAULT_FLOWCHART_ICON_SIZE, imageDimension(entries.get('h')) ?? DEFAULT_FLOWCHART_ICON_SIZE)
+  return { width: size, height: size, pos: String(entries.get('pos') ?? '').trim() === 't' ? 't' : 'b', constraint: 'on' }
 }
 
 /** An empty label (`label: ""`) measures one blank line; it takes no room. */

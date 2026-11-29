@@ -131,6 +131,11 @@ Upstream schema verified 2026-07-10
   `w`×`h` picture area stacked with the label (label above for `pos: t`,
   below otherwise). No security mode emits `<image>`, so the area holds a
   placeholder and verify reports `flowchart_image_placeholder`.
+- Icon nodes share that geometry: the icon area is a square of the larger of
+  `w` and `h` (each 48 when absent), stacked with the label on the `pos`
+  side. A bundled glyph fills the square; an unregistered icon's fallback
+  token sits at its centre. Like a picture, the icon and its label are one
+  stack inside the node's `form` shape, where Mermaid frames only the icon.
 - Ops: `set_shape` (and `add_node.shape`) accept both geometry names and any
   documented v11 name/alias; v11 names set `semanticShape`/`authoredShape`,
   geometry names clear them.

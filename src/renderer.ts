@@ -590,9 +590,14 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
 }
 
 function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode, ink: string, style: ResolvedRenderStyle): T | null {
-  const size = Math.min(28, node.height * 0.4)
-  const cx = node.x + node.width / 2
-  const y = node.y + 6
+  // An icon fills the square area its node reserved beside the label; a node
+  // built without that area keeps the small icon at its top edge.
+  const area = node.icon && node.imageFrame
+    ? flowchartImagePlacement(node, node.imageFrame, node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')).image
+    : undefined
+  const size = area ? Math.min(area.width, area.height) : Math.min(28, node.height * 0.4)
+  const cx = area ? area.x + area.width / 2 : node.x + node.width / 2
+  const y = area ? area.y + (area.height - size) / 2 : node.y + 6
   if (node.icon) {
     const glyph = resolveMindmapIcon(node.icon)
     if (glyph) {
@@ -607,7 +612,8 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
     const token = iconFallbackToken(node.icon)
     return marks.text({ id: `node:${node.id}:icon`, role: 'icon', owner: { id: node.id, role: 'node' }, text: token,
       block: node.iconFallbackBlock,
-      x: cx, y: y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
+      // The token's line is centred in the area (its baseline 0.35em below).
+      x: cx, y: area ? y + size / 2 + 10 * 0.35 : y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
       attributes: { className: 'flowchart-icon-fallback', data: { icon: node.icon } } })
   }
   if (node.image && node.imageFrame) {
@@ -680,7 +686,7 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text
   const cx = node.x + node.width / 2
-  const cy = node.image && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
+  const cy = (node.image || node.icon) && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
 
   return marks.text({
     id: `node-label:${node.id}`,

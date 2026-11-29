@@ -30,8 +30,8 @@ export function retainedLabelGeometry(block: PixelTextBlock | undefined, x: numb
 function node(n: PositionedNode): RenderedLayoutNode {
   // Nodes, routes, and retained text share positioned precision so public and
   // internal quality predicates use the same physical evidence.
-  // An image node's label sits beside its reserved picture area, not centred.
-  const labelY = n.image && n.imageFrame && n.labelBlock ? flowchartImagePlacement(n, n.imageFrame, n.labelBlock).labelCenterY : n.y + n.height / 2
+  // An image or icon node's label sits beside its reserved media area, not centred.
+  const labelY = (n.image || n.icon) && n.imageFrame && n.labelBlock ? flowchartImagePlacement(n, n.imageFrame, n.labelBlock).labelCenterY : n.y + n.height / 2
   return { id: n.id, x: toFinite(n.x), y: toFinite(n.y), w: toFinite(n.width), h: toFinite(n.height), shape: n.shape, label: n.label, ...retainedLabelGeometry(n.labelBlock, n.x + n.width / 2, labelY, n) }
 }
 

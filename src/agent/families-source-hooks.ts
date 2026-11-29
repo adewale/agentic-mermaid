@@ -12,6 +12,7 @@ import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
 import { withBodyTitleMeta } from './body-title-meta.ts'
 import { EVENTMODELING_SOURCE_HOOKS } from './eventmodeling-body.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
+import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { C4AmbiguousArgumentError, parseC4Diagram } from '../c4/parser.ts'
 import { buildC4SourceMap, lintC4, parseC4Body, renderC4 } from './c4-body.ts'
 
@@ -120,10 +121,22 @@ function extractFlowchartLabels(source: string): ExtractedLabel[] {
   const out: ExtractedLabel[] = []
   const lines = source.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!.trim()
+    let raw = lines[i]!.trim()
     if (!raw || raw.startsWith('%%')) continue
     const idMatch = raw.match(/^([A-Za-z_][\w-]*)/)
     const target = idMatch ? idMatch[1]! : `line${i + 1}`
+    // A node's `@{…}` metadata block is not its label: only its `label` field
+    // is drawn (an image or icon node keeps the whole diagram opaque here).
+    const metadataOpen = /@\s*\{/g
+    for (let match = metadataOpen.exec(raw); match; match = metadataOpen.exec(raw)) {
+      const block = readMetadataBlock(raw, match.index + match[0].length - 1, 'flowchart')
+      if (!block.ok) continue
+      const label = metadataText(block.entries.get('label'))?.trim()
+      const owner = raw.slice(0, match.index).match(/([A-Za-z_][\w-]*)\s*$/)?.[1] ?? target
+      if (label) out.push({ text: label, target: owner })
+      raw = raw.slice(0, match.index) + ' '.repeat(block.end + 1 - match.index) + raw.slice(block.end + 1)
+      metadataOpen.lastIndex = block.end + 1
+    }
     for (const m of raw.matchAll(FLOWCHART_LABEL_RE)) {
       let text = (m[1] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? m[8] ?? '').trim()
       // A quoted "`…`" is a markdown string: its backticks are delimiters,

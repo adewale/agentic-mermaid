@@ -210,6 +210,8 @@ describe('flowchart image nodes reserve a picture area beside the label', () => 
       expect(verify.ok).toBe(true)
       // verify says the picture was not embedded, once per image node.
       expect(verify.warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_image_placeholder')).toHaveLength(Object.keys(c.nodes).length)
+      // The label cap measures the drawn label, not the whole metadata block.
+      expect(verify.warnings.filter(w => w.code === 'LABEL_OVERFLOW')).toEqual([])
       for (const security of ['default', 'strict'] as const) {
         const svg = renderMermaidSVG(c.source, { security, embedFontImport: false })
         // No security mode admits an `<image>`: the authored URL stays inert data.
@@ -245,6 +247,71 @@ describe('flowchart image nodes reserve a picture area beside the label', () => 
           if (expected.labelOnTop) expect(label.y + label.h).toBeLessThanOrEqual(frame.y)
           else expect(frame.y + frame.h).toBeLessThanOrEqual(label.y)
         }
+      }
+    })
+  }
+})
+
+// Icon nodes (official example #68 and the forms Mermaid documents). The icon
+// is a square of the larger of `w`/`h` (each 48 when absent), stacked with the
+// label on the `pos` side like a picture; it never draws over the label.
+const ICON_NODE_CASES = [
+  {
+    name: 'official example: unregistered icon, label on top',
+    source: 'flowchart TD\n    A@{ icon: "fa:user", form: "square", label: "User Icon", pos: "t", h: 60 }\n',
+    nodes: { A: { label: 'User Icon', size: 60, labelOnTop: true } },
+  },
+  {
+    name: 'bundled glyph in a circle, inline on an edge, label below',
+    source: 'flowchart LR\n  A[Start] --> B@{ icon: "fa fa-book", form: "circle", label: "Read the docs" }\n',
+    nodes: { B: { label: 'Read the docs', size: 48, labelOnTop: false } },
+  },
+  {
+    name: 'small h keeps the default size, two-line label, rounded',
+    source: 'flowchart TD\n  C@{ icon: "fa:fa-car", form: "rounded", label: "A rounded icon<br/>two lines", h: 32 }\n',
+    nodes: { C: { label: 'A rounded icontwo lines', size: 48, labelOnTop: false } },
+  },
+] as const
+
+describe('flowchart icon nodes reserve an icon area beside the label', () => {
+  for (const c of ICON_NODE_CASES) {
+    test(c.name, () => {
+      const verify = verifyMermaid(c.source)
+      expect(verify.ok).toBe(true)
+      expect(verify.warnings.filter(w => w.code === 'LABEL_OVERFLOW')).toEqual([])
+      const svg = renderMermaidSVG(c.source, { embedFontImport: false })
+      for (const [id, expected] of Object.entries(c.nodes)) {
+        const node = verify.layout.nodes.find(n => n.id === id)!
+        const nodeBox: Box = { x: node.x, y: node.y, w: node.w, h: node.h }
+        const group = new RegExp(`<g class="node" data-id="${id}"[\\s\\S]*?\\n</g>`).exec(svg)![0]
+        // The drawn icon: a bundled glyph is a 24-unit path scaled to the
+        // area; an unregistered icon's fallback token is centred in it.
+        let icon: Box
+        let afterIcon: string
+        const glyph = /<g class="flowchart-icon"[^>]*transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)"[^>]*>/.exec(group)
+        if (glyph) {
+          const side = 24 * Number(glyph[3])
+          icon = { x: Number(glyph[1]), y: Number(glyph[2]), w: side, h: side }
+          expect(side).toBeCloseTo(expected.size, 6)
+          afterIcon = group.slice(group.indexOf('</g>', group.indexOf(glyph[0])) + 4)
+        } else {
+          const token = /<text\b[^>]*class="flowchart-icon-fallback"[^>]*>[\s\S]*?<\/text>/.exec(group)![0]
+          const width = numberAttr(token, 'textLength'), baseline = numberAttr(token, 'y')
+          icon = { x: numberAttr(token, 'x') - width / 2, y: baseline - 10, w: width, h: 13 }
+          afterIcon = group.slice(group.indexOf(token) + token.length)
+        }
+        expect(inside(icon, nodeBox)).toBe(true)
+        // The node reserves the whole icon square beside the label.
+        const label = node.labelBounds!
+        expect(node.h).toBeGreaterThanOrEqual(expected.size + label.h)
+        expect(inside(label, nodeBox)).toBe(true)
+        const text = /<text\b[^>]*>[\s\S]*?<\/text>/.exec(afterIcon)![0]
+        expect(text.replace(/<[^>]*>/g, '')).toBe(expected.label)
+        const textY = numberAttr(text, 'y')
+        expect(textY).toBeGreaterThan(label.y)
+        expect(textY).toBeLessThan(label.y + label.h)
+        if (expected.labelOnTop) expect(label.y + label.h).toBeLessThanOrEqual(icon.y)
+        else expect(icon.y + icon.h).toBeLessThanOrEqual(label.y)
       }
     })
   }

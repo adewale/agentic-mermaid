@@ -76,7 +76,7 @@ export interface MermaidNode {
   icon?: string
   /** Authored image URL retained as inert data; the renderer never fetches it. */
   image?: string
-  /** The area an image node reserves for its picture beside its label. */
+  /** The area an image or icon node reserves for its media beside its label. */
   imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
   /** Safe inert interaction metadata; callbacks and unsafe schemes never enter SVG. */
