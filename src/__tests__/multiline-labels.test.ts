@@ -12,6 +12,8 @@ import { describe, it, expect } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseMermaid } from '../parser.ts'
+import { renderMultilineText } from '../multiline-utils.ts'
+import { preparePixelText } from '../shared/prepared-text.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { parseErDiagram } from '../er/parser.ts'
@@ -886,5 +888,18 @@ describe('measureMultilineText – properties over random labels', () => {
       }),
       fcParameters({ numRuns: 400 }),
     )
+  })
+})
+
+describe('prepared text anchor', () => {
+  // The writer reads the anchor from its own attribute string. An attribute
+  // whose name merely ends in text-anchor (data-text-anchor) is not the
+  // anchor, so it must not move the prepared fragments.
+  it('reads text-anchor only from the attribute of that name', () => {
+    const block = preparePixelText('Wide label', { fontSize: 14, fontWeight: 400, letterSpacing: 1 })
+    const plain = renderMultilineText(block, 100, 50, 14, 'text-anchor="middle"')
+    for (const decoy of ['data-text-anchor="end" text-anchor="middle"', 'x-text-anchor="start" text-anchor="middle"']) {
+      expect(renderMultilineText(block, 100, 50, 14, decoy).replace(/ (?:data|x)-text-anchor="[^"]*"/, '')).toBe(plain)
+    }
   })
 })

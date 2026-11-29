@@ -214,16 +214,19 @@ export function renderMultilineText(
   const value = block ? block.text : text as string
   const lines = block ? block.lines : value.split('\n')
   const display = block?.prepared.display ?? (literalText ? 'literal' : 'formatted')
-  const anchor = attrs.match(/\btext-anchor="([^"]*)"/)?.[1] ?? 'start'
+  // Attribute names are matched whole: `\b` would also match the tail of
+  // `data-text-anchor`, which is not the anchor.
+  const anchor = attrs.match(/(?:^|\s)text-anchor="([^"]*)"/)?.[1] ?? 'start'
+  const hasAttribute = (name: string): boolean => new RegExp(`(?:^|\\s)${name}=`).test(attrs)
   const nativeShaping = block && /[^\x20-\x7e]/u.test(block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join(''))
   const fragmented = block && (block.letterSpacing !== 0 || nativeShaping)
   const renderLine = (line: string, index: number) => block
     ? renderPreparedLine(block, index, cx, anchor)
     : renderDisplayLine(line, display)
-  const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !attrs.includes('data-literal-text=')
+  const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !hasAttribute('data-literal-text')
   if (literal) attrs += ' data-literal-text="true"'
   const visible = block ? block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join('\n') : displayText(value, display)
-  const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !attrs.includes('xml:space=')
+  const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !hasAttribute('xml:space')
   if (preserve) attrs += ' xml:space="preserve"'
   if (block) attrs += ' data-prepared-text="true"'
   const advanceAttrs = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? ` textLength="${formatSvgNumber(block.lineBlocks[i]!.width)}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"` : ''
