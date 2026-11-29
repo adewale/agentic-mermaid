@@ -30,7 +30,7 @@
   {
     "id": "class",
     "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
-    "head": "b1fabda065b11005f09822bc78638d5453f013a4",
+    "head": "847e7346de880db1a9751e158f3552661329cee0",
     "fixtures": [
       {
         "id": "class-parent-balance",
