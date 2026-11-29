@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="453" height="489" viewBox="0 0 453 489" style="--bg:#f8faf7;--fg:#17211c;--line:#24523b;--accent:#0f766e;--muted:#4f665a;--surface:#f0f5ef;--border:#24523b;--font:Share Tech Mono;background:#f8faf7" aria-labelledby="quadrant-ynohw9-title" aria-roledescription="quadrant chart" id="quadrant-ynohw9" role="img" class="am-0h6wva61y3v8mj">
+<svg xmlns="http://www.w3.org/2000/svg" width="453" height="489" viewBox="0 0 453 489" style="--bg:#f8faf7;--fg:#17211c;--line:#24523b;--accent:#0f766e;--muted:#4f665a;--surface:#f0f5ef;--border:#24523b;--font:Share Tech Mono;background:#f8faf7" aria-labelledby="quadrant-ynohw9-title" aria-roledescription="quadrant chart" id="quadrant-ynohw9" role="img" class="am-0owicub0ws7oi8">
 <title id="quadrant-ynohw9-title">REACH AND ENGAGEMENT</title>
 <style>
-  svg.am-0h6wva61y3v8mj { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-0h6wva61y3v8mj {
+  svg.am-0owicub0ws7oi8 { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-0owicub0ws7oi8 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #17211c;
     --_text-sec:      #4f665a;
@@ -37,7 +37,7 @@
 <circle class="quadrant-point" data-label="CAMPAIGN C" data-x="0.3" data-y="0.2" cx="163" cy="364" r="6" fill="#0f766e" stroke="#17211c" stroke-width="1.6" data-id="point:CAMPAIGN C" data-role="point" />
 <text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="173" y="364" class="quadrant-point-label" text-anchor="start" dominant-baseline="middle" font-size="12" font-weight="700" fill="#17211c" data-prepared-text="true" dy="4.2" textLength="78.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">CAMPAIGN C</text>
 <circle class="quadrant-point" data-label="CAMPAIGN D" data-x="0.8" data-y="0.3" cx="353" cy="326" r="6" fill="#0f766e" stroke="#17211c" stroke-width="1.6" data-id="point:CAMPAIGN D" data-role="point" />
-<text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="363" y="326" class="quadrant-point-label" text-anchor="start" dominant-baseline="middle" font-size="12" font-weight="700" fill="#17211c" data-prepared-text="true" dy="4.2" textLength="78.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">CAMPAIGN D</text>
+<text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="343" y="326" class="quadrant-point-label" text-anchor="end" dominant-baseline="middle" font-size="12" font-weight="700" fill="#17211c" data-prepared-text="true" dy="4.2" textLength="78.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">CAMPAIGN D</text>
 <text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="53" y="450.5" class="quadrant-axis-label" text-anchor="start" font-size="10" font-weight="700" fill="#17211c" data-prepared-text="true" dy="3.5" textLength="62.7" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">LOW REACH</text>
 <text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="425" y="450.5" class="quadrant-axis-label" text-anchor="end" font-size="10" font-weight="700" fill="#17211c" data-prepared-text="true" dy="3.5" textLength="63.3" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">HIGH REACH</text>
 <text paint-order="stroke" stroke="#f8faf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="34" y="432.5" class="quadrant-axis-label" text-anchor="start" font-size="10" font-weight="700" fill="#17211c" transform="rotate(-90 34 436)" data-prepared-text="true" dy="3.5" textLength="100.5" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">LOW ENGAGEMENT</text>

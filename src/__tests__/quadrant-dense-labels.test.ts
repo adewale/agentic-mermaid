@@ -26,6 +26,9 @@ import { resolveQuadrantVisualConfig } from '../quadrant/config.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import type { PositionedQuadrantChart } from '../quadrant/types.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function layout(src: string, config?: Record<string, unknown>): PositionedQuadrantChart {
   const chart = parseQuadrantChart(toMermaidLines(src))
@@ -254,5 +257,42 @@ describe('large-chart filtering retains source-priority visible geometry', () =>
       expect([...svg.matchAll(/<text\b[^>]*\bclass="quadrant-point-label"[^>]*>/g)])
         .toHaveLength(after.points.filter(point => !point.labelHidden).length)
     }
+  })
+})
+
+// Official quadrantChart.md#2 puts Campaign A (radius 12) on the bottom
+// border at x 0.9: its label used to cross the border and run under the
+// x-axis label "High Reach", Campaign B's crossed the right border, and
+// "High Reach" was drawn over Campaign A's circle. Points stay at the
+// author's coordinates; the labels move, and none hides.
+describe('official quadrantChart.md#2: labels keep clear of the border, the axis labels and the points', () => {
+  const source = officialDiagrams().find(d => d.id === 'official/quadrant:quadrantChart.md#2')!.source
+  for (const style of [undefined, 'accessible-high-contrast']) it(`in the ${style ?? 'default'} look`, () => {
+    const positioned = positionResolvedFamily('quadrant', resolveRenderRequestForExecution(source, style ? { style } : {}, 'svg')).positioned as PositionedQuadrantChart
+    const { plot } = positioned
+    // An axis label's glyphs: from one font size above its baseline to a
+    // quarter below, across its width; y-axis labels are turned -90deg.
+    const axisInk = positioned.axisLabels.map(axis => {
+      const w = axis.block!.width, fs = axis.fontSize, from = axis.anchor === 'start' ? 0 : -w
+      return { text: axis.text, box: axis.x < plot.x
+        ? { x0: axis.x - fs, x1: axis.x + fs / 4, y0: axis.y - from - w, y1: axis.y - from }
+        : { x0: axis.x + from, x1: axis.x + from + w, y0: axis.y - fs, y1: axis.y + fs / 4 } }
+    })
+    const circles = positioned.points.map(p => {
+      const r = p.radius + (Number.parseFloat(p.strokeWidth ?? '1') || 1) / 2
+      return { label: p.label, box: { x0: p.cx - r, y0: p.cy - r, x1: p.cx + r, y1: p.cy + r } }
+    })
+    const findings: string[] = []
+    for (const axis of axisInk) for (const c of circles) if (overlaps(axis.box, c.box)) findings.push(`axis "${axis.text}" over point ${c.label}`)
+    for (const p of positioned.points) {
+      if (p.labelHidden) { findings.push(`${p.label} hidden`); continue }
+      const b = p.labelBox!
+      const inside = b.x0 > plot.x && b.y0 > plot.y && b.x1 < plot.x + plot.size && b.y1 < plot.y + plot.size
+      const outside = b.x1 < plot.x || b.y1 < plot.y || b.x0 > plot.x + plot.size || b.y0 > plot.y + plot.size
+      if (!inside && !outside) findings.push(`${p.label} crosses the border`)
+      for (const axis of axisInk) if (overlaps(b, axis.box)) findings.push(`${p.label} over axis "${axis.text}"`)
+      for (const c of circles) if (c.label !== p.label && overlaps(b, c.box)) findings.push(`${p.label} over point ${c.label}`)
+    }
+    expect(findings).toEqual([])
   })
 })

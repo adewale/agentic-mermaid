@@ -32,7 +32,9 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
 // read beside paint that is not an obstacle: Sankey labels over flow bands
 // (and, since 4edf53480, clear of the next layers' bars and labels), Venn
 // intersection labels inside other sets' circles, a Gantt milestone label
-// beside its diamond (since 70ff58fac placed it by the drawn diamond), ZenUML note cards laid
+// beside its diamond (since 70ff58fac placed it by the drawn diamond), Quadrant
+// point labels clear of the border, the axis labels and the points (Campaign
+// A once ran under "High Reach"), ZenUML note cards laid
 // over an activation bar, turned Gitgraph commit labels across their
 // branch rails, and Wardley maps (since Wardley placed every label clear of
 // other labels and foreign lines: #15 hid "Commodity" under the annotation
@@ -42,12 +44,7 @@ const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.
 test.each([
   ['official/wardley:wardley.md#15', []],
   ['official/wardley:wardley.md#18', []],
-  ['official/quadrant:quadrantChart.md#2', [
-    'text-over-text: "Campaign A" overlaps "High Reach"',
-    'text-over-mark: "Campaign A" over chrome "border"',
-    'text-over-mark: "Campaign B" over chrome "border"',
-    'text-over-mark: "High Reach" over point "point:Campaign A"',
-  ]],
+  ['official/quadrant:quadrantChart.md#2', []],
   ['official/sankey:sankey.md#0', []],
   ['official/gantt:gantt.md#10', []],
   ['official/venn:venn.md#0', []],
