@@ -175,6 +175,11 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
     if (pending.length) comments([actor(context.owner)])
   }
   visit(body.statements, { owner: starter, section: 0, callAncestors: [], scopes: [] })
+  // The outside caller is first met only at its first message, after any
+  // declared participants; it always stands at the left, so calls from
+  // outside arrive from the same side in every diagram.
+  const outside = sequence.actors.findIndex(value => value.external)
+  if (outside > 0) sequence.actors.unshift(...sequence.actors.splice(outside, 1))
   // Fragment-only and note-only diagrams still need a layout anchor. It is
   // explicitly external and has no participant header or lifeline.
   if (!sequence.actors.length && (sequence.blocks.length || sequence.notes.length)) actor(undefined)

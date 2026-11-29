@@ -6,7 +6,7 @@ import { mutateZenUML, serializeZenUML, validateZenUML, zenUMLMeaning } from '..
 import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
 import { getSequenceBlockBoundaries, getSequenceBlockScope } from '../sequence/parser.ts'
 import { preparedDisplayTextValue } from '../shared/display-text.ts'
-import { checkMermaid, describeMermaid, describeMermaidFacts, describeMermaidTree, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
+import { checkMermaid, describeMermaid, describeMermaidFacts, describeMermaidTree, layoutMermaidWithReceipt, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
 
 const rich = `zenuml
 title Checkout ownership
@@ -390,4 +390,17 @@ API.request() {
 test('a ZenUML creation names its constructor arguments after «create»', () => {
   const model = projectZenUMLSequence(parseZenUML('zenuml\n    new A1\n    new A2(with, parameters)'))
   expect(model.messages.map(message => [message.to, message.label])).toEqual([['A1', '«create»'], ['A2', '«create»(with, parameters)']])
+})
+
+// zenuml.md#10: with BookService declared first, the outside caller was met
+// later and stood at its right, so `BookService.getBook()` arrived from the
+// right where every other diagram's outside call arrives from the left.
+test.each([
+  ['declared participant first', 'zenuml\n    // a comment on a participant will not be rendered\n    BookService\n    // a comment on a message.\n    // **Markdown** is supported.\n    BookService.getBook()'],
+  ['no declaration', 'zenuml\n    BookService.getBook()'],
+])('an outside ZenUML call arrives from the left: %s', (_name, source) => {
+  const model = projectZenUMLSequence(parseZenUML(source))
+  expect(model.actors.map(actor => actor.external === true)).toEqual([true, false])
+  const edge = layoutMermaidWithReceipt(source).layout.edges.find(edge => edge.label?.text === 'getBook()')!
+  expect(edge.path[0]![0]).toBeLessThan(edge.path.at(-1)![0])
 })
