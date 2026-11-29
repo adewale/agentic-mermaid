@@ -231,7 +231,14 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   // label may sit one activation further right); the drawn frame uses the
   // placed labels and notes (5b).
   const noteBlocks = new Map(diagram.notes.map(note => [note, preparePixelText(resolveLabelContent(note.text, note.textContent), { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, ...((note.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })]))
-  const noteWidth = (note: (typeof diagram.notes)[number]) => Math.max(SEQ.noteWidth, noteBlocks.get(note)!.width + style.nodePaddingX * 2)
+  // A note over several actors spans both outer lifelines (padded), so its
+  // ink always reaches each actor it names.
+  const noteWidth = (note: (typeof diagram.notes)[number]) => {
+    const own = Math.max(SEQ.noteWidth, noteBlocks.get(note)!.width + style.nodePaddingX * 2)
+    if (note.position === 'left' || note.position === 'right' || note.actorIds.length < 2) return own
+    const first = actorIndex.get(note.actorIds[0] ?? '') ?? 0, last = actorIndex.get(note.actorIds[note.actorIds.length - 1] ?? '') ?? first
+    return Math.max(own, Math.abs(actorCenterX[last]! - actorCenterX[first]!) + style.nodePaddingX * 2)
+  }
   const noteLeft = (note: (typeof diagram.notes)[number], width: number): number => {
     const first = actorIndex.get(note.actorIds[0] ?? '') ?? 0
     if (note.position === 'left') return actorCenterX[first]! - actorWidths[first]! / 2 - width - noteGap

@@ -1,4 +1,4 @@
-import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, retainGraphText } from './layout/graph-measurement.ts'
+import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 import { seatLabelsOnOwnRoutes } from './layout/label-seat.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
@@ -1643,6 +1643,7 @@ function elkToPositioned(
   style: ResolvedRenderStyle = resolveRenderStyle({}),
   stateNoteMargin: number = 18,
   linkRankFallback?: LinkRankFallback,
+  stateOutlines = false,
 ): PositionedGraph {
   const nodes: PositionedNode[] = []
   const edges = createLayoutRouteEdges(style)
@@ -1655,7 +1656,7 @@ function elkToPositioned(
   }
 
   // Extract nodes and groups recursively
-  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, graphGroupTitleBlocks(graph, style))
+  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style))
 
   return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
 }
@@ -1769,6 +1770,7 @@ function extractNodesAndGroups(
   groups: PositionedGroup[],
   offsetX: number,
   offsetY: number,
+  stateOutlines: boolean,
   titles?: ReadonlyMap<string, PixelTextBlock>,
 ): void {
   if (!elkNode.children) return
@@ -1784,10 +1786,10 @@ function extractNodesAndGroups(
       const childGroups: PositionedGroup[] = []
 
       // Recursively process children
-      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, titles)
+      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, stateOutlines, titles)
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
-      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : undefined
+      const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : resolveNodeInlineStyle(child.id, graph)
       groups.push({
         id: child.id,
         label: mermaidSg?.label ?? '',
@@ -1807,6 +1809,13 @@ function extractNodesAndGroups(
       const mNode = graph.nodes.get(child.id)
       if (mNode) {
         const inlineStyle = resolveNodeInlineStyle(child.id, graph)
+        // A State node draws its intrinsic shape. Omit only Flowchart's outline
+        // overrides from this owned paint copy; source directives and edge classes stay intact.
+        if (stateOutlines && inlineStyle) {
+          delete inlineStyle.rx
+          delete inlineStyle.ry
+          delete inlineStyle['stroke-dasharray']
+        }
         // User-assigned Mermaid class name(s) for external CSS targeting (#81).
         const assigned = graph.classAssignments.get(child.id)
         const classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
@@ -1836,7 +1845,7 @@ function extractNodesAndGroups(
 
       // Also check for nested children (shouldn't happen for leaf nodes, but be safe)
       if (child.children && child.children.length > 0) {
-        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, titles)
+        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, stateOutlines, titles)
       }
     }
   }
@@ -1890,7 +1899,7 @@ function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions
   assertMermaidGraphWork(graph)
   anticipateCrossingCounts(graph.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
   const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
-  const positioned = layoutUntitledGraph(graphWithDisplayCaptions(graph, style), options)
+  const positioned = layoutUntitledGraph(graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style), options)
   retainGraphText(positioned, style)
   const band = diagramTitleBand(options.diagramTitle, resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace))
   if (!band) return positioned
@@ -1945,6 +1954,7 @@ function layoutCandidate(
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const elkGraph = mermaidToElk(graph, opts, style)
+  const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
   // pipeline and certification. Compound/state/connected graphs still use ELK.
@@ -1957,7 +1967,7 @@ function layoutCandidate(
       height: child.height! + 2 * opts.padding,
       children: [{ ...child, x: opts.padding, y: opts.padding }],
     }
-    return elkToPositioned(result, graph, DEFAULTS.mergeEdges, opts.padding, style, 18, options.linkRankFallback)
+    return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare
   // dense multigraphs — observed with feedbackEdges routing, and pre-existing
@@ -2010,8 +2020,7 @@ function layoutCandidate(
   if (!result) throw lastError
   const elkResult = result
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const mergeEdges = DEFAULTS.mergeEdges && !options.layoutCost?.relaxed.includes('edge-bundling')
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback)
+  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {

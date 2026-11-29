@@ -119,10 +119,20 @@ describe('issue #18 — var() and font-stack font values', () => {
     expect(svg).not.toContain("'Inter, system-ui'")
   })
 
+  it('raster family-list normalization preserves quoted contents and unrelated SVG/CSS/text', () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><style>svg{font-family:var(--font, 'Missing,  Face', 'Share Tech Mono');stroke-dasharray:1, 2}.x{content:"font-family: X, Y"}</style><text font-family="'Missing,  Face', 'Share Tech Mono'" data-note="X, Y">family X, Y</text><path stroke-dasharray="1, 2"/></svg>`
+    const raster = inlineFontVarForRaster(svg)
+    expect(raster).toContain("font-family:'Missing,  Face','Share Tech Mono';stroke-dasharray:1, 2")
+    expect(raster).toContain('font-family="&#39;Missing,  Face&#39;,&#39;Share Tech Mono&#39;"')
+    expect(raster).toContain('content:"font-family: X, Y"')
+    expect(raster).toContain('data-note="X, Y">family X, Y</text>')
+    expect(raster).toContain('stroke-dasharray="1, 2"')
+  })
+
   it('font stack: raster inlining preserves the stack', () => {
     const svg = renderMermaidSVG(SRC, { font: STACK_FONT, embedFontImport: false })
     const inlined = inlineFontVarForRaster(svg)
-    expect(inlined).toContain('font-family: Inter, system-ui, system-ui, sans-serif; }')
+    expect(inlined).toContain('font-family: Inter,system-ui, system-ui, sans-serif; }')
   })
 
   it('explicit font-import opt-in includes the concrete mono face but not a var() family', () => {

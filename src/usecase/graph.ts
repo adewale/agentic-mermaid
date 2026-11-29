@@ -6,6 +6,10 @@ import type { MermaidGraph, MermaidNode, MermaidSubgraph } from '../types.ts'
 import { Arrow } from './grammar/types.ts'
 import type { UsecaseBody, UsecaseNode } from './types.ts'
 
+// The grammar already split declarations and unescaped their value commas.
+// Re-escape those commas before using the shared property-list reader.
+const styleProps = (values: readonly string[]) => parseStyleProps(values.map(value => value.replaceAll(',', '\\,')).join(','))
+
 /** A markdown string ("`…`") formats its `**bold**`, `*italic*` and
  * `~~strike~~`; its display reads them as formatting tags. Other strings show
  * every character. The label itself keeps the text as authored. */
@@ -27,19 +31,19 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal = false): Mermai
     const prefix = terminal && node.kind === 'actor' ? '[actor] ' : '', suffix = terminal && node.kind === 'actor' && node.icon ? ` [${node.icon}]` : ''
     const label = `${prefix}${usecaseNodeLabel(node)}${suffix}`
     nodes.set(node.id, { id: node.id, label, labelContent: content(label, node.labelType, `${prefix}${usecaseNodeLabel(node, true)}${suffix}`), shape: node.kind === 'usecase' && node.shape === 'ellipse' ? 'ellipse' : 'rectangle' })
-    styles.set(node.id, checkedAuthoredStyle(parseStyleProps(node.styles.join(',')), `style ${node.id}`))
+    styles.set(node.id, checkedAuthoredStyle(styleProps(node.styles), `style ${node.id}`))
     assignments.set(node.id, node.classes.join(' '))
   }
   for (const node of body.jsonNodes) {
     const label = usecaseJsonLabel(node)
     nodes.set(node.id, { id: node.id, label, shape: 'rectangle', labelContent: content(label) })
-    styles.set(node.id, checkedAuthoredStyle(parseStyleProps(node.styles.join(',')), `style ${node.id}`))
+    styles.set(node.id, checkedAuthoredStyle(styleProps(node.styles), `style ${node.id}`))
     assignments.set(node.id, node.classes.join(' '))
   }
   const allocate = generatedIds([...nodes.keys(), ...body.boundaries.map(node => node.id), ...body.relationships.map(edge => edge.id)])
   const subgraphs: MermaidSubgraph[] = body.boundaries.map(boundary => ({ id: boundary.id, label: boundary.label, labelContent: content(boundary.label, boundary.labelType), nodeIds: body.nodes.filter(node => node.parentId === boundary.id).map(node => node.id), children: [] }))
   for (const boundary of body.boundaries) {
-    styles.set(boundary.id, checkedAuthoredStyle(parseStyleProps(boundary.styles.join(',')), `style ${boundary.id}`))
+    styles.set(boundary.id, checkedAuthoredStyle(styleProps(boundary.styles), `style ${boundary.id}`))
     assignments.set(boundary.id, boundary.classes.join(' '))
   }
   const edges: MermaidGraph['edges'] = body.relationships.map(edge => ({
@@ -58,7 +62,7 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal = false): Mermai
   }))
   const linkStyles = new Map<number | 'default', Record<string, string>>()
   for (const [index, edge] of body.relationships.entries()) {
-    linkStyles.set(index, checkedAuthoredStyle(parseStyleProps(edge.styles.join(',')), `style ${edge.id}`))
+    linkStyles.set(index, checkedAuthoredStyle(styleProps(edge.styles), `style ${edge.id}`))
     assignments.set(edge.id, edge.classes.join(' '))
   }
   for (const note of body.notes) {
@@ -66,5 +70,5 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal = false): Mermai
     nodes.set(note.id, { id: note.id, label: note.label, shape: 'state-note', labelContent: content(note.label, note.labelType) })
     edges.push({ id: allocate(`${note.id}:link`, ['note-link', note.id]), source: note.target, target: note.id, style: 'dotted', hasArrowStart: false, hasArrowEnd: false })
   }
-  return { direction: body.direction, nodes, edges, subgraphs, classDefs: new Map(body.classDefs.map(cls => [cls.id, checkedAuthoredStyle(parseStyleProps(cls.styles.join(',')), `classDef ${cls.id}`)])), classAssignments: assignments, nodeStyles: styles, linkStyles }
+  return { direction: body.direction, nodes, edges, subgraphs, classDefs: new Map(body.classDefs.map(cls => [cls.id, checkedAuthoredStyle(styleProps(cls.styles), `classDef ${cls.id}`)])), classAssignments: assignments, nodeStyles: styles, linkStyles }
 }

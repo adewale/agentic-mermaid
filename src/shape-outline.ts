@@ -1,3 +1,4 @@
+import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
@@ -7,7 +8,7 @@ import { recordRevision, sameRevision, type RecordRevision } from './shared/reco
  * contract for open/decorated Bezier symbols; it is never presented as the
  * painted silhouette. */
 export type ShapeRoutingBoundary =
-  | { kind: 'rect'; x: number; y: number; width: number; height: number }
+  | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
   | { kind: 'cylinder'; cx: number; y: number; width: number; height: number; capRadiusY: number }
@@ -55,7 +56,7 @@ interface CachedShapeRoutingProfile {
  * per-node entry and reuse it only while every field of the node is unchanged. */
 const ROUTING_PROFILE_CACHE = new WeakMap<PositionedNode, CachedShapeRoutingProfile>()
 
-interface Paint { fill: string; stroke: string; strokeWidth: string }
+interface Paint { fill: string; stroke: string; strokeWidth: string; strokeDasharray?: string }
 
 const surface = (paint: Paint): MarkPaint => ({ fill: paint.fill, stroke: paint.stroke, strokeWidth: paint.strokeWidth })
 const outline = (paint: Paint): MarkPaint => ({ stroke: paint.stroke, strokeWidth: paint.strokeWidth })
@@ -88,6 +89,17 @@ export function shapeOutline(
   paint: Paint,
   cornerRadius?: number,
 ): RenderedShapeOutline {
+  const shape = buildShapeOutline(node, paint, cornerRadius)
+  const dash = paint.strokeDasharray
+  if (dash !== undefined) {
+    for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
+      if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
+    }
+  }
+  return shape
+}
+
+function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
   const semantic = semanticOutline(node, paint)
   if (semantic) return semantic
   const { x, y, width: w, height: h } = node
@@ -159,10 +171,10 @@ export function shapeOutline(
     case 'state-end': return stateEnd(cx, cy, Math.max(0, Math.min(w, h) / 2 - 2))
     case 'state-fork':
     case 'state-join': return stateBar(x, y, w, h)
-    case 'rounded': return rect(x, y, w, h, paint, cornerRadius ?? 6)
+    case 'rounded': return rect(node, paint, cornerRadius ?? 6)
     case 'service':
     case 'rectangle':
-    default: return rect(x, y, w, h, paint, cornerRadius ?? 0)
+    default: return rect(node, paint, cornerRadius ?? 0)
   }
 }
 
@@ -252,7 +264,10 @@ function dynamicSideSpan(
   side: PortSide,
 ): { lo: number; hi: number } | null {
   const [crossLo, crossHi] = crossBounds(boundary, side)
-  if (boundary.kind === 'rect') return insetSpan(crossLo, crossHi, 4)
+  if (boundary.kind === 'rect') {
+    const radius = side === 'E' || side === 'W' ? boundary.ry : boundary.rx
+    return insetSpan(crossLo, crossHi, Math.max(4, radius ?? 0))
+  }
   if (boundary.kind === 'stadium' && (side === 'N' || side === 'S')) {
     return insetSpan(boundary.cx - (boundary.halfWidth - boundary.radius), boundary.cx + (boundary.halfWidth - boundary.radius), 2)
   }
@@ -339,9 +354,17 @@ function boundaryIntersection(
       const lo = mainAxis === 'x' ? boundary.y : boundary.x
       const hi = lo + (mainAxis === 'x' ? boundary.height : boundary.width)
       if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
-      return point(mainAxis === 'x'
-        ? (positive ? boundary.x + boundary.width : boundary.x)
-        : (positive ? boundary.y + boundary.height : boundary.y))
+      const low = mainAxis === 'x' ? boundary.x : boundary.y
+      const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
+      let inset = 0
+      if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
+        const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
+        const crossRadius = mainAxis === 'x' ? boundary.ry : boundary.rx
+        const distance = Math.max(0, lo + crossRadius - cross, cross - (hi - crossRadius))
+        const ratio = Math.min(1, distance / crossRadius)
+        inset = mainRadius * (1 - Math.sqrt(1 - ratio * ratio))
+      }
+      return point(positive ? high - inset : low + inset)
     }
     case 'ellipse': {
       const crossCenter = mainAxis === 'x' ? boundary.cy : boundary.cx
@@ -460,11 +483,13 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
   }
 }
 
-function rect(x: number, y: number, w: number, h: number, paint: Paint, radius: number): RenderedShapeOutline {
+function rect(node: PositionedNode, paint: Paint, radius: number): RenderedShapeOutline {
+  const { x, y, width, height } = node
+  const radii = authoredRectRadii(node.inlineStyle, width, height)
   return {
-    geometry: { kind: 'rect', x, y, width: w, height: h, rx: radius, ry: radius },
+    geometry: { kind: 'rect', x, y, width, height, ...(radii ?? { rx: radius, ry: radius }) },
     paint: surface(paint),
-    routing: { kind: 'rect', x, y, width: w, height: h },
+    routing: { kind: 'rect', x, y, width, height, ...(radii?.rx && radii.ry ? radii : {}) },
   }
 }
 function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeOutline {

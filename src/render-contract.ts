@@ -1,3 +1,5 @@
+import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
+export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
@@ -24,7 +26,8 @@ import { checkArchitectureRenderOptionColors, checkFamilyConfigColors, checkThem
 import {
   inferBackend,
   isStyledSpec,
-  resolveStyleReference,
+  resolveNamedStyleReferences,
+  type ResolvedStyleReference,
   resolveStyleStack,
   resolveStyleStackWithFace,
   styleRegistryRevision,
@@ -262,6 +265,7 @@ export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   fontMetrics: { typeScript: "'estimate' | 'bundled-inter'", description: 'Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates.', defaultLabel: '`estimate`', validationExpectation: 'be estimate or bundled-inter', schema: { type: 'string', enum: ['estimate', 'bundled-inter'] }, terminal: 'not-applicable', terminalNote: 'terminal cells do not use font advances' },
   layoutHints: { typeScript: '{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }', description: 'Relative ranks, sibling adjacency and short-edge preferences.', defaultLabel: 'unset', validationExpectation: 'contain integer ranks, node groups and edge IDs', schema: { type: 'object', additionalProperties: false, properties: { ranks: { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 10000 } }, adjacent: { type: 'array', items: { type: 'array', minItems: 2, items: { type: 'string' } } }, shortEdges: { type: 'array', items: { type: 'string' } } } }, terminal: 'not-applicable', terminalNote: 'not used by terminals', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'swimlane', 'agentflow'] },
   graphLayout: { typeScript: "{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement and bounded quality preferences. Native selection and backend fallback have been removed.', defaultLabel: '`elk`, no fallback', validationExpectation: 'be an ELK graph layout preference object; Native (agentic) is no longer supported', schema: closedObjectSchema({ ...GRAPH_LAYOUT_QUALITY_FIELDS, backend: { type: 'string', const: 'elk' }, fallback: { type: 'string', enum: ['none'] } }, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'selects pixel placement and optional graphical companion evidence, not terminal-cell placement', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
+  mergeEdges: { typeScript: 'boolean', description: 'Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain.', defaultLabel: '`true`', validationExpectation: 'be a boolean', schema: booleanSchema('Allow optional post-layout fan-in/fan-out trunks; false does not guarantee disjoint routes.', true), terminal: 'not-applicable', terminalNote: 'terminal cells use their own routing', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'agentflow'] },
   layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final native layout certificate.' }, terminal: 'consumed' },
   bg: { typeScript: 'string', description: 'Background color or CSS variable.', defaultLabel: '`#FFFFFF`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Background color or CSS variable.', '#FFFFFF'), terminal: 'consumed' },
   fg: { typeScript: 'string', description: 'Primary foreground and text color.', defaultLabel: '`#27272A`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Primary foreground and text color.', '#27272A'), terminal: 'consumed' },
@@ -561,10 +565,7 @@ export interface ResolvedAppearance {
   readonly digest: string
 }
 
-export interface ResolvedStyleReference {
-  readonly input: string
-  readonly canonicalId: string
-}
+export type { ResolvedStyleReference } from './scene/style-registry.ts'
 
 export interface ResolvedRenderRequest {
   readonly version: typeof RENDER_CONTRACT_VERSION
@@ -695,17 +696,6 @@ export class RenderCapabilityError extends Error {
       family: this.family,
       decision: this.decision,
     }
-  }
-}
-
-/** Configuration the request waist refuses: invalid RenderOptions, or Mermaid
- * config the selected security mode or layout safety forbids. It stays a
- * TypeError, as these refusals always were, but is typed so verify attributes
- * it to configuration rather than to an engine defect. */
-export class RenderConfigError extends TypeError {
-  constructor(message: string) {
-    super(message)
-    this.name = 'RenderConfigError'
   }
 }
 
@@ -1388,10 +1378,11 @@ const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleRefe
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
   if (CAPTURED_OPTIONS.has(options)) return options
   const admitted = admitRenderOptionsInput(options)
-  const capturedStyle = immutableSnapshot(resolveStyleStackWithFace(admitted.serializable.style))
+  const asyncStyle = capturedOptionStyle(options)
+  const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
-  const references = namedStyleReferences(admitted.serializable.style)
+  const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
   const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
@@ -1481,19 +1472,6 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
     }
   }
   return immutableSnapshot(resolved)
-}
-
-function namedStyleReferences(input: RenderOptions['style']): readonly ResolvedStyleReference[] {
-  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
-  return immutableSnapshot(entries.flatMap((entry): ResolvedStyleReference[] => {
-    if (typeof entry !== 'string' || entry === 'crisp') return []
-    const resolution = resolveStyleReference(entry)
-    if (!resolution) return [] // resolveStyleStack supplies the actionable unknown-name error.
-    return [{
-      input: entry,
-      canonicalId: resolution.canonicalId,
-    }]
-  }))
 }
 
 function unsafeThemeColorKeys(source: NormalizedMermaidSource): readonly string[] {
@@ -1929,7 +1907,7 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   )
 
   const colors = immutableSnapshot(normalized.colors)
-  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? namedStyleReferences(options.style)
+  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? resolveNamedStyleReferences(options.style)
   const rejectedThemeColors = unsafeThemeColorKeys(source)
   const appearanceReceipt = {
     version: RENDER_CONTRACT_VERSION,

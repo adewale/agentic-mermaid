@@ -1,3 +1,4 @@
+import { installOptionStyleCapture } from '../render-options-snapshot.ts'
 import { PACKAGE_VERSION } from '../version.ts'
 // ============================================================================
 // Style registry — ONE primitive for "how should this diagram look".
@@ -125,6 +126,12 @@ export interface StyleDescriptor {
   readonly displayLabel: string
   readonly kind: StyleRegistryKind
   readonly isDefault: boolean
+}
+
+/** Canonical identities for the named entries of one authored style stack. */
+export interface ResolvedStyleReference {
+  readonly input: string
+  readonly canonicalId: string
 }
 
 export interface StyleReferenceResolution {
@@ -327,6 +334,17 @@ export function resolveStyleReference(name: string): StyleReferenceResolution | 
     canonicalId,
     spec,
   })
+}
+
+/** Keep author order and repeated names; inline specs and the default carry
+ * no named reference. Stack resolution owns errors for unknown names. */
+export function resolveNamedStyleReferences(input: StyleInput | StyleInput[] | undefined): readonly ResolvedStyleReference[] {
+  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
+  return Object.freeze(entries.flatMap(entry => {
+    if (typeof entry !== 'string' || entry === 'crisp') return []
+    const reference = resolveStyleReference(entry)
+    return reference ? [Object.freeze({ input: entry, canonicalId: reference.canonicalId })] : []
+  }))
 }
 
 export function getStyle(name: string): StyleSpec | undefined {
@@ -897,3 +915,10 @@ registerBuiltInStyle({
     group: { fontSize: 12, fontWeight: 700, textColor: 'var(--fg)', textTransform: 'uppercase', letterSpacing: 0.08, paddingX: 24, paddingY: 22, cornerRadius: 7, lineWidth: 1.35, borderColor: 'var(--fg)' },
   },
 })
+
+// The lazy browser entry cannot eagerly load the registry. Once registrations
+// are possible, capture their exact style and receipt identity before imports.
+installOptionStyleCapture(input => Object.freeze({
+  resolved: snapshotDeclarativeStyleValue(resolveStyleStackWithFace(input)) as ReturnType<typeof resolveStyleStackWithFace>,
+  references: resolveNamedStyleReferences(input),
+}))

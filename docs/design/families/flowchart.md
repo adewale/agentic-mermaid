@@ -7,6 +7,27 @@ routing clips against the same ellipse that SVG and PNG paint. Terminal
 output uses the existing circular corner markers and preserves the node's
 ellipse identity and complete label.
 
+Flowchart `classDef` declarations apply through explicit `class` assignments.
+A `style` directive overrides the assigned classes property by property.
+Subgraphs paint their own body and header with `fill`, `stroke`, `stroke-width`
+and `stroke-dasharray`. A translucent fill covers the header and body once.
+Header ink uses the composed surface where the backdrop is known, and an
+explicit `color` selects the ink directly. Nested groups and their nodes keep
+their own paint.
+
+Node outlines accept `stroke-dasharray`. Complete rectangular nodes accept
+`rx` and `ry` in SVG user units or pixels. One radius supplies both axes,
+and each radius is capped at half the corresponding dimension. A zero
+radius on either axis gives square corners. Routing uses the same curved
+outline as SVG and PNG. Verification reports radii assigned to other
+outlines. A trailing `!important` is removed when interpreting a selected
+radius or dash declaration. The existing assignment order still selects the
+declaration. An unsupported, negative or nonfinite radius retains the shape’s
+intrinsic corners on both axes. An unsupported dash pattern uses the normal
+border. Verification names the affected owner and property, and the source
+retains the authored value. Terminal receipts identify graphical properties
+projected to cell borders and labels.
+
 Status: living contract for the flowchart-family elevation
 (plan §Flowchart items 3, 6, 7, 8; repo issues #44 and #102).
 Last updated: 2026-09-28.

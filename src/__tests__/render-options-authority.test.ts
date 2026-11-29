@@ -55,6 +55,7 @@ describe('shared RenderOptions authority', () => {
   test('accepts the exact nested public shapes and recursive Mermaid JSON', () => {
     expect(validateSerializableRenderOptions({
       style: ['hand-drawn', { stroke: 'crisp', passes: 2, colors: { accent: '#005fcc' } }],
+      mergeEdges: false,
       class: { hierarchicalNamespaces: false },
       architecture: { visual: DEFAULT_ARCHITECTURE_VISUAL },
       timeline: { maxWidth: 800 },
@@ -69,6 +70,8 @@ describe('shared RenderOptions authority', () => {
   })
 
   test('rejects nested type drift, unknown keys, unsafe styles, and non-JSON values', () => {
+    expect(validateSerializableRenderOptions({ mergeEdges: 'false' }))
+      .toContain('render option "mergeEdges" must be a boolean')
     expect(validateSerializableRenderOptions({ class: { hierarchicalNamespaces: 'yes' } }))
       .toContain('render option "class.hierarchicalNamespaces" must be a boolean')
     expect(validateSerializableRenderOptions({ timeline: { maxWidth: Infinity } }))

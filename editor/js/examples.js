@@ -5,7 +5,7 @@ import { DEFAULT_SOURCE, updateThemeButton } from './init.js';
 import { state } from './state.js';
 import { hydrateConfigControls } from './config-panel.js';
 import { scheduleDraftSave, updateHash } from './sharing.js';
-import { applyThemeToPage, scheduleRender } from './rendering.js';
+import { scheduleRender } from './rendering.js';
 import { updateCursorPos, updateLineNumbers } from './editor-helpers.js';
 import { showToast } from './toast.js';
 export var selectedExampleId, examplesSidebar, examplesSidebarBtn, examplesSidebarClose, examplesSidebarList, examplesPopup;
@@ -95,7 +95,7 @@ export function editorHasUnsavedWork() {
 }
 
 
-export function loadEditorExample(id) {
+export function loadEditorExample(id, initial) {
   var example = findEditorExample(id);
   if (!example) return;
   if (editorHasUnsavedWork()
@@ -103,6 +103,7 @@ export function loadEditorExample(id) {
     return;
   }
 
+  if (!initial) ++ui.editorIntentVersion;
   editor.value = example.source.trim();
   state.config = cloneEditorConfig(example.options);
   if (typeof hydrateConfigControls === 'function') hydrateConfigControls(state.config);
@@ -111,7 +112,6 @@ export function loadEditorExample(id) {
   if (typeof scheduleDraftSave === 'function') scheduleDraftSave();
 
   // Examples are source/config presets only; keep the user's selected theme.
-  if (typeof applyThemeToPage === 'function') applyThemeToPage(state.palette);
   if (typeof updateThemeButton === 'function') updateThemeButton();
 
   updateLineNumbers();

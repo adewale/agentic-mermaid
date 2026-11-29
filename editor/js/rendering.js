@@ -5,7 +5,7 @@ import { refreshC4Navigation } from './c4-navigation.js';
 import { refreshDiagramTools } from './diagram-tools.js';
 import { EditorMotion } from './motion.js';
 import { isDark } from './dark-mode.js';
-import { editorPaletteColors, editorPaletteInput, renderMermaidAsciiWithReceipt, renderMermaidUnicodeWithReceipt, renderMermaidWithReceipt, state, verifyMermaid, verifyNoExternalRefs } from './state.js';
+import { editorPaletteInput, renderMermaidAsciiWithReceipt, renderMermaidUnicodeWithReceipt, renderMermaidWithReceipt, state, verifyMermaid, verifyNoExternalRefs } from './state.js';
 import { currentCanvasFormat } from './buttons.js';
 import { emptyPreviewHtml, escAttr, escHtml, extractErrorLocation, formatRenderErrorHtml, setEditorErrorLine } from './helpers.js';
 import { cancelPreviewMotion } from './pan.js';
@@ -107,7 +107,7 @@ export function chromeThemeColors() {
 }
 
 
-export function applyThemeToPage(themeKey) {
+export function applyPageColorMode() {
   var root = document.documentElement;
   var chrome = chromeThemeColors();
   root.style.setProperty("--t-bg", chrome.bg);
@@ -132,29 +132,7 @@ export function applyThemeToPage(themeKey) {
     root.style.setProperty("--shadow-border-opacity", dark ? "0.15" : "0.08");
     root.style.setProperty("--shadow-blur-opacity", dark ? "0.12" : "0.06");
   }
-
-  // Patch the live preview SVG's CSS variables immediately. The SVG carries
-  // the previous theme's --bg baked into its inline style, and the scheduled
-  // re-render is async – without this, the diagram flashes the old theme
-  // background (white, when leaving a light theme) on the new page colors.
-  // For Default (no theme) the renderer falls back to DEFAULTS from
-  // src/theme.ts (#FFFFFF / #27272A), so patch to those values.
-  var svgEl =
-    typeof previewInner !== "undefined" && previewInner
-      ? previewInner.querySelector("svg")
-      : null;
-  if (svgEl) {
-    var themeColors = editorPaletteColors(themeKey) || { bg: "#FFFFFF", fg: "#27272A" };
-    var overrides = (typeof state !== "undefined" && state.config) || {};
-    var roles = (window.__mermaid && window.__mermaid.STYLE_COLOR_TOKEN_FIELDS) || [];
-    for (var i = 0; i < roles.length; i++) {
-      var value = overrides[roles[i]] || themeColors[roles[i]];
-      if (value) svgEl.style.setProperty("--" + roles[i], value);
-      else svgEl.style.removeProperty("--" + roles[i]);
-    }
-  }
 }
-
 
 export function buildOptions() {
   // Share hashes are attacker-controlled. Resolve them through the same pure

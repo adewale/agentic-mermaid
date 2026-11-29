@@ -1,12 +1,13 @@
 import { ui } from './context.js';
-import { editorPaletteColors, state } from './state.js';
+import { state } from './state.js';
 import { scheduleRender } from './rendering.js';
 import { safeLocalStorageGet, safeLocalStorageSet, scheduleDraftSave, updateHash } from './sharing.js';
 import { PRESET_FONTS, fontSelectLabel, paddingNum, paddingSlider } from './font-picker.js';
 import { showToast } from './toast.js';
-import { configView } from './elements.js';
+import { configView, previewInner } from './elements.js';
 import { createPopupController } from './helpers.js';
 import { setMobilePanel } from './tabs.js';
+var lastRender = null;
 export var cfgColors, advancedOptionsInput, advancedOptionsApply, advancedOptionsSchema, advancedOptionsStatus, COLOR_PRESETS, THEME_COLOR_MAP, configResetBtn, settingsBtn, settingsCloseBtn, settingsPopup;
 
 
@@ -58,6 +59,8 @@ export function applyAdvancedOptionsJson() {
 
 
 export function readConfig() {
+  // This commits a settings action; hydration and automatic fitting skip it.
+  ++ui.editorIntentVersion;
   // Preserve non-control render options restored from examples/share links
   // (notably Style + Palette stacks and xychart interactivity) while the
   // settings form owns only the visible color/font/layout fields.
@@ -78,15 +81,45 @@ export function readConfig() {
 }
 
 
-export function getThemeColor(key) {
-  var colors = editorPaletteColors(state.palette);
-  return colors ? colors[THEME_COLOR_MAP[key]] || null : null;
+function colourInputsKey() {
+  return JSON.stringify([state.palette || '', state.style || '', state.config || {}]);
+}
+
+
+// The renderer resolves every colour slot from the whole style stack (config
+// style, Style look, palette, overrides, ink carried to a new page colour) and
+// writes the result as CSS variables on the SVG root (docs/theming.md). Record
+// each mounted render with the settings it was drawn from; doRender mounts an
+// SVG only while those settings are still current.
+function recordMountedRender() {
+  var svg = previewInner ? previewInner.querySelector('svg') : null;
+  if (!svg) return;
+  var colors = {};
+  Object.keys(THEME_COLOR_MAP).forEach(function(key) {
+    colors[key] = svg.style.getPropertyValue('--' + THEME_COLOR_MAP[key]).trim();
+  });
+  lastRender = { key: colourInputsKey(), config: Object.assign({}, state.config), colors: colors };
+}
+
+
+// The inherited colour of a slot, as last rendered, or null when no render
+// says what it is yet.
+export function renderedColor(key) {
+  if (!lastRender) return null;
+  // With no picture mounted (render error, empty editor) the last render
+  // still describes the current settings only if none of them has changed.
+  var mounted = previewInner && previewInner.querySelector('svg');
+  if (!mounted && lastRender.key !== colourInputsKey()) return null;
+  // The render painted this slot with an override that has since been
+  // cleared; its inherited value is unknown until the next render.
+  if (lastRender.config[key] && !cfgColors[key]) return null;
+  return lastRender.colors[key] || null;
 }
 
 
 export function updateColorUI(key) {
   var override = cfgColors[key];
-  var themeVal = getThemeColor(key);
+  var themeVal = renderedColor(key);
   var effective = override || themeVal;
   var label  = document.getElementById('cfg-' + key + '-label');
   var swatch = document.getElementById('cfg-' + key + '-swatch');
@@ -94,7 +127,7 @@ export function updateColorUI(key) {
 
   if (label) {
     label.textContent = override || (themeVal ? themeVal : '–');
-    // Theme-inherited values read as secondary via italics plus a light fade,
+    // Inherited values read as secondary via italics plus a light fade,
     // but stay WCAG AA: 0.85 opacity on --fg2 over --control-bg is 5.1:1 on
     // the light chrome and 7.0:1 on the dark one (0.45 dimmed to ~2.1:1).
     label.style.opacity = override ? '1' : '0.85';
@@ -107,7 +140,7 @@ export function updateColorUI(key) {
   }
   if (btn) {
     var labelText = key.charAt(0).toUpperCase() + key.slice(1);
-    btn.title = override ? 'Override: ' + override : (themeVal ? 'Theme default: ' + themeVal : 'Not set');
+    btn.title = override ? 'Override: ' + override : (themeVal ? 'Inherited: ' + themeVal : 'Inherited: known after the next render');
     btn.setAttribute('aria-label', 'Edit ' + labelText + ' color' + (effective ? ': ' + effective : ''));
   }
 }
@@ -150,7 +183,7 @@ export function resetConfig() {
   hydrateConfigControls(state.config);
   readConfig();
   if (typeof scheduleRender === 'function') scheduleRender(0);
-  if (typeof showToast === 'function') showToast('Style reset to theme.');
+  if (typeof showToast === 'function') showToast('Diagram settings reset.');
 }
 
 export function positionSettingsPanel() {
@@ -196,6 +229,7 @@ if (fitLabelsControl) {
   state.fitLabelsToPane = safeLocalStorageGet('bm-editor-fit-labels') === 'true';
   fitLabelsControl.checked = state.fitLabelsToPane;
   fitLabelsControl.addEventListener('change', function() {
+    ++ui.editorIntentVersion;
     state.fitLabelsToPane = fitLabelsControl.checked;
     safeLocalStorageSet('bm-editor-fit-labels', String(state.fitLabelsToPane));
     scheduleRender(0);
@@ -227,7 +261,16 @@ COLOR_PRESETS = [
 THEME_COLOR_MAP = { bg: 'bg', fg: 'fg', accent: 'accent', line: 'line', muted: 'muted', surface: 'surface' };
 
 
+recordMountedRender();
 refreshAllColorUIs();
+// Inherited values come from the mounted render, so follow every replacement
+// of it: a new render, an error, or the empty preview.
+if (previewInner && typeof MutationObserver === 'function') {
+  new MutationObserver(function() {
+    recordMountedRender();
+    refreshAllColorUIs();
+  }).observe(previewInner, { childList: true });
+}
 
 
 configResetBtn = document.getElementById('config-reset-btn');

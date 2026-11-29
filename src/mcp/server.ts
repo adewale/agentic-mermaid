@@ -10,7 +10,7 @@ import { TEXT_RENDER_TOOLS, VERIFY_TOOL } from './source-tool-definitions.ts'
 import { runSourceToolIsolated } from './source-worker-client.ts'
 import type { LocalSourceToolName } from './source-tool-message.ts'
 import { DEFAULT_EXECUTE_TIMEOUT_MS } from './execute-limits.ts'
-import { isJsonContentType, preserveExactJsonRpcIds, rpcError as error, stringifyJsonRpc, toolResult, type ExactJsonRpcId, type JsonRpcRequest, type JsonRpcResponse } from './protocol.ts'
+import { isJsonContentType, jsonRpcIdKey, preserveExactJsonRpcIds, rpcError as error, stringifyJsonRpc, toolResult, type ExactJsonRpcId, type JsonRpcRequest, type JsonRpcResponse } from './protocol.ts'
 import {
   EXECUTE_TIMEOUT_ERROR,
   executeToolPayload,
@@ -306,10 +306,6 @@ function stdioRequestId(value: unknown): number | string | undefined {
     : undefined
 }
 
-function stdioRequestKey(id: number | string): string {
-  return `${typeof id}:${String(id)}`
-}
-
 /**
  * Stateful stdio protocol coordinator.
  *
@@ -329,16 +325,14 @@ export function createStdioMessageProcessor(
   const tasks = new Set<Promise<void>>()
   const inFlight = new Map<string, Set<AbortController>>()
 
-  const register = (id: number | string | undefined, controller: AbortController): void => {
-    if (id === undefined) return
-    const key = stdioRequestKey(id)
+  const register = (key: string | undefined, controller: AbortController): void => {
+    if (key === undefined) return
     const controllers = inFlight.get(key) ?? new Set<AbortController>()
     controllers.add(controller)
     inFlight.set(key, controllers)
   }
-  const unregister = (id: number | string | undefined, controller: AbortController): void => {
-    if (id === undefined) return
-    const key = stdioRequestKey(id)
+  const unregister = (key: string | undefined, controller: AbortController): void => {
+    if (key === undefined) return
     const controllers = inFlight.get(key)
     controllers?.delete(controller)
     if (controllers?.size === 0) inFlight.delete(key)
@@ -353,6 +347,10 @@ export function createStdioMessageProcessor(
     try {
       exact = preserveExactJsonRpcIds(line)
       request = JSON.parse(exact.body) as JsonRpcRequest
+      if (request?.method === 'notifications/cancelled' && !Object.prototype.hasOwnProperty.call(request, 'id')) {
+        exact = preserveExactJsonRpcIds(line, { cancellationTarget: true })
+        request = JSON.parse(exact.body) as JsonRpcRequest
+      }
     } catch (cause) {
       write(JSON.stringify(error(null, -32700, `parse error: ${cause instanceof Error ? cause.message : String(cause)}`)) + '\n')
       return
@@ -362,13 +360,15 @@ export function createStdioMessageProcessor(
     // per-request modern metadata and must remain actionable after modern pinning.
     const cancellationTarget = stdioCancellationTarget(request)
     if (cancellationTarget !== undefined) {
-      for (const controller of inFlight.get(stdioRequestKey(cancellationTarget)) ?? []) controller.abort()
+      const key = jsonRpcIdKey(cancellationTarget, exact.ids)
+      if (key !== undefined) for (const controller of inFlight.get(key) ?? []) controller.abort()
       return
     }
 
     const requestId = stdioRequestId(request)
+    const requestKey = jsonRpcIdKey(requestId, exact.ids)
     const controller = new AbortController()
-    register(requestId, controller)
+    register(requestKey, controller)
 
     // Keep only classification/era commitment behind the gate. A modern first
     // request commits its era immediately; initialize stays in the gate until
@@ -419,7 +419,7 @@ export function createStdioMessageProcessor(
         controller.signal,
       )
     }).finally(() => {
-      unregister(requestId, controller)
+      unregister(requestKey, controller)
       tasks.delete(task)
     })
     tasks.add(task)

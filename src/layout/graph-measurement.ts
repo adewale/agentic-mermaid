@@ -1,3 +1,5 @@
+import { resolveNodeInlineStyle } from '../color-resolver.ts'
+import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import { resolveMindmapIcon } from '../mindmap/icons.ts'
 import { type DisplayTextInput, preparedDisplayTextValue, resolveLabelContent } from '../shared/display-text.ts'
@@ -117,7 +119,7 @@ export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges
     if (count === 0 || !(room < block.width)) return
     const words = (typeof content === 'string' ? content : preparedDisplayTextValue(content)).split(/\s+/).filter(Boolean)
     const widest = Math.max(...words.map(word => graphTextBlock(word, style, 'group').width))
-    const wrapped = graphTextBlock(content, style, 'group', Math.ceil(Math.max(room, widest)))
+    const wrapped = graphTextBlock(content, style, 'group', { maxWidth: Math.ceil(Math.max(room, widest)) })
     if (wrapped.width < block.width) blocks.set(sg.id, wrapped)
   }
   graph.subgraphs.forEach(sg => visit(sg, graph.direction))
@@ -145,6 +147,19 @@ export function groupHeaderHeight(group: Pick<MermaidSubgraph, 'label' | 'labelC
   if (group.headerMinHeight === undefined) return measured
   if (!Number.isFinite(group.headerMinHeight) || group.headerMinHeight <= 0) throw new RangeError('Invalid internal group header minimum')
   return Math.max(measured, group.headerMinHeight)
+}
+
+/** Keep caller graphs immutable while local faces enter sizing and paint through
+ * one retained block. Wrapped Flowchart blocks already carry this same face. */
+export function graphWithNodeFontText(graph: MermaidGraph, style: ResolvedRenderStyle): MermaidGraph {
+  let nodes: MermaidGraph['nodes'] | undefined
+  for (const [id, node] of graph.nodes) {
+    const fontFamily = authoredNodeFontFamily(resolveNodeInlineStyle(id, graph)?.['font-family'])
+    if (fontFamily === undefined || node.labelBlock?.fontFamily === fontFamily) continue
+    nodes ??= new Map(graph.nodes)
+    nodes.set(id, { ...node, labelBlock: graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node', { fontFamily }) })
+  }
+  return nodes ? { ...graph, nodes } : graph
 }
 
 /** Prepared text survives all subsequent geometry-only passes. */
