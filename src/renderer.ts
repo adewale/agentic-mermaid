@@ -203,9 +203,10 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   const pool = group.poolLane
   const radius = pool ? 0 : style.groupCornerRadius
   // A tinted lane's body lies halfway between the body and the title band
-  // paints; a lane the author styles keeps their paint.
+  // paints; a lane the author fills keeps their fill. An author stroke or
+  // text colour names no fill, so it leaves the tint alone.
   const bodyFill = style.groupFillColor ?? 'var(--_group-fill)', headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
-  const tint = tinted && !paint && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
+  const tint = tinted && !paint?.fill && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
   const rectFill = paint?.fill ?? (tint ? `color-mix(in srgb, ${headerFill} 50%, ${bodyFill})` : bodyFill)
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)

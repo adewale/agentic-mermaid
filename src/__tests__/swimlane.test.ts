@@ -308,8 +308,9 @@ test.each(realGaps)('a gap between Swimlane lanes stays only to hold a caption, 
 // Along a long pool every lane body had the same paint, so the eye lost its
 // lane between the title strip and a task far along the flow. Every second
 // lane's body is tinted between the body and title band paints; a lane the
-// author styles keeps exactly their paint.
-test('every second Swimlane lane body is tinted unless the author styles it', () => {
+// author fills keeps exactly their fill. An author stroke or text colour
+// names no fill, so the lane keeps its tint (it once lost it).
+test('every second Swimlane lane body is tinted unless the author fills it', () => {
   const input = extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#12')!.source
   const fills = (svg: string) => ['Support', 'Product', 'Engineering'].map(id => svg.match(new RegExp(`fill="([^"]+)"[^>]*data-id="group-rect:${id}"`))![1])
   const header = (svg: string) => svg.match(/data-id="Support" data-region="subgraph"[^>]*>\s*<rect[^>]*>\s*<path[^>]*fill="([^"]+)"/)![1]
@@ -318,7 +319,10 @@ test('every second Swimlane lane body is tinted unless the author styles it', ()
   expect(product).not.toBe(support)
   expect(product).not.toBe(header(plain))
   expect(renderMermaidSVG(`${input}\nstyle Product fill:#ffeedd`)).toContain('fill="#ffeedd" stroke="none" data-id="group-rect:Product"')
-  expect(fills(renderMermaidSVG(`${input}\nstyle Product stroke:#cc0000`))[1]).toBe(support)
+  for (const unfilled of ['style Product stroke:#cc0000,stroke-width:3px', 'style Product color:#0000ff', 'classDef hot stroke:#cc0000\nclass Product hot']) {
+    expect(fills(renderMermaidSVG(`${input}\n${unfilled}`))).toEqual([support, product, engineering])
+  }
+  expect(fills(renderMermaidSVG(`${input}\nclassDef warm fill:#ffeedd\nclass Product warm`))[1]).toBe('#ffeedd')
 })
 
 // Official #12 and #5: a decision sized around its text, as Flowchart sizes

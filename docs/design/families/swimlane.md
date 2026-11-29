@@ -28,9 +28,10 @@ and `BT`. The lanes tile one pool frame: neighbouring lanes share one divider
 line, drawn once, by the lane after it, so an author's `style` stroke on a
 lane colours its leading divider, its sides and its title band's edge. Every
 second lane's body is tinted halfway to its title band's paint, so a long lane
-reads along its length; a lane the author styles keeps their paint. Lanes
-keep a gap between their tasks only where a hand-off caption sits in it (or
-where a reciprocal hand-off turns in it); the gap belongs to the lane after
+reads along its length; a lane the author fills keeps their fill (an author
+stroke or text colour leaves the tint). Lanes keep a gap between their tasks
+only where a hand-off caption sits in it (or where a reciprocal hand-off turns
+in it); the gap belongs to the lane after
 the divider, so the caption lies wholly inside one lane. Only hand-offs cross
 a divider, and no route runs along one. Every task takes a step along the
 flow shared by all lanes, so a task is never drawn earlier than the task handing off to it. A step inside a
