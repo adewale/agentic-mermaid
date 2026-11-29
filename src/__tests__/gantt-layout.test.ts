@@ -155,6 +155,38 @@ gantt
     }
   })
 
+  // What each task draws, read from the SVG: bar rects and milestone diamonds.
+  function drawnTaskMarks(svg: string) {
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
+    return [
+      ...[...svg.matchAll(/<rect class="gantt-bar[^>]*>/g)].map(([tag]) => ({ x: number(tag, 'x'), y: number(tag, 'y'), w: number(tag, 'width'), h: number(tag, 'height') })),
+      ...[...svg.matchAll(/<path class="gantt-milestone[^"]*"[^>]* d="M ([\d.]+) ([\d.]+) L ([\d.]+) [\d.]+ L [\d.]+ ([\d.]+) L ([\d.]+)/g)].map(m => {
+        const [top, right, bottom, left] = [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])]
+        return { x: left, y: top, w: right - left, h: bottom - top }
+      }),
+    ]
+  }
+
+  // Lanes share a row only when what their tasks draw is disjoint: a
+  // milestone's diamond overhangs its instant by barHeight/2, so a milestone
+  // that touches a bar in time still collides with it on the page (probe).
+  test('compact lanes keep milestone diamonds off the bars they touch in time', () => {
+    const svg = renderMermaidSVG(`---
+displayMode: compact
+---
+gantt
+  dateFormat YYYY-MM-DD
+  section Release
+    Build :a, 2024-01-01, 5d
+    Ship :milestone, m1, 2024-01-06, 0d
+    Run :b, 2024-01-06, 5d
+`)
+    const marks = drawnTaskMarks(svg)
+    expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
+    const overlapping = marks.flatMap((a, i) => marks.slice(i + 1).filter(b => a.y < b.y + b.h && b.y < a.y + a.h && a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01).map(b => [a, b]))
+    expect(overlapping).toEqual([])
+  })
+
   // A compact label sits beside its task, so it must clear what the task
   // draws (a milestone's diamond overhangs its instant) and what its row
   // neighbours draw. Measured on the rendered marks, not the layout records.
@@ -175,13 +207,7 @@ gantt
   ])('compact task labels keep clear of every mark in their row: %s', (_case, source) => {
     const svg = renderMermaidSVG(source)
     const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
-    const marks = [
-      ...[...svg.matchAll(/<rect class="gantt-bar[^>]*>/g)].map(([tag]) => ({ x: number(tag, 'x'), y: number(tag, 'y'), w: number(tag, 'width'), h: number(tag, 'height') })),
-      ...[...svg.matchAll(/<path class="gantt-milestone[^"]*"[^>]* d="M ([\d.]+) ([\d.]+) L ([\d.]+) [\d.]+ L [\d.]+ ([\d.]+) L ([\d.]+)/g)].map(m => {
-        const [top, right, bottom, left] = [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])]
-        return { x: left, y: top, w: right - left, h: bottom - top }
-      }),
-    ]
+    const marks = drawnTaskMarks(svg)
     const labels = [...svg.matchAll(/<text[^>]* class="gantt-task-label"[^>]*>([^<]*)/g)].map(([tag, text]) => {
       const x = number(tag, 'x')
       const w = number(tag, 'textLength')

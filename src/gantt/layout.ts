@@ -250,10 +250,12 @@ export function resolveTicks(schedule: GanttSchedule, model: GanttModel, targetT
 /**
  * Compact-mode lane packing: within one section, tasks (source order) go to
  * the first lane whose latest end is <= the task's start. Deterministic and
- * overlap-free by construction.
+ * overlap-free by construction. Layout packs the extents tasks DRAW (pixels),
+ * not their time spans: a milestone's diamond reaches barHeight/2 past its
+ * instant on both sides.
  */
-export function packCompactLanes(tasks: Array<{ start: EpochMs; end: EpochMs }>): number[] {
-  const laneEnds: EpochMs[] = []
+export function packCompactLanes(tasks: ReadonlyArray<{ start: number; end: number }>): number[] {
+  const laneEnds: number[] = []
   const laneOf: number[] = []
   let base = 0
   let minimumEnd: number[] | undefined
@@ -561,7 +563,28 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     const sectionLines = sectionWraps.get(si)?.lines
     if (section.label !== undefined) y += rowAdvance(sectionLines?.length ?? 1, sectionLineHeight)
 
-    const lanes = compact ? packCompactLanes(sectionTasks) : sectionTasks.map((_, i) => i)
+    // Horizontal geometry first: compact lanes pack what each task draws.
+    const placed = sectionTasks.map(t => {
+      const x = xOf(t.start)
+      // Bars draw to renderEnd (the upstream renderEndTime split): trailing
+      // excluded days belong to the chain, not the bar.
+      const w = Math.max(t.renderEnd > t.start ? 2 : 0, xOf(t.renderEnd) - x)
+      // Milestone diamonds extend ±barHeight/2 around their center; clamp the
+      // center so a milestone at the range edge stays inside the plot band
+      // (the ASCII renderer clamps its grid column the same way — issue #26:
+      // shared geometry, not per-renderer patch-ups).
+      let milestoneX: number | undefined
+      if (t.tags.includes('milestone')) {
+        const r = barHeight / 2
+        const lo = plotX + r
+        const hi = Math.max(lo, plotX + plotW - r)
+        milestoneX = Math.min(hi, Math.max(lo, x + w / 2))
+      }
+      return { x, w, milestoneX }
+    })
+    const lanes = compact
+      ? packCompactLanes(placed.map(p => (p.milestoneX === undefined ? { start: p.x, end: p.x + p.w } : { start: p.milestoneX - barHeight / 2, end: p.milestoneX + barHeight / 2 })))
+      : sectionTasks.map((_, i) => i)
     const laneCount = sectionTasks.length === 0 ? 0 : Math.max(...lanes) + 1
     const laneRows: GanttRowLayout[] = []
     if (compact) {
@@ -579,22 +602,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     sectionTasks.forEach((t, i) => {
       const lane = lanes[i]!
       const row = laneRows[lane]!
-      const x = xOf(t.start)
-      // Bars draw to renderEnd (the upstream renderEndTime split): trailing
-      // excluded days belong to the chain, not the bar.
-      const w = Math.max(t.renderEnd > t.start ? 2 : 0, xOf(t.renderEnd) - x)
-      const isMilestone = t.tags.includes('milestone')
-      // Milestone diamonds extend ±barHeight/2 around their center; clamp the
-      // center so a milestone at the range edge stays inside the plot band
-      // (the ASCII renderer clamps its grid column the same way — issue #26:
-      // shared geometry, not per-renderer patch-ups).
-      let milestoneX: number | undefined
-      if (isMilestone) {
-        const r = barHeight / 2
-        const lo = plotX + r
-        const hi = Math.max(lo, plotX + plotW - r)
-        milestoneX = Math.min(hi, Math.max(lo, x + w / 2))
-      }
+      const { x, w, milestoneX } = placed[i]!
       const taskLines = taskWraps.get(t.index)?.lines
       bars.push({
         taskIndex: t.index,
