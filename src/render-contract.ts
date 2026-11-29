@@ -1,3 +1,5 @@
+import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
+export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
@@ -24,7 +26,8 @@ import { checkArchitectureRenderOptionColors, checkFamilyConfigColors, checkThem
 import {
   inferBackend,
   isStyledSpec,
-  resolveStyleReference,
+  resolveNamedStyleReferences,
+  type ResolvedStyleReference,
   resolveStyleStack,
   resolveStyleStackWithFace,
   styleRegistryRevision,
@@ -563,10 +566,7 @@ export interface ResolvedAppearance {
   readonly digest: string
 }
 
-export interface ResolvedStyleReference {
-  readonly input: string
-  readonly canonicalId: string
-}
+export type { ResolvedStyleReference } from './scene/style-registry.ts'
 
 export interface ResolvedRenderRequest {
   readonly version: typeof RENDER_CONTRACT_VERSION
@@ -697,17 +697,6 @@ export class RenderCapabilityError extends Error {
       family: this.family,
       decision: this.decision,
     }
-  }
-}
-
-/** Configuration the request waist refuses: invalid RenderOptions, or Mermaid
- * config the selected security mode or layout safety forbids. It stays a
- * TypeError, as these refusals always were, but is typed so verify attributes
- * it to configuration rather than to an engine defect. */
-export class RenderConfigError extends TypeError {
-  constructor(message: string) {
-    super(message)
-    this.name = 'RenderConfigError'
   }
 }
 
@@ -1390,10 +1379,11 @@ const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleRefe
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
   if (CAPTURED_OPTIONS.has(options)) return options
   const admitted = admitRenderOptionsInput(options)
-  const capturedStyle = immutableSnapshot(resolveStyleStackWithFace(admitted.serializable.style))
+  const asyncStyle = capturedOptionStyle(options)
+  const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
-  const references = namedStyleReferences(admitted.serializable.style)
+  const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
   const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
@@ -1483,19 +1473,6 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
     }
   }
   return immutableSnapshot(resolved)
-}
-
-function namedStyleReferences(input: RenderOptions['style']): readonly ResolvedStyleReference[] {
-  const entries = input === undefined ? [] : Array.isArray(input) ? input : [input]
-  return immutableSnapshot(entries.flatMap((entry): ResolvedStyleReference[] => {
-    if (typeof entry !== 'string' || entry === 'crisp') return []
-    const resolution = resolveStyleReference(entry)
-    if (!resolution) return [] // resolveStyleStack supplies the actionable unknown-name error.
-    return [{
-      input: entry,
-      canonicalId: resolution.canonicalId,
-    }]
-  }))
 }
 
 function unsafeThemeColorKeys(source: NormalizedMermaidSource): readonly string[] {
@@ -1931,7 +1908,7 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   )
 
   const colors = immutableSnapshot(normalized.colors)
-  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? namedStyleReferences(options.style)
+  const styleReferences = CAPTURED_STYLE_REFERENCES.get(options) ?? resolveNamedStyleReferences(options.style)
   const rejectedThemeColors = unsafeThemeColorKeys(source)
   const appearanceReceipt = {
     version: RENDER_CONTRACT_VERSION,

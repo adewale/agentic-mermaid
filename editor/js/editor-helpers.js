@@ -1,3 +1,4 @@
+import { ui } from './context.js';
 import { cursorPos, editor, lineNumbers } from './elements.js';
 import { editorErrorLine, setEditorErrorLine } from './helpers.js';
 import { markActiveExample } from './examples.js';
@@ -32,6 +33,7 @@ editor.addEventListener('scroll', function() {
 
 
 editor.addEventListener('input', function() {
+  ++ui.editorIntentVersion;
   if (typeof markActiveExample === 'function') markActiveExample('');
   setEditorErrorLine(0);
   updateLineNumbers();
@@ -44,6 +46,7 @@ editor.addEventListener('input', function() {
 editor.addEventListener('keydown', function(e) {
   if (e.key === 'Tab') {
     e.preventDefault();
+    ++ui.editorIntentVersion;
     var start = editor.selectionStart;
     var end   = editor.selectionEnd;
     editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
