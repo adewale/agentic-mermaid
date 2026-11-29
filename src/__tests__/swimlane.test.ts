@@ -265,6 +265,40 @@ test.each([['official #9 LR', officialNine], ['official #9 BT', officialNine.rep
   }
 })
 
+// The pool kept a 48px or wider gap between every two lanes, though most
+// held nothing: up to a fifth of the drawing across the lanes was empty. A gap
+// stays only where a hand-off caption sits in it, as the lead of the lane
+// after the divider, so the caption lies wholly inside one lane (official #9
+// holds captions going both ways in one gap); elsewhere each lane's inset
+// alone separates its tasks from the divider. Only hand-offs cross a divider,
+// and no route runs along one, including the rework loops that turn between
+// two lanes.
+const realGaps: [string, string][] = [
+  ['official #9', officialNine], ['treklink TB', treklink],
+  ...['erw-one-pmd-demo-review-loop', 'mermaid-8568'].map(name => [name, readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')] as [string, string]),
+]
+test.each(realGaps)('a gap between Swimlane lanes stays only to hold a caption, and only hand-offs cross a divider: %s', (name, input) => {
+  const chart = layoutSwimlane(parseSwimlane(input)), style = resolveRenderStyle({})
+  const horizontal = chart.groups[0]!.sideHeader !== undefined, inset = 24
+  const lane = new Map(chart.groups.flatMap((group, index) => (group.nodeIds ?? []).map(id => [id, index] as const)))
+  const across = (box: { x: number; y: number; width: number; height: number }) => horizontal ? [box.y, box.y + box.height] : [box.x, box.x + box.width]
+  const captions = chart.edges.filter(edge => edge.label).map(edge => labelBoxAt(edge, edge.labelPosition!, style))
+  let closed = 0
+  for (const [index, group] of chart.groups.entries()) {
+    if (!index) continue
+    const divider = across(group)[0]!, tasks = chart.nodes.filter(node => lane.get(node.id) === index)
+    const space = Math.min(...tasks.map(node => across(node)[0]!)) - divider
+    const held = captions.some(box => across(box)[0]! >= divider - 1e-6 && across(box)[0]! < divider + space - inset)
+    if (!held) { expect(space, `${group.id}: no gap before it`).toBeCloseTo(inset, 0); closed++ }
+    for (const edge of chart.edges) for (let k = 1; k < edge.points.length; k++) {
+      const a = edge.points[k - 1]!, b = edge.points[k]!, [p, q] = horizontal ? [a.y, b.y] : [a.x, b.x]
+      if (p === q) expect(Math.abs(p - divider), `${edge.source}->${edge.target} runs along ${group.id}'s divider`).toBeGreaterThanOrEqual(4)
+      else if (Math.min(p, q) < divider && Math.max(p, q) > divider) expect(lane.get(edge.source), `${edge.source}->${edge.target} crosses ${group.id}'s divider`).not.toBe(lane.get(edge.target))
+    }
+  }
+  if (name === 'treklink TB' || name === 'mermaid-8568') expect(closed).toBeGreaterThan(0)
+})
+
 // mermaid-7964: a route detouring around a task between its ends was drawn on
 // that task's border for 238px, so it read as attached to the task.
 test.each(['LR', 'TD'] as const)('a %s route detouring around a task keeps the route clearance from its border', direction => {

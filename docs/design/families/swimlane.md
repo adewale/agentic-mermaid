@@ -26,9 +26,11 @@ authored order and titled at their leading edge: down the left side of each
 lane for `LR` (the right side for `RL`), across the top of each lane for `TB`
 and `BT`. The lanes tile one pool frame: neighbouring lanes share one divider
 line, drawn once, by the lane after it, so an author's `style` stroke on a
-lane colours its leading divider, its sides and its title band's edge. Space
-kept between two lanes' tasks belongs to the lane after the divider, so a
-hand-off caption seated there lies wholly inside one lane. Every task takes a step along the flow shared by all lanes, so a
+lane colours its leading divider, its sides and its title band's edge. Lanes
+keep a gap between their tasks only where a hand-off caption sits in it (or
+where a reciprocal hand-off turns in it); the gap belongs to the lane after
+the divider, so the caption lies wholly inside one lane. Only hand-offs cross
+a divider, and no route runs along one. Every task takes a step along the flow shared by all lanes, so a
 task is never drawn earlier than the task handing off to it. A step inside a
 lane advances; a handoff to another lane may stay at the same step and run
 straight across, and otherwise turns once where that is clear of other tasks.
