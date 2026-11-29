@@ -206,10 +206,11 @@ function collinearShare(a0: XY, a1: XY, b0: XY, b1: XY): number {
 }
 
 /** How far two routes ending at one tip run together back from it, and the
- * earliest segment of each that run reaches (1 is the segment leaving its source). */
-function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reaches: [number, number] } {
+ * earliest segment of each that run reaches (1 is the segment leaving its source),
+ * and the junction where it starts. */
+function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reaches: [number, number]; junction: XY } {
   const tipA = a.at(-1)!, tipB = b.at(-1)!
-  if (Math.hypot(tipA[0] - tipB[0], tipA[1] - tipB[1]) > ROUTE_CONTACT_RADIUS) return { length: 0, reaches: [a.length, b.length] }
+  if (Math.hypot(tipA[0] - tipB[0], tipA[1] - tipB[1]) > ROUTE_CONTACT_RADIUS) return { length: 0, reaches: [a.length, b.length], junction: tipA }
   let i = a.length - 1, j = b.length - 1, at: XY = tipA, length = 0, reachA = a.length, reachB = b.length
   while (i > 0 && j > 0) {
     const nextA = a[i - 1]!, nextB = b[j - 1]!
@@ -226,7 +227,7 @@ function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reac
     if (toA - step <= ROUTE_CONTACT_RADIUS) i--
     if (toB - step <= ROUTE_CONTACT_RADIUS) j--
   }
-  return { length, reaches: [reachA, reachB] }
+  return { length, reaches: [reachA, reachB], junction: at }
 }
 
 /** Route pairs into one target, from different sources, whose shared run
@@ -234,10 +235,26 @@ function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reac
  * that joins and runs on into one shared arrowhead is sanctioned. A shared
  * run elsewhere is not, nor is an arrival tail that reaches back into one
  * route's first segment and runs on longer than that route's own way from its
- * source to the junction: the shared line then reads as that route leaving its
- * source (an arrival riding mermaid-v13#674's Act --> LLM API out of Act). */
+ * source to the junction, joining it in the channel outside that source's
+ * face: the shared line then reads as that route leaving its source (an
+ * arrival riding mermaid-v13#674's Act --> LLM API 61px out of Act). A join
+ * past a node that begins between the source face and the junction is an
+ * ordinary fan-in further down the flow (mermaid#6476's Nine --> Twelve
+ * joining Six's straight drop below Nine's own rank). */
 export function sameTargetRuns(layout: RenderedLayout): number {
   const routes = layout.edges.filter(e => e.visibility !== 'hidden' && e.from !== e.to && e.path.length >= 2).map(e => ({ from: e.from, to: e.to, route: corners(e.path) }))
+  const nodes = layout.nodes ?? []
+  // Whether a node other than the route's own ends begins on the route's
+  // first segment's axis strictly between its source point and the junction.
+  const pastNode = (route: readonly XY[], from: string, to: string, junction: XY): boolean => {
+    const [s] = route, axis = s![0] === junction[0] ? 1 : 0, forward = junction[axis] > s![axis]
+    const lo = Math.min(s![axis], junction[axis]) + ROUTE_CONTACT_RADIUS, hi = Math.max(s![axis], junction[axis]) - ROUTE_CONTACT_RADIUS
+    return nodes.some(node => {
+      if (node.id === from || node.id === to) return false
+      const face = axis === 1 ? (forward ? node.y : node.y + node.h) : (forward ? node.x : node.x + node.w)
+      return face > lo && face < hi
+    })
+  }
   let count = 0
   for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
     const a = routes[i]!, b = routes[j]!
@@ -247,7 +264,7 @@ export function sameTargetRuns(layout: RenderedLayout): number {
     if (shared <= ROUTE_CONTACT_RADIUS) continue
     const tail = arrivalTail(a.route, b.route)
     if (shared - tail.length > ROUTE_CONTACT_RADIUS
-      || [a.route, b.route].some((route, k) => tail.reaches[k]! <= 1 && tail.length > routeLength(route) - tail.length + ROUTE_CONTACT_RADIUS)) count++
+      || [a, b].some(({ route, from, to }, k) => tail.reaches[k]! <= 1 && tail.length > routeLength(route) - tail.length + ROUTE_CONTACT_RADIUS && !pastNode(route, from, to, tail.junction))) count++
   }
   return count
 }
