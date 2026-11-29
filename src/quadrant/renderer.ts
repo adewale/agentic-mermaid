@@ -240,7 +240,9 @@ export function lowerQuadrantDrawing<T>(
           letterSpacing: style.nodeLetterSpacing,
           block: point.labelBlock,
           anchor: point.labelAnchor,
-          dominantBaseline: 'middle',
+          // The prepared block's own baseline offset centres the line on
+          // labelY, in the box layout placed clear of dividers and points; a
+          // middle dominant baseline on top of it drew the line 0.35em low.
           paint: { fill: style.nodeTextColor ?? 'var(--_text)', stroke: halo, strokeWidth: String(POINT_LABEL_HALO_WIDTH), strokeLinejoin: 'round', paintOrder: 'stroke' },
           attributes: { className: 'quadrant-point-label' },
         },

@@ -73,25 +73,25 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // the painting of real official examples. The defects are today's renders
 // (a renderer fix empties its row). Strokes without an area count where they
 // run through a glyph box, whoever draws them: Wardley stage boundaries
-// through labels, Class #27's route through its own caption "rides" (not on
-// a pill), Quadrant dividers through point labels. The clean rows
-// hold text the reader can read beside paint that is not an obstacle: Sankey
-// labels over flow bands (and, since 4edf53480, clear of the next layers' bars
-// and labels), Venn intersection labels inside other sets' circles, ZenUML
-// note cards laid over an activation bar, turned Gitgraph commit labels that
-// start beside their commit, clear of its rail and mark (the pill used to be
-// centred under the commit, so #9's long cherry-pick label ran back across
-// both; #11's short "b" sits beside the turned "fix(client)…" pill, inside
-// only its axis-aligned box). Rows that keep a fixed defect fixed: Gantt #10's
-// milestone label beside its diamond (since 70ff58fac) and #7's and #10's
-// compact task labels clear of the date grid rules that ran through them,
-// Quadrant #2's point
-// labels clear of the axis labels (Campaign A once ran under "High Reach"),
+// through labels and Class #27's route through its own caption "rides" (not
+// on a pill). The clean rows hold text the reader can read beside paint that
+// is not an obstacle: Sankey labels over flow bands (and, since 4edf53480,
+// clear of the next layers' bars and labels), Venn intersection labels inside
+// other sets' circles, ZenUML note cards laid over an activation bar, turned
+// Gitgraph commit labels that start beside their commit, clear of its rail and
+// mark (the pill used to be centred under the commit, so #9's long cherry-pick
+// label ran back across both; #11's short "b" sits beside the turned
+// "fix(client)…" pill, inside only its axis-aligned box). Rows that keep a
+// fixed defect fixed: Gantt #10's milestone label beside its diamond (since
+// 70ff58fac) and #7's and #10's compact task labels clear of the date grid
+// rules that ran through them, Quadrant #2's point labels clear of the axis
+// labels (Campaign A once ran under "High Reach") and #0's and #2's clear of
+// the dividers (Campaign B, E and F slide along their side off the rule),
 // Wardley #15's "Commodity" clear of the annotation legend and #18's caption
 // leaders clear of notes and the "[buy]" tag, Timeline #5's rail stopping at
-// section titles (since 66a46c528), XY #5's point labels off the series
-// line (since 91f3aba03), Wardley #6's and #18's captions clear of their
-// own component's dependency lines (since 73c09bee8), and Sequence #27-#29's
+// section titles (since 66a46c528), XY #5's point labels off the series line
+// (since 91f3aba03), Wardley #6's and #18's captions clear of their own
+// component's dependency lines (since 73c09bee8), and Sequence #27-#29's
 // section conditions ("[Alice to John]", "[Network timeout]") clear of the
 // lifelines that ran through them.
 const paint = await paintedTextApi()
@@ -108,7 +108,8 @@ test.each([
     over('Migrate to cloud-native database', 'rail', 'stage-boundary:1'), over('1. User touchpoints', 'rail', 'stage-boundary:0'),
     over('2. Integration layer', 'rail', 'stage-boundary:0'), over('3. Data persistence', 'rail', 'stage-boundary:0'), over('[outsource]', 'rail', 'stage-boundary:1'),
   ]],
-  ['official/quadrant:quadrantChart.md#2', [over('Campaign F', 'grid', 'divider:v'), over('Campaign F', 'grid', 'divider:h')]],
+  ['official/quadrant:quadrantChart.md#0', []],
+  ['official/quadrant:quadrantChart.md#2', []],
   ['official/gantt:gantt.md#7', []],
   ['official/gantt:gantt.md#10', []],
   ['official/sankey:sankey.md#0', []],

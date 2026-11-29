@@ -177,6 +177,8 @@ describe('priority-based hiding is a last resort with source-order priority', ()
 })
 
 describe('sparse charts keep the historical near-slot placement', () => {
+  // The point sits where the dividers cross, so its right-hand label slides
+  // up just clear of the horizontal divider instead of being struck by it.
   it('a lone point keeps its right-hand label with no leader and no hiding', () => {
     const positioned = layout('quadrantChart\n  P: [0.5, 0.5]')
     const p = positioned.points[0]!
@@ -184,7 +186,8 @@ describe('sparse charts keep the historical near-slot placement', () => {
     expect(p.leader).toBeUndefined()
     expect(p.labelAnchor).toBe('start')
     expect(p.labelX).toBeCloseTo(p.cx + p.radius + 4, 1)
-    expect(p.labelY).toBeCloseTo(p.cy, 1)
+    expect(p.labelBox!.y1).toBeLessThan(p.cy)
+    expect(p.labelBox!.y1).toBeGreaterThan(p.cy - 4)
   })
 
   it('the classic 4-point campaign chart has no leaders, no hiding, and clean boxes', () => {

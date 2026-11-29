@@ -186,7 +186,7 @@ const SPIRAL_DIRECTIONS = SPIRAL_ANGLES.map(angle => {
  * out of that box is offered again slid back inside it, still beside the
  * point (a point on the plot border keeps its label next to it, inside).
  */
-function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number, fit?: Box): Generator<LabelCandidate> {
+function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number, fit?: Box, rules: readonly Box[] = []): Generator<LabelCandidate> {
   const near: LabelCandidate[] = [
     { x: cx + gap, y: cy, anchor: 'start', far: false, box: { x0: cx + gap, y0: cy - h / 2, x1: cx + gap + w, y1: cy + h / 2 } },
     { x: cx - gap, y: cy, anchor: 'end', far: false, box: { x0: cx - gap - w, y0: cy - h / 2, x1: cx - gap, y1: cy + h / 2 } },
@@ -203,6 +203,22 @@ function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: num
       const hi = sideways ? fit.y1 - slot.box.y1 : fit.x1 - slot.box.x1
       const shift = lo > 0 ? lo : hi < 0 ? hi : 0
       if (shift === 0 || lo > 0 && hi < 0 || Math.abs(shift) > (sideways ? h : w / 2)) continue
+      const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
+      yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
+    }
+  }
+  // A near slot across a rule (a quadrant divider) slides along its side
+  // just clear of it, by at most the label's own extent that way, so it
+  // still faces the point and reads unstruck.
+  for (const slot of near) {
+    const sideways = slot.anchor !== 'middle'
+    for (const rule of rules) {
+      const across = sideways ? rule.x1 - rule.x0 > rule.y1 - rule.y0 : rule.y1 - rule.y0 > rule.x1 - rule.x0
+      const [lo, hi] = sideways ? [slot.box.y0, slot.box.y1] : [slot.box.x0, slot.box.x1]
+      const [r0, r1] = sideways ? [rule.y0, rule.y1] : [rule.x0, rule.x1]
+      if (!across || hi <= r0 || lo >= r1) continue
+      const shift = hi - r0 <= r1 - lo ? r0 - hi : r1 - lo
+      if (Math.abs(shift) > (sideways ? h : w / 2)) continue
       const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
       yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
     }
@@ -494,6 +510,15 @@ export function layoutQuadrantChart(
   const insetPlot: Box = { x0: plotBox.x0 + borderReach, y0: plotBox.y0 + borderReach, x1: plotBox.x1 - borderReach, y1: plotBox.y1 - borderReach }
   const insidePlot = (b: Box): boolean => b.x0 >= insetPlot.x0 && b.y0 >= insetPlot.y0 && b.x1 <= insetPlot.x1 && b.y1 <= insetPlot.y1
   const outsidePlot = (b: Box): boolean => b.x1 <= plotBox.x0 - borderReach || b.y1 <= plotBox.y0 - borderReach || b.x0 >= plotBox.x1 + borderReach || b.y0 >= plotBox.y1 + borderReach
+  // The quadrant dividers are rules a label should not straddle: a label
+  // across one reads as struck through (official quadrantChart.md#0's
+  // "Campaign F"). Slots clear of them are preferred; a label no such slot
+  // inside the plot can take may still cross one rather than leave the plot.
+  const dividerReach = (visual.quadrantInternalBorderStrokeWidth ?? style.lineWidth) / 2 + 1
+  const dividers: Box[] = [
+    { x0: plotX + half - dividerReach, y0: plotY, x1: plotX + half + dividerReach, y1: plotY + size },
+    { x0: plotX, y0: plotY + half - dividerReach, x1: plotX + size, y1: plotY + half + dividerReach },
+  ]
   const routedLeaders: LeaderSegment[] = []
   const indexed = chart.points.length >= 128
   const labelIndex = indexed ? new CollisionIndex<Box>() : undefined
@@ -512,10 +537,11 @@ export function layoutQuadrantChart(
     const w = labelBlock.width
     const h = labelBlock.height
     const gap = inkReach[i]! + lineGap
-    const clear = (candidate: LabelCandidate, inside: boolean): boolean => {
+    const clear = (candidate: LabelCandidate, inside: boolean, offDividers: boolean): boolean => {
       const b = candidate.box
       if (!(b.x0 >= canvas.x0 && b.y0 >= canvas.y0 && b.x1 <= canvas.x1 && b.y1 <= canvas.y1) ||
           !(inside ? insidePlot(b) : outsidePlot(b)) ||
+          (offDividers && dividers.some(divider => intersects(b, divider))) ||
           (labelIndex ? labelIndex.some(b, o => intersects(b, o)) : placedBoxes.some(o => intersects(b, o))) ||
           (pointIndex ? pointIndex.some(b, o => intersects(b, o)) : pointBoxes.some(o => intersects(b, o)))) return false
       if (!candidate.far) return true
@@ -531,10 +557,10 @@ export function layoutQuadrantChart(
     }
     let first: LabelCandidate | undefined
     let chosen: LabelCandidate | undefined
-    for (const inside of [true, false]) {
-      for (const candidate of labelCandidates(cx, cy, gap, w, h, inside ? insetPlot : undefined)) {
+    for (const [inside, offDividers] of [[true, true], [true, false], [false, false]] as const) {
+      for (const candidate of labelCandidates(cx, cy, gap, w, h, inside ? insetPlot : undefined, offDividers ? dividers : [])) {
         first ??= candidate
-        if (clear(candidate, inside)) { chosen = candidate; break }
+        if (clear(candidate, inside, offDividers)) { chosen = candidate; break }
       }
       if (chosen) break
     }
