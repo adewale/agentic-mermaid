@@ -222,12 +222,35 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   const boxGroups = (diagram.boxes ?? []).flatMap((box, index) => {
     const memberIdxs = diagram.actors.flatMap((actor, i) => (actor.box === index ? [i] : []))
     const block = box.label ? preparePixelText(resolveLabelContent(box.label, box.labelContent), { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, ...((box.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) }) : undefined
-    return memberIdxs.length > 0 ? [{ box, memberIdxs, block }] : []
+    return memberIdxs.length > 0 ? [{ box, index, memberIdxs, block }] : []
   })
-  const frameEdges = (actorBounds: (i: number) => SequenceBounds): number[] => boxGroups.flatMap(({ memberIdxs, block }) => {
-    const { left, right } = boxFrameSpan(memberIdxs.map(actorBounds), block)
-    return [left, right]
-  })
+  // A frame also holds what its members draw beside their lifelines: their
+  // self-message labels and the notes on or over them (a note over actors of
+  // one box only), so neither is drawn across a frame edge. Before messages
+  // are placed these extents follow the lifeline centres (a self-message
+  // label may sit one activation further right); the drawn frame uses the
+  // placed labels and notes (5b).
+  const noteBlocks = new Map(diagram.notes.map(note => [note, preparePixelText(resolveLabelContent(note.text, note.textContent), { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, ...((note.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })]))
+  const noteWidth = (note: (typeof diagram.notes)[number]) => Math.max(SEQ.noteWidth, noteBlocks.get(note)!.width + style.nodePaddingX * 2)
+  const noteLeft = (note: (typeof diagram.notes)[number], width: number): number => {
+    const first = actorIndex.get(note.actorIds[0] ?? '') ?? 0
+    if (note.position === 'left') return actorCenterX[first]! - actorWidths[first]! / 2 - width - noteGap
+    if (note.position === 'right') return actorCenterX[first]! + actorWidths[first]! / 2 + noteGap
+    const last = note.actorIds.length > 1 ? (actorIndex.get(note.actorIds[note.actorIds.length - 1] ?? '') ?? first) : first
+    return (actorCenterX[first]! + actorCenterX[last]!) / 2 - width / 2
+  }
+  const boxOfActor = (id: string) => diagram.actors[actorIndex.get(id) ?? -1]?.box
+  const ownedNotes = (owns: (id: string) => boolean) => diagram.notes.filter(note => note.actorIds.length > 0 && note.actorIds.every(owns))
+  const ownedSelfLabels = (owns: (id: string) => boolean) => diagram.messages.flatMap((message, mi) => message.from === message.to && owns(message.from) && messageSpecs[mi]!.labelMetrics.width > 0 ? [mi] : [])
+  const ownedContent = (owns: (id: string) => boolean): SequenceBounds[] => [
+    ...ownedSelfLabels(owns).map(mi => {
+      const x = actorCenterX[actorIndex.get(diagram.messages[mi]!.from)!]! + SEQUENCE_SELF_LOOP.width + SEQUENCE_SELF_LOOP.labelPadding
+      return { x, y: 0, width: messageSpecs[mi]!.labelMetrics.width + activationWidth, height: 0 }
+    }),
+    ...ownedNotes(owns).map(note => { const width = noteWidth(note); return { x: noteLeft(note, width), y: 0, width, height: 0 } }),
+  ]
+  const frameSpans = (actorBounds: (i: number) => SequenceBounds) => boxGroups.map(({ index, memberIdxs, block }) => ({ box: index, ...boxFrameSpan([...memberIdxs.map(actorBounds), ...ownedContent(id => boxOfActor(id) === index)], block) }))
+  const frameEdges = (actorBounds: (i: number) => SequenceBounds): number[] => frameSpans(actorBounds).flatMap(({ left, right }) => [left, right])
   // A frame's fill ends at its edge, so a message label across one is drawn
   // over two surfaces. A label whose centred spot crosses an edge slides
   // along its message (placed in step 3); when the message has no clear
@@ -238,7 +261,7 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
     const inset = (spec.requiredSpanWidth - spec.labelMetrics.width) / 2
     return { lo: Math.min(x1, x2) + inset, hi: Math.max(x1, x2) - inset, width: spec.labelMetrics.width, centre: (x1 + x2) / 2 }
   }
-  for (let pass = 0; boxGroups.length > 0 && pass <= diagram.messages.length; pass++) {
+  for (let pass = 0; boxGroups.length > 0 && pass <= diagram.messages.length + diagram.actors.length; pass++) {
     const edges = frameEdges(i => positionSequenceActor(diagram.actors[i]!, actorSpecs[i]!, actorCenterX[i]!, 0).bounds)
     let widened = false
     for (let mi = 0; mi < diagram.messages.length; mi++) {
@@ -256,6 +279,23 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
       const lo = Math.max(span.lo, ...edges.filter(edge => edge <= gapMid(g))) + SEQ.frameLabelClearance
       const hi = Math.min(span.hi, ...edges.filter(edge => edge > gapMid(g))) - SEQ.frameLabelClearance
       const deficit = span.width - (hi - lo)
+      if (!(deficit > 0)) continue
+      messageGapRequirements[g] = actorCenterX[g + 1]! - actorCenterX[g]! + Math.ceil(deficit)
+      widened = true
+    }
+    // A frame grown to hold its members' labels and notes keeps clear of the
+    // next frame, and of an unboxed neighbour's header and what it draws.
+    const headerBounds = (i: number) => positionSequenceActor(diagram.actors[i]!, actorSpecs[i]!, actorCenterX[i]!, 0).bounds
+    const spans = new Map(frameSpans(headerBounds).map(span => [span.box, span]))
+    const extent = (i: number): { left: number; right: number } => {
+      const box = diagram.actors[i]!.box, span = box === undefined ? undefined : spans.get(box)
+      if (span) return span
+      const own = [headerBounds(i), ...ownedContent(id => id === diagram.actors[i]!.id)]
+      return { left: Math.min(...own.map(b => b.x)), right: Math.max(...own.map(b => b.x + b.width)) }
+    }
+    for (let g = 0; g + 1 < diagram.actors.length; g++) {
+      if (diagram.actors[g]!.box === diagram.actors[g + 1]!.box) continue
+      const deficit = SEQ.frameLabelClearance - (extent(g + 1).left - extent(g).right)
       if (!(deficit > 0)) continue
       messageGapRequirements[g] = actorCenterX[g + 1]! - actorCenterX[g]! + Math.ceil(deficit)
       widened = true
@@ -449,22 +489,10 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   }
 
   const positionNote = (note: (typeof diagram.notes)[number], noteY: number): PositionedNote => {
-    const block = preparePixelText(resolveLabelContent(note.text, note.textContent), { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, ...((note.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })
-    const noteMetrics = block
-    const noteW = Math.max(SEQ.noteWidth, noteMetrics.width + style.nodePaddingX * 2)
-    const noteH = noteMetrics.height + style.nodePaddingY * 2
-    const firstActorIdx = actorIndex.get(note.actorIds[0] ?? '') ?? 0
-    let noteX: number
-    if (note.position === 'left') {
-      noteX = actorCenterX[firstActorIdx]! - actorWidths[firstActorIdx]! / 2 - noteW - noteGap
-    } else if (note.position === 'right') {
-      noteX = actorCenterX[firstActorIdx]! + actorWidths[firstActorIdx]! / 2 + noteGap
-    } else if (note.actorIds.length > 1) {
-      const lastActorIdx = actorIndex.get(note.actorIds[note.actorIds.length - 1] ?? '') ?? firstActorIdx
-      noteX = (actorCenterX[firstActorIdx]! + actorCenterX[lastActorIdx]!) / 2 - noteW / 2
-    } else {
-      noteX = actorCenterX[firstActorIdx]! - noteW / 2
-    }
+    const block = noteBlocks.get(note)!
+    const noteW = noteWidth(note)
+    const noteH = block.height + style.nodePaddingY * 2
+    const noteX = noteLeft(note, noteW)
     return {
       text: note.text,
       block,
@@ -795,8 +823,13 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   //     and run from the title band above the actor boxes to just below the
   //     lifeline ends, so the group visibly owns its lifelines.
   const lifelineBottom = messageY // lifelines end here (see step 7)
-  const boxes: PositionedBoxGroup[] = boxGroups.map(({ box, memberIdxs, block }) => {
-    const { left, right } = boxFrameSpan(memberIdxs.map(i => actors[i]!.bounds), block)
+  const boxes: PositionedBoxGroup[] = boxGroups.map(({ box, index, memberIdxs, block }) => {
+    const owns = (id: string) => boxOfActor(id) === index
+    const content = [
+      ...ownedSelfLabels(owns).flatMap(mi => messages[mi] ? [messages[mi]!.labelPosition.bounds] : []),
+      ...ownedNotes(owns).flatMap(note => positionedNotes[diagram.notes.indexOf(note)] ?? []),
+    ]
+    const { left, right } = boxFrameSpan([...memberIdxs.map(i => actors[i]!.bounds), ...content], block)
     const top = padY
     return {
       label: box.label,
