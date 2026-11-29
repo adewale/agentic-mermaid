@@ -17,7 +17,7 @@ import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.t
 import type { RenderOptions } from '../types.ts'
 import type { SankeyVisualConfig } from './config.ts'
 import { DEFAULT_SANKEY_VISUAL_CONFIG } from './config.ts'
-import { formatSankeyValue, sankeyIdentities } from './semantics.ts'
+import { formatSankeyValue, sankeyIdentities, sankeyNodeValues } from './semantics.ts'
 import type { PositionedSankeyChart, PositionedSankeyLink, PositionedSankeyNode, SankeyDiagram } from './types.ts'
 
 // ============================================================================
@@ -128,16 +128,6 @@ function sankeyLayerCount(diagram: SankeyDiagram): number {
   return Math.max(1, ...depth.values()) + 1
 }
 
-function semanticNodeValues(diagram: SankeyDiagram): Map<string, number> {
-  const incoming = new Map(diagram.nodes.map(label => [label, 0]))
-  const outgoing = new Map(diagram.nodes.map(label => [label, 0]))
-  for (const link of diagram.links) {
-    outgoing.set(link.source, (outgoing.get(link.source) ?? 0) + link.value)
-    incoming.set(link.target, (incoming.get(link.target) ?? 0) + link.value)
-  }
-  return new Map(diagram.nodes.map(label => [label, Math.max(incoming.get(label) ?? 0, outgoing.get(label) ?? 0)]))
-}
-
 /**
  * Lay out a parsed sankey diagram. Node order (palette identity) is
  * first-appearance order; d3-sankey decides deterministic layer placement,
@@ -153,7 +143,7 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
   const layoutNodePadding = visual.nodePadding + (visual.showValues ? 15 : 0)
   const flowWidth = Math.max(visual.width, visual.nodeWidth * sankeyLayerCount(diagram))
   const allZero = diagram.links.every(link => link.value === 0)
-  const nodeValues = semanticNodeValues(diagram)
+  const nodeValues = sankeyNodeValues(diagram)
   const graph: SankeyGraph<D3NodeData, D3LinkData> = {
     nodes: diagram.nodes.map((id, authoredIndex) => ({ id, authoredIndex })),
     links: diagram.links.map((link, authoredIndex) => ({
