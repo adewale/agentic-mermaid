@@ -187,14 +187,14 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
     const block = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), paints.commitLabelFontSize, 500)
     const label = block.text
     const extraHeight = block.height - block.lineHeight
-    const place = gitCommitLabelPlacement(block, diagram.direction, diagram.rotateCommitLabel)
+    const place = gitCommitLabelPlacement(block, diagram.direction, diagram.rotateCommitLabel, commit.labelSide)
     const labelX = commit.x + place.dx
     const labelY = commit.y + place.dy
     const anchor = place.anchor
     const rotation = place.angle ? { kind: 'rotate' as const, angle: place.angle, cx: r(labelX), cy: r(labelY) } : undefined
     if (paints.commitLabelBackground) {
       const width = r(Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2))
-      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
+      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : anchor === 'end' ? labelX + GITGRAPH_COMMIT_LABEL_PADDING_X - width : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
       children.push({
         node: marks.shape({
           id: semanticChildId(commit.id, 'label-bg'),

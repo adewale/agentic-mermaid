@@ -10,7 +10,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
   const nodes: RenderedLayoutNode[] = positioned.commits.map(commit => {
     const type = commit.customType ?? commit.type
     const block = commit.labelBlock
-    const place = block && gitCommitLabelPlacement(block, positioned.direction, positioned.rotateCommitLabel)
+    const place = block && gitCommitLabelPlacement(block, positioned.direction, positioned.rotateCommitLabel, commit.labelSide)
     let labelBounds = block && place && positioned.showCommitLabel
       ? retainedLabelBounds(block, commit.x + place.dx, commit.y + place.dy - block.fontSize * 0.35, place.anchor)
       : undefined

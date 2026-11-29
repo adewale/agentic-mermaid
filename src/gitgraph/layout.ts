@@ -7,7 +7,7 @@ import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '..
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
-import type { RenderOptions } from '../types.ts'
+import type { Point, RenderOptions } from '../types.ts'
 import type { GitGraphDiagram, PositionedGitGraphBranch, PositionedGitGraphCommit, PositionedGitGraphDiagram, PositionedGitGraphEdge } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
 
@@ -42,8 +42,10 @@ const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
  * commit, TB/BT labels to its right. Turned 45deg (rotateCommitLabel), a
  * label starts beside its commit and runs down and away: its pill's near
  * end (the label's own x = -padding) is clear of the rail and the commit
- * mark, and the rest of it runs on from there. */
-export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGraphDiagram['direction'], rotate: boolean): { dx: number; dy: number; anchor: 'start' | 'middle'; angle: number } {
+ * mark, and the rest of it runs on from there. On the `before` side it is
+ * the mirror image, running down and back: text anchored at its end, turned
+ * -45deg. */
+export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before' = 'after'): { dx: number; dy: number; anchor: 'start' | 'middle' | 'end'; angle: number } {
   if (direction !== 'LR') return { dx: 14, dy: gitCommitLabelY(block, direction), anchor: 'start', angle: 0 }
   if (!rotate) return { dx: 0, dy: gitCommitLabelY(block, direction), anchor: 'middle', angle: 0 }
   const extra = block.height - block.lineHeight
@@ -52,7 +54,97 @@ export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGra
   // line x + y = -2 * padding * sqrt(1/2) through the anchor.
   const dy = COMMIT_LABEL_RAIL_CLEARANCE + (GITGRAPH_COMMIT_LABEL_PADDING_X + block.fontSize + extra / 2) * Math.SQRT1_2
   const dx = 2 * GITGRAPH_COMMIT_LABEL_PADDING_X * Math.SQRT1_2 + COMMIT_LABEL_COMMIT_CLEARANCE * Math.SQRT2 - dy
-  return { dx, dy, anchor: 'start', angle: 45 }
+  return side === 'before' ? { dx: -dx, dy, anchor: 'end', angle: -45 } : { dx, dy, anchor: 'start', angle: 45 }
+}
+
+/** The pill behind a commit label, as its four corners. */
+function commitLabelPill(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before'): Point[] {
+  const block = commit.labelBlock!, place = gitCommitLabelPlacement(block, direction, rotate, side)
+  const extra = block.height - block.lineHeight, width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
+  const left = place.anchor === 'middle' ? -width / 2 : place.anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
+  const top = -block.fontSize - extra / 2, bottom = 6 + extra / 2, t = (place.angle * Math.PI) / 180, ax = commit.x + place.dx, ay = commit.y + place.dy
+  return [[left, top], [left + width, top], [left + width, bottom], [left, bottom]].map(([u, v]) => ({ x: ax + u! * Math.cos(t) - v! * Math.sin(t), y: ay + u! * Math.sin(t) + v! * Math.cos(t) }))
+}
+
+/** Two convex polygons overlap: no edge normal of either separates them. */
+function polygonsOverlap(a: readonly Point[], b: readonly Point[]): boolean {
+  for (const shape of [a, b]) for (let i = 0; i < shape.length; i++) {
+    const p = shape[i]!, q = shape[(i + 1) % shape.length]!, nx = p.y - q.y, ny = q.x - p.x
+    if (nx === 0 && ny === 0) continue
+    const pa = a.map(point => point.x * nx + point.y * ny), pb = b.map(point => point.x * nx + point.y * ny)
+    if (Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa)) return false
+  }
+  return true
+}
+
+/** A stroked segment as a convex outline `reach` wide on each side and past
+ * each end. */
+function strokeOutline(a: Point, b: Point, reach: number): Point[] {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / length * reach, uy = (b.y - a.y) / length * reach
+  return [{ x: a.x - ux - uy, y: a.y - uy + ux }, { x: b.x + ux - uy, y: b.y + uy + ux }, { x: b.x + ux + uy, y: b.y + uy - ux }, { x: a.x - ux + uy, y: a.y - uy - ux }]
+}
+
+/** Turned LR labels start beside their commit and run down and away, where a
+ * connector often leaves the commit (it bends 14-36px beside it). A label
+ * whose pill would cross a connector runs down and back instead, when that
+ * side is clear of every connector, rail, commit mark, branch label and
+ * other label; otherwise it keeps its usual side. */
+function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: readonly PositionedGitGraphEdge[], branches: readonly PositionedGitGraphBranch[], branchLabels: readonly TextBounds[], direction: GitGraphDiagram['direction'], rotate: boolean): void {
+  if (direction !== 'LR' || !rotate) return
+  const connectors = edges.flatMap(edge => edge.points.slice(1).map((point, i) => strokeOutline(edge.points[i]!, point, 1.5)))
+  const rails = branches.map(branch => strokeOutline({ x: branch.x1, y: branch.y1 }, { x: branch.x2, y: branch.y2 }, COMMIT_LABEL_RAIL_CLEARANCE))
+  const marks = commits.map(commit => Array.from({ length: 8 }, (_, k) => ({ x: commit.x + COMMIT_LABEL_COMMIT_CLEARANCE * Math.cos(k * Math.PI / 4), y: commit.y + COMMIT_LABEL_COMMIT_CLEARANCE * Math.sin(k * Math.PI / 4) })))
+  const labels = branchLabels.map(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }])
+  const pills = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after') : undefined)
+  // Connectors, marks and labels are local: index them in a grid so long
+  // histories stay near-linear. Rails and branch labels are one per branch.
+  const near = shapeGrid(), connectorGrid = near(connectors), markGrid = near(marks), pillGrid = near(pills)
+  commits.forEach((commit, index) => {
+    const usual = pills[index]
+    if (!usual || !connectorGrid.query(usual).some(i => polygonsOverlap(usual, connectors[i]!))) return
+    const back = commitLabelPill(commit, direction, rotate, 'before')
+    const clear = ![...rails, ...labels].some(shape => polygonsOverlap(back, shape))
+      && !connectorGrid.query(back).some(i => polygonsOverlap(back, connectors[i]!))
+      && !markGrid.query(back).some(other => other !== index && polygonsOverlap(back, marks[other]!))
+      && !pillGrid.query(back).some(other => other !== index && pills[other] !== undefined && polygonsOverlap(back, pills[other]!))
+    if (!clear) return
+    commit.labelSide = 'before'
+    pills[index] = back
+    pillGrid.add(back, index)
+  })
+}
+
+/** A uniform grid over polygon bounding boxes: `query` returns the indices of
+ * shapes whose cells a polygon's box meets (a superset of its overlaps). */
+function shapeGrid(cell = 64) {
+  const span = (shape: readonly Point[]) => {
+    const xs = shape.map(p => p.x), ys = shape.map(p => p.y)
+    return [Math.floor(Math.min(...xs) / cell), Math.floor(Math.max(...xs) / cell), Math.floor(Math.min(...ys) / cell), Math.floor(Math.max(...ys) / cell)] as const
+  }
+  const bucketable = (x0: number, x1: number, y0: number, y1: number) => [x0, x1, y0, y1].every(Number.isSafeInteger) && (x1 - x0 + 1) * (y1 - y0 + 1) <= 64
+  return (shapes: readonly (readonly Point[] | undefined)[]) => {
+    const cells = new Map<string, number[]>(), wide: number[] = []
+    const add = (shape: readonly Point[], index: number) => {
+      const [x0, x1, y0, y1] = span(shape)
+      // A shape spanning many cells, or beyond exact integer cells, is always a candidate.
+      if (!bucketable(x0, x1, y0, y1)) { wide.push(index); return }
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const key = `${x},${y}`, list = cells.get(key)
+        if (list) list.push(index)
+        else cells.set(key, [index])
+      }
+    }
+    shapes.forEach((shape, index) => { if (shape) add(shape, index) })
+    return {
+      add,
+      query(shape: readonly Point[]): number[] {
+        const [x0, x1, y0, y1] = span(shape), found = new Set<number>(wide)
+        if (!bucketable(x0, x1, y0, y1)) return [...new Set([...cells.values()].flat().concat(wide))].sort((a, b) => a - b)
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const index of cells.get(`${x},${y}`) ?? []) found.add(index)
+        return [...found].sort((a, b) => a - b)
+      },
+    }
+  }
 }
 
 export interface GitGraphLayoutOptions {
@@ -199,12 +291,14 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
   // Canvas bounds follow the text the renderer actually displays (message
   // fallback to id), including LR's 45° rotation. The old id-only estimate
   // clipped long authored messages even though their commit marks were inside.
+  const branchLabelBounds = showBranches ? branches.map(branch => measuredTextBounds(branch.labelBlock!, diagram.direction === 'LR' ? branch.x1 - 10 : branch.x1, diagram.direction === 'LR' ? branch.y1 : branch.y1 - 16, 12, 600, diagram.direction === 'LR' ? 'end' : 'middle', 0)) : []
+  if (showCommitLabel) chooseCommitLabelSides(commits, edges, branches, branchLabelBounds, diagram.direction, rotateCommitLabel)
   const textBounds = [
     ...commits.flatMap(commit => [
       ...(showCommitLabel ? [commitLabelBounds(commit, diagram.direction, rotateCommitLabel, commitLabelFontSize)] : []),
       ...commit.tags.map((tag, index) => measuredTextBounds(commit.tagBlocks![index]!, commit.x + 14, commit.y + gitTagOffset(commit.tagBlocks!, index), 10, 600, 'start', 0)),
     ]),
-    ...(showBranches ? branches.map(branch => measuredTextBounds(branch.labelBlock!, diagram.direction === 'LR' ? branch.x1 - 10 : branch.x1, diagram.direction === 'LR' ? branch.y1 : branch.y1 - 16, 12, 600, diagram.direction === 'LR' ? 'end' : 'middle', 0)) : []),
+    ...branchLabelBounds,
   ]
   if (textBounds.length > 0) {
     const minX = Math.min(...textBounds.map(bounds => bounds.minX))
@@ -606,7 +700,7 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
 
 function commitLabelBounds(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number): TextBounds {
   const label = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), fontSize, 500)
-  const place = gitCommitLabelPlacement(label, direction, rotate)
+  const place = gitCommitLabelPlacement(label, direction, rotate, commit.labelSide)
   return commitLabelBackgroundBounds(label, commit.x + place.dx, commit.y + place.dy, fontSize, place.anchor, place.angle)
 }
 
@@ -615,7 +709,7 @@ function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, b
   fontSize = block.fontSize
   const extraHeight = block.height - block.lineHeight
   const width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
-  const left = anchor === 'middle' ? -width / 2 : -GITGRAPH_COMMIT_LABEL_PADDING_X
+  const left = anchor === 'middle' ? -width / 2 : anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
   const bounds = rotateBoxBounds({ x0: x + left, y0: baselineY - fontSize - extraHeight / 2, x1: x + left + width, y1: baselineY + 6 + extraHeight / 2 }, { x, y: baselineY }, angle)
   return { minX: bounds.x0, minY: bounds.y0, maxX: bounds.x1, maxY: bounds.y1 }
 }

@@ -579,6 +579,42 @@ describe('GitGraph full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
+  // A connector leaving a commit bends 14-36px beside it, where the turned
+  // label runs down and away; such a label runs down and back instead when
+  // that side is free. In these official examples every turned pill crossed
+  // by its usual side's connector has a free side: no pill touches a
+  // connector or another pill.
+  test.each(['#0', '#17', '#27', '#30'])('official gitgraph.md%s: turned commit labels keep clear of connectors and each other', id => {
+    const svg = renderMermaidSVG(officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source)
+    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+    const segments = [...svg.matchAll(/<polyline class="git-edge[^"]*" points="([^"]+)"[^>]*stroke-width="([\d.]+)"/g)].flatMap(([, points, width]) => {
+      const p = points!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+      return p.slice(1).map((b, i) => ({ a: p[i]!, b, reach: Number(width) / 2 }))
+    })
+    const pills = [...svg.matchAll(/<rect class="git-commit-label-background"[^>]*transform="rotate\([^"]+\)"[^>]*>/g)].map(([tag]) => {
+      const [angle, cx, cy] = tag.match(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/)!.slice(1).map(Number)
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(name => num(tag, name))
+      const t = (angle! * Math.PI) / 180, turn = (u: number, v: number) => [cx! + u * Math.cos(t) - v * Math.sin(t), cy! + u * Math.sin(t) + v * Math.cos(t)] as const
+      // Sampled area, and the corners in the pill's own frame for containment.
+      const samples = Array.from({ length: 41 * 9 }, (_, k) => turn(x! + (w! * (k % 41)) / 40 - cx!, y! + (h! * Math.floor(k / 41)) / 8 - cy!))
+      const contains = ([px, py]: readonly [number, number]) => {
+        const u = (px - cx!) * Math.cos(t) + (py - cy!) * Math.sin(t) + cx!, v = -(px - cx!) * Math.sin(t) + (py - cy!) * Math.cos(t) + cy!
+        return u > x! && u < x! + w! && v > y! && v < y! + h!
+      }
+      return { at: `${cx},${cy}`, samples, contains }
+    })
+    expect(pills.length).toBeGreaterThan(0)
+    const near = ({ a, b, reach }: (typeof segments)[number], [px, py]: readonly [number, number]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], length = dx * dx + dy * dy, s = length ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / length)) : 0
+      return Math.hypot(px - a[0] - s * dx, py - a[1] - s * dy) <= reach
+    }
+    const findings = pills.flatMap((pill, i) => [
+      ...(segments.some(segment => pill.samples.some(point => near(segment, point))) ? [`pill at ${pill.at} over a connector`] : []),
+      ...pills.slice(i + 1).filter(other => other.samples.some(pill.contains)).map(other => `pill at ${pill.at} over pill at ${other.at}`),
+    ])
+    expect(findings).toEqual([])
+  })
+
   test('supports typed replay mutations and property edits without exposing mutable history', () => {
     const parsed = parseMermaid('gitGraph\n  commit id:"base"')
     expect(parsed.ok).toBe(true)

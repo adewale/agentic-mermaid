@@ -54,6 +54,9 @@ export interface PositionedGitGraphCommit extends GitGraphCommit {
   x: number
   y: number
   lane: number
+  /** A turned LR label that runs down and back (to the left) because a
+   * connector leaves its commit on the usual side. */
+  labelSide?: 'before'
 }
 
 export interface PositionedGitGraphBranch extends GitGraphBranch {
