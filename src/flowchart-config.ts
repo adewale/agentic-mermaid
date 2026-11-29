@@ -1,3 +1,5 @@
+import { resolveNodeInlineStyle } from './color-resolver.ts'
+import { authoredNodeFontFamily } from './shared/authored-font.ts'
 // ============================================================================
 // Flowchart typed runtime config: wire-or-warn (plan §Flowchart 6, P4).
 //
@@ -78,9 +80,11 @@ export function applyFlowchartLabelWrapping(
   const style = resolveRenderStyle(options, undefined, styleFace)
   for (const node of graph.nodes.values()) {
     const budget = explicit ?? (node.markdownLabel ? FLOWCHART_DEFAULT_WRAPPING_WIDTH : undefined)
-    if (budget === undefined || !node.label) { delete node.labelBlock; continue }
+    const fontFamily = authoredNodeFontFamily(resolveNodeInlineStyle(node.id, graph)?.['font-family'])
+    if ((budget === undefined && fontFamily === undefined) || !node.label) { delete node.labelBlock; continue }
     node.labelBlock = preparePixelText(resolveLabelContent(node.label, node.labelContent), {
       maxWidth: budget,
+      fontFamily,
       transform: style.nodeTextTransform,
       fontSize: style.nodeLabelFontSize,
       fontWeight: style.nodeLabelFontWeight,

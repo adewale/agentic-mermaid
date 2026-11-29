@@ -1,4 +1,4 @@
-import { estimateNodeSize, groupHeaderHeight, groupTitleWidth, retainGraphText } from './layout/graph-measurement.ts'
+import { estimateNodeSize, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 import { seatLabelsOnOwnRoutes } from './layout/label-seat.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
@@ -1873,7 +1873,7 @@ function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions
   assertMermaidGraphWork(graph)
   anticipateCrossingCounts(graph.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
   const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
-  const positioned = layoutUntitledGraph(graphWithDisplayCaptions(graph, style), options)
+  const positioned = layoutUntitledGraph(graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style), options)
   retainGraphText(positioned, style)
   const band = diagramTitleBand(options.diagramTitle, resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace))
   if (!band) return positioned

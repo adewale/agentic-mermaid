@@ -1,3 +1,4 @@
+import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
 import {
   createMermaidBrowserPNGRenderer,
@@ -145,6 +146,78 @@ describe('trusted host pixel measurement profiles', () => {
     for (const text of ['Runtime', 'Task']) expect(inputs.some(input => input.text === text && input.fontFamily === 'Georgia')).toBe(true)
     expect(svg).toMatch(/<text[^>]*class="journey-title"[^>]*font-family="Georgia"[^>]*textLength="210"[^>]*>Runtime<\/text>/)
     expect(svg).toMatch(/<text[^>]*class="journey-task-text"[^>]*textLength="120"[^>]*>Task<\/text>/)
+  })
+
+  test.each([
+    { family: 'Flowchart direct', source: 'flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nstyle A font-family:Share Tech Mono' },
+    { family: 'Flowchart classes', source: 'flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:Share Tech Mono\nclass A local' },
+    { family: 'Agentflow classes', source: 'agentflow-beta TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:Share Tech Mono\nclass A local' },
+    { family: 'State classes with numeric shape styles', source: 'stateDiagram-v2\nA: IIIIIIIIIIIIIIII\nB: IIIIIIIIIIIIIIII\nA --> B\nclassDef local font-family:Share Tech Mono,rx:9,stroke-dasharray:3 2\nclass A local' },
+    { family: 'State direct with numeric shape styles', source: 'stateDiagram-v2\nA: IIIIIIIIIIIIIIII\nB: IIIIIIIIIIIIIIII\nA --> B\nclassDef local font-family:Inter\nclass A local\nstyle A font-family:Share Tech Mono,rx:9,stroke-dasharray:3 2' },
+  ])('$family selects the same local face for metrics, node bounds and emitted text', ({ source }) => {
+    const inputs: ProfileTextMeasurementInput[] = []
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => {
+      inputs.push(input)
+      return [...input.text].length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)
+    }) })
+    const output = renderer.renderMermaidSVGWithReceipt(source, { font: 'Inter' })
+    const tags = scanSvgStartTags(output.svg).map(tag => ({ name: tag.name, ...Object.fromEntries(tag.attributes.map(a => [a.name, a.value])) })) as Array<Record<string, string>>
+    const shape = (id: string) => tags.find(tag => tag['data-id'] === `node-shape:${id}`)!
+    const label = (id: string) => {
+      const box = shape(id), cx = Number(box.x) + Number(box.width) / 2
+      return tags.find(tag => tag.name === 'text' && Math.abs(Number(tag.x) - cx) < 0.01 && Number(tag.y) >= Number(box.y) && Number(tag.y) <= Number(box.y) + Number(box.height))!
+    }
+    expect(inputs.some(input => input.text === 'IIIIIIIIIIIIIIII' && input.fontFamily === 'Share Tech Mono' && input.monospace)).toBe(true)
+    expect(inputs.some(input => input.text === 'IIIIIIIIIIIIIIII' && input.fontFamily === 'Inter' && !input.monospace)).toBe(true)
+    expect(Number(shape('A').width)).toBe(232)
+    expect(Number(shape('B').width)).toBe(104)
+    expect(label('A')['font-family']).toBe('Share Tech Mono')
+    expect(label('A').textLength).toBe('192')
+    expect(label('B').textLength).toBe('64')
+    expect(output.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  })
+
+  test('local faces wrap before sizing while direct styles override classes and preserve role typography', () => {
+    const inputs: ProfileTextMeasurementInput[] = []
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => {
+      inputs.push(input)
+      return [...input.text].length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)
+    }) })
+    const source = 'flowchart TB\nA[iiii iiii] --> B[iiii iiii]\nclassDef local font-family:Inter\nclass A local\nstyle A font-family:Share Tech Mono'
+    const { svg } = renderer.renderMermaidSVGWithReceipt(source, { font: 'Inter', wrappingWidth: 60, style: { roles: { node: { fontWeight: 700, letterSpacing: 1 } } } })
+    const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
+    const a = tags.find(tag => tag['data-id'] === 'node-shape:A')!, b = tags.find(tag => tag['data-id'] === 'node-shape:B')!
+    expect(Number(a.height)).toBeGreaterThan(Number(b.height))
+    expect(inputs.some(input => input.fontFamily === 'Share Tech Mono' && input.fontWeight === 700 && input.monospace)).toBe(true)
+    expect(inputs.some(input => input.fontFamily === 'Inter' && input.fontWeight === 700 && !input.monospace)).toBe(true)
+    expect(svg).toContain('letter-spacing="1"')
+  })
+
+  test('Usecase actors and ellipses share local font sizing with their retained painted block', () => {
+    const source = 'usecase-beta\nactor A("IIIIIIIIIIIIIIII")\nC("IIIIIIIIIIIIIIII")\nB("IIIIIIIIIIIIIIII")\nA --> C\nC --> B\nclassDef local font-family:Share Tech Mono\nclass A,C local'
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw Error('Expected Usecase source')
+    const original = structuredClone(parsed.value.body)
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)) })
+    const result = renderer.renderMermaidSVGWithReceipt(parsed.value)
+    const ellipses = scanSvgStartTags(result.svg).filter(tag => tag.name === 'ellipse').map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
+    expect(ellipses.map(tag => Number(tag.rx))).toEqual([164, 68])
+    expect(result.svg.match(/textLength="192"/g)).toHaveLength(2)
+    expect(result.svg.match(/textLength="64"/g)).toHaveLength(1)
+    expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+    expect(parsed.value.body).toEqual(original)
+  })
+
+  test('local face advances fit a circular node without replacing its outline contract', () => {
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)) })
+    const result = renderer.renderMermaidSVGWithReceipt('flowchart TB\nA((IIIIIIIIIIIIIIII)) --> B[Done]\nstyle A font-family:Share Tech Mono')
+    const circle = scanSvgStartTags(result.svg).find(tag => tag.name === 'circle' && tag.attributes.some(a => a.name === 'data-id' && a.value === 'node-shape:A'))!
+    const radius = Number(circle.attributes.find(a => a.name === 'r')!.value)
+    // Sixteen independently supplied 12px advances: the corners of their
+    // 192px by 16.9px occupied text rectangle must fit the actual circle.
+    expect(Math.hypot(96, 8.45)).toBeLessThan(radius)
+    expect(result.svg).toContain('textLength="192"')
+    expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
   })
 
   test('custom shaping widths and negative tracking use one measured band', () => {
