@@ -20,21 +20,32 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
       box.width = Math.max(box.width, size.width + options.padding * 2)
       box.height = Math.max(box.height, size.height + (box.headerHeight ?? 0) + options.padding + Math.max(options.padding, box.bottomPadding ?? 0))
     }
-    let maxPerRow = children.some(child => boxes.get(child.id)!.container) ? options.boundariesPerRow : options.shapesPerRow
     const direction = options.direction, horizontal = direction === 'LR' || direction === 'RL'
-    if (!horizontal && availableWidth !== undefined) {
-      const widest = Math.max(1, ...children.map(child => boxes.get(child.id)!.width))
-      const columns = Math.max(1, Math.floor((availableWidth + options.gapX) / (widest + options.gapX)))
-      maxPerRow = Math.max(maxPerRow, Math.ceil(children.length / columns))
-    }
+    // Shapes pack in lines of shapesPerRow, then the child boundaries in lines
+    // of boundariesPerRow, each kind starting a line of its own: a boundary
+    // among the children no longer puts every shape on a line by itself.
+    const bands = [
+      { members: children.filter(child => !boxes.get(child.id)!.container), perLine: options.shapesPerRow },
+      { members: children.filter(child => boxes.get(child.id)!.container), perLine: options.boundariesPerRow },
+    ]
     let cursorX = 0, cursorY = 0, rowHeight = 0, columnWidth = 0, count = 0
-    children.forEach(child => {
-      const box = boxes.get(child.id)!
-      if (count && (count >= maxPerRow || horizontal && availableWidth !== undefined && cursorX + box.width > availableWidth)) { if (horizontal) { cursorX = 0; cursorY += rowHeight + options.gapY; rowHeight = 0 } else { cursorY = 0; cursorX += columnWidth + options.gapX; columnWidth = 0 }; count = 0 }
-      box.x = cursorX; box.y = cursorY
-      if (horizontal) cursorX += box.width + options.gapX; else cursorY += box.height + options.gapY
-      rowHeight = Math.max(rowHeight, box.height); columnWidth = Math.max(columnWidth, box.width); count++
-    })
+    const nextLine = () => { if (horizontal) { cursorX = 0; cursorY += rowHeight + options.gapY; rowHeight = 0 } else { cursorY = 0; cursorX += columnWidth + options.gapX; columnWidth = 0 }; count = 0 }
+    for (const { members, perLine } of bands) {
+      let maxPerRow = perLine
+      if (!horizontal && availableWidth !== undefined) {
+        const widest = Math.max(1, ...members.map(child => boxes.get(child.id)!.width))
+        const columns = Math.max(1, Math.floor((availableWidth + options.gapX) / (widest + options.gapX)))
+        maxPerRow = Math.max(maxPerRow, Math.ceil(members.length / columns))
+      }
+      if (count && members.length) nextLine()
+      for (const child of members) {
+        const box = boxes.get(child.id)!
+        if (count && (count >= maxPerRow || horizontal && availableWidth !== undefined && cursorX + box.width > availableWidth)) nextLine()
+        box.x = cursorX; box.y = cursorY
+        if (horizontal) cursorX += box.width + options.gapX; else cursorY += box.height + options.gapY
+        rowHeight = Math.max(rowHeight, box.height); columnWidth = Math.max(columnWidth, box.width); count++
+      }
+    }
     // Explicit directional statements constrain separate axes, so mixed left/up
     // relations do not incorrectly reverse semantic arrows or disappear.
     const constraints: Array<{ before: string; after: string; axis: 'x' | 'y'; statementId: string }> = []

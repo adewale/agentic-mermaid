@@ -83,7 +83,8 @@ describe('C4 measured pixel layout quality', () => {
       for (const [id, point] of [[edge.from, edge.path[0]!], [edge.to, edge.path.at(-1)!]] as const) {
         const card = layout.nodes.find(node => node.id === id)!
         expect(point[0] >= card.x - .01 && point[0] <= card.x + card.w + .01 && point[1] >= card.y - .01 && point[1] <= card.y + card.h + .01).toBe(true)
-        expect(Math.min(Math.abs(point[0] - card.x), Math.abs(point[0] - card.x - card.w), Math.abs(point[1] - card.y), Math.abs(point[1] - card.y - card.h))).toBeLessThan(.01)
+        // A database's top and bottom faces curve up to 8px inside its box.
+        expect(Math.min(Math.abs(point[0] - card.x), Math.abs(point[0] - card.x - card.w), Math.abs(point[1] - card.y), Math.abs(point[1] - card.y - card.h))).toBeLessThan(card.shape === 'database' ? 8.01 : .01)
       }
       for (const card of layout.nodes) {
         if (card.id === edge.from || card.id === edge.to) continue
@@ -181,6 +182,31 @@ describe('C4 measured pixel layout quality', () => {
     const target = layout.nodes.find(node => node.id === 'x')!, end = edge.path.at(-1)!
     expect(edge.path.length - 2).toBeLessThanOrEqual(2)
     expect(end[1]).toBeCloseTo(target.y, 1)
+  })
+
+  // Official fence #0 stacked every child of BankBoundary0 in one column
+  // (976 x 2935 px): a child boundary made every shape take a line of its
+  // own. Fence #4 stacked its deployment nodes because its one Rel_U became
+  // the whole diagram's direction. Shapes pack in lines of c4ShapeInRow, then
+  // child boundaries in lines of c4BoundaryInRow; a directional relationship
+  // orders only its own pair.
+  test('official fences #0 and #4 pack their lines across the page', () => {
+    const layoutOf = (index: number) => {
+      const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source)
+      if (!parsed.ok) throw new Error('Expected structured official C4 source')
+      return layoutMermaid(parsed.value)
+    }
+    const context = layoutOf(0), at = (layout: typeof context, id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    // c4ShapeInRow=3: three customers on the first line, then D and the system.
+    expect(new Set(['customerA', 'customerB', 'customerC'].map(id => at(context, id).y)).size).toBe(1)
+    expect(at(context, 'customerD').y).toBe(at(context, 'SystemAA').y)
+    expect(at(context, 'customerD').y).toBeGreaterThan(at(context, 'customerA').y)
+    expect(at(context, 'b1').y).toBeGreaterThan(at(context, 'SystemAA').y)
+    const deployment = layoutOf(4)
+    expect(at(deployment, 'comp').y).toBe(at(deployment, 'mob').y)
+    expect(at(deployment, 'plc').y).toBeGreaterThan(at(deployment, 'mob').y + at(deployment, 'mob').h)
+    // Rel_U(web, spa) still puts the web node below the browser.
+    expect(at(deployment, 'web').y).toBeGreaterThan(at(deployment, 'spa').y)
   })
 
   test('the official deployment fence draws no two relationships along one line', () => {

@@ -8,12 +8,11 @@ import { paintTerminalRoute } from './terminal-route.ts'
 import { paintTerminalFrame } from './terminal-geometry.ts'
 import { allocateChannelledBoxRoutes, boxFaceSizes, paintBoxRoute, paintBoxText, type BoxRelation } from './class-like-layout.ts'
 import { placeC4Boxes, type C4Box } from '../c4/placement.ts'
-import { c4ElementText, c4BoundaryText, c4RelationshipText, c4SourceLine } from '../c4/projection.ts'
+import { c4Direction, c4ElementText, c4BoundaryText, c4RelationshipText, c4SourceLine, projectC4Graph } from '../c4/projection.ts'
 import { resolveC4Config, c4Appearance, effectiveC4Shape, type C4ConfigInput } from '../c4/config.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
 import { planC4Identity } from '../c4/identity.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
-import { projectC4Graph } from '../c4/projection.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
 import { visualWidth } from './width.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
@@ -31,7 +30,7 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
   const prepare = (value: string) => prepareCellText(value, { display: 'literal', maxWidth: c4Config.wrap === false ? undefined : widthLimit })
   const blocks = new Map<string, CellTextBlock>(), sizes = new Map<string, C4Box>()
   const relations: BoxRelation[] = body.relationships.map(item => ({ id: identities.relationships.get(item.id)!, from: item.source, to: item.target, lines: prepare(c4RelationshipText(body, item)).lines }))
-  const direction = body.layout.direction ?? body.layout.hints[0]?.direction ?? body.relationships.find(item => item.direction)?.direction ?? 'LR'
+  const direction = c4Direction(body)
   const demand = boxFaceSizes(relations, direction)
   for (const item of body.elements) {
     const block = prepare(c4ElementText(item)), face = demand.get(item.id), shape = effectiveC4Shape(item), glyph = shape === 'person' ? 3 : shape === 'database' ? 2 : 0
