@@ -217,7 +217,9 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const laneBands = measured.map((item, lane) => {
     const tracks = trackSize[lane]!, used = tracks.reduce((sum, size) => sum + size, 0) + contentGap * (tracks.length - 1)
     const least = horizontal ? Math.max(48, item.title.height + 16) : Math.max(80, item.title.width + 2 * inset)
-    return { thickness: Math.max(least, used + 2 * inset), used }
+    // Tasks in neighbouring lanes sit `gap` (nodeSpacing) apart across a
+    // closed divider: each lane keeps half of it between its tracks and its edge.
+    return { thickness: Math.max(least, used + 2 * Math.max(inset, gap / 2)), used }
   })
   const laneLength = header + 2 * inset + content
   const nodes: PositionedNode[] = [], groups: PositionedGroup[] = []
