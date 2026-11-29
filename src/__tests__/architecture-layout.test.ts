@@ -718,7 +718,7 @@ it.each(['elk'] as const)('crosses %s item-side shafts over their own ancestor h
   expect(edge.obstacleFree).toBe(true)
   const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: `owned-header-${backend}-` })
   expect(rendered.svg).toContain('d="M30.2,124 H194 V152 H30.2 Z"')
-  const label = /<text class="architecture-group-label" x="([\d.]+)"/.exec(rendered.svg)!
+  const label = /<text\b[^>]*\bclass="architecture-group-label"[^>]*>/.exec(rendered.svg)![0].match(/\sx="([\d.]+)"/)!
   expect(Number(label[1]) + group.labelBlock!.width + 12).toBeCloseTo(116, 5)
   const tag = [...rendered.svg.matchAll(/<polyline\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('data-from="a"') && value.includes('data-to="b"'))!
   expect(tag).toContain('data-from-side="T"')
