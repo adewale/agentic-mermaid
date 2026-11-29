@@ -35,10 +35,12 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
 // beside its diamond (since 70ff58fac placed it by the drawn diamond), Quadrant
 // point labels clear of the border, the axis labels and the points (Campaign
 // A once ran under "High Reach"), ZenUML note cards laid
-// over an activation bar, turned Gitgraph commit labels across their
-// branch rails, and Wardley maps (since Wardley placed every label clear of
-// other labels and foreign lines: #15 hid "Commodity" under the annotation
-// legend; #18 ran caption leaders through notes and a "[buy]" tag).
+// over an activation bar, turned Gitgraph commit labels that start beside
+// their commit, clear of its rail and mark (the pill used to be centred under
+// the commit, so #9's long cherry-pick label ran back across both), and
+// Wardley maps (since Wardley placed every label clear of other labels and
+// foreign lines: #15 hid "Commodity" under the annotation legend; #18 ran
+// caption leaders through notes and a "[buy]" tag).
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 test.each([

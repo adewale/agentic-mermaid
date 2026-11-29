@@ -3,18 +3,19 @@ import type { PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { f, fSpan, canvasOf, labelRect, retainedLabelBounds } from './geometry.ts'
-import { gitCommitLabelY } from '../gitgraph/layout.ts'
+import { gitCommitLabelPlacement } from '../gitgraph/layout.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 
 export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjectionContext<PositionedGitGraphDiagram>): FamilyPositionedView {
   const nodes: RenderedLayoutNode[] = positioned.commits.map(commit => {
     const type = commit.customType ?? commit.type
     const block = commit.labelBlock
-    let labelBounds = block && positioned.showCommitLabel
-      ? retainedLabelBounds(block, positioned.direction === 'LR' ? commit.x : commit.x + 14, commit.y + gitCommitLabelY(block, positioned.direction) - block.fontSize * 0.35, positioned.direction === 'LR' ? 'middle' : 'start')
+    const place = block && gitCommitLabelPlacement(block, positioned.direction, positioned.rotateCommitLabel)
+    let labelBounds = block && place && positioned.showCommitLabel
+      ? retainedLabelBounds(block, commit.x + place.dx, commit.y + place.dy - block.fontSize * 0.35, place.anchor)
       : undefined
-    if (labelBounds && positioned.direction === 'LR' && positioned.rotateCommitLabel && block) {
-      const bounds = rotateBoxBounds({ x0: labelBounds.x, y0: labelBounds.y, x1: labelBounds.x + labelBounds.w, y1: labelBounds.y + labelBounds.h }, { x: commit.x, y: commit.y + gitCommitLabelY(block, positioned.direction) }, 45)
+    if (labelBounds && place && place.angle) {
+      const bounds = rotateBoxBounds({ x0: labelBounds.x, y0: labelBounds.y, x1: labelBounds.x + labelBounds.w, y1: labelBounds.y + labelBounds.h }, { x: commit.x + place.dx, y: commit.y + place.dy }, place.angle)
       labelBounds = labelRect({ x: bounds.x0, y: bounds.y0, width: bounds.x1 - bounds.x0, height: bounds.y1 - bounds.y0 })
     }
     return {

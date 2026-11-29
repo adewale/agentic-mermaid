@@ -31,6 +31,30 @@ export function gitCommitLabelY(block: PixelTextBlock, direction: GitGraphDiagra
   return direction === 'LR' ? 24 + extra : 4 + extra / 2
 }
 
+/** How far a commit mark reaches toward its turned label, plus a 2px gap:
+ * a HIGHLIGHT square's corner (9 * sqrt 2) and its outline. */
+const COMMIT_LABEL_COMMIT_CLEARANCE = 16
+/** Half the branch rail's 3px stroke, plus a 2px gap. */
+const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
+
+/** Where a commit's label is drawn, from the commit: its baseline anchor
+ * point, text anchor and turn about that point. LR labels sit under the
+ * commit, TB/BT labels to its right. Turned 45deg (rotateCommitLabel), a
+ * label starts beside its commit and runs down and away: its pill's near
+ * end (the label's own x = -padding) is clear of the rail and the commit
+ * mark, and the rest of it runs on from there. */
+export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGraphDiagram['direction'], rotate: boolean): { dx: number; dy: number; anchor: 'start' | 'middle'; angle: number } {
+  if (direction !== 'LR') return { dx: 14, dy: gitCommitLabelY(block, direction), anchor: 'start', angle: 0 }
+  if (!rotate) return { dx: 0, dy: gitCommitLabelY(block, direction), anchor: 'middle', angle: 0 }
+  const extra = block.height - block.lineHeight
+  // Turned 45deg, the pill's top corner sits (padding + font size + half the
+  // extra lines) * sqrt(1/2) above the anchor, and its near end lies on the
+  // line x + y = -2 * padding * sqrt(1/2) through the anchor.
+  const dy = COMMIT_LABEL_RAIL_CLEARANCE + (GITGRAPH_COMMIT_LABEL_PADDING_X + block.fontSize + extra / 2) * Math.SQRT1_2
+  const dx = 2 * GITGRAPH_COMMIT_LABEL_PADDING_X * Math.SQRT1_2 + COMMIT_LABEL_COMMIT_CLEARANCE * Math.SQRT2 - dy
+  return { dx, dy, anchor: 'start', angle: 45 }
+}
+
 export interface GitGraphLayoutOptions {
   padding?: number
   renderOptions?: RenderOptions
@@ -564,7 +588,8 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
   const bounds: TextBounds[] = [{ minX: -10, minY: -10, maxX: 10, maxY: 10 }]
   if (showCommitLabel) {
     const label = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), fontSize, 500)
-    bounds.push(commitLabelBackgroundBounds(label, direction === 'LR' ? 0 : 14, gitCommitLabelY(label, direction), fontSize, direction === 'LR' ? 'middle' : 'start', direction === 'LR' && rotate ? 45 : 0))
+    const place = gitCommitLabelPlacement(label, direction, rotate)
+    bounds.push(commitLabelBackgroundBounds(label, place.dx, place.dy, fontSize, place.anchor, place.angle))
   }
   const tagBlocks = commit.tagBlocks ?? commit.tags.map(tag => gitGraphText(tag, 10, 600))
   for (const [index, tag] of commit.tags.entries()) {
@@ -581,7 +606,8 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
 
 function commitLabelBounds(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number): TextBounds {
   const label = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), fontSize, 500)
-  return direction === 'LR' ? commitLabelBackgroundBounds(label, commit.x, commit.y + gitCommitLabelY(label, direction), fontSize, 'middle', rotate ? 45 : 0) : commitLabelBackgroundBounds(label, commit.x + 14, commit.y + gitCommitLabelY(label, direction), fontSize, 'start', 0)
+  const place = gitCommitLabelPlacement(label, direction, rotate)
+  return commitLabelBackgroundBounds(label, commit.x + place.dx, commit.y + place.dy, fontSize, place.anchor, place.angle)
 }
 
 function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, anchor: 'start' | 'middle' | 'end', angle: number): TextBounds {
