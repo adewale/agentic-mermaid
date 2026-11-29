@@ -28,13 +28,14 @@ import { fitChartWidth } from '../shared/chart-width.ts'
 // so the rendered order matches Mermaid. All coordinates are direct pixel
 // positions — the renderer never recomputes geometry.
 //
-// On-slice percentage labels (upstream parity, mermaid#1027) are placed here
+// Slice percentage labels (upstream parity, mermaid#1027) are placed here
 // too: at the slice mid-angle, radius * textPosition from the center
-// (upstream's zero-thickness label arc centroid), with a deterministic
-// small-slice policy — a label is suppressed when it would read "0%", when it
-// cannot fit its own wedge's chord at the label radius, or when it would
-// overlap an already-placed label (larger slices win; ties resolve to source
-// order). The canvas is also sized so the title never overhangs it.
+// (upstream's zero-thickness label arc centroid), slid along the mid-angle
+// until the label clears its wedge's edges, or outside the disk on a leader
+// when it fits nowhere inside (the canvas makes room for it). A label is
+// suppressed when it would read "0%" or when it finds no spot clear of other
+// labels (larger slices win; ties resolve to source order). The canvas is
+// also sized so the title never overhangs it.
 // ============================================================================
 
 const PIE = {
@@ -61,8 +62,8 @@ const PIE = {
   legendHighlightWidthScale: 1.1,
   sliceLabelFontSize: 12,
   sliceLabelFontWeight: 500,
-  /** Horizontal slack a slice label needs inside its wedge chord. */
-  sliceLabelFitPad: 4,
+  /** Leader from the rim to a slice label placed outside the disk. */
+  sliceLeaderLength: 10,
 } as const
 
 /** On-slice label weight — the renderer must emit what the layout measured. */
@@ -204,13 +205,28 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
   const total = pieTotal(chart.entries)
 
   const radius = PIE.radius
-  const diameter = radius * 2
   const innerRadius = visual.donutHole > 0 ? round(visual.donutHole * radius) : 0
+  // Slice angles: clockwise from 12 o'clock, source order.
+  const angles: SliceAngles[] = []
+  for (let i = 0, angle = 0; i < chart.entries.length; i++) {
+    const fraction = total > 0 ? chart.entries[i]!.value / total : 0
+    const endAngle = total > 0 ? angle + fraction * Math.PI * 2 : angle
+    angles.push({ fraction, startAngle: angle, endAngle })
+    angle = endAngle
+  }
+  // Slice labels are planned first: one that goes outside the disk needs
+  // room past the radius on its side, which the canvas reserves around it.
+  const outerRing = visual.outerStrokeWidth !== undefined || visual.outerStrokeColor !== undefined ? visual.outerStrokeWidth ?? 2 : 0
+  const sliceStroke = (visual.strokeWidth ?? style.nodeLineWidth) / 2
+  const labelPlan = planSliceLabels(angles, radius, innerRadius, radius + Math.max(outerRing, sliceStroke), sliceStroke, visual)
+  const disk = { left: radius + labelPlan.band.left, right: radius + labelPlan.band.right, top: radius + labelPlan.band.top, bottom: radius + labelPlan.band.bottom }
+  const diskWidth = disk.left + disk.right
+  const diskHeight = disk.top + disk.bottom
   // Wrapping cannot make the circle narrower. An infeasible request should
   // not create a taller legend than this unavoidable canvas needs.
-  const wrapWidth = maxWidth === undefined ? undefined : Math.max(maxWidth, diameter + PIE.paddingX * 2)
+  const wrapWidth = maxWidth === undefined ? undefined : Math.max(maxWidth, diskWidth + PIE.paddingX * 2)
   const legendOverhead = PIE.paddingX * 2 + PIE.legendSwatch + PIE.legendSwatchToText +
-    (visual.legendPosition === 'left' || visual.legendPosition === 'right' ? diameter + PIE.circleToLegendGap : 0)
+    (visual.legendPosition === 'left' || visual.legendPosition === 'right' ? diskWidth + PIE.circleToLegendGap : 0)
   const legendWrapWidth = wrapWidth === undefined || wrapWidth <= legendOverhead ? undefined : wrapWidth - legendOverhead
 
   // Title/legend typography comes from the same resolved config the renderer
@@ -283,54 +299,48 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
   let height: number
 
   if (position === 'left' || position === 'right') {
-    const contentHeight = Math.max(diameter, legendHeight)
-    cy = contentTop + contentHeight / 2
+    const contentHeight = Math.max(diskHeight, legendHeight)
+    cy = contentTop + (contentHeight - diskHeight) / 2 + disk.top
     legendTop = contentTop + (contentHeight - legendHeight) / 2
     if (position === 'right') {
-      cx = PIE.paddingX + radius
-      legendX = PIE.paddingX + diameter + PIE.circleToLegendGap
+      cx = PIE.paddingX + disk.left
+      legendX = cx + disk.right + PIE.circleToLegendGap
       width = legendX + legendWidth + PIE.paddingX
     } else {
       legendX = PIE.paddingX
-      cx = PIE.paddingX + legendWidth + PIE.circleToLegendGap + radius
-      width = cx + radius + PIE.paddingX
+      cx = PIE.paddingX + legendWidth + PIE.circleToLegendGap + disk.left
+      width = cx + disk.right + PIE.paddingX
     }
     width = Math.max(width, titleWidth + 2 * PIE.paddingX)
     height = contentTop + contentHeight + PIE.paddingY
   } else {
     // Stacked (top/bottom) and centered layouts share a centered content column.
-    const contentWidth = Math.max(diameter, legendWidth)
+    const contentWidth = Math.max(diskWidth, legendWidth)
     width = Math.max(PIE.paddingX * 2 + contentWidth, titleWidth + 2 * PIE.paddingX)
     const contentLeft = (width - contentWidth) / 2
-    cx = contentLeft + contentWidth / 2
-    legendX = cx - legendWidth / 2
+    cx = contentLeft + (contentWidth - diskWidth) / 2 + disk.left
+    legendX = contentLeft + (contentWidth - legendWidth) / 2
     if (position === 'top') {
       legendTop = contentTop
-      cy = contentTop + legendHeight + PIE.circleToLegendStackGap + radius
-      height = cy + radius + PIE.paddingY
+      cy = contentTop + legendHeight + PIE.circleToLegendStackGap + disk.top
+      height = cy + disk.bottom + PIE.paddingY
     } else if (position === 'bottom') {
-      cy = contentTop + radius
-      legendTop = contentTop + diameter + PIE.circleToLegendStackGap
+      cy = contentTop + disk.top
+      legendTop = cy + disk.bottom + PIE.circleToLegendStackGap
       height = legendTop + legendHeight + PIE.paddingY
     } else {
       // center: the legend block overlays the circle center (pairs with a
       // donut hole large enough to hold it).
-      const contentHeight = Math.max(diameter, legendHeight)
-      cy = contentTop + contentHeight / 2
+      const contentHeight = Math.max(diskHeight, legendHeight)
+      cy = contentTop + (contentHeight - diskHeight) / 2 + disk.top
       legendTop = cy - legendHeight / 2
       height = contentTop + contentHeight + PIE.paddingY
     }
   }
 
-  // Slices — clockwise from 12 o'clock, source order.
-  const slices: PositionedPieSlice[] = []
-  let angle = 0
-  chart.entries.forEach(entry => {
-    const fraction = total > 0 ? entry.value / total : 0
-    const startAngle = angle
-    const endAngle = total > 0 ? angle + fraction * Math.PI * 2 : angle
-    angle = endAngle
-    slices.push({
+  const slices: PositionedPieSlice[] = chart.entries.map((entry, i) => {
+    const { fraction, startAngle, endAngle } = angles[i]!
+    return {
       label: entry.label,
       ...(entry.displayLabel === undefined ? {} : { displayLabel: entry.displayLabel }),
       value: entry.value,
@@ -338,7 +348,7 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
       startAngle,
       endAngle,
       path: slicePath(cx, cy, radius, startAngle, endAngle, innerRadius),
-    })
+    }
   })
 
   for (const slice of slices) {
@@ -347,9 +357,6 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
     const text = `${(slice.displayLabel ?? slice.label).replace(/\n/g, ' ')}: ${formatPieValue(slice.value)} (${formatPiePercent(slice.fraction)})`
     slice.tooltip = layoutTooltip(round(round(cx) + labelRadius * Math.sin(mid)), round(round(cy) - labelRadius * Math.cos(mid)), text)
   }
-  placeSliceLabels(slices, cx, cy, radius, visual)
-  for (const slice of slices) if (slice.pctLabel) slice.pctLabel.block = preparePixelText(slice.pctLabel.text, { display: 'literal', fontSize: slice.pctLabel.fontSize, fontWeight: PIE.sliceLabelFontWeight })
-
   // Legend rows.
   const placedLegendRows = layoutTextColumns(rows, { ...legendRowOptions, top: legendTop })
   const legend: PositionedPieLegendItem[] = placedLegendRows.rows.map(({ item: row, x = 0, top, textY }, i) => {
@@ -370,6 +377,16 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
     }
     return item
   })
+
+  // Slice labels on the placed disk: one outside it keeps clear of the
+  // title and the legend rows too.
+  const legendBoxes = legend.map(item => ({
+    x0: item.x, y0: Math.min(item.y, item.textY - (item.block?.height ?? legendLineHeight) / 2),
+    x1: item.textX + item.textWidth, y1: Math.max(item.y + item.swatchSize, item.textY + (item.block?.height ?? legendLineHeight) / 2),
+  }))
+  const titleBox = titleBlock ? [{ x0: width / 2 - titleWidth / 2, y0: PIE.paddingY, x1: width / 2 + titleWidth / 2, y1: PIE.paddingY + titleBlockHeight }] : []
+  placeSliceLabels(labelPlan, slices, cx, cy, [...titleBox, ...legendBoxes], { x0: 2, y0: 2, x1: width - 2, y1: height - 2 })
+  for (const slice of slices) if (slice.pctLabel) slice.pctLabel.block = preparePixelText(slice.pctLabel.text, { display: 'literal', fontSize: slice.pctLabel.fontSize, fontWeight: PIE.sliceLabelFontWeight })
 
   return {
     width: round(width),
@@ -393,77 +410,173 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
 }
 
 // ---------------------------------------------------------------------------
-// On-slice label placement (single home for the small-slice policy)
+// Slice label placement (single home for the small-slice policy)
 // ---------------------------------------------------------------------------
 
+interface Box { x0: number; y0: number; x1: number; y1: number }
+
+const overlaps = (a: Box, b: Box): boolean =>
+  Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 1 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 1
+
+const pointBoxDistance = (x: number, y: number, box: Box): number =>
+  Math.hypot(Math.max(box.x0 - x, 0, x - box.x1), Math.max(box.y0 - y, 0, y - box.y1))
+
+/** Distance from the segment (ax, ay)-(bx, by) to a box; 0 when it enters it. */
+function segmentBoxDistance(ax: number, ay: number, bx: number, by: number, box: Box): number {
+  // Liang-Barsky: does the segment enter the box?
+  let t0 = 0, t1 = 1
+  const dx = bx - ax, dy = by - ay
+  const enters = ([[-dx, ax - box.x0], [dx, box.x1 - ax], [-dy, ay - box.y0], [dy, box.y1 - ay]] as const).every(([p, q]) => {
+    if (p === 0) return q >= 0
+    const t = q / p
+    if (p < 0) t0 = Math.max(t0, t)
+    else t1 = Math.min(t1, t)
+    return t0 <= t1
+  })
+  if (enters) return 0
+  const toSegment = (x: number, y: number): number => {
+    const len = dx * dx + dy * dy
+    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len))
+    return Math.hypot(x - (ax + t * dx), y - (ay + t * dy))
+  }
+  return Math.min(pointBoxDistance(ax, ay, box), pointBoxDistance(bx, by, box),
+    toSegment(box.x0, box.y0), toSegment(box.x1, box.y0), toSegment(box.x1, box.y1), toSegment(box.x0, box.y1))
+}
+
+/** Whether a label box lies inside its own wedge, `pad` clear of the rim, the
+ * hole and both straight edges. A connected box inside the disk that touches
+ * neither edge and whose centre is in the wedge lies wholly in the wedge. */
+function fitsWedge(box: Box, cx: number, cy: number, start: number, end: number, inner: number, outer: number, pad: number): boolean {
+  const corners = [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]] as const
+  if (corners.some(([x, y]) => Math.hypot(x - cx, y - cy) > outer - pad)) return false
+  if (inner > 0 && pointBoxDistance(cx, cy, box) < inner + pad) return false
+  if (end - start >= Math.PI * 2 - 1e-9) return true
+  const mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2
+  const angle = (Math.atan2(mx - cx, cy - my) + Math.PI * 2) % (Math.PI * 2)
+  if (angle < start || angle > end) return false
+  return [start, end].every(edge => segmentBoxDistance(cx, cy, cx + outer * Math.sin(edge), cy - outer * Math.cos(edge), box) >= pad)
+}
+
+interface SliceAngles { fraction: number; startAngle: number; endAngle: number }
+
+interface SliceLabelPlan {
+  fontSize: number
+  boxHeight: number
+  /** Where paint around the disk ends: the rim, or the outer ring's edge. */
+  rim: number
+  /** Admitted inside labels (offset from the centre) and, after them, the
+   * labels that go outside, each in admission order. */
+  labels: Array<{ index: number; text: string; halfWidth: number; mid: number; inside?: { dx: number; dy: number } }>
+  /** Room the outside labels need past the radius on each side. */
+  band: { left: number; right: number; top: number; bottom: number }
+}
+
 /**
- * Place on-slice percentage labels at radius * textPosition along each slice's
- * mid-angle (upstream's label-arc centroid). Deterministic suppression policy:
+ * Plan slice percentage labels, relative to the centre (so the canvas can
+ * make room before the disk is placed). A label sits in its own wedge,
+ * centred at radius * textPosition along the mid-angle (upstream's label-arc
+ * centroid); when its box would cross the wedge's edges there it slides along
+ * the mid-angle to the nearest radius where it fits. A label that fits
+ * nowhere inside its wedge goes outside the disk on the mid-angle, with a
+ * leader back to the rim. Policy:
  *   1. slices under 1% of the total get no label — upstream removes sub-1%
  *      slices from the drawing entirely (pieRenderer.ts `>= 1` filter), so its
- *      labels only ever exist for slices ≥ 1%; we keep the wedge (our
+ *      labels only ever exist for slices >= 1%; we keep the wedge (our
  *      faithfulness contract forbids dropping data) and suppress only the
  *      label. This also covers upstream's explicit "0%"-text filter.
- *   2. remaining candidates are admitted largest-slice-first (ties: source
- *      order); a candidate that would overlap an admitted label is suppressed,
- *      so no two rendered labels can ever collide — the guarantee upstream
- *      lacks for runs of thin slices.
+ *   2. inside labels are admitted largest-slice-first (ties: source order); a
+ *      label whose inside spot overlaps an admitted label goes outside, where
+ *      labels are admitted in the same order and one that finds no clear
+ *      spot is suppressed, so no two rendered labels collide — the guarantee
+ *      upstream lacks for runs of thin slices.
  */
-function placeSliceLabels(
-  slices: PositionedPieSlice[],
-  cx: number,
-  cy: number,
-  radius: number,
-  visual: PieVisualConfig,
-): void {
+function planSliceLabels(slices: readonly SliceAngles[], radius: number, innerRadius: number, rim: number, sliceStroke: number, visual: PieVisualConfig): SliceLabelPlan {
   const labelRadius = radius * visual.textPosition
   const fontSize = visual.sectionTextSize ?? PIE.sliceLabelFontSize
   const boxHeight = fontSize * 1.1
-
-  interface Candidate { index: number; fraction: number; label: PieSliceLabel; halfWidth: number }
+  const pad = sliceStroke + 1
+  interface Candidate { index: number; fraction: number; text: string; halfWidth: number; mid: number; inside?: { dx: number; dy: number } }
   const candidates: Candidate[] = []
   for (let i = 0; i < slices.length; i++) {
     const slice = slices[i]!
     if (slice.fraction < 0.01) continue
     const text = formatPieSlicePercent(slice.fraction)
     if (text === '0%') continue
-    const sweep = slice.endAngle - slice.startAngle
-    if (!(sweep > 0)) continue
-    const width = measureTextWidth(text, fontSize, PIE.sliceLabelFontWeight)
-    // A label must fit the local wedge chord at its actual radial position.
-    // Clamp at π: larger wedges have at least a diameter of usable span and
-    // must not shrink again because sine is periodic.
-    const availableChord = 2 * labelRadius * Math.sin(Math.min(sweep, Math.PI) / 2)
-    if (width + PIE.sliceLabelFitPad > availableChord) continue
+    if (!(slice.endAngle - slice.startAngle > 0)) continue
+    const halfWidth = measureTextWidth(text, fontSize, PIE.sliceLabelFontWeight) / 2
     const mid = (slice.startAngle + slice.endAngle) / 2
-    candidates.push({
-      index: i,
-      fraction: slice.fraction,
-      halfWidth: width / 2,
-      label: {
-        text,
-        x: round(cx + labelRadius * Math.sin(mid)),
-        y: round(cy - labelRadius * Math.cos(mid)),
-        fontSize,
-      },
-    })
+    const candidate: Candidate = { index: i, fraction: slice.fraction, text, halfWidth, mid }
+    // The textPosition radius first, then the nearest radii either way.
+    for (let k = 0; k <= Math.ceil(radius / 2) && !candidate.inside; k++) {
+      for (const r of k === 0 ? [labelRadius] : [labelRadius + 2 * k, labelRadius - 2 * k]) {
+        if (r <= innerRadius || r >= radius) continue
+        const dx = r * Math.sin(mid), dy = -r * Math.cos(mid)
+        if (fitsWedge(labelBox(dx, dy, halfWidth, boxHeight), 0, 0, slice.startAngle, slice.endAngle, innerRadius, radius, pad)) { candidate.inside = { dx, dy }; break }
+      }
+    }
+    candidates.push(candidate)
   }
-
   // Largest-first admission; source order breaks ties deterministically.
   candidates.sort((a, b) => (b.fraction - a.fraction) || (a.index - b.index))
-  const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = []
+  const placed: Box[] = []
+  const inside: Candidate[] = []
+  const outside: Candidate[] = []
   for (const candidate of candidates) {
-    const box = {
-      x0: candidate.label.x - candidate.halfWidth,
-      y0: candidate.label.y - boxHeight / 2,
-      x1: candidate.label.x + candidate.halfWidth,
-      y1: candidate.label.y + boxHeight / 2,
+    const box = candidate.inside && labelBox(candidate.inside.dx, candidate.inside.dy, candidate.halfWidth, boxHeight)
+    if (box && !placed.some(other => overlaps(box, other))) { placed.push(box); inside.push(candidate); continue }
+    outside.push({ ...candidate, inside: undefined })
+  }
+  const band = { left: 0, right: 0, top: 0, bottom: 0 }
+  for (const candidate of outside) {
+    const { x, y } = outsideCentre(candidate.mid, candidate.halfWidth, boxHeight, rim, 0)
+    band.left = Math.max(band.left, candidate.halfWidth - x - radius)
+    band.right = Math.max(band.right, x + candidate.halfWidth - radius)
+    band.top = Math.max(band.top, boxHeight / 2 - y - radius)
+    band.bottom = Math.max(band.bottom, y + boxHeight / 2 - radius)
+  }
+  return { fontSize, boxHeight, rim, labels: [...inside, ...outside], band }
+}
+
+const labelBox = (x: number, y: number, halfWidth: number, height: number): Box => ({ x0: x - halfWidth, y0: y - height / 2, x1: x + halfWidth, y1: y + height / 2 })
+
+/** An outside label's centre, from the disk's centre: its box's near side
+ * meets the mid-angle ray a leader's length past the rim, or `step` half
+ * label heights farther. Returns the reach where its leader ends. */
+function outsideCentre(mid: number, halfWidth: number, boxHeight: number, rim: number, step: number): { x: number; y: number; reach: number } {
+  const ux = Math.sin(mid), uy = -Math.cos(mid)
+  const entry = Math.min(Math.abs(ux) > 1e-9 ? halfWidth / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-9 ? boxHeight / 2 / Math.abs(uy) : Infinity)
+  const reach = rim + PIE.sliceLeaderLength + step * boxHeight / 2
+  return { x: (reach + entry) * ux, y: (reach + entry) * uy, reach }
+}
+
+/** Put the planned labels on the placed disk. An outside label keeps clear of
+ * the canvas edge, the disk, the title, the legend and other labels and
+ * leaders, trying farther spots on its ray before it is suppressed. */
+function placeSliceLabels(plan: SliceLabelPlan, slices: PositionedPieSlice[], cx: number, cy: number, obstacles: readonly Box[], canvas: Box): void {
+  const { fontSize, boxHeight, rim } = plan
+  const placed: Box[] = []
+  const leaders: Array<readonly [number, number, number, number]> = []
+  for (const candidate of plan.labels) {
+    if (candidate.inside) {
+      const x = round(cx + candidate.inside.dx), y = round(cy + candidate.inside.dy)
+      placed.push(labelBox(x, y, candidate.halfWidth, boxHeight))
+      slices[candidate.index]!.pctLabel = { text: candidate.text, x, y, fontSize }
+      continue
     }
-    const collides = placed.some(other =>
-      Math.min(box.x1, other.x1) - Math.max(box.x0, other.x0) > 1 &&
-      Math.min(box.y1, other.y1) - Math.max(box.y0, other.y0) > 1)
-    if (collides) continue
-    placed.push(box)
-    slices[candidate.index]!.pctLabel = candidate.label
+    const ux = Math.sin(candidate.mid), uy = -Math.cos(candidate.mid)
+    for (let step = 0; step < 4; step++) {
+      const centre = outsideCentre(candidate.mid, candidate.halfWidth, boxHeight, rim, step)
+      const x = round(cx + centre.x), y = round(cy + centre.y)
+      const box = labelBox(x, y, candidate.halfWidth, boxHeight)
+      if (box.x0 < canvas.x0 || box.y0 < canvas.y0 || box.x1 > canvas.x1 || box.y1 > canvas.y1) continue
+      if (pointBoxDistance(cx, cy, box) < rim + 2 || [...placed, ...obstacles].some(other => overlaps(box, other))) continue
+      const leader = { x1: round(cx + (rim + 1) * ux), y1: round(cy + (rim + 1) * uy), x2: round(cx + (centre.reach - 2) * ux), y2: round(cy + (centre.reach - 2) * uy) }
+      if (placed.some(other => segmentBoxDistance(leader.x1, leader.y1, leader.x2, leader.y2, other) < 1)) continue
+      if (leaders.some(([x1, y1, x2, y2]) => segmentBoxDistance(x1, y1, x2, y2, box) < 1)) continue
+      placed.push(box)
+      leaders.push([leader.x1, leader.y1, leader.x2, leader.y2])
+      slices[candidate.index]!.pctLabel = { text: candidate.text, x, y, fontSize, leader }
+      break
+    }
   }
 }

@@ -43,6 +43,28 @@ import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { measureSystemFontSafeTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import { samples } from '../../scripts/site/samples-data.ts'
+
+/** How a slice label's glyph box (its measured width, 1.1 font sizes tall)
+ * meets the drawn slices: a label in the disk keeps the default 1.5px slice
+ * outline's width clear of every slice's straight edge and of the rim; a
+ * label outside clears the disk and hangs on a leader. */
+function labelCrossings(p: PositionedPieChart, label: NonNullable<PositionedPieChart['slices'][number]['pctLabel']>): string[] {
+  const clear = 1.5
+  const w = measureTextWidth(label.text, label.fontSize, 500), h = label.fontSize * 1.1
+  const box = { x0: label.x - w / 2, y0: label.y - h / 2, x1: label.x + w / 2, y1: label.y + h / 2 }
+  const distance = (x: number, y: number) => Math.hypot(Math.max(box.x0 - x, 0, x - box.x1), Math.max(box.y0 - y, 0, y - box.y1))
+  const corners = [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]] as const
+  if (distance(p.cx, p.cy) > p.radius) return label.leader ? [] : [`${label.text} off the disk without a leader`]
+  if (corners.some(([x, y]) => Math.hypot(x - p.cx, y - p.cy) > p.radius - clear)) return [`${label.text} crosses the rim`]
+  if (p.slices.length < 2) return []
+  // Sample each straight edge from the centre to the rim.
+  const crossed = p.slices.filter(s => Array.from({ length: 400 }, (_, k) => (k + 0.5) / 400 * p.radius).some(r =>
+    distance(p.cx + r * Math.sin(s.startAngle), p.cy - r * Math.cos(s.startAngle)) < clear))
+  return crossed.map(s => `${label.text} crosses the edge where ${s.label} starts`)
+}
 
 const LEGEND_FONT = { size: 13, weight: 500 }
 const LEGEND_LINE_HEIGHT = LEGEND_FONT.size * 1.3
@@ -115,11 +137,13 @@ describe('pie percent formatting', () => {
 describe('pie on-slice percentage labels', () => {
   const BASIC = 'pie title Pets adopted by volunteers\n  "Dogs" : 386\n  "Cats" : 85\n  "Rats" : 15'
 
-  it('renders integer percentages only when they fit their wedge chord', () => {
+  it('renders integer percentages in their wedge, or outside on a leader when they do not fit', () => {
     const svg = renderMermaidSVG(BASIC)
-    for (const pct of ['79%', '17%']) expect(svg).toContain(`>${pct}<`)
-    expect(svg).not.toContain('>3%<')
-    expect((svg.match(/class="pie-slice-label"/g) ?? []).length).toBe(2)
+    for (const pct of ['79%', '17%', '3%']) expect(svg).toContain(`>${pct}<`)
+    expect((svg.match(/class="pie-slice-label"/g) ?? []).length).toBe(3)
+    const p = layout(BASIC)
+    expect(p.slices.map(slice => slice.pctLabel?.leader !== undefined)).toEqual([false, false, true])
+    expect((svg.match(/class="pie-slice-leader"/g) ?? []).length).toBe(1)
   })
 
   it('places labels at radius * textPosition along the slice mid-angle (default 0.75)', () => {
@@ -148,9 +172,12 @@ describe('pie on-slice percentage labels', () => {
     expect(far).toBeGreaterThan(near + 20)
   })
 
-  it('suppresses a percentage that cannot fit its wedge chord without dropping data', () => {
+  it('moves a percentage that cannot fit its wedge outside the disk, without dropping data', () => {
     const p = layout('pie\n  "Tiny" : 1\n  "Large" : 99')
-    expect(p.slices[0]!.pctLabel).toBeUndefined()
+    const tiny = p.slices[0]!.pctLabel!
+    expect(tiny.text).toBe('1%')
+    expect(Math.hypot(tiny.x - p.cx, tiny.y - p.cy)).toBeGreaterThan(p.radius)
+    expect(tiny.leader).toBeDefined()
     expect(p.slices[1]!.pctLabel?.text).toBe('99%')
     expect(p.slices).toHaveLength(2)
     expect(p.legend).toHaveLength(2)
@@ -165,7 +192,7 @@ describe('pie on-slice percentage labels', () => {
     expect(svg).toContain('Tiny')
   })
 
-  it('property: emitted slice labels never overlap and never leave the canvas', () => {
+  it('property: emitted slice labels never overlap, never leave the canvas and cross no slice edge', () => {
     const valueArb = fc.oneof(
       fc.integer({ min: 1, max: 1000 }),
       fc.constantFrom(0.5, 1, 2, 500, 999),
@@ -199,6 +226,12 @@ describe('pie on-slice percentage labels', () => {
               expect(w <= 1.5 || h <= 1.5).toBe(true)
             }
           }
+          // A label on the disk touches no slice edge; one off it clears the
+          // disk and has a leader.
+          p.slices.forEach((s, i) => {
+            if (!s.pctLabel) return
+            expect([i, labelCrossings(p, s.pctLabel)]).toEqual([i, []])
+          })
           // The policy must not degenerate to "suppress everything": a
           // dominant slice always carries its label.
           const total = values.reduce((s, v) => s + v, 0)
@@ -208,9 +241,22 @@ describe('pie on-slice percentage labels', () => {
           }
         },
       ),
-      fcParameters({ numRuns: 80 }),
+      // [25, 500]: a 5% label drawn across both edges of its wedge.
+      fcParameters({ numRuns: 80, examples: [[[25, 500]]] }),
     )
   })
+})
+
+// The Pie sample "Platform workload portfolio" (scripts/site/samples-data.ts)
+// drew its 5% label across the edge between Support and Quality, and showed
+// no label for Quality (3%) or Research (2%).
+it('the Platform workload portfolio sample keeps every slice label off the other slices\' edges', () => {
+  const source = samples.find(sample => sample.title === 'Pie: Platform Workload Portfolio')!.source
+  for (const style of [undefined, 'accessible-high-contrast']) {
+    const p = positionResolvedFamily('pie', resolveRenderRequestForExecution(source, style ? { style } : {}, 'svg')).positioned as PositionedPieChart
+    expect(p.slices.map(s => s.pctLabel?.text)).toEqual(['24%', '18%', '14%', '11%', '9%', '8%', '6%', '5%', '3%', '2%'])
+    expect(p.slices.flatMap(s => labelCrossings(p, s.pctLabel!))).toEqual([])
+  }
 })
 
 // ---------------------------------------------------------------------------
