@@ -177,7 +177,14 @@ export function layoutBlockDiagram(model: BlockBody, options: RenderOptions = {}
       t = ports.get(target.id) ?? shapeCardinalPorts(blockShapeNode(target))
     const sc = { x: source.x + source.width / 2, y: source.y + source.height / 2 },
       tc = { x: target.x + target.width / 2, y: target.y + target.height / 2 }
-    let horizontal = Math.abs(tc.x - sc.x) >= Math.abs(tc.y - sc.y)
+    // Cells a gap apart on one axis only face each other across it, whatever
+    // their sizes: a look's larger padding must not turn a cell below another
+    // into a side link whose faces point away from each other. Cells apart on
+    // both axes, or on neither (touching), take the axis their centres differ
+    // more on.
+    const apartX = source.x > target.x + target.width || target.x > source.x + source.width,
+      apartY = source.y > target.y + target.height || target.y > source.y + source.height
+    let horizontal = apartX !== apartY ? apartX : Math.abs(tc.x - sc.x) >= Math.abs(tc.y - sc.y)
     const horizontalPorts = [tc.x >= sc.x ? s.E : s.W, tc.x >= sc.x ? t.W : t.E] as const,
       verticalPorts = [tc.y >= sc.y ? s.S : s.N, tc.y >= sc.y ? t.N : t.S] as const,
       opposing = (contacts: readonly Point[]) => incomingContacts.has(contactKey(source.id, contacts[0]!)) || outgoingContacts.has(contactKey(target.id, contacts[1]!))
