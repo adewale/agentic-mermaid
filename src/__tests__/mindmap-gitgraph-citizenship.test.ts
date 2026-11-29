@@ -615,15 +615,16 @@ describe('GitGraph full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
-  // Paint certification proves a later pill clear of text by its
-  // axis-aligned box, which a turned pill overfills. A label turned back
-  // keeps that box clear: of the branch label beside the first commit (#9),
-  // of a long label's text on a lower lane (#11), and of the previous
-  // commit's turned label (#27, whose last commit keeps its usual side).
-  test.each(['#9', '#11', '#27'])('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', id => {
+  // Paint certification proves turned text and pills clear of later artwork
+  // by their exact outlines. A label turned back keeps its outline clear: of
+  // the branch label beside the first commit (#9), of a long label's text on
+  // a lower lane (#11), and of the previous commit's turned label (#27). The
+  // second turned-back label of #11, #27 and #28 was kept on its connector's
+  // side while proof used axis-aligned boxes, which overlapped a neighbour.
+  test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
     const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
     const rendered = renderMermaidSVGWithReceipt(source)
-    expect(rendered.svg).toMatch(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /)
+    expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
     expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 

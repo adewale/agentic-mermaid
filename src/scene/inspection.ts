@@ -1,10 +1,10 @@
 import { tryParseCssColor } from '../shared/color-math.ts'
 import type { ConnectorMark, MarkPaint, SceneDoc, SceneNode, SceneOwner, SceneRole, SceneTransform, ShapeMark, TextMark } from './ir.ts'
 import { connectorInlineLabelVisualBounds, nodePaintBounds, transformedBounds } from './bounds.ts'
-import { composeMatrices, IDENTITY_MATRIX, transformMatrix, type AffineMatrix } from './transforms.ts'
+import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
-import type { AxisAlignedBox } from '../shared/transformed-bounds.ts'
+import type { AxisAlignedBox, Point2D } from '../shared/transformed-bounds.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -65,6 +65,12 @@ const worldMatrices = new WeakMap<ScenePaintGeometry, AffineMatrix>()
 const untransformedPrimitives = new WeakSet<ScenePaintGeometry>()
 const IDENTITY_PAINT_MATRIX: AffineMatrix = Object.freeze([1, 0, 0, 1, 0, 0])
 export function scenePrimitiveMatrix(primitive: ScenePaintGeometry): AffineMatrix | undefined { return worldMatrices.get(primitive) }
+const turnedOutlines = new WeakMap<ScenePaintGeometry, readonly Point2D[]>()
+/** The exact convex outline of a turned (rotated or sheared) text or shape:
+ * its own painted box, stroke included, carried by its world matrix. Its
+ * `bounds` are that outline's axis-aligned box, which overfills it. Absent
+ * for axis-aligned primitives, whose bounds are already that box. */
+export function scenePrimitiveTurnedOutline(primitive: ScenePaintGeometry): readonly Point2D[] | undefined { return turnedOutlines.get(primitive) }
 /** Absence of transforms, rather than cancellation of composed matrices. */
 export function scenePrimitiveUntransformed(primitive: ScenePaintGeometry): boolean { return untransformedPrimitives.has(primitive) }
 
@@ -234,6 +240,12 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     if (source) nativeSources.set(primitive, source)
     else sources.set(primitive, node)
     worldMatrices.set(primitive, matrix)
+    // A non-scaling stroke's width is fixed after the matrix; its own-frame
+    // box would misstate it, so such a primitive keeps only its bounds.
+    if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (node.kind === 'text' || node.kind === 'shape') && node.paint.vectorEffect !== 'non-scaling-stroke') {
+      const own = nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont)
+      if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x0, y: own.y0 }, { x: own.x1, y: own.y0 }, { x: own.x1, y: own.y1 }, { x: own.x0, y: own.y1 }].map(point => Object.freeze(transformPoint(point, matrix)))))
+    }
     if (untransformed && !node.transform) untransformedPrimitives.add(primitive)
     primitives.push(primitive)
     if (hidden) coverage.nonPainting++

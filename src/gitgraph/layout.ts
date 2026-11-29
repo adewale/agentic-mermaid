@@ -4,7 +4,7 @@ import type { LayoutCertificationViolation } from '../layout/uncertified-layout.
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../shared/prepared-text.ts'
-import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
+import { convexPolygonsOverlap as polygonsOverlap, rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import type { Point, RenderOptions } from '../types.ts'
@@ -61,24 +61,14 @@ export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGra
   return side === 'before' ? { dx: -dx, dy, anchor: 'end', angle: -45 } : { dx, dy, anchor: 'start', angle: 45 }
 }
 
-/** The pill behind a commit label, as its four corners. */
-function commitLabelPill(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before'): Point[] {
+/** The pill behind a commit label, as its four corners, grown by `reach` in
+ * its own frame. */
+function commitLabelPill(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before', reach = 0): Point[] {
   const block = commit.labelBlock!, place = gitCommitLabelPlacement(block, direction, rotate, side)
-  const extra = block.height - block.lineHeight, width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
-  const left = place.anchor === 'middle' ? -width / 2 : place.anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
-  const top = -block.fontSize - extra / 2, bottom = 6 + extra / 2, t = (place.angle * Math.PI) / 180, ax = commit.x + place.dx, ay = commit.y + place.dy
+  const extra = block.height - block.lineHeight, width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2) + 2 * reach
+  const left = (place.anchor === 'middle' ? -width / 2 : place.anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X + reach - width : -GITGRAPH_COMMIT_LABEL_PADDING_X - reach)
+  const top = -block.fontSize - extra / 2 - reach, bottom = 6 + extra / 2 + reach, t = (place.angle * Math.PI) / 180, ax = commit.x + place.dx, ay = commit.y + place.dy
   return [[left, top], [left + width, top], [left + width, bottom], [left, bottom]].map(([u, v]) => ({ x: ax + u! * Math.cos(t) - v! * Math.sin(t), y: ay + u! * Math.sin(t) + v! * Math.cos(t) }))
-}
-
-/** Two convex polygons overlap: no edge normal of either separates them. */
-function polygonsOverlap(a: readonly Point[], b: readonly Point[]): boolean {
-  for (const shape of [a, b]) for (let i = 0; i < shape.length; i++) {
-    const p = shape[i]!, q = shape[(i + 1) % shape.length]!, nx = p.y - q.y, ny = q.x - p.x
-    if (nx === 0 && ny === 0) continue
-    const pa = a.map(point => point.x * nx + point.y * ny), pb = b.map(point => point.x * nx + point.y * ny)
-    if (Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa)) return false
-  }
-  return true
 }
 
 /** A stroked segment as a convex outline `reach` wide on each side and past
@@ -94,11 +84,10 @@ function strokeOutline(a: Point, b: Point, reach: number): Point[] {
  * side is clear of every connector, rail, commit mark, branch label and
  * other label; otherwise it keeps its usual side.
  *
- * Paint certification proves text clear of later filled artwork by
- * axis-aligned boxes, and a turned pill's box reaches well past its outline.
- * Turned back, it reaches toward the branch labels and earlier commits, so
- * that side is clear only when the pill's box misses the box of every branch
- * label, tag, commit mark and other pill (a pill's box holds its text). */
+ * Paint certification proves turned text clear of later artwork by their
+ * exact outlines, so a turned-back pill, its outline included, need only
+ * miss every branch label, tag, commit mark and other pill (a pill holds its
+ * text), not those shapes' axis-aligned boxes. */
 function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: readonly PositionedGitGraphEdge[], branches: readonly PositionedGitGraphBranch[], branchLabels: readonly TextBounds[], direction: GitGraphDiagram['direction'], rotate: boolean): void {
   if (direction !== 'LR' || !rotate) return
   const connectors = edges.flatMap(edge => edge.points.slice(1).map((point, i) => strokeOutline(edge.points[i]!, point, 1.5)))
@@ -116,23 +105,23 @@ function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: read
     })),
   ]
   const pills = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after') : undefined)
-  const boxes = pills.map(pill => pill && boxOutline(outlineBox(pill)))
+  const outlines = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after', COMMIT_LABEL_OUTLINE_REACH) : undefined)
   // Connectors, marks, labels and pills are local: index them in a grid so
   // long histories stay near-linear. Rails are one per branch.
-  const near = shapeGrid(), connectorGrid = near(connectors), markGrid = near(marks), labelGrid = near(labels), boxGrid = near(boxes)
+  const near = shapeGrid(), connectorGrid = near(connectors), markGrid = near(marks), labelGrid = near(labels), outlineGrid = near(outlines)
   commits.forEach((commit, index) => {
     const usual = pills[index]
     if (!usual || !connectorGrid.query(usual).some(i => polygonsOverlap(usual, connectors[i]!))) return
-    const back = commitLabelPill(commit, direction, rotate, 'before'), backBox = boxOutline(outlineBox(back), COMMIT_LABEL_OUTLINE_REACH)
+    const back = commitLabelPill(commit, direction, rotate, 'before'), backOutline = commitLabelPill(commit, direction, rotate, 'before', COMMIT_LABEL_OUTLINE_REACH)
     const clear = !rails.some(shape => polygonsOverlap(back, shape))
       && !connectorGrid.query(back).some(i => polygonsOverlap(back, connectors[i]!))
-      && !labelGrid.query(backBox).some(i => polygonsOverlap(backBox, labels[i]!))
-      && !markGrid.query(backBox).some(other => other !== index && polygonsOverlap(backBox, marks[other]!))
-      && !boxGrid.query(backBox).some(other => other !== index && boxes[other] !== undefined && polygonsOverlap(backBox, boxes[other]!))
+      && !labelGrid.query(backOutline).some(i => polygonsOverlap(backOutline, labels[i]!))
+      && !markGrid.query(backOutline).some(other => other !== index && polygonsOverlap(backOutline, marks[other]!))
+      && !outlineGrid.query(backOutline).some(other => other !== index && outlines[other] !== undefined && polygonsOverlap(backOutline, outlines[other]!))
     if (!clear) return
     commit.labelSide = 'before'
-    boxes[index] = boxOutline(outlineBox(back))
-    boxGrid.add(boxes[index], index)
+    outlines[index] = backOutline
+    outlineGrid.add(backOutline, index)
   })
 }
 
@@ -145,11 +134,6 @@ const COMMIT_LABEL_OUTLINE_REACH = 1
 function paintedLabelBox(text: TextBounds, block: PixelTextBlock, background: TextBounds): Point[] {
   const em = block.fontSize
   return boxOutline(unionBox(background, { minX: text.minX - 0.25 * em, minY: text.minY, maxX: text.maxX + 0.6 * em, maxY: text.maxY + 0.15 * em }))
-}
-
-function outlineBox(shape: readonly Point[]): TextBounds {
-  const xs = shape.map(point => point.x), ys = shape.map(point => point.y)
-  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
 }
 
 function unionBox(a: TextBounds, b: TextBounds): TextBounds {

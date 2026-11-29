@@ -398,6 +398,30 @@ test('distinct paint resolutions observe the palette supplied for each value', (
   expect(proof.issues).not.toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'second' }))
 })
 
+// A turned Gitgraph commit label's axis-aligned box overfills its outline by
+// the two empty triangles beside it. Later artwork in such a triangle, a
+// neighbouring commit mark or an unturned label's background, cannot cover
+// the text; artwork on the turned band still may. Likewise a later turned
+// pill whose box, but not its outline, reaches an unturned label.
+test.each([
+  ['later artwork in the empty corner of a turned label', 45, { x: 85, y: 22 }, 'passed'],
+  ['later artwork on a turned label', 45, { x: 55, y: 62 }, 'unverified'],
+  ['a later turned pill whose box reaches unturned text', 0, { x: 100, y: 80 }, 'passed'],
+  ['a later turned pill over unturned text', 0, { x: 40, y: 60 }, 'unverified'],
+] as const)('paint proof of %s uses its exact outline', (_name, angle, at, status) => {
+  const turn = (cx: number, cy: number, by: number): SceneTransform | undefined => by ? { kind: 'rotate', angle: by, cx, cy } : undefined
+  const block = preparePixelText('Turned commit label', { fontSize: 12, fontWeight: 400 })
+  const text = marks.text({ id: 'text', role: 'label', text: block.text, block, x: 20, y: 30, fontSize: 12, anchor: 'start', paint: { fill: '#111' }, transform: turn(20, 30, angle) })
+  const cover = marks.shape({ id: 'cover', role: 'chrome', geometry: angle ? { kind: 'rect', x: at.x, y: at.y, width: 12, height: 12 } : { kind: 'rect', x: at.x, y: at.y, width: 80, height: 14 }, paint: { fill: '#fff' }, transform: turn(at.x, at.y, angle ? 0 : -45) })
+  const doc = { ...scene([text, cover]), width: 200, height: 200 }, proof = certifyScenePaint(doc)
+  expect(overlapsBox(inspectScenePrimitives(doc).primitives)).toBe(true)
+  expect({ status: proof.status, issues: proof.issues.map(issue => issue.code) }).toEqual({ status, issues: status === 'passed' ? [] : ['POTENTIAL_OCCLUSION'] })
+})
+const overlapsBox = (primitives: ReturnType<typeof inspectScenePrimitives>['primitives']) => {
+  const [a, b] = primitives.map(primitive => primitive.bounds!)
+  return a!.x0 < b!.x1 && b!.x0 < a!.x1 && a!.y0 < b!.y1 && b!.y0 < a!.y1
+}
+
 test('path envelopes and affine empty corners never masquerade as solid occluders', () => {
   const path = marks.shape({ id: 'triangle', role: 'node', geometry: { kind: 'path', d: 'M10 10 L90 10 L90 70 Z' }, paint: { fill: '#fff' } })
   expect(certifyScenePaint(scene([label(), path])).issues.some(issue => issue.code === 'TEXT_OCCLUDED')).toBe(false)

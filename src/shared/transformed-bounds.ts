@@ -30,3 +30,16 @@ export function rotateBoxBounds(box: AxisAlignedBox, pivot: Point2D, angleDegree
     y1: Math.max(...points.map(point => point.y)),
   }
 }
+
+/** Whether two convex polygons share interior area: no edge normal of either
+ * separates them. Polygons that only touch along an edge or at a vertex do
+ * not overlap, matching the strict comparison of axis-aligned boxes. */
+export function convexPolygonsOverlap(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  for (const shape of [a, b]) for (let i = 0; i < shape.length; i++) {
+    const p = shape[i]!, q = shape[(i + 1) % shape.length]!, nx = p.y - q.y, ny = q.x - p.x
+    if (nx === 0 && ny === 0) continue
+    const pa = a.map(point => point.x * nx + point.y * ny), pb = b.map(point => point.x * nx + point.y * ny)
+    if (Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa)) return false
+  }
+  return true
+}
