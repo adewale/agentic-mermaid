@@ -48,6 +48,57 @@ function retainSegmentDirection(from: Point, to: Point, start: Point, end: Point
     ? [start, end] : [{ x: from.x, y: from.y }, { x: to.x, y: to.y }]
 }
 
+type Box = { x: number; y: number; width: number; height: number }
+
+/** The segment passes through the box interior; running along or touching
+ * its outline does not count. */
+function segmentEntersBox(a: Point, b: Point, rect: Box): boolean {
+  let t0 = 0, t1 = 1
+  const dx = b.x - a.x, dy = b.y - a.y
+  for (const [p, q] of [[-dx, a.x - rect.x], [dx, rect.x + rect.width - a.x], [-dy, a.y - rect.y], [dy, rect.y + rect.height - a.y]] as const) {
+    if (p === 0) { if (q <= 0) return false; continue }
+    const r = q / p
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r)
+    if (t0 >= t1) return false
+  }
+  return (t1 - t0) * Math.hypot(dx, dy) > 1e-6
+}
+
+/** Turns for a dependency between two authored centers. It stays straight
+ * unless it would cross the authored caption of a component it does not
+ * attach to; it then turns at a corner of that caption's clearance box, the
+ * shortest turn whose legs clear every such caption and every other
+ * component mark. Without a clear turn it stays straight. */
+function captionDetour(from: Point, to: Point, captions: readonly Box[], obstacles: readonly Box[]): Point[] {
+  let path = [from, to]
+  for (let turn = 0; turn < 4; turn++) {
+    let index = 0, rect: Box | undefined
+    for (let i = 1; i < path.length && !rect; i++) { rect = captions.find(caption => segmentEntersBox(path[i - 1]!, path[i]!, caption)); index = i }
+    if (!rect) break
+    let best: Point[] | undefined, bestLength = Infinity
+    for (const corner of [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x, y: rect.y + rect.height }, { x: rect.x + rect.width, y: rect.y + rect.height }]) {
+      const before = path[index - 1]!, after = path[index]!
+      if (Math.hypot(corner.x - from.x, corner.y - from.y) <= 12 || Math.hypot(corner.x - to.x, corner.y - to.y) <= 12) continue
+      if ([[before, corner], [corner, after]].some(([a, b]) => [...captions, ...obstacles].some(obstacle => segmentEntersBox(a!, b!, obstacle)))) continue
+      const length = Math.hypot(corner.x - before.x, corner.y - before.y) + Math.hypot(after.x - corner.x, after.y - corner.y)
+      if (length < bestLength) { bestLength = length; best = [...path.slice(0, index), corner, ...path.slice(index)] }
+    }
+    if (!best) break
+    path = best
+  }
+  return path.slice(1, -1)
+}
+
+function pathMidpoint(points: readonly Point[]): Point {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y))
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) / 2
+  for (const [i, length] of lengths.entries()) {
+    if (remaining <= length && length > 0) { const t = remaining / length, a = points[i]!, b = points[i + 1]!; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+    remaining -= length
+  }
+  return { x: points[0]!.x, y: points[0]!.y }
+}
+
 /** Wardley positions encode visibility and evolution; measuring labels never
  * changes their coordinate domain or their dependency endpoints. */
 export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions> = {}, styleFace?: InternalStyleFace): PositionedWardley {
@@ -79,11 +130,24 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   for (const node of nodes) if (node.node.sourceStrategy) labels.push(label(`strategy:${node.id}`, `[${node.node.sourceStrategy}]`, node.x, node.y + 24, 'edge'))
   body.accelerators.forEach((force, index) => labels.push(label(`accelerator:${index}`, `${force.name} >>`, x(force.x), y(force.y))))
   body.deaccelerators.forEach((force, index) => labels.push(label(`deaccelerator:${index}`, `${force.name} <<`, x(force.x), y(force.y))))
+  // Authored caption offsets are exact. A dependency that would cross one of
+  // them turns around it instead; component centers and offsets never move.
+  const box = (item: WardleyPlacedText): Box => ({ x: item.x - item.block.width / 2 - 4, y: item.y - item.block.height / 2 - 4, width: item.block.width + 8, height: item.block.height + 8 })
+  const markBox = (node: WardleyPlacedNode): Box => ({ x: node.x - 10, y: node.y - 10, width: 20, height: 20 })
+  for (const node of nodes) if (node.node.labelOffsetX !== undefined || node.node.labelOffsetY !== undefined) {
+    node.label = { ...node, x: node.x + (node.node.labelOffsetX ?? 14), y: node.y + (node.node.labelOffsetY ?? -14) }
+  }
   const edges: PositionedWardley['edges'] = body.links.map((link, index) => {
     const from = byId.get(link.source), to = byId.get(link.target)
     if (!from || !to) throw new Error('Wardley dependency has no positioned endpoint')
-    return { id: `dependency:${index}`, from: link.source, to: link.target, points: retainSegmentDirection(from, to, nodeContact(from, to, style.nodeLineWidth), nodeContact(to, from, style.nodeLineWidth)), flow: link.flow, dashed: link.dashed,
-      ...(link.label !== undefined ? { label: label(`dependency-label:${index}`, link.label, (from.x + to.x) / 2, (from.y + to.y) / 2, 'edge') } : {}) }
+    const foreign = nodes.filter(node => node !== from && node !== to)
+    const turns = captionDetour(from, to, foreign.flatMap(node => node.label ? [box(node.label)] : []), foreign.map(markBox))
+    const points = turns.length
+      ? [nodeContact(from, turns[0]!, style.nodeLineWidth), ...turns, nodeContact(to, turns.at(-1)!, style.nodeLineWidth)]
+      : retainSegmentDirection(from, to, nodeContact(from, to, style.nodeLineWidth), nodeContact(to, from, style.nodeLineWidth))
+    const middle = pathMidpoint([from, ...turns, to])
+    return { id: `dependency:${index}`, from: link.source, to: link.target, points, flow: link.flow, dashed: link.dashed,
+      ...(link.label !== undefined ? { label: label(`dependency-label:${index}`, link.label, middle.x, middle.y, 'edge') } : {}) }
   })
   for (const [index, trend] of body.trends.entries()) {
     const from = byId.get(trend.nodeId)
@@ -99,26 +163,25 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   })
   // Only automatically placed captions move. Component coordinates and
   // explicitly authored offsets remain exact; short leaders retain ownership.
-  type Box = { x: number; y: number; width: number; height: number }
   const cells = new Map<string, Box[]>(), cellSize = 64
   let occupiedBottom = 0
-  const box = (item: WardleyPlacedText): Box => ({ x: item.x - item.block.width / 2 - 4, y: item.y - item.block.height / 2 - 4, width: item.block.width + 8, height: item.block.height + 8 })
   const keys = (rect: Box): string[] => { const result: string[] = []; for (let x = Math.floor(rect.x / cellSize); x <= Math.floor((rect.x + rect.width) / cellSize); x++) for (let y = Math.floor(rect.y / cellSize); y <= Math.floor((rect.y + rect.height) / cellSize); y++) result.push(`${x}:${y}`); return result }
   const add = (rect: Box): void => { occupiedBottom = Math.max(occupiedBottom, rect.y + rect.height); for (const key of keys(rect)) { const values = cells.get(key) ?? []; values.push(rect); cells.set(key, values) } }
   const intersects = (rect: Box): boolean => keys(rect).some(key => cells.get(key)?.some(other => rect.x < other.x + other.width && rect.x + rect.width > other.x && rect.y < other.y + other.height && rect.y + rect.height > other.y))
   for (const item of [...labels, ...edges.flatMap(edge => edge.label ? [edge.label] : [])]) add(box(item))
-  for (const node of nodes) add({ x: node.x - 10, y: node.y - 10, width: 20, height: 20 })
-  for (const node of nodes) if (node.node.labelOffsetX !== undefined || node.node.labelOffsetY !== undefined) {
-    node.label = { ...node, x: node.x + (node.node.labelOffsetX ?? 14), y: node.y + (node.node.labelOffsetY ?? -14) }
-    add(box(node.label))
-  }
+  for (const node of nodes) add(markBox(node))
+  for (const node of nodes) if (node.label) add(box(node.label))
+  // An automatic caption also clears every line that does not attach to its
+  // component: dependencies, and other components' evolution arrows.
+  const crossedByOther = (node: WardleyPlacedNode, rect: Box): boolean =>
+    edges.some(edge => edge.from !== node.id && edge.to !== node.id && edge.points.some((point, i) => i > 0 && segmentEntersBox(edge.points[i - 1]!, point, rect)))
   let overflowY = plot.y + plot.height + 96
   for (const node of nodes) if (!node.label) {
     const preferred = { ...node, x: node.x + 14, y: node.y - 14 }, step = node.block.height + 12
     let placed: WardleyPlacedText | undefined
     for (let ring = 0; ring < 12 && !placed; ring++) {
       const candidates = ring === 0 ? [[0, 0]] : [[0, -ring * step], [0, ring * step], [-ring * 24, -ring * step], [ring * 24, -ring * step]]
-      for (const [dx, dy] of candidates) { const candidate = { ...preferred, x: preferred.x + dx!, y: preferred.y + dy! }; if (!intersects(box(candidate))) { placed = candidate; break } }
+      for (const [dx, dy] of candidates) { const candidate = { ...preferred, x: preferred.x + dx!, y: preferred.y + dy! }, rect = box(candidate); if (!intersects(rect) && !crossedByOther(node, rect)) { placed = candidate; break } }
     }
     if (!placed) {
       // Continue below every occupied box, including legends and captions

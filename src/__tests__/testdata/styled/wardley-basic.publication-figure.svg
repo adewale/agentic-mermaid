@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="832.94" height="564.45" viewBox="0 0 832.94 564.45" style="--bg:#fffdf8;--fg:#171512;--line:#24211d;--accent:#1d4ed8;--muted:#5f5a52;--surface:#faf5ea;--border:#24211d;--font:EB Garamond;background:#fffdf8" class="am-0tq7y9d0cfz0sl">
+<svg xmlns="http://www.w3.org/2000/svg" width="832.94" height="564.45" viewBox="0 0 832.94 564.45" style="--bg:#fffdf8;--fg:#171512;--line:#24211d;--accent:#1d4ed8;--muted:#5f5a52;--surface:#faf5ea;--border:#24211d;--font:EB Garamond;background:#fffdf8" class="am-1ehg9201isro4y">
 <style>
-  svg.am-0tq7y9d0cfz0sl { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
-  svg.am-0tq7y9d0cfz0sl {
+  svg.am-1ehg9201isro4y { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
+  svg.am-1ehg9201isro4y {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #171512;
     --_text-sec:      #5f5a52;
@@ -51,8 +51,8 @@
 </g>
 <g data-id="Service_Custom" data-role="node">
   <circle data-evolution="30" data-visibility="60" cx="330.54" cy="250.05" r="5" fill="#faf5ea" stroke="#171512" stroke-width="1.45" />
-  <polyline points="330.54,250.05 341.54,214.3" fill="none" stroke="#171512" stroke-width="1" opacity="0.55" />
-  <text x="344.54" y="204.55" text-anchor="middle" font-family="EB Garamond" font-size="15" font-weight="700" fill="#171512" stroke="#fffdf8" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-prepared-text="true" dy="5.25" textLength="54.45" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Custom</text>
+  <polyline points="330.54,250.05 341.754285714,289.3" fill="none" stroke="#171512" stroke-width="1" opacity="0.55" />
+  <text x="344.54" y="299.05" text-anchor="middle" font-family="EB Garamond" font-size="15" font-weight="700" fill="#171512" stroke="#fffdf8" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-prepared-text="true" dy="5.25" textLength="54.45" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Custom</text>
 </g>
 <g data-id="Service_Utility" data-role="node">
   <circle data-evolution="70" data-visibility="60" cx="599.34" cy="250.05" r="5" fill="#faf5ea" stroke="#171512" stroke-width="1.45" />

@@ -168,6 +168,64 @@ test('Wardley separates ordinary dense component captions without changing map c
   expect(svg).not.toContain('NaN')
 })
 
+// Official wardley.md example #18: "Mobile App" -> "API Gateway" ran through
+// the authored "Web App" caption. Authored offsets stay exact, so the
+// dependency turns around the caption; automatic captions avoid passing lines.
+const officialPlatformStrategy = `wardley-beta
+title Software Platform Strategy
+size [1100, 800]
+evolution Genesis@0.25 -> Custom@0.5 -> Product@0.75 -> Commodity@1.0
+anchor Customer [0.90, 0.95]
+component "Mobile App" [0.80, 0.85] (build)
+component "Web App" [0.75, 0.80] label [-60, 10] (build)
+component "API Gateway" [0.70, 0.65] (buy)
+component "Auth Service" [0.60, 0.55] (outsource)
+component "Database" [0.50, 0.45] (buy) (inertia)
+component "Cloud Platform" [0.30, 0.95] (market)
+Customer -> "Mobile App"
+Customer -> "Web App"
+"Mobile App" -> "API Gateway"
+"Web App" -> "API Gateway"
+"API Gateway" -> "Auth Service"
+"API Gateway" -> "Database"
+"Database" -> "Cloud Platform"
+evolve "API Gateway" 0.85
+evolve "Database" 0.75
+note "Build mobile-first experience" [0.85, 0.90]
+note "Migrate to cloud-native database" [0.60, 0.50]`
+
+test('Wardley component captions are not crossed by lines that do not attach to their component', () => {
+  for (const [name, text] of [
+    ['official #18', officialPlatformStrategy],
+    ['authored offset on a passing dependency', 'wardley-beta\ncomponent A [0.80, 0.85]\ncomponent B [0.75, 0.80] label [-60, 10]\ncomponent C [0.70, 0.65]\nA -> C\nA -> B'],
+    ['automatic caption on a passing dependency', source],
+  ] as const) {
+    const body = parseWardleyBody(text), chart = layoutWardley(body)
+    const byId = new Map(chart.nodes.map(node => [node.id, node]))
+    for (const node of chart.nodes) {
+      expect(node.x).toBeCloseTo(chart.plot.x + node.node.x! / 100 * chart.plot.width)
+      expect(node.y).toBeCloseTo(chart.plot.y + (1 - node.node.y! / 100) * chart.plot.height)
+      if (node.node.labelOffsetX !== undefined) expect([node.label!.x - node.x, node.label!.y - node.y]).toEqual([node.node.labelOffsetX, node.node.labelOffsetY ?? -14])
+      const caption = node.label!, left = caption.x - caption.block.width / 2, top = caption.y - caption.block.height / 2
+      for (const edge of chart.edges) {
+        if (edge.from === node.id || edge.to === node.id) continue
+        for (let i = 1; i < edge.points.length; i++) {
+          const a = edge.points[i - 1]!, b = edge.points[i]!, steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
+          const inside = Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }))
+            .some(point => point.x > left && point.x < left + caption.block.width && point.y > top && point.y < top + caption.block.height)
+          expect(inside, `${name}: ${edge.id} crosses the "${caption.text}" caption`).toBe(false)
+        }
+      }
+    }
+    // A turned dependency still leaves and reaches its own component marks.
+    for (const edge of chart.edges.filter(edge => !edge.trend)) {
+      const from = byId.get(edge.from)!, to = byId.get(edge.to)!, first = edge.points[0]!, last = edge.points.at(-1)!
+      expect(Math.hypot(first.x - from.x, first.y - from.y), `${name}: ${edge.id} start`).toBeLessThan(12)
+      expect(Math.hypot(last.x - to.x, last.y - to.y), `${name}: ${edge.id} end`).toBeLessThan(12)
+    }
+  }
+})
+
 test('Wardley dashed dependencies and evolution retain visible dash paint', () => {
   const svg = renderMermaidSVG('wardley-beta\ncomponent A [0.6,0.2]\ncomponent B [0.2,0.8]\nA -.-> B\nevolve A 0.9')
   const dependency = svg.match(/<polyline\b[^>]*data-id="dependency:0"[^>]*>/)?.[0], evolution = svg.match(/<polyline\b[^>]*data-id="evolve:0"[^>]*>/)?.[0]
