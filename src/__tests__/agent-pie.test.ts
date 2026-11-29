@@ -152,7 +152,6 @@ describe('pie structured-or-opaque fallback', () => {
   const opaqueCases: Array<[string, string]> = [
     ['unquoted label', 'pie\n  Dogs : 3'],
     ['negative value', 'pie\n  "A" : -3'],
-    ['zero value', 'pie\n  "A" : 0'],
     ['non-numeric value', 'pie\n  "A" : lots'],
     ['header EXTRA suffix', 'pie EXTRA\n  "A" : 1'],
   ]
@@ -166,6 +165,16 @@ describe('pie structured-or-opaque fallback', () => {
       expect(serializeMermaid(r.value).trimEnd()).toBe(src)
     })
   }
+
+  // Mermaid admits a zero slice (no wedge, legend entry kept), so it is typed:
+  // it must not turn the whole diagram into opaque source.
+  test('a zero-value slice stays structured, round-trips and can be set by mutation', () => {
+    const d = pie('pie\n  "A" : 0\n  "B" : 3')
+    expect(d.body.slices.map(s => [s.label, s.value])).toEqual([['A', 0], ['B', 3]])
+    expect(serializeMermaid(d)).toBe('pie\n  "A" : 0\n  "B" : 3\n')
+    const set = apply(d, { kind: 'set_slice_value', label: 'B', value: 0 })
+    expect(set.body.slices.map(s => s.value)).toEqual([0, 0])
+  })
 
   test('universal accessibility stays structured and round-trips through the family serializer', () => {
     const src = 'pie\n  accTitle: Accessible\n  accDescr {\n    first line\n    second line\n  }\n  "A" : 1'
@@ -220,7 +229,6 @@ describe('pie mutation ops', () => {
       [{ kind: 'rename_slice', from: 'Nope', to: 'X' }, 'SLICE_NOT_FOUND'],
       [{ kind: 'add_slice', label: 'Dogs', value: 1 }, 'INVALID_OP'],
       [{ kind: 'rename_slice', from: 'Dogs', to: 'Cats' }, 'INVALID_OP'],
-      [{ kind: 'add_slice', label: 'X', value: 0 }, 'INVALID_OP'],
       [{ kind: 'add_slice', label: 'X', value: -1 }, 'INVALID_OP'],
       [{ kind: 'add_slice', label: 'X', value: Number.NaN }, 'INVALID_OP'],
       [{ kind: 'add_slice', label: '', value: 1 }, 'INVALID_OP'],

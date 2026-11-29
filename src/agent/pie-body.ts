@@ -6,7 +6,7 @@
 //   pie [showData] [title <text>]
 //   title <text>                 — standalone title directive
 //   showData                     — standalone show-data directive
-//   "<label>" : <positive number>
+//   "<label>" : <number >= 0>
 //
 // Structured-or-opaque: any other non-blank, non-comment family line returns
 // null so the caller falls back to a lossless opaque body. Universal
@@ -19,7 +19,7 @@
 //
 // The legacy parser ERRORS LOUDLY on malformed entries; here a structured body
 // is only produced when every line is modeled and every entry is a quoted
-// label with a positive numeric value — anything else falls back to opaque
+// label with a numeric value >= 0 — anything else falls back to opaque
 // (which preserves it verbatim), and the legacy renderer still surfaces the
 // loud error at render time.
 // ============================================================================
@@ -35,8 +35,10 @@ import { appendAccessibilityLines } from './accessibility-envelope.ts'
 import { parsePieChart } from '../pie/parser.ts'
 import { mermaidNumber as formatNumber } from '../shared/mermaid-number.ts'
 
-function isPositiveFinite(n: unknown): n is number {
-  return typeof n === 'number' && Number.isFinite(n) && n > 0
+/** Mermaid admits any slice value >= 0; a zero slice draws no wedge but keeps
+ * its legend entry. */
+function isSliceValue(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0
 }
 
 // ---- Parser -----------------------------------------------------------------
@@ -57,7 +59,7 @@ function encodeMultilineText(text: string): string {
  * Parse pie body lines (header excluded). The header tail (showData / inline
  * title) is parsed separately by the family hook and passed in. Returns a
  * structured body only if EVERY non-blank, non-comment line is a modeled
- * title / showData / entry directive with a positive numeric value and a
+ * title / showData / entry directive with a numeric value >= 0 and a
  * quoted label that round-trips. Otherwise returns null (opaque fallback).
  *
  * A body with no slices is the empty typed pie: Mermaid draws it (title only),
@@ -76,9 +78,7 @@ export function parsePieBody(lines: string[], header: { showData: boolean; title
     // (`\n` as a line break). Keep those sources lossless; a label authored
     // across lines is written across lines again.
     if (parsed.hasEscapedControlLabels) return null
-    // Typed mutation keeps the existing positive-value floor even though the
-    // rendering grammar also admits zero-width slices.
-    if (parsed.entries.some(entry => !isPositiveFinite(entry.value))) return null
+    if (parsed.entries.some(entry => !isSliceValue(entry.value))) return null
     return {
       kind: 'pie',
       ...(parsed.title === undefined ? {} : { title: parsed.title }),
@@ -128,8 +128,8 @@ function validLabel(value: unknown, field: string): Result<string, MutationError
 }
 
 function validValue(value: unknown): Result<number, MutationError> {
-  if (!isPositiveFinite(value)) {
-    return err({ code: 'INVALID_OP', message: `Pie slice value must be a positive finite number, got ${JSON.stringify(value)}` })
+  if (!isSliceValue(value)) {
+    return err({ code: 'INVALID_OP', message: `Pie slice value must be a finite number >= 0, got ${JSON.stringify(value)}` })
   }
   return ok(value)
 }
