@@ -1,0 +1,44 @@
+[
+  {
+    "id": "sequence",
+    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
+    "head": "63def1834554278038b47fc497c3c22f82ee06e9",
+    "fixtures": [
+      {
+        "id": "shared-note-span",
+        "title": "Shared notes cover their named participants",
+        "source": "sequenceDiagram\n  participant A as Alice\n  participant B as Bob\n  participant C as Carol\n  A->>B: Start\n  Note over A,B: shared note\n  loop Review\n    Note over C,A: all three\n  end\n  Note right of C: local note\n",
+        "cue": "Inspect both AB and reversed CA note borders over the named lifelines; right-hand note and terminal output are controls. Geometry assertions in the PR independently check exact named ownership.",
+        "captureLayout": true
+      }
+    ]
+  },
+  {
+    "id": "sankey",
+    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
+    "head": "9fe9f2c0026518aa23e79dcbae1b15c8ca9e8757",
+    "fixtures": [
+      {
+        "id": "sankey-node-values",
+        "title": "Node totals and each link value remain distinct",
+        "source": "sankey-beta\nRevenue,Costs,60\nRevenue,Profit,40\nCosts,Salaries,35\nCosts,Hosting,15\nCosts,Marketing,10\nProfit,Reinvested,25\nProfit,Dividends,15\nReinvested,Hosting,5\n",
+        "cue": "The SVG remains a control: Hosting 20 and Reinvested 25. Inspect terminal node totals separately from Hosting link weights 15 and 5. This source does not exercise every width or numeric range.",
+        "captureLayout": true
+      }
+    ]
+  },
+  {
+    "id": "class",
+    "base": "927b907d79325d8db5b6b892f51fd7b3fd7c94d6",
+    "head": "b1fabda065b11005f09822bc78638d5453f013a4",
+    "fixtures": [
+      {
+        "id": "class-parent-balance",
+        "title": "Parent centered across an unconstrained inheritance fan",
+        "source": "classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  Animal <|-- Bird\n",
+        "cue": "Animal moves from x130 to x260 above child centers100,260,420 with all relationships and markers retained. The image is one named hierarchy; constrained and mixed-width graphs are separate limits.",
+        "captureLayout": true
+      }
+    ]
+  }
+]

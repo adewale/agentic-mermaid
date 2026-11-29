@@ -1532,6 +1532,12 @@ const terminalFixtures = [
   },
   { id: 'terminal-sankey-public-identities', source: sankeyIdentitySource, cue: 'Compare terminal edge identities/endpoints with the graphical Sankey layout sidecars. Authored names resembling generated IDs stay distinct; the existing complete adjacency text is a compatibility control.' },
 ]
+// Session-only fixture injection on the review-evidence branch; not a product change.
+if (process.env.AM_AUDIT_FIXTURES) {
+  const auditFixtures = JSON.parse(readFileSync(process.env.AM_AUDIT_FIXTURES, 'utf8')) as Fixture[]
+  fixtures.splice(0, fixtures.length, ...auditFixtures)
+  terminalFixtures.splice(0, terminalFixtures.length, ...auditFixtures.map(fixture => ({ id: `terminal-${fixture.id}`, source: fixture.source, cue: fixture.cue })))
+}
 if (selectedFixtureIds.length > 0) {
   const selected = new Set(selectedFixtureIds)
   for (const id of selected) {
@@ -1632,7 +1638,7 @@ function renderRevision(sha: string): RevisionEvidence {
           if (${JSON.stringify(sha === base)} && fixture.baselineRenderOptions) {
             try { renderMermaidSVG(input, requestedFixtureOptions[fixture.id].svg) }
             catch (error) {
-              if (!/unknown render option "(?:pie|radar)"/.test(String(error))) throw error
+              if (!/unknown render option "(?:pie|radar|mergeEdges)"/.test(String(error))) throw error
               requestedOptionsError = String(error)
               fixtureOptions[fixture.id] = requestedFixtureOptions[fixture.id].baseline
             }
