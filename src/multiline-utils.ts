@@ -47,13 +47,20 @@ export function normalizePlainLabel(label: string, escapedLineBreaks = true): st
 }
 
 /** Upstream's line-break spellings (`common.lineBreakRegex`): `<br>`, `<br/>`,
- * `<br />`, in any case. */
-const LINE_BREAK_TAG = /<br\s*\/?>/gi
+ * `<br />`, in any case, with the spaces written around them. */
+const LINE_BREAK_TAG = / *<br\s*\/?> */gi
 
 /**
  * Turn every `<br>` spelling into a newline and leave all other text as
  * written. The one line-break rule: the label normalizers use it, and so do
- * contexts that are otherwise literal (Gantt section titles).
+ * contexts that are otherwise literal (Gantt section titles). A break ends
+ * one line and starts the next, so the blanks an author leaves around it
+ * (`bank, <br/> with`) are source spacing, not text that ends or starts a
+ * line: a centred line would sit half a space off centre and a left-aligned
+ * one start a space in. Entity-coded spaces (`#32;`) are decoded later and
+ * survive, so writers spell a model's space beside a break that way. (A tab
+ * stays: no entity can spell one back.) Display preparation
+ * (prepareDisplayText) still trims nothing.
  */
 export function breakLineTags(text: string): string {
   return text.replace(LINE_BREAK_TAG, '\n')

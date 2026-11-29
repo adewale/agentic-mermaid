@@ -124,15 +124,25 @@ export function writeFlowchartLabelText(label: string, content?: LabelContent): 
     const tags = new RegExp(`(${FORMAT_TAG_SOURCE}|<br\\s*\\/?>)`, 'gi')
     return content.authored.split(tags).map((part, index) => index % 2 ? part : encodeMermaidAuthoredEntities(part, RESERVED)).join('')
   }
-  const lines = label.split(/\r?\n/).map(line =>
-    line.split(FORMAT_TAG_SPLIT).map((part, index) => index % 2 === 1 ? part : writeText(part)).join(''))
+  const split = label.split(/\r?\n/)
+  const lines = split.map((line, index) => {
+    const written = line.split(FORMAT_TAG_SPLIT).map((part, i) => i % 2 === 1 ? part : writeText(part)).join('')
+    // The reader drops the spaces beside a `<br>` (breakLineTags), so a
+    // line's spaces next to a break are written as codes.
+    const led = index === 0 ? written : written.replace(/^ +/, whitespaceCodes)
+    return index === split.length - 1 ? led : led.replace(/(&*)( +)$/, (_, ampersands: string, run: string) =>
+      '#amp;'.repeat(ampersands.length) + whitespaceCodes(run))
+  })
   const text = lines.join('<br>')
   // The parser trims a label, so boundary whitespace is written as codes.
   const lead = text.length - text.trimStart().length
   const trail = text.trim() === '' ? 0 : text.length - text.trimEnd().length
   if (lead === 0 && trail === 0) return text
-  const codes = (run: string): string => [...run].map(character => `#${character.codePointAt(0)};`).join('')
   const middle = text.slice(lead, text.length - trail)
-  return codes(text.slice(0, lead)) + (trail > 0 ? middle.replace(/&+$/, ampersands => '#amp;'.repeat(ampersands.length)) : middle)
-    + codes(text.slice(text.length - trail))
+  return whitespaceCodes(text.slice(0, lead)) + (trail > 0 ? middle.replace(/&+$/, ampersands => '#amp;'.repeat(ampersands.length)) : middle)
+    + whitespaceCodes(text.slice(text.length - trail))
+}
+
+function whitespaceCodes(run: string): string {
+  return [...run].map(character => `#${character.codePointAt(0)};`).join('')
 }
