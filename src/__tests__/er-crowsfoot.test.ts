@@ -15,11 +15,14 @@
  * (2L0C, 1L1C, 4L0C, 3L1C) are pairwise distinct by construction.
  */
 import { describe, it, expect } from 'bun:test'
+import { createRequire } from 'node:module'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { parseRegisteredMermaid, serializeMermaid, mutate, renderMermaidSVG, renderMermaidASCII } from '../agent/core.ts'
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom')
 
 /** Lower `A <glyphs> B : x` and return the marker geometry at entity1's end. */
 function markerFor(glyphs: string): { lines: number; circles: number; category: string } {
@@ -40,6 +43,36 @@ function markerFor(glyphs: string): { lines: number; circles: number; category: 
 }
 
 describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
+  it('keeps delimiter-bearing endpoint tuples independent of unrelated relationship insertion', () => {
+    const first = '"A-B" ||--o{ C : first', other = 'A }|--o| "B-C" : other', second = '"A-B" ||--|| C : second'
+    const observe = (relations: string[]) => {
+      const dom = new JSDOM(renderMermaidSVG('erDiagram\n' + relations.join('\n')), { contentType: 'image/svg+xml' })
+      try {
+        return [...(dom.window.document as Document).querySelectorAll('[data-role="relationship"]')].map(carrier => [carrier.getAttribute('data-label'), carrier.getAttribute('data-id')])
+      } finally { dom.window.close() }
+    }
+    const original = observe([first, second])
+    const inserted = observe([first, other, second])
+    expect(inserted.filter(([label]) => label !== 'other')).toEqual(original)
+    expect(new Set(inserted.map(([, id]) => id)).size).toBe(3)
+  })
+
+  it('escapes only delimiters inside endpoint names, keeping ids readable and distinct', () => {
+    const cases = [
+      ['CUSTOMER ||--o{ ORDER : places', 'rel:CUSTOMER-ORDER#0'],
+      ['ORDER ||--|{ LINE-ITEM : contains', 'rel:ORDER-LINE%2DITEM#0'],
+      ['ORDER ||--|{ "LINE%2DITEM" : escaped', 'rel:ORDER-LINE%252DITEM#0'],
+    ] as const
+    const ids = (relations: readonly string[]) => {
+      const dom = new JSDOM(renderMermaidSVG('erDiagram\n' + relations.join('\n')), { contentType: 'image/svg+xml' })
+      try {
+        return [...(dom.window.document as Document).querySelectorAll('[data-role="relationship"]')].map(carrier => carrier.getAttribute('data-id'))
+      } finally { dom.window.close() }
+    }
+    expect(ids(cases.map(([relation]) => relation))).toEqual(cases.map(([, id]) => id))
+    for (const [relation, id] of cases) expect(ids([relation])).toEqual([id])
+  })
+
   it('the parent endpoint remains distinct through parsing, editing, writing and both renderers', () => {
     const source = 'erDiagram\nPROJECT u--o{ TEAM_MEMBER : "parent"'
     const parsed = parseRegisteredMermaid(source)

@@ -13,6 +13,7 @@ import { ER_STYLE_DEFAULTS, erCommentColumnWidth, erCommentText } from './layout
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { breakLineTags, escapeAttr, escapeDisplayAttr, escapeXml as escapeXmlUtil } from '../multiline-utils.ts'
 import { sanitizeDisplayLines } from '../shared/text-controls.ts'
+import { escapeRelationshipKeyPart } from '../shared/relationship-key.ts'
 import { topRoundedRectPath } from '../scene/svg-writer.ts'
 import type { MarkAttributes, MarkPaint, SceneOwner } from '../scene/ir.ts'
 import { hashId } from '../scene/seed.ts'
@@ -117,7 +118,7 @@ export function lowerErDrawing<T>(
   const groupIds = new Set(diagram.groups.map(group => group.id))
   const endpointOwner = (id: string): SceneOwner => ({ id, role: groupIds.has(id) ? 'group' : 'entity' })
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = lineOccurrence.get(pairKey) ?? 0
     lineOccurrence.set(pairKey, k + 1)
     parts.push(renderRelationshipLine(marks, rel, style, resolved.styleFace, `rel:${pairKey}#${k}`, endpointOwner))
@@ -131,7 +132,7 @@ export function lowerErDrawing<T>(
   // 3. Cardinality markers at relationship endpoints
   const cardOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = cardOccurrence.get(pairKey) ?? 0
     cardOccurrence.set(pairKey, k + 1)
     parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`))
@@ -144,7 +145,7 @@ export function lowerErDrawing<T>(
   const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, resolved.styleFace)
   const labelOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
     parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, labelPos.get(rel)))
@@ -153,6 +154,12 @@ export function lowerErDrawing<T>(
   parts.push(marks.documentClose())
 
   return { family: 'er', width: diagram.width, height: diagram.height, colors, transparent, parts }
+}
+
+/** `A-B`, with each name's own delimiters percent-escaped (`%` too), so
+ * `"A-B"`/`C` and `A`/`"B-C"` never share a key and plain names keep theirs. */
+function relationshipPairKey(rel: PositionedErRelationship): string {
+  return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
 function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle): T {
