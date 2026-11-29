@@ -66,12 +66,15 @@ export interface PositionedTimelineTitle {
 }
 
 /** The rail is a straight segment: horizontal (y1 === y2) in LR mode,
- *  vertical (x1 === x2) in TD mode. */
+ *  vertical (x1 === x2) in TD mode. In TD the section header bands lie across
+ *  it; `gaps` are the main-axis (y) intervals of those bands, where the rail
+ *  is not drawn so it never crosses a section title. */
 export interface TimelineRail {
   x1: number
   y1: number
   x2: number
   y2: number
+  gaps?: Array<{ start: number; end: number }>
 }
 
 export interface PositionedTimelineSection {

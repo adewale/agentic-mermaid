@@ -311,6 +311,12 @@ export function layoutTimelineDiagram(
   const railMain1 = firstCenter === lastCenter ? firstCenter - 42 : firstCenter
   const railMain2 = firstCenter === lastCenter ? lastCenter + 42 : lastCenter
 
+  // In TD each later section's header band lies across the rail; the rail
+  // stops at the band and resumes below it rather than crossing its title.
+  const railGaps = vertical
+    ? sections.filter(section => section.headerHeight > 0 && section.y > railMain1 && section.y < railMain2).map(section => ({ start: section.y, end: section.y + section.headerHeight }))
+    : []
+
   for (const section of sections) for (const period of section.periods) for (const event of period.events) {
     event.labelX = event.x + style.nodePaddingX
   }
@@ -329,7 +335,7 @@ export function layoutTimelineDiagram(
     accessibilityTitle: diagram.accessibilityTitle,
     accessibilityDescription: diagram.accessibilityDescription,
     rail: vertical
-      ? { x1: railCross, y1: railMain1, x2: railCross, y2: railMain2 }
+      ? { x1: railCross, y1: railMain1, x2: railCross, y2: railMain2, ...(railGaps.length ? { gaps: railGaps } : {}) }
       : { x1: railMain1, y1: railCross, x2: railMain2, y2: railCross },
     sections,
   }

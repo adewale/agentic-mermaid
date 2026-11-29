@@ -101,7 +101,9 @@ then maps to screen x/y at materialization:
   construction (the arithmetic is the same expressions on the same numbers;
   the corpus SVG/layout golden gates pin it).
 - **TD** maps main→y, cross→x: periods flow downward along a vertical rail,
-  pills sit left of the rail, event cards run rightward from it.
+  pills sit left of the rail, event cards run rightward from it. Each later
+  section's header band lies across that rail, so the rail stops at the band
+  and resumes below it (`rail.gaps`) rather than crossing the section title.
 
 Boxes never rotate — text measurement is orientation-independent — only
 positions map through the axis frame. Two pieces of header furniture are
@@ -110,7 +112,8 @@ canvas, and section header bands stay horizontal (they consume cross-axis
 space in LR and main-axis space in TD).
 
 Invariant tests (`src/__tests__/timeline-direction.test.ts`) pin the
-transform: TD periods advance monotonically in y, the rail is vertical,
+transform: TD periods advance monotonically in y, the rail is vertical
+and never crosses a section header,
 pills/events stay on their side of the rail, every box stays inside the
 canvas and its section frame, and explicit `timeline LR` is
 geometry-identical to the bare header.

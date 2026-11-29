@@ -19,6 +19,9 @@ import { parseTimelineDiagram } from '../timeline/parser.ts'
 import { layoutTimelineDiagram } from '../timeline/layout.ts'
 import { renderMermaidSVG } from '../index.ts'
 import type { RenderOptions } from '../types.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import type { PositionedTimelineDiagram } from '../timeline/types.ts'
 
 function layout(source: string, options: RenderOptions = {}) {
   return layoutTimelineDiagram(parseTimelineDiagram(normalizeMermaidSource(source).lines), options)
@@ -32,6 +35,15 @@ const BASIC = `timeline
   section Growth
   2022 : Launch
   2023 : Scale-out`
+
+/** The painted rail's straight runs, from its line or its path of moves. */
+function railRuns(svg: string): Array<{ x1: number; y1: number; x2: number; y2: number }> {
+  const tag = svg.match(/<(?:line|path) class="timeline-rail"[^>]*>/)![0]
+  const attr = (name: string) => tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1]
+  const d = attr('d')
+  if (!d) return [{ x1: Number(attr('x1')), y1: Number(attr('y1')), x2: Number(attr('x2')), y2: Number(attr('y2')) }]
+  return [...d.matchAll(/M([-\d.]+) ([-\d.]+) L([-\d.]+) ([-\d.]+)/g)].map(m => ({ x1: Number(m[1]), y1: Number(m[2]), x2: Number(m[3]), y2: Number(m[4]) }))
+}
 
 const BASIC_TD = BASIC.replace('timeline', 'timeline TD')
 const BASIC_LR = BASIC.replace('timeline', 'timeline LR')
@@ -106,12 +118,34 @@ describe('vertical (TD) timeline layout invariants', () => {
 
   it('renders TD to SVG with a vertical rail and intact labels', () => {
     const svg = renderMermaidSVG(BASIC_TD)
-    const rail = svg.match(/<line class="timeline-rail" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)
-    expect(rail).not.toBeNull()
-    expect(rail![1]).toBe(rail![3]) // x1 === x2: vertical
-    expect(rail![2]).not.toBe(rail![4])
+    const runs = railRuns(svg)
+    expect(runs.length).toBeGreaterThan(0)
+    for (const run of runs) expect(run.x1).toBe(run.x2) // vertical
+    expect(runs[0]!.y1).not.toBe(runs.at(-1)!.y2)
     for (const text of ['Prototype', 'Seed round', 'Launch', 'Scale-out', 'Foundation', 'Growth']) {
       expect(svg).toContain(text)
+    }
+  })
+
+  // timeline.md#5: the vertical rail ran through the "2023 Q2 / Release XYZ
+  // Tier" header band in every style. The painted rail stops at each later
+  // section's band and resumes below it, still joining the first period to
+  // the last.
+  it.each([
+    ['timeline.md#5', 'timeline TD\n  title MermaidChart 2023 Timeline\n    section 2023 Q1 <br> Release Personal Tier\n      Bullet 1 : sub-point 1a : sub-point 1b\n      Bullet 2 : sub-point 2a : sub-point 2b\n    section 2023 Q2 <br> Release XYZ Tier\n      Bullet 3 : sub-point <br> 3a : sub-point 3b\n      Bullet 4 : sub-point 4a : sub-point 4b'],
+    ['three sections', BASIC_TD + '\n  section Maturity\n  2024 : Steady state'],
+  ])('%s: the TD rail never crosses a section header', (_name, source) => {
+    for (const style of [undefined, 'github-dark', 'hand-drawn', 'accessible-high-contrast']) {
+      const options = style ? { style } : {}
+      const d = positionResolvedFamily('timeline', resolveRenderRequestForExecution(source, options, 'svg')).positioned as PositionedTimelineDiagram
+      const runs = railRuns(renderMermaidSVG(source, options))
+      const periods = d.sections.flatMap(section => section.periods)
+      expect(runs[0]!.y1).toBeCloseTo(periods[0]!.markerY, 1)
+      expect(runs.at(-1)!.y2).toBeCloseTo(periods.at(-1)!.markerY, 1)
+      expect(runs.length).toBe(d.sections.length)
+      for (const section of d.sections) for (const run of runs) {
+        expect(run.y2 <= section.y + 0.05 || run.y1 >= section.y + section.headerHeight - 0.05, `${style ?? 'default'}: rail run ${run.y1}..${run.y2} crosses header ${section.label}`).toBe(true)
+      }
     }
   })
 
