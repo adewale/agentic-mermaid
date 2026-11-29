@@ -22,6 +22,17 @@ Supported today:
 - accessibility directives (`accTitle` / `accDescr`)
 - SVG, PNG, and spatial ASCII/Unicode output, including nested namespace frames
 
+## Hierarchy placement
+
+Class diagrams with a multi-child inheritance or realization fan select ELK's
+balanced cross-axis placement, so a simple unconstrained parent is centered
+across its equally sized children rather than aligned with an outer child.
+This applies in all four diagram directions and inside namespaces, without
+changing authored relationship order or marker ownership. Association-only
+diagrams keep compact placement. Unequal card sizes, multiple parents and
+routing constraints can still produce asymmetric hierarchies; balanced
+placement can also use more space than the narrowest available alignment.
+
 ## Annotation fidelity (issue #248)
 
 The official `class Shape <<interface>>`, `<<interface>> Shape`, and

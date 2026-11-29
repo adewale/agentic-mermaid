@@ -215,6 +215,19 @@ function classTerminalLead(diagram: ClassDiagram, style: ResolvedRenderStyle): n
   return lead ? lead + style.edgeBendRadius : 0
 }
 
+function hasClassHierarchyFan(diagram: ClassDiagram): boolean {
+  const firstChild = new Map<string, string>()
+  for (const rel of diagram.relationships) {
+    if ((rel.type !== 'inheritance' && rel.type !== 'realization') || (rel.markerAt !== 'from' && rel.markerAt !== 'to')) continue
+    const parent = rel.markerAt === 'from' ? rel.from : rel.to, child = rel.markerAt === 'from' ? rel.to : rel.from
+    if (parent === child) continue
+    const first = firstChild.get(parent)
+    if (first !== undefined && first !== child) return true
+    firstChild.set(parent, child)
+  }
+  return false
+}
+
 function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, classSizes: ClassSizeMap, styleFace?: Readonly<InternalStyleFace>, titles: ReadonlyMap<string, string> = new Map(), headerInsets: ReadonlyMap<string, number> = new Map()): { elkGraph: ElkNode; namespaceLayouts: ReadonlyMap<string, NamespaceLayout> } {
   const style = resolveRenderStyle(options, CLASS_STYLE_DEFAULTS, styleFace)
   const nodeSpacing = options.nodeSpacing ?? CLS.nodeSpacing
@@ -236,6 +249,9 @@ function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, class
     'elk.edgeRouting': 'ORTHOGONAL',
     'elk.edgeLabels.placement': 'CENTER',
   }
+  // A hierarchy fan needs a balanced parent, while association-only graphs
+  // retain compact placement instead of paying extra bends for symmetry.
+  if (hasClassHierarchyFan(diagram)) rootOptions['elk.layered.nodePlacement.bk.fixedAlignment'] = 'BALANCED'
   // Compound layout only when namespaces exist: INCLUDE_CHILDREN lets ELK
   // route relationship edges across namespace boundaries without ports
   // (the flowchart subgraph pattern for direction-override-free graphs).

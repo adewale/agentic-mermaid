@@ -27,6 +27,41 @@ const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-b
 const compoundFixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-compound-backends.mmd', import.meta.url), 'utf8')
 
 describe('Class layout backends', () => {
+  test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(reversed => ({ direction, reversed }))))('centers an unconstrained inheritance parent across its children in $direction (reversed=$reversed)', ({ direction, reversed }) => {
+    // https://github.com/lukilabs/beautiful-mermaid/issues/160
+    const source = `classDiagram\ndirection ${direction}\nAnimal <|-- Dog\nAnimal <|-- Cat\nAnimal <|-- Bird`
+      .replace(/Animal <\|-- (\w+)/g, (_, child: string) => reversed ? `${child} --|> Animal` : `Animal <|-- ${child}`)
+    const diagram = parseClassDiagram(toMermaidLines(source)), before = structuredClone(diagram)
+    const positioned = layoutClassDiagram(diagram, elkOptions)
+    expect(diagram).toEqual(before)
+    const parent = positioned.classes.find(cls => cls.id === 'Animal')!
+    const children = positioned.classes.filter(cls => cls.id !== 'Animal')
+    const crossCenter = (node: typeof parent) => direction === 'LR' || direction === 'RL' ? node.y + node.height / 2 : node.x + node.width / 2
+    const centers = children.map(crossCenter)
+    expect(crossCenter(parent)).toBeCloseTo((Math.min(...centers) + Math.max(...centers)) / 2, 8)
+    expect(positioned.relationships.map(rel => [rel.from, rel.to, rel.markerAt])).toEqual(before.relationships.map(rel => [rel.from, rel.to, rel.markerAt]))
+    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+    expect(rendered.svg.match(/class="class-node"/g)).toHaveLength(4)
+    expect(rendered.svg.match(/class="class-relationship"/g)).toHaveLength(3)
+  })
+
+  test('balances a namespace-local realization fan without losing its containment', () => {
+    const source = 'classDiagram\nnamespace Domain {\nclass Animal\nclass Dog\nclass Cat\nclass Bird\n}\nDog ..|> Animal\nCat ..|> Animal\nBird ..|> Animal'
+    const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), elkOptions)
+    const parent = positioned.classes.find(cls => cls.id === 'Animal')!, frame = positioned.namespaces[0]!
+    const children = positioned.classes.filter(cls => cls.id !== 'Animal').map(cls => cls.x + cls.width / 2)
+    expect(parent.x + parent.width / 2).toBeCloseTo((Math.min(...children) + Math.max(...children)) / 2, 8)
+    expect(frame.classIds).toEqual(['Animal', 'Dog', 'Cat', 'Bird'])
+    for (const cls of positioned.classes) {
+      expect(cls.x).toBeGreaterThanOrEqual(frame.x)
+      expect(cls.x + cls.width).toBeLessThanOrEqual(frame.x + frame.width)
+      expect(cls.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight)
+      expect(cls.y + cls.height).toBeLessThanOrEqual(frame.y + frame.height)
+    }
+    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification?.status).toBe('passed')
+  })
+
   test.each(['LR', 'RL', 'TB', 'BT'])('keeps nested ELK captions associated with their own final carrier in %s', direction => {
     const source = `classDiagram\ndirection ${direction}\nnamespace Root {\n class Gateway {\n  +String key\n }\n namespace Domain {\n  class Draft {\n   +String token\n  }\n  class Sink {\n   +String id\n  }\n }\n}\nGateway "1" *-- Draft : opens\nGateway "*" ..> Sink : submits\nDraft "1" --> Sink : commits\nSink "0..1" ..|> Sink : retries\nnote for Gateway "Keep authored Gateway note"`
     const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, style: { roles: { relationship: { bendRadius: 0 } } } })
