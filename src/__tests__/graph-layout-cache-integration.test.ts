@@ -196,7 +196,7 @@ test('ELK reuse preserves comment edits and rechecks current style maps and host
   expect(edited.receipt.layoutDecisions).toEqual(first.receipt.layoutDecisions)
   expect(edited.receipt.layoutCertification).toEqual(first.receipt.layoutCertification)
   expect(edited.receipt.requestDigest).not.toBe(first.receipt.requestDigest)
-  for (const style of ['style n0 stroke-width:4px', 'linkStyle default stroke-width:4px']) {
+  for (const style of ['style n0 stroke-width:4px', 'linkStyle default stroke-width:4px', 'style n0 font-family:monospace', 'style n0 font-family:Inter']) {
     const changed = source + '\n' + style
     const cold = withPerformanceExperiments([], () => renderMermaidSVGWithReceipt(changed, options))
     expect(render(changed)).toEqual(cold)

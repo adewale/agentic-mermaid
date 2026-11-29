@@ -1,3 +1,12 @@
+import { Resvg } from '@resvg/resvg-js'
+import { join } from 'node:path'
+import { finalizePngRasterSvg } from '../png-graphical.ts'
+import { inlineFontVarForRaster } from '../theme.ts'
+import { scanSvgStartTags } from '../svg-structure.ts'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { parseMermaid } from '../parser.ts'
+import { verifyMermaid } from '../agent/verify.ts'
+import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { describe, expect, test } from 'bun:test'
 import { createMermaidRenderer, DefaultBackend, registerBackend, renderMermaidSVG } from '../index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
@@ -76,6 +85,66 @@ describe('deterministic custom-font geometry', () => {
       expect(label![1], font).toContain('data-font-metrics="deterministic-fit"')
       expect(renderMermaidSVG(source, options)).toBe(svg)
     }
+  })
+
+  test.each(['monospace', 'ui-monospace', 'Share Tech Mono'])('local %s paints the bundled monospace glyphs, not the global face', fontFamily => {
+    const source = `flowchart TB\nA[WWWWIIII] --> B[WWWWIIII]\nstyle A font-family:${fontFamily}`
+    const options = { font: 'Inter', embedFontImport: false }
+    const svg = renderMermaidSVG(source, options)
+    const actual = decodePng(renderMermaidPNG(source, { ...options, scale: 1, onWarning: () => {} }))
+    const firstText = scanSvgStartTags(svg).find(tag => tag.name === 'text')!
+    // Force a known native face with CSS precedence, independently of how the
+    // producer spelled the family. Retain the production layout and advances.
+    const native = (face: string) => {
+      const tagged = svg.slice(0, firstText.end - 1) + ` style="font-family:'${face}'"` + svg.slice(firstText.end - 1)
+      const rasterSvg = finalizePngRasterSvg(inlineFontVarForRaster(tagged), { width: actual.width, height: actual.height, pixels: actual.width * actual.height })
+      return decodePng(new Resvg(rasterSvg, { background: '#ffffff', fitTo: { mode: 'zoom', value: 1 }, font: { loadSystemFonts: false, defaultFontFamily: 'Inter', fontFiles: HOSTED_FONT_RESOURCES.map(resource => join(import.meta.dir, '../../assets/fonts', resource.file)) } }).render().asPng())
+    }
+    expect(Buffer.from(actual.rgba).equals(native('Share Tech Mono').rgba)).toBe(true)
+    expect(Buffer.from(actual.rgba).equals(native('Inter').rgba)).toBe(false)
+    const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
+    const a = tags.find(tag => tag['data-id'] === 'node-shape:A')!, b = tags.find(tag => tag['data-id'] === 'node-shape:B')!
+    const scale = 1
+    for (const box of [a, b]) {
+      const x = Number(box.x), y = Number(box.y), width = Number(box.width), height = Number(box.height)
+      expect(inkColumns(actual, (x - 8) * scale, (x - 2) * scale, (y + 4) * scale, (y + height - 4) * scale)).toEqual([])
+      expect(inkColumns(actual, (x + width + 2) * scale, (x + width + 8) * scale, (y + 4) * scale, (y + height - 4) * scale)).toEqual([])
+    }
+  })
+
+  test('local face preparation leaves authored graphs immutable and does not reuse another face metrics', () => {
+    for (const direction of ['TB', 'BT', 'LR', 'RL']) {
+      const graph = parseMermaid(`flowchart ${direction}\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:monospace\nclass A local`)
+      const before = structuredClone(graph)
+      const first = layoutGraphSync(graph)
+      expect(graph).toEqual(before)
+      expect(graph.nodes.get('A')!.labelBlock).toBeUndefined()
+      expect(first.nodes.find(node => node.id === 'A')!.labelBlock?.fontFamily).toBe("'Share Tech Mono', monospace")
+      graph.nodeStyles.set('A', { 'font-family': 'Inter' })
+      const other = layoutGraphSync(graph)
+      expect(other.nodes.find(node => node.id === 'A')!.width).toBeLessThan(first.nodes.find(node => node.id === 'A')!.width)
+      expect(other.nodes.find(node => node.id === 'A')!.labelBlock?.fontFamily).toBe('Inter')
+      graph.nodeStyles.delete('A')
+      expect(layoutGraphSync(graph)).toEqual(first)
+      expect(graph).toEqual(before)
+    }
+  })
+
+  test('named stacks remain authored, unsafe faces are source errors, and unavailable glyphs retain PNG diagnostics', () => {
+    const source = String.raw`flowchart TB
+A[Latin] --> B[Other]
+style A font-family:Missing Font\, Inter`
+    expect(renderMermaidSVG(source)).toContain('font-family="Missing Font, Inter"')
+    for (const value of ['url(remote-font)', 'expression(font)']) {
+      const invalid = `flowchart TB\nA[Label]\nstyle A font-family:${value}`
+      expect(() => renderMermaidSVG(invalid)).toThrow('font-family')
+      expect(verifyMermaid(invalid).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('font-family') })]))
+    }
+    const cjk = 'flowchart TB\nA[漢字漢字 漢字漢字] --> B[Done]\nstyle A font-family:monospace'
+    const warnings: Array<{ code: string }> = []
+    const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, onWarning: warning => warnings.push(warning) })
+    expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PNG_FONT_COVERAGE' })]))
+    expect(output.receipt.layoutCertification).toMatchObject({ status: 'passed' })
   })
 
   test('positioned lines and monospace semantic text use their layout measurement authorities', () => {

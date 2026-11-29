@@ -80,8 +80,8 @@ writeFileSync('diagram.png', png)
 
 ## Which font value wins
 
-For `renderMermaidSVG`, font selection follows this precedence, from strongest
-to weakest:
+For the diagram-wide font, `renderMermaidSVG` follows this precedence, from
+strongest to weakest:
 
 1. The render call's explicit `font` option.
 2. Mermaid `fontFamily` configuration.
@@ -102,6 +102,47 @@ library stack.
 
 `validateStyleSpec` checks that `font` is a string. It cannot prove that the
 family is installed, present under `fontDirs`, or available to a browser.
+
+## Per-node graph labels
+
+Flowchart, State, Agentflow and Usecase labels can select a local family through
+an authored `style` or an explicitly assigned `classDef`:
+
+```mermaid
+graph LR
+  A[Local monospace] --> B[Diagram font]
+  classDef code font-family:monospace
+  class A code
+```
+
+Assigned classes apply in order; a direct `style A font-family:...` wins over
+the classes. The local family wins over the diagram-wide font for that label.
+Other labels, group headers and code/member roles retain their own typography.
+Size, weight, tracking, formatting and text transformations still follow their
+existing rules. The same prepared block supplies wrapping, node dimensions,
+connector placement and final SVG/PNG advances.
+
+A leading unquoted generic `monospace` or `ui-monospace` is resolved locally to
+`'Share Tech Mono', monospace` (or the corresponding authored generic stack).
+Share Tech Mono is already bundled with the PNG renderer. This makes local
+monospace PNGs use actual monospace glyphs even when system fonts are disabled.
+The SVG declares the resolved stack; its viewer must still make that named
+face available, or use the generic fallback. This does not load a browser font
+or change the diagram-wide font policy.
+
+Safe named families and named stacks retain their selection. Their availability
+remains the host's responsibility: use `fontDirs` for PNG or preload faces in
+the SVG viewer. A missing named face may fall back; the library does not claim
+a font is installed merely because its family is declared. Non-fetching CSS
+family validation also applies to authored local values, and invalid values
+produce a source error. Existing missing-glyph PNG warnings remain applicable
+for CJK and other scripts not covered by the loaded faces.
+
+Host `textMeasurement` callbacks receive this same resolved local stack and
+monospace flag. Local faces participate in prepared-text caching; source edits
+remain distinct in positioned-layout cache and receipt identity. Terminal cells
+retain source styles and report their typography projection rather than loading
+fonts.
 
 ## Trusted font measurement profiles
 
