@@ -499,6 +499,45 @@ function headerMarkerMayMeet(support: HeaderMarkerSupport | undefined, box: Clas
 // envelopes include sharp joins; overlap is unproved, not a collision claim.
 export { headerMarkerSupport as classCarrierSupportBounds, headerMarkerMayMeet as classCarrierBoundsMayMeetMarker }
 /** Test every retained band; endpoint ancestry grants no header exemption. */
+/** Seat a relationship that drops straight onto a namespace member's top face
+ * under the namespace title beside that title instead: the end slides along
+ * the face past the title's ink (namespaceTitleBlock leaves that span free
+ * for a route from outside), with a jog above the namespace, so the route
+ * crosses the header band as the header rule allows rather than being
+ * bracketed under the title (official Class #21). Returns the moved
+ * relationships. */
+export function seatClassArrivalsBesideTitles(diagram: PositionedClassDiagram, style: ResolvedRenderStyle): Set<number> {
+  const moved = new Set<number>()
+  const cards = new Map(diagram.classes.map(node => [node.id, node]))
+  const owner = new Map<string, PositionedClassNamespace>()
+  for (const ns of diagram.namespaces) for (const id of ns.classIds) owner.set(id, ns)
+  const gap = Math.max(HEADER_DETOUR_GAP, style.lineWidth / 2), escape = Math.max(HEADER_ESCAPE_GAP, style.edgeBendRadius + style.lineWidth / 2)
+  diagram.relationships.forEach((relation, ri) => {
+    for (const end of ['to', 'from'] as const) {
+      const card = cards.get(relation[end]), ns = card && owner.get(card.id)
+      if (!card || card.isInterface || !ns || !(ns.headerHeight > 0) || relation.points.length < 2) continue
+      const points = end === 'to' ? relation.points : relation.points.toReversed()
+      const tip = points.at(-1)!, prior = points.at(-2)!
+      if (tip.x !== prior.x || Math.abs(tip.y - card.y) > 0.5 || prior.y >= ns.y - escape) continue
+      const block = classNamespaceTitleBlock(ns, style), titleLo = ns.x + style.groupLabelPaddingX, titleHi = titleLo + block.width
+      if (!(tip.x > titleLo - gap && tip.x <= titleHi + gap)) continue
+      const faceHi = card.x + card.width - Math.max(style.cornerRadius ?? 0, gap)
+      // One route on the face: several share their contacts and lanes, which
+      // the header repair below proves together.
+      if (diagram.relationships.some((other, oi) => oi !== ri && (['from', 'to'] as const).some(side => other[side] === card.id && Math.abs((side === 'to' ? other.points.at(-1)! : other.points[0]!).y - card.y) < 0.5))) continue
+      const x = titleHi + escape
+      if (x > faceHi) continue
+      // The jog runs just above the namespace frame, where no header is
+      // crossed; the rest of the route, and the caption seated on it, stay.
+      const jog = ns.y - escape, head = points.slice(0, -1), last = head.at(-1)!
+      const route = [...head, { x: last.x, y: jog }, { x, y: jog }, { x, y: tip.y }]
+      relation.points = simplifyOrthogonal(end === 'to' ? route : route.toReversed())
+      moved.add(ri)
+    }
+  })
+  return moved
+}
+
 export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, work?: ClassMarkerAdmissionWork, numeric?: ClassHeaderNumericCapture): Set<number> {
   const changed = new Set<number>()
   if (!diagram.namespaces.length) {

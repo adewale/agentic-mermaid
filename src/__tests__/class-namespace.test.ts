@@ -300,12 +300,45 @@ describe('class namespaces — routes into a nested namespace', () => {
     Gateway --> UserService : delegates
     Gateway --> Repository : delegates`
 
-  it('crosses each entered header band beside its title, never under it', () => {
-    const r = parseMermaid(NESTED)
+  // Official Class #21: flat dotted namespaces whose titles span most of
+  // their member's top face. Each title breaks at its dots, leaving the band
+  // beside it for the route from outside.
+  const DOTTED = `---
+config:
+  class:
+    hierarchicalNamespaces: false
+---
+classDiagram
+    namespace Company.Engineering.Backend {
+        class Developer {
+            +writeCode()
+        }
+    }
+    namespace Company.Engineering.Frontend {
+        class Designer {
+            +createMockup()
+        }
+    }
+    namespace Company {
+        class CEO {
+            +makeDecisions()
+        }
+    }
+    CEO --> Developer : oversees
+    CEO --> Designer : oversees`
+
+  it.each([
+    { name: 'nested namespaces', source: NESTED, groups: ['Platform.Auth', 'Platform.Data'], titles: [] },
+    { name: 'dotted namespace titles', source: DOTTED, groups: ['Company.Engineering.Backend', 'Company.Engineering.Frontend'], titles: [['Company.', 'Engineering.', 'Backend'], ['Company.', 'Engineering.', 'Frontend']] },
+  ])('crosses each entered header band beside its title, never under it ($name)', ({ source, groups, titles }) => {
+    const r = parseMermaid(source)
     if (!r.ok) throw new Error('parse failed')
     const layout = layoutMermaid(r.value)
-    expect(verifyMermaid(NESTED).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
-    for (const id of ['Platform.Auth', 'Platform.Data']) {
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+    // The drawn header lines, in order.
+    const svg = renderMermaidSVG(source)
+    for (const lines of titles) expect(svg).toMatch(new RegExp(lines.map(line => `>${line.replaceAll('.', '\\.')}</tspan>`).join('<tspan[^>]*')))
+    for (const id of groups) {
       const group = layout.groups.find(g => g.id === id)!
       const into = layout.edges.find(edge => group.members.includes(edge.to))!
       // One vertical run crosses the group's frame top; no run lies level
