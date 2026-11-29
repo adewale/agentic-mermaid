@@ -22,8 +22,8 @@ points to stay where they are:
 A **real diagram** is one a person drew: an example from the official syntax
 pages at the pinned Mermaid revision (every registered family, read by
 `eval/shared/official-fences.ts`), or a gate fixture copied from a user's issue
-(its text names the issue's github.com URL). There are 638 today: 537 official
-examples and 101 from issues in the Mermaid and Beautiful Mermaid fork graph.
+(its text names the issue's github.com URL). There are 645 today: 537 official
+examples and 108 from issues in the Mermaid and Beautiful Mermaid fork graph.
 `eval/quality/real-diagrams.ts` is the single definition that `quality:report`,
 `quality:impact` and `layout:gate` share, and `audit:ugly` renders every
 official example too. Hand-built fixtures without an issue URL are robustness
@@ -105,9 +105,17 @@ from the layout and the source.
 
 | Finding | What the reader sees | Definition |
 |---|---|---|
-| `siblingRowSplit` | children of one parent drawn on different ranks for no structural reason (mermaid#6138: two of Store's four children a rank lower) | Flowchart, State, Class, ER. Among one parent's children in the same group, drawn forward, with alike edges (same Flowchart length, all labelled or all unlabelled), a child is *free* when every other predecessor sits wholly before the first child rank. A parent counts once when a free child starts at or after the far edge of the first free child. A child that depends on a sibling has a predecessor at the child rank, so it may sit lower. |
+| `siblingRowSplit` | children of one parent drawn on different ranks for no structural reason (mermaid#6138: one of Store's four children pushed below its siblings) | Flowchart, State, Class, ER. Among one parent's children in the same group, drawn forward, with alike edges (same Flowchart length, all labelled or all unlabelled), a child is *free* when every other predecessor sits wholly before the first child rank. A parent counts once when a free child starts at or after the far edge of the first free child. A child that depends on a sibling has a predecessor at the child rank, so it may sit lower. |
 | `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (official Swimlane examples #6, #9, #12: `swimlane-beta LR` drawn down the page) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow. Flagged when at most half advance and at least two do not; the count is the edges that do not. |
 | `sprawl` | the drawing takes far more room than its boxes need: long detours, wide empty bands, captions far from their routes (mermaid#3856, #5060) | Flowchart, State, Class, ER, Swimlane with at least 3 nodes. *Spread* is the area of the box around everything drawn (canvas padding excluded) divided by the total node area. Flagged at 3x the family's corpus median or more (medians 5.6, 7.0, 3.3, 3.8, 7.2 in that family order, measured on the 638-diagram corpus); `quality:report` prints the ratio in its note column. 3x is above the 95th percentile of every family but State, where it separates the three outliers (3.1x to 5.1x) from the next (2.2x). |
+
+On the 645 real diagrams `quality:report` flags 46 with a finding of either
+kind. Per finding: `labelInkOverlaps` 15 labels in 8 diagrams (the four image
+fixtures, official Flowchart #68 and #69, Wardley #18, mermaid#4813),
+`siblingRowSplit` 11 parents in 9 diagrams, `directionMismatch` 11 diagrams
+(all Swimlane; mermaid#8568, with 5 of 8 edges advancing, is a known miss)
+and `sprawl` 6 diagrams. Each flag was checked against its render when the
+finding was added; a flag judged a false positive tightened the definition.
 
 ## 4. Tools
 

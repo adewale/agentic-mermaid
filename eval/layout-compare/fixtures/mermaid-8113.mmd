@@ -1,0 +1,6 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/8113
+flowchart LR
+      A[Alpha Beta Gamma]
+      B@{ img: "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='48'%20height='48'%3E%3Crect%20width='48'%20height='48'%20rx='8'%20fill='%234a90d9'/%3E%3C/svg%3E", label: "Image Node<br/>Second Line", w: 64, h: 64, constraint: "on" }
+      C@{ img: "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='48'%20height='48'%3E%3Ccircle%20cx='24'%20cy='24'%20r='22'%20fill='%23e0a030'/%3E%3C/svg%3E", label: "Another Node<br/>Second Line", w: 64, h: 64, constraint: "on" }
+      A --> B --> C

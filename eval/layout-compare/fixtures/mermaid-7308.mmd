@@ -1,0 +1,10 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/7308
+flowchart LR
+    subgraph vpc["VPC"]
+        elb@{ img: "https://api.iconify.design/logos/aws-elb.svg", label: "ELB", w: 60, h: 60, constraint: "on" }
+        ec2@{ img: "https://api.iconify.design/logos/aws-ec2.svg", label: "EC2", w: 60, h: 60, constraint: "on" }
+        rds@{ img: "https://api.iconify.design/logos/aws-rds.svg", label: "RDS", w: 60, h: 60, constraint: "on" }
+    end
+    user["User"] --> elb
+    elb --> ec2
+    ec2 --> rds

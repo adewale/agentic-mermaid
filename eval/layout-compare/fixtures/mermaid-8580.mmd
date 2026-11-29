@@ -1,0 +1,7 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/8580
+flowchart LR
+  P((Portal)) -->|Overall submission flow| DB[(Data store: records.instance)]
+  DB -->|Pending records| W[Worker: polls every 5 minutes]
+  W -->|Submits after checks| EXT((External API))
+  EXT -->|API status| W
+  W -->|Stores the reply or retry status| DB
