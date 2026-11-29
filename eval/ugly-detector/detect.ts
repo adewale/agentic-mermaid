@@ -11,8 +11,10 @@
 import { onShapeOutline } from '../../src/layout-rubric.ts'
 import { graphemes } from '../../src/shared/graphemes.ts'
 import { visualWidth } from '../../src/ascii/width.ts'
-import type { NodeShape, PositionedNode } from '../../src/types.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { countPolylineCrossings } from '../../src/shared/edge-crossings.ts'
+import { routeCandidateMarkersClear } from '../../src/layout/route-marker-clearance.ts'
+import { resolveRenderStyle } from '../../src/styles.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -40,7 +42,8 @@ export function sortByImpact(findings: Finding[]): Finding[] {
     .map(([f]) => f)
 }
 export interface RNode { id: string; shape: NodeShape; x: number; y: number; w: number; h: number }
-export interface REdge { from: string; to: string; pts: { x: number; y: number }[]; label?: string }
+/** `start`/`end` name the drawn endpoint markers; absent means none. */
+export interface REdge { from: string; to: string; pts: { x: number; y: number }[]; label?: string; style?: EdgeStyle; strokeWidth?: number; start?: EdgeMarker; end?: EdgeMarker }
 interface RLabel { x: number; y: number; w: number; h: number; edge?: number }
 export interface Rendered { nodes: RNode[]; edges: REdge[]; labels?: RLabel[] }
 
@@ -48,6 +51,13 @@ const EPS = 1.0 // a segment shorter than this on the off-axis is "axis-aligned"
 
 function asPositioned(n: RNode): PositionedNode {
   return { id: n.id, label: n.id, shape: n.shape, x: n.x, y: n.y, width: n.w, height: n.h }
+}
+
+function asPositionedEdge(e: REdge): PositionedEdge {
+  return {
+    source: e.from, target: e.to, label: e.label, style: e.style ?? 'solid', points: e.pts,
+    hasArrowStart: e.start !== undefined, hasArrowEnd: e.end !== undefined, startMarker: e.start, endMarker: e.end,
+  }
 }
 
 /** Self-contained "does segment a→b pass through node n's body?" (rubric parity:
@@ -106,7 +116,12 @@ function clearHitchAlternative(d: Rendered, edge: REdge, start: number, horizont
         && Math.min(hi, Math.max(p[main], q[main])) - Math.max(lo, Math.min(p[main], q[main])) > EPS
     }))) continue
     const candidate = routes.map((route, index) => index === edgeIndex ? { points } : route)
-    if (countPolylineCrossings(candidate, involved) <= originalCrossings) return true
+    if (countPolylineCrossings(candidate, involved) > originalCrossings) continue
+    // The engine refuses a lane whose moved arrowhead would not clear another
+    // drawn marker; such a lane is no suggestion, and the jog no hitch.
+    const peers = d.edges.map(asPositionedEdge)
+    const style = { ...resolveRenderStyle({}), lineWidth: (edge.strokeWidth ?? 1) / (edge.style === 'thick' ? 2 : 1) }
+    if (routeCandidateMarkersClear(peers[edgeIndex]!, points, peers, style)) return true
   }
   return false
 }
@@ -199,15 +214,20 @@ export function parseSvg(svg: string): Rendered {
     if (!(attrs.get('class') ?? '').split(/\s+/).includes('edge')) continue
     const from = attrs.get('data-from'), to = attrs.get('data-to')
     if (from === undefined || to === undefined) continue
+    const marker = (end: 'start' | 'end'): EdgeMarker | undefined => attrs.get(`data-arrow-${end}`) === 'true' ? (attrs.get(`data-marker-${end}`) ?? 'arrow') as EdgeMarker : undefined
+    const drawn = {
+      label: attrs.get('data-label'), style: (attrs.get('data-style') ?? 'solid') as EdgeStyle,
+      strokeWidth: num(attrs.get('stroke-width')) || 1, start: marker('start'), end: marker('end'),
+    }
     if (tag[1] === 'polyline') {
       const points = attrs.get('points')
       if (!points) continue
       const pts = points.trim().split(/\s+/).map(p => { const [x, y] = p.split(',').map(Number); return { x: x!, y: y! } })
-      edges.push({ from, to, pts, label: attrs.get('data-label') })
+      edges.push({ from, to, pts, ...drawn })
     } else {
       // path-form edges (bendRadius>0): take M/L corner points (arcs approximated by endpoints)
       const coords = [...(attrs.get('d') ?? '').matchAll(/[ML]\s*([\d.-]+)[ ,]([\d.-]+)/g)].map(c => ({ x: num(c[1]), y: num(c[2]) }))
-      if (coords.length >= 2) edges.push({ from, to, pts: coords, label: attrs.get('data-label') })
+      if (coords.length >= 2) edges.push({ from, to, pts: coords, ...drawn })
     }
   }
   const labels: RLabel[] = [], assigned = new Set<number>()

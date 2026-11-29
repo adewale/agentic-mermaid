@@ -33,6 +33,13 @@ describe('rendered output has no ugly-layout defects', () => {
       expect(detect({ nodes, edges }).filter(f => f.kind === 'hitch')).toHaveLength(1)
       const label = { ...point(70, 13), w: vertical ? 14 : 60, h: vertical ? 60 : 14 }
       expect(detect({ nodes, edges, labels: [label] }).filter(f => f.kind === 'hitch')).toEqual([])
+      // A parallel run beside the source keeps the jog's far lanes; the near
+      // lane moves the arrowhead 4px from another arrival's, which the
+      // engine's marker clearance refuses, so it is no suggestion either.
+      const feeder = { from: 'A', to: 'D', pts: [point(40, 25), point(80, 25), point(80, 90)] }
+      const arrival = (end?: 'arrow') => ({ from: 'C', to: 'B', pts: [point(150, -30), point(150, 16), point(200, 16)], end })
+      expect(detect({ nodes, edges: [{ ...edges[0]!, end: 'arrow' as const }, feeder, arrival()] }).filter(f => f.kind === 'hitch')).toHaveLength(1)
+      expect(detect({ nodes, edges: [{ ...edges[0]!, end: 'arrow' as const }, feeder, arrival('arrow')] }).filter(f => f.kind === 'hitch')).toEqual([])
     }
   })
 
