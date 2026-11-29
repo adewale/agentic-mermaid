@@ -296,21 +296,44 @@ function components(layout: RenderedLayout): Map<string, number> {
  * starts at or after its source's far edge along the flow. The diagram is
  * flagged when at most half advance and at least two do not; the count is the
  * edges that do not. A family default direction is never judged. */
-export function directionMismatch(layout: RenderedLayout, source = ''): number {
+/** Edges classified along the authored flow (exported for measurement). */
+export function directionCounts(layout: RenderedLayout, source = ''): { advancing: number; level: number; backward: number } | undefined {
   const direction = FLOW.has(layout.kind) ? authoredDirection(source) : undefined
-  if (!direction) return 0
+  if (!direction) return undefined
   const extent = flowExtent(direction)
   const nodes = new Map(layout.nodes.map(node => [node.id, node]))
   const scopes = ownDirectionScopes(layout, source), component = components(layout)
-  let advancing = 0, other = 0
+  // An edge advances when its target starts past its source, runs level when
+  // the two overlap along the flow (a hand-off straight across lanes at one
+  // step, or side-by-side peers), and runs backward when its target ends
+  // before its source starts. Only backward edges run against the authored
+  // direction; level ones are how a Swimlane draws a same-step hand-off.
+  let advancing = 0, level = 0, backward = 0
   for (const edge of layout.edges) {
     const from = nodes.get(edge.from), to = nodes.get(edge.to)
     if (!from || !to || edge.from === edge.to || edge.visibility === 'hidden') continue
     if (component.get(edge.from) === component.get(edge.to)) continue
     if (scopes.has(edge.from) && scopes.get(edge.from) === scopes.get(edge.to)) continue
-    if (extent(to)[0] >= extent(from)[1] - 0.5) advancing++
-    else other++
+    const [fromStart, fromEnd] = extent(from), [toStart, toEnd] = extent(to)
+    if (toStart >= fromEnd - 0.5) advancing++
+    else if (toEnd <= fromStart + 0.5) backward++
+    else level++
   }
+  return { advancing, level, backward }
+}
+
+export function directionMismatch(layout: RenderedLayout, source = ''): number {
+  const counts = directionCounts(layout, source)
+  if (!counts) return 0
+  const { advancing, level, backward } = counts
+  // A Swimlane draws a hand-off at the same step straight across lanes, so a
+  // level edge there follows the flow; only backward edges run against it.
+  // In other families a level edge (peers side by side where the authored
+  // direction would place them in sequence) also fails to follow it, and a
+  // single deliberate back-route is not a mismatch: at least two edges must
+  // fail to advance, and they must not be outnumbered by advancing ones.
+  if (layout.kind === 'swimlane') return backward >= 2 || (backward >= 1 && advancing <= level + backward) ? backward : 0
+  const other = level + backward
   return other >= 2 && advancing <= other ? other : 0
 }
 

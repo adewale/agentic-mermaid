@@ -106,14 +106,16 @@ from the layout and the source.
 | Finding | What the reader sees | Definition |
 |---|---|---|
 | `siblingRowSplit` | children of one parent drawn on different ranks for no structural reason (mermaid#6138: one of Store's four children pushed below its siblings) | Flowchart, State, Class, ER. Among one parent's children in the same group, drawn forward, with alike edges (same Flowchart length, all labelled or all unlabelled), a child is *free* when every other predecessor sits wholly before the first child rank. A parent counts once when a free child starts at or after the far edge of the first free child. A child that depends on a sibling has a predecessor at the child rank, so it may sit lower. |
-| `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (official Swimlane examples #6, #9, #12: `swimlane-beta LR` drawn down the page) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow. Flagged when at most half advance and at least two do not; the count is the edges that do not. |
+| `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (`swimlane-beta LR` drawn down the page, with hand-offs running back against the flow) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow, runs backward when its target ends before its source starts, and is level otherwise. In Swimlane a level edge is a same-step hand-off straight across lanes, so only backward edges count: flagged when two run backward, or one does and advancing edges do not outnumber the rest. In the other families level and backward edges both count: flagged when at least two do not advance and they are not outnumbered, so one deliberate back-route (mermaid-8767) is not flagged. |
 | `sprawl` | the drawing takes far more room than its boxes need: long detours, wide empty bands, captions far from their routes (mermaid#3856, #5060) | Flowchart, State, Class, ER, Swimlane with at least 3 nodes. *Spread* is the area of the box around everything drawn (canvas padding excluded) divided by the total node area. Flagged at 3x the family's corpus median or more (medians 5.6, 7.0, 3.3, 3.8, 7.2 in that family order, measured on the 638-diagram corpus); `quality:report` prints the ratio in its note column. 3x is above the 95th percentile of every family but State, where it separates the three outliers (3.1x to 5.1x) from the next (2.2x). |
 
 On the 645 real diagrams `quality:report` flags 46 with a finding of either
 kind. Per finding: `labelInkOverlaps` 15 labels in 8 diagrams (the four image
 fixtures, official Flowchart #68 and #69, Wardley #18, mermaid#4813),
-`siblingRowSplit` 11 parents in 9 diagrams, `directionMismatch` 11 diagrams
-(all Swimlane; mermaid#8568, with 5 of 8 edges advancing, is a known miss)
+`siblingRowSplit` 11 parents in 9 diagrams, `directionMismatch` 0 diagrams
+(11 Swimlane diagrams, including mermaid#8568, before Swimlane followed the
+authored flow; the stacked layout's straight drops between lanes, as on
+official #6, #7 and #12, look like same-step hand-offs and are not counted)
 and `sprawl` 6 diagrams. Each flag was checked against its render when the
 finding was added; a flag judged a false positive tightened the definition.
 
