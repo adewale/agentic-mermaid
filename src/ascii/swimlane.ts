@@ -93,6 +93,20 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     const block = text(edge.label), at = Math.min(grid.rank.get(from)!, grid.rank.get(to)!)
     captionRoom[at] = Math.max(captionRoom[at] ?? 0, (horizontal ? block.width : block.lines.length) + 8)
   }
+  // A captioned hand-off within one step runs straight across the lanes. Its
+  // caption sits on that run, a blank cell from the cards and dividers, in
+  // the earlier lane it joins when that lane has room past its card, else in
+  // the later one, whose first track then starts past the caption. Beside the
+  // vertical run of a horizontal flow the caption also reaches along the flow,
+  // past the step's centre.
+  const laneCaptions = new Map<number, Array<{ earlier: LaneCell; later: LaneCell; room: number }>>(), stepCaptions: number[] = []
+  for (const edge of parsed.edges) {
+    const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
+    if (!edge.label || !from || !to || from.lane === to.lane || grid.rank.get(from) !== grid.rank.get(to)) continue
+    const block = text(edge.label), [earlier, later] = from.lane < to.lane ? [from, to] : [to, from], at = grid.rank.get(from)!
+    laneCaptions.set(later.lane, [...(laneCaptions.get(later.lane) ?? []), { earlier, later, room: (horizontal ? block.lines.length : block.width) + 2 }])
+    if (horizontal) stepCaptions[at] = Math.max(stepCaptions[at] ?? 0, block.width + 3)
+  }
   // Every lane, rank and track gap widens by `channel` cells when routing
   // fills a corridor; the first placement uses the base spacing.
   const place = (channel: number): Item[] => {
@@ -113,6 +127,12 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     // A captioned hand-off between neighbouring steps widens the space it
     // runs along to hold its caption beside its turns.
     const room = (at: number) => Math.max(gap, captionRoom[at] ?? 0)
+    // A step's caption reaches past its centre into the gap after it, or the
+    // lane's pad after the last step.
+    stepCaptions.forEach((reach, at) => {
+      const following = (reversed ? at > 0 : at < grid.ranks - 1) ? room(reversed ? at - 1 : at) + channel : pad
+      after[at] = Math.max(after[at]!, reach - following)
+    })
     const centre: number[] = []
     let cursor = (horizontal ? 1 : top) + pad
     for (let step = 0; step < grid.ranks; step++) {
@@ -132,9 +152,19 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
         track.size = Math.max(track.size, across(cardSize(cell))); track.before = Math.max(track.before, margin.acrossBefore); track.after = Math.max(track.after, margin.acrossAfter)
       }
       const block = laneTitles[index]!, lead = horizontal ? header(block.lines.length) : 1
-      const centres: number[] = []
-      let offset = laneStart + lead + pad
-      for (const track of tracks) { offset += track.before; centres.push(offset + Math.floor((track.size - 1) / 2)); offset += track.size + track.after + trackGap }
+      // Each track's centre, from the end of the lane's leading pad.
+      const toCentre: number[] = []
+      let extent = 0
+      for (const track of tracks) { extent += track.before; toCentre.push(extent + Math.floor((track.size - 1) / 2)); extent += track.size + track.after + trackGap }
+      // The pad grows where a caption has no room in the earlier lane (whose
+      // far divider this lane starts on) and its later card starts too soon.
+      const leading = Math.max(pad, ...(laneCaptions.get(index) ?? []).flatMap(({ earlier, later, room }) => {
+        const card = items.get(earlier.id)!
+        if (laneStart - (horizontal ? card.y + card.height : card.x + card.width) >= room) return []
+        return [room - (toCentre[grid.track.get(later)!]! - Math.floor((across(cardSize(later)) - 1) / 2))]
+      }))
+      const centres = toCentre.map(at => laneStart + lead + leading + at)
+      const offset = laneStart + lead + leading + extent
       const thickness = Math.max(offset - trackGap + pad + 1 - laneStart, horizontal ? 0 : block.width + 6)
       const box: Item = { id: lane.id, x: horizontal ? origin : laneStart, y: horizontal ? laneStart : origin, width: horizontal ? length : thickness, height: horizontal ? thickness : length,
         container: true, crossedOnly: true, headerHeight: block.lines.length + 2, children: [], lines: block.lines, labelWidth: block.width }

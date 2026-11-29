@@ -794,3 +794,42 @@ test.each([
 ])('%s 20 x 20 table of distinctly labelled relations still refuses with the typed work limit', (_family, source) => {
   expect(() => renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })).toThrow(expect.objectContaining({ code: 'TERMINAL_WORK_LIMIT' }))
 })
+
+// A relationship caption or end text names its own line, so it touches that
+// line or stands one blank cell from it. Official class #27 (RL) wrote
+// "carries" four rows above its connector and a left-face cardinality above
+// its card; official requirement #5 (LR) wrote "<<satisfies>>" above both
+// cards; a TB Swimlane hand-off within one step (TrekLink rent lifecycle,
+// reduced) wrote "create request" above its target card, and an LR one its
+// caption outside the pool. Each gap was too narrow to seat the caption on
+// its line, a left-face end had no seat outside its card, and the fallback
+// took any free cell.
+const relationshipTextGaps = (doc: TerminalDocument): Array<{ text: string; gap: number }> => {
+  const texts = new Map<string, Array<[number, number]>>(), lines = new Map<string, Array<[number, number]>>()
+  const add = (map: typeof texts, key: string, x: number, y: number) => map.set(key, [...(map.get(key) ?? []), [x, y]])
+  doc.forEachCell((x, y, cell) => {
+    for (const owner of cell.owners) {
+      if (cell.kind === 'text' && owner.kind === 'label' && owner.parent?.kind === 'edge') add(texts, `${owner.parent.id}\0${owner.id}`, x, y)
+      else if (owner.kind !== 'edge') continue
+      else if (cell.kind === 'text') add(texts, `${owner.id}\0${owner.id}`, x, y)
+      else if (cell.kind === 'stroke' || cell.kind === 'marker') add(lines, owner.id, x, y)
+    }
+  })
+  return [...texts].map(([key, cells]) => {
+    const [edge, text] = key.split('\0') as [string, string], line = lines.get(edge) ?? []
+    return { text, gap: Math.min(...cells.flatMap(([x, y]) => line.map(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y))))) }
+  })
+}
+test.each(([
+  ['official class #27', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard{\n    -id : int\n    -name : string\n  }\n  class Bike{\n    -id : int\n    -name : string\n  }\n  Student "1" --o "1" IdCard : carries\n  Student "1" --o "1" Bike : rides', 6],
+  ['Class LR cardinality at a left face', 'classDiagram\n  direction LR\n  Customer "1" --> "*" Ticket : buys', 3],
+  ['official requirement #5', 'requirementDiagram\n\ndirection LR\n\nrequirement test_req {\n    id: 1\n    text: the test text.\n    risk: high\n    verifymethod: test\n}\n\nelement test_entity {\n    type: simulation\n}\n\ntest_entity - satisfies -> test_req', 1],
+  ['Swimlane hand-off within one step (TrekLink, reduced)', 'swimlane-beta TB\n  subgraph system["System"]\n    s1[Asset check]\n  end\n  subgraph staff["TrekLink Staff"]\n    t1[Confirm asset]\n  end\n  subgraph manager["Organization Manager"]\n    m1[Book]\n  end\n  m1 -->|create request| t1\n  t1 --> s1', 1],
+  ['Swimlane LR hand-off within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0', 1],
+] as const).flatMap(([name, source, texts]) => [false, true].map(useAscii => [name, useAscii, source, texts] as const)))('%s seats each relationship text beside its own line (ASCII=%s)', (_name, useAscii, source, texts) => {
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+  expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  const gaps = relationshipTextGaps(terminalDocumentOf(result)!)
+  expect(gaps).toHaveLength(texts)
+  expect(gaps.filter(({ gap }) => gap > 2)).toEqual([])
+})

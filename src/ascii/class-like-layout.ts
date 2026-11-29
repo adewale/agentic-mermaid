@@ -236,6 +236,18 @@ function sealRoute(route: Omit<BoxRoute, typeof allocatedRoute | 'path'>): BoxRo
   return allocated
 }
 
+/**
+ * The columns a gap needs along a route's horizontal run across it to seat
+ * the route's caption on that run (`seatedCaption`) beside the text at each
+ * end, each text with a blank cell either side, when the route turns once
+ * past one end's approach. Zero without a caption.
+ */
+export function boxCaptionSpan(relation: Pick<BoxRelation, 'lines' | 'fromLines' | 'toLines'>): number {
+  const span = (lines: readonly string[] | undefined) => lines?.some(line => line.length > 0) ? measuredText(lines).width + 2 : 0
+  const caption = span(relation.lines)
+  return caption && caption + span(relation.fromLines) + span(relation.toLines) + BOX_ROUTE_APPROACH_DISTANCE + 1
+}
+
 /** Reflect model rectangles in cell space. Their text is laid out afterwards. */
 export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection, minimumMargin = 4): void {
   const items = [...boxes]
@@ -380,7 +392,15 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       markerCells.set(key, step <= BOX_ROUTE_APPROACH_DISTANCE ? previous | 1 : previous + 2)
     }
   }
-  const text = (lines: readonly string[] | undefined, anchors: readonly GridCoord[]): BoxText | undefined => {
+  /** A port's approach: the cells its route takes first, fixed before routing. */
+  const fixedApproach = (port: BoxPort): GridCoord[] => Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => ({ x: port.x + delta[port.side].x * step, y: port.y + delta[port.side].y * step }))
+  /**
+   * Text beside `anchors`. Given `near`, cells of its own line, the nearest
+   * free rectangle that touches one of them or stands one blank cell from it
+   * comes first, on either side of the line; only when there is none does the
+   * text take the nearest free rectangle.
+   */
+  const text = (lines: readonly string[] | undefined, anchors: readonly GridCoord[], near?: readonly GridCoord[]): BoxText | undefined => {
     if (!lines?.some(line => line.length > 0)) return undefined
     const measured = measuredText(lines), width = measured.width, height = measured.height
     const free = (bounds: TerminalBounds) => {
@@ -393,28 +413,40 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       for (let y = bounds.y; y < bounds.y + height; y++) for (let x = bounds.x; x < bounds.x + width; x++) if (routeCells.has(`${x},${y}`)) return false
       return true
     }
-    // Nearest meaningful anchors first; all candidates are complete rectangles.
-    for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) {
-      const candidates = [
-        { x: anchor.x + 2, y: anchor.y - height - radius },
-        { x: anchor.x + 2 + radius, y: anchor.y },
-        { x: anchor.x - width - 2 - radius, y: anchor.y },
-        { x: anchor.x + 2, y: anchor.y + 1 + radius },
-      ]
-      for (const candidate of candidates) {
+    const seat = (bounds: TerminalBounds): BoxText => {
+      textBounds.push(bounds); occupy(bounds)
+      return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+    }
+    const after = (anchor: GridCoord, radius: number) => [
+      { x: anchor.x + 2, y: anchor.y - height - radius },
+      { x: anchor.x + 2 + radius, y: anchor.y },
+      { x: anchor.x - width - 2 - radius, y: anchor.y },
+      { x: anchor.x + 2, y: anchor.y + 1 + radius },
+    ]
+    // The same seats above and below, mirrored to the anchor's other side:
+    // beside a line that leaves a card's left face they are outside the card.
+    const before = (anchor: GridCoord, radius: number) => [
+      { x: anchor.x - width - 1, y: anchor.y - height - radius },
+      { x: anchor.x - width - 1, y: anchor.y + 1 + radius },
+    ]
+    if (near) {
+      const touches = (bounds: TerminalBounds) => near.some(cell => cell.x >= bounds.x - 2 && cell.x < bounds.x + bounds.width + 2 && cell.y >= bounds.y - 2 && cell.y < bounds.y + bounds.height + 2)
+      for (const seats of [after, before]) for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) for (const candidate of seats(anchor, radius)) {
         const bounds = { ...candidate, width, height }
-        if (!free(bounds)) continue
-        textBounds.push(bounds); occupy(bounds)
-        return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+        if (touches(bounds) && free(bounds)) return seat(bounds)
       }
+    }
+    // Nearest meaningful anchors first; all candidates are complete rectangles.
+    for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) for (const candidate of after(anchor, radius)) {
+      const bounds = { ...candidate, width, height }
+      if (free(bounds)) return seat(bounds)
     }
     // A non-clipping feasible fallback is outside the occupied geometry. Hard
     // width policy can refuse this complete result with its existing error.
     let x = Math.max(2, ...geometry.map(box => box.x + box.width + 2), ...textBounds.map(bounds => bounds.x + bounds.width + 2))
     const y = Math.max(0, anchors[0]?.y ?? 0)
     while (!free({ x, y, width, height })) x++
-    const bounds = { x, y, width, height }; textBounds.push(bounds); occupy(bounds)
-    return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+    return seat({ x, y, width, height })
   }
   for (const [key, reservation] of markerCells) if (reservation & 1) { occupied.set(key, blocker); solid.set(key, blocker) }
   const routes: BoxRoute[] = []
@@ -677,7 +709,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       const captions = new Map<string, BoxText | undefined>()
       const caption = (lines: readonly string[] | undefined, port: BoxPort, end: string) => {
         const key = `${end}\0${gridKey(port)}`
-        if (!captions.has(key)) captions.set(key, text(lines, [port]))
+        if (!captions.has(key)) captions.set(key, text(lines, [port], fixedApproach(port)))
         return captions.get(key)
       }
       members.forEach((plan, index) => {
@@ -723,7 +755,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   for (const plan of plans) {
     if (bussed.has(plan.index)) continue
     const { relation, source, target, index: relationIndex } = plan
-    const fromLabel = text(relation.fromLines, [source]), toLabel = text(relation.toLines, [target])
+    // An end's text sits beside that end's approach, the part of its route
+    // fixed before the route searches.
+    const fromLabel = text(relation.fromLines, [source], fixedApproach(source)), toLabel = text(relation.toLines, [target], fixedApproach(target))
     const loop = plan.loop === undefined ? undefined : constructLoop(plan)
     if (loop) {
       record(loop.points)
@@ -812,7 +846,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     retireReservations(source, target)
     if (plan.loop !== undefined) for (const point of points) loopCells.add(gridKey(point))
     const anchor = captionAnchor?.(relation, points) ?? points[Math.floor(points.length / 2)]!
-    const label = (plan.loop === undefined ? seatedCaption(relation.lines, points, anchor, source, target) : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [anchor, source, target])
+    const label = (plan.loop === undefined ? seatedCaption(relation.lines, points, anchor, source, target) : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [anchor, source, target], points)
     routes[relationIndex] = sealRoute({ relation, source, target, points, ...(label ? { label } : {}), ...(fromLabel ? { fromLabel } : {}), ...(toLabel ? { toLabel } : {}) })
   }
   return routes

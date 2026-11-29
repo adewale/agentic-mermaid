@@ -7,7 +7,7 @@ import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { requirementDisplayText } from '../requirement/display.ts'
-import { allocateChannelledBoxRoutes, bipartiteBuses, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
+import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 
@@ -84,6 +84,14 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     else rows.set(rank, [card])
   }
   // Routing may widen every gap and the outer margin by `channel` cells when a corridor fills.
+  // Across a horizontal flow a caption sits on its route's horizontal run
+  // through the gap between neighbouring ranks, which holds it.
+  const captionSpan: number[] = []
+  if (horizontal) for (const relation of relations) {
+    const from = ranks.get(relation.from), to = ranks.get(relation.to)
+    if (from === undefined || to === undefined || Math.abs(from - to) !== 1) continue
+    captionSpan[Math.min(from, to)] = Math.max(captionSpan[Math.min(from, to)] ?? 0, boxCaptionSpan(relation))
+  }
   const place = (channel: number): (TerminalBox & { sections: string[][] })[] => {
     const placed: (TerminalBox & { sections: string[][] })[] = []
     let axis = 4 + channel
@@ -96,7 +104,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
         cross += (horizontal ? size.height : size.width) + 6 + channel
         extent = Math.max(extent, horizontal ? size.width : size.height)
       }
-      axis += extent + 10 + channel
+      axis += extent + Math.max(10, captionSpan[rank] ?? 0) + channel
     }
     reverseBoxes(placed, direction)
     return placed
