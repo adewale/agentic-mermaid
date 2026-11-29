@@ -305,6 +305,22 @@ test.each(realGaps)('a gap between Swimlane lanes stays only to hold a caption, 
   }
 })
 
+// Along a long pool every lane body had the same paint, so the eye lost its
+// lane between the title strip and a task far along the flow. Every second
+// lane's body is tinted between the body and title band paints; a lane the
+// author styles keeps exactly their paint.
+test('every second Swimlane lane body is tinted unless the author styles it', () => {
+  const input = extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#12')!.source
+  const fills = (svg: string) => ['Support', 'Product', 'Engineering'].map(id => svg.match(new RegExp(`fill="([^"]+)"[^>]*data-id="group-rect:${id}"`))![1])
+  const header = (svg: string) => svg.match(/data-id="Support" data-region="subgraph"[^>]*>\s*<rect[^>]*>\s*<path[^>]*fill="([^"]+)"/)![1]
+  const plain = renderMermaidSVG(input), [support, product, engineering] = fills(plain)
+  expect(engineering).toBe(support)
+  expect(product).not.toBe(support)
+  expect(product).not.toBe(header(plain))
+  expect(renderMermaidSVG(`${input}\nstyle Product fill:#ffeedd`)).toContain('fill="#ffeedd" stroke="none" data-id="group-rect:Product"')
+  expect(fills(renderMermaidSVG(`${input}\nstyle Product stroke:#cc0000`))[1]).toBe(support)
+})
+
 // Official #12 and #5: a decision sized around its text, as Flowchart sizes
 // it (188 x 188 for "Can support solve it?"), and a 112px "Done" circle each
 // made their lane two to three times a task's height. Swimlane draws a flatter

@@ -117,8 +117,10 @@ export function lowerGraphDrawing<T>(
   if (graph.title) parts.push(marks.text(diagramTitleFields(graph.title, style)))
 
   // 1. Subgraph backgrounds (group rectangles with header bands)
-  for (const group of composition?.surfaces === false ? [] : graph.groups) {
-    parts.push(renderGroup(marks, group, font, style))
+  // Every second Swimlane lane's body is tinted, so a long lane reads along
+  // its length.
+  for (const [index, group] of (composition?.surfaces === false ? [] : graph.groups).entries()) {
+    parts.push(renderGroup(marks, group, font, style, undefined, group.poolLane !== undefined && index % 2 === 1))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -169,7 +171,7 @@ export function lowerGraphDrawing<T>(
 // Group rendering (subgraph backgrounds)
 // ============================================================================
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: string, style: ResolvedRenderStyle, parentId?: string): T {
+function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: string, style: ResolvedRenderStyle, parentId?: string, tinted = false): T {
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
@@ -200,7 +202,11 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   const paint = group.inlineStyle
   const pool = group.poolLane
   const radius = pool ? 0 : style.groupCornerRadius
-  const rectFill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
+  // A tinted lane's body lies halfway between the body and the title band
+  // paints; a lane the author styles keeps their paint.
+  const bodyFill = style.groupFillColor ?? 'var(--_group-fill)', headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
+  const tint = tinted && !paint && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
+  const rectFill = paint?.fill ?? (tint ? `color-mix(in srgb, ${headerFill} 50%, ${bodyFill})` : bodyFill)
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
   const outlinePaint = pool ? { stroke: 'none' } : { stroke: rectStroke, strokeWidth: rectStrokeWidth }
@@ -215,7 +221,6 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, font: 
   })
 
   // Header band
-  const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
   const headerPath = group.sideHeader
     ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side)
     : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
