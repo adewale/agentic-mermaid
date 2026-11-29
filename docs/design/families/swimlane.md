@@ -51,7 +51,11 @@ reads along its length; a lane the author fills keeps their fill (an author
 stroke or text colour leaves the tint). Lanes keep a gap between their tasks
 only where a hand-off caption sits in it (or where a reciprocal hand-off turns
 in it); the gap belongs to the lane after
-the divider, so the caption lies wholly inside one lane. Only hand-offs cross
+the divider, so the caption lies wholly inside one lane. A hand-off that crosses
+further lanes seats its caption in the gap leading its target lane (its source
+lane, when it runs back across the lanes), never in a lane it only passes
+through, where the caption would read as that lane's; that gap is long enough
+for the caption and the arriving arrowhead. Only hand-offs cross
 a divider, and no route runs along one. Every task takes a step along the
 flow shared by all lanes, so a task is never drawn earlier than the task handing off to it. A step inside a
 lane advances; a handoff to another lane may stay at the same step and run

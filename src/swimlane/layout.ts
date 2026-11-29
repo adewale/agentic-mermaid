@@ -14,7 +14,7 @@ import { pointOnRoutingBoundary, shapeCardinalPorts, shapeRoutingProfile } from 
 import { routeOrthogonal, routeStraight, type RouterBox, type RouterDirection } from '../layout/orthogonal-router.ts'
 import { rectsOverlap } from '../layout/geometry.ts'
 import type { MeasuredBox } from '../layout/measured-route-safety.ts'
-import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength } from '../layout/passes/bundled-labels.ts'
+import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength, terminalReadableGap } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { CLEARANCE, translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
 import { labelHaloExtension } from '../shared/edge-label-geometry.ts'
@@ -201,10 +201,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // A captioned route to the next rank of its lane widens the gap it runs
   // along to hold its caption between its ends; one between lanes widens the
-  // gap it crosses (the lead of the lane after the divider) to hold its
-  // painted caption clear of the divider and that lane's tasks (across a
-  // vertical flow, only a straight one: a turning route also runs along a
-  // lane). Only such a gap, or one a route needs (`kept`), stays.
+  // gap it crosses into its target lane, or out of its source lane when it
+  // runs back across the lanes (the lead of the lane after the divider), to
+  // hold its painted caption clear of the divider and that lane's tasks, so
+  // the caption sits in a lane the hand-off joins, not one it only passes
+  // (across a vertical flow, only a straight one: a turning route also runs
+  // along a lane). Only such a gap, or one a route needs (`kept`), stays.
   const laneGaps = lanes.map(() => laneGap), captionGaps = new Set<number>()
   for (const edge of edges) {
     if (!edge.label || edge.style === 'invisible' || edge.source === edge.target) continue
@@ -213,9 +215,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const [a, b] = [grid.rank.get(from)!, grid.rank.get(to)!]
     if (from.lane === to.lane) { if (b === a + 1) rankGap[a] = Math.max(rankGap[a]!, terminalLabelCorridorLength(edge, horizontal ? 'LR' : 'TD', style)) }
     else if (horizontal || a === b) {
-      const k = to.lane > from.lane ? from.lane : from.lane - 1
+      const k = to.lane > from.lane ? to.lane - 1 : from.lane - 1
       const caption = paintedCaption(edge, { x: 0, y: 0 }, style)
-      laneGaps[k] = Math.max(laneGaps[k]!, (horizontal ? caption.height : caption.width) + 16)
+      // Between neighbouring lanes the caption may reach the gap from either
+      // end; across further lanes the gap alone holds it with its marker.
+      const across = Math.abs(to.lane - from.lane) > 1 ? (horizontal ? caption.height : caption.width) + 16 + terminalReadableGap(style) / 2 : 0
+      laneGaps[k] = Math.max(laneGaps[k]!, (horizontal ? caption.height : caption.width) + 16, across)
       captionGaps.add(k)
     }
   }
@@ -359,6 +364,15 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   groups.forEach(addHeader)
   const fail = (reason: string): never => { throw new Error(`${ROUTING_FAILURE}${reason}`) }
+  // Whether a caption's painted box lies across the flow within the source
+  // or target lane of its hand-off, rather than a lane it only passes.
+  const joined = (edge: PositionedEdge) => (box: MeasuredBox): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
+    const lane = index === undefined ? undefined : groups[index]
+    if (!lane) return false
+    const [from, size] = horizontal ? [lane.y, lane.height] : [lane.x, lane.width]
+    const [at, extent] = horizontal ? [box.y, box.height] : [box.x, box.width]
+    return at >= from - 1e-6 && at + extent <= from + size + 1e-6
+  })
   const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key))), headers, owners, horizontal, style, stubGap, loops)
   // Each direction of a reciprocal hand-off meets the two facing faces at
   // its own third, the lower third on both for one and the higher for the
@@ -561,7 +575,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       let seat: Point | undefined
       if (route && !channel && edge.label && edge.style !== 'invisible' && edge.source !== edge.target) {
         const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [{ x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }])]
-        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, edges.slice(0, order), taken, graph.direction, style, swimlaneFrames)
+        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, edges.slice(0, order), taken, graph.direction, style, swimlaneFrames, joined(edge))
         seat = seatOn(route)
         if (!seat) {
           const room = { ...across, horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
@@ -898,7 +912,7 @@ function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<ty
  * every task, title, title band and frame line, the routes already drawn and
  * the captions already seated: the midpoint of its longest run where that is
  * clear, else the first clear seat seatHandoffLabels would rank. */
-function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames): Point | undefined {
+function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: MeasuredBox) => boolean): Point | undefined {
   const points = route.map(point => ({ x: point.x, y: point.y })), probe = { ...edge, points }
   const seats = bundledLabelCandidates(probe, points, nodes, direction, style, (_edge, point) => {
     const box = paintedCaption(probe, point, style)
@@ -906,7 +920,11 @@ function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: Posit
       && clearOfFrames(box, frames) && !labelTouchesNeighborRoute(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
   })
   const longest = longestSegment(points), middle = longest && { x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }
-  return (seats.find(seat => middle && Math.abs(seat.point.x - middle.x) < 1e-6 && Math.abs(seat.point.y - middle.y) < 1e-6) ?? seats[0])?.point
+  // A seat in a lane the hand-off joins comes first: in a lane it only
+  // passes through, the caption reads as that lane's.
+  const inJoined = seats.filter(seat => joined(paintedCaption(probe, seat.point, style)))
+  const ranked = inJoined.length ? inJoined : seats
+  return (ranked.find(seat => middle && Math.abs(seat.point.x - middle.x) < 1e-6 && Math.abs(seat.point.y - middle.y) < 1e-6) ?? ranked[0])?.point
 }
 
 /** A route's longest run; the first of equal ones. */

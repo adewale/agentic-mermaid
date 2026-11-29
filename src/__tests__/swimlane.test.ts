@@ -497,7 +497,11 @@ const merman242 = readFileSync(new URL('../../eval/layout-compare/fixtures/merma
 const captionCases: [string, string][] = [
   ...(['LR', 'RL', 'TB', 'BT'] as const).map(direction => [`merman-242 ${direction}`, merman242.replace('swimlane-beta LR', `swimlane-beta ${direction}`)] as [string, string]),
   ...extractOfficialCorpus().filter(fence => fence.family === 'swimlane' && /-->\s*\|/.test(fence.source)).map(fence => [fence.id, fence.source] as [string, string]),
+  ['mermaid-8568', readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8')],
 ]
+// mermaid#8568: the "Yes" caption of StatusSeeker -> Tech Lead sat in the
+// Head of Engineering lane, which the hand-off only crosses, and read as that
+// lane's. A caption lies across the flow within its source or target lane.
 test.each(captionCases)('Swimlane captions keep off lane titles, frame lines and other routes: %s', (_name, input) => {
   const chart = layoutSwimlane(parseSwimlane(input)), style = resolveRenderStyle({})
   const groups: PositionedGroup[] = []
@@ -507,6 +511,9 @@ test.each(captionCases)('Swimlane captions keep off lane titles, frame lines and
   expect(captioned.length).toBeGreaterThan(0)
   for (const edge of captioned) {
     const box = labelBoxAt(edge, edge.labelPosition!, style), name = `${edge.source}->${edge.target}`
+    const horizontal = chart.groups[0]!.sideHeader !== undefined
+    const laneOf = (id: string) => { const node = chart.nodes.find(item => item.id === id)!; return chart.groups.find(lane => horizontal ? node.y >= lane.y && node.y < lane.y + lane.height : node.x >= lane.x && node.x < lane.x + lane.width)! }
+    expect([laneOf(edge.source), laneOf(edge.target)].some(lane => horizontal ? box.y >= lane.y && box.y + box.height <= lane.y + lane.height : box.x >= lane.x && box.x + box.width <= lane.x + lane.width), `${name} in a lane it joins`).toBe(true)
     for (const group of groups) {
       const band = graphGroupHeader(group, style).band
       expect(box.x < band.x + band.width && box.x + box.width > band.x && box.y < band.y + band.height && box.y + box.height > band.y, `${name} on ${group.id}'s title`).toBe(false)
