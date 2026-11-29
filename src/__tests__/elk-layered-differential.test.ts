@@ -4,7 +4,9 @@ import { elkLayoutSync } from '../elk-instance.ts'
 // Graphs whose free children (every incoming edge from one parent) ELK
 // draws off their siblings' rank: mermaid#6138's shape, where layering
 // balances two of S's children onto P's layer, and zombie-mermaid#1391's,
-// where the rightward post-compaction pass slides leaf B onto E's rank.
+// where the rightward post-compaction pass slides leaf B onto E's rank; and
+// frankenmermaid#14's, where high-degree treatment gives hub H's leaf L a
+// layer of its own above its sibling C.
 const downward = (nodes: string[], edges: string[], layoutOptions: Record<string, string>) => ({
   id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', ...layoutOptions },
   children: nodes.map(id => ({ id, width: 60, height: 30 })),
@@ -13,6 +15,10 @@ const downward = (nodes: string[], edges: string[], layoutOptions: Record<string
 const freeChildren = (layoutOptions: Record<string, string>) => downward(['S', 'G', 'G1', 'I', 'I1', 'P', 'D'], ['S-G', 'S-G1', 'S-I', 'S-I1', 'G1-P', 'I1-P', 'G-D', 'I-D', 'P-D'], layoutOptions)
 const leafChain = (layoutOptions: Record<string, string>) => downward(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], ['A-B', 'A-C', 'C-D', 'D-E', 'D-F', 'F-G', 'G-H', 'G-I'],
   { 'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING', ...layoutOptions })
+const hubLeaf = (layoutOptions: Record<string, string>) => downward(['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'H', 'L', 'C', 'D', 'E'], ['P1-H', 'P2-H', 'P3-H', 'P4-H', 'P5-H', 'P6-H', 'H-L', 'H-C', 'C-D', 'D-E', 'H-E'],
+  { 'elk.layered.highDegreeNodes.treatment': 'true', 'elk.layered.highDegreeNodes.threshold': '8', ...layoutOptions })
+// The same shape with every edge labelled: the hub's successors are label dummies.
+const labelled = (shape: typeof hubLeaf) => (layoutOptions: Record<string, string>) => { const graph = shape(layoutOptions); return { ...graph, edges: graph.edges.map(edge => ({ ...edge, labels: [{ text: edge.id, width: 24, height: 12 }] })) } }
 
 const cases = [
   {
@@ -451,6 +457,8 @@ test('elk-instance matches supported elkjs layouts exactly and refuses unsupport
 test('the agentic free-child options keep a parent\'s free children on one rank', () => {
   for (const [option, graph, siblings] of [
     ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
+    ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', labelled(hubLeaf), [['L', 'C']]],
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {
     const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))

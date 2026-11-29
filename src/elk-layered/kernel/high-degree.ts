@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: EPL-2.0
  *******************************************************************************/
 import type { LayoutNode, LayoutEdge } from './graph.ts'
-import { integerOption, type Options } from './options.ts'
+import { booleanOption, integerOption, type Options } from './options.ts'
 
 type Node = LayoutNode
 type Edge = LayoutEdge
@@ -21,6 +21,7 @@ export function applyHighDegreeLayers(layers: Node[][], options: Options): void 
   const threshold = integerOption(options, 'layered.highDegreeNodes.threshold', 16)
   let heightThreshold = integerOption(options, 'layered.highDegreeNodes.treeHeight', 5)
   if (heightThreshold === 0) heightThreshold = 2147483647
+  const besideParent = booleanOption(options, 'agentic.layered.layering.freeChildBesideParent', false)
   const highDegree = (node: Node): boolean => {
     let degree = 0
     for (const port of node.ports) degree += port.incoming.length + port.outgoing.length
@@ -76,6 +77,31 @@ export function applyHighDegreeLayers(layers: Node[][], options: Options): void 
     const remainder = destination.slice(1)
     for (const edge of edges(root)) moveTree(other(edge, root), edges, remainder)
   }
+  // Agentic Mermaid: a hub's free child (every incoming edge from the hub,
+  // through the label dummies a labelled edge is split into) still on its
+  // layering rank joins the hub's tree children in the tree layers, where
+  // ELK would leave it a rank below them (frankenmermaid#14: B's leaf STOP
+  // got a layer of its own above its sibling CONF). `following` holds the
+  // layers after the hub before the tree layers were inserted.
+  const seatFreeChildren = (hub: Node, following: readonly Node[][], after: Node[][]): void => {
+    const paths = new Map<Node, Node[][]>()
+    for (const edge of outgoing(hub)) {
+      const path: Node[] = []
+      let child = edge.target.node
+      while (child.type === 'LABEL' && incoming(child).length === 1 && outgoing(child).length === 1 && !path.includes(child)) { path.push(child); child = outgoing(child)[0]!.target.node }
+      if (child.type === 'NORMAL') paths.set(child, [...paths.get(child) ?? [], path])
+    }
+    for (const [child, routes] of paths) {
+      const depth = routes[0]!.length
+      if (depth >= after.length || routes.length !== incoming(child).length || routes.some(route => route.length !== depth)) continue
+      const seated = (n: Node, k: number) => owningLayer.get(n) === following[k]
+      if (!seated(child, depth) || routes.some(route => route.some((dummy, k) => !seated(dummy, k)))) continue
+      for (const [k, n] of [...routes.flatMap(route => route.map((dummy, k) => [k, dummy] as const)), [depth, child] as const]) {
+        const from = owningLayer.get(n)!
+        from.splice(from.indexOf(n), 1); after[k]!.push(n); owningLayer.set(n, after[k]!)
+      }
+    }
+  }
   let cursor = 0
   while (cursor < layers.length) {
     const layer = layers[cursor++]!, nodes: HighDegreeNodeInformation[] = []
@@ -87,9 +113,10 @@ export function applyHighDegreeLayers(layers: Node[][], options: Options): void 
     const before: Node[][] = []
     for (let i = 0; i < beforeHeight; i++) { const added: Node[] = []; layers.splice(cursor - 1, 0, added); cursor++; before.unshift(added) }
     for (const info of nodes) for (const root of info.incomingRoots) moveTree(root, incoming, before)
-    const after: Node[][] = []
+    const after: Node[][] = [], following = layers.slice(cursor)
     for (let i = 0; i < afterHeight; i++) { const added: Node[] = []; layers.splice(cursor, 0, added); cursor++; after.push(added) }
     for (const info of nodes) for (const root of info.outgoingRoots) moveTree(root, outgoing, after)
+    if (besideParent && after.length > 0) for (const node of layer) if (highDegree(node)) seatFreeChildren(node, following, after)
   }
   for (let index = 0; index < layers.length;) { if (layers[index]!.length === 0) layers.splice(index, 1); else index++ }
   for (let index = 0; index < layers.length; index++) for (const node of layers[index]!) node.rank = index
