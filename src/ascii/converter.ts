@@ -152,6 +152,11 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
     if (property === 'color' || property === 'stroke') continue
     canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `node:${node.name}:style:${property}`, message: `Node ${node.name} style ${property} projects to a terminal card with text and border ink; its graphical fill, typography and dimensions remain source data.` })
   }
+  if (containerKind === 'subgraph') for (const group of subgraphs) {
+    for (const property of Object.keys(resolveNodeInlineStyle(group.id, parsed) ?? {})) {
+      canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `subgraph:${group.id}:style:${property}`, message: `Subgraph ${group.id} style ${property} is preserved in source. The terminal draws its title and cell border.` })
+    }
+  }
   return {
     containerKind,
     nodes,

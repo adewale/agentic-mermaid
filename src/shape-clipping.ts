@@ -23,6 +23,12 @@ function outwardContact(boundary: ShapeRoutingBoundary, endpoint: Point, adjacen
   if (boundary.kind === 'ellipse') {
     nx = (endpoint.x - boundary.cx) / boundary.rx / boundary.rx
     ny = (endpoint.y - boundary.cy) / boundary.ry / boundary.ry
+  } else if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
+    // For an orthogonal ray the two extreme cross-coordinates are tangents.
+    // Every other contact on the selected side has an outward component.
+    return side === 'E' || side === 'W'
+      ? endpoint.y > boundary.y && endpoint.y < boundary.y + boundary.height
+      : endpoint.x > boundary.x && endpoint.x < boundary.x + boundary.width
   } else if (boundary.kind === 'stadium') {
     const core = boundary.halfWidth - boundary.radius
     nx = endpoint.x - Math.max(boundary.cx - core, Math.min(boundary.cx + core, endpoint.x))
@@ -129,7 +135,7 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
   // can collapse a short labelled edge without moving its label. Conservative
   // envelopes are likewise not claims about a painted outline, so they must not
   // trigger a geometric repair.
-  if (boundary.kind === 'rect' || boundary.kind === 'envelope' || boundary.kind === 'none') return points
+  if (boundary.kind === 'rect' && !boundary.rx || boundary.kind === 'envelope' || boundary.kind === 'none') return points
   const result = [...points]
   if (isStart) result[0] = clipWithBoxSide(points[0]!, points[1]!, node, boundary)
   else {
@@ -159,11 +165,16 @@ function clipWithBoxSide(endpoint: Point, adjacent: Point, node: PositionedNode,
 
 function clip(endpoint: Point, adjacent: Point, boundary: ShapeRoutingBoundary): Point | null {
   switch (boundary.kind) {
+    case 'rect': {
+      if (!boundary.rx) return endpoint
+      const { vertical, dir } = rayInfo(endpoint, adjacent)
+      const side = vertical ? (dir > 0 ? 'N' : 'S') : (dir > 0 ? 'W' : 'E')
+      return pointOnRoutingBoundary(boundary, side, vertical ? endpoint.x : endpoint.y)
+    }
     case 'ellipse': return clipEllipse(endpoint, adjacent, boundary)
     case 'stadium': return clipStadium(endpoint, adjacent, boundary)
     case 'cylinder': return clipCylinder(endpoint, adjacent, boundary)
     case 'polygon': return clipPolygon(endpoint, adjacent, boundary.points)
-    case 'rect':
     case 'envelope': return endpoint
     case 'none': return endpoint
   }

@@ -4,8 +4,8 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 //
 // Ribbon geometry doesn't map cleanly to a character grid, so we render the
 // flow graph as a grouped adjacency list (the conventional terminal sankey
-// rendering): each node with outgoing flows becomes a section whose branches
-// carry a value column and a value-proportional bar:
+// rendering): each section shows a node's throughput and its outgoing links.
+// Branches carry individual link weights and value-proportional bars:
 //
 //   Electricity grid  626.591
 //     ├─▶ Industry           342.165  ████████
@@ -24,7 +24,7 @@ import { getFrontmatterMap, type MermaidFrontmatterMap } from '../mermaid-source
 import { pieSliceColors } from '../pie/palette.ts'
 import type { SankeyVisualConfig } from '../sankey/config.ts'
 import { authoredSankeyNodeColor, resolveSankeyVisualConfig } from '../sankey/config.ts'
-import { formatSankeyValue, sankeyIdentities } from '../sankey/semantics.ts'
+import { formatSankeyValue, sankeyIdentities, sankeyNodeValues } from '../sankey/semantics.ts'
 import { parseSankeyDiagram } from '../sankey/parser.ts'
 import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
@@ -64,10 +64,7 @@ export function renderSankeyTerminal(lines: string[], config: AsciiConfig, color
     if (links) links.push(link)
     else outgoing.set(link.source, [link])
   }
-  const nodeTotal = new Map<string, number>()
-  for (const link of diagram.links) {
-    nodeTotal.set(link.source, (nodeTotal.get(link.source) ?? 0) + link.value)
-  }
+  const nodeValues = visual.showValues ? sankeyNodeValues(diagram) : undefined
 
   const maxValue = Math.max(...diagram.links.map(link => link.value), 0)
   const valueTexts = diagram.links.map(link => (visual.showValues ? formatSankeyValue(link.value, visual) : ''))
@@ -102,7 +99,8 @@ export function renderSankeyTerminal(lines: string[], config: AsciiConfig, color
     document.line()
   }
 
-  const sources = diagram.nodes.filter(label => outgoing.has(label))
+  // Sinks need a section for their total only when values are visible.
+  const sections = nodeValues ? diagram.nodes : diagram.nodes.filter(label => outgoing.has(label))
   const wrappedTargets = new Map<string, string[]>()
   for (const link of diagram.links) {
     if (!wrappedTargets.has(link.target)) {
@@ -111,14 +109,15 @@ export function renderSankeyTerminal(lines: string[], config: AsciiConfig, color
   }
   const labelWidth = Math.max(0, ...[...wrappedTargets.values()].flat().map(visualWidth))
 
-  sources.forEach((source, sourceIndex) => {
-    const links = outgoing.get(source)!
-    const headerValue = visual.showValues ? `  ${formatSankeyValue(nodeTotal.get(source) ?? 0, visual)}` : ''
-    const headerLines = wrapText(displayText(source), targetWidth)
-    for (let i = 0; i < headerLines.length - 1; i++) document.line([{ text: headerLines[i]!, role: 'text', textGroup: 'header', owner: { id: source, kind: 'node' } }])
+  sections.forEach((node, sectionIndex) => {
+    const links = outgoing.get(node) ?? []
+    const headerValue = nodeValues ? `  ${formatSankeyValue(nodeValues.get(node)!, visual)}` : ''
+    const headerBudget = targetWidth ? Math.max(1, targetWidth - visualWidth(headerValue)) : undefined
+    const headerLines = wrapText(displayText(node), headerBudget)
+    for (let i = 0; i < headerLines.length - 1; i++) document.line([{ text: headerLines[i]!, role: 'text', textGroup: 'header', owner: { id: node, kind: 'node' } }])
     document.line([
-      { text: headerLines.at(-1) ?? '', role: 'text', textGroup: 'header', owner: { id: source, kind: 'node' } },
-      { text: headerValue, role: 'text', owner: { id: generated(`${source}:value`, ['source-value', source]), kind: 'label', parent: { id: source, kind: 'node' } } },
+      { text: headerLines.at(-1) ?? '', role: 'text', textGroup: 'header', owner: { id: node, kind: 'node' } },
+      { text: headerValue, role: 'text', owner: { id: generated(`${node}:value`, ['node-value', node]), kind: 'label', parent: { id: node, kind: 'node' } } },
     ])
 
     links.forEach((link, linkIndex) => {
@@ -169,7 +168,7 @@ export function renderSankeyTerminal(lines: string[], config: AsciiConfig, color
       })
     })
 
-    if (sourceIndex < sources.length - 1) document.line()
+    if (sectionIndex < sections.length - 1) document.line()
   })
 
   return terminalArtifact(document, { colorMode, theme, trimEnd: true })

@@ -23,6 +23,11 @@
       "import": "./dist/agent-core.js",
       "default": "./dist/agent-core.js"
     },
+    "./ascii": {
+      "types": "./dist/ascii.d.ts",
+      "import": "./dist/ascii.js",
+      "default": "./dist/ascii.js"
+    },
     "./browser": "./dist/browser.global.js",
     "./svg": {
       "types": "./dist/svg.d.ts",

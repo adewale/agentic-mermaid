@@ -374,7 +374,7 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   const positionNote = (note: (typeof diagram.notes)[number], noteY: number): PositionedNote => {
     const block = preparePixelText(resolveLabelContent(note.text, note.textContent), { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, ...((note.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })
     const noteMetrics = block
-    const noteW = Math.max(SEQ.noteWidth, noteMetrics.width + style.nodePaddingX * 2)
+    let noteW = Math.max(SEQ.noteWidth, noteMetrics.width + style.nodePaddingX * 2)
     const noteH = noteMetrics.height + style.nodePaddingY * 2
     const firstActorIdx = actorIndex.get(note.actorIds[0] ?? '') ?? 0
     let noteX: number
@@ -384,7 +384,10 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
       noteX = actorCenterX[firstActorIdx]! + actorWidths[firstActorIdx]! / 2 + noteGap
     } else if (note.actorIds.length > 1) {
       const lastActorIdx = actorIndex.get(note.actorIds[note.actorIds.length - 1] ?? '') ?? firstActorIdx
-      noteX = (actorCenterX[firstActorIdx]! + actorCenterX[lastActorIdx]!) / 2 - noteW / 2
+      const firstX = actorCenterX[firstActorIdx]!
+      const lastX = actorCenterX[lastActorIdx]!
+      noteW = Math.max(noteW, Math.abs(lastX - firstX) + style.nodePaddingX * 2)
+      noteX = (firstX + lastX - noteW) / 2
     } else {
       noteX = actorCenterX[firstActorIdx]! - noteW / 2
     }

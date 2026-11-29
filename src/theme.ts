@@ -20,7 +20,8 @@ import { estimatedResidency } from './experimental/cache-residency.ts'
 
 import { decodeXML } from 'entities'
 import { escapeAttr } from './multiline-utils.ts'
-import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvgCssValues, type SvgCssProjection } from './svg-structure.ts'
+import { splitCss } from './scene/resolved-css.ts'
+import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvgAttributes, transformSvgCssValues, type SvgCssProjection } from './svg-structure.ts'
 
 /**
  * Diagram color configuration.
@@ -265,9 +266,8 @@ const RASTER_FONT_FALLBACK = "'Inter'"
  * to its own concrete fallback when present, else the default family.
  */
 function resolveRasterFontFamily(fallback: string): string {
-  if (!fallback.includes('var(')) return fallback
-  const inner = /^var\(\s*--[\w-]+\s*,\s*([^()]+)\)$/.exec(fallback)?.[1]?.trim()
-  return inner || RASTER_FONT_FALLBACK
+  const inner = fallback.includes('var(') ? /^var\(\s*--[\w-]+\s*,\s*([^()]+)\)$/.exec(fallback)?.[1]?.trim() || RASTER_FONT_FALLBACK : fallback
+  return splitCss(inner, ',').join(',')
 }
 
 /**
@@ -281,7 +281,15 @@ function resolveRasterFontFamily(fallback: string): string {
  * (napi and wasm) share this one workaround.
  */
 export function inlineFontVarForRaster(svg: string): string {
-  return transformSvgCssValues(svg, inlineFontVarInCss)
+  const inlined = transformSvgCssValues(svg, inlineFontVarInCss)
+  // Pinned resvg treats a space before a quoted fallback as part of its name.
+  // Normalize only owned family values; quoted commas and spaces stay intact.
+  return transformSvgAttributes(inlined, (attribute, tag) => {
+    if (attribute.name !== 'font-family') return undefined
+    const family = decodedSvgAttributeValue(tag, 'font-family')!
+    const compact = splitCss(family, ',').join(',')
+    return compact === family ? undefined : escapeAttr(compact)
+  })
 }
 
 function inlineFontVarInCss(svg: string): string {

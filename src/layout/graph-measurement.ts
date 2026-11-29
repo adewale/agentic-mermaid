@@ -1,3 +1,5 @@
+import { resolveNodeInlineStyle } from '../color-resolver.ts'
+import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import { resolveMindmapIcon } from '../mindmap/icons.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
@@ -5,7 +7,7 @@ import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
 import type { ResolvedStateVisualConfig } from '../state/config.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import type { Direction, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import type { Direction, MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
 
 // ============================================================================
 // Graph node sizing
@@ -100,6 +102,19 @@ export function groupHeaderHeight(group: Pick<MermaidSubgraph, 'label' | 'labelC
   if (group.headerMinHeight === undefined) return measured
   if (!Number.isFinite(group.headerMinHeight) || group.headerMinHeight <= 0) throw new RangeError('Invalid internal group header minimum')
   return Math.max(measured, group.headerMinHeight)
+}
+
+/** Keep caller graphs immutable while local faces enter sizing and paint through
+ * one retained block. Wrapped Flowchart blocks already carry this same face. */
+export function graphWithNodeFontText(graph: MermaidGraph, style: ResolvedRenderStyle): MermaidGraph {
+  let nodes: MermaidGraph['nodes'] | undefined
+  for (const [id, node] of graph.nodes) {
+    const fontFamily = authoredNodeFontFamily(resolveNodeInlineStyle(id, graph)?.['font-family'])
+    if (fontFamily === undefined || node.labelBlock?.fontFamily === fontFamily) continue
+    nodes ??= new Map(graph.nodes)
+    nodes.set(id, { ...node, labelBlock: graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node', fontFamily) })
+  }
+  return nodes ? { ...graph, nodes } : graph
 }
 
 /** Prepared text survives all subsequent geometry-only passes. */

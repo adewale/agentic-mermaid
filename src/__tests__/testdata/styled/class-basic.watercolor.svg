@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="360" height="317.8" viewBox="0 0 360 317.8" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-0ywuys40kuyqew">
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="317.8" viewBox="0 0 360 317.8" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-1etcdc605wx9zg">
 <style>
-  svg.am-0ywuys40kuyqew { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  .am-0ywuys40kuyqew .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
-  svg.am-0ywuys40kuyqew {
+  svg.am-1etcdc605wx9zg { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  .am-1etcdc605wx9zg .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
+  svg.am-1etcdc605wx9zg {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #31302c;
     --_text-sec:      #5e5d58;
@@ -36,22 +36,22 @@
     <circle cx="7" cy="7" r="5" fill="#fdfbf6" stroke="#7a6a52" stroke-width="1.5" />
   </marker>
 </defs>
-<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="100,148.9 100,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Dog#0" data-role="relationship" data-from="Animal" data-to="Dog" role="graphics-symbol" aria-roledescription="relation" aria-label="Dog to Animal" />
-<path d="M101.24 149.89 C101.67 170.28, 101.2 192.77, 100.63 210.03" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
-<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="140,148.9 140,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Cat#0" data-role="relationship" data-from="Animal" data-to="Cat" role="graphics-symbol" aria-roledescription="relation" aria-label="Cat to Animal" />
-<path d="M138.42 150.01 C139.48 156.53, 140.07 162.77, 138.48 167.7 M138.28 166.1 C169.81 167.78, 196.18 168.77, 261.02 167.18 M260.57 167.08 C259.23 176.2, 260 185.86, 258.89 209.26" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="160,148.9 160,167.9 100,167.9 100,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Dog#0" data-role="relationship" data-from="Animal" data-to="Dog" role="graphics-symbol" aria-roledescription="relation" aria-label="Dog to Animal" />
+<path d="M161.18 149.84 C161.54 155.88, 161.08 163.9, 160.6 168.97 M159.62 168.71 C146.04 168.09, 127.25 169.13, 99.23 167 M98.29 169.52 C101.02 181.3, 101.15 196.15, 98.79 209.46" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="200,148.9 200,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Cat#0" data-role="relationship" data-from="Animal" data-to="Cat" role="graphics-symbol" aria-roledescription="relation" aria-label="Cat to Animal" />
+<path d="M198.42 150.01 C199.48 156.53, 200.07 162.77, 198.48 167.7 M198.28 166.1 C215.76 168.08, 228.09 169.06, 261.02 167.18 M260.57 167.08 C259.23 176.2, 260 185.86, 258.89 209.26" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
 <g class="class-node" data-id="Animal" data-label="Animal" data-role="class-box">
-  <path d="M60.301,38.52 L179.928,41.27 L180.69,148.181 L61.205,149.355 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="class:Animal:box" data-role="class-box" />
-  <path d="M60.301,38.52 L179.928,41.27 L180.69,148.181 L61.205,149.355 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
-  <path d="M61.07 41.4 C94.13 39.45, 125.48 40.69, 179.75 38.69 M179.79 39.89 C179.13 66.64, 179.5 92.75, 181.47 149.08 M181.19 148.6 C152.66 147.63, 127.59 147.74, 60.55 150.61 M59.82 149.32 C59.05 109.85, 58.81 74.98, 59.24 41.01" fill="none" stroke="#5a564e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M60,40 H180 V72.9 H60 Z" fill="#f3f1ec" fill-opacity="0.3" stroke="#f3f1ec" stroke-width="1.4" stroke-opacity="0.34" />
-  <path d="M59.62 39.89 C88.2 38.63, 119.55 40.64, 180.34 38.7 M181.44 38.6 C180.15 48.86, 180.16 57.66, 180.66 71.85 M179.14 74.3 C134.07 75.27, 86.36 74.83, 58.56 72.68 M60.96 71.14 C58.5 62.23, 61.46 50.36, 59.16 38.47" fill="none" stroke="#5a564e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="120" y="56.45" text-anchor="middle" font-size="13" font-weight="700" fill="#31302c" data-prepared-text="true" dy="4.55" textLength="42.51" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Animal</text>
-  <line x1="60" y1="72.9" x2="180" y2="72.9" stroke="#5a564e" stroke-width="0.75" />
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="68" y="86.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:name" data-role="member" data-prepared-text="true" dy="3.85" textLength="79.2" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#31302c">+</tspan><tspan fill="#5e5d58">String name</tspan></text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="68" y="106.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:age" data-role="member" data-prepared-text="true" dy="3.85" textLength="52.8" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#31302c">+</tspan><tspan fill="#5e5d58">int age</tspan></text>
-  <line x1="60" y1="120.9" x2="180" y2="120.9" stroke="#5a564e" stroke-width="0.75" />
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="68" y="134.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:eat" data-role="member" data-prepared-text="true" dy="3.85" textLength="46.2" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#61605c">+ </tspan><tspan fill="#5e5d58">eat()</tspan></text>
+  <path d="M120.301,38.52 L239.928,41.27 L240.69,148.181 L121.205,149.355 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="class:Animal:box" data-role="class-box" />
+  <path d="M120.301,38.52 L239.928,41.27 L240.69,148.181 L121.205,149.355 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
+  <path d="M121.07 41.4 C154.13 39.45, 185.48 40.69, 239.75 38.69 M239.79 39.89 C239.13 66.64, 239.5 92.75, 241.47 149.08 M241.19 148.6 C212.66 147.63, 187.59 147.74, 120.55 150.61 M119.82 149.32 C119.05 109.85, 118.81 74.98, 119.24 41.01" fill="none" stroke="#5a564e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M120,40 H240 V72.9 H120 Z" fill="#f3f1ec" fill-opacity="0.3" stroke="#f3f1ec" stroke-width="1.4" stroke-opacity="0.34" />
+  <path d="M119.62 39.89 C148.2 38.63, 179.55 40.64, 240.34 38.7 M241.44 38.6 C240.15 48.86, 240.16 57.66, 240.66 71.85 M239.14 74.3 C194.07 75.27, 146.36 74.83, 118.56 72.68 M120.96 71.14 C118.5 62.23, 121.46 50.36, 119.16 38.47" fill="none" stroke="#5a564e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="180" y="56.45" text-anchor="middle" font-size="13" font-weight="700" fill="#31302c" data-prepared-text="true" dy="4.55" textLength="42.51" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Animal</text>
+  <line x1="120" y1="72.9" x2="240" y2="72.9" stroke="#5a564e" stroke-width="0.75" />
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="128" y="86.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:name" data-role="member" data-prepared-text="true" dy="3.85" textLength="79.2" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#31302c">+</tspan><tspan fill="#5e5d58">String name</tspan></text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="128" y="106.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:age" data-role="member" data-prepared-text="true" dy="3.85" textLength="52.8" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#31302c">+</tspan><tspan fill="#5e5d58">int age</tspan></text>
+  <line x1="120" y1="120.9" x2="240" y2="120.9" stroke="#5a564e" stroke-width="0.75" />
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="128" y="134.9" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Animal:eat" data-role="member" data-prepared-text="true" dy="3.85" textLength="46.2" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#61605c">+ </tspan><tspan fill="#5e5d58">eat()</tspan></text>
 </g>
 <g class="class-node" data-id="Dog" data-label="Dog" data-role="class-box">
   <path d="M38.693,210.276 L159.59,210.244 L161.151,277.485 L38.53,277.453 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="class:Dog:box" data-role="class-box" />
@@ -75,8 +75,8 @@
   <line x1="200" y1="249.8" x2="320" y2="249.8" stroke="#5a564e" stroke-width="0.75" />
   <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="208" y="263.8" class="mono" text-anchor="start" font-size="11" font-weight="400" fill="#5e5d58" data-id="member:Cat:meow" data-role="member" data-prepared-text="true" dy="3.85" textLength="52.8" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"><tspan fill="#61605c">+ </tspan><tspan fill="#5e5d58">meow()</tspan></text>
 </g>
-<polyline class="class-marker-overlay" aria-hidden="true" points="100,148.9 100,208.9" fill="none" stroke="#4d4a44" stroke-opacity="0" stroke-width="1" marker-start="url(#cls-inherit)" pointer-events="none" data-relationship="marker-carrier" data-direction="reverse" />
-<polyline class="class-marker-overlay" aria-hidden="true" points="140,148.9 140,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-opacity="0" stroke-width="1" marker-start="url(#cls-inherit)" pointer-events="none" data-relationship="marker-carrier" data-direction="reverse" />
+<polyline class="class-marker-overlay" aria-hidden="true" points="160,148.9 160,167.9 100,167.9 100,208.9" fill="none" stroke="#4d4a44" stroke-opacity="0" stroke-width="1" marker-start="url(#cls-inherit)" pointer-events="none" data-relationship="marker-carrier" data-direction="reverse" />
+<polyline class="class-marker-overlay" aria-hidden="true" points="200,148.9 200,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-opacity="0" stroke-width="1" marker-start="url(#cls-inherit)" pointer-events="none" data-relationship="marker-carrier" data-direction="reverse" />
 
 
 </svg>
