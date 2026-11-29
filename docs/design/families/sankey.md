@@ -105,7 +105,12 @@ it.
 
 ## Terminal
 
-`src/ascii/sankey.ts` renders a grouped flow list — one section per node
-with outgoing flows, value column, and value-proportional bars — in both
-Unicode and ASCII charsets, colored with the same categorical palette as
+`src/ascii/sankey.ts` renders a grouped flow list in first-appearance order.
+Each node heading shows the larger of its incoming and outgoing sums, including
+the incoming total at a sink. Beneath each heading, one branch per outgoing CSV
+row shows its own weight and proportional bar in source order. With
+`showValues: false`, the list keeps the branches and bars and omits numeric
+columns and sink-only headings. A visible total beyond the finite number range
+raises an error naming the node. Hidden values still allow the individual
+finite flows to render. Unicode and ASCII use the same categorical palette as
 the SVG.
