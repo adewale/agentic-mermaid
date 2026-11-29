@@ -59,6 +59,8 @@ export function applyAdvancedOptionsJson() {
 
 
 export function readConfig() {
+  // This commits a settings action; hydration and automatic fitting skip it.
+  ++ui.editorIntentVersion;
   // Preserve non-control render options restored from examples/share links
   // (notably Style + Palette stacks and xychart interactivity) while the
   // settings form owns only the visible color/font/layout fields.
@@ -227,6 +229,7 @@ if (fitLabelsControl) {
   state.fitLabelsToPane = safeLocalStorageGet('bm-editor-fit-labels') === 'true';
   fitLabelsControl.checked = state.fitLabelsToPane;
   fitLabelsControl.addEventListener('change', function() {
+    ++ui.editorIntentVersion;
     state.fitLabelsToPane = fitLabelsControl.checked;
     safeLocalStorageSet('bm-editor-fit-labels', String(state.fitLabelsToPane));
     scheduleRender(0);
