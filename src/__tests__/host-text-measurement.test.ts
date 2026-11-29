@@ -155,6 +155,7 @@ describe('trusted host pixel measurement profiles', () => {
   test.each([
     { family: 'Flowchart direct', source: 'flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nstyle A font-family:Share Tech Mono' },
     { family: 'Flowchart classes', source: 'flowchart TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:Share Tech Mono\nclass A local' },
+    { family: 'Swimlane direct', source: 'swimlane-beta LR\nsubgraph lane[Team]\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nend\nstyle A font-family:Share Tech Mono' },
     { family: 'Agentflow classes', source: 'agentflow-beta TB\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:Share Tech Mono\nclass A local' },
     { family: 'State classes with numeric shape styles', source: 'stateDiagram-v2\nA: IIIIIIIIIIIIIIII\nB: IIIIIIIIIIIIIIII\nA --> B\nclassDef local font-family:Share Tech Mono,rx:9,stroke-dasharray:3 2\nclass A local' },
     { family: 'State direct with numeric shape styles', source: 'stateDiagram-v2\nA: IIIIIIIIIIIIIIII\nB: IIIIIIIIIIIIIIII\nA --> B\nclassDef local font-family:Inter\nclass A local\nstyle A font-family:Share Tech Mono,rx:9,stroke-dasharray:3 2' },
@@ -228,6 +229,7 @@ describe('trusted host pixel measurement profiles', () => {
     ['Flowchart', 'flowchart TB\nA[HHHiiii] --> B[HHHiiii]'],
     ['State', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B'],
     ['Agentflow', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]'],
+    ['Swimlane', 'swimlane-beta LR\nsubgraph lane[Team]\nA[HHHiiii] --> B[HHHiiii]\nend'],
     ['Usecase', 'usecase-beta\nA("HHHiiii")\nB("HHHiiii")\nA --> B'],
   ])('%s local CSS values inherit captured diagram metrics or disclose a bounded projection', (_family, base) => {
     for (const value of ['inherit', 'unset', 'revert', 'revert-layer', 'var(--font)', 'var(--font, Caveat)', 'initial', 'var(--external-font)']) {
@@ -246,6 +248,29 @@ describe('trusted host pixel measurement profiles', () => {
       expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
       const checked = verifyMermaid(source, { renderOptions: { font: 'Share Tech Mono' } })
       expect(checked.warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection')).toBe(value === 'initial' || value === 'var(--external-font)')
+    }
+  })
+
+  test('baseline-admitted literal family spellings retain source and neighboring paint with an explicit projection', () => {
+    const slash = String.fromCharCode(92)
+    const values = [`Foo${slash.repeat(2)}`, `Foo${slash.repeat(2)}Family`, `Foo${slash} Font`, `F${slash}6f o`, 'École', "'日本語'", 'var(--external, École)', `var(--external, var(--other, Foo${slash.repeat(2)}))`, `var(--font, Foo${slash.repeat(2)})`, 'var(--external, var(--font, École))']
+    const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 17 : 3)) })
+    for (const base of ['flowchart TB\nA[HHHiiii] --> B[HHHiiii]', 'agentflow-beta TB\nA[HHHiiii] --> B[HHHiiii]', 'stateDiagram-v2\nA: HHHiiii\nB: HHHiiii\nA --> B']) {
+      for (const family of values) for (const directive of [`style A font-family:${family},fill:red`, `classDef local font-family:${family},fill:red\nclass A local`]) {
+        const source = `${base}\n${directive}`
+        const parsed = parseRegisteredMermaid(source)
+        if (!parsed.ok) throw Error('Expected retained literal font data')
+        const before = structuredClone(parsed.value.body)
+        for (const input of [source, parsed.value, serializeMermaid(parsed.value)]) {
+          const result = renderer.renderMermaidSVGWithReceipt(input, { font: 'Share Tech Mono' })
+          expect(result.svg.match(/textLength="119"/g)).toHaveLength(2)
+          expect(result.svg).toMatch(/fill="(?:red|#ff0000)"/)
+          expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+          const projected = verifyMermaid(input).warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'local_font_projection' && warning.node === 'A')
+          expect(projected).toBe(!["var(--external, var(--font, École))", `var(--font, Foo${slash.repeat(2)})`].includes(family))
+        }
+        expect(parsed.value.body).toEqual(before)
+      }
     }
   })
 

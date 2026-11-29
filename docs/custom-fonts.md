@@ -105,7 +105,7 @@ family is installed, present under `fontDirs`, or available to a browser.
 
 ## Per-node graph labels
 
-Flowchart, State, Agentflow and Usecase labels can select a local family through
+Flowchart, State, Agentflow, Swimlane and Usecase labels can select a local family through
 an authored `style` or an explicitly assigned `classDef`:
 
 ```mermaid
@@ -149,7 +149,10 @@ Relative `inherit`, `unset`, `revert` and `revert-layer`, and the renderer-owned
 whole `var(--font)` reference, use the captured diagram font. A whole external
 `var()` reference with a concrete fallback uses that fallback before layout;
 nested fallbacks are supported. The source keeps its authored declarations.
-An unsupplied external variable, platform-defined `initial`, or another safe
+Unicode/escaped literal family spellings outside the existing portable emission
+grammar also retain source and use this explicit projection; they are not
+decoded or emitted as CSS. An unsupplied external variable, platform-defined
+`initial`, or another safe
 font expression that needs host CSS projects to the diagram font, and `verify`
 reports `UNSUPPORTED_SYNTAX` with `local_font_projection`. Use a concrete family
 or fallback when those host semantics matter. External stylesheets and later

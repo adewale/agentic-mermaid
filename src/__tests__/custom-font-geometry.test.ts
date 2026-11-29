@@ -144,7 +144,7 @@ describe('deterministic custom-font geometry', () => {
 A[Latin] --> B[Other]
 style A font-family:Missing Font\, Inter`
     expect(renderMermaidSVG(source)).toContain('font-family="Missing Font, Inter"')
-    for (const value of ['url(remote-font)', 'expression(font)']) {
+    for (const value of ['url(remote-font)', 'expression(font)', 'Foo(Bar)', 'var(--font, Foo(Bar))', String.raw`u\72l(remote-font)`, String.raw`expre\73sion(font)`]) {
       const invalid = `flowchart TB\nA[Label]\nstyle A font-family:${value}`
       expect(() => renderMermaidSVG(invalid)).toThrow('font-family')
       expect(verifyMermaid(invalid).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('font-family') })]))
