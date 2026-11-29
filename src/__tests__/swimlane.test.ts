@@ -155,6 +155,28 @@ test('the bare swimlane header draws lanes, warns, and serializes as swimlane-be
   expect(verifyMermaid(preserved).warnings).toContainEqual(expect.objectContaining({ syntax: 'swimlane_bare_header', line: 1 }))
 })
 
+// Mermaid's `swimlane` config section: a value asking for what is drawn
+// anyway is silent, `theme` chooses the theme, and every other value is named.
+test.each([
+  ['automaticLaneOrdering: false', false], ['automaticLaneOrdering: true', true],
+  ['layout: swimlane', false], ['layout: dagre', true],
+  ['lineHops: false', false], ['lineHops: gap', true],
+  ['look: classic', false], ['look: handDrawn', true],
+  ['ignoreCrossLaneEdges: false', true], ['optimizeRanksByCrossings: true', true],
+  ['theme: dark', false], ['theme: drak', true],
+])('Swimlane config %s is honoured or named', (entry, named) => {
+  const key = entry.split(':')[0]!
+  const warnings = verifyMermaid(`---\nconfig:\n  swimlane:\n    ${entry}\n---\nswimlane-beta LR\nsubgraph A\n  a[x]\nend\nsubgraph B\n  b[y]\nend\na --> b`).warnings
+  expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG' && 'field' in warning && warning.field === `swimlane.${key}`).length).toBe(named ? 1 : 0)
+})
+
+test('swimlane.theme themes a Swimlane diagram as a top-level theme does', () => {
+  const body = 'swimlane-beta LR\nsubgraph A\n  a[x]\nend'
+  const scoped = renderMermaidSVG(`---\nconfig:\n  swimlane:\n    theme: dark\n---\n${body}`, { embedFontImport: false })
+  expect(scoped).toBe(renderMermaidSVG(`---\nconfig:\n  theme: dark\n---\n${body}`, { embedFontImport: false }))
+  expect(scoped).not.toBe(renderMermaidSVG(body, { embedFontImport: false }))
+})
+
 /** Length two orthogonal polylines draw along the same line. */
 function sharedInk(a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[]): number {
   let shared = 0

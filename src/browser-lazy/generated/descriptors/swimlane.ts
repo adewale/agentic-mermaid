@@ -24,15 +24,6 @@ const descriptorData = Object.freeze({
       "look",
       "optimizeRanksByCrossings",
       "theme"
-    ],
-    "noopKeys": [
-      "automaticLaneOrdering",
-      "ignoreCrossLaneEdges",
-      "layout",
-      "lineHops",
-      "look",
-      "optimizeRanksByCrossings",
-      "theme"
     ]
   },
   "identity": {

@@ -7,10 +7,15 @@ import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { layoutSwimlane } from '../swimlane/layout.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+import { diagnoseSwimlaneConfig, swimlaneThemeColors } from '../swimlane/config.ts'
 
 export const SWIMLANE_SVG_HOOKS = {
   statementEnds: flowchartStatementEnds,
-  normalizeRequest: ctx => ({ renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions) }),
+  configDiagnostics: diagnoseSwimlaneConfig,
+  normalizeRequest: ctx => {
+    const colors = swimlaneThemeColors(ctx.source.config, ctx.renderOptions, ctx.colors.font)
+    return { renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions), ...(colors ? { appearance: { colors } } : {}) }
+  },
   layout: ctx => {
     const graph = parseSwimlaneRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody)
     checkAllGraphAuthoredStyles(graph)

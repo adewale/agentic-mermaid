@@ -1485,7 +1485,9 @@ gitGraph LR:
     editorDiagramType: 'Swimlane', editorLabel: 'Swimlane workflow',
     editorDescription: 'Responsibility lanes with source-ordered tasks and directed connections.',
     editorExampleId: 'swimlane-workflow', editorGlyph: 'SL',
-    config: { section: 'swimlane', keys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'], noopKeys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'] },
+    // Each key is honoured, or named by the family's config diagnostics
+    // (src/swimlane/config.ts) when its value asks for what is not drawn.
+    config: { section: 'swimlane', keys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'] },
     semanticChannels: [], detect: familyDetection.detectsSwimlaneFamily,
     sceneRoles: [
       nativeSceneRole('prelude', 'document'), nativeSceneRole('title', 'text'),

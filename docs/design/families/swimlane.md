@@ -19,6 +19,14 @@ its authors meant (mermaid#7822); Mermaid 12.2.0 rejects it, so `verify`
 reports `UNSUPPORTED_SYNTAX` (`swimlane_bare_header`) and canonical output
 writes `swimlane-beta`. See [divergences](../../project/divergences.md).
 
+Mermaid's `swimlane` config section is honoured where it can be:
+`swimlane.theme` themes the diagram, and values that ask for what is drawn
+anyway (`automaticLaneOrdering: false`, `layout: swimlane`, `lineHops: false`,
+`look: classic`) are silent. `verify` names every other value with
+`INEFFECTIVE_CONFIG`: lanes keep their written order, crossings get no hops,
+and Mermaid's ranker knobs (`ignoreCrossLaneEdges`,
+`optimizeRanksByCrossings`) do not apply, since steps follow the authored flow.
+
 ## Placement and limitations
 
 The authored direction is the flow. Lanes are bands across it, stacked in
