@@ -114,7 +114,19 @@ function shiftedEndpointPoints(edge: PositionedEdge, horizontal: boolean, source
     const point = projected[index]!, neighbor = projected[adjacent]!
     const shaft = Math.abs(neighbor[main] - point[main])
     point[main] += delta
-    if (neighbor[main] === point[main] - delta) { neighbor[main] += delta; continue }
+    if (neighbor[main] === point[main] - delta) {
+      // An end entering across the snap axis (a side entry into a member of
+      // a group laid out the other way) moves its whole straight run, up to
+      // the turn before it: frankenmermaid#14's arrivals into CHANNELS keep
+      // a point on the group border, beyond which the run would turn diagonal.
+      const step = index === 0 ? 1 : -1
+      neighbor[main] += delta
+      for (let k = adjacent + step; k > 0 && k < projected.length - 1 && projected[k]![main] === point[main] - delta && !carried.has(k); k += step) {
+        projected[k]![main] += delta
+        carried.add(k)
+      }
+      continue
+    }
     // A terminal shaft along the flow would shrink by the snap. When that
     // leaves it shorter than the clearance, the elbow and the run across the
     // flow before it move with the node, so the shaft keeps its length; the
