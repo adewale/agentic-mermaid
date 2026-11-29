@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'bun:test'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseTimelineDiagram } from '../timeline/parser.ts'
+import { renderMermaidSVG } from '../agent/core.ts'
 
 function parse(text: string) {
   return parseTimelineDiagram(normalizeMermaidSource(text).lines)
@@ -123,6 +124,27 @@ describe('parseTimelineDiagram', () => {
     expect(diagram.sections[0]!.label).toBe('Product\nWork')
     expect(diagram.sections[0]!.periods[0]!.label).toBe('2024\nQ1')
     expect(diagram.sections[0]!.periods[0]!.events[0]!.text).toBe('Soft\nlaunch')
+  })
+
+  // Official timeline.md#3 and #4 leave blanks around their breaks; read as
+  // line text they started every second line of a left-aligned card one
+  // blank to the right, and gave section titles a trailing blank.
+  it('drops the blanks around a break, in parsed text and drawn lines', () => {
+    const source = `timeline
+      section 2023 Q1 <br> Release Personal Tier
+        6000 BC : Sea levels rise and Britain becomes an island.<br> The people who live here are hunter-gatherers.
+        2300 BC : People arrive from Europe and settle in Britain. <br>They bring farming and metalworking.
+        Bullet 3 : sub-point <br> 3a`
+    const diagram = parse(source)
+    expect(diagram.sections[0]!.label).toBe('2023 Q1\nRelease Personal Tier')
+    expect(diagram.sections[0]!.periods.map(period => period.events[0]!.text)).toEqual([
+      'Sea levels rise and Britain becomes an island.\nThe people who live here are hunter-gatherers.',
+      'People arrive from Europe and settle in Britain.\nThey bring farming and metalworking.',
+      'sub-point\n3a',
+    ])
+    const lines = [...renderMermaidSVG(source, { embedFontImport: false }).matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map(match => match[1]!)
+    expect(lines.filter(line => line !== line.trim())).toEqual([])
+    expect(lines).toContain('3a')
   })
 
   it('parses timelines after frontmatter and comment lines are stripped', () => {

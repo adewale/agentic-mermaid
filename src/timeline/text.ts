@@ -9,8 +9,13 @@ export function timelineLexicalLines(lines: readonly string[]): string[] {
   return lines.map(line => toEntityMarkers(line.trimStart()))
 }
 
+/** A break ends one line and starts the next: the blanks an author leaves
+ * around it (`island.<br> The people`) are spacing in the source, not text
+ * that starts or ends a line, so a left-aligned card or a terminal line does
+ * not start one blank to the right. A typed `\n` reads the same way, so a
+ * body's text survives writing (`\n` → `<br>`) and reading back. */
 export function normalizeTimelineBreaks(value: string): string {
-  return value.replace(/<br>/g, '\n')
+  return value.replace(/[ \t]*(?:<br>|\n)[ \t]*/g, '\n')
 }
 
 export function readTimelineText(value: string, role: TimelineTextRole): string {
