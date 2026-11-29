@@ -283,6 +283,15 @@ inner ||--|| ext : links`,
       expect(positioned.groups.map(group => [group.id, group.parentId])).toEqual(model.groups.map(group => [group.id, group.parentId]))
       expect(positioned.relationships.map(relation => [relation.entity1, relation.entity2, relation.label])).toEqual(model.relationships.map(relation => [relation.entity1, relation.entity2, relation.label]))
       const byId = new Map([...positioned.entities, ...positioned.groups].map(box => [box.id, box]))
+      // A frame ELK never saw keeps each non-member card or frame a sibling
+      // gap away, so nothing outside a group reads as attached to it.
+      const parentOf = new Map<string, string | undefined>([...positioned.entities.map(entity => [entity.id, entity.groupId] as const), ...positioned.groups.map(group => [group.id, group.parentId] as const)])
+      const within = (group: string, id: string): boolean => { for (let at = parentOf.get(id); at !== undefined; at = parentOf.get(at)) if (at === group) return true; return false }
+      for (const frame of positioned.groups) for (const other of [...positioned.entities, ...positioned.groups]) {
+        if (other.id === frame.id || within(frame.id, other.id) || within(other.id, frame.id)) continue
+        const gap = Math.max(other.x - frame.x - frame.width, frame.x - other.x - other.width, other.y - frame.y - frame.height, frame.y - other.y - other.height)
+        expect({ frame: frame.id, other: other.id, clear: gap >= 20 - 0.01 }).toEqual({ frame: frame.id, other: other.id, clear: true })
+      }
       const routeObstacles = [...positioned.entities.map(box => ({ box, header: false })), ...positioned.groups.map(group => ({ box: { ...group, height: group.headerHeight }, header: true }))]
       const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
       const labelBoxes: { x: number; y: number; width: number; height: number }[] = []

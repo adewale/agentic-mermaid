@@ -1137,7 +1137,9 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
 function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], style: ResolvedRenderStyle, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap = 20, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErInkBox> = new Map()): boolean {
   if (groups.length === 0) return false
   type Box = { x: number; y: number; width: number; height: number }
-  type Item = { box: Box; ids: Set<string>; move: (dx: number, dy: number) => void }
+  // A group item's box is its drawn frame, which ELK never saw: it keeps
+  // every non-member at least the sibling gap away, like a card does.
+  type Item = { box: Box; ids: Set<string>; move: (dx: number, dy: number) => void; frame?: true }
   const byId = new Map(groups.map(group => [group.id, group]))
   const modelById = new Map(diagram.groups.map(group => [group.id, group]))
   const children = new Map<string | undefined, typeof groups>()
@@ -1303,7 +1305,8 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
           const mainSpan = horizontal ? 'width' : 'height'
           const mainOverlap = Math.min(item.box[main] + item.box[mainSpan], other.box[main] + other.box[mainSpan]) - Math.max(item.box[main], other.box[main])
           const crossOverlap = Math.min(item.box[cross] + item.box[span], other.box[cross] + other.box[span]) - Math.max(item.box[cross], other.box[cross])
-          if ((mainOverlap > 0.5 || glyphCollision || reserved && mainOverlap > -reserved.main && reserved.indices.some(needsSpace)) && crossOverlap > -Math.max(clearance, siblingGap > 20 ? siblingGap : 0) + 0.5) {
+          const frameGap = item.frame || other.frame ? siblingGap : 0
+          if ((mainOverlap > 0.5 - frameGap || glyphCollision || reserved && mainOverlap > -reserved.main && reserved.indices.some(needsSpace)) && crossOverlap > -Math.max(clearance, frameGap, siblingGap > 20 ? siblingGap : 0) + 0.5) {
             delta = Math.max(delta, other.box[cross] + other.box[span] + Math.max(siblingGap, clearance) - item.box[cross])
           }
         }
@@ -1348,7 +1351,7 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     }
     const items: Item[] = [
       ...components,
-      ...childGroups.map(group => ({ box: group, ids: idsWithin(group), move: (dx: number, dy: number) => moveGroup(group, dx, dy) })),
+      ...childGroups.map(group => ({ box: group, ids: idsWithin(group), move: (dx: number, dy: number) => moveGroup(group, dx, dy), frame: true as const })),
     ]
     pack(items, direction)
     if (parent === undefined || items.length === 0) return

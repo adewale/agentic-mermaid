@@ -117,6 +117,12 @@ The former bench exclusion
 (`local-verify-gap`, tracked by #103) has been converted to an imported case
 per its `convert-to-case` target.
 
+Native group frames are derived after ELK places the entities, so ELK never
+spaces anything against them. Compound packing (`separateErCompounds`) keeps
+every non-member card or frame at least the sibling gap (20px) outside a
+frame on both axes; a card that merely touches a group it does not belong to
+read as one of its members (official ER example #14).
+
 ## Styling, ordered preservation, and terminal clearance
 
 Entity `:::class` suffixes no longer alter semantic identity or create phantom
