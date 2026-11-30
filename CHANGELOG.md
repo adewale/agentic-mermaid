@@ -269,16 +269,17 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   never resvg's whole system set. A diagram whose text the bundled faces
   cover therefore loads no system font and keeps identical bytes on every
   host, and generic families still resolve to bundled Inter.
-  `loadSystemFonts` now defaults to `true` and records whether fallback was
-  allowed; `loadSystemFonts: false` (CLI `--no-system-fonts`, new) keeps the
-  previous bundled-only output and is the setting for golden tests. An
-  explicit `loadSystemFonts: true` (`--system-fonts`) no longer loads every
-  installed face, so installed families no longer satisfy family requests;
-  put such faces in `fontDirs`. Runtime provenance lists `'system-fonts'` and
-  `host-dependent` only when a system file was loaded. `PNG_FONT_COVERAGE`
-  warns only for characters that neither the bundled, caller nor installed
-  fonts draw. PNG receipts now record `loadSystemFonts: true` by default on
-  every substrate.
+  `loadSystemFonts: false` (CLI `--no-system-fonts`, new) keeps the previous
+  bundled-only output and is the setting for golden tests. An explicit
+  `loadSystemFonts: true` (`--system-fonts`) still loads every installed
+  font, so a diagram can name an installed family, with host-dependent output.
+  Runtime provenance lists `'system-fonts'` and `host-dependent` only when a
+  system file was loaded. `PNG_FONT_COVERAGE` warns only for characters that
+  neither the bundled, caller nor installed fonts draw. PNG receipts gain
+  `fonts.systemFonts` (`'fallback'`, `'all'` or `'none'`, from an omitted,
+  `true` or `false` `loadSystemFonts`); `fonts.loadSystemFonts` is now `true`
+  unless it is `'none'`. Portable substrates record `'fallback'`, so native,
+  browser and hosted renders keep sharing one receipt per request.
 
 - The local stdio MCP `execute` tool now reports failures in the same envelope
   as the hosted server: `{ ok: false, error: { code, message }, logs }` instead

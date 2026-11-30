@@ -39,7 +39,7 @@ Flags:
   --seed <N>             Re-roll ink wobble of styled looks (never layout)
   --font-dirs <DIRS>     For render png: extra font directories, comma-separated (CJK coverage)
   --no-system-fonts      For render png: bundled/--font-dirs faces only (host-independent bytes)
-  --system-fonts         For render png: OS fonts draw glyphs bundled faces lack (the default)
+  --system-fonts         For render png: load every OS font, so diagrams can name installed families
   --suppress <CODES>     For verify: comma-separated WarningCodes to suppress
   --label-cap <N>        For verify: LABEL_OVERFLOW char cap (default 40)
   --certificates         For render --format layout: include route/family certificates
@@ -91,7 +91,8 @@ ${cliRenderFormatHelpLines()}
   --no-system-fonts PNG only: draw with bundled and --font-dirs faces only, so
                     the bytes never depend on the host's fonts. By default an
                     installed font draws only glyphs no bundled face covers
-  --system-fonts    PNG only: the default, spelled explicitly
+  --system-fonts    PNG only: load every installed font, so a diagram can name
+                    an installed family (output depends on the host)
   --security strict Enforce the strict SVG output-security policy
   --gantt-today <DATE> Gantt only: draw the today marker at DATE (in the
                     diagram's dateFormat or ISO YYYY-MM-DD); rendering never

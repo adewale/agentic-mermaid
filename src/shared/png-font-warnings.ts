@@ -24,13 +24,14 @@ export interface PngRasterResult {
 
 export interface PngFontWarningOptions {
   /**
-   * How system fonts entered the coverage check: `loaded` when system
-   * fallback was allowed and the installed set was checked, `unknown` when it
-   * was allowed but the installed set cannot be enumerated (none was used),
-   * `not-loaded` when it was disabled or the substrate has none. Omitted
-   * means `not-loaded`.
+   * How system fonts entered the coverage check: `loaded` when they could
+   * draw text and the installed set was checked, `unknown` when every
+   * installed font was loaded but the set cannot be reproduced (the outcome
+   * is machine-dependent), `unavailable` when fallback was allowed but the
+   * installed set cannot be enumerated (none was used), `not-loaded` when
+   * they were disabled or the substrate has none. Omitted means `not-loaded`.
    */
-  readonly systemFonts?: 'loaded' | 'unknown' | 'not-loaded'
+  readonly systemFonts?: 'loaded' | 'unknown' | 'unavailable' | 'not-loaded'
   /** Scripts an installed system font would cover had fallback been allowed. */
   readonly coveredBySystemFonts?: ReadonlySet<string>
 }
@@ -42,9 +43,11 @@ export function buildPngFontWarnings(
   return uncovered.map(({ script, chars }) => {
     const examples = chars.slice(0, 5).join(' ')
     const sources = options.systemFonts === 'loaded' ? 'bundled, caller-provided or installed system' : 'known loaded'
-    const unenumerated = options.systemFonts === 'unknown'
+    const unenumerated = options.systemFonts === 'unavailable'
       ? ' Installed system fonts cannot be enumerated on this platform, so none were used.'
-      : ''
+      : options.systemFonts === 'unknown'
+        ? ' They are absent from bundled/caller-provided fonts; an installed system font may cover them, so final shaping is machine-dependent.'
+        : ''
     const colorEmoji = script === 'emoji'
       ? ' The rasterizer draws outline glyphs only, so color-bitmap emoji fonts (such as Noto Color Emoji) do not count; use a monochrome outline face. Bundled Noto Emoji covers standard emoji.'
       : ''

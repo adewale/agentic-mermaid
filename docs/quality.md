@@ -317,9 +317,9 @@ Loop 8 added PNG export via `@resvg/resvg-js` (pinned exact `2.6.2`,
 napi-rs native build). The rasterizer choice was hardened by the Loop 8
 critic pass:
 
-- resvg's own system-font scan is never used — fontconfig differs between
-  OSes and CI images, and every installed face could then answer family
-  queries. By default the renderer loads only the installed files that cover
+- resvg's own system-font scan runs only for an explicit
+  `loadSystemFonts: true` — fontconfig differs between OSes and CI images,
+  and every installed face can then answer family queries. By default the renderer loads only the installed files that cover
   characters no bundled or `fontDirs` face covers, after the bundled faces,
   so text the bundled faces cover keeps identical bytes on every host. PNGs
   whose text needs such a file depend on the host's fonts, and their runtime

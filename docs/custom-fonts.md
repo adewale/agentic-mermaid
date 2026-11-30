@@ -346,10 +346,17 @@ this order:
 4. Noto Emoji, a monochrome outline emoji face, as the last bundled fallback.
 5. Any directories supplied through `fontDirs`.
 6. Installed system font files, only for characters that none of the faces
-   above covers. Pass `loadSystemFonts: false` to skip this step.
+   above covers. Pass `loadSystemFonts: false` to skip this step, or
+   `loadSystemFonts: true` to load every installed font instead.
 
-The CLI equivalents are `--font-dirs <dir[,dir...]>` and `--no-system-fonts`
-(`--system-fonts` spells the default).
+The CLI equivalents are `--font-dirs <dir[,dir...]>`, `--no-system-fonts` and
+`--system-fonts`.
+
+| `loadSystemFonts` | Installed fonts loaded | Receipt `fonts.systemFonts` |
+|---|---|---|
+| omitted (default) | only files covering characters no bundled or `fontDirs` face covers | `'fallback'` |
+| `true` / `--system-fonts` | every installed font, after the bundled and `fontDirs` faces; a diagram can name an installed family, and the output depends on the host | `'all'` |
+| `false` / `--no-system-fonts` | none | `'none'` |
 
 For a character the requested family lacks, the rasterizer falls back to the
 first loaded face whose character map contains it. It draws outline glyphs
@@ -365,8 +372,8 @@ to the faces installed on the host, such as CJK on a machine with Noto Sans
 CJK, PingFang or Microsoft YaHei. Before rasterizing, the renderer reads the
 character maps of the installed fonts (fontconfig's directories on Linux, the
 standard font folders on macOS and Windows) and loads only the files it needs
-for those characters, after every bundled and caller face. It never loads the
-rest of the system set, so an installed face can neither answer a family
+for those characters, after every bundled and caller face. It loads no other
+installed font, so by default an installed face can neither answer a family
 request nor stand in for a generic family. `serif`, `sans-serif`,
 `monospace`, `cursive` and `fantasy` all resolve to bundled Inter.
 
@@ -378,10 +385,11 @@ As a result:
   'content-addressed'`.
 - When a system file is loaded, the PNG runtime provenance lists
   `'system-fonts'` in `fontSources` and reports `reproducibility:
-  'host-dependent'`. The request receipt does not change: `loadSystemFonts`
-  there records whether fallback was allowed (`true` unless a native caller
-  passes `false`; portable substrates always record `true`), and every
-  substrate shares one receipt for one request.
+  'host-dependent'`. The request receipt records the policy, not the fonts
+  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`, and
+  `fonts.loadSystemFonts` is `true` unless it is `'none'`. Portable
+  substrates record `'fallback'`, so every substrate shares one receipt for
+  one request.
 - The bytes for characters outside the bundled set depend on the host's fonts.
   Render golden tests and other reproducible artifacts with
   `loadSystemFonts: false` (`--no-system-fonts`), with any extra faces in a
@@ -431,8 +439,9 @@ the Style's `font` value — normally the first family in its stack. Supply the
 weights the diagram uses; Agentic Mermaid commonly emits 400, 500, 600, and
 700. If an unbundled requested family cannot be resolved, PNG rasterization
 uses Inter, with the other bundled faces available for per-glyph fallback.
-Installed system fonts never satisfy a family request: put the face in a
-`fontDirs` directory.
+By default installed system fonts never satisfy a family request: put the
+face in a `fontDirs` directory, or pass `loadSystemFonts: true` to load every
+installed font at the cost of host-dependent output.
 
 ## Diagnostics and layout limits
 

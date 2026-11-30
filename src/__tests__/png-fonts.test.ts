@@ -327,10 +327,10 @@ function renamedFace(bytes: Uint8Array, family: string): Uint8Array {
 }
 
 describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
-  test('text the bundled faces cover renders the same bytes whatever system fonts are installed', () => {
+  test('by default installed families answer no family request; an explicit true lets them', () => {
     // The raster mono stack names JetBrains Mono before bundled Share Tech
-    // Mono, so an installed face of that family would capture member text if
-    // system faces could answer family queries.
+    // Mono, so an installed face of that family captures member text whenever
+    // system faces can answer family queries.
     const decoys = temp.dir('am-decoy-fonts-')
     writeFileSync(join(decoys, 'decoy.ttf'), renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'JetBrains Mono'))
     const source = 'classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }\n  Animal <|-- Duck : Hello world'
@@ -339,11 +339,15 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
     }, source)
     // A caller directory does answer family queries: the decoy is a live face.
     expect(renders.decoyDirectory!.sha).not.toBe(renders.bundled!.sha)
-    for (const name of ['auto', 'explicit']) {
-      expect(renders[name]!.sha, name).toBe(renders.bundled!.sha)
-      expect(renders[name]!.fontSources, name).toEqual(['verified-files'])
-      expect(renders[name]!.reproducibility, name).toBe('content-addressed')
-    }
+    // The default never loads it: text the bundled faces cover is unchanged.
+    expect(renders.auto!.sha).toBe(renders.bundled!.sha)
+    expect(renders.auto!.fontSources).toEqual(['verified-files'])
+    expect(renders.auto!.reproducibility).toBe('content-addressed')
+    // An explicit opt-in loads every installed font, so the diagram gets the
+    // installed family it names, exactly as from a caller directory.
+    expect(renders.explicit!.sha).toBe(renders.decoyDirectory!.sha)
+    expect(renders.explicit!.fontSources).toEqual(['verified-files', 'system-fonts'])
+    expect(renders.explicit!.reproducibility).toBe('host-dependent')
   })
 
   test('without a covering system font the warning is definite and the bytes match the bundled render', () => {

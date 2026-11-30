@@ -10,7 +10,9 @@
 //   cover; resvg's own system-font scan stays off, so fontconfig differences
 //   between OSes and CI images cannot change that text. Only installed files
 //   chosen for glyphs no bundled or caller face covers load after them, and
-//   `loadSystemFonts: false` disables even that.
+//   `loadSystemFonts: false` disables even that. An explicit
+//   `loadSystemFonts: true` restores resvg's full scan so a diagram can name
+//   an installed family.
 // - SVG input rendered with embedFontImport: false so resvg doesn't fetch
 //   from Google Fonts at rasterization time (offline / CSP / sandbox safe).
 // - PNG bytes returned as Uint8Array (runtime-neutral, Code Mode friendly).
@@ -279,7 +281,7 @@ export function renderMermaidPNGWithReceiptForHost(
     svg,
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
-    outputPolicy.fonts.loadSystemFonts,
+    outputPolicy.fonts.systemFonts,
   )
   for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
@@ -291,10 +293,11 @@ export function renderMermaidPNGWithReceiptForHost(
     // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
     fitTo: { mode: 'zoom', value: 1 },
     font: {
-      // resvg's own system scan would load every installed face, all of them
-      // able to answer family queries. Only the chosen fallback files load,
-      // after the bundled files and caller directories.
-      loadSystemFonts: false,
+      // resvg's own system scan loads every installed face, each able to
+      // answer family queries, so it runs only for an explicit
+      // loadSystemFonts: true. By default only the chosen fallback files
+      // load, after the bundled files and caller directories.
+      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
       // These private files were materialized from the exact verified byte
       // snapshots. Explicit caller directories remain a host-controlled input.
       fontFiles: [...bundledFonts.files],
@@ -336,7 +339,7 @@ export function renderMermaidPNGWithReceiptForHost(
     receipt: graphical.receipt,
     runtime: pngNapiRuntimeProvenance({
       callerDirectories: outputPolicy.fonts.callerDirectories,
-      loadSystemFonts: systemFontDirs.length > 0,
+      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
     }),
   }
 }

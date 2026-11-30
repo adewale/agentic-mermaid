@@ -97,7 +97,9 @@ export async function renderMermaidPNGWasm(source: string, opts: RenderOptions &
     background: graphical.rasterBackground,
     fitTo: { mode: 'zoom', value: 1 },
     font: {
-      loadSystemFonts: outputPolicy.fonts.loadSystemFonts,
+      // The Worker has no system fonts; its receipt still records the
+      // portable fallback policy shared with every substrate.
+      loadSystemFonts: false,
       fontBuffers,
       defaultFontFamily: outputPolicy.fonts.defaultFamily,
     },

@@ -16,6 +16,7 @@ import {
   type FallbackCandidate,
   type UncoveredScript,
 } from './font-coverage-core.ts'
+import type { PngSystemFontPolicy } from '../png-contract.ts'
 
 // fontdb 0.14.1 (inside resvg-js 2.6.2) loads exactly these extensions.
 const FONT_EXTENSIONS = new Set(['ttf', 'ttc', 'TTF', 'TTC', 'otf', 'otc', 'OTF', 'OTC'])
@@ -244,11 +245,13 @@ export function systemFontDirectories(platform: NodeJS.Platform = process.platfo
 }
 
 export type SystemFontCoverage =
-  /** System fallback was allowed and the installed system set was checked. */
+  /** System fonts could draw text and the installed set was part of the check. */
   | 'loaded'
-  /** System fallback was allowed, but this platform's set cannot be enumerated, so none was used. */
+  /** Every installed font was loaded, but the set cannot be reproduced here. */
   | 'unknown'
-  /** System fallback was disabled (`loadSystemFonts: false`). */
+  /** Fallback was allowed, but this platform's set cannot be enumerated, so none was used. */
+  | 'unavailable'
+  /** System fonts were disabled (`loadSystemFonts: false`). */
   | 'not-loaded'
 
 export interface PngFontCoverage {
@@ -283,19 +286,21 @@ function systemFontCandidates(directories: readonly string[]): FallbackCandidate
 
 /**
  * Determine glyph coverage from the exact verified bundled buffers and fonts
- * in directories the caller opted into, then choose the installed system font
- * files that draw what they leave uncovered. Those files are loaded after
- * every bundled and caller face, so they only reach scalars no earlier face
- * maps: text the bundled and caller faces cover renders as it would without
- * them, and a render whose text they cover loads no system font at all.
- * With `systemFallback` false nothing is loaded, but the result still names
- * the scripts an installed font would cover, so the warning can say so.
+ * in directories the caller opted into. Under the `fallback` policy, choose
+ * the installed system font files that draw what they leave uncovered. Those
+ * files are loaded after every bundled and caller face, so they only reach
+ * scalars no earlier face maps: text the bundled and caller faces cover
+ * renders as it would without them, and a render whose text they cover loads
+ * no system font at all. Under `all` the rasterizer loads every installed
+ * font itself, after the bundled and caller ones; each scanned directory is
+ * one fallback tier. Under `none` nothing is loaded, but the result still
+ * names the scripts an installed font would cover, so the warning can say so.
  */
 export function assessPngFontCoverage(
   svg: string,
   callerFontDirectories: readonly string[],
   verifiedFontBuffers: readonly Uint8Array[],
-  systemFallback: boolean,
+  policy: PngSystemFontPolicy,
 ): PngFontCoverage {
   // Bundled files load first in a fixed order, then caller directories.
   const loaded: CoverageFaceTiers = [
@@ -304,17 +309,22 @@ export function assessPngFontCoverage(
   ]
   const uncovered = findUncoveredScriptsFromFaceTiers(svg, loaded)
   const none: ReadonlySet<string> = new Set()
-  const systemFonts: SystemFontCoverage = systemFallback ? 'loaded' : 'not-loaded'
+  const systemFonts: SystemFontCoverage = policy === 'none' ? 'not-loaded' : 'loaded'
   if (uncovered.length === 0) return { uncovered, systemFonts, coveredBySystemFonts: none, systemFontFiles: [] }
   const systemDirectories = systemFontDirectories()
   if (systemDirectories === undefined) {
-    return { uncovered, systemFonts: systemFallback ? 'unknown' : 'not-loaded', coveredBySystemFonts: none, systemFontFiles: [] }
+    const unreproduced = policy === 'all' ? 'unknown' : policy === 'fallback' ? 'unavailable' : 'not-loaded'
+    return { uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [] }
+  }
+  if (policy === 'all') {
+    const withAll = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...tiersUnder(systemDirectories)])
+    return { uncovered: withAll, systemFonts, coveredBySystemFonts: none, systemFontFiles: [] }
   }
   const candidates = systemFontCandidates(systemDirectories)
   const chosen = selectFallbackCandidates(svg, loaded, candidates)
   const byFile = new Map(candidates.map(candidate => [candidate.key, candidate.faces]))
   const withSystem = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...chosen.flatMap(file => byFile.get(file)!.map(face => [face]))])
-  if (systemFallback) return { uncovered: withSystem, systemFonts, coveredBySystemFonts: none, systemFontFiles: Object.freeze(chosen) }
+  if (policy === 'fallback') return { uncovered: withSystem, systemFonts, coveredBySystemFonts: none, systemFontFiles: Object.freeze(chosen) }
   const stillUncovered = new Set(withSystem.map(entry => entry.script))
   return {
     uncovered,
