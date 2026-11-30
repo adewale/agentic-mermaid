@@ -95,8 +95,13 @@ every route crosses a lane or nested group border straight through and never
 runs along it, a lane's title rows are crossed, never travelled, and a
 hand-off across further lanes seeks its caption in the lane it joins. A
 terminal cannot turn text, so terminal lane titles stay level, at the top of
-each lane's band across a horizontal flow. Cell geometry, parent regions
-and endpoint-connected handoffs stay the terminal adapter's own.
+each lane's band across a horizontal flow. Across a horizontal flow, hand-offs
+crossing the lanes within one step leave their cards side by side; a card
+whose face carries a captioned run with a run on each side is widened so
+that every two neighbouring runs are as far apart as the widest such caption
+needs to sit between them, a blank cell from both, and the outermost captions
+sit outside the outermost runs. Cell geometry, parent regions and
+endpoint-connected handoffs stay the terminal adapter's own.
 
 ## Executable evidence
 

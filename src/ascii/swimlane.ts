@@ -62,11 +62,37 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   })
   const titleOf = new Map<string, ReturnType<typeof text>>()
   const title = (id: string, label: string) => { let block = titleOf.get(id); if (!block) { block = text(label); titleOf.set(id, block) } return block }
+  // Across a horizontal flow, runs crossing the lanes within one step leave
+  // their cards' bottom and top faces side by side, at ports the box router
+  // spreads evenly along each face in the order it meets them
+  // (allocateFacePort), self-loops last on the bottom face they share. The
+  // outermost runs' captions sit outside them (below); a captioned run with
+  // a run on each side has its caption only between neighbours, so such a
+  // face spaces every pair of its ports to hold its widest middle caption a
+  // blank cell from its own run and from the next.
+  const faceSpread = new Map<string, number>(), facePorts = new Map<string, { id: string; captions: Array<number | undefined> }>()
+  const addPort = (id: string, side: 'T' | 'B', caption: number | undefined) => {
+    const face = facePorts.get(`${id}\0${side}`) ?? { id, captions: [] }
+    face.captions.push(caption); facePorts.set(`${id}\0${side}`, face)
+  }
+  if (horizontal) {
+    for (const edge of parsed.edges) {
+      const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
+      if (!from || !to || from.lane === to.lane || grid.rank.get(from) !== grid.rank.get(to) || from.id !== edge.source || to.id !== edge.target) continue
+      const caption = edge.label ? text(edge.label).width : undefined, [earlier, later] = from.lane < to.lane ? [from, to] : [to, from]
+      addPort(earlier.id, 'B', caption); addPort(later.id, 'T', caption)
+    }
+    for (const edge of parsed.edges) if (edge.source === edge.target && facePorts.has(`${edge.source}\0B`)) addPort(edge.source, 'B', undefined)
+  }
+  for (const { id, captions } of facePorts.values()) {
+    const middle = captions.slice(1, -1).filter((caption): caption is number => caption !== undefined)
+    if (middle.length) faceSpread.set(id, Math.max(faceSpread.get(id) ?? 0, (captions.length + 1) * (Math.max(...middle) + 3) + 1))
+  }
   // A card is as large as its text and the ports its hand-offs need.
   const cardSize = (cell: LaneCell): { width: number; height: number } => {
     if (cell.group) { const block = title(cell.id, cell.group.label); return { width: Math.max(10, block.width + 4), height: block.lines.length + 4 } }
     const block = leafText.get(cell.id)!, capacity = (degree.get(cell.id) ?? 0) * 3 + 2
-    return { width: Math.max(6, block.width + 4, capacity), height: Math.max(block.lines.length + 2, capacity) }
+    return { width: Math.max(6, block.width + 4, capacity, faceSpread.get(cell.id) ?? 0), height: Math.max(block.lines.length + 2, capacity) }
   }
   // A nested group's frame: its border and title rows above its members, a
   // blank row below them and room at its sides. Members at a frame's edge

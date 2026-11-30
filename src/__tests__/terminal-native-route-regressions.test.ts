@@ -814,9 +814,12 @@ test.each([
 // cards; a TB Swimlane hand-off within one step (TrekLink rent lifecycle,
 // reduced) wrote "create request" above its target card, and an LR one its
 // caption outside the pool; an LR reciprocal pair within one step left no
-// seat for one caption between its two runs three cells apart. Each gap
-// was too narrow to seat the caption on its line, a left-face end had no
-// seat outside its card, and the fallback took any free cell. A wrapped C4
+// seat for one caption between its two runs three cells apart, and three
+// or four such runs left each middle caption beside a neighbour's run (the
+// card's face spaced its runs three cells apart; the gaps now hold the
+// widest middle caption). Each gap was too narrow to seat the caption on
+// its line, a left-face end had no seat outside its card, and the fallback
+// took any free cell. A wrapped C4
 // caption left of a vertical run (official c4 #1, mermaid-v13 #1177) kept
 // its widest row beside the line and its short "Uses" row far from it.
 const relationshipTextGaps = (doc: TerminalDocument): Array<{ text: string; gap: number }> => {
@@ -844,6 +847,8 @@ test.each(([
   ['Swimlane LR hand-off within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0', 1],
   ['C4 wrapped caption left of its run (mermaid-v13 #1177)', 'C4Container\nSystem_Ext(mail, "E-Mail")\nPerson(customer, "Customer")\nContainer_Boundary(c1, "Internet Banking") {\n  Container(spa, "Single-Page App", "JavaScript, Angular", "Provides all the Internet banking functionality to customers via their web browser")\n  Container_Ext(mobile_app, "Mobile App", "C#, Xamarin", "Provides a limited subset of the Internet banking functionality to customers via their mobile device")\n  Container(web_app, "Web Application", "Java, Spring MVC", "Delivers the static content and the Internet banking SPA")\n  ContainerDb(database, "Database", "SQL Database", "Stores user registration information, hashed auth credentials, access logs, etc.")\n  ContainerDb_Ext(backend_api, "API Application", "Java, Docker Container", "Provides Internet banking functionality via API")\n}\nSystem_Ext(banking_system, "Mainframe Banking System", "Stores all of the core banking information about customers, accounts, transactions, etc.")\nRel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")\nRel(backend_api, banking_system, "Uses", "sync/async, XML/HTTPS")', 2],
   ['Swimlane LR reciprocal hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1', 2],
+  ['Swimlane LR three captioned hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1', 3],
+  ['Swimlane RL four captioned hand-offs within one step', 'swimlane-beta RL\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1\nn1 -->|reports to| n0', 4],
 ] as const).flatMap(([name, source, texts]) => [false, true].map(useAscii => [name, useAscii, source, texts] as const)))('%s seats each relationship text beside its own line (ASCII=%s)', (_name, useAscii, source, texts) => {
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
