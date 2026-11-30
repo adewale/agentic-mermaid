@@ -180,8 +180,12 @@ export function nodeLoss(source: string, from: unknown, to: unknown, gains = fal
   const [a, b] = [nodes(from), nodes(to)]
   if (!a || !b) return undefined
   const text = (node: Node) => typeof node.label === 'string' ? node.label.trim() : ''
+  // Wrapping and the blanks beside a break change with layout, not content,
+  // so a label is matched by its words.
+  const words = (label: string) => label.replace(/\s+/g, ' ').trim()
   const written = (label: string) => label.split('\n').every(line => !line.trim() || source.includes(line.trim()))
-  const vanished = surplus(a.map(text).filter(Boolean), b.map(text).filter(Boolean))
+  const byWords = new Map(a.map(node => [words(text(node)), text(node)]))
+  const vanished = surplus(a.map(node => words(text(node))).filter(Boolean), b.map(node => words(text(node))).filter(Boolean)).map(key => byWords.get(key) ?? key)
   const ids = new Set(b.map(node => String(node.id)))
   const unlabelled = a.filter(node => !text(node) && !ids.has(String(node.id))).map(node => String(node.id))
   if (gains) return { authored: [], generated: vanished.length, unlabelled: [] }

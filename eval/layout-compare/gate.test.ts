@@ -111,6 +111,7 @@ test.each<{ name: string; source: string; base: { id?: string; label?: string }[
   { name: 'generated operator caption removed', source: 'Identifier <- !Keyword Letter', base: [{ label: 'lookahead !' }, { label: 'Keyword' }, { label: 'Letter' }], head: [{ label: 'Keyword' }, { label: 'Letter' }], verdict: 'unchanged' },
   { name: 'authored node lost', source: 'flowchart LR\n  A[Alpha] --> B[Beta]', base: [{ label: 'Alpha' }, { label: 'Beta' }], head: [{ label: 'Alpha' }, { label: 'Gamma' }], verdict: 'broken', note: 'authored nodes lost 2 → Beta' },
   { name: 'an unlabelled mark lost', source: 'radar-beta\naxis A', base: [{ label: 'A' }, { id: 'dot:0' }, { id: 'dot:1' }], head: [{ label: 'A' }, { id: 'dot:0' }], verdict: 'broken', note: 'unlabelled nodes lost 3 → dot:1' },
+  { name: 'a label re-wrapped, its break blanks dropped', source: 'timeline\n  1800 : Machinery, Water power, Steam <br> power', base: [{ label: 'Machinery, Water power,\nSteam \npower' }], head: [{ label: 'Machinery,\nWater power, Steam\npower' }], verdict: 'unchanged' },
   { name: 'an unlabelled node that gains a label', source: 'railroad-ebnf-beta\nr = " " ;', base: [{ id: 'blank' }], head: [{ id: 'blank', label: '␣' }], verdict: 'unchanged' },
 ])('node losses: $name', ({ source, base, head, verdict, note }) => {
   const layout = (nodes: { label?: string }[]) => ({ ...metrics({ nodes: nodes.length }), nodes }) as unknown as QualityMetrics
