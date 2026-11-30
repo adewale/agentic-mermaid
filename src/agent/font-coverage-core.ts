@@ -308,7 +308,9 @@ function findUncoveredClusters(svg: string, tiers: CoverageFaceTiers): number[][
     if (codepoints.length === 0) continue
     const oneFaceCovers = codepoints.every(drawnByFallback)
       && tiers.some(tier => tier.some(face => codepoints.every(codepoint => face.draws(codepoint))))
-    const shapingUncertain = cluster.includes('\u200d') || /\p{Mark}/u.test(cluster)
+    // Variation selectors (VS16 after an emoji) only pick a presentation; the
+    // shaper hides them, so they leave the cluster as certain as its base.
+    const shapingUncertain = cluster.includes('\u200d') || /\p{Mark}/u.test(cluster.replace(/[\ufe00-\ufe0f]/gu, ''))
     if (!oneFaceCovers || shapingUncertain) uncovered.push(codepoints)
   }
   return uncovered

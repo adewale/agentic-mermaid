@@ -201,6 +201,21 @@ describe('PNG glyph coverage counts only drawn glyphs', () => {
     const { findUncoveredScriptsFromBuffers } = await import('../agent/font-coverage-core.ts')
     expect(findUncoveredScriptsFromBuffers(svg, fonts)).toEqual(expected)
   })
+
+  // ⚙ and 🛠 draw from bundled faces; VS16 only asks for emoji presentation,
+  // which the shaper hides. ZWJ sequences and combining marks still need
+  // shaping this check cannot verify (resvg drops a ligated ZWJ family in a
+  // mixed run).
+  test.each([
+    ['a VS16 emoji is as certain as its base', '⚙️ 🛠️', []],
+    ['a ZWJ sequence stays unverified', '👨‍👩‍👧', [{ script: 'emoji', chars: ['👧', '👨', '👩'] }]],
+    ['a keycap stays unverified', '1️⃣', [{ script: 'other', chars: ['1', '⃣'] }]],
+  ])('%s', async (_name, text, expected) => {
+    const { findUncoveredScriptsFromBuffers } = await import('../agent/font-coverage-core.ts')
+    const bundled = ['Inter-Regular.ttf', 'DejaVuSans.ttf', 'NotoEmoji-Regular.ttf']
+      .map(file => new Uint8Array(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', file))))
+    expect(findUncoveredScriptsFromBuffers(`<svg xmlns="http://www.w3.org/2000/svg"><text>${text}</text></svg>`, bundled)).toEqual(expected)
+  })
 })
 
 describe('system font directories mirror the rasterizer', () => {

@@ -435,7 +435,10 @@ faces it loads. A character counts only if the face fallback reaches first
 has an outline for it. Within one directory the load order is not
 reproducible, so every face there that maps the character must draw it. ZWJ
 sequences and combining clusters still warn, because their shaping cannot be
-verified this way.
+verified this way; the pinned rasterizer does draw a ZWJ family emoji that
+shares a label with other text as separate empty boxes. A variation selector
+such as the VS16 after `⚙️` only picks a presentation, so it does not make a
+cluster uncertain.
 
 By default the check also includes the installed system fonts it would fall
 back to, so a host with a covering CJK font renders without a warning, and a
