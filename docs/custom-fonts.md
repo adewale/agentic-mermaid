@@ -349,6 +349,19 @@ The CLI equivalents are `--font-dirs <dir[,dir...]>` and `--system-fonts`.
 Prefer a dedicated `fontDirs` directory when reproducible output matters.
 System-font loading makes the result depend on the machine's installed faces.
 
+Faces load in that order. For a character the requested family lacks, the
+rasterizer falls back to the first loaded face whose character map contains
+it. It draws outline glyphs only: a color-bitmap emoji face such as Noto Color
+Emoji or Apple Color Emoji maps emoji but paints nothing for them. If such a
+face is reached first, the emoji is lost even when a later face could draw it.
+Use a monochrome outline emoji face such as Noto Emoji instead.
+
+The package bundles no CJK or emoji faces. A Noto Sans SC Regular face covers
+the CJK in the project's real-diagram corpus but would add about 10.6 MB
+(6.3 MB compressed) per weight. A monochrome Noto Emoji face would add about
+0.9 MB (0.6 MB compressed). Supply such faces yourself, as described under
+[Troubleshooting](#troubleshooting).
+
 The family stored inside the font file must match the intended family token in
 the Style's `font` value — normally the first family in its stack. Supply the
 weights the diagram uses; Agentic Mermaid commonly emits 400, 500, 600, and
@@ -357,11 +370,28 @@ uses Inter, with DejaVu available for per-glyph fallback.
 
 ## Diagnostics and layout limits
 
-`PNG_FONT_COVERAGE` warns when no loaded face contains a character, such as a
-CJK or emoji code point. It is a glyph-coverage check, not a family-presence
-check. If `Acme Sans` is missing but Inter covers every Latin character, the
-render can fall back without a coverage warning. Confirm custom-family output
-visually or with a font-specific render fixture.
+`PNG_FONT_COVERAGE` warns when the rasterizer will not draw a character, such
+as a CJK or emoji code point. It applies the rasterizer's fallback rule to the
+faces it loads. A character counts only if the face fallback reaches first
+has an outline for it. Within one directory the load order is not
+reproducible, so every face there that maps the character must draw it. ZWJ
+sequences and combining clusters still warn, because their shaping cannot be
+verified this way.
+
+With `loadSystemFonts: true` the check includes the system fonts the pinned
+rasterizer scans: fontconfig's configured directories on Linux and the
+standard font folders on macOS and Windows. A host with a covering CJK font
+therefore renders without a warning, and a host without one gets a definite
+warning. On platforms where that set cannot be reproduced, the warning says
+an installed system font may cover the characters. Without
+`loadSystemFonts`, a warning names `--system-fonts` when an installed system
+font would cover the script. That hint reads the host's fonts but never
+changes the PNG bytes.
+
+It is a glyph-coverage check, not a family-presence check. If `Acme Sans` is
+missing but Inter covers every Latin character, the render can fall back
+without a coverage warning. Confirm custom-family output visually or with a
+font-specific render fixture.
 
 By default, diagram geometry uses the deterministic proportional measurement
 contract recorded in `TEXT_MEASUREMENT_CONTRACT`; it never reads ambient
@@ -397,7 +427,23 @@ family stack and make the required face available to that viewer.
 
 **PNG warns about CJK or emoji.** Add a face covering those code points through
 `fontDirs`, or opt into `loadSystemFonts` when machine-dependent output is
-acceptable.
+acceptable. If the warning names `--system-fonts`, this machine already has a
+covering face. For output that does not depend on the machine, keep the faces
+in a dedicated directory. Packages that ship the Noto TrueType files work, for
+example:
+
+```bash
+npm install @expo-google-fonts/noto-sans-sc @expo-google-fonts/noto-emoji
+am render diagram.mmd --format png --output diagram.png \
+  --font-dirs node_modules/@expo-google-fonts/noto-sans-sc/400Regular,node_modules/@expo-google-fonts/noto-emoji/400Regular
+```
+
+Point `fontDirs` at the weight directories you need: each Noto Sans SC weight
+is about 10.6 MB, and the rasterizer loads every face under the directories
+on each render. Noto Sans KR (6.2 MB) adds full Hangul. On Debian or Ubuntu,
+`fonts-noto-cjk` or `fonts-wqy-zenhei` provide CJK faces under
+`/usr/share/fonts`. Their `fonts-noto-color-emoji` package draws nothing in
+PNG output.
 
 ## Related documentation
 

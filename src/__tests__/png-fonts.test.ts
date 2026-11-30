@@ -9,6 +9,7 @@
 // any ink there is label overflow.
 
 import { describe, test, expect } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -120,14 +121,6 @@ describe('PNG glyph-coverage warnings', () => {
     expect(warnings).toEqual([])
   })
 
-  test('loadSystemFonts: true keeps a qualified known-font warning', () => {
-    const { png, warnings } = collectWarnings(CJK_SRC, { loadSystemFonts: true })
-    expect(png.length).toBeGreaterThan(100)
-    expect(warnings.some(w => w.script === 'CJK')).toBe(true)
-    expect(warnings[0]!.message).toContain('installed system font may cover')
-    expect(warnings[0]!.message).not.toContain('will draw as')
-  })
-
   test('warnings are deterministic across identical renders', () => {
     const a = collectWarnings(CJK_SRC)
     const b = collectWarnings(CJK_SRC)
@@ -144,6 +137,134 @@ describe('fontDirs escape hatch', () => {
     expect(withFonts.warnings.filter(w => w.script === 'CJK')).toEqual([])
     // Real glyphs instead of tofu — the extra directory reached the rasterizer.
     expect(Buffer.compare(Buffer.from(bare.png), Buffer.from(withFonts.png))).not.toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Coverage follows what the rasterizer actually draws: the first loaded face
+// whose cmap maps a scalar wins fallback, and only outline glyphs paint.
+// ---------------------------------------------------------------------------
+
+/** Minimal sfnt: a format-12 cmap, maxp, and optionally TrueType outlines. */
+function syntheticFont(map: readonly [number, number][], glyphLengths?: readonly number[]): Uint8Array {
+  const glyphCount = 1 + Math.max(...map.map(([, glyph]) => glyph))
+  const u16 = (...values: number[]) => values.flatMap(value => [value >> 8 & 0xff, value & 0xff])
+  const u32 = (...values: number[]) => values.flatMap(value => [value >>> 24 & 0xff, value >>> 16 & 0xff, value >>> 8 & 0xff, value & 0xff])
+  const tables: Record<string, number[]> = {
+    cmap: [...u16(0, 1, 3, 10), ...u32(12), ...u16(12, 0), ...u32(16 + map.length * 12, 0, map.length),
+      ...map.flatMap(([codepoint, glyph]) => u32(codepoint, codepoint, glyph))],
+    maxp: [...u32(0x00005000), ...u16(glyphCount)],
+  }
+  if (glyphLengths) {
+    const offsets = glyphLengths.reduce((acc, length) => [...acc, acc.at(-1)! + length], [0])
+    tables.head = Array.from({ length: 54 }, () => 0) // indexToLocFormat 0: short loca
+    tables.loca = u16(...offsets.map(offset => offset / 2))
+    tables.glyf = Array.from({ length: offsets.at(-1)! }, () => 0)
+  }
+  const tags = Object.keys(tables).sort()
+  const records: number[] = []
+  const data: number[] = []
+  for (const tag of tags) {
+    records.push(...[...tag].map(char => char.charCodeAt(0)), ...u32(0, 12 + tags.length * 16 + data.length, tables[tag]!.length))
+    data.push(...tables[tag]!, ...Array.from({ length: (4 - tables[tag]!.length % 4) % 4 }, () => 0))
+  }
+  return Uint8Array.from([...u32(0x00010000), ...u16(tags.length, 0, 0, 0), ...records, ...data])
+}
+
+describe('PNG glyph coverage counts only drawn glyphs', () => {
+  const ROCKET = 0x1f680
+  const IDEOGRAPHIC_SPACE = 0x3000
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><text>🚀\u3000</text></svg>`
+  // A color-bitmap emoji face maps the scalar but has no outline to paint.
+  // cmap groups are sorted by scalar.
+  const bitmapOnly = syntheticFont([[IDEOGRAPHIC_SPACE, 2], [ROCKET, 1]])
+  const outlined = syntheticFont([[IDEOGRAPHIC_SPACE, 2], [ROCKET, 1]], [0, 10, 0])
+
+  test.each([
+    ['an outline face', [outlined], []],
+    ['a bitmap-only face (whitespace needs no ink)', [bitmapOnly], [{ script: 'emoji', chars: ['🚀'] }]],
+    ['a bitmap-only face loaded before an outline face', [bitmapOnly, outlined], [{ script: 'emoji', chars: ['🚀'] }]],
+    ['an outline face loaded before a bitmap-only face', [outlined, bitmapOnly], []],
+  ])('%s', async (_name, fonts, expected) => {
+    const { findUncoveredScriptsFromBuffers } = await import('../agent/font-coverage-core.ts')
+    expect(findUncoveredScriptsFromBuffers(svg, fonts)).toEqual(expected)
+  })
+})
+
+describe('system font directories mirror the rasterizer', () => {
+  test('fontconfig dirs resolve as fontdb 0.14.1 resolves them', async () => {
+    const { systemFontDirectories } = await import('../agent/font-coverage.ts')
+    const root = temp.dir('am-fontconfig-')
+    const extra = join(root, 'extra.conf')
+    writeFileSync(extra, '<fontconfig><dir>/from-include</dir></fontconfig>')
+    const config = join(root, 'fonts.conf')
+    writeFileSync(config, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>/dropped-by-reset</dir>
+  <reset-dirs />
+  <dir>/usr/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <dir>~/.fonts</dir>
+  <dir prefix="relative">beside</dir>
+  <!-- <dir>/commented-out</dir> -->
+  <include ignore_missing="yes">conf.d</include>
+  <include>${extra}</include>
+</fontconfig>`)
+    const env = { FONTCONFIG_FILE: config, HOME: '/home/someone', XDG_DATA_HOME: '/data' }
+    // A relative include resolves against the working directory, not the
+    // config file, so conf.d beside the config is not read.
+    writeFileSync(join(root, 'conf.d'), '<fontconfig><dir>/must-not-appear</dir></fontconfig>')
+    expect(systemFontDirectories('linux', env)).toEqual([
+      '/usr/share/fonts', '/data/fonts', '/home/someone/.fonts', join(root, 'beside'), '/from-include',
+    ])
+    expect(systemFontDirectories('win32', { USERPROFILE: 'C:\\Users\\a' })?.[0]).toBe('C:\\Windows\\Fonts\\')
+    expect(systemFontDirectories('android', {})).toEqual([])
+    expect(systemFontDirectories('haiku', {})).toBeUndefined()
+  })
+})
+
+// Bun cannot change the native process environment after start-up, so system
+// font sets are pinned in a child process through FONTCONFIG_FILE.
+function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Record<string, Record<string, unknown>>): Record<string, { sha: string; warnings: PngFontWarning[] }> {
+  const root = temp.dir('am-system-fonts-')
+  const config = join(root, 'fonts.conf')
+  writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
+  const child = spawnSync(process.execPath, ['--eval', `
+    const { createHash } = await import('node:crypto')
+    const { renderMermaidPNG } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
+    const results = {}
+    for (const [name, options] of Object.entries(${JSON.stringify(renders)})) {
+      const warnings = []
+      const png = renderMermaidPNG(${JSON.stringify(CJK_SRC)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
+      results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings }
+    }
+    process.stdout.write(JSON.stringify(results))
+  `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root } })
+  expect(child.status, child.stderr).toBe(0)
+  return JSON.parse(child.stdout)
+}
+
+describe.skipIf(process.platform !== 'linux')('loadSystemFonts coverage', () => {
+  test('without a covering system font the warning is definite and the bytes match the bundled render', () => {
+    const empty = temp.dir('am-no-system-fonts-')
+    const { bare, system } = renderWithSystemFonts([empty], { bare: {}, system: { loadSystemFonts: true } })
+    const cjk = system!.warnings.find(w => w.script === 'CJK')
+    expect(cjk?.message).toContain('installed system face covers')
+    expect(cjk?.message).not.toContain('may cover')
+    expect(system!.sha).toBe(bare!.sha)
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a covering system font clears the warning, draws like fontDirs, and is named as the remedy when unloaded', () => {
+    const { bare, system, directory } = renderWithSystemFonts([CJK_FONT_DIR], {
+      bare: {}, system: { loadSystemFonts: true }, directory: { fontDirs: [CJK_FONT_DIR] },
+    })
+    expect(system!.warnings.filter(w => w.script === 'CJK')).toEqual([])
+    expect(system!.sha).toBe(directory!.sha)
+    expect(system!.sha).not.toBe(bare!.sha)
+    const cjk = bare!.warnings.find(w => w.script === 'CJK')
+    expect(cjk?.message).toContain('An installed system font covers them')
+    expect(cjk?.message).toContain('--system-fonts')
   })
 })
 
@@ -225,11 +346,12 @@ describe('am render --format png font flags', () => {
     expect(readFileSync(outFile).length).toBeGreaterThan(100)
   })
 
-  test('--system-fonts keeps a qualified bundled-font coverage warning', () => {
+  test('--system-fonts renders and warns exactly like loadSystemFonts: true', () => {
     const { code, err, outFile } = tmpPngRun(CJK_SRC, ['--system-fonts'])
     expect(code).toBe(0)
-    expect(err).toContain('PNG_FONT_COVERAGE')
-    expect(err).toContain('installed system font may cover')
-    expect(readFileSync(outFile).length).toBeGreaterThan(100)
+    const library = collectWarnings(CJK_SRC, { loadSystemFonts: true })
+    expect(Buffer.from(readFileSync(outFile)).equals(Buffer.from(library.png))).toBe(true)
+    for (const warning of library.warnings) expect(err).toContain(warning.message)
+    expect(err.includes('PNG_FONT_COVERAGE')).toBe(library.warnings.length > 0)
   })
 })

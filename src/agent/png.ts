@@ -33,7 +33,7 @@ import type { GraphicalLayoutConsumer } from '../graphical-render.ts'
 import type { RenderRequestReceipt } from '../render-contract.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
-import { findUncoveredScripts } from './font-coverage.ts'
+import { assessPngFontCoverage } from './font-coverage.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
 import { applyPngColorProfile, inspectPngDimensions } from '../output-color-profile.ts'
@@ -236,15 +236,19 @@ export function renderMermaidPNGWithReceiptForHost(
 
   const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
 
-  // Surface known coverage/shaping uncertainty before bytes ship. System
-  // fonts broaden the rasterizer's set but are machine-dependent, so they
-  // qualify the warning rather than turning an unknown outcome into silence.
+  // Surface known coverage/shaping uncertainty before bytes ship. Loaded
+  // system fonts join the check where their set can be reproduced; otherwise
+  // they qualify the warning rather than turning an unknown outcome into
+  // silence. Unloaded system fonts that would cover a script are named as a
+  // remedy; they never change the bytes.
   const emit = onWarning ?? ((w: PngRasterWarning) => process.stderr.write(`agentic-mermaid renderMermaidPNG: warning ${w.code}: ${w.message}\n`))
-  for (const warning of buildPngFontWarnings(findUncoveredScripts(
+  const coverage = assessPngFontCoverage(
     svg,
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
-  ), { systemFontsMayCover: outputPolicy.fonts.loadSystemFonts })) emit(warning)
+    outputPolicy.fonts.loadSystemFonts,
+  )
+  for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
 
   const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {

@@ -56,9 +56,10 @@ fallback for symbols Inter lacks, plus the faces the built-in styles
 reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono — see
 `assets/fonts/FONT-LICENSES.md`). A style whose `font` is neither bundled
 nor supplied via `fontDirs` rasterizes with Inter. Characters no loaded font
-covers (CJK, most emoji) draw as tofu boxes and raise a `PNG_FONT_COVERAGE`
-warning naming the script and the escape hatches (`fontDirs` /
-`loadSystemFonts`).
+draws (CJK, most emoji) appear as tofu boxes or blanks and raise a
+`PNG_FONT_COVERAGE` warning naming the script and the escape hatches
+(`fontDirs` / `loadSystemFonts`); see
+[Diagnostics and layout limits](./custom-fonts.md#diagnostics-and-layout-limits).
 
 The raster-legibility gate measures literal absolute-pixel `font-size`
 attributes on `text`, `tspan`, and `textPath` elements in the secured SVG.
