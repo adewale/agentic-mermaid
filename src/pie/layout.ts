@@ -571,7 +571,9 @@ function placeSliceLabels(plan: SliceLabelPlan, slices: PositionedPieSlice[], cx
       if (box.x0 < canvas.x0 || box.y0 < canvas.y0 || box.x1 > canvas.x1 || box.y1 > canvas.y1) continue
       if (pointBoxDistance(cx, cy, box) < rim + 2 || [...placed, ...obstacles].some(other => overlaps(box, other))) continue
       const leader = { x1: round(cx + (rim + 1) * ux), y1: round(cy + (rim + 1) * uy), x2: round(cx + (centre.reach - 2) * ux), y2: round(cy + (centre.reach - 2) * uy) }
-      if (placed.some(other => segmentBoxDistance(leader.x1, leader.y1, leader.x2, leader.y2, other) < 1)) continue
+      // The leader is ink too: it clears the labels, title and legend its box
+      // clears. Leaders are radial from one centre, so two never cross.
+      if ([...placed, ...obstacles].some(other => segmentBoxDistance(leader.x1, leader.y1, leader.x2, leader.y2, other) < 1)) continue
       if (leaders.some(([x1, y1, x2, y2]) => segmentBoxDistance(x1, y1, x2, y2, box) < 1)) continue
       placed.push(box)
       leaders.push([leader.x1, leader.y1, leader.x2, leader.y2])
