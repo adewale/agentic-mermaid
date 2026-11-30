@@ -11,7 +11,10 @@ export interface C4PlacementOptions { gapX: number; gapY: number; padding: numbe
 /** A gap between two lines (`across`) or two neighbours in a line, with the
  * region it takes once placed. `seats` gives a gap's width by its key in
  * place of the corridors crossing it: the caller measures where captions
- * actually sit. Corridors still decide which line a child takes. */
+ * actually sit. Corridors still decide which line a child takes. A parent
+ * whose children carry direction constraints (a directional relationship
+ * or `Lay_*` hint between two of them) has no gaps and ignores `seats`:
+ * the constraints, not its lines, place those children. */
 export interface C4Gap { key: string; axis: 'x' | 'y'; x0: number; y0: number; x1: number; y1: number }
 /** Shared semantic ordering; callers independently supply pixel or cell extents. */
 export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, options: C4PlacementOptions): { boxes: Map<string, C4Box>; width: number; height: number; diagnostics: C4Diagnostic[]; gaps: C4Gap[] } {
@@ -77,20 +80,6 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
       for (let j = Math.min(sa.line, sb.line); j < Math.max(sa.line, sb.line); j++) acrossGaps[j] = Math.max(acrossGaps[j] ?? 0, corridor[across])
       for (const at of new Set([sa.line, sb.line])) for (let k = Math.min(sa.column, sb.column); k < Math.max(sa.column, sb.column); k++) alongGaps.set(`${at}:${k}`, Math.max(alongGaps.get(`${at}:${k}`) ?? 0, corridor[along]))
     }
-    lines.push({ parent, along, rows })
-    if (seats) for (let j = 0; j < rows.length; j++) {
-      acrossGaps[j] = seats.get(gapKey(parent, 'across', j)) ?? 0
-      for (let k = 0; k + 1 < rows[j]!.length; k++) alongGaps.set(`${j}:${k}`, seats.get(gapKey(parent, 'along', j, k)) ?? 0)
-    }
-    const floor = { x: options.gapX, y: options.gapY }
-    let offset = 0, depth = 0, extent = 0, current = 0
-    for (const child of bands.flatMap(band => band.members)) {
-      const slot = slots.get(child.id)!, box = boxes.get(child.id)!
-      for (; current < slot.line; current++) { depth += extent + Math.max(floor[across], acrossGaps[current] ?? 0); extent = 0; offset = 0 }
-      box[along] = offset; box[across] = depth
-      offset += (along === 'x' ? box.width : box.height) + Math.max(floor[along], alongGaps.get(`${slot.line}:${slot.column}`) ?? 0)
-      extent = Math.max(extent, across === 'x' ? box.width : box.height)
-    }
     // Explicit directional statements constrain separate axes, so mixed left/up
     // relations do not incorrectly reverse semantic arrows or disappear.
     const constraints: Array<{ before: string; after: string; axis: 'x' | 'y'; statementId: string }> = []
@@ -103,6 +92,23 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
       const reachable = (start: string, end: string, seen = new Set<string>()): boolean => start === end || (!seen.has(start) && (seen.add(start), constraints.some(c => c.axis === axis && c.before === start && reachable(c.after, end, seen))))
       if (reachable(after, before)) { diagnostics.push({ code: 'C4_LAYOUT_CONFLICT', severity: 'warning', statementId: hint.statementId, message: `Conflicting C4 ${axis === 'x' ? 'horizontal' : 'vertical'} direction for ${hint.from} and ${hint.to}; the earlier constraint is retained.` }); continue }
       constraints.push({ before, after, axis, statementId: hint.statementId })
+    }
+    // Constrained children stand where their constraints and the
+    // non-overlap pass put them, not in the lines a gap lies between: such a
+    // parent keeps the corridors and has no gap a caption is seated in.
+    if (!constraints.length) lines.push({ parent, along, rows })
+    if (seats && !constraints.length) for (let j = 0; j < rows.length; j++) {
+      acrossGaps[j] = seats.get(gapKey(parent, 'across', j)) ?? 0
+      for (let k = 0; k + 1 < rows[j]!.length; k++) alongGaps.set(`${j}:${k}`, seats.get(gapKey(parent, 'along', j, k)) ?? 0)
+    }
+    const floor = { x: options.gapX, y: options.gapY }
+    let offset = 0, depth = 0, extent = 0, current = 0
+    for (const child of bands.flatMap(band => band.members)) {
+      const slot = slots.get(child.id)!, box = boxes.get(child.id)!
+      for (; current < slot.line; current++) { depth += extent + Math.max(floor[across], acrossGaps[current] ?? 0); extent = 0; offset = 0 }
+      box[along] = offset; box[across] = depth
+      offset += (along === 'x' ? box.width : box.height) + Math.max(floor[along], alongGaps.get(`${slot.line}:${slot.column}`) ?? 0)
+      extent = Math.max(extent, across === 'x' ? box.width : box.height)
     }
     // Two constrained children are as far apart as the relationships between
     // them need.

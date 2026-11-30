@@ -171,27 +171,30 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     const held = new Map<string, Array<{ lo: number; hi: number; across: number }>>(), grown = new Map<string, number>()
     edges.forEach((edge, index) => {
       const rect = c4LabelRect(edge)
-      if (!rect) return
-      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
-      const gap = gaps.find(gap => x >= gap.x0 && x <= gap.x1 && y >= gap.y0 && y <= gap.y1)
-      if (!gap) return
-      const [lo, hi, across] = gap.axis === 'x' ? [rect.y, rect.y + rect.height, rect.width] : [rect.x, rect.x + rect.width, rect.height]
-      // Other routes running along the gap beside the caption pass it a
-      // route separation apart. A repeated pair stepping between its faces
-      // keeps its corridors; a caption that collides takes room to step
-      // aside of what it meets.
-      const beside = edges.filter(other => other !== edge && other.points.some((point, at) => {
-        const next = other.points[at + 1]
-        if (!next) return false
-        return gap.axis === 'x'
-          ? Math.abs(point.x - next.x) < .5 && point.x > gap.x0 && point.x < gap.x1 && Math.max(point.y, next.y) > lo && Math.min(point.y, next.y) < hi
-          : Math.abs(point.y - next.y) < .5 && point.y > gap.y0 && point.y < gap.y1 && Math.max(point.x, next.x) > lo && Math.min(point.x, next.x) < hi
-      })).length
-      const own = corridors[index]![gap.axis] > corridor(edge)[gap.axis] ? corridors[index]![gap.axis] - SEAT_CLEARANCE : across * (collided.has(edge.id!) ? 2 : 1) + beside * SEAT_RUN
-      held.set(gap.key, [...(held.get(gap.key) ?? []), { lo, hi, across: own }])
-      // A caption still colliding in a gap that already had its room takes
-      // that much more again.
-      if (collided.has(edge.id!) && previous?.has(gap.key)) grown.set(gap.key, Math.max(grown.get(gap.key) ?? 0, previous.get(gap.key)! + across))
+      // A caption is seated in every gap its halo overlaps, wherever its
+      // centre lies, and needs there the part of its halo inside the gap; a
+      // halo that only touches a gap's edge is not in it.
+      if (rect) for (const gap of gaps) {
+        const x0 = Math.max(rect.x, gap.x0), x1 = Math.min(rect.x + rect.width, gap.x1), y0 = Math.max(rect.y, gap.y0), y1 = Math.min(rect.y + rect.height, gap.y1)
+        if (x1 <= x0 || y1 <= y0) continue
+        const [lo, hi, across] = gap.axis === 'x' ? [y0, y1, x1 - x0] : [x0, x1, y1 - y0]
+        // Other routes running along the gap beside the caption pass it a
+        // route separation apart. A repeated pair stepping between its faces
+        // keeps its corridors; a caption that collides takes room to step
+        // aside of what it meets.
+        const beside = edges.filter(other => other !== edge && other.points.some((point, at) => {
+          const next = other.points[at + 1]
+          if (!next) return false
+          return gap.axis === 'x'
+            ? Math.abs(point.x - next.x) < .5 && point.x > gap.x0 && point.x < gap.x1 && Math.max(point.y, next.y) > lo && Math.min(point.y, next.y) < hi
+            : Math.abs(point.y - next.y) < .5 && point.y > gap.y0 && point.y < gap.y1 && Math.max(point.x, next.x) > lo && Math.min(point.x, next.x) < hi
+        })).length
+        const own = corridors[index]![gap.axis] > corridor(edge)[gap.axis] ? corridors[index]![gap.axis] - SEAT_CLEARANCE : across * (collided.has(edge.id!) ? 2 : 1) + beside * SEAT_RUN
+        held.set(gap.key, [...(held.get(gap.key) ?? []), { lo, hi, across: own }])
+        // A caption still colliding in a gap that already had its room takes
+        // that much more again.
+        if (collided.has(edge.id!) && previous?.has(gap.key)) grown.set(gap.key, Math.max(grown.get(gap.key) ?? 0, previous.get(gap.key)! + across))
+      }
     })
     // Captions side by side across a gap need their widths together.
     const result = new Map<string, number>()

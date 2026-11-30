@@ -8,6 +8,9 @@ import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { layoutC4Diagram, c4RedoStands, type PositionedC4Diagram, type C4DrawingScore } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
+import { c4LabelRect } from '../c4/pixel-labels.ts'
+import { placeC4Boxes } from '../c4/placement.ts'
+import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import * as routing from '../c4/routing.ts'
@@ -16,6 +19,7 @@ import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { groupRespectFindings } from '../family-rubric.ts'
 
 interface Box { x: number; y: number; width: number; height: number }
+const flatGroups = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...flatGroups(group.children)])
 const overlaps = (a: Box, b: Box) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > .01 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > .01
 function painted(svg: string) {
   const tags = scanSvgStartTags(svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
@@ -294,6 +298,58 @@ describe('C4 measured pixel layout quality', () => {
         if (next && Math.min(...next.map(item => item.y)) - bottom > 56.5) expect(holds(-Infinity, Infinity, bottom, Math.min(...next.map(item => item.y))), `below ${line.map(item => item.id)}`).toBe(true)
       })
     }
+  })
+
+  // A caption reserved room only in the gap holding its centre: on
+  // xmiksay-396 a caption centred beside the gap between intel and analyze
+  // reached 37px into it, and the gap closed to 56px. Where a redo stands,
+  // each gap holds the part of every halo inside it, stacked where they
+  // overlap along it, plus 48px.
+  test.each([
+    ['fixture/xmiksay-mermaid-396-c4.mmd', () => collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source],
+    ['official fence #2', () => extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#2')!.source],
+    ['fixture/mermaid-7492.mmd', () => collectSamples().find(sample => sample.id === 'fixture/mermaid-7492.mmd')!.source],
+    ['fixture/mermaid-v13-997.mmd', () => collectSamples().find(sample => sample.id === 'fixture/mermaid-v13-997.mmd')!.source],
+  ])('%s gives each caption room in every gap its halo overlaps', (_name, source) => {
+    const body = parseC4Diagram(source()), layout = layoutC4Diagram(body), padding = layout.config.boundaryPadding
+    const boxes = new Map([...layout.nodes, ...flatGroups(layout.groups)].map(item => [item.id, item]))
+    const parents = new Map([...body.elements, ...body.boundaries].map(item => [item.id, item.parentId]))
+    const halos = layout.edges.flatMap(edge => { const rect = c4LabelRect(edge); return rect ? [{ id: edge.id!, ...rect }] : [] })
+    const roomy = (name: string, axis: 'x' | 'y', x0: number, y0: number, x1: number, y1: number) => {
+      const parts = halos.flatMap(halo => {
+        const a0 = Math.max(halo.x, x0), a1 = Math.min(halo.x + halo.width, x1), b0 = Math.max(halo.y, y0), b1 = Math.min(halo.y + halo.height, y1)
+        return a1 > a0 && b1 > b0 ? [axis === 'x' ? { across: a1 - a0, lo: b0, hi: b1 } : { across: b1 - b0, lo: a0, hi: a1 }] : []
+      })
+      const need = Math.max(0, ...parts.map(part => parts.filter(other => other.lo < part.hi && part.lo < other.hi).reduce((sum, other) => sum + other.across, 0)))
+      if (need) expect(need + 48, name).toBeLessThanOrEqual((axis === 'x' ? x1 - x0 : y1 - y0) + .01)
+    }
+    for (const parent of [undefined, ...body.boundaries.map(item => item.id)]) {
+      const siblings = [...boxes.values()].filter(item => parents.get(item.id) === parent), frame = parent === undefined ? undefined : boxes.get(parent)!
+      const lines = [...new Set(siblings.map(item => item.y))].sort((a, b) => a - b).map(y => siblings.filter(item => item.y === y).sort((a, b) => a.x - b.x))
+      lines.forEach((line, index) => {
+        const top = line[0]!.y, bottom = Math.max(...line.map(item => item.y + item.height))
+        for (let k = 1; k < line.length; k++) roomy(`${line[k - 1]!.id} | ${line[k]!.id}`, 'x', line[k - 1]!.x + line[k - 1]!.width, top, line[k]!.x, bottom)
+        const next = lines[index + 1]
+        if (next) roomy(`below ${line.map(item => item.id)}`, 'y', frame ? frame.x + padding : -Infinity, bottom, frame ? frame.x + frame.width - padding : Infinity, Math.min(...next.map(item => item.y)))
+      })
+    }
+  })
+
+  // Seats are measured against the lines a parent's children stand in. A
+  // direction constraint moves its children off those lines (and its pairs
+  // kept their corridors), so their gaps credited captions to the wrong
+  // room: such a parent has no gaps, and seats leave it as the corridors
+  // place it. Without the hint the same parent has gaps and takes seats.
+  test('a parent with a direction constraint has no gaps and ignores seats', () => {
+    const sizes = new Map(['a', 'b', 'c', 'd'].map(id => [id, { id, x: 0, y: 0, width: 120, height: 60 }]))
+    const options = { gapX: 50, gapY: 50, padding: 20, marginX: 0, marginY: 0, shapesPerRow: 3, boundariesPerRow: 2, direction: 'TB' as const, corridors: [{ from: 'a', to: 'b', x: 200, y: 100 }] }
+    const source = 'C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")'
+    const constrained = parseC4Diagram(`${source}\nLay_D(a,c)`), free = parseC4Diagram(source)
+    const corridors = placeC4Boxes(constrained, sizes, options), seated = placeC4Boxes(constrained, sizes, { ...options, seats: new Map() })
+    expect(corridors.gaps).toEqual([])
+    expect(seated.boxes).toEqual(corridors.boxes)
+    expect(placeC4Boxes(free, sizes, options).gaps.length).toBeGreaterThan(0)
+    expect(placeC4Boxes(free, sizes, { ...options, seats: new Map() }).boxes.get('b')!.y).toBeLessThan(placeC4Boxes(free, sizes, options).boxes.get('b')!.y)
   })
 
   // Fitted to 1920 x 1080, xmiksay-396 drew its smallest text at 5.2px on a
