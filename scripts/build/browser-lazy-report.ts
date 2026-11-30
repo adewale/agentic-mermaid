@@ -182,6 +182,13 @@ if (!MEASURE_ONLY) {
   if (htmlEntityOutputs.length !== 1 || initialFiles.includes(htmlEntityOutputs[0]!) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(htmlEntityOutputs[0]!))) {
     throw new Error('HTML5 named-reference table must load only on demand, never with the initial download or a family')
   }
+  // A flowchart reaches the Swimlane layout only with `layout: swimlane`, so
+  // the Flowchart family's static download leaves it out (the Swimlane family
+  // still carries it).
+  const swimlaneLayoutOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/swimlane/layout.ts'))
+  if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!)) {
+    throw new Error('The Swimlane layout must load with the Swimlane family or on demand, never with the initial download or the Flowchart family')
+  }
   // The indexed crossing counter is its own chunk, demanded by the first
   // count of at least 256 route segments (or a graph announcing that many
   // visible edges), never by a family's static download.

@@ -11,7 +11,7 @@ import { lowerGraphScene } from '../renderer.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { flowchartUsesSwimlaneLayout } from '../swimlane/config.ts'
-import { layoutSwimlane } from '../swimlane/layout.ts'
+import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
 
 /** The flowchart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
@@ -33,7 +33,7 @@ export const FLOWCHART_SVG_HOOKS = {
     const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
     // `layout: swimlane` draws the flowchart's top-level subgraphs as lanes,
     // as Mermaid does; the source stays a flowchart.
-    if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutSwimlane(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
+    if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutFlowchartLanes(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
     return layoutResult(ctx.renderOptions.graphLayout?.viewport
       ? layoutFlowchartViewport(graph, ctx.renderOptions, ctx.styleFace, diagramTitle)
       : layoutGraphSync(graph, { ...ctx.renderOptions, styleFace: ctx.styleFace, ...(diagramTitle ? { diagramTitle } : {}) }))
