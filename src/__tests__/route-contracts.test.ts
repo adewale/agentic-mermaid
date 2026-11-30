@@ -385,6 +385,33 @@ describe('route proposal crossing consistency', () => {
     expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
 
+  // The LR counterpart: a route entering a titled group through its side
+  // face enters level with where it goes, rather than running in beneath
+  // the title over the first row and turning inside the frame. pele#100:
+  // t17's two arrivals into Wave 3 ran 16px and 26px under "Wave 3" before
+  // dropping to t19 and t18; t03 --> t20 ran under "Wave 5".
+  it('turns a side entry under a group title before the frame (pele#100)', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-100.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const style = resolveRenderStyle({})
+    const underTitle: string[] = []
+    for (const group of positioned.groups) {
+      const band = group.y + group.headerHeight!, titleLo = group.x + style.groupLabelPaddingX, titleHi = titleLo + group.labelBlock!.width
+      const members = positioned.nodes.filter(node => node.x > group.x && node.x + node.width < group.x + group.width && node.y > band && node.y < group.y + group.height)
+      const firstMiddle = Math.min(...members.map(node => node.y + node.height / 2))
+      for (const edge of positioned.edges) {
+        const pts = edge.points, inside = (p: Point) => p.x > group.x && p.x < group.x + group.width
+        if (!members.some(node => node.id === edge.target) || inside(pts[0]!)) continue
+        const k = pts.findIndex(p => inside(p)), entry = pts[k - 1]!, turn = pts[k]!
+        // The run in from the frame to its first point inside: under the title
+        // when it lies above the first row's middle and reaches under the text.
+        const lo = Math.max(group.x, titleLo), hi = Math.min(turn.x, titleHi)
+        if (k < pts.length - 1 && entry.y === turn.y && turn.y < firstMiddle && hi - lo >= 8) underTitle.push(`${edge.source}->${edge.target} under ${group.label}`)
+      }
+    }
+    expect(underTitle).toEqual([])
+  })
+
   // Port-lane admission (alignPortLanes) and label-seat paint admission read
   // one header rule: a route entering or leaving a group may cross its band
   // vertically beside the title; any other shaft meeting the band is refused.
