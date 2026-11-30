@@ -1,10 +1,10 @@
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { C4RouteWorkLimitError, C4_ROUTE_WORK } from './errors.ts'
 export { C4RouteWorkLimitError } from './errors.ts'
-import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../types.ts'
+import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph, RouteCertificate } from '../types.ts'
 import type { planC4Identity } from './identity.ts'
 import type { C4Box } from './placement.ts'
-import { simplifyPolyline, applyRouteContracts, separateEdgeLabelPills, closeRouteContracts, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-contracts.ts'
+import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-contracts.ts'
 import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterBox, type RouterDirection, type RouterPort } from '../layout/orthogonal-router.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
@@ -206,7 +206,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const drawn: (readonly [Point, Point])[] = []
   const crossings = { segments: drawn, cost: CROSSING }
   const keepOff = (segments: readonly (readonly [Point, Point])[]) => ({ segments, separation: 8, gap: 16 })
-  const routed = new Map<PositionedEdge, Point[]>()
   const counts = new Map<string, number>()
   // The header of a boundary holding exactly one end is crossed, not
   // avoided: its band blocks only runs along it, its title every run.
@@ -394,19 +393,19 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       if (straight) route = [onFace(source, startSide, straight[0]!), onFace(target, endSide, straight[1]!)]
     }
     edge.points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
-    routed.set(edge, edge.points.map(point => ({ ...point })))
     for (let at = 1; at < edge.points.length; at++) drawn.push([edge.points[at - 1]!, edge.points[at]!])
-    if (edge.label) edge.labelPosition = calculatePathMidpoint(edge.points)
-  }
-  // Shared graph route passes certify the routes; the routes themselves stay
-  // as routed and their captions are seated below.
-  applyRouteContracts(positioned, graph, new Set(), style)
-  closeRouteContracts(positioned, graph, style)
-  for (const edge of edges) {
-    const points = routed.get(edge)
-    if (!points) continue
-    edge.points = points
     edge.labelPosition = calculatePathMidpoint(edge.points)
+  }
+  // The routes keep rules the graph route passes do not know (boundary
+  // walls, header bands, titles): they are certified as drawn, never
+  // straightened or shortened. A bent route is a detour C4's search chose;
+  // whether a straight lane was clear is not claimed.
+  const classes = classifyRoutes(graph)
+  const certify = (edge: PositionedEdge, saved: RouteCertificate | undefined) => { const source = boxes.get(edge.source)!, target = boxes.get(edge.target)!; recertifyReroutedEdge(edge, saved, { ...source, label: '', shape: 'rectangle' }, { ...target, label: '', shape: 'rectangle' }) }
+  for (const edge of edges) {
+    if (!boxes.has(edge.source) || !boxes.has(edge.target)) continue
+    const routeClass = classes[edge.edgeIndex ?? -1] ?? 'primary-forward'
+    certify(edge, { edgeIndex: edge.edgeIndex ?? -1, routeClass, bendCount: 0, invariant: routeClass === 'self-loop' ? 'self-loop' : routeClass === 'container' ? 'container-attach' : 'explained-detour' })
   }
   repairMarkerTerminals(positioned, graph, style)
   const labelNodes = [...positioned.nodes, ...headerNodes], labelPositioned = { ...positioned, nodes: labelNodes }
@@ -418,7 +417,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     for (const { start, end } of segments) { const slot = findLabelSlot(edge, start, end, ctx); if (slot) { edge.labelPosition = slot; break } }
   }
   separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
-  for (const edge of edges) { const source = boxes.get(edge.source)!, target = boxes.get(edge.target)!; recertifyReroutedEdge(edge, edge.routeCertificate, { ...source, label: '', shape: 'rectangle' }, { ...target, label: '', shape: 'rectangle' }) }
+  for (const edge of edges) if (boxes.has(edge.source) && boxes.has(edge.target)) certify(edge, edge.routeCertificate)
   return { work, unrouted }
 }
 /** A redraw's route work budget ran out: the caller keeps a drawing it

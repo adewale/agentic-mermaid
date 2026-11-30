@@ -74,6 +74,22 @@ describe('C4 measured pixel layout quality', () => {
     await expect(renderLoadedFamilySvg(source, {}, browser)).rejects.toMatchObject({ name: 'C4RouteWorkLimitError', code: 'C4_ROUTE_WORK_LIMIT', message: expect.stringMatching(message) })
   })
 
+  // The graph route passes straightened and shortened C4 routes through
+  // header bands and titles they do not know, and the routes were then put
+  // back while their certificates kept what those passes claimed: official
+  // fence #1's E-Mail System -> Customer route, drawn with three bends over
+  // the top of the cards between them, claimed a clear straight lane.
+  test.each([0, 1, 2, 3, 4])('official C4 fence %d certifies each route as drawn', index => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    for (const edge of layoutMermaid(parsed.value, { debug: true }).edges) {
+      const route = edge.route!, bends = edge.path.length - 2
+      expect(route.bendCount, edge.id).toBe(bends)
+      expect(route.invariant === 'straight', edge.id).toBe(bends === 0)
+      if (bends) expect('directLaneClear' in route && route.directLaneClear, edge.id).not.toBe(true)
+    }
+  })
+
   test.each([2, 4])('official C4 fence %s keeps final relationship shafts clear of unrelated cards', index => {
     const source = extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source
     expect(() => renderMermaidSVG(source)).not.toThrow()
