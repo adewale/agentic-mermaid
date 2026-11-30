@@ -394,10 +394,12 @@ As a result:
   unaffected.
 - Reading the installed character maps costs time once per process, only
   when a render first meets an uncovered character; the maps are cached by
-  file identity. On the reference Linux host (119 font files) a small
-  Latin-only flowchart renders in about 13 ms either way, and a small CJK
-  flowchart in about 14 ms with fallback against 7 ms without. Asking resvg
-  to load every system font instead costs 30 to 50 ms per render there.
+  file identity. On a Linux host with 119 font files, the first CJK render
+  in a process took 0.23 to 0.33 s, most of it that scan. Afterwards, a small
+  Latin-only flowchart rendered in about 12 to 14 ms in every mode, and a
+  small CJK flowchart in 13 to 20 ms with fallback against 7 to 9 ms without.
+  Asking resvg to load every system font instead cost 35 to 80 ms per render
+  there. Hosts with many more installed fonts pay a longer first scan.
 
 #### Why these fonts
 
