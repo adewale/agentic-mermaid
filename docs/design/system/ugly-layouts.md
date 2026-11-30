@@ -132,6 +132,30 @@ display-cell grids; their conservative detector samples mapped label bands, not
 every blank interior cell, and uses an exact authored-cell mask so punctuation
 cannot hide route ink elsewhere in the region.
 
+Each terminal render also carries its own terminal cell certification
+(`src/ascii/terminal-certification.ts`, returned on the receipt of
+`renderMermaidASCIIWithReceipt`): the emitted bytes match the retained cells,
+every cell has an owner, measured text and graphemes survive whole, routes
+stay connected and meet their ports, and members stay inside their parent
+frames. Looks do not reach terminal output, so each diagram is certified once
+in ASCII and once in Unicode, without colour. Every issue of a proof that did
+not pass, failed or unverified, is a hard `terminal-uncertified` finding:
+every built-in family draws a native cell document the proof covers, so an
+unverified one is a gap, not a backend the proof leaves out. The metadata
+render the glyph-grid check reads does not return a certification, so the
+audit takes it from the receipt render of the same source and options and
+reports a hard finding if the certificate's output digest differs from the
+audited bytes. A changed or omitted text cell in an element the glyph-grid
+check already reports (`ascii-label-corrupted`, `ascii-edge-through-node`)
+is not counted again. The JSON `coverage.terminalCertification` counts the
+verdicts. Certifying each terminal render takes the default whole-corpus run
+from about 165s to 207s on a 4-core machine (150s before paint and terminal
+certification were read). At 72c42268c one of 2,354 terminal renders fails:
+the ASCII render of the robustness fixture
+`eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd`, whose route
+n7 --> n5 turns at a cell another route already occupies
+(`TERMINAL_ROUTE_OVERLAP` at column 146, row 12); its Unicode render passes.
+
 ## Running the audit
 
 ```

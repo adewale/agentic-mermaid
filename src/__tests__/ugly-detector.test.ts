@@ -2,13 +2,14 @@
 // (eval/ugly-detector/detect.ts, specified by docs/design/system/ugly-layouts.md).
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { detect, detectAscii, detectPaintCertification, detectPngWarnings, detectSvg, detectText } from '../../eval/ugly-detector/detect.ts'
+import { detect, detectAscii, detectPaintCertification, detectPngWarnings, detectSvg, detectTerminalCertification, detectText } from '../../eval/ugly-detector/detect.ts'
 import { auditOne, auditPng } from '../../eval/ugly-detector/audit.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi } from '../../eval/shared/painted-text.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { renderMermaidPNG, type PngRasterWarning } from '../agent/index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
+import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 
 describe('rendered output has no ugly-layout defects', () => {
   test('clean built-in flows have no hard defects', () => {
@@ -146,5 +147,26 @@ describe('rendered output has no ugly-layout defects', () => {
         ])
       }
     }
+  })
+
+  test('terminal renders report their cell certification, every issue of a proof that did not pass hard', () => {
+    const source = 'flowchart LR\n  A[Alpha] --> B[Beta]'
+    const terminal = auditOne({ corpus: 'test', name: 'terminal', source }).filter(result => result.format === 'ascii' || result.format === 'unicode')
+    expect(terminal).toMatchObject([{ format: 'ascii', terminalCertification: 'passed', findings: [] }, { format: 'unicode', terminalCertification: 'passed', findings: [] }])
+    // No real diagram fails its cell proof, so fail a real render's proof.
+    const certification = renderMermaidASCIIWithReceipt(source, { colorMode: 'none' }).receipt.layoutCertification
+    expect(certification).toMatchObject({ scope: 'terminal-cells', status: 'passed' })
+    const changed = { code: 'TERMINAL_TEXT_CHANGED', status: 'failed' as const, message: 'Retained measured text does not survive in the final cells.', elementId: 'A', cell: { column: 2, row: 1 } }
+    const overlap = { code: 'TERMINAL_ROUTE_OVERLAP', status: 'failed' as const, message: 'Unbundled routes share directions or turn at an occupied route cell.', elementId: 'A->B' }
+    const unverified = { code: 'TERMINAL_PORT_BOUNDARY_UNAVAILABLE', status: 'unverified' as const, message: 'A port has no retained boundary.', elementId: 'B' }
+    const failed = { status: 'failed' as const, issues: [changed, overlap, unverified] }
+    expect(detectTerminalCertification(failed).map(finding => `${finding.severity} ${finding.kind}: ${finding.detail}`)).toEqual([
+      'hard terminal-uncertified: TERMINAL_TEXT_CHANGED (failed) A at (2,1): Retained measured text does not survive in the final cells.',
+      'hard terminal-uncertified: TERMINAL_ROUTE_OVERLAP (failed) A->B: Unbundled routes share directions or turn at an occupied route cell.',
+      'hard terminal-uncertified: TERMINAL_PORT_BOUNDARY_UNAVAILABLE (unverified) B: A port has no retained boundary.',
+    ])
+    // A label cell the glyph-grid check already reports corrupted is not counted again.
+    const corrupted = { kind: 'ascii-label-corrupted', severity: 'hard' as const, detail: 'A: expected text "l" at (2,1), found "|"' }
+    expect(detectTerminalCertification(failed, [corrupted]).map(finding => finding.detail.split(' ')[0])).toEqual(['TERMINAL_ROUTE_OVERLAP', 'TERMINAL_PORT_BOUNDARY_UNAVAILABLE'])
   })
 })

@@ -18,8 +18,8 @@
  * a failed proof is a hard finding. PNG inherits SVG structure plus a pixel
  * sanity pass; with `--outputs png` every diagram, in the default style and
  * every look, is also rasterized through the real PNG path, whose lost-text
- * warnings are hard;
- * terminal outputs are fidelity-degraded glyph-grid checks.
+ * warnings are hard; terminal outputs are fidelity-degraded glyph-grid checks
+ * plus each render's terminal cell certification, whose issues are hard.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
@@ -30,11 +30,13 @@ import { PngRasterBudgetError } from '../../src/png-contract.ts'
 import { PNG_DEFAULT_SCALE } from '../../src/output-policy-versions.ts'
 import { groupRespectFindings } from '../../src/family-rubric.ts'
 import { renderMermaidASCIIWithMeta } from '../../src/ascii/meta.ts'
+import { renderMermaidASCIIWithReceipt } from '../../src/ascii/index.ts'
+import { renderContractDigest } from '../../src/render-contract.ts'
 import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
-import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, detectPngWarnings, type Finding } from './detect.ts'
+import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, detectPngWarnings, detectTerminalCertification, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
@@ -173,6 +175,8 @@ export interface Result {
   /** The final paint certification's verdict on the SVG; absent when the
    * render issued none (a family the Scene does not draw). */
   paintCertification?: 'passed' | 'failed' | 'unverified'
+  /** The terminal cell certification's verdict on an ASCII or Unicode render. */
+  terminalCertification?: 'passed' | 'failed' | 'unverified'
 }
 
 function inspectRenderedLayout(source: string, look?: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string } {
@@ -312,16 +316,27 @@ export function auditOne(d: Diagram, outputs: readonly AuditOutput[] = DEFAULT_O
   if (!outputs.includes('terminal')) return res
   // Terminal projections are separate contracts: plain ASCII and Unicode must
   // both be exercised rather than reporting the Unicode default as "ASCII".
+  // Both are rendered without colour, whatever the terminal running the
+  // audit supports, so the glyph grid read is the one certified.
   for (const format of ['ascii', 'unicode'] as const) {
     try {
-      const { ascii, regions, warnings } = renderMermaidASCIIWithMeta(d.source, {
-        ...d.terminalOptions,
-        useAscii: format === 'ascii',
-      })
+      const options = { ...d.terminalOptions, useAscii: format === 'ascii', colorMode: 'none' as const }
+      const { ascii, regions, warnings } = renderMermaidASCIIWithMeta(d.source, options)
       const failure = warnings.find(warning => warning.code === 'ASCII_RENDER_FAILED')
       if (failure) res.push({ d, format, findings: [], error: failure.message })
       else if (!ascii.trim()) res.push({ d, format, findings: [], error: 'Terminal renderer returned empty output without a failure diagnostic' })
-      else res.push({ d, format, findings: detectAscii(ascii, regions, { useAscii: format === 'ascii' }) })
+      else {
+        const findings = detectAscii(ascii, regions, { useAscii: format === 'ascii' })
+        // The metadata render does not return its cell certification; the
+        // public receipt render does, for the same bytes when layout is
+        // deterministic, which the certificate's output digest confirms.
+        const receipt = renderMermaidASCIIWithReceipt(d.source, options).receipt.layoutCertification
+        const certification = receipt?.scope === 'terminal-cells' ? receipt : undefined
+        if (certification?.outputDigest !== undefined && certification.outputDigest !== renderContractDigest(ascii)) {
+          findings.push({ kind: 'terminal-uncertified', severity: 'hard', detail: 'the certified render differs from the audited render of the same source and options' })
+        }
+        res.push({ d, format, findings: [...findings, ...detectTerminalCertification(certification, findings)], ...(certification ? { terminalCertification: certification.status } : {}) })
+      }
     } catch (e) { res.push({ d, format, findings: [], error: String(e) }) }
   }
   return res
@@ -348,6 +363,7 @@ function main(): void {
     renderedLayoutStructural: svgResults.filter(result => result.structuralAdmission).length,
     svgMarkupStructural: svgResults.filter(result => (result.svgMarkupAdmission?.nodes ?? 0) + (result.svgMarkupAdmission?.edges ?? 0) > 0).length,
     paintCertification: Object.fromEntries((['passed', 'unverified', 'failed'] as const).map(status => [status, svgResults.filter(result => result.paintCertification === status).length])) as Record<'passed' | 'unverified' | 'failed', number>,
+    terminalCertification: Object.fromEntries((['passed', 'unverified', 'failed'] as const).map(status => [status, all.filter(result => result.terminalCertification === status).length])) as Record<'passed' | 'unverified' | 'failed', number>,
   }
 
   if (asJson) {
@@ -378,6 +394,7 @@ function main(): void {
   console.log(`${diagrams.length} diagrams · ${all.length} format-audits · ${hard.length} HARD · ${soft.length} soft · ${errors.length} render-errors`)
   console.log(`structural admission: ${coverage.renderedLayoutStructural}/${diagrams.length} renderer layouts; ${coverage.svgMarkupStructural}/${diagrams.length} SVG markup adapters`)
   console.log(`paint certification: ${coverage.paintCertification.passed} passed, ${coverage.paintCertification.unverified} unverified, ${coverage.paintCertification.failed} failed of ${diagrams.length} SVG renders`)
+  if (outputs.includes('terminal')) console.log(`terminal certification: ${coverage.terminalCertification.passed} passed, ${coverage.terminalCertification.unverified} unverified, ${coverage.terminalCertification.failed} failed of ${all.filter(result => result.format === 'ascii' || result.format === 'unicode').length} ASCII/Unicode renders`)
   console.log(`official examples skipped: ${officialSkipped.length ? officialSkipped.join('; ') : 'none'}\n`)
 
   if (hard.length) {

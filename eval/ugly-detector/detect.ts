@@ -18,6 +18,7 @@ import { resolveRenderStyle } from '../../src/styles.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
 import { DRAWABLE_PAINT_FAILURES, type PaintCertificationIssue, type PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { PngRasterWarning } from '../../src/shared/png-font-warnings.ts'
+import type { TerminalLayoutCertification } from '../../src/ascii/terminal-certification.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -341,6 +342,28 @@ export function detectPngWarnings(warnings: readonly PngRasterWarning[]): Findin
   return warnings.map(warning => warning.code === 'PNG_FONT_COVERAGE'
     ? { kind: 'png-font-coverage', severity: 'hard' as const, detail: `${warning.script}: ${warning.message}` }
     : { kind: `png-${warning.code.toLowerCase().replaceAll('_', '-')}`, severity: 'soft' as const, detail: warning.message })
+}
+
+/** The terminal cell certification a terminal render issued
+ * (src/ascii/terminal-certification.ts), read as findings: every issue of a
+ * proof that did not pass is hard, failed or unverified, since every
+ * built-in family draws a native cell document the proof covers. A text cell
+ * the proof finds changed or omitted in an element that the glyph-grid check
+ * already reports corrupted or crossed (`ascii-label-corrupted`,
+ * `ascii-edge-through-node`) is not counted twice. */
+export function detectTerminalCertification(certification: Pick<TerminalLayoutCertification, 'status' | 'issues'> | undefined, reported: readonly Finding[] = []): Finding[] {
+  if (!certification) return [{ kind: 'terminal-uncertified', severity: 'hard', detail: 'the render issued no terminal cell certification' }]
+  if (certification.status === 'passed') return []
+  const reportedElements = new Set(reported.filter(finding => finding.severity === 'hard' && (finding.kind === 'ascii-label-corrupted' || finding.kind === 'ascii-edge-through-node')).map(finding => finding.detail.slice(0, finding.detail.indexOf(': '))))
+  const findings = certification.issues
+    .filter(issue => !((issue.code === 'TERMINAL_TEXT_CHANGED' || issue.code === 'TERMINAL_TEXT_OMITTED') && issue.elementId !== undefined && reportedElements.has(issue.elementId)))
+    .map(issue => ({
+      kind: 'terminal-uncertified',
+      severity: 'hard' as const,
+      detail: `${issue.code} (${issue.status})${issue.elementId === undefined ? '' : ` ${issue.elementId}`}${issue.cell ? ` at (${issue.cell.column},${issue.cell.row})` : ''}: ${issue.message}`,
+    }))
+  if (findings.length || certification.issues.length) return findings
+  return [{ kind: 'terminal-uncertified', severity: 'hard', detail: `terminal cell certification ${certification.status} past its bounded issue list` }]
 }
 
 // --------------------------------------------------------------------------
