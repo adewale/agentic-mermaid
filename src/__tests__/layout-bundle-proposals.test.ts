@@ -1,5 +1,6 @@
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
 import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
@@ -433,4 +434,31 @@ describe('a trunk never costs contact or bends', () => {
     for (const [source, target] of straight) expect([source, target, route(source!, target!).length]).toEqual([source, target, 2])
     expect(nearArrivals(positioned.edges)).toEqual([])
   })
+})
+
+// The crossed four-edge pattern is drawn as one bus on purpose: every crossed
+// reading is a real edge painted alike (sharedInkMisleads). Each fan placed
+// its own junction halfway across its own gap, so official
+// flowchart.md#83's crossed trunks ran 0.375px apart and mermaid#8636's
+// 3.7px apart: two lines drawn almost on top of each other. The bus's
+// crossed runs coincide.
+test.each([
+  ['official flowchart.md#83', 'flowchart TB\n    A & B--> C & D'],
+  ['mermaid-8636', readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-8636.mmd'), 'utf8')],
+])('%s: a bus draws its crossed trunks on one lane', (_, source) => {
+  const edges = layoutMermaidWithReceipt(source).layout.edges
+  const runs = (edge: typeof edges[number]) => edge.path.slice(1).map(([x, y], i) => [{ x: edge.path[i]![0], y: edge.path[i]![1] }, { x, y }] as const)
+  const parallel: number[] = []
+  for (const a of edges) for (const b of edges) {
+    if (a === b || [a.from, a.to].some(node => node === b.from || node === b.to)) continue
+    for (const [p, q] of runs(a)) for (const [r, s] of runs(b)) {
+      const axis = p.x === q.x && r.x === s.x ? 'y' : p.y === q.y && r.y === s.y ? 'x' : undefined
+      if (!axis) continue
+      const across = axis === 'y' ? 'x' : 'y'
+      const overlap = Math.min(Math.max(p[axis], q[axis]), Math.max(r[axis], s[axis])) - Math.max(Math.min(p[axis], q[axis]), Math.min(r[axis], s[axis]))
+      if (overlap > 0.5 && Math.abs(p[across] - r[across]) < 4) parallel.push(Math.abs(p[across] - r[across]))
+    }
+  }
+  expect(parallel.length).toBeGreaterThan(0)
+  expect(parallel.filter(gap => gap > 0)).toEqual([])
 })

@@ -223,7 +223,10 @@ has the one `nearRuns`); `textOverMark` 4 (official Class #22 "many" and #27
 (xmiksay/mermaid#397); `sprawl` 8 (official ER #18, frankenmermaid#14,
 mermaid#2131, #3856, #5060, #7822, nullean/mermaider#49, xmiksay/mermaid#397).
 Every other finding is 0, and `audit:ugly` reports 0 hard findings in the
-default style and every audited look.
+default style and every audited look. The six `sharedRuns` and the `nearRuns`
+are gone since the scorer judges a bus's ink by the bundler's own predicate
+and the bus takes one junction lane, so its crossed trunks coincide (they ran
+0.375px apart on #83 and 3.7px apart on mermaid#8636).
 
 ## 4. Tools
 
