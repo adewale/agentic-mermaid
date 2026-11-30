@@ -8,16 +8,14 @@
 // (positioned-values.ts).
 
 import type { Point, PositionedEdge } from '../types.ts'
-import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, captionBesideOffset } from '../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 
 type Axis = 'x' | 'y'
 
-/** How far a caption's centre may sit from its own run: half its pill plus
- * four pixels, the rubric's labelOffRoute bound, or as far as a seat beside
- * the run (captionBesideOffset, with `across` the text's extent across the
- * run: its height beside a level run, its width beside a vertical one). */
-export function captionOnRouteAllowance(block: { height: number }, edge: Pick<PositionedEdge, 'style' | 'inlineStyle'> = { style: 'solid' }, across = block.height, lineWidth = 1): number {
-  return Math.max(block.height / 2 + LABEL_PILL_PADDING + 4, captionBesideOffset(edge, lineWidth, across + 2 * LABEL_PILL_PADDING) + CAPTION_BESIDE_GAP)
+/** How far a caption's centre may sit from its own route: half its pill plus
+ * four pixels, the rubric's labelOffRoute bound. */
+export function captionOnRouteAllowance(block: { height: number }): number {
+  return block.height / 2 + LABEL_PILL_PADDING + 4
 }
 
 /** A lane tolerance for a caption with no retained text block. The graph
@@ -42,7 +40,7 @@ export function captionRidesRun(edge: PositionedEdge, route: readonly Point[], f
   if (label[main] < lo - ON_RUN || label[main] > hi + ON_RUN) return false
   const across = Math.abs(label[cross] - route[first]![cross])
   if (across <= ON_RUN) return true
-  if (across > (edge.labelBlock ? captionOnRouteAllowance(edge.labelBlock, edge, cross === 'x' ? edge.labelBlock.width : edge.labelBlock.height) : UNMEASURED_RIDE)) return false
+  if (across > (edge.labelBlock ? captionOnRouteAllowance(edge.labelBlock) : UNMEASURED_RIDE)) return false
   for (let i = 1; i < route.length; i++) {
     if ((i <= first || i > last) && segmentDistance(label, route[i - 1]!, route[i]!) <= across) return false
   }

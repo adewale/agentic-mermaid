@@ -35,6 +35,29 @@ export function captionBesideOffset(edge: Pick<PositionedEdge, 'style' | 'inline
   return across / 2 + labelHaloExtension(edge, lineWidth) + edgeStrokeWidth(edge, lineWidth) / 2 + CAPTION_BESIDE_GAP
 }
 
+/** How far across its run a caption seated on it may sit: the run still
+ * passes under the middle half of its text (at least within a pixel of its
+ * centre). Farther, toward the text's edge, the halo's strip of knocked-out
+ * line reads as a gap beside the text. */
+export function captionOnRunReach(across: number): number {
+  return Math.max(1, across / 4) + CAPTION_ON_RUN_TOLERANCE
+}
+const CAPTION_ON_RUN_TOLERANCE = 0.01
+
+/** Whether a caption at `point` sits on one of its route's orthogonal runs
+ * (captionOnRunReach), so the halo knocks the line out behind the text
+ * rather than in a strip beside it. A symmetric fan's emitter shifts one of
+ * two wide captions a few pixels across its run so they clear each other;
+ * the run still passes under the text. */
+export function captionCentredOnRun(point: Point, block: { width: number; height: number }, route: readonly Point[]): boolean {
+  return route.some((b, i) => {
+    const a = route[i - 1]
+    if (!a) return false
+    if (a.x === b.x) return Math.abs(point.x - a.x) <= captionOnRunReach(block.width) && (point.y - a.y) * (point.y - b.y) <= 0
+    return a.y === b.y && Math.abs(point.y - a.y) <= captionOnRunReach(block.height) && (point.x - a.x) * (point.x - b.x) <= 0
+  })
+}
+
 /** Painted length of an endpoint marker along its shaft. Marker units scale
  * the head with the carrier stroke; an authored stroke width selects the
  * fixed user-space head. */

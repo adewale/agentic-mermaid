@@ -81,9 +81,9 @@ describe('label centring (labelMidpointOffset)', () => {
   }
 })
 
-// A caption sits on its run, the run passing under its text's centre so the
-// halo knocks it out evenly about the text, or beside it, its halo against the
-// line without covering it. merman#183's "No" once sat 3px beside its back
+// A caption sits on its run, the run passing under the middle half of its
+// text so the halo knocks it out about the text, or beside it, its halo
+// against the line without covering it. merman#183's "No" once sat 3px beside its back
 // edge and read as belonging to no route; then, with its run 1px inside the
 // pill's edge, its halo cut a strip out of that run beside the text, as it
 // did out of official UseCase #1's dashed «include» line, which read as a
@@ -100,7 +100,7 @@ describe('label attachment', () => {
     const misplaced = layout.edges.filter(edge => edge.label?.bounds && edge.from !== edge.to).filter(edge => {
       const { x, y, bounds } = edge.label!, runs = edge.path.slice(1).map((b, index) => [edge.path[index]!, b] as const)
       const halo = { x0: bounds!.x - 12, y0: bounds!.y - 12, x1: bounds!.x + bounds!.w + 12, y1: bounds!.y + bounds!.h + 12 }
-      const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) < 1 && (y - ay) * (y - by) <= 0 : Math.abs(y - ay) < 1 && (x - ax) * (x - bx) <= 0)
+      const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) <= Math.max(1, bounds!.w / 4) + 0.01 && (y - ay) * (y - by) <= 0 : Math.abs(y - ay) <= Math.max(1, bounds!.h / 4) + 0.01 && (x - ax) * (x - bx) <= 0)
       const gap = Math.min(...runs.map(([[ax, ay], [bx, by]]) => Math.hypot(Math.max(halo.x0 - Math.max(ax, bx), Math.min(ax, bx) - halo.x1, 0), Math.max(halo.y0 - Math.max(ay, by), Math.min(ay, by) - halo.y1, 0))))
       const cuts = runs.some(([[ax, ay], [bx, by]]) => Math.max(ax, bx) + 0.5 > halo.x0 && Math.min(ax, bx) - 0.5 < halo.x1 && Math.max(ay, by) + 0.5 > halo.y0 && Math.min(ay, by) - 0.5 < halo.y1)
       return !centred && (cuts || gap > 1)
