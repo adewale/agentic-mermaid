@@ -133,6 +133,24 @@ function adjustJunctionForGroups(
 }
 
 /**
+ * Whether ink two routes share misleads. Routes whose ink meets read as each
+ * reaching the other's target. That reading is true only when the two paint
+ * alike and both crossed readings are real edges painted alike, with the same
+ * markers: a complete bipartite join, which the bundler draws as one bus on
+ * purpose (official flowchart.md#83's `A & B --> C & D`). The bundler admits
+ * contact only where this is false, and the quality scorer
+ * (eval/quality/score.ts) exempts the same contact, so a bus is judged by one
+ * definition.
+ */
+export function sharedInkMisleads(a: PositionedEdge, b: PositionedEdge, edges: readonly PositionedEdge[]): boolean {
+  const realEdge = (source: string, target: string, paint: PositionedEdge) => edges.some(edge => edge.source === source && edge.target === target
+    && edge.style !== 'invisible' && paintsAlike(paint, edge)
+    && edge.hasArrowStart === paint.hasArrowStart && edge.hasArrowEnd === paint.hasArrowEnd
+    && (edge.startMarker ?? 'arrow') === (paint.startMarker ?? 'arrow') && (edge.endMarker ?? 'arrow') === (paint.endMarker ?? 'arrow'))
+  return !paintsAlike(a, b) || !realEdge(a.source, b.target, a) || !realEdge(b.source, a.target, b)
+}
+
+/**
  * Bundle fan-out and fan-in edge paths so they share a common trunk segment.
  *
  * For fan-out (one source → N targets), all edges exit the source at the same
@@ -164,15 +182,7 @@ export function bundleEdgePaths(
     const members = group.filter(edge => !duplicates.has(edge))
     return group.some(edge => edge.label) || members.some((a, i) => members.some((b, j) => j > i && !terminals.shares(a, b, end)))
   }
-  // Two routes whose ink meets read as reaching each other's targets. That
-  // reading misleads unless both crossed readings are real edges painted
-  // alike (a complete bipartite join).
-  const realEdge = (source: string, target: string, paint: PositionedEdge) => edges.some(edge => edge.source === source && edge.target === target
-    && edge.style !== 'invisible' && paintsAlike(paint, edge)
-    && edge.hasArrowStart === paint.hasArrowStart && edge.hasArrowEnd === paint.hasArrowEnd
-    && (edge.startMarker ?? 'arrow') === (paint.startMarker ?? 'arrow') && (edge.endMarker ?? 'arrow') === (paint.endMarker ?? 'arrow'))
-  const misleads = (member: PositionedEdge, other: PositionedEdge) => !paintsAlike(member, other)
-    || !realEdge(member.source, other.target, member) || !realEdge(other.source, member.target, other)
+  const misleads = (member: PositionedEdge, other: PositionedEdge) => sharedInkMisleads(member, other, edges)
   const admittedMembers = <T extends { edge: PositionedEdge }>(members: T[], candidates: Map<PositionedEdge, Point[]>): T[] => {
     for (const [edge, points] of candidates) {
       const source = nodeMap.get(edge.source)!, target = nodeMap.get(edge.target)!

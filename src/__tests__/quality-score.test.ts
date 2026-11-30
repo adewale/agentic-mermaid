@@ -31,6 +31,39 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
   }
 })
 
+// The edge bundler draws `A & B --> C & D` as one bus on purpose: each
+// crossed reading of its trunk is a real edge painted alike
+// (sharedInkMisleads). The scorer judges ink between unrelated routes by the
+// same predicate, so a bus's shared or near runs are not counted; the same
+// ink counts when a crossed reading is painted differently or missing. Two
+// trunks 2px apart run side by side, and overlap where each meets the other's
+// column (mermaid#8636's verticals 3.7px apart before the bus shared a lane).
+test('ink between unrelated routes misleads unless it reads only real edges painted alike', () => {
+  const box = (id: string, x: number, y: number) => ({ id, x, y, w: 60, h: 40, shape: 'rectangle' })
+  const route = (from: string, to: string, path: number[][]) => ({ id: `${from}->${to}`, from, to, path })
+  for (const [name, source, trunk, shared, near] of [
+    ['a complete bipartite join', 'flowchart TB\n  A & B --> C & D', 110, 0, 0],
+    ['B --> D painted dotted', 'flowchart TB\n  A --> C & D\n  B --> C\n  B -.-> D', 110, 1, 0],
+    ['B --> D restyled', 'flowchart TB\n  A & B --> C & D\n  linkStyle 3 stroke:red', 110, 1, 0],
+    ['B --> D missing', 'flowchart TB\n  A --> C & D\n  B --> C', 110, 1, 0],
+    ['a complete join 2px apart', 'flowchart TB\n  A & B --> C & D', 112, 0, 0],
+    ['a broken join 2px apart', 'flowchart TB\n  A --> C & D\n  B --> C\n  B -.-> D', 112, 1, 1],
+  ] as const) {
+    const layout = {
+      version: 1, kind: 'flowchart', bounds: { w: 240, h: 220 }, groups: [],
+      nodes: [box('A', 40, 40), box('B', 140, 40), box('C', 40, 140), box('D', 140, 140)],
+      edges: [
+        route('A', 'C', [[70, 80], [70, 140]]),
+        route('A', 'D', [[70, 80], [70, 110], [170, 110], [170, 140]]),
+        route('B', 'C', [[170, 80], [170, trunk], [70, trunk], [70, 140]]),
+        ...name === 'B --> D missing' ? [] : [route('B', 'D', [[170, 80], [170, 140]])],
+      ],
+    } as unknown as RenderedLayout
+    const s = score(layout, { source })
+    expect([name, s.sharedRuns, s.nearRuns, s.touches]).toEqual([name, shared, near, 0])
+  }
+})
+
 // labelInkOverlaps judges only the ink the painting's covered-text findings
 // leave out: glyphs (a node's own image placeholder over its label). A route
 // through text, and a caption's pill over another caption, are textOverMark's,

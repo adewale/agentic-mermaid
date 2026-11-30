@@ -4,8 +4,11 @@
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { onShapeOutline } from '../../src/layout-rubric.ts'
-import { ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
-import type { PositionedNode } from '../../src/types.ts'
+import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
+import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
+import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
+import { edgeSelectorIndices } from '../../src/shared/edge-selectors.ts'
+import type { PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
 
 /** Misleading-route classes, caption conflicts and hidden label text: each
@@ -156,24 +159,72 @@ const CLEARANCE = 4
 /** Minimum shared extent (px) for two runs to read as running together. */
 const NEAR_RUN_EXTENT = 20
 
+type LayoutEdge = RenderedLayout['edges'][number]
+/** Whether two routes' shared ink reads only real edges (a bus). */
+type Bus = (a: LayoutEdge, b: LayoutEdge) => boolean
+
+/** Pairs of Flowchart routes whose shared ink does not mislead, by the edge
+ * bundler's own definition (`sharedInkMisleads`): both paint alike and both
+ * crossed readings are real edges painted alike, so the bus they draw reads
+ * only edges that exist (official flowchart.md#83's `A & B --> C & D`). Each
+ * layout edge's paint is its authored edge's, resolved from the source by its
+ * id as the edge operations resolve it. Undefined outside Flowchart, or when
+ * the source does not parse; an edge that does not resolve to an authored
+ * edge with its ends is never part of a bus. */
+export function busPairs(layout: RenderedLayout, source = ''): Bus | undefined {
+  if (layout.kind !== 'flowchart' || !source) return undefined
+  const parsed = parseRegisteredMermaid(source)
+  const graph = parsed.ok && parsed.value.body.kind === 'flowchart' ? parsed.value.body.graph : undefined
+  if (!graph) return undefined
+  const authored = graph.edges.map((_, index) => positionedEdgeFromAuthored(graph, index, [], undefined))
+  const indices = edgeSelectorIndices(graph.edges)
+  const paint = (edge: LayoutEdge): PositionedEdge | undefined => {
+    const found = authored[indices.get(edge.id) ?? -1]
+    return found && found.source === edge.from && found.target === edge.to ? found : undefined
+  }
+  return (a, b) => {
+    const pa = paint(a), pb = paint(b)
+    return !!pa && !!pb && !sharedInkMisleads(pa, pb, authored)
+  }
+}
+
+/** Contacts (touches and shared runs) between unrelated routes that form a
+ * bus, which measureQuality's route contacts count but do not mislead. A
+ * contact is judged per pair of routes, so each pair is measured alone. */
+function busContacts(layout: RenderedLayout, bus: Bus | undefined): { touches: number; overlaps: number } {
+  const out = { touches: 0, overlaps: 0 }
+  if (!bus) return out
+  const routes = layout.edges.filter(e => e.visibility !== 'hidden')
+  for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
+    const a = routes[i]!, b = routes[j]!
+    if (a.from === b.from || a.to === b.to || a.from === b.to || a.to === b.from || !bus(a, b)) continue
+    const met = measureRouteContacts([a, b].map(e => ({ points: e.path.map(([x, y]) => ({ x, y })), ends: [e.from, e.to] as [string, string] })))
+    out.touches += met.touches
+    out.overlaps += met.overlaps
+  }
+  return out
+}
+
 /** Pairs of parallel runs of unrelated visible routes (no shared endpoint)
  * closer than the route clearance but not touching, along at least
- * NEAR_RUN_EXTENT px: a near-contact a reader cannot tell apart. */
-export function nearRuns(layout: RenderedLayout): number {
-  type Run = { from: string; to: string; fixed: number; lo: number; hi: number; vertical: boolean }
+ * NEAR_RUN_EXTENT px: a near-contact a reader cannot tell apart. Routes that
+ * form a bus read only real edges, so their runs are not counted. */
+export function nearRuns(layout: RenderedLayout, bus?: Bus): number {
+  type Run = { edge: LayoutEdge; from: string; to: string; fixed: number; lo: number; hi: number; vertical: boolean }
   const runs: Run[] = []
   for (const e of layout.edges) {
     if (e.visibility === 'hidden') continue
     for (let i = 1; i < e.path.length; i++) {
       const [ax, ay] = e.path[i - 1]!, [bx, by] = e.path[i]!
-      if (ax === bx && ay !== by) runs.push({ from: e.from, to: e.to, fixed: ax, lo: Math.min(ay, by), hi: Math.max(ay, by), vertical: true })
-      else if (ay === by && ax !== bx) runs.push({ from: e.from, to: e.to, fixed: ay, lo: Math.min(ax, bx), hi: Math.max(ax, bx), vertical: false })
+      if (ax === bx && ay !== by) runs.push({ edge: e, from: e.from, to: e.to, fixed: ax, lo: Math.min(ay, by), hi: Math.max(ay, by), vertical: true })
+      else if (ay === by && ax !== bx) runs.push({ edge: e, from: e.from, to: e.to, fixed: ay, lo: Math.min(ax, bx), hi: Math.max(ax, bx), vertical: false })
     }
   }
   let count = 0
   for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
     const a = runs[i]!, b = runs[j]!
     if (a.vertical !== b.vertical || a.from === b.from || a.to === b.to || a.from === b.to || a.to === b.from) continue
+    if (bus?.(a.edge, b.edge)) continue
     const gap = Math.abs(a.fixed - b.fixed)
     if (gap > 0.5 && gap < CLEARANCE && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= NEAR_RUN_EXTENT) count++
   }
@@ -575,11 +626,12 @@ function textOverlaps(painting: Painting | undefined): { textOverText: number; t
 export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
   if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, ...textOverlaps(input.painting), crossings: 0, bends: 0, area: 0 }
   const q = measureQuality(layout)
+  const bus = busPairs(layout, input.source), exempt = busContacts(layout, bus)
   return {
     ...textOverlaps(input.painting),
-    touches: q.routeContacts?.touches ?? 0,
-    sharedRuns: (q.routeContacts?.overlaps ?? 0) + sameTargetRuns(layout),
-    nearRuns: nearRuns(layout),
+    touches: (q.routeContacts?.touches ?? 0) - exempt.touches,
+    sharedRuns: (q.routeContacts?.overlaps ?? 0) - exempt.overlaps + sameTargetRuns(layout),
+    nearRuns: nearRuns(layout, bus),
     detachedCaptions: detachedCaptions(layout),
     borderRuns: (q.routeClearance?.borderRuns ?? 0) + ownBorderRuns(layout).length,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
