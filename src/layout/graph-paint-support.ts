@@ -9,6 +9,7 @@ import { graphEdgePathProjection } from '../graph-connectors.ts'
 import { expandSceneBounds, paintedStrokeExtent, visitTypedPathSegments } from '../scene/bounds.ts'
 import { ownsLayoutRouteInputs, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
+import { pillMeetsGroupFrame } from './label-conflicts.ts'
 import { labelRect, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect } from '../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, type LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
@@ -196,9 +197,11 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
     if (!finiteBox(box)) return undefined
     bodies.push(box)
   }
+  let frames = 0
   const visit = (items: readonly PositionedGroup[], depth = 0): boolean => {
     if (depth > 64 || !pay(items.length + 1)) return false
     for (const group of items) {
+      frames++
       const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
       const width = group.inlineStyle?.['stroke-width'] ?? String(style.groupLineWidth ?? STROKE_WIDTHS.innerBox)
       if (!pay(8 * 384 + width.length * 6 + 88) || !Number.isFinite(height) || height < 0 || style.groupCornerRadius !== undefined && !(Number.isFinite(style.groupCornerRadius) && style.groupCornerRadius >= 0)) return false
@@ -285,6 +288,11 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
     const halo = { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 }
     for (const obstacle of bodies) if (!pay(1) || boxesMeet(box, obstacle)) return false
     for (const obstacle of headers) if (!pay(1) || boxesMeet(box, obstacle)) return false
+    // Nor across a frame line, which the seat rule counts as a group
+    // conflict: xmiksay#397's "Notify / page" was rescued off a route onto
+    // zone-2's right frame.
+    const pill = labelRect({ ...edge, labelPosition: point }, style)
+    if (!pill || !pay(frames + 1) || pillMeetsGroupFrame(pill, groups)) return false
     let labelsClear = true
     for (const other of edges) {
       if (!pay(1)) return false
