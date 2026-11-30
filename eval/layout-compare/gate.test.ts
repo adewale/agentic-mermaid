@@ -101,3 +101,20 @@ test.each<{ name: string; base: CapturedSample; head: CapturedSample; verdict: G
 ])('$name', ({ base, head, verdict, criterion }) => {
   expect(classify(fanout, [base], [head])).toMatchObject({ verdict, criterion })
 })
+
+// The gate breaks on lost authored content, not on any node-count change. A
+// labelled node is authored when the source spells its label; generated labels
+// (a radar value scale, a railroad operator caption) may come and go, and an
+// unlabelled node may draw authored data, so their count must not fall.
+test.each<{ name: string; source: string; base: { id?: string; label?: string }[]; head: { id?: string; label?: string }[]; verdict: GateVerdict; note?: string }>([
+  { name: 'scale labels added, even ones the data spells', source: 'radar-beta\naxis A, B, C\ncurve c{20,40,60}', base: [{ label: 'A' }, { label: 'B' }, { label: 'C' }, { id: 'dot:0' }], head: [{ label: 'A' }, { label: 'B' }, { label: 'C' }, { id: 'dot:0' }, { label: '20' }, { label: '40' }], verdict: 'unchanged' },
+  { name: 'generated operator caption removed', source: 'Identifier <- !Keyword Letter', base: [{ label: 'lookahead !' }, { label: 'Keyword' }, { label: 'Letter' }], head: [{ label: 'Keyword' }, { label: 'Letter' }], verdict: 'unchanged' },
+  { name: 'authored node lost', source: 'flowchart LR\n  A[Alpha] --> B[Beta]', base: [{ label: 'Alpha' }, { label: 'Beta' }], head: [{ label: 'Alpha' }, { label: 'Gamma' }], verdict: 'broken', note: 'authored nodes lost 2 → Beta' },
+  { name: 'an unlabelled mark lost', source: 'radar-beta\naxis A', base: [{ label: 'A' }, { id: 'dot:0' }, { id: 'dot:1' }], head: [{ label: 'A' }, { id: 'dot:0' }], verdict: 'broken', note: 'unlabelled nodes lost 3 → dot:1' },
+  { name: 'an unlabelled node that gains a label', source: 'railroad-ebnf-beta\nr = " " ;', base: [{ id: 'blank' }], head: [{ id: 'blank', label: '␣' }], verdict: 'unchanged' },
+])('node losses: $name', ({ source, base, head, verdict, note }) => {
+  const layout = (nodes: { label?: string }[]) => ({ ...metrics({ nodes: nodes.length }), nodes }) as unknown as QualityMetrics
+  const result = classify({ ...input, source }, [sample('a', layout(base))], [sample('b', layout(head))], value => value as QualityMetrics, () => undefined)
+  expect(result.verdict).toBe(verdict)
+  if (note) expect(result.notes).toContain(note)
+})
