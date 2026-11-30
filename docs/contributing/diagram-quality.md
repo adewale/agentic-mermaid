@@ -214,19 +214,16 @@ official #6, #7 and #12, look like same-step hand-offs and are not counted)
 and `sprawl` 7 diagrams. Each flag was checked against its render when the
 finding was added; a flag judged a false positive tightened the definition.
 
-On 26fceac44, `quality:report` flags 15 of 649 real diagrams. `sharedRuns` 6, all
-the crossed four-edge pattern (A→C, A→D, B→C, B→D) the edge bundler draws as
-one bus on purpose (official Flowchart #83 and #84, mermaid#8636, which also
-has the one `nearRuns`); `textOverMark` 4 (official Class #22 "many" and #27
-"rides", XY #4's two bar values under a grid rule); `cornerEnds` 6
-(mermaid#3856 four, #5060, beautiful-mermaid#64); `siblingRowSplit` 1
-(xmiksay/mermaid#397); `sprawl` 8 (official ER #18, frankenmermaid#14,
-mermaid#2131, #3856, #5060, #7822, nullean/mermaider#49, xmiksay/mermaid#397).
-Every other finding is 0, and `audit:ugly` reports 0 hard findings in the
-default style and every audited look. The six `sharedRuns` and the `nearRuns`
-are gone since the scorer judges a bus's ink by the bundler's own predicate
-and the bus takes one junction lane, so its crossed trunks coincide (they ran
-0.375px apart on #83 and 3.7px apart on mermaid#8636). The `siblingRowSplit`
+On 6c902ce8d, `quality:report` flags 12 of 649 real diagrams. `textOverMark` 4
+(official Class #22 "many" and #27 "rides", XY #4's two bar values under a grid
+rule); `cornerEnds` 6 (mermaid#3856 four, #5060, beautiful-mermaid#64);
+`sprawl` 8 (official ER #18, frankenmermaid#14, mermaid#2131, #3856, #5060,
+#7822, nullean/mermaider#49, xmiksay/mermaid#397). Every other finding is 0,
+and `audit:ugly` reports 0 hard findings in the default style and every audited
+look. Since 26fceac44 the six `sharedRuns` and the `nearRuns` are gone: the
+scorer judges a bus's ink by the bundler's own predicate, and the bus takes one
+junction lane, so its crossed trunks coincide (they ran 0.375px apart on
+official Flowchart #83 and 3.7px apart on mermaid#8636). The `siblingRowSplit`
 is gone too: xmiksay/mermaid#397's CI server, fed from zone-1 and from
 zone-2's layer, was layered beside Risk register until high-degree treatment
 moved Risk register beside the zone-1 hub alone; a hub's child whose other
