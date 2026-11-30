@@ -616,7 +616,7 @@ export interface PieSlice {
   id: string
   /** The slice label (contents of the `"..."` quotes). */
   label: string
-  /** The slice value — a positive finite number. */
+  /** The slice value — a finite number >= 0 (a zero slice draws no wedge). */
   value: number
 }
 

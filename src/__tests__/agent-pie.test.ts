@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
-import { serializeMermaid } from '../agent/serialize.ts'
+import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
 import { mutate } from '../agent/mutate.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { asPie } from '../agent/types.ts'
@@ -174,6 +174,9 @@ describe('pie structured-or-opaque fallback', () => {
     expect(serializeMermaid(d)).toBe('pie\n  "A" : 0\n  "B" : 3\n')
     const set = apply(d, { kind: 'set_slice_value', label: 'B', value: 0 })
     expect(set.body.slices.map(s => s.value)).toEqual([0, 0])
+    // A typed payload carrying the zero slice is admitted as the same diagram.
+    const payload = synthesizeFromGraph(JSON.parse(JSON.stringify(d)))
+    expect(payload.ok && serializeMermaid(payload.value)).toBe('pie\n  "A" : 0\n  "B" : 3\n')
   })
 
   test('universal accessibility stays structured and round-trips through the family serializer', () => {
