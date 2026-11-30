@@ -186,6 +186,12 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
  * Uses var(--_arrow) for fill/stroke and var(--bg) for hollow marker fills.
  */
 
+/** `A->B`, with each name's own `>` and `#` percent-escaped, so `` `A->B` ``/`C`
+ * and `A`/`` `B->C` `` never share a key and plain names keep theirs. */
+function relationshipPairKey(rel: PositionedClassRelationship): string {
+  return `${escapeClassRelationshipKeyPart(rel.from)}->${escapeClassRelationshipKeyPart(rel.to)}`
+}
+
 // ============================================================================
 // Namespace box rendering (ELK compound groups — flowchart subgraph pattern)
 // ============================================================================
@@ -196,12 +202,6 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
  * are absolute (the layout flattens compound nesting), so children need no
  * recursive transform here — nested boxes simply draw after their parents.
  */
-/** `A->B`, with each name's own `>` and `#` percent-escaped, so `` `A->B` ``/`C`
- * and `A`/`` `B->C` `` never share a key and plain names keep theirs. */
-function relationshipPairKey(rel: PositionedClassRelationship): string {
-  return `${escapeClassRelationshipKeyPart(rel.from)}->${escapeClassRelationshipKeyPart(rel.to)}`
-}
-
 function renderNamespaceBox<T>(marks: DrawingFactory<T>, ns: PositionedClassNamespace, style: ResolvedRenderStyle): T {
   const children: Array<{ node: T; indent: number }> = []
   const open = `<g class="namespace" data-id="${escapeAttr(ns.id)}" data-label="${escapeDisplayAttr(ns.label)}"${ns.parentId ? ` data-parent-id="${escapeAttr(ns.parentId)}"` : ''}>`
