@@ -1,5 +1,5 @@
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
-import { C4RouteWorkLimitError } from './errors.ts'
+import { C4RouteWorkLimitError, C4_ROUTE_WORK } from './errors.ts'
 export { C4RouteWorkLimitError } from './errors.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../types.ts'
 import type { planC4Identity } from './identity.ts'
@@ -94,8 +94,6 @@ export function c4StraightPairs(boxes: ReadonlyMap<string, C4Box>, edges: readon
 
 const DIRECTION: Record<Side, RouterDirection> = { T: 'N', R: 'E', B: 'S', L: 'W' }
 const REVERSE: Record<RouterDirection, RouterDirection> = { N: 'S', S: 'N', E: 'W', W: 'E' }
-/** Checked grid steps over all of one diagram's routes. */
-const ROUTE_WORK = 400_000
 /** Running off the preferred corridors costs this share of the run's length:
  * enough to settle equal routes on a corridor, never worth a bend. */
 const OFF_CORRIDOR = 0.05
@@ -139,14 +137,18 @@ export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWi
 /** `titles` gives each boundary's title span (c4BoundaryTitleSpan). A route
  * entering or leaving a boundary may cross its header band edge to edge,
  * vertically, clear of the title (the header rule of graph-group-header.ts);
- * every other route keeps off the band. */
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget = ROUTE_WORK): { work: number; unrouted: number } {
+ * every other route keeps off the band. Without a `budget` this is a layout's
+ * first drawing: past C4_ROUTE_WORK checked grid steps over all its routes the
+ * layout is refused (C4RouteWorkLimitError). A redraw passes the steps it may
+ * take of what is left of its layout's route work; past them it stops with
+ * C4RouteBudgetError, never the limit. */
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget?: number): { work: number; unrouted: number } {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
   let work = 0
-  const charge = () => { if (++work > Math.min(budget, ROUTE_WORK)) throw work > ROUTE_WORK ? new C4RouteWorkLimitError() : new C4RouteBudgetError() }
+  const charge = () => { if (++work > (budget ?? C4_ROUTE_WORK)) throw budget === undefined ? new C4RouteWorkLimitError() : new C4RouteBudgetError() }
   let unrouted = 0
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
@@ -417,6 +419,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   for (const edge of edges) { const source = boxes.get(edge.source)!, target = boxes.get(edge.target)!; recertifyReroutedEdge(edge, edge.routeCertificate, { ...source, label: '', shape: 'rectangle' }, { ...target, label: '', shape: 'rectangle' }) }
   return { work, unrouted }
 }
-/** A caller's route work budget, below the work limit, ran out: the caller
- * keeps a drawing it already has. */
+/** A redraw's route work budget ran out: the caller keeps a drawing it
+ * already has. */
 export class C4RouteBudgetError extends Error {}

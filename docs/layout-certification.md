@@ -129,6 +129,13 @@ routes certify only after a detour around a group's reserved title band ranks
 like one with an unreadable title: the next bounded candidate is tried, and the
 detoured placement is drawn only when that alternative does not certify.
 
+C4 bounds its route work per layout. The first drawing may check 400,000
+corridor steps; past them the layout is refused with `C4_ROUTE_WORK_LIMIT`.
+The redraws that fit its gaps to the captions seated in them share what the
+first drawing leaves of 1,000,000 for the whole layout, each taking at most
+four times the first drawing's work. A redraw that runs out ends the redraws
+and the drawing kept so far stands, so a redraw never refuses a layout.
+
 A repaired viewport with non-scaling strokes is unverified: keeping the display
 size changes the stroke extent in user units. Endpoint checks allow an arrow’s
 stroke to meet its declared endpoint’s owned outline; the marker body must stay

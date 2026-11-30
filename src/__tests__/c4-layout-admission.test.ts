@@ -6,6 +6,8 @@ import * as pixelText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
 import type { C4Body } from '../c4/types.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import * as routing from '../c4/routing.ts'
+import { C4_LAYOUT_ROUTE_WORK } from '../c4/errors.ts'
 
 const SOURCE = 'C4Deployment\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nRel(api,parent,"Reports")'
 
@@ -73,6 +75,25 @@ describe('C4 authored work admission', () => {
       expect(() => layoutC4Diagram(counted(150))).toThrow('pixel sizing')
     } finally {
       pixel.mockRestore()
+    }
+  })
+
+  // Six boundaries of four containers with 60 relationships: the first
+  // drawing routes within C4_ROUTE_WORK (about 218,000 checks), and the
+  // redraws that fit its gaps to its captions took up to 400,000 each, the
+  // last of which refused the layout. Redraws share what the first drawing
+  // leaves of C4_LAYOUT_ROUTE_WORK and running out keeps a drawing.
+  test('redraws never refuse a layout whose first drawing routed, and every drawing together stays within the layout route work', () => {
+    const source = ['C4Container', ...Array.from({ length: 6 }, (_, b) => `System_Boundary(b${b},"B${b}") {\n${Array.from({ length: 4 }, (_, i) => `Container(c${b}_${i},"C ${b} ${i}","T")`).join('\n')}\n}`), ...Array.from({ length: 60 }, (_, j) => `Rel(c${j % 6}_${j % 4},c${(j * 7 + 1) % 6}_${(j + 1) % 4},"R${j}")`)].join('\n')
+    const drawings = spyOn(routing, 'routeC4Pixels')
+    try {
+      expect(() => layoutC4Diagram(parseC4Diagram(source))).not.toThrow()
+      // A redraw that runs out has taken at most its budget, the last argument.
+      const spent = drawings.mock.results.reduce((sum, result, at) => sum + (result.type === 'return' ? result.value.work : drawings.mock.calls[at]![6]!), 0)
+      expect(drawings.mock.calls.length).toBeGreaterThan(1)
+      expect(spent).toBeLessThanOrEqual(C4_LAYOUT_ROUTE_WORK)
+    } finally {
+      drawings.mockRestore()
     }
   })
 

@@ -14,12 +14,13 @@ import { planC4Identity } from './identity.ts'
 import { c4LabelRect, c4MarkerRects, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
 import { countEdgeCrossings } from '../layout-rubric.ts'
-import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
+import { C4_RELATIONSHIP_LIMIT, C4_LAYOUT_ROUTE_WORK, C4RouteWorkLimitError } from './errors.ts'
 
 /** How many times a C4 drawing is redone to fit its gaps to the captions
  * seated in them. */
 const SEAT_PASSES = 6
-/** A redo may take this many times the first drawing's route work. */
+/** A redo may take this many times the first drawing's route work, within
+ * what is left of the layout's (C4_LAYOUT_ROUTE_WORK). */
 const REDO_WORK = 4
 /** Room a gap keeps beside the captions seated in it, past their halos. */
 const SEAT_CLEARANCE = 48
@@ -138,15 +139,18 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     return result
   }
   const first = draw()
+  let spent = first.work
   // A gap is as wide as the captions seated in it need, after routing: the
   // corridors only reserve room before anything is drawn. A gap no caption
   // takes closes to the base spacing, and the drawing is redone; where a
   // caption then moves into a gap narrower than it needs, or collides there,
   // that gap widens and the drawing is redone again. A redo stands once
   // every caption has its room, unless it leaves a relationship without a
-  // route its rules allow, takes far more route work than the first drawing,
-  // hides a caption or arrowhead the first drawing showed, or is worse than
-  // it in hidden paint, then crossings, then bends.
+  // route its rules allow, runs out of route work (four times the first
+  // drawing's, within what is left of the layout's; running out ends the
+  // redos and never refuses a layout whose first drawing routed), hides a
+  // caption or arrowhead the first drawing showed, or is worse than it in
+  // hidden paint, then crossings, then bends.
   const hidden = () => c4PixelVisibilityDiagnostics(body, { nodes, groups: roots, edges }, style.lineWidth)
   const seated = (gaps: typeof placement.gaps, collided: ReadonlySet<string>, previous?: ReadonlyMap<string, number>) => {
     const held = new Map<string, Array<{ lo: number; hi: number; across: number }>>(), grown = new Map<string, number>()
@@ -193,9 +197,11 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors, seats })
     blocks = new Map(headerBlocks)
     edges = template.map(edge => ({ ...edge, points: [] }))
-    let redone: { unrouted: number } | undefined
-    try { redone = draw(first.work * REDO_WORK) } catch (error) { if (!(error instanceof C4RouteBudgetError)) throw error }
-    if (!redone || redone.unrouted > first.unrouted) break
+    const budget = Math.min(first.work * REDO_WORK, C4_LAYOUT_ROUTE_WORK - spent)
+    let redone: { work: number; unrouted: number }
+    try { redone = draw(budget) } catch (error) { if (error instanceof C4RouteBudgetError) break; throw error }
+    spent += redone.work
+    if (redone.unrouted > first.unrouted) break
     const diagnostics = hidden(), measured = seated(placement.gaps, collidedEdges(diagnostics), seats)
     if ([...measured].every(([key, width]) => width <= (seats.get(key) ?? 0) + .01)) {
       const here = cost(diagnostics), order = here.findIndex((value, at) => value !== firstCost[at])
