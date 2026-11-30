@@ -236,4 +236,14 @@ describe('verify reports the compactness lint', () => {
     const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-v13-843-swimlane-reduced.mmd', import.meta.url), 'utf8')
     expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
+
+  // obsidianmd/pele#100 (LR, ELK INCLUDE_CHILDREN): node placement seated
+  // the topmost external port of Wave 3's and Wave 5's west faces above
+  // every member (Wave 5's eight arrivals need a taller column of ports than
+  // t20), so t17 --> t19 and t03 --> t20 entered under the titles. A titled
+  // group's side ports start no higher than its first member.
+  it('enters a titled LR group through its side no higher than its first member', () => {
+    const source = readFileSync(new URL('../../eval/layout-compare/fixtures/pele-100.mmd', import.meta.url), 'utf8')
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
 })

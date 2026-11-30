@@ -301,6 +301,30 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const phaseNodes = layers.flat()
   return { compound, hierarchyPorts, northSouthPorts, nodes, graph, random, direction, state, loops, centerLabels, layers, phaseNodes }
 }
+/** Agentic Mermaid: in a compound whose top padding holds a title band, the
+ * strip between the band and the first node is padding, not a lane. Node
+ * placement may seat the external ports of a side face above every node
+ * (obsidianmd/pele#100: eight arrivals into Wave 5's t20 need a taller
+ * column of ports than t20, and the topmost entered the group under its
+ * title), so a route entering there runs along under the title. Each side's
+ * column of external ports, when it holds a layer of its own, moves down as
+ * a block until its first port is level with the topmost node. */
+function seatSidePortsBesideContent(layers: LayoutNode[][]): void {
+  const nodes = layers.flat().filter(node => node.type !== 'EXTERNAL_PORT')
+  if (nodes.length === 0) return
+  const top = Math.min(...nodes.map(node => node.y))
+  for (const layer of layers) {
+    if (layer.length === 0 || !layer.every(node => node.type === 'EXTERNAL_PORT' && (node.externalPortSide === 'WEST' || node.externalPortSide === 'EAST'))) continue
+    for (const side of ['WEST', 'EAST'] as const) {
+      const ports = layer.filter(node => node.externalPortSide === side).sort((a, b) => a.y - b.y)
+      if (ports.length === 0 || ports[0]!.y >= top) continue
+      // Keep the column's tightest spacing; a port below with room stays.
+      const gap = Math.min(...ports.slice(1).map((port, i) => port.y - ports[i]!.y), Infinity)
+      let floor = top
+      for (const port of ports) { if (port.y >= floor) break; port.y = floor; floor += gap }
+    }
+  }
+}
 function finishLayout(prepared: PreparedLayout): Component<LayoutNode> {
   const { nodes, random, direction, state, loops, centerLabels, layers, phaseNodes } = prepared
   restoreSelfLoopPorts(layers, loops)
@@ -314,6 +338,7 @@ function finishLayout(prepared: PreparedLayout): Component<LayoutNode> {
   if (prepared.graph.hasHyperedges) mergeHyperedgeDummies(layers, state.options)
   sizeHierarchyPortDummies(layers, state.options, prepared.hierarchyPorts)
   placeNodes(layers, state.options)
+  if (booleanOption(state.options, 'agentic.layered.placement.sidePortsBesideContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatSidePortsBesideContent(layers)
   const measurement = measureLayers(layers, state.options)
   state.height = measurement.height; state.offsetY += measurement.offsetY
   positionHierarchyPorts(layers, state.options, state, prepared.hierarchyPorts)

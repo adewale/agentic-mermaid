@@ -1074,6 +1074,9 @@ function subgraphToElk(
     'elk.layered.spacing.nodeNodeBetweenLayers': String(opts.layerSpacing),
     'elk.spacing.nodeNode': String(opts.nodeSpacing),
     'agentic.layered.layering.freeChildBesideParent': 'true',
+    // The strip under the title band is padding: a side face's ports start
+    // no higher than the group's first node (pele#100).
+    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true' } : {}),
   }
 
   // SEPARATE scopes are independent ELK runs; direction is not inherited.
