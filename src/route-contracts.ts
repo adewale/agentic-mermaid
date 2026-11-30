@@ -2098,16 +2098,19 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (outcome !== 'rejected' || (end[cross] - a[cross]) * (b[cross] - a[cross]) <= 0) return outcome
     return adopt(edge, saved, points, [...head, { ...b, [cross]: end[cross] }, { ...end }], label && rides(b, c) ? { ...label, [cross]: end[cross] } : label)
   }
-  for (const edge of positioned.edges) {
+  const close = (edge: PositionedEdge): ReturnType<typeof adopt> => {
     const saved = edge.routeCertificate, points = edge.points
-    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
+    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') return 'rejected'
     // A three-run route whose middle run is a hitch: one endpoint slides along
     // its face onto the other's lane and the route runs straight. The source
     // slide is tried first, then the target's, then both ends meeting midway
     // (mermaid-v13#674 in look:tufte: Act --> LLM API's source lane is too
     // close to a neighbouring arrowhead, its target lane to Act --> Task's
-    // run); each candidate passes every check above.
-    if (points.length === 4 && !edge.label && simpleOrthogonal(points)) {
+    // run); each candidate passes every check above. A caption on either
+    // outer run moves across with that run onto the straight lane
+    // (xmiksay/mermaid#397 in look:tufte: "Findings → cases" rode Probe -->
+    // Case manager's first run before a 3.3px step).
+    if (points.length === 4 && simpleOrthogonal(points)) {
       const [start, b, c, end] = points as [Point, Point, Point, Point]
       const vertical = start.x === b.x && c.x === end.x && b.y === c.y, horizontal = start.y === b.y && c.y === end.y && b.x === c.x
       const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
@@ -2116,22 +2119,25 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
         const source = nodes.get(edge.source), target = nodes.get(edge.target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
         const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
-        for (const route of [
-          [slid(source, start, b, to, vertical), { ...end }],
-          [{ ...start }, slid(target, end, c, from, vertical)],
-          [slid(source, start, b, midway, vertical), slid(target, end, c, midway, vertical)],
-        ]) {
-          outcome = adopt(edge, saved, points, route, undefined)
+        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = edge.label ? edge.labelPosition : undefined, rect = label && labelRect(edge, style)
+        const rides = (p: Point, q: Point): boolean => !!label && !!rect && rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
+          && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+          && Math.abs(label[cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+        const runCross = !edge.label ? undefined : rides(start, b) ? from : rides(c, end) ? to : undefined
+        if (edge.label && runCross === undefined) return 'rejected'
+        for (const [lane, route] of [
+          [to, [slid(source, start, b, to, vertical), { ...end }]],
+          [from, [{ ...start }, slid(target, end, c, from, vertical)]],
+          [midway, [slid(source, start, b, midway, vertical), slid(target, end, c, midway, vertical)]],
+        ] as const) {
+          outcome = adopt(edge, saved, points, [...route], label && { ...label, [cross]: label[cross] + lane - runCross! })
           if (outcome !== 'rejected') break
         }
-        if (outcome === 'stop') return
+        return outcome
       }
-      continue
+      return 'rejected'
     }
-    if (points.length < 6) {
-      if (foldFinalHitch(edge, saved, points) === 'stop') return
-      continue
-    }
+    if (points.length < 6) return foldFinalHitch(edge, saved, points)
     // The last six points: an excursion, or a staircase whose final jog is
     // a hitch. Before them the route is kept as drawn.
     const head = points.slice(0, -6)
@@ -2144,25 +2150,34 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (start[cross] !== a[cross] || a[main] !== b[main] || b[cross] !== c[cross]
       || c[main] !== d[main] || d[cross] !== end[cross] || lane === b[cross] || head.length > 0 && lane !== end[cross]
       || !simpleOrthogonal(points) || (a[main] - start[main]) * axis.sign <= 0
-      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) {
-      if (foldFinalHitch(edge, saved, points) === 'stop') return
-      continue
-    }
+      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) return foldFinalHitch(edge, saved, points)
     const oldInk = orthogonalShaftInk(envelope(edge), style)
-    if (!oldInk?.length) continue
+    if (!oldInk?.length) return 'rejected'
     const jog = lane === end[cross] ? a[main] : d[main]
     const route = [...head.map(point => ({ ...point })), { ...start }, axisPoint(axis, jog, start[cross]), axisPoint(axis, jog, end[cross]), { ...end }]
     let label = edge.labelPosition
     if (edge.label) {
       // The caption stays on the run it moves with; a sub-pixel overhang of a
-      // corner enters no pill interior.
+      // corner enters no pill interior. A caption on the first or last run
+      // stays put: the new route draws those runs whole (xmiksay/mermaid#397:
+      // "Notify / page" sat on Workflow --> Chat channel's last run while its
+      // final 4.2px jog stayed a hitch).
       const rect = labelRect(edge, style)
-      if (!label || !rect || rect[main] < Math.min(b[main], c[main]) - LABEL_INTERIOR_TOLERANCE
-        || rect[main] + (main === 'x' ? rect.w : rect.h) > Math.max(b[main], c[main]) + LABEL_INTERIOR_TOLERANCE
-        || Math.abs(label[cross] - b[cross]) > (cross === 'x' ? rect.w : rect.h) / 2) continue
-      label = { ...label, [cross]: label[cross] + lane - b[cross] }
+      if (!label || !rect) return 'rejected'
+      const rides = (p: Point, q: Point): boolean => rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
+        && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+        && Math.abs(label![cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+      if (rides(b, c)) label = { ...label, [cross]: label[cross] + lane - b[cross] }
+      else if (!rides(start, a) && !rides(d, end)) return 'rejected'
     }
-    if (adopt(edge, saved, points, route, label) === 'stop') return
+    return adopt(edge, saved, points, route, label)
+  }
+  // A fold can leave the route's new last jog a hitch (xmiksay/mermaid#397:
+  // Probe --> Case manager stepped 3.3px and then 1.5px into its slot), so
+  // an edge is closed again after each adopted route. Every adopted route
+  // has fewer points, so this ends.
+  for (const edge of positioned.edges) {
+    for (let outcome = close(edge); outcome !== 'rejected'; outcome = close(edge)) if (outcome === 'stop') return
   }
 }
 

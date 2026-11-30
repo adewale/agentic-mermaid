@@ -3574,11 +3574,13 @@ describe('settled orthogonal excursions', () => {
 
   // pele-100's t16->t20 kept a 1.6px final jog after a longer staircase.
   // frankenmermaid#14 drew such staircases across a TD flow (S->H), and on a
-  // dotted link whose run crosses another link (P->V2).
+  // dotted link whose run crosses another link (P->V2). On a longer route
+  // the fold brings the excursion before it into the last six points, which
+  // is then shortened in turn.
   const sixPoints = [[0, 0], [40, 0], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], folded = [[0, 0], [40, 0], [40, 51.6], [160, 51.6]]
   it.each([
     ['six points', 'flowchart LR\nA --> B', sixPoints, folded],
-    ['a longer route', 'flowchart LR\nA --> B', [[0, 0], [20, 0], [20, -30], [40, -30], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], [[0, 0], [20, 0], [20, -30], [40, -30], [40, 51.6], [160, 51.6]]],
+    ['a longer route', 'flowchart LR\nA --> B', [[0, 0], [20, 0], [20, -30], [40, -30], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], folded],
     ['a route across the flow', 'flowchart TD\nA --> B', sixPoints, folded],
     ['a dotted route through a crossing it keeps', 'flowchart LR\nA -.-> B\nC --> D', sixPoints, folded],
   ])('folds a staircase\'s final hitch into the run before it: %s', (_name, source, before, after) => {
@@ -3652,6 +3654,39 @@ describe('settled orthogonal excursions', () => {
       closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
       expect(edge.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
       expect(edge.labelPosition).toEqual(caption)
+    })
+  })
+
+  // xmiksay/mermaid#397: Workflow --> Chat channel kept a 4.2px final jog
+  // because its caption sat on the last run, and Probe --> Case manager
+  // stepped twice (3.3px, then 1.5px) into its slot, the second fold left
+  // to a later scan, or stepped once with its caption on the first run. A
+  // caption on an outer run stays on that run; an edge is closed again
+  // after each fold.
+  it.each([
+    ['a caption on the last run', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 54.2], [300, 54.2]], { x: 230, y: 54.2 },
+      [[0, 0], [40, 0], [40, 54.2], [300, 54.2]], { x: 230, y: 54.2 }],
+    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 260, y: 54.8 },
+      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 260, y: 54.8 }],
+    ['one jog, caption on the first run', [[0, 0], [120, 0], [120, 3.3], [300, 3.3]], { x: 60, y: 0 },
+      [[0, 3.3], [300, 3.3]], { x: 60, y: 3.3 }],
+  ])('folds a captioned route\'s final hitches: %s', (_name, before, caption, after, moved) => {
+    const graph = parseMermaid('flowchart LR\nA -->|caption| B'), style = resolveRenderStyle()
+    // Both routes leave a group in xmiksay#397, so no whole-route hitch
+    // repair applies; B's face reaches the last lane but not the first.
+    const top = after.length === 2 ? 2 : 40
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: -40, y: -10, width: 40, height: 20 },
+      { ...graph.nodes.get('B')!, x: 300, y: top, width: 40, height: 40 },
+    ]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: before.map(([x, y]) => ({ x: x!, y: y! })), labelPosition: caption,
+        routeCertificate: { edgeIndex: 0, routeClass: 'cross-hierarchy', invariant: 'explained-detour', bendCount: before.length - 2 } }
+      edges.push(edge)
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edge.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edge.labelPosition).toEqual(moved)
     })
   })
 
