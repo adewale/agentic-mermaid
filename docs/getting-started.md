@@ -61,8 +61,10 @@ the mutually exclusive `fitTo: { width? }` / `fitTo: { height? }`, and
 `minLabelPx` (legibility floor, default `9`; `0` disables the
 `BELOW_READABLE_SIZE` warning); the same controls are available through the
 browser adapter, CLI, and local/hosted MCP.
-Node/Bun additionally accepts trusted-host `fontDirs`, `loadSystemFonts`, and
-the library-only `onWarning` callback.
+Node/Bun additionally accepts trusted-host `fontDirs`, `loadSystemFonts`
+(default `true`: installed fonts draw characters no bundled face covers;
+`false` keeps the bytes independent of host fonts), and the library-only
+`onWarning` callback.
 
 ## Render to ASCII / Unicode
 

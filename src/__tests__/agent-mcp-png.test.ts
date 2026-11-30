@@ -30,7 +30,7 @@ describe('MCP — render_png tool', () => {
     const source = '---\nconfig:\n  state:\n    titleTopMargin: 10\n---\nstateDiagram-v2\n  東京 --> Done'
     const r = await handleRequest({
       jsonrpc: '2.0', id: 100, method: 'tools/call',
-      params: { name: 'render_png', arguments: { source } },
+      params: { name: 'render_png', arguments: { source, loadSystemFonts: false } },
     })
     const result = r!.result as { content: Array<{ text: string }>; isError: boolean }
     const payload = JSON.parse(result.content[0]!.text) as { ok: boolean; warnings?: Array<{ code: string; field?: string }> }

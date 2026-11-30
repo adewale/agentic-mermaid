@@ -277,12 +277,10 @@ export interface UncoveredScript { script: string; chars: string[] }
  */
 export type CoverageFaceTiers = readonly (readonly CoverageFace[])[]
 
-/** Require every non-format scalar in one grapheme cluster to exist in one
- * face. This avoids incorrectly certifying a cluster by unioning unrelated
- * fallback faces. ZWJ/combining clusters remain conservatively unverified. */
-export function findUncoveredScriptsFromFaceTiers(svg: string, tiers: CoverageFaceTiers): UncoveredScript[] {
+/** Whether the rasterizer's fallback over `tiers` draws a scalar. */
+function fallbackDrawer(tiers: CoverageFaceTiers): (codepoint: number) => boolean {
   const fallbackDraws = new Map<number, boolean>()
-  const drawnByFallback = (codepoint: number): boolean => {
+  return codepoint => {
     let drawn = fallbackDraws.get(codepoint)
     if (drawn === undefined) {
       drawn = false
@@ -296,14 +294,29 @@ export function findUncoveredScriptsFromFaceTiers(svg: string, tiers: CoverageFa
     }
     return drawn
   }
-  const byScript = new Map<string, Set<number>>()
+}
+
+/** Require every non-format scalar in one grapheme cluster to exist in one
+ * face. This avoids incorrectly certifying a cluster by unioning unrelated
+ * fallback faces. ZWJ/combining clusters remain conservatively unverified.
+ * Returns each unverified cluster's non-format scalars. */
+function findUncoveredClusters(svg: string, tiers: CoverageFaceTiers): number[][] {
+  const drawnByFallback = fallbackDrawer(tiers)
+  const uncovered: number[][] = []
   for (const cluster of graphemes(extractSvgTextContent(svg))) {
     const codepoints = [...cluster].map(char => char.codePointAt(0)!).filter(codepoint => !ignorable(codepoint))
     if (codepoints.length === 0) continue
     const oneFaceCovers = codepoints.every(drawnByFallback)
       && tiers.some(tier => tier.some(face => codepoints.every(codepoint => face.draws(codepoint))))
     const shapingUncertain = cluster.includes('\u200d') || /\p{Mark}/u.test(cluster)
-    if (oneFaceCovers && !shapingUncertain) continue
+    if (!oneFaceCovers || shapingUncertain) uncovered.push(codepoints)
+  }
+  return uncovered
+}
+
+export function findUncoveredScriptsFromFaceTiers(svg: string, tiers: CoverageFaceTiers): UncoveredScript[] {
+  const byScript = new Map<string, Set<number>>()
+  for (const codepoints of findUncoveredClusters(svg, tiers)) {
     for (const codepoint of codepoints) {
       const bucket = byScript.get(script(codepoint)) ?? new Set<number>()
       bucket.add(codepoint)
@@ -314,6 +327,48 @@ export function findUncoveredScriptsFromFaceTiers(svg: string, tiers: CoverageFa
     script: name,
     chars: [...values].sort((a, b) => a - b).map(codepoint => String.fromCodePoint(codepoint)),
   }))
+}
+
+/** One fallback font file: its faces in collection order. */
+export interface FallbackCandidate<K> {
+  readonly key: K
+  readonly faces: readonly CoverageFace[]
+}
+
+/**
+ * Choose fallback files to load after `tiers` for the text's scalars that no
+ * loaded face maps. Files are taken greedily, the one drawing the most
+ * still-needed scalars first and the earlier candidate on a tie, and are
+ * returned in that load order. A file whose first face mapping a needed
+ * scalar cannot draw it (a colour-bitmap emoji face) is never taken, since it
+ * would shadow later files. Appended files are reached only for scalars no
+ * earlier face maps, so they never change what `tiers` already decide.
+ */
+export function selectFallbackCandidates<K>(svg: string, tiers: CoverageFaceTiers, candidates: readonly FallbackCandidate<K>[]): K[] {
+  const needed = new Set<number>()
+  for (const codepoints of findUncoveredClusters(svg, tiers)) {
+    for (const codepoint of codepoints) {
+      if (!tiers.some(tier => tier.some(face => face.maps(codepoint)))) needed.add(codepoint)
+    }
+  }
+  if (needed.size === 0) return []
+  const firstMapping = (faces: readonly CoverageFace[], codepoint: number) => faces.find(face => face.maps(codepoint))
+  const usable = candidates.filter(candidate => [...needed].every(codepoint => firstMapping(candidate.faces, codepoint)?.draws(codepoint) ?? true))
+  const chosen: K[] = []
+  const taken = new Set<FallbackCandidate<K>>()
+  while (needed.size > 0) {
+    let best: { candidate: FallbackCandidate<K>; drawn: number[] } | undefined
+    for (const candidate of usable) {
+      if (taken.has(candidate)) continue
+      const drawn = [...needed].filter(codepoint => firstMapping(candidate.faces, codepoint) !== undefined)
+      if (drawn.length > (best?.drawn.length ?? 0)) best = { candidate, drawn }
+    }
+    if (!best) break
+    taken.add(best.candidate)
+    chosen.push(best.candidate.key)
+    for (const codepoint of best.drawn) needed.delete(codepoint)
+  }
+  return chosen
 }
 
 /** Buffers in load order; each face keeps its exact fallback position. */

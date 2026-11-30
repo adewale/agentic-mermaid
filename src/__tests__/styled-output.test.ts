@@ -520,8 +520,8 @@ describe('bundled fonts', () => {
   })
 
   test('every hosted typeface ships in assets/fonts', () => {
-    // PNG rasterization loads assets/fonts with loadSystemFonts: false — a
-    // look whose face is missing there uses Inter with DejaVu per-glyph fallback.
+    // PNG family requests resolve only to bundled and fontDirs faces — a look
+    // whose face is missing from assets/fonts uses Inter with per-glyph fallback.
     const fontsDir = join(import.meta.dir, '..', '..', 'assets', 'fonts')
     for (const { file } of HOSTED_FONT_RESOURCES) {
       expect({ file, exists: existsSync(join(fontsDir, file)) }).toEqual({ file, exists: true })

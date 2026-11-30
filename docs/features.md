@@ -55,7 +55,7 @@ Agentic Mermaid outputs **SVG, PNG, ASCII, Unicode, and JSON layout** from the s
   across every family. `targetWidth` is a hard bound with typed impossible-width
   errors; deprecated `maxWidth` remains best-effort only.
 - **PNG** — `renderMermaidPNG(source, { ...sharedRenderOptions, fitTo, background, fontDirs, loadSystemFonts, onWarning })` or `am render diagram.mmd --format png --output diagram.png` (offline `@resvg/resvg-js`; bundled Inter — the metrics font — with DejaVu and Noto Emoji fallbacks plus the built-in style faces,
-  cross-runtime deterministic on same-machine x86_64/ARM64 where Node + built `dist/` are present; explicit sRGB + cICP metadata with no conflicting ICC profile). Characters without bundled coverage (CJK) warn loudly; supply `--font-dirs <dir>` / `fontDirs` or `--system-fonts` / `loadSystemFonts: true`.
+  cross-runtime deterministic on same-machine x86_64/ARM64 where Node + built `dist/` are present; explicit sRGB + cICP metadata with no conflicting ICC profile). Characters without bundled coverage (CJK) fall back to installed system fonts, and warn loudly when nothing covers them; supply `--font-dirs <dir>` / `fontDirs`, or pass `--no-system-fonts` / `loadSystemFonts: false` for host-independent bytes.
   Trusted hosts can bind one registered graphical backend across SVG, native
   PNG, and browser PNG with `createMermaidRenderer`,
   `createMermaidPNGRenderer`, and `createMermaidBrowserPNGRenderer`; backend

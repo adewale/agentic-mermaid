@@ -258,6 +258,25 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Changed
 
+- Native PNG output falls back to installed system fonts automatically, so
+  CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
+  YaHei) instead of as empty boxes. Bundled faces are tried first and decide
+  every character they cover; the renderer loads only the installed files
+  that cover characters no bundled or `fontDirs` face covers, after them, and
+  never resvg's whole system set. A diagram whose text the bundled faces
+  cover therefore loads no system font and keeps identical bytes on every
+  host, and generic families still resolve to bundled Inter.
+  `loadSystemFonts` now defaults to `true` and records whether fallback was
+  allowed; `loadSystemFonts: false` (CLI `--no-system-fonts`, new) keeps the
+  previous bundled-only output and is the setting for golden tests. An
+  explicit `loadSystemFonts: true` (`--system-fonts`) no longer loads every
+  installed face, so installed families no longer satisfy family requests;
+  put such faces in `fontDirs`. Runtime provenance lists `'system-fonts'` and
+  `host-dependent` only when a system file was loaded. `PNG_FONT_COVERAGE`
+  warns only for characters that neither the bundled, caller nor installed
+  fonts draw. PNG receipts now record `loadSystemFonts: true` by default on
+  every substrate.
+
 - The local stdio MCP `execute` tool now reports failures in the same envelope
   as the hosted server: `{ ok: false, error: { code, message }, logs }` instead
   of `{ ok: false, error: "<message>", logs }`. `code` is `EXECUTE_TIMEOUT` when

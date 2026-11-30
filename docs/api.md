@@ -477,7 +477,7 @@ Mermaid source directive or a terminal-cell routing control.
 | `fitTo` | `{ width?: number; height?: number }` | — | Portable on the same surfaces. Constrain output to exactly one positive width or height. |
 | `minLabelPx` | `number` | `9` | Portable on the same surfaces. Warn with `BELOW_READABLE_SIZE` when rasterization puts the smallest measurable label below this effective-pixel floor; `0` disables the gate. The default is provisional product policy for general-purpose screen diagrams, not a universal readability or accessibility threshold. |
 | `fontDirs` | `string[]` | — | Trusted native-host input: Node/Bun library, CLI, and local MCP only. Extra font directories for unbundled families and scripts the bundled fonts do not cover. CLI: `--font-dirs <dirs>` (comma-separated). |
-| `loadSystemFonts` | `boolean` | `false` | Trusted native-host input on the same native surfaces. Trades cross-machine determinism for glyph coverage. CLI: `--system-fonts`. |
+| `loadSystemFonts` | `boolean` | `true` | Trusted native-host input on the same native surfaces. Installed system fonts draw only characters no bundled or `fontDirs` face covers; text the bundled faces cover is byte-identical on every host. `false` keeps all output independent of host fonts (use it for golden tests). CLI: `--no-system-fonts` (`--system-fonts` spells the default). |
 | `onWarning` | `(w: PngRasterWarning) => void` | stderr | Native library callback only. Receives `PNG_FONT_COVERAGE` and `BELOW_READABLE_SIZE` warnings; callbacks never enter serializable requests or receipts. |
 
 SVG font declarations do not load fonts. See [custom fonts](./custom-fonts.md)

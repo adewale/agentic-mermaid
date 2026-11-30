@@ -87,7 +87,8 @@ describe('rendered output has no ugly-layout defects', () => {
     // audit's own raster of the default SVG.
     const look = (source: string) => auditOne({ corpus: 'test', name: 'png', source, look: 'look:tufte' }, ['png']).filter(result => result.format === 'png')
     expect(look('flowchart LR\n  A[Alpha] --> B[Beta]')).toMatchObject([{ findings: [] }])
-    expect(look('flowchart LR\n  A[设计] --> B[Beta]')).toMatchObject([{ findings: [{ kind: 'png-font-coverage', severity: 'hard', detail: expect.stringMatching(/^CJK: .*设/) }] }])
+    // An unassigned CJK Extension scalar: no bundled or installed face draws it.
+    expect(look('flowchart LR\n  A[\u{2FFFD}] --> B[Beta]')).toMatchObject([{ findings: [{ kind: 'png-font-coverage', severity: 'hard', detail: expect.stringMatching(/^CJK: .*\u{2FFFD}/u) }] }])
     expect(auditOne({ corpus: 'test', name: 'png', source: 'flowchart LR\n  A --> B', look: 'look:tufte' }).map(result => result.format)).toEqual(['svg'])
     // Text rasterized below the readable size stays legible with effort.
     const warnings: PngRasterWarning[] = []

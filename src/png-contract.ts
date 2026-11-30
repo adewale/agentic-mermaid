@@ -157,8 +157,8 @@ function createPngOutputOptionFieldDescriptors() {
     loadSystemFonts: {
       ...PNG_OUTPUT_OPTION_FIELD_ROLES.loadSystemFonts,
       typeScript: 'boolean',
-      description: 'Allow the native rasterizer to load machine-dependent system fonts.',
-      schema: { type: 'boolean', default: false },
+      description: 'Let installed system fonts draw glyphs that no bundled or fontDirs face covers. Bundled faces still decide every glyph they cover. false keeps output independent of host fonts.',
+      schema: { type: 'boolean', default: true },
     },
     onWarning: {
       ...PNG_OUTPUT_OPTION_FIELD_ROLES.onWarning,
@@ -661,7 +661,11 @@ function normalizePngOutputPolicy(
   }
 
   let callerDirectories: readonly string[] = []
-  let loadSystemFonts = false
+  // Glyphs outside the bundled set may fall back to host fonts unless a native
+  // caller opts out: the browser substrate draws them with the browser's
+  // fonts, the hosted Worker has none. Which fonts actually drew is runtime
+  // provenance, so every substrate shares one receipt for one request.
+  let loadSystemFonts = true
   if (substrate === 'native') {
     if (input.fontDirs !== undefined) {
       const directories = input.fontDirs
@@ -688,7 +692,7 @@ function normalizePngOutputPolicy(
     if (input.loadSystemFonts !== undefined && typeof input.loadSystemFonts !== 'boolean') {
       throw new TypeError('PNG loadSystemFonts must be a boolean')
     }
-    loadSystemFonts = input.loadSystemFonts ?? false
+    loadSystemFonts = input.loadSystemFonts ?? true
   }
 
   const fitTo = width !== undefined
@@ -765,7 +769,9 @@ export const PNG_WASM_RUNTIME: PngRuntimeProvenance = Object.freeze({
   reproducibility: 'content-addressed',
 })
 
-/** Add host-controlled font inputs to the N-API artifact provenance. */
+/** Add host-controlled font inputs to the N-API artifact provenance.
+ * `loadSystemFonts` means installed system font files were loaded to draw
+ * glyphs no bundled or caller face covers, not merely that fallback was allowed. */
 export function pngNapiRuntimeProvenance(input: {
   readonly callerDirectories?: readonly string[]
   readonly loadSystemFonts?: boolean

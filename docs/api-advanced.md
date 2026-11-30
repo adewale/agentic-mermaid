@@ -56,10 +56,11 @@ fallback for symbols Inter lacks, plus the faces the built-in styles
 reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono), and
 Noto Emoji as the last fallback for emoji — see
 `assets/fonts/FONT-LICENSES.md`. A style whose `font` is neither bundled
-nor supplied via `fontDirs` rasterizes with Inter. Characters no loaded font
-draws (CJK, rare symbols) appear as tofu boxes or blanks and raise a
-`PNG_FONT_COVERAGE` warning naming the script and the escape hatches
-(`fontDirs` / `loadSystemFonts`); see
+nor supplied via `fontDirs` rasterizes with Inter. Characters no bundled or
+`fontDirs` face covers fall back to installed system fonts unless
+`loadSystemFonts: false`; characters nothing draws (CJK on a host without a
+CJK font, rare symbols) appear as tofu boxes or blanks and raise a
+`PNG_FONT_COVERAGE` warning naming the script and the escape hatches; see
 [Diagnostics and layout limits](./custom-fonts.md#diagnostics-and-layout-limits).
 
 The raster-legibility gate measures literal absolute-pixel `font-size`

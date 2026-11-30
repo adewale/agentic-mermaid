@@ -27,6 +27,7 @@ const FLAG_SPEC_TABLE = {
   canonical: {},
   'preserve-source': {},
   'system-fonts': {},
+  'no-system-fonts': {},
   summary: {},
   full: {},
   version: {},
@@ -100,7 +101,7 @@ export const PNG_CLI_FLAG_BINDINGS = Object.freeze({
   fitTo: Object.freeze(['fit-width', 'fit-height']),
   minLabelPx: Object.freeze(['min-label-px']),
   fontDirs: Object.freeze(['font-dirs']),
-  loadSystemFonts: Object.freeze(['system-fonts']),
+  loadSystemFonts: Object.freeze(['system-fonts', 'no-system-fonts']),
   onWarning: Object.freeze([]),
 } as const satisfies Readonly<Record<PngOutputOptionField, readonly string[]>>)
 

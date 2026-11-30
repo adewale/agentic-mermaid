@@ -184,7 +184,7 @@ describe('canonical PNG output-option authority', () => {
       fitTo: ['fit-width', 'fit-height'],
       minLabelPx: ['min-label-px'],
       fontDirs: ['font-dirs'],
-      loadSystemFonts: ['system-fonts'],
+      loadSystemFonts: ['system-fonts', 'no-system-fonts'],
       onWarning: [],
     })
   })

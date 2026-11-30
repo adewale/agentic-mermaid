@@ -89,6 +89,9 @@ const CJK_FONT_DIR = process.env.AM_CJK_FONT_DIR ?? '/usr/share/fonts/truetype/w
 const HAS_CJK_FONT = existsSync(CJK_FONT_DIR)
 if (process.env.CI === 'true' && !HAS_CJK_FONT) throw new Error('CI requires a CJK font: install fonts-wqy-zenhei or set AM_CJK_FONT_DIR')
 
+/** Bundled faces only, so the outcome cannot depend on this host's fonts. */
+const HERMETIC = { loadSystemFonts: false } as const
+
 function collectWarnings(source: string, opts: Parameters<typeof renderMermaidPNG>[1] = {}): { png: Uint8Array; warnings: PngFontWarning[] } {
   const warnings: PngFontWarning[] = []
   const png = renderMermaidPNG(source, { ...opts, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
@@ -97,7 +100,7 @@ function collectWarnings(source: string, opts: Parameters<typeof renderMermaidPN
 
 describe('PNG glyph-coverage warnings', () => {
   test('CJK text without a covering font warns, naming the script and the escape hatch', () => {
-    const { png, warnings } = collectWarnings(CJK_SRC)
+    const { png, warnings } = collectWarnings(CJK_SRC, HERMETIC)
     expect(png.length).toBeGreaterThan(100)
     const cjk = warnings.find(w => w.script === 'CJK')
     expect(cjk?.code).toBe('PNG_FONT_COVERAGE')
@@ -131,8 +134,8 @@ describe('PNG glyph-coverage warnings', () => {
   })
 
   test('warnings are deterministic across identical renders', () => {
-    const a = collectWarnings(CJK_SRC)
-    const b = collectWarnings(CJK_SRC)
+    const a = collectWarnings(CJK_SRC, HERMETIC)
+    const b = collectWarnings(CJK_SRC, HERMETIC)
     expect(a.warnings).toEqual(b.warnings)
     const hash = (png: Uint8Array) => createHash('sha256').update(png).digest('hex')
     expect(hash(a.png)).toBe(hash(b.png))
@@ -141,8 +144,8 @@ describe('PNG glyph-coverage warnings', () => {
 
 describe('fontDirs escape hatch', () => {
   test.skipIf(!HAS_CJK_FONT)('a CJK-capable fontDirs clears the warning and changes the rendered bytes', () => {
-    const bare = collectWarnings(CJK_SRC)
-    const withFonts = collectWarnings(CJK_SRC, { fontDirs: [CJK_FONT_DIR] })
+    const bare = collectWarnings(CJK_SRC, HERMETIC)
+    const withFonts = collectWarnings(CJK_SRC, { ...HERMETIC, fontDirs: [CJK_FONT_DIR] })
     expect(withFonts.warnings.filter(w => w.script === 'CJK')).toEqual([])
     // Real glyphs instead of tofu — the extra directory reached the rasterizer.
     expect(Buffer.compare(Buffer.from(bare.png), Buffer.from(withFonts.png))).not.toBe(0)
@@ -235,18 +238,19 @@ describe('system font directories mirror the rasterizer', () => {
 
 // Bun cannot change the native process environment after start-up, so system
 // font sets are pinned in a child process through FONTCONFIG_FILE.
-function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Record<string, Record<string, unknown>>): Record<string, { sha: string; warnings: PngFontWarning[] }> {
+interface ChildRender { sha: string; warnings: PngFontWarning[]; fontSources: string[]; reproducibility: string }
+function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Record<string, Record<string, unknown>>, source = CJK_SRC): Record<string, ChildRender> {
   const root = temp.dir('am-system-fonts-')
   const config = join(root, 'fonts.conf')
   writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
   const child = spawnSync(process.execPath, ['--eval', `
     const { createHash } = await import('node:crypto')
-    const { renderMermaidPNG } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
+    const { renderMermaidPNGWithReceipt } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
     const results = {}
     for (const [name, options] of Object.entries(${JSON.stringify(renders)})) {
       const warnings = []
-      const png = renderMermaidPNG(${JSON.stringify(CJK_SRC)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
-      results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings }
+      const { png, runtime } = renderMermaidPNGWithReceipt(${JSON.stringify(source)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
+      results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings, fontSources: runtime.fontSources, reproducibility: runtime.reproducibility }
     }
     process.stdout.write(JSON.stringify(results))
   `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root } })
@@ -254,26 +258,84 @@ function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Recor
   return JSON.parse(child.stdout)
 }
 
-describe.skipIf(process.platform !== 'linux')('loadSystemFonts coverage', () => {
-  test('without a covering system font the warning is definite and the bytes match the bundled render', () => {
-    const empty = temp.dir('am-no-system-fonts-')
-    const { bare, system } = renderWithSystemFonts([empty], { bare: {}, system: { loadSystemFonts: true } })
-    const cjk = system!.warnings.find(w => w.script === 'CJK')
-    expect(cjk?.message).toContain('installed system face covers')
-    expect(cjk?.message).not.toContain('may cover')
-    expect(system!.sha).toBe(bare!.sha)
+/** Replace a TrueType face's name table so the face claims `family`. */
+function renamedFace(bytes: Uint8Array, family: string): Uint8Array {
+  const records: [number, string][] = [[1, family], [2, 'Regular'], [4, family], [6, `${family.replace(/\s+/g, '')}-Regular`]]
+  const strings = records.map(([, text]) => Buffer.from(text, 'utf16le').swap16())
+  const header = 6 + records.length * 12
+  const name = Buffer.alloc(header + strings.reduce((sum, text) => sum + text.length, 0))
+  name.writeUInt16BE(records.length, 2)
+  name.writeUInt16BE(header, 4)
+  let offset = 0
+  records.forEach(([id], index) => {
+    const at = 6 + index * 12
+    name.writeUInt16BE(3, at)
+    name.writeUInt16BE(1, at + 2)
+    name.writeUInt16BE(0x409, at + 4)
+    name.writeUInt16BE(id, at + 6)
+    name.writeUInt16BE(strings[index]!.length, at + 8)
+    name.writeUInt16BE(offset, at + 10)
+    strings[index]!.copy(name, header + offset)
+    offset += strings[index]!.length
+  })
+  const font = Buffer.from(bytes)
+  const tableOffset = (font.length + 3) & ~3
+  for (let index = 0; index < font.readUInt16BE(4); index++) {
+    const record = 12 + index * 16
+    if (font.toString('latin1', record, record + 4) !== 'name') continue
+    font.writeUInt32BE(tableOffset, record + 8)
+    font.writeUInt32BE(name.length, record + 12)
+  }
+  return Buffer.concat([font, Buffer.alloc(tableOffset - font.length), name])
+}
+
+describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
+  test('text the bundled faces cover renders the same bytes whatever system fonts are installed', () => {
+    // The raster mono stack names JetBrains Mono before bundled Share Tech
+    // Mono, so an installed face of that family would capture member text if
+    // system faces could answer family queries.
+    const decoys = temp.dir('am-decoy-fonts-')
+    writeFileSync(join(decoys, 'decoy.ttf'), renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'JetBrains Mono'))
+    const source = 'classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }\n  Animal <|-- Duck : Hello world'
+    const renders = renderWithSystemFonts([decoys], {
+      bundled: HERMETIC, auto: {}, explicit: { loadSystemFonts: true }, decoyDirectory: { ...HERMETIC, fontDirs: [decoys] },
+    }, source)
+    // A caller directory does answer family queries: the decoy is a live face.
+    expect(renders.decoyDirectory!.sha).not.toBe(renders.bundled!.sha)
+    for (const name of ['auto', 'explicit']) {
+      expect(renders[name]!.sha, name).toBe(renders.bundled!.sha)
+      expect(renders[name]!.fontSources, name).toEqual(['verified-files'])
+      expect(renders[name]!.reproducibility, name).toBe('content-addressed')
+    }
   })
 
-  test.skipIf(!HAS_CJK_FONT)('a covering system font clears the warning, draws like fontDirs, and is named as the remedy when unloaded', () => {
-    const { bare, system, directory } = renderWithSystemFonts([CJK_FONT_DIR], {
-      bare: {}, system: { loadSystemFonts: true }, directory: { fontDirs: [CJK_FONT_DIR] },
-    })
-    expect(system!.warnings.filter(w => w.script === 'CJK')).toEqual([])
-    expect(system!.sha).toBe(directory!.sha)
-    expect(system!.sha).not.toBe(bare!.sha)
-    const cjk = bare!.warnings.find(w => w.script === 'CJK')
+  test('without a covering system font the warning is definite and the bytes match the bundled render', () => {
+    const empty = temp.dir('am-no-system-fonts-')
+    const { bundled, auto } = renderWithSystemFonts([empty], { bundled: HERMETIC, auto: {} })
+    const cjk = auto!.warnings.find(w => w.script === 'CJK')
+    expect(cjk?.message).toContain('installed system face covers')
+    expect(cjk?.message).not.toContain('--no-system-fonts')
+    expect(auto!.sha).toBe(bundled!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files'])
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a covering system font draws CJK by default and is named as the remedy when disabled', () => {
+    const { bundled, auto } = renderWithSystemFonts([CJK_FONT_DIR], { bundled: HERMETIC, auto: {} })
+    expect(auto!.warnings.filter(w => w.script === 'CJK')).toEqual([])
+    expect(auto!.sha).not.toBe(bundled!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files', 'system-fonts'])
+    expect(auto!.reproducibility).toBe('host-dependent')
+    const cjk = bundled!.warnings.find(w => w.script === 'CJK')
     expect(cjk?.message).toContain('An installed system font covers them')
-    expect(cjk?.message).toContain('--system-fonts')
+    expect(cjk?.message).toContain('--no-system-fonts')
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a caller directory that covers the text loads no system font', () => {
+    const { directory, auto } = renderWithSystemFonts([CJK_FONT_DIR], {
+      directory: { ...HERMETIC, fontDirs: [CJK_FONT_DIR] }, auto: { fontDirs: [CJK_FONT_DIR] },
+    })
+    expect(auto!.sha).toBe(directory!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files', 'caller-directories'])
   })
 })
 
@@ -318,7 +380,7 @@ describe('am render --format png font flags', () => {
     const dir = temp.dir('am-png-only-flags-')
     const input = join(dir, 'in.mmd')
     writeFileSync(input, 'flowchart LR\n  A --> B')
-    for (const flag of [['--scale', '2'], ['--bg', '#fff'], ['--fit-width', '64'], ['--system-fonts']]) {
+    for (const flag of [['--scale', '2'], ['--bg', '#fff'], ['--fit-width', '64'], ['--system-fonts'], ['--no-system-fonts']]) {
       const { code, err } = captureCli(['render', input, '--format', 'svg', ...flag])
       expect(code).toBe(2)
       expect(err).toContain('valid only with --format png')
@@ -332,7 +394,7 @@ describe('am render --format png font flags', () => {
   })
 
   test('CJK render warns on stderr and reports warnings in the --json envelope', () => {
-    const { code, out, err, outFile } = tmpPngRun(CJK_SRC, ['--json'])
+    const { code, out, err, outFile } = tmpPngRun(CJK_SRC, ['--json', '--no-system-fonts'])
     expect(code).toBe(0)
     expect(existsSync(outFile)).toBe(true)
     expect(err).toContain('PNG_FONT_COVERAGE')
@@ -355,12 +417,22 @@ describe('am render --format png font flags', () => {
     expect(readFileSync(outFile).length).toBeGreaterThan(100)
   })
 
-  test('--system-fonts renders and warns exactly like loadSystemFonts: true', () => {
-    const { code, err, outFile } = tmpPngRun(CJK_SRC, ['--system-fonts'])
+  test.each([
+    [[], {}],
+    [['--system-fonts'], { loadSystemFonts: true }],
+    [['--no-system-fonts'], { loadSystemFonts: false }],
+  ] as const)('%p renders and warns exactly like the library with %p', (flags, options) => {
+    const { code, err, outFile } = tmpPngRun(CJK_SRC, [...flags])
     expect(code).toBe(0)
-    const library = collectWarnings(CJK_SRC, { loadSystemFonts: true })
+    const library = collectWarnings(CJK_SRC, options)
     expect(Buffer.from(readFileSync(outFile)).equals(Buffer.from(library.png))).toBe(true)
     for (const warning of library.warnings) expect(err).toContain(warning.message)
     expect(err.includes('PNG_FONT_COVERAGE')).toBe(library.warnings.length > 0)
+  })
+
+  test('--system-fonts and --no-system-fonts are exclusive', () => {
+    const { code, err } = tmpPngRun('flowchart LR\n  A --> B', ['--system-fonts', '--no-system-fonts'])
+    expect(code).toBe(2)
+    expect(err).toContain('not both')
   })
 })

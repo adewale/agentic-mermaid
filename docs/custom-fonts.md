@@ -250,9 +250,9 @@ default (`agentic-mermaid:inter-estimate`, version `4.0.0`, exported as
 | Surface | Where the face comes from | Custom-font control |
 |---|---|---|
 | SVG library/CLI | Browser, viewing application, or host-page CSS | `font`, `embedFontImport`, `security` |
-| PNG library/CLI | Bundled faces, `fontDirs`, optionally OS fonts | `font`, `fontDirs`, `loadSystemFonts` / `--system-fonts` |
+| PNG library/CLI | Bundled faces, `fontDirs`, then OS fonts for uncovered characters | `font`, `fontDirs`, `loadSystemFonts` / `--no-system-fonts` |
 | Live editor | Faces available to the editor page and browser | Font picker; no `fontDirs` |
-| Local MCP `render_png` | Bundled faces, `fontDirs`, optionally OS fonts | `fontDirs`, `loadSystemFonts` |
+| Local MCP `render_png` | Bundled faces, `fontDirs`, then OS fonts for uncovered characters | `fontDirs`, `loadSystemFonts` |
 | Hosted MCP `render_png` | Faces bundled into the Worker | No filesystem font input; use local MCP/library/CLI for custom directories |
 | ASCII, Unicode, JSON layout | Terminal/layout output has no font face | Style fonts do not apply |
 
@@ -336,37 +336,96 @@ but it has no filesystem `fontDirs` option or arbitrary font-file input.
 
 ### PNG
 
-`renderMermaidPNG` renders offline with `@resvg/resvg-js`. It loads:
+`renderMermaidPNG` renders offline with `@resvg/resvg-js`. It loads, in
+this order:
 
 1. The bundled Inter faces used by the text-metrics model.
-2. DejaVu Sans as a per-glyph fallback for symbols Inter lacks.
-3. The bundled faces referenced by built-in Styles: Caveat, EB Garamond,
+2. The bundled faces referenced by built-in Styles: Caveat, EB Garamond,
    Architects Daughter, and Share Tech Mono.
+3. DejaVu Sans as a per-glyph fallback for symbols Inter lacks.
 4. Noto Emoji, a monochrome outline emoji face, as the last bundled fallback.
 5. Any directories supplied through `fontDirs`.
-6. OS-installed fonts only when `loadSystemFonts: true` is requested.
+6. Installed system font files, only for characters that none of the faces
+   above covers. Pass `loadSystemFonts: false` to skip this step.
 
-The CLI equivalents are `--font-dirs <dir[,dir...]>` and `--system-fonts`.
-Prefer a dedicated `fontDirs` directory when reproducible output matters.
-System-font loading makes the result depend on the machine's installed faces.
+The CLI equivalents are `--font-dirs <dir[,dir...]>` and `--no-system-fonts`
+(`--system-fonts` spells the default).
 
-Faces load in that order. For a character the requested family lacks, the
-rasterizer falls back to the first loaded face whose character map contains
-it. It draws outline glyphs only: a color-bitmap emoji face such as Noto Color
-Emoji or Apple Color Emoji maps emoji but paints nothing for them. If such a
-face is reached first, the emoji is lost even when a later face could draw it.
-The bundled Noto Emoji is such a face, so emoji draw without host fonts.
+For a character the requested family lacks, the rasterizer falls back to the
+first loaded face whose character map contains it. It draws outline glyphs
+only: a color-bitmap emoji face such as Noto Color Emoji or Apple Color Emoji
+maps emoji but paints nothing for them. If such a face is reached first, the
+emoji is lost even when a later face could draw it.
 
-The package bundles no CJK face. A Noto Sans SC Regular face covers the CJK
-in the project's real-diagram corpus but would add about 10.6 MB (6.3 MB
-compressed) per weight. Supply one yourself, as described under
-[Troubleshooting](#troubleshooting).
+#### System font fallback
+
+By default, the bundled faces are tried first and decide every character they
+cover. Only characters that no bundled or `fontDirs` face covers fall through
+to the faces installed on the host, such as CJK on a machine with Noto Sans
+CJK, PingFang or Microsoft YaHei. Before rasterizing, the renderer reads the
+character maps of the installed fonts (fontconfig's directories on Linux, the
+standard font folders on macOS and Windows) and loads only the files it needs
+for those characters, after every bundled and caller face. It never loads the
+rest of the system set, so an installed face can neither answer a family
+request nor stand in for a generic family. `serif`, `sans-serif`,
+`monospace`, `cursive` and `fantasy` all resolve to bundled Inter.
+
+As a result:
+
+- A diagram whose text the bundled faces cover loads no system font, and its
+  PNG is byte-identical whatever fonts the host has. Its runtime provenance
+  stays `fontSources: ['verified-files']`, `reproducibility:
+  'content-addressed'`.
+- When a system file is loaded, the PNG runtime provenance lists
+  `'system-fonts'` in `fontSources` and reports `reproducibility:
+  'host-dependent'`. The request receipt does not change: `loadSystemFonts`
+  there records whether fallback was allowed (`true` unless a native caller
+  passes `false`; portable substrates always record `true`), and every
+  substrate shares one receipt for one request.
+- The bytes for characters outside the bundled set depend on the host's fonts.
+  Render golden tests and other reproducible artifacts with
+  `loadSystemFonts: false` (`--no-system-fonts`), with any extra faces in a
+  dedicated `fontDirs` directory.
+- Within one text run that contains such a character, the pinned rasterizer
+  reshapes the whole run with the fallback face when that face covers every
+  character in the run. A label mixing Latin and CJK can therefore draw its
+  Latin letters in the system CJK face, as DejaVu Sans already does for a
+  label whose only uncovered symbol it supplies. Text in other runs is
+  unaffected.
+- Reading the installed character maps costs time once per process, only
+  when a render first meets an uncovered character; the maps are cached by
+  file identity. On the reference Linux host (119 font files) a small
+  Latin-only flowchart renders in about 13 ms either way, and a small CJK
+  flowchart in about 14 ms with fallback against 7 ms without. Asking resvg
+  to load every system font instead costs 30 to 50 ms per render there.
+
+#### Why these fonts
+
+resvg draws only glyph outlines that are present in the fonts it loaded. A
+character no loaded face covers draws as an empty box or nothing.
+
+- **Inter** is the face the text-metrics model is calibrated for, so labels
+  fit their measured boxes.
+- **Caveat, EB Garamond, Architects Daughter, Share Tech Mono** are the faces
+  the built-in Styles name.
+- **DejaVu Sans** covers symbols, arrows and scripts that Inter lacks.
+- **Noto Emoji** is a monochrome outline emoji face, which resvg can draw. No
+  other bundled face covers emoji, and color-bitmap emoji fonts (Noto Color
+  Emoji, Apple Color Emoji) cannot be drawn by resvg at all. It adds 886,572
+  bytes (about 0.58 MB compressed) to the package.
+- **No CJK face is bundled.** Noto Sans SC would cover Simplified Chinese
+  ideographs, but it is about 10.6 MB (6.3 MB compressed) per weight and still
+  would not give Japanese or Korean their own glyph variants. CJK is therefore
+  left to the host's installed fonts, or to faces you supply through
+  `fontDirs`, as described under [Troubleshooting](#troubleshooting).
 
 The family stored inside the font file must match the intended family token in
 the Style's `font` value — normally the first family in its stack. Supply the
 weights the diagram uses; Agentic Mermaid commonly emits 400, 500, 600, and
 700. If an unbundled requested family cannot be resolved, PNG rasterization
-uses Inter, with DejaVu available for per-glyph fallback.
+uses Inter, with the other bundled faces available for per-glyph fallback.
+Installed system fonts never satisfy a family request: put the face in a
+`fontDirs` directory.
 
 ## Diagnostics and layout limits
 
@@ -378,15 +437,13 @@ reproducible, so every face there that maps the character must draw it. ZWJ
 sequences and combining clusters still warn, because their shaping cannot be
 verified this way.
 
-With `loadSystemFonts: true` the check includes the system fonts the pinned
-rasterizer scans: fontconfig's configured directories on Linux and the
-standard font folders on macOS and Windows. A host with a covering CJK font
-therefore renders without a warning, and a host without one gets a definite
-warning. On platforms where that set cannot be reproduced, the warning says
-an installed system font may cover the characters. Without
-`loadSystemFonts`, a warning names `--system-fonts` when an installed system
-font would cover the script. That hint reads the host's fonts but never
-changes the PNG bytes.
+By default the check also includes the installed system fonts it would fall
+back to, so a host with a covering CJK font renders without a warning, and a
+host without one gets a definite warning. On platforms whose installed set
+cannot be enumerated, no system font is used and the warning says so. With
+`loadSystemFonts: false`, a warning names `--no-system-fonts` when an
+installed system font would cover the script. That hint reads the host's
+fonts but never changes the PNG bytes.
 
 It is a glyph-coverage check, not a family-presence check. If `Acme Sans` is
 missing but Inter covers every Latin character, the render can fall back
@@ -426,12 +483,14 @@ resolve the same family or selected a different fallback. Use a deliberate
 family stack and make the required face available to that viewer.
 
 **PNG warns about CJK or emoji.** Bundled Noto Emoji covers standard emoji, so
-an emoji warning names a symbol outside it. Add a face covering those code points through
-`fontDirs`, or opt into `loadSystemFonts` when machine-dependent output is
-acceptable. If the warning names `--system-fonts`, this machine already has a
-covering face. For output that does not depend on the machine, keep the faces
-in a dedicated directory. Packages that ship the Noto TrueType files work, for
-example:
+an emoji warning names a symbol outside it. By default an installed system
+font that covers the characters is used automatically, so a warning means
+neither the bundled faces nor this machine's fonts cover them. Install such a
+font, or add a face through `fontDirs`. If you render with
+`--no-system-fonts` and the warning names that flag, this machine already has
+a covering face. For output that does not depend on the machine, keep the
+faces in a dedicated directory and render with `--no-system-fonts`. Packages
+that ship the Noto TrueType files work, for example:
 
 ```bash
 npm install @expo-google-fonts/noto-sans-sc
@@ -444,7 +503,7 @@ is about 10.6 MB, and the rasterizer loads every face under the directories
 on each render. Noto Sans KR (6.2 MB) adds full Hangul. On Debian or Ubuntu,
 `fonts-noto-cjk` or `fonts-wqy-zenhei` provide CJK faces under
 `/usr/share/fonts`. Their `fonts-noto-color-emoji` package draws nothing in
-PNG output.
+PNG output, and the fallback never picks it.
 
 ## Related documentation
 

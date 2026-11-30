@@ -24,13 +24,14 @@ export interface PngRasterResult {
 
 export interface PngFontWarningOptions {
   /**
-   * How system fonts entered the coverage check: `loaded` when the rasterizer
-   * loaded them and the check included them, `unknown` when they were loaded
-   * but their set could not be reproduced (the outcome is machine-dependent),
-   * `not-loaded` otherwise. Omitted means `not-loaded`.
+   * How system fonts entered the coverage check: `loaded` when system
+   * fallback was allowed and the installed set was checked, `unknown` when it
+   * was allowed but the installed set cannot be enumerated (none was used),
+   * `not-loaded` when it was disabled or the substrate has none. Omitted
+   * means `not-loaded`.
    */
   readonly systemFonts?: 'loaded' | 'unknown' | 'not-loaded'
-  /** Scripts an installed, unloaded system font would cover. */
+  /** Scripts an installed system font would cover had fallback been allowed. */
   readonly coveredBySystemFonts?: ReadonlySet<string>
 }
 
@@ -41,20 +42,20 @@ export function buildPngFontWarnings(
   return uncovered.map(({ script, chars }) => {
     const examples = chars.slice(0, 5).join(' ')
     const sources = options.systemFonts === 'loaded' ? 'bundled, caller-provided or installed system' : 'known loaded'
-    const outcome = options.systemFonts === 'unknown'
-      ? ' They are absent from bundled/caller-provided fonts; an installed system font may cover them, so final shaping is machine-dependent.'
-      : ' They may draw as tofu or fail to shape as one grapheme.'
+    const unenumerated = options.systemFonts === 'unknown'
+      ? ' Installed system fonts cannot be enumerated on this platform, so none were used.'
+      : ''
     const colorEmoji = script === 'emoji'
-      ? ' The rasterizer draws outline glyphs only, so color-bitmap emoji fonts (such as Noto Color Emoji) do not count; use a monochrome outline face. The native renderer bundles Noto Emoji, which covers standard emoji.'
+      ? ' The rasterizer draws outline glyphs only, so color-bitmap emoji fonts (such as Noto Color Emoji) do not count; use a monochrome outline face. Bundled Noto Emoji covers standard emoji.'
       : ''
     const systemRemedy = options.coveredBySystemFonts?.has(script)
-      ? ' An installed system font covers them: set loadSystemFonts: true (CLI: --system-fonts) to use it, at the cost of machine-dependent output.'
+      ? ' An installed system font covers them: omit loadSystemFonts: false (CLI: --no-system-fonts) to use it, at the cost of output that depends on the host\'s fonts.'
       : ''
     return {
       code: 'PNG_FONT_COVERAGE' as const,
       script,
       chars: [...chars],
-      message: `no ${sources} face covers ${chars.length} ${script} character${chars.length === 1 ? '' : 's'} (${examples}) in one grapheme cluster.${outcome}${colorEmoji} Supply fontDirs (CLI: --font-dirs <dir>) with a face that covers the cluster.${systemRemedy}`,
+      message: `no ${sources} face covers ${chars.length} ${script} character${chars.length === 1 ? '' : 's'} (${examples}) in one grapheme cluster. They may draw as tofu or fail to shape as one grapheme.${unenumerated}${colorEmoji} Supply fontDirs (CLI: --font-dirs <dir>) with a face that covers the cluster.${systemRemedy}`,
     }
   })
 }

@@ -317,10 +317,15 @@ Loop 8 added PNG export via `@resvg/resvg-js` (pinned exact `2.6.2`,
 napi-rs native build). The rasterizer choice was hardened by the Loop 8
 critic pass:
 
-- `loadSystemFonts: false` is the default — fontconfig differs between
-  OSes and CI images, so system fonts would collapse cross-runtime
-  parity. (`loadSystemFonts: true` / `--system-fonts` is an explicit
-  opt-in for CJK/emoji coverage; determinism is the caller's tradeoff.)
+- resvg's own system-font scan is never used — fontconfig differs between
+  OSes and CI images, and every installed face could then answer family
+  queries. By default the renderer loads only the installed files that cover
+  characters no bundled or `fontDirs` face covers, after the bundled faces,
+  so text the bundled faces cover keeps identical bytes on every host. PNGs
+  whose text needs such a file depend on the host's fonts, and their runtime
+  provenance says so (`'system-fonts'`, `host-dependent`). Golden tests and
+  other reproducible artifacts should pass `loadSystemFonts: false`
+  (`--no-system-fonts`).
 - Bundled `assets/fonts/Inter-*.ttf` (400/500/600/700) plus
   `DejaVuSans.ttf` + `-Bold.ttf` and `NotoEmoji-Regular.ttf` ship with the
   package. `defaultFontFamily: 'Inter'` — the family the SVG requests and the
