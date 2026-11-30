@@ -45,6 +45,35 @@ describe('renderMermaidPNG', () => {
     })
   })
 
+  test('sustained renders do not hold one native pixmap per render', () => {
+    // resvg's native RGBA pixmap is invisible to the JS engine. Without
+    // accounting, Bun's collector lagged far behind and this loop peaked at
+    // 23–44 large pixmaps resident at once; accounted, it peaks near 10. A
+    // fresh process keeps unrelated tests' allocations out of the RSS signal.
+    const child = spawnSync(process.execPath, ['--eval', `
+      const { renderMermaidPNG } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
+      const source = 'flowchart LR\\n A --> B'
+      const options = { fitTo: { width: 2000 }, onWarning() {} }
+      const turn = () => new Promise(resolve => setImmediate(resolve))
+      const first = renderMermaidPNG(source, options)
+      const view = new DataView(first.buffer, first.byteOffset, first.byteLength)
+      const pixmapBytes = view.getUint32(16) * view.getUint32(20) * 4
+      await turn()
+      const baseline = process.memoryUsage().rss
+      let peak = baseline
+      for (let i = 0; i < 60; i++) {
+        renderMermaidPNG(source, options)
+        await turn()
+        peak = Math.max(peak, process.memoryUsage().rss)
+      }
+      process.stdout.write(JSON.stringify({ pixmapBytes, peakPixmaps: (peak - baseline) / pixmapBytes }))
+    `], { encoding: 'utf8' })
+    expect(child.status, child.stderr).toBe(0)
+    const { pixmapBytes, peakPixmaps } = JSON.parse(child.stdout) as { pixmapBytes: number; peakPixmaps: number }
+    expect(pixmapBytes).toBeGreaterThan(5_000_000)
+    expect(peakPixmaps).toBeLessThan(17)
+  }, 60_000)
+
   test('checks font-projected raster input before native PNG rendering', () => {
     const id = 'backend:test/native-png-font-joining'
     const triggerSeed = 991_339

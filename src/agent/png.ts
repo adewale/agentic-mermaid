@@ -134,6 +134,24 @@ function resolveBundledFonts(): BundledFonts {
   return cachedBundledFonts
 }
 
+const NATIVE_PIXMAP_ACCOUNT = Symbol('agentic-mermaid.nativePixmapAccount')
+
+/**
+ * resvg-js's N-API `RenderedImage` owns a native RGBA pixmap (width × height ×
+ * 4 bytes) that it never reports to the JavaScript engine and cannot release
+ * explicitly. Bun and Node free it only after a collection finalizes the small
+ * JS wrapper and the event loop then runs the queued native finalizer. Seeing
+ * only the wrapper, the engine's heuristics collected late, so sustained
+ * renders held many pixmaps at once. A never-written ArrayBuffer of the same
+ * size, owned by the wrapper, is an engine-visible external allocation with
+ * exactly the pixmap's lifetime; its zero pages stay non-resident. Synchronous
+ * back-to-back renders still release their pixmaps only once the caller
+ * yields to the event loop.
+ */
+function reportNativePixmapToGc(image: { readonly width: number; readonly height: number }): void {
+  Object.defineProperty(image, NATIVE_PIXMAP_ACCOUNT, { value: new ArrayBuffer(image.width * image.height * 4) })
+}
+
 /**
  * Render a Mermaid diagram (source string or ParsedDiagram) to a PNG byte array.
  * Deterministic within one runtime; cross-runtime parity is guarded for
@@ -254,7 +272,9 @@ export function renderMermaidPNGWithReceiptForHost(
     ? require('@resvg/resvg-js')
     : createRequire(import.meta.url)('@resvg/resvg-js')) as typeof import('@resvg/resvg-js')
   const png = withPngRasterizer('rasterizing', () => {
-    const rasterized = applyPngColorProfile(new NativeResvg(svg, resvgOpts).render().asPng())
+    const image = new NativeResvg(svg, resvgOpts).render()
+    reportNativePixmapToGc(image)
+    const rasterized = applyPngColorProfile(image.asPng())
     const actualDimensions = inspectPngDimensions(rasterized)
     if (actualDimensions.width !== graphical.rasterDimensions.width
       || actualDimensions.height !== graphical.rasterDimensions.height) {

@@ -355,3 +355,19 @@ What's NOT tested (honest gaps):
 - **Different system fonts.** Bundled Inter (+ DejaVu fallback) is what
   we render with; consumers post-processing the output font-substituted
   SVGs will get different pixels. By design.
+
+### Native PNG memory
+
+Each native render allocates an RGBA pixmap of width × height × 4 bytes
+inside resvg-js. The N-API binding has no explicit release, so Bun and Node
+free that memory only after a garbage collection and a later event-loop turn.
+`renderMermaidPNG` reports the pixmap's size to the engine (an engine-visible,
+never-written buffer with the same lifetime), so collections keep pace with
+sustained rendering. `agent-png.test.ts` bounds the peak resident pixmaps over
+60 large renders that yield between calls.
+
+A synchronous loop that never yields cannot release any of its pixmaps until it
+does. Batch callers rendering many or large PNGs should yield between renders,
+for example `await new Promise(resolve => setImmediate(resolve))`. Freed memory
+returns to the process allocator and is reused by later renders; the resident
+size may stay at its high-water mark.
