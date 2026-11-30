@@ -16,7 +16,6 @@ import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { sharedTrunkConflict } from '../layout/route-lanes.ts'
 import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { labelRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveRenderStyle } from '../styles.ts'
@@ -33,6 +32,20 @@ const onOwnRun = (label: { x: number; y: number }, path: Path): boolean => path.
   return (Math.abs(px - x) < 0.5 && Math.abs(label.x - x) < 0.5 && (label.y - py) * (label.y - y) <= 0)
     || (Math.abs(py - y) < 0.5 && Math.abs(label.y - y) < 0.5 && (label.x - px) * (label.x - x) <= 0)
 })
+
+/** Gap between a caption's painted halo (its text, 8px of pill padding and
+ * 4px of halo) and the nearest orthogonal run of `path`; 0 when one enters it. */
+const haloGap = (caption: PositionedEdge, path: Path): number => {
+  const block = caption.labelBlock ?? graphEdgeTextBlock(caption.label!, style), at = caption.labelPosition!
+  const hw = block.width / 2 + 12, hh = block.height / 2 + 12
+  return Math.min(...path.slice(1).map(([x, y], index) => {
+    const [px, py] = path[index]!
+    const dx = Math.max(Math.min(px, x) - (at.x + hw), at.x - hw - Math.max(px, x), 0)
+    const dy = Math.max(Math.min(py, y) - (at.y + hh), at.y - hh - Math.max(py, y), 0)
+    return Math.hypot(dx, dy)
+  }))
+}
+const pathOf = (edge: PositionedEdge): Path => edge.points.map(({ x, y }) => [x, y] as const)
 
 // Duplicate thick and plain arrivals run a sibling shaft through one caption's
 // first seat; once routes are final it must find a clear seat on its own route.
@@ -165,11 +178,7 @@ test('the link-rank pass seats the captions of the routes it rebuilds', () => {
     captioned.labelPosition = calculatePathMidpoint(captioned.points)
     const midpoint = measureLabelConflicts(context, context.style, involved).labelEdge
     captioned.labelPosition = seat
-    const offRoute = Math.min(...captioned.points.slice(1).map((b, i) => {
-      const a = captioned.points[i]!
-      return a.x === b.x ? Math.hypot(seat.x - a.x, Math.max(0, Math.min(a.y, b.y) - seat.y, seat.y - Math.max(a.y, b.y)))
-        : Math.hypot(seat.y - a.y, Math.max(0, Math.min(a.x, b.x) - seat.x, seat.x - Math.max(a.x, b.x)))
-    }))
+    const offRoute = haloGap(captioned, pathOf(captioned))
     const onTrunk = context.edges.filter(edge => edge.label && sharedTrunkConflict(edge, context.edges, context.style)).map(edge => `${edge.source}->${edge.target}`)
     observed = { at, midpoint, offRoute, onTrunk }
   }
@@ -194,8 +203,8 @@ test('the link-rank pass seats the captions of the routes it rebuilds', () => {
   N4 ----> N0`))
   } finally { pass.run = run }
   expect(observed!.at).toBeLessThan(observed!.midpoint)
-  // Within the rubric's on-route allowance for a one-line caption.
-  expect(observed!.offRoute).toBeLessThanOrEqual(20)
+  // On its route, or beside it with its halo against the thick line.
+  expect(observed!.offRoute).toBeLessThanOrEqual(1.5)
   expect(observed!.onTrunk).toEqual([])
 })
 
@@ -327,13 +336,16 @@ test('a producer does not seat a caption across a group frame when its run has a
 // mermaid-js/mermaid#8878: two hub captions on routes 36px apart cannot both
 // sit on their runs. The settler moved both aside; once one has moved, the
 // other's run is clear again, and a caption left detached between two routes
-// reads as either route's.
-test('settled hub captions each cover their own line', () => {
+// reads as either route's. Each caption sits on its own line or beside it,
+// its halo against that line, nearer its own route than any other.
+test('settled hub captions each sit on or against their own line', () => {
   const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-8878.mmd'), 'utf8')
   const positioned = layoutGraphSync(parseMermaid(source))
   for (const caption of positioned.edges.filter(candidate => candidate.label)) {
-    const rect = labelRect(caption, style)!
-    expect(caption.points.some((point, i) => i > 0 && segmentEntersLabelRect(caption.points[i - 1]!, point, rect)), `${caption.source}->${caption.target}`).toBe(true)
+    const own = haloGap(caption, pathOf(caption))
+    // Half its thick (2px) line and a half-pixel gap.
+    expect(own, `${caption.source}->${caption.target}`).toBeLessThanOrEqual(1.5)
+    for (const other of positioned.edges) if (other !== caption) expect(haloGap(caption, pathOf(other)), `${caption.source}->${caption.target} beside ${other.target}`).toBeGreaterThan(own)
   }
   expect(measureLabelConflicts(positioned, style).total).toBe(0)
 })

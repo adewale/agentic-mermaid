@@ -29,9 +29,7 @@ import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { labelMidpointOffset } from '../layout-rubric.ts'
-import { pillRect } from '../shared/edge-label-geometry.ts'
-import { graphEdgeTextBlock } from '../graph-text.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { layoutMermaidWithReceipt } from '../agent/index.ts'
 
 const THRESHOLD = 0.18
 
@@ -83,24 +81,30 @@ describe('label centring (labelMidpointOffset)', () => {
   }
 })
 
-// A caption pushed beside its run must still meet it: merman#183's "No" sat
-// 3px beside its back edge (within the labelOffRoute allowance, so HARD-clean)
-// and read as belonging to no route. The pill, as painted, must overlap a
-// segment of its own route.
+// A caption sits on its run, the run passing under its text's centre so the
+// halo knocks it out evenly about the text, or beside it, its halo against the
+// line without covering it. merman#183's "No" once sat 3px beside its back
+// edge and read as belonging to no route; then, with its run 1px inside the
+// pill's edge, its halo cut a strip out of that run beside the text, as it
+// did out of official UseCase #1's dashed «include» line, which read as a
+// gap in the route. Measured on the public layout: the halo is the text's box
+// grown by the 8px pill padding and 4px of halo; a 1px line reaches 0.5px.
 describe('label attachment', () => {
+  const usecase = 'usecase-beta\ndirection LR\nactor Customer\nactor Support\nsystemBoundary Storefront\n  Browse("Browse catalogue")\n  Checkout("Checkout")\nend\nsystemBoundary Fulfilment\n  Track("Track delivery")\nend\nCustomer --> Browse\nCustomer --> Checkout\nCustomer --> Track\nSupport --> Track\nCheckout ..> : include Browse'
   test.each([
     ['merman#183', 'flowchart TD\n  A[Write code] --> B{Tests pass?}\n  B -- Yes --> C[Open PR]\n  B -- No --> A'],
     ['labelled reciprocal pair', 'flowchart LR\n  A -->|request| B\n  B -->|reply| A'],
-  ])('%s: every caption pill meets its own route', (_name, source) => {
-    const style = resolveRenderStyle()
-    const positioned = layoutGraphSync(parseMermaid(source))
-    const detached = positioned.edges.filter(edge => edge.label && edge.labelPosition).filter(edge => {
-      const pill = pillRect(edge.labelPosition!.x, edge.labelPosition!.y, edge.labelBlock ?? graphEdgeTextBlock(edge.label!, style))
-      return !edge.points.slice(1).some((b, index) => {
-        const a = edge.points[index]!
-        return Math.max(a.x, b.x) >= pill.x && Math.min(a.x, b.x) <= pill.x + pill.w && Math.max(a.y, b.y) >= pill.y && Math.min(a.y, b.y) <= pill.y + pill.h
-      })
-    }).map(edge => `${edge.source}->${edge.target}`)
-    expect(detached).toEqual([])
+    ['official UseCase #1', usecase],
+  ])('%s: every caption sits on its run or against it, never cutting it', (_name, source) => {
+    const { layout } = layoutMermaidWithReceipt(source)
+    const misplaced = layout.edges.filter(edge => edge.label?.bounds && edge.from !== edge.to).filter(edge => {
+      const { x, y, bounds } = edge.label!, runs = edge.path.slice(1).map((b, index) => [edge.path[index]!, b] as const)
+      const halo = { x0: bounds!.x - 12, y0: bounds!.y - 12, x1: bounds!.x + bounds!.w + 12, y1: bounds!.y + bounds!.h + 12 }
+      const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) < 1 && (y - ay) * (y - by) <= 0 : Math.abs(y - ay) < 1 && (x - ax) * (x - bx) <= 0)
+      const gap = Math.min(...runs.map(([[ax, ay], [bx, by]]) => Math.hypot(Math.max(halo.x0 - Math.max(ax, bx), Math.min(ax, bx) - halo.x1, 0), Math.max(halo.y0 - Math.max(ay, by), Math.min(ay, by) - halo.y1, 0))))
+      const cuts = runs.some(([[ax, ay], [bx, by]]) => Math.max(ax, bx) + 0.5 > halo.x0 && Math.min(ax, bx) - 0.5 < halo.x1 && Math.max(ay, by) + 0.5 > halo.y0 && Math.min(ay, by) - 0.5 < halo.y1)
+      return !centred && (cuts || gap > 1)
+    }).map(edge => `${edge.from}->${edge.to}`)
+    expect(misplaced).toEqual([])
   })
 })

@@ -20,6 +20,7 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGr
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { graphTextBlock } from './graph-text.ts'
+import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import type { PassMetrics, RubricMetric } from './layout/pass.ts'
@@ -762,7 +763,11 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
           ? rectToSegmentDistance(e.labelPosition.x, e.labelPosition.y, (m.width + 16) / 2, (m.height + 16) / 2, e.points[i - 1]!, e.points[i]!)
           : pointToSegmentDistance(e.labelPosition, e.points[i - 1]!, e.points[i]!))
       }
-      if (best > allow) {
+      // A caption seated beside its run (captionBesideOffset) is on its
+      // route too: its halo reaches the line's stroke.
+      const reach = edgeStrokeWidth(e, style.lineWidth ?? 1) / 2 + 2 * CAPTION_BESIDE_GAP, halo = labelHaloExtension(e, style.lineWidth ?? 1)
+      const beside = best > allow && !selfLoop && e.points.some((p, i) => i > 0 && rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2 + halo, (m.height + 16) / 2 + halo, e.points[i - 1]!, p) <= reach)
+      if (best > allow && !beside) {
         labelOffRoute++
         violations.push({ metric: 'labelOffRoute', detail: `${id} label ${best.toFixed(1)}px from its route (allowed ${allow.toFixed(1)})`, targets: [target] })
       }

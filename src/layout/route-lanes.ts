@@ -11,7 +11,7 @@ import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../shared/edge-cross
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
 import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
-import { LABEL_PILL_PADDING, labelEndpointClearance, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
+import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
 import {
   EPS,
@@ -809,8 +809,13 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
   if (!edge.label || !labelPosition) return null
   const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
   const pill = pillRect(labelPosition.x, labelPosition.y, m)
+  // A caption beside a trunk, its halo against the line (captionBesideOffset),
+  // names it as much as one on it: across the trunk the pill reaches as far
+  // as its halo does.
+  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(edge, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(edge, lineWidth)
   for (const other of edges) {
     if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
+    const reach = halo + Math.max(own, edgeStrokeWidth(other, lineWidth)) / 2
     for (let i = 1; i < other.points.length; i++) {
       const a = other.points[i - 1]!,
         b = other.points[i]!
@@ -821,7 +826,8 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
         sxHi = Math.max(a.x, b.x)
       const syLo = Math.min(a.y, b.y),
         syHi = Math.max(a.y, b.y)
-      const hitsPill = sxHi >= pill.x && sxLo <= pill.x + pill.w && syHi >= pill.y && syLo <= pill.y + pill.h
+      const rx = vertical ? reach : 0, ry = vertical ? 0 : reach
+      const hitsPill = sxHi >= pill.x - rx && sxLo <= pill.x + pill.w + rx && syHi >= pill.y - ry && syLo <= pill.y + pill.h + ry
       if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.

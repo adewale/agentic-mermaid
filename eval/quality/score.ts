@@ -14,7 +14,7 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
  * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows. Ranked after crossings. */
 export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'sprawl'] as const
@@ -366,9 +366,21 @@ export function sameTargetRuns(layout: RenderedLayout): number {
 
 /** Default caption pill padding (px) around the caption text. */
 const PILL_PADDING = 8
+/** The opaque halo painted around a caption's pill at the default line width
+ * (labelHaloExtension), which knocks out any line under it. */
+const HALO = 4
+/** How far beyond its halo a caption seated beside its line sits from that
+ * line's centre: half a 1px or 2px stroke and a half-pixel gap, with half a
+ * pixel to spare (captionBesideOffset). */
+const BESIDE_REACH = 2
 
-/** Flowchart and State captions whose pill does not touch their own route, so
- * a reader cannot tell which route they name. Self-loop captions sit beside
+/** Gap from a caption's text box to an orthogonal segment, per axis. */
+const boxGap = (box: Box, [ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): number =>
+  Math.hypot(Math.max(box.x - Math.max(ax, bx), 0, Math.min(ax, bx) - (box.x + box.w)), Math.max(box.y - Math.max(ay, by), 0, Math.min(ay, by) - (box.y + box.h)))
+
+/** Flowchart and State captions whose halo does not reach their own route, so
+ * a reader cannot tell which route they name. A caption seated beside its
+ * line, its halo against it, is attached. Self-loop captions sit beside
  * their loop by design and are not counted. */
 export function detachedCaptions(layout: RenderedLayout): number {
   if (layout.kind !== 'flowchart' && layout.kind !== 'state') return 0
@@ -376,15 +388,29 @@ export function detachedCaptions(layout: RenderedLayout): number {
   for (const e of layout.edges) {
     const box = e.label?.bounds
     if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
-    let nearest = Infinity
-    for (let i = 1; i < e.path.length; i++) {
-      const [ax, ay] = e.path[i - 1]!, [bx, by] = e.path[i]!
-      // Orthogonal segment against an axis-aligned box: the gap per axis.
-      const dx = Math.max(box.x - Math.max(ax, bx), 0, Math.min(ax, bx) - (box.x + box.w))
-      const dy = Math.max(box.y - Math.max(ay, by), 0, Math.min(ay, by) - (box.y + box.h))
-      nearest = Math.min(nearest, Math.hypot(dx, dy))
-    }
-    if (nearest >= PILL_PADDING) count++
+    const nearest = Math.min(...e.path.slice(1).map((b, i) => boxGap(box, e.path[i]!, b)))
+    if (nearest > PILL_PADDING + HALO + BESIDE_REACH) count++
+  }
+  return count
+}
+
+/** Flowchart, State and UseCase captions whose halo covers part of their own
+ * line without the line passing under the text's centre: the halo cuts a
+ * strip out of the line beside the text, which reads as a gap in the route
+ * (official UseCase #1's «include»). A caption on its run, the line knocked
+ * out evenly about its text, or beside it with its halo against the line, is
+ * not counted. */
+export function clippedCaptions(layout: RenderedLayout): number {
+  if (layout.kind !== 'flowchart' && layout.kind !== 'state' && layout.kind !== 'usecase') return 0
+  let count = 0
+  for (const e of layout.edges) {
+    const box = e.label?.bounds
+    if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
+    const { x, y } = e.label!, runs = e.path.slice(1).map((b, i) => [e.path[i]!, b] as const)
+    const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) < 1 && (y - ay) * (y - by) <= 0 : ay === by && Math.abs(y - ay) < 1 && (x - ax) * (x - bx) <= 0)
+    // On the run within a pixel (half a pixel either way is not seen); a 1px
+    // line's ink reaches half a pixel either side of its centre.
+    if (!centred && runs.some(([a, b]) => boxGap(box, a, b) < PILL_PADDING + HALO + 0.5)) count++
   }
   return count
 }
@@ -633,6 +659,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     sharedRuns: (q.routeContacts?.overlaps ?? 0) - exempt.overlaps + sameTargetRuns(layout),
     nearRuns: nearRuns(layout, bus),
     detachedCaptions: detachedCaptions(layout),
+    clippedCaptions: clippedCaptions(layout),
     borderRuns: (q.routeClearance?.borderRuns ?? 0) + ownBorderRuns(layout).length,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
     bentArrowheads: input.svg ? bentArrowheads(input.svg) : 0,

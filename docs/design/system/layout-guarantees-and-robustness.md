@@ -159,7 +159,8 @@ would need its group refitted; the fork is still emitted symmetrically unless
 the straightener's own lanes already mirror about the source, which then stay
 straight. Route and caption seats are admitted together against painted ink,
 including sibling shafts and the containing group border. Nearby captions may
-use bounded lateral seats with their own shafts still inside the pills. When no
+use bounded lateral seats; the label settler then moves a caption whose halo
+cuts its own shaft beside the text onto that shaft or beside it. When no
 complete set of clear seats exists, the prior grouped geometry stands; necessary
 asymmetry is preferable to hiding a relationship.
 

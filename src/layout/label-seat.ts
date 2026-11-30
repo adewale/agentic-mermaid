@@ -8,7 +8,7 @@
 // leaving a shared trunk ranks a seat on its own run before one beside it.
 
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { labelEndpointClearance, labelHaloExtension, pillRect } from '../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING, captionBesideOffset, labelEndpointClearance, labelHaloExtension, pillRect } from '../shared/edge-label-geometry.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -77,14 +77,14 @@ const END_CLEARANCE = 16
 /** Every seat on the route's orthogonal runs, one step apart, clear of both
  * terminals, displaced across its run by `offset`. Unlike a caller's centred
  * samples, a pill may overhang a bend. */
-export function routeSeats(points: readonly Point[], offset = 0): Point[] {
+export function routeSeats(points: readonly Point[], across: number | ((vertical: boolean) => number) = 0): Point[] {
   const seats: Point[] = []
   const total = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y), 0)
   let walked = 0
   for (let index = 1; index < points.length && seats.length < MAX_SEATS; index++) {
     const a = points[index - 1]!, b = points[index]!
     const length = Math.hypot(b.x - a.x, b.y - a.y)
-    const vertical = Math.abs(a.x - b.x) < 0.5
+    const vertical = Math.abs(a.x - b.x) < 0.5, offset = typeof across === 'number' ? across : across(vertical)
     if (length > 0 && (vertical || Math.abs(a.y - b.y) < 0.5)) {
       for (let at = 0; at <= length && seats.length < MAX_SEATS; at += SEAT_STEP) {
         const along = walked + at
@@ -171,9 +171,9 @@ export type SeatGraph = { nodes: readonly PositionedNode[]; edges: readonly Posi
 /**
  * A producer that writes a route seats its caption on that route by the one
  * rule, nearest `preferred` (by default the route's midpoint, which is kept
- * when it is clear): first on its runs, then just inside the on-route
- * allowance beside them (half the pill plus four pixels, the rubric's
- * labelOffRoute bound), never on a run another edge shares. A caption with
+ * when it is clear): first on its runs, then beside them with its halo
+ * against the line (captionBesideOffset), never on a run another edge
+ * shares. A caption with
  * no such seat keeps its route's midpoint, for the settler's shared-trunk
  * repair to give it a private channel.
  */
@@ -182,10 +182,10 @@ export function seatCaption(edge: PositionedEdge, graph: SeatGraph, style: Label
   const midpoint = calculatePathMidpoint(edge.points), target = preferred ?? midpoint
   edge.labelPosition = midpoint
   const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
-  const allow = captionOnRouteAllowance(block)
+  const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, (vertical ? block.width : block.height) + 2 * LABEL_PILL_PADDING)
   const nearest = (seats: Point[]) => seats.map((seat, index) => ({ seat, index, distance: Math.hypot(seat.x - target.x, seat.y - target.y) }))
     .sort((a, b) => a.distance - b.distance || a.index - b.index).map(entry => entry.seat)
-  const seats = [...(routeDistance(target, edge.points) <= ON_ROUTE ? [target] : []), ...nearest(routeSeats(edge.points)), ...nearest([...routeSeats(edge.points, allow - 1), ...routeSeats(edge.points, 1 - allow)])]
+  const seats = [...(routeDistance(target, edge.points) <= ON_ROUTE ? [target] : []), ...nearest(routeSeats(edge.points)), ...nearest([...routeSeats(edge.points, beside), ...routeSeats(edge.points, vertical => -beside(vertical))])]
   const edges = graph.edges as PositionedEdge[]
   const offTrunk = (seat: Point): boolean => !sharedTrunkConflict(edge, edges, style, seat)
   // Paint-safe seats first (halo clear of cards, headers and markers); where
@@ -213,7 +213,7 @@ export function seatLabelsOnOwnRoutes(graph: SeatGraph, style: LabelMetricsStyle
       continue
     }
     const reserved = edge.labelPosition, block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
-    if (reserved && routeDistance(reserved, edge.points) <= captionOnRouteAllowance(block)) continue
+    if (reserved && routeDistance(reserved, edge.points) <= captionOnRouteAllowance(block, edge, block.height, style.lineWidth ?? 1)) continue
     seatCaption(edge, graph, style, reserved)
   }
 }

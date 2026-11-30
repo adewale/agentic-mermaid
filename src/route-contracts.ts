@@ -19,7 +19,7 @@ import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
+import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
 import {
   withinLayoutPreferenceBudget,
@@ -1208,10 +1208,11 @@ export function centerOutLabelSamples(tMargin: number, work?: () => void): numbe
 
 /** Reuse the fitting interval and interpolation without changing each pass's
  * candidate order, offsets, overhang policy or rescue work charge. */
-function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>, width: number, height: number, offset = 0, overhang = false, fixedOrder = false, pay?: (units: number) => boolean): Generator<Point> {
+function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>, width: number, height: number, across: number | ((vertical: boolean) => number) = 0, overhang = false, fixedOrder = false, pay?: (units: number) => boolean): Generator<Point> {
   if (!segments) return
   for (const segment of segments) {
     const half = (segment.vertical ? height : width) / 2
+    const offset = typeof across === 'number' ? across : across(segment.vertical)
     if (!overhang && segment.len <= 2 * half) continue
     const margin = overhang ? 0 : half / segment.len
     if (pay && !pay(160)) return
@@ -1255,13 +1256,13 @@ export function repairLabelsOnSharedTrunks(
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
     const segs = orderedLabelSegments(edge)
     // A narrow private segment beside a shared trunk can have no centered
-    // slot. Keep the shaft inside its pill while trying either side, then
-    // every dense seat of the run; the route itself remains frozen. The one
-    // seat rule ranks them, a seat on its own run first: beside it, the
+    // slot. Try either side, its halo against the shaft (captionBesideOffset),
+    // then every dense seat of the run; the route itself remains frozen. The
+    // one seat rule ranks them, a seat on its own run first: beside it, the
     // caption could name the trunk it is leaving.
-    const shift = Math.min(pw, ph) / 2 - 1
+    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
     const candidates = function* (): Generator<Point> {
-      for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
+      for (const offset of [0, beside, (vertical: boolean) => -beside(vertical)]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
       yield* routeSeats(edge.points)
     }
     const admit = (point: Point): boolean => !!paint.clearPaintRect(pillRect(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)
@@ -1546,7 +1547,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
     const halo = labelHaloPadding(edge, style)
     const clearAt = (x: number, y: number, maskFree: boolean): boolean => {
-      if (rescue) return rescue.pay(3) && rescue.clear({ x, y })
+      if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
       if (seats) return seats.clear(edge, x, y, maskFree, others)
       if (options?.preserveRouteClearance && routeWork <= 0) return false
       const pill = clearPaintRect(pillRect(x, y, m), halo, edge)
@@ -1577,16 +1578,19 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     // the shared seat rule uses) — a labeled reciprocal pair whose
     // lanes sit closer than two pill widths has NO on-route solution, but
     // ±(allow-1) of lateral headroom per label is enough to part them while
-    // labelOffRoute stays satisfied by construction. A graph caption pushed
-    // that far floats clear of its run and no longer says which route it
-    // names (merman#183's "No" sat 3px beside its back edge), so the settled
-    // graph first tries offsets that keep the run inside the pill, 1px short
-    // of its edge. The label-only entry (C4) keeps its own ladder.
-    const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
-    const offsets = privateChannel
-      ? [shift, -shift, shift / 2, -shift / 2, allow - 1, -(allow - 1)]
+    // labelOffRoute stays satisfied by construction. A graph caption off
+    // its run sits beside it with its halo against the line, on either side
+    // (captionBesideOffset): pushed farther it floats clear of its run and
+    // no longer says which route it names (merman#183's "No" sat 3px beside
+    // its back edge); nearer, its halo cuts a strip out of its own line
+    // beside the text (official UseCase #1's «include»). The label-only
+    // entry (C4) keeps its own ladder.
+    const allow = ph / 2 + 4
+    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
+    const offsets: Array<number | ((vertical: boolean) => number)> = privateChannel
+      ? [beside, vertical => -beside(vertical)]
       : [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
-    for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number, boolean]>) {
+    for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number | ((vertical: boolean) => number), boolean]>) {
       for (const point of labelSegmentSamples(segs, pw, ph, d, overhang, false, rescue?.pay)) {
         if (options?.preserveRouteClearance && routeWork <= 0) return
         if (clearAt(point.x, point.y, maskFree)) yield point
@@ -1861,7 +1865,28 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (conflicts === 0) { rescuePaintSeats(); break }
     if (sweep === 2) rescuePaintSeats()
   }
-  if (privateChannel) returnToOwnRuns()
+  // A caption's halo knocks out whatever line passes under it, stroke and all.
+  // `clips`: it cuts its own line beside the text, the line not passing under
+  // the text's centre (within a pixel: half a pixel either way is not seen).
+  // `masks`: it cuts another edge's line.
+  const knockout = (edge: PositionedEdge, point: Point, line: PositionedEdge) => labelHaloRect(pillRect(point.x, point.y, edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)), labelHaloPadding(edge, style) + edgeStrokeWidth(line, style.lineWidth ?? 1) / 2)
+  const meets = (rect: ReturnType<typeof pillRect>, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRect(route[i - 1]!, p, rect))
+  const clips = (edge: PositionedEdge, point: Point): boolean => routeDistance(point, edge.points) >= 1 && meets(knockout(edge, point, edge), edge.points)
+  const masks = (edge: PositionedEdge, point: Point): boolean => positioned.edges.some(other => other !== edge && other.style !== 'invisible' && meets(knockout(edge, point, other), other.points))
+  if (privateChannel) { returnToOwnRuns(); seatClippedCaptions() }
+
+  // A caption whose halo reaches over its own line without the line passing
+  // under its text's centre knocks a strip out of the line beside the text,
+  // which reads as a gap in the route. It moves to the rule's seat on one of
+  // its runs or beside one (captionBesideOffset), whichever slot is clear and
+  // knocks out no other line; a caption with no such seat stays where it is.
+  function seatClippedCaptions(): void {
+    for (const edge of labeled) {
+      if (edge.source === edge.target || !clips(edge, edge.labelPosition!)) continue
+      const others = labeled.filter(other => other !== edge)
+      seatLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), () => true)
+    }
+  }
 
   // A caption the sweeps left clear of its own line returns onto one of its
   // runs where a seat is now clear: the neighbour that pushed it aside may
@@ -1898,7 +1923,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       edge.labelPosition = onRun.find(point => {
         edge.labelPosition = point
         const counts = measureLabelConflicts(positioned, style, involved)
-        return counts.total <= before && counts.labelEdge === 0
+        return counts.total <= before && counts.labelEdge === 0 && !masks(edge, point)
       }) ?? incumbent
     }
   }
