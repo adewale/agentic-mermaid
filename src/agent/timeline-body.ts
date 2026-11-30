@@ -15,7 +15,6 @@ import {
   TIMELINE_PERIOD_RE,
   TIMELINE_TITLE_RE,
   isTimelineCommentLine,
-  normalizeTimelineBreaks,
   parseTimelineHeader,
   readTimelineSection,
 } from '../timeline/parse-core.ts'
@@ -40,7 +39,8 @@ import { applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-m
 function normalizeTimelineText(value: string): string {
   // Match the native parser's trim-before-<br> order so authored boundary
   // breaks survive, while canonicalizing mutation CRLF/CR before serialization.
-  return normalizeTimelineBreaks(value.trim().replace(/\r\n?/g, '\n'))
+  // A space beside a typed break is kept: the writer spells it `#32;`.
+  return value.trim().replace(/\r\n?/g, '\n')
 }
 
 /** Both projections use the same reader; field writers protect delimiters

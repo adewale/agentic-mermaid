@@ -124,3 +124,27 @@ test('sankey reports LABEL_OVERFLOW once per distinct node label, in link order,
     { code: 'LABEL_OVERFLOW', target: 'CC', charCount: 2, limit: 1 },
   ])
 })
+
+// A reader drops the spaces an author leaves beside a line break (breakLineTags).
+// A typed edit whose text holds such a space must still read back as itself:
+// writers whose reader decodes entity codes spell the space `#32;`; Radar's
+// title is drawn as written, so its edit drops the space as reading would.
+describe('a typed space beside a line break survives writing and reading back', () => {
+  const bodyText = (source: string, pick: (body: any) => unknown) => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(parsed.error.map(e => e.message).join('; '))
+    return pick(parsed.value.body)
+  }
+  test.each([
+    ['State label', 'stateDiagram-v2\n  X --> Y', { kind: 'set_state_label', id: 'X', label: 'a \nb' }, (b: any) => b.states.find((s: any) => s.id === 'X')?.label, 'a \nb'],
+    ['Timeline event', 'timeline\n  2020 : x', { kind: 'set_event_text', sectionIndex: 0, periodIndex: 0, eventIndex: 0, text: 'a \n b' }, (b: any) => b.sections[0].periods[0].events[0].text, 'a \n b'],
+    ['Radar title', 'radar-beta\n  axis A,B,C\n  curve c{1,2,3}', { kind: 'set_title', title: 'a \nb' }, (b: any) => b.title, 'a\nb'],
+  ] as const)('%s', (_name, source, op, pick, expected) => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('fixture does not parse')
+    const edited = mutate(parsed.value, op as unknown as AnyMutationOp)
+    expect(edited.ok, edited.ok ? '' : edited.error.message).toBe(true)
+    if (!edited.ok) return
+    expect(bodyText(serializeMermaid(edited.value), pick)).toBe(expected)
+  })
+})

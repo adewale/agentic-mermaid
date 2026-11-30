@@ -1,3 +1,4 @@
+import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 
@@ -35,7 +36,7 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   const reserved = '#&' + (nodeLabel ? ':<>' : '') + (role === 'accessibility' ? '{}' : '')
     + (value.includes('%%') || role === 'period' && value.startsWith('%') ? '%' : '')
   let text = nodeLabel
-    ? value.split('\n').map(line => encodeMermaidEntities(line, reserved)).join('<br>')
+    ? writeLineBreaks(value.split('\n').map(line => encodeMermaidEntities(line, reserved)).join('\n'), '<br>')
     : encodeMermaidEntities(value, reserved)
   // These tokens can start an INITIAL-state statement. Shield their first
   // character so the grammar sees one period token in every list position.

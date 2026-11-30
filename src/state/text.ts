@@ -15,7 +15,7 @@
 // literal and the writer spells the codes back as they were written.
 // ============================================================================
 
-import { normalizeBrTags } from '../multiline-utils.ts'
+import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
 import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
@@ -67,7 +67,7 @@ export function writeStateText(text: string, content?: LabelContent, reserved = 
  * follows and at a final `:`, so those are written as entity codes.
  */
 export function writeStateDescription(text: string, content: LabelContent | undefined, line: string): string {
-  const written = writeStateText(text, content, ';').replace(/\r\n?|\n/g, '<br/>').replace(/:(?=:|$)/g, '#58;')
+  const written = writeLineBreaks(writeStateText(text, content, ';'), '<br/>').replace(/:(?=:|$)/g, '#58;')
   return keepStateTextFromPrepass(written, line)
 }
 

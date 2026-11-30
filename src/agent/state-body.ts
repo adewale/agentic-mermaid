@@ -49,7 +49,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { labelOverflowCollector } from './body-utils.ts'
-import { normalizeBrTags } from '../multiline-utils.ts'
+import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { keepStateTextFromPrepass, readStateLabel, readStateText, writeStateDescription, writeStateText } from '../state/text.ts'
 import type { LabelContent } from '../shared/display-text.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
@@ -592,7 +592,7 @@ function describe(line: string, label: string, content?: LabelContent): string {
 /** A label as written in source, in `state "…" as X`: its line breaks as
  *  `<br/>`, kept from the prepass (nothing before it on its line holds a colon). */
 function serializeStateLabel(label: string, content?: LabelContent, reserved = ''): string {
-  const written = writeStateText(label, content, reserved).replace(/\r\n?|\n/g, '<br/>')
+  const written = writeLineBreaks(writeStateText(label, content, reserved), '<br/>')
   // The STATE lexer recognizes pseudostates before it enters the quoted
   // string. Encode only marker delimiters, leaving display markup intact.
   return keepStateTextFromPrepass(written.replace(/<<(?:fork|join|choice)>>|\[\[(?:fork|join|choice)\]\]/gi, marker => marker.replace(/[<>\[\]]/g, char => `#${char.charCodeAt(0)};`)))

@@ -68,6 +68,15 @@ export function breakLineTags(text: string): string {
 }
 
 /**
+ * breakLineTags' inverse for a writer whose reader decodes entity codes: each
+ * line break is written as `br`, and a space beside it as `#32;`, so the
+ * reader keeps the space instead of dropping it as source spacing.
+ */
+export function writeLineBreaks(text: string, br: string): string {
+  return text.replace(/( *)(?:\r\n?|\n)( *)/g, (_, before: string, after: string) => '#32;'.repeat(before.length) + br + '#32;'.repeat(after.length))
+}
+
+/**
  * How a context displays a normalized label. In both, `\n` breaks the line
  * and tag-like text other than the formatting tags (`a<c>d`) is text.
  * - `formatted`: the formatting tags (<b>/<strong>, <i>/<em>, <u>, <s>/<del>)

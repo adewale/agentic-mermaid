@@ -165,7 +165,9 @@ function validId(value: unknown, field: string): Result<string, MutationError> {
 
 function validLabel(value: unknown, field: string): Result<string, MutationError> {
   if (typeof value !== 'string') return err({ code: 'INVALID_OP', message: `Radar ${field} must be a string` })
-  const text = normalizeBrTags(value).trim()
+  // The title is drawn as written, so no code spells a space beside a line
+  // break; the edit drops it as reading the written source would.
+  const text = normalizeBrTags(value).replace(/ *(?:\r\n?|\n) */g, '\n').trim()
   if (!text) return err({ code: 'INVALID_OP', message: `Radar ${field} must be non-empty text` })
   return ok(text)
 }
