@@ -57,17 +57,38 @@ function protectedGraphCells(document: Canvas): PathOccupancy {
   }
 }
 
+/** The cells drawLine paints for a projected polyline, as orthogonal
+ * vertices. A projection can leave a diagonal step (a guide point or port
+ * beside its grid row); drawLine paints it horizontal first, so that elbow
+ * becomes a vertex. Where the elbow's vertical leg doubles back along the
+ * next segment, the stub is dropped and the elbow is the turn. Corners are
+ * read from these vertices, so every painted bend carries both of its
+ * directions and no corner names a direction its ink does not take. */
+function orthogonalPolyline(poly: DrawingCoord[]): DrawingCoord[] {
+  const result: DrawingCoord[] = []
+  for (let index = 0; index < poly.length; index++) {
+    const point = poly[index]!, last = result.at(-1)
+    if (!last || last.x === point.x || last.y === point.y) { result.push(point); continue }
+    const elbow = { x: point.x, y: last.y }, next = poly[index + 1]
+    result.push(elbow)
+    // The vertical leg ends at an interior point the next vertical segment
+    // leaves in the opposite direction: drop the stub.
+    const doublesBack = next !== undefined && next.x === point.x && Math.sign(point.y - elbow.y) === -Math.sign(next.y - point.y)
+    if (!doublesBack) result.push(point)
+  }
+  return result
+}
+
 /** Keep every declared endpoint and its incident direction. Only a segment
  * whose interior crosses protected text needs a terminal-cell detour. */
-function feasiblePolyline(poly: DrawingCoord[], protectedCells?: PathOccupancy): DrawingCoord[] {
-  if (!protectedCells) return poly
+function feasiblePolyline(projected: DrawingCoord[], protectedCells?: PathOccupancy): DrawingCoord[] {
+  if (!protectedCells) return projected
+  const poly = orthogonalPolyline(projected)
   const blocked = (x: number, y: number): boolean => protectedCells.hasCell ? protectedCells.hasCell(x, y) : protectedCells.has(`${x},${y}`)
   const result: DrawingCoord[] = [poly[0]!]
   for (let index = 1; index < poly.length; index++) {
     const start = poly[index - 1]!, end = poly[index]!
     const dx = Math.sign(end.x - start.x), dy = Math.sign(end.y - start.y)
-    // Legacy diagonal projections retain their existing drawing policy.
-    if (dx && dy) { result.push(end); continue }
     const distance = Math.abs(end.x - start.x) + Math.abs(end.y - start.y)
     let obstructed = false
     for (let step = 1; step < distance; step++) if (blocked(start.x + dx * step, start.y + dy * step)) { obstructed = true; break }

@@ -155,6 +155,10 @@ the ASCII render of the robustness fixture
 `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd`, whose route
 n7 --> n5 turns at a cell another route already occupies
 (`TERMINAL_ROUTE_OVERLAP` at column 146, row 12); its Unicode render passes.
+The route left n7 through a guide point one row off its next grid point, and
+the corners of that diagonal step were read from its ends rather than from
+the elbow it is painted with; `orthogonalPolyline` in `src/ascii/draw.ts` now
+turns the step into that elbow first, and every terminal render certifies.
 
 ## Running the audit
 

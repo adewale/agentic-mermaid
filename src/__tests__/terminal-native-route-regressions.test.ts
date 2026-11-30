@@ -475,8 +475,21 @@ A --> B : edge`)
   expect(hasOwnedRoute(doc, edge)).toBe(true)
 })
 
-test.each(['cyclic-labelled-15-chains', 'cyclic-labelled-19'].flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {
-  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
+// cyclic-labelled-9-chains, reduced: n7 --> n5 leaves its source through a
+// guide point one row off the next grid point. That diagonal step painted
+// horizontal first, but its corners were read from the diagonal's ends, so the
+// real bend got no corner and its far end a one-direction stub, which the
+// ASCII certification refused as a turn on another route's cell. (Its label
+// sits on its own line, so the walk below does not follow that route.)
+const guidedDiagonal = 'flowchart RL\nn0[(Node 131-0)]\nn2{Node 131-2}\nn0 --> n1\nn5 --> n1\nn7 -->|edge 4 xxxxxxx| n5\nn3 --> n6\nn7 --> n3\nn7 --> n1\nn2 --> n7\nn6 --> n0'
+const denseLabelledFlows: Record<string, { source: string; affected: number[] }> = {
+  'cyclic-labelled-15-chains': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15-chains.mmd', import.meta.url), 'utf8'), affected: [31] },
+  'cyclic-labelled-19': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd', import.meta.url), 'utf8'), affected: [19, 25, 22, 42] },
+  'guided diagonal (cyclic-labelled-9-chains reduced)': { source: guidedDiagonal, affected: [] },
+}
+
+test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {
+  const { source, affected } = denseLabelledFlows[fixture]!
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: { backend: 'elk', fallback: 'none' } })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], budget: { exhausted: false, maxOperations: 1_000_000 } })
   const parsed = parseMermaid(source), doc = terminalDocumentOf(result)!, regions = doc.regions()
@@ -489,7 +502,6 @@ test.each(['cyclic-labelled-15-chains', 'cyclic-labelled-19'].flatMap(fixture =>
     expect(edge.ports).toHaveLength(2)
     if (authored.label) expect(edge.projectedText).toContain(authored.label)
   }
-  const affected = fixture === 'cyclic-labelled-15-chains' ? [31] : [19, 25, 22, 42]
   for (const index of affected) {
     const authored = parsed.edges[index]!, edge = edges.find(region => region.id === `edge#${index}:${authored.source}->${authored.target}`)!
     expect(hasOwnedRoute(doc, edge), edge.id).toBe(true)
