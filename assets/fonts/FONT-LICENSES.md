@@ -8,8 +8,10 @@ calibrated for; DejaVu Sans serves as the per-glyph fallback for symbols
 Inter lacks; and the remaining OFL faces are the typefaces referenced by
 the built-in styles (hand-drawn, excalidraw, watercolor → Caveat;
 pen-and-ink, tufte → EB Garamond; freehand → Architects Daughter;
-blueprint → Share Tech Mono). Custom styles that reference other families
-can supply them via the `fontDirs` PNG option.
+blueprint → Share Tech Mono). Noto Emoji, a monochrome outline emoji face,
+is the last fallback, so emoji draw in PNG output without host fonts; the
+website does not serve it to browsers. Custom styles that
+reference other families can supply them via the `fontDirs` PNG option.
 
 ## OFL-1.1 faces
 
@@ -24,6 +26,7 @@ required by OFL condition 2.
 | `EBGaramond.ttf` | EB Garamond | Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12) | fonts.google.com/specimen/EB+Garamond |
 | `ArchitectsDaughter.ttf` | Architects Daughter | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | fonts.google.com/specimen/Architects+Daughter |
 | `ShareTechMono.ttf` | Share Tech Mono | Copyright (c) 2012, Carrois Type Design, Ralph du Carrois, with Reserved Font Name 'Share' | fonts.google.com/specimen/Share+Tech+Mono |
+| `NotoEmoji-Regular.ttf` | Noto Emoji (Version 3.006, static Regular 400 instance, Google Fonts v65 as published in `@expo-google-fonts/noto-emoji` 0.4.8) | Copyright 2013-2026 Google LLC | fonts.google.com/noto/specimen/Noto+Emoji |
 
 ## DejaVu Sans (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`)
 

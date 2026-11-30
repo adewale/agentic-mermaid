@@ -1,14 +1,14 @@
 import { existsSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { HOSTED_FONT_RESOURCES } from '../../src/font-manifest.ts'
+import { RASTER_FONT_RESOURCES } from '../../src/font-manifest.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
 
 export function assertWebsiteFixture(root: string): void {
   const files = [
     'website/public/index.html',
-    ...['deploy-version.ts', 'execute-harness.js.txt', 'resvg.wasm', ...HOSTED_FONT_RESOURCES.map(font => font.file)]
+    ...['deploy-version.ts', 'execute-harness.js.txt', 'resvg.wasm', ...RASTER_FONT_RESOURCES.map(font => font.file)]
       .map(file => `website/src/generated/${file}`),
   ]
   const missing = files.filter(file => !existsSync(join(root, file)))

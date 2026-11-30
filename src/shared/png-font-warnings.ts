@@ -45,7 +45,7 @@ export function buildPngFontWarnings(
       ? ' They are absent from bundled/caller-provided fonts; an installed system font may cover them, so final shaping is machine-dependent.'
       : ' They may draw as tofu or fail to shape as one grapheme.'
     const colorEmoji = script === 'emoji'
-      ? ' The rasterizer draws outline glyphs only, so color-bitmap emoji fonts (such as Noto Color Emoji) do not count; use a monochrome outline face (such as Noto Emoji).'
+      ? ' The rasterizer draws outline glyphs only, so color-bitmap emoji fonts (such as Noto Color Emoji) do not count; use a monochrome outline face. The native renderer bundles Noto Emoji, which covers standard emoji.'
       : ''
     const systemRemedy = options.coveredBySystemFonts?.has(script)
       ? ' An installed system font covers them: set loadSystemFonts: true (CLI: --system-fonts) to use it, at the cost of machine-dependent output.'

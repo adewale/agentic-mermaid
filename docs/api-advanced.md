@@ -53,10 +53,11 @@ deterministic same-machine output: Inter (the default face — the same family
 the SVG requests and the family `src/text-metrics.ts` is calibrated for, so
 rasterized labels match their measured boxes), DejaVu Sans as a per-glyph
 fallback for symbols Inter lacks, plus the faces the built-in styles
-reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono — see
-`assets/fonts/FONT-LICENSES.md`). A style whose `font` is neither bundled
+reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono), and
+Noto Emoji as the last fallback for emoji — see
+`assets/fonts/FONT-LICENSES.md`. A style whose `font` is neither bundled
 nor supplied via `fontDirs` rasterizes with Inter. Characters no loaded font
-draws (CJK, most emoji) appear as tofu boxes or blanks and raise a
+draws (CJK, rare symbols) appear as tofu boxes or blanks and raise a
 `PNG_FONT_COVERAGE` warning naming the script and the escape hatches
 (`fontDirs` / `loadSystemFonts`); see
 [Diagnostics and layout limits](./custom-fonts.md#diagnostics-and-layout-limits).

@@ -37,7 +37,7 @@ Flags:
   --style <NAMES|file>   Style stack — comma-separated names and/or .json spec files
   --options <JSON|file>  Shared advanced render options across output adapters
   --seed <N>             Re-roll ink wobble of styled looks (never layout)
-  --font-dirs <DIRS>     For render png: extra font directories, comma-separated (CJK/emoji coverage)
+  --font-dirs <DIRS>     For render png: extra font directories, comma-separated (CJK coverage)
   --system-fonts         For render png: also load OS fonts (coverage warnings then skipped)
   --suppress <CODES>     For verify: comma-separated WarningCodes to suppress
   --label-cap <N>        For verify: LABEL_OVERFLOW char cap (default 40)
@@ -85,8 +85,8 @@ ${cliRenderFormatHelpLines()}
   --graph-layout-fallback <none> Compatibility spelling; no second graph engine
   --seed <N>        Re-roll ink wobble of styled looks; never moves layout
   --font-dirs <DIRS> PNG only: extra font directories (comma-separated) for
-                    scripts the bundled Inter/DejaVu fonts don't cover (CJK,
-                    emoji); uncovered characters warn on stderr
+                    scripts the bundled Inter/DejaVu/Noto Emoji fonts don't
+                    cover (CJK); uncovered characters warn on stderr
   --system-fonts    PNG only: also load OS-installed fonts (trades cross-machine
                     determinism for coverage; skips coverage warnings)
   --security strict Enforce the strict SVG output-security policy

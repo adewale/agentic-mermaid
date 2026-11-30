@@ -107,11 +107,20 @@ describe('PNG glyph-coverage warnings', () => {
     expect(cjk?.message).toContain('fontDirs')
   })
 
-  test('uncovered emoji warns with the emoji script bucket', () => {
-    const { warnings } = collectWarnings(EMOJI_SRC)
+  test('bundled Noto Emoji draws emoji without host fonts', () => {
+    // Undrawn emoji all rasterize as the same notdef box; drawn ones differ.
+    const rocket = collectWarnings(EMOJI_SRC, { loadSystemFonts: false })
+    const party = collectWarnings(EMOJI_SRC.replace('🚀', '🎉'), { loadSystemFonts: false })
+    expect([...rocket.warnings, ...party.warnings]).toEqual([])
+    expect(Buffer.from(rocket.png).equals(Buffer.from(party.png))).toBe(false)
+  })
+
+  test('an emoji outside every bundled face still warns with the emoji script bucket', () => {
+    // Noto Emoji has no Mahjong tiles; U+1F000 is in the emoji block range.
+    const { warnings } = collectWarnings('flowchart LR\n  A[\u{1F000} East wind] --> B[Done]', { loadSystemFonts: false })
     const emoji = warnings.find(w => w.script === 'emoji')
     expect(emoji?.code).toBe('PNG_FONT_COVERAGE')
-    expect(emoji?.chars).toContain('🚀')
+    expect(emoji?.chars).toEqual(['\u{1F000}'])
   })
 
   test('Latin labels plus DejaVu-covered symbols produce no warning', () => {

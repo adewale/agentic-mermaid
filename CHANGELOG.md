@@ -27,6 +27,14 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Added
 
+- PNG output (library, CLI, standalone binary, local and hosted MCP
+  `render_png`) bundles Noto Emoji, a monochrome outline face, as its last
+  fallback, so emoji draw without host fonts instead of as empty boxes. It
+  loads after every other bundled face, so text those faces cover renders
+  unchanged. The npm package and the hosted Worker grow by the font's 886,572
+  bytes (about 0.58 MB gzip); the website and browser bundles do not carry it.
+  PNG receipts' `bundledResources` list the new face.
+
 - The hosted MCP server has a new `preview` tool and its first MCP Apps view.
   `preview` renders and verifies a diagram in one call. Its text result is
   verify's facts `{ ok, family, summary, warnings, checks }` without the

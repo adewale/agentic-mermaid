@@ -322,10 +322,11 @@ critic pass:
   parity. (`loadSystemFonts: true` / `--system-fonts` is an explicit
   opt-in for CJK/emoji coverage; determinism is the caller's tradeoff.)
 - Bundled `assets/fonts/Inter-*.ttf` (400/500/600/700) plus
-  `DejaVuSans.ttf` + `-Bold.ttf` ship with the package.
-  `defaultFontFamily: 'Inter'` — the family the SVG requests and the one
-  `src/text-metrics.ts` models, so raster text fits its measured boxes;
-  resvg falls back per-glyph to DejaVu for symbols Inter lacks.
+  `DejaVuSans.ttf` + `-Bold.ttf` and `NotoEmoji-Regular.ttf` ship with the
+  package. `defaultFontFamily: 'Inter'` — the family the SVG requests and the
+  one `src/text-metrics.ts` models, so raster text fits its measured boxes;
+  resvg falls back to DejaVu for symbols Inter lacks and to Noto Emoji, loaded
+  last, for emoji.
 - SVG input passes `embedFontImport: false` so resvg doesn't fetch
   Google Fonts at rasterization time. CSS variable `--font` still
   declares family preference for browser consumers.
@@ -352,7 +353,7 @@ What's NOT tested (honest gaps):
   change PNG bytes (zlib compression, font hinting). The version is
   pinned exact (no caret) to prevent silent drift on `npm install`,
   but a deliberate bump needs re-baseline.
-- **Different system fonts.** Bundled Inter (+ DejaVu fallback) is what
+- **Different system fonts.** Bundled Inter (+ DejaVu and Noto Emoji fallbacks) is what
   we render with; consumers post-processing the output font-substituted
   SVGs will get different pixels. By design.
 

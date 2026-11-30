@@ -342,8 +342,9 @@ but it has no filesystem `fontDirs` option or arbitrary font-file input.
 2. DejaVu Sans as a per-glyph fallback for symbols Inter lacks.
 3. The bundled faces referenced by built-in Styles: Caveat, EB Garamond,
    Architects Daughter, and Share Tech Mono.
-4. Any directories supplied through `fontDirs`.
-5. OS-installed fonts only when `loadSystemFonts: true` is requested.
+4. Noto Emoji, a monochrome outline emoji face, as the last bundled fallback.
+5. Any directories supplied through `fontDirs`.
+6. OS-installed fonts only when `loadSystemFonts: true` is requested.
 
 The CLI equivalents are `--font-dirs <dir[,dir...]>` and `--system-fonts`.
 Prefer a dedicated `fontDirs` directory when reproducible output matters.
@@ -354,12 +355,11 @@ rasterizer falls back to the first loaded face whose character map contains
 it. It draws outline glyphs only: a color-bitmap emoji face such as Noto Color
 Emoji or Apple Color Emoji maps emoji but paints nothing for them. If such a
 face is reached first, the emoji is lost even when a later face could draw it.
-Use a monochrome outline emoji face such as Noto Emoji instead.
+The bundled Noto Emoji is such a face, so emoji draw without host fonts.
 
-The package bundles no CJK or emoji faces. A Noto Sans SC Regular face covers
-the CJK in the project's real-diagram corpus but would add about 10.6 MB
-(6.3 MB compressed) per weight. A monochrome Noto Emoji face would add about
-0.9 MB (0.6 MB compressed). Supply such faces yourself, as described under
+The package bundles no CJK face. A Noto Sans SC Regular face covers the CJK
+in the project's real-diagram corpus but would add about 10.6 MB (6.3 MB
+compressed) per weight. Supply one yourself, as described under
 [Troubleshooting](#troubleshooting).
 
 The family stored inside the font file must match the intended family token in
@@ -425,7 +425,8 @@ overriding the Style.
 resolve the same family or selected a different fallback. Use a deliberate
 family stack and make the required face available to that viewer.
 
-**PNG warns about CJK or emoji.** Add a face covering those code points through
+**PNG warns about CJK or emoji.** Bundled Noto Emoji covers standard emoji, so
+an emoji warning names a symbol outside it. Add a face covering those code points through
 `fontDirs`, or opt into `loadSystemFonts` when machine-dependent output is
 acceptable. If the warning names `--system-fonts`, this machine already has a
 covering face. For output that does not depend on the machine, keep the faces
@@ -433,9 +434,9 @@ in a dedicated directory. Packages that ship the Noto TrueType files work, for
 example:
 
 ```bash
-npm install @expo-google-fonts/noto-sans-sc @expo-google-fonts/noto-emoji
+npm install @expo-google-fonts/noto-sans-sc
 am render diagram.mmd --format png --output diagram.png \
-  --font-dirs node_modules/@expo-google-fonts/noto-sans-sc/400Regular,node_modules/@expo-google-fonts/noto-emoji/400Regular
+  --font-dirs node_modules/@expo-google-fonts/noto-sans-sc/400Regular
 ```
 
 Point `fontDirs` at the weight directories you need: each Noto Sans SC weight

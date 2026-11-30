@@ -38,13 +38,22 @@ const HOSTED_FONT_RESOURCE_SEEDS: readonly HostedFontResourceSeed[] = [
   { family: 'DejaVu Sans', file: 'DejaVuSans-Bold.ttf', weight: '700', style: 'normal', sha256: '5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895', bytes: 708920, license: 'Bitstream-Vera' },
 ]
 
+/**
+ * Raster-only fallback faces: both resvg PNG rasterizers (native N-API and the
+ * hosted Worker's WASM) load them after every hosted face, but the website and
+ * editor never serve them to browsers. Noto Emoji is a monochrome outline
+ * face, the kind resvg can paint, so emoji draw without host fonts.
+ */
+const RASTER_FALLBACK_FONT_RESOURCE_SEEDS: readonly HostedFontResourceSeed[] = [
+  { family: 'Noto Emoji', file: 'NotoEmoji-Regular.ttf', weight: '400', style: 'normal', sha256: '24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504', bytes: 886572, license: 'OFL-1.1' },
+]
+
 function fontResourceLocalId(face: HostedFontFace): string {
   return `font/${face.file.toLowerCase().replace(/[^a-z0-9._/-]+/g, '-')}`
 }
 
-/** Canonical installed-resource view. */
-export const HOSTED_FONT_RESOURCES: readonly HostedFontResource[] = Object.freeze(
-  HOSTED_FONT_RESOURCE_SEEDS.map(face => Object.freeze({
+function fontResource(face: HostedFontResourceSeed): HostedFontResource {
+  return Object.freeze({
     family: face.family,
     file: face.file,
     weight: face.weight,
@@ -63,12 +72,24 @@ export const HOSTED_FONT_RESOURCES: readonly HostedFontResource[] = Object.freez
       compatibility: { core: PACKAGE_VERSION },
       provenance: { owner: 'agentic-mermaid', source: 'bundled', reference: `assets/fonts/${face.file}` },
     }),
-  })),
-)
+  })
+}
 
+/** Faces the website and editor serve to browsers. Both resvg PNG
+ * rasterizers load them first. */
+export const HOSTED_FONT_RESOURCES: readonly HostedFontResource[] = Object.freeze(HOSTED_FONT_RESOURCE_SEEDS.map(fontResource))
+
+/** Every installed face, in the resvg PNG rasterizers' load order: the hosted
+ * faces, then the raster-only fallback faces. */
+export const RASTER_FONT_RESOURCES: readonly HostedFontResource[] = Object.freeze([
+  ...HOSTED_FONT_RESOURCES,
+  ...RASTER_FALLBACK_FONT_RESOURCE_SEEDS.map(fontResource),
+])
+
+/** Canonical installed-resource view. */
 export const RESOURCE_MANIFEST: ResourceManifest = Object.freeze({
   version: RESOURCE_MANIFEST_VERSION,
-  resources: Object.freeze(HOSTED_FONT_RESOURCES.map(resource => Object.freeze({
+  resources: Object.freeze(RASTER_FONT_RESOURCES.map(resource => Object.freeze({
     identity: resource.identity,
     path: resource.path,
     mediaType: resource.mediaType,
@@ -85,8 +106,9 @@ export function validateResourceManifest(manifest: unknown = RESOURCE_MANIFEST):
   return validateManifest(manifest)
 }
 
+/** A bundled face by file name, including the raster-only fallback faces. */
 export function hostedFontResource(file: string): HostedFontResource {
-  const resource = HOSTED_FONT_RESOURCES.find(candidate => candidate.file === file)
+  const resource = RASTER_FONT_RESOURCES.find(candidate => candidate.file === file)
   if (!resource) throw new Error(`Unknown bundled font resource: ${file}`)
   return resource
 }

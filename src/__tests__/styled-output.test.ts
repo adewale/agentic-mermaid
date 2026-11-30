@@ -15,7 +15,7 @@ import fc from 'fast-check'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
-import { HOSTED_FONT_RESOURCES } from '../font-manifest.ts'
+import { HOSTED_FONT_RESOURCES, RASTER_FONT_RESOURCES } from '../font-manifest.ts'
 import { renderMermaidSVG, verifyNoExternalRefs, getStyle, inferBackend, knownStyleDescriptors, resolveStyleStack, validateStyleSpec } from '../index.ts'
 import * as marks from '../scene/marks.ts'
 import { HybridBackend } from '../scene/hybrid-backend.ts'
@@ -549,7 +549,7 @@ describe('bundled fonts', () => {
     // which allows one initialization per process. Do that first on purpose.
     await renderedTextReady()
     expect(loadedAssets.filter(file => file.endsWith('.ttf')).sort())
-      .toEqual(HOSTED_FONT_RESOURCES.map(font => font.file).sort())
+      .toEqual(RASTER_FONT_RESOURCES.map(font => font.file).sort())
 
     // The first render verifies every bundled face against its manifest
     // digest before rasterizing. fitTo shrinks 11px labels below the 9px
@@ -557,6 +557,9 @@ describe('bundled fonts', () => {
     const { png, warnings } = await renderMermaidPNGWasm('flowchart LR\n  A[Start] -- go --> B[Finish]\n', { fitTo: { width: 100 } })
     expect(Array.from(png.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     expect(warnings).toContainEqual(expect.objectContaining({ code: 'BELOW_READABLE_SIZE', cause: 'fitTo' }))
+    // The Worker loads bundled Noto Emoji too, so emoji draw there as well.
+    const emoji = await renderMermaidPNGWasm('flowchart LR\n  A[🚀 Launch] --> B[🎉]\n')
+    expect(emoji.warnings.filter(warning => warning.code === 'PNG_FONT_COVERAGE')).toEqual([])
     for (const [source, left, top, bottom] of [
       ['classDiagram\ndirection LR\nA *-- B', 160, 55, 74],
       ['sequenceDiagram\nA<<->>B: hello', 70, 90, 102],

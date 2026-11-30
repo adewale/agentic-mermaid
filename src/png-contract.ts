@@ -1,4 +1,4 @@
-import { HOSTED_FONT_RESOURCES } from './font-manifest.ts'
+import { RASTER_FONT_RESOURCES } from './font-manifest.ts'
 import { PNG_OUTPUT_POLICY_VERSION, PNG_DEFAULT_SCALE } from './output-policy-versions.ts'
 export { PNG_OUTPUT_POLICY_VERSION, PNG_DEFAULT_SCALE } from './output-policy-versions.ts'
 import { tryParseCssColor } from './shared/color-math.ts'
@@ -498,7 +498,7 @@ export function withPngRasterizer<T>(stage: string, step: () => T): T {
 }
 
 const BUNDLED_FONT_RESOURCES = Object.freeze(
-  HOSTED_FONT_RESOURCES.map(resource => `${resource.identity.id}@${resource.identity.version}#sha256:${resource.sha256}`),
+  RASTER_FONT_RESOURCES.map(resource => `${resource.identity.id}@${resource.identity.version}#sha256:${resource.sha256}`),
 )
 
 function assertClosedPlainObject(

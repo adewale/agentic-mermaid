@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { HOSTED_FONT_RESOURCES, RESOURCE_MANIFEST, validateResourceManifest } from '../font-manifest.ts'
+import { HOSTED_FONT_RESOURCES, RASTER_FONT_RESOURCES, RESOURCE_MANIFEST, validateResourceManifest } from '../font-manifest.ts'
 import {
   NodeResourceResolver,
   ResourceResolutionError,
@@ -97,7 +97,7 @@ describe('content-addressed installed resource manifest', () => {
     const result = new NodeResourceResolver(root, RESOURCE_MANIFEST).verifyInstalled()
     expect(result.diagnostics).toEqual([])
     expect(result.resources.map(resource => resource.entry.identity.id)).toEqual(
-      HOSTED_FONT_RESOURCES.map(resource => resource.identity.id),
+      RASTER_FONT_RESOURCES.map(resource => resource.identity.id),
     )
     for (const resource of result.resources) {
       const first = resource.readBytes()
@@ -142,7 +142,7 @@ describe('content-addressed installed resource manifest', () => {
     expect({ status: run.status, signal: run.signal, error: run.error?.message }, run.stderr)
       .toEqual({ status: 0, signal: null, error: undefined })
     expect(JSON.parse(run.stdout)).toEqual({
-      resources: HOSTED_FONT_RESOURCES.length,
+      resources: RASTER_FONT_RESOURCES.length,
       diagnostics: 0,
     })
   })
