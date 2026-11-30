@@ -407,7 +407,7 @@ export function clippedCaptions(layout: RenderedLayout): number {
     const box = e.label?.bounds
     if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
     const { x, y } = e.label!, runs = e.path.slice(1).map((b, i) => [e.path[i]!, b] as const)
-    const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) <= Math.max(1, box.w / 4) + 0.01 && (y - ay) * (y - by) <= 0 : ay === by && Math.abs(y - ay) <= Math.max(1, box.h / 4) + 0.01 && (x - ax) * (x - bx) <= 0)
+    const centred = runs.some(([[ax, ay], [bx, by]]) => Math.abs(ax - bx) < 0.01 ? Math.abs(x - ax) <= Math.max(1, box.w / 4) + 0.01 && (y - ay) * (y - by) <= 0 : Math.abs(ay - by) < 0.01 && Math.abs(y - ay) <= Math.max(1, box.h / 4) + 0.01 && (x - ax) * (x - bx) <= 0)
     // On the run: it passes under the middle half of the text (at least
     // within a pixel of its centre); a 1px line's ink reaches half a pixel
     // either side of its centre.

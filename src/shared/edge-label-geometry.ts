@@ -53,8 +53,10 @@ export function captionCentredOnRun(point: Point, block: { width: number; height
   return route.some((b, i) => {
     const a = route[i - 1]
     if (!a) return false
-    if (a.x === b.x) return Math.abs(point.x - a.x) <= captionOnRunReach(block.width) && (point.y - a.y) * (point.y - b.y) <= 0
-    return a.y === b.y && Math.abs(point.y - a.y) <= captionOnRunReach(block.height) && (point.x - a.x) * (point.x - b.x) <= 0
+    // A run is level or vertical to within float noise (Choice --> Queue's
+    // ends differ by 1e-14 in y after the closer).
+    if (Math.abs(a.x - b.x) < CAPTION_ON_RUN_TOLERANCE) return Math.abs(point.x - a.x) <= captionOnRunReach(block.width) && (point.y - a.y) * (point.y - b.y) <= 0
+    return Math.abs(a.y - b.y) < CAPTION_ON_RUN_TOLERANCE && Math.abs(point.y - a.y) <= captionOnRunReach(block.height) && (point.x - a.x) * (point.x - b.x) <= 0
   })
 }
 

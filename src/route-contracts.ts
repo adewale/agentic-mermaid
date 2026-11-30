@@ -1900,13 +1900,24 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   // the text, which reads as a gap in the route; one beside its run that
   // knocks out another line reads as naming that one too. Either moves to
   // the rule's seat on one of its runs or beside one (captionBesideOffset),
-  // whichever slot is clear and knocks out no other line; a caption with no
-  // such seat stays where it is.
+  // whichever slot is clear, knocks out no other line and leaves no route a
+  // hitch; a caption with no such seat stays where it is.
   function seatClippedCaptions(): void {
+    // The closer has run: a seat that frees the lane a jog was kept off
+    // would leave that jog a hitch (Queue --> Choice beside a moved "No").
+    let hitches: number | undefined
+    const keepsHitches = (edge: PositionedEdge, point: Point): boolean => {
+      hitches ??= findRouteHitches(positioned, graph, style).length
+      const incumbent = edge.labelPosition
+      edge.labelPosition = point
+      const after = findRouteHitches(positioned, graph, style).length
+      edge.labelPosition = incumbent
+      return after <= hitches
+    }
     for (const edge of labeled) {
       if (edge.source === edge.target || !clips(edge, edge.labelPosition!) && !besideSeatMasks(edge, edge.labelPosition!, positioned.edges, style)) continue
       const others = labeled.filter(other => other !== edge)
-      seatLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), () => true)
+      seatLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => keepsHitches(edge, point))
     }
   }
 

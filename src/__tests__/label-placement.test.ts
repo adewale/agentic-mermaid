@@ -100,7 +100,7 @@ describe('label attachment', () => {
     const misplaced = layout.edges.filter(edge => edge.label?.bounds && edge.from !== edge.to).filter(edge => {
       const { x, y, bounds } = edge.label!, runs = edge.path.slice(1).map((b, index) => [edge.path[index]!, b] as const)
       const halo = { x0: bounds!.x - 12, y0: bounds!.y - 12, x1: bounds!.x + bounds!.w + 12, y1: bounds!.y + bounds!.h + 12 }
-      const centred = runs.some(([[ax, ay], [bx, by]]) => ax === bx ? Math.abs(x - ax) <= Math.max(1, bounds!.w / 4) + 0.01 && (y - ay) * (y - by) <= 0 : Math.abs(y - ay) <= Math.max(1, bounds!.h / 4) + 0.01 && (x - ax) * (x - bx) <= 0)
+      const centred = runs.some(([[ax, ay], [bx, by]]) => Math.abs(ax - bx) < 0.01 ? Math.abs(x - ax) <= Math.max(1, bounds!.w / 4) + 0.01 && (y - ay) * (y - by) <= 0 : Math.abs(y - ay) <= Math.max(1, bounds!.h / 4) + 0.01 && (x - ax) * (x - bx) <= 0)
       const gap = Math.min(...runs.map(([[ax, ay], [bx, by]]) => Math.hypot(Math.max(halo.x0 - Math.max(ax, bx), Math.min(ax, bx) - halo.x1, 0), Math.max(halo.y0 - Math.max(ay, by), Math.min(ay, by) - halo.y1, 0))))
       const cuts = runs.some(([[ax, ay], [bx, by]]) => Math.max(ax, bx) + 0.5 > halo.x0 && Math.min(ax, bx) - 0.5 < halo.x1 && Math.max(ay, by) + 0.5 > halo.y0 && Math.min(ay, by) - 0.5 < halo.y1)
       return !centred && (cuts || gap > 1)
