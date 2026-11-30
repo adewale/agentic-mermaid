@@ -813,9 +813,10 @@ test.each([
 // its card; official requirement #5 (LR) wrote "<<satisfies>>" above both
 // cards; a TB Swimlane hand-off within one step (TrekLink rent lifecycle,
 // reduced) wrote "create request" above its target card, and an LR one its
-// caption outside the pool. Each gap was too narrow to seat the caption on
-// its line, a left-face end had no seat outside its card, and the fallback
-// took any free cell.
+// caption outside the pool; an LR reciprocal pair within one step left no
+// seat for one caption between its two runs three cells apart. Each gap
+// was too narrow to seat the caption on its line, a left-face end had no
+// seat outside its card, and the fallback took any free cell.
 const relationshipTextGaps = (doc: TerminalDocument): Array<{ text: string; gap: number }> => {
   const texts = new Map<string, Array<[number, number]>>(), lines = new Map<string, Array<[number, number]>>()
   const add = (map: typeof texts, key: string, x: number, y: number) => map.set(key, [...(map.get(key) ?? []), [x, y]])
@@ -838,6 +839,7 @@ test.each(([
   ['official requirement #5', 'requirementDiagram\n\ndirection LR\n\nrequirement test_req {\n    id: 1\n    text: the test text.\n    risk: high\n    verifymethod: test\n}\n\nelement test_entity {\n    type: simulation\n}\n\ntest_entity - satisfies -> test_req', 1],
   ['Swimlane hand-off within one step (TrekLink, reduced)', 'swimlane-beta TB\n  subgraph system["System"]\n    s1[Asset check]\n  end\n  subgraph staff["TrekLink Staff"]\n    t1[Confirm asset]\n  end\n  subgraph manager["Organization Manager"]\n    m1[Book]\n  end\n  m1 -->|create request| t1\n  t1 --> s1', 1],
   ['Swimlane LR hand-off within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0', 1],
+  ['Swimlane LR reciprocal hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1', 2],
 ] as const).flatMap(([name, source, texts]) => [false, true].map(useAscii => [name, useAscii, source, texts] as const)))('%s seats each relationship text beside its own line (ASCII=%s)', (_name, useAscii, source, texts) => {
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })

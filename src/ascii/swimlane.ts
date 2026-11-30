@@ -99,14 +99,27 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   // the later one, whose first track then starts past the caption. Beside the
   // vertical run of a horizontal flow the caption also reaches along the flow,
   // past the step's centre.
-  const laneCaptions = new Map<number, Array<{ earlier: LaneCell; later: LaneCell; room: number }>>(), stepCaptions: number[] = []
+  // Two captioned runs crossing the same divider within one step (a
+  // reciprocal pair, or two hand-offs from one card) lie side by side, a few
+  // cells apart, too close to seat a caption between them: one caption sits
+  // beside the far side of each, so the step also reaches before its centre,
+  // past the half of its widest card and the caption.
+  const laneCaptions = new Map<number, Array<{ earlier: LaneCell; later: LaneCell; room: number }>>(), stepCaptions: number[] = [], stepRuns = new Map<number, Array<{ lanes: readonly [number, number]; width: number }>>()
   for (const edge of parsed.edges) {
     const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
     if (!edge.label || !from || !to || from.lane === to.lane || grid.rank.get(from) !== grid.rank.get(to)) continue
     const block = text(edge.label), [earlier, later] = from.lane < to.lane ? [from, to] : [to, from], at = grid.rank.get(from)!
     laneCaptions.set(later.lane, [...(laneCaptions.get(later.lane) ?? []), { earlier, later, room: (horizontal ? block.lines.length : block.width) + 2 }])
-    if (horizontal) stepCaptions[at] = Math.max(stepCaptions[at] ?? 0, block.width + 3)
+    if (horizontal) {
+      stepCaptions[at] = Math.max(stepCaptions[at] ?? 0, block.width + 3)
+      stepRuns.set(at, [...(stepRuns.get(at) ?? []), { lanes: [earlier.lane, later.lane], width: block.width }])
+    }
   }
+  const besideRuns: number[] = []
+  for (const [at, runs] of stepRuns) runs.forEach((run, index) => {
+    const shared = runs.filter((other, otherIndex) => otherIndex !== index && other.lanes[0] < run.lanes[1] && run.lanes[0] < other.lanes[1])
+    if (shared.length > 0) besideRuns[at] = Math.max(besideRuns[at] ?? 0, run.width, ...shared.map(other => other.width))
+  })
   // Every lane, rank and track gap widens by `channel` cells when routing
   // fills a corridor; the first placement uses the base spacing.
   const place = (channel: number): Item[] => {
@@ -115,10 +128,11 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     const across = (size: { width: number; height: number }) => horizontal ? size.height : size.width
     // Steps along the flow, aligned across all lanes on the cell where a
     // face's single port lies (allocateFacePort), so aligned hand-offs run straight.
-    const before = Array.from({ length: grid.ranks }, () => 0), after = Array.from({ length: grid.ranks }, () => 0)
+    const before = Array.from({ length: grid.ranks }, () => 0), after = Array.from({ length: grid.ranks }, () => 0), halves = Array.from({ length: grid.ranks }, () => 0)
     for (const cell of grid.cells) {
       const at = grid.rank.get(cell)!, size = along(cardSize(cell)), margin = margins.get(cell) ?? none, half = Math.floor((size - 1) / 2)
       before[at] = Math.max(before[at]!, margin.alongBefore + half); after[at] = Math.max(after[at]!, margin.alongAfter + size - half)
+      halves[at] = Math.max(halves[at]!, half)
     }
     // A vertical flow titles every lane across its top; a horizontal one
     // titles each lane at the top of its own band.
@@ -132,6 +146,14 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     stepCaptions.forEach((reach, at) => {
       const following = (reversed ? at > 0 : at < grid.ranks - 1) ? room(reversed ? at - 1 : at) + channel : pad
       after[at] = Math.max(after[at]!, reach - following)
+    })
+    // Side-by-side runs' captions also reach before the centre: a run leaves
+    // its card's face at least one cell inside the card's near corner, and
+    // its caption stands a blank cell from the run and from whatever
+    // precedes the step (the lane's leading pad, or the gap before it).
+    besideRuns.forEach((width, at) => {
+      const preceding = (reversed ? at < grid.ranks - 1 : at > 0) ? room(reversed ? at : at - 1) + channel : pad + 1
+      before[at] = Math.max(before[at]!, halves[at]! + width + 1 - preceding)
     })
     const centre: number[] = []
     let cursor = (horizontal ? 1 : top) + pad
