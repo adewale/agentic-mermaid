@@ -5,7 +5,7 @@ import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from 
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
-import { measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalBus, paintTerminalRoute, type TerminalRoute } from './terminal-route.ts'
 import { drawMultiBox } from './draw.ts'
 import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
@@ -248,6 +248,19 @@ export function boxCaptionSpan(relation: Pick<BoxRelation, 'lines' | 'fromLines'
   return caption && caption + span(relation.fromLines) + span(relation.toLines) + BOX_ROUTE_APPROACH_DISTANCE + 1
 }
 
+/**
+ * Whether every row of `text` at `bounds` touches a cell of `line` or stands
+ * one blank cell from it: a caption names its own line row by row, so no
+ * continuation row may drift off while another row stays beside the line.
+ */
+function rowsBeside(bounds: Readonly<GridCoord>, text: MeasuredTerminalText, line: readonly GridCoord[]): boolean {
+  return text.lines.every((row, index) => {
+    if (!row.length) return true
+    const y = bounds.y + index, from = bounds.x + row[0]!.x, to = bounds.x + row[row.length - 1]!.x + row[row.length - 1]!.width - 1
+    return line.some(cell => Math.abs(cell.y - y) <= 2 && cell.x >= from - 2 && cell.x <= to + 2)
+  })
+}
+
 /** Reflect model rectangles in cell space. Their text is laid out afterwards. */
 export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection, minimumMargin = 4): void {
   const items = [...boxes]
@@ -396,9 +409,10 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const fixedApproach = (port: BoxPort): GridCoord[] => Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => ({ x: port.x + delta[port.side].x * step, y: port.y + delta[port.side].y * step }))
   /**
    * Text beside `anchors`. Given `near`, cells of its own line, the nearest
-   * free rectangle that touches one of them or stands one blank cell from it
-   * comes first, on either side of the line; only when there is none does the
-   * text take the nearest free rectangle.
+   * free rectangle whose every row touches one of them or stands one blank
+   * cell from it comes first, on either side of the line, its rows ending on
+   * its right edge when that is what brings them beside the line; only when
+   * there is none does the text take the nearest free rectangle.
    */
   const text = (lines: readonly string[] | undefined, anchors: readonly GridCoord[], near?: readonly GridCoord[]): BoxText | undefined => {
     if (!lines?.some(line => line.length > 0)) return undefined
@@ -413,9 +427,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       for (let y = bounds.y; y < bounds.y + height; y++) for (let x = bounds.x; x < bounds.x + width; x++) if (routeCells.has(`${x},${y}`)) return false
       return true
     }
-    const seat = (bounds: TerminalBounds): BoxText => {
+    const seat = (bounds: TerminalBounds, text = measured): BoxText => {
       textBounds.push(bounds); occupy(bounds)
-      return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+      return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text })
     }
     const after = (anchor: GridCoord, radius: number) => [
       { x: anchor.x + 2, y: anchor.y - height - radius },
@@ -430,10 +444,11 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       { x: anchor.x - width - 1, y: anchor.y + 1 + radius },
     ]
     if (near) {
-      const touches = (bounds: TerminalBounds) => near.some(cell => cell.x >= bounds.x - 2 && cell.x < bounds.x + bounds.width + 2 && cell.y >= bounds.y - 2 && cell.y < bounds.y + bounds.height + 2)
+      const ended = endAlignedText(measured)
       for (const seats of [after, before]) for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) for (const candidate of seats(anchor, radius)) {
         const bounds = { ...candidate, width, height }
-        if (touches(bounds) && free(bounds)) return seat(bounds)
+        const text = rowsBeside(bounds, measured, near) ? measured : rowsBeside(bounds, ended, near) ? ended : undefined
+        if (text && free(bounds)) return seat(bounds, text)
       }
     }
     // Nearest meaningful anchors first; all candidates are complete rectangles.
@@ -553,8 +568,11 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
    * a vertical one (text against a vertical stroke reads as one word). Its
    * clearance (one blank cell round it) touches no card, other text, other
    * route or unrelated endpoint approach; its own route and approaches may
-   * border it above and below, never beside a text row. Seats nearest `anchor` along the route come first. Undefined
-   * when no seat is free (a corridor too narrow for the caption).
+   * border it above and below, never beside a text row. Every row stands
+   * beside the line: left of a vertical run the rows end on its right edge,
+   * and a caption too tall to stay within one blank row of a horizontal run
+   * does not sit along it. Seats nearest `anchor` along the route come first.
+   * Undefined when no seat is free (a corridor too narrow for the caption).
    */
   const seatedCaption = (lines: readonly string[] | undefined, points: readonly GridCoord[], anchor: Readonly<GridCoord>, source: BoxPort, target: BoxPort): BoxText | undefined => {
     if (!lines?.some(line => line.length > 0)) return undefined
@@ -596,13 +614,15 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       start = end
     }
     candidates.sort((p, q) => p.distance - q.distance || p.order - q.order || p.bounds.y - q.bounds.y || p.bounds.x - q.bounds.x)
-    const seat = candidates.find(candidate => free(candidate.bounds))?.bounds
-    if (!seat) return undefined
+    const ended = endAlignedText(measured), textOf = (order: number) => order === 3 ? ended : measured
+    const chosen = candidates.find(candidate => rowsBeside(candidate.bounds, textOf(candidate.order), points) && free(candidate.bounds))
+    if (!chosen) return undefined
+    const seat = chosen.bounds
     textBounds.push(seat); occupy(seat)
     // Later routes keep out of its clearance where they can: a line along it
     // would read as the caption's own. A route with no other way crosses it.
     for (let y = seat.y - 1; y <= seat.y + seat.height; y++) for (let x = seat.x - 1; x <= seat.x + seat.width; x++) if (x >= 0 && y >= 0 && !occupied.has(`${x},${y}`)) occupied.set(`${x},${y}`, blocker)
-    return Object.freeze({ ...seat, lines: Object.freeze([...lines]), text: measured })
+    return Object.freeze({ ...seat, lines: Object.freeze([...lines]), text: textOf(chosen.order) })
   }
   /**
    * Every bus is drawn before any other route searches, at fixed cells: from

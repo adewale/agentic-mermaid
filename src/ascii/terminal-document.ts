@@ -101,6 +101,15 @@ export function measuredText(value: string | readonly string[]): MeasuredTermina
   })
   return Object.freeze({ [measuredBrand]: true as const, width: maximum, height: lines.length, emptyRows: Object.freeze(rows.flatMap((row, index) => (row.length === 0 ? [index] : []))), lines: Object.freeze(lines) })
 }
+/** The same measured rows, each ending on the block's right edge: a block
+ * set against something on its right reads flush with it. */
+export function endAlignedText(text: MeasuredTerminalText): MeasuredTerminalText {
+  const lines = text.lines.map(line => {
+    const end = line.length ? line[line.length - 1]!.x + line[line.length - 1]!.width : 0, shift = text.width - end
+    return shift && line.length ? Object.freeze(line.map(cluster => Object.freeze({ ...cluster, x: cluster.x + shift }))) : line
+  })
+  return Object.freeze({ ...text, lines: Object.freeze(lines) })
+}
 export interface TerminalPaint {
   owner?: TerminalOwner
   owners?: TerminalOwnerSet | readonly TerminalOwner[]
@@ -1541,6 +1550,7 @@ export class TerminalDocument {
     for (let row = 0; row < text.height; row++) {
       let end = 0
       for (const cluster of text.lines[row]!) {
+        for (let column = end; column < cluster.x; column++) this.place(x + column, y + row, ' ', 1, surface, block)
         this.place(x + cluster.x, y + row, cluster.glyph, cluster.width, ink, block)
         end = cluster.x + cluster.width
       }
