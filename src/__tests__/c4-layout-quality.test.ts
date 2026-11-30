@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG, layoutMermaid, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
@@ -6,9 +6,11 @@ import type { FamilyDescriptor } from '../agent/families.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { measureQuality } from '../agent/quality.ts'
-import type { PositionedC4Diagram } from '../c4/layout.ts'
+import { layoutC4Diagram, c4RedoStands, type PositionedC4Diagram, type C4DrawingScore } from '../c4/layout.ts'
+import { parseC4Diagram } from '../c4/parser.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import * as routing from '../c4/routing.ts'
 import { C4RouteWorkLimitError } from '../c4/routing.ts'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { groupRespectFindings } from '../family-rubric.ts'
@@ -300,6 +302,40 @@ describe('C4 measured pixel layout quality', () => {
     const tags = scanSvgStartTags(renderMermaidSVG(collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
     const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
     expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1920 / width, 1080 / height)).toBeGreaterThan(6.5)
+  })
+
+  // A redo was judged against the first drawing alone: by how many
+  // relationships it left without a route their rules allow, not which (a
+  // random diagram's redo routed two the first drawing left unrouted and
+  // dropped one it routed), and by its cost against the first drawing's, so
+  // a later redo could replace a better earlier one.
+  const scored = (unrouted: string[], hidden: string[], cost: [number, number, number]): C4DrawingScore => ({ unrouted: new Set(unrouted), hidden: new Set(hidden), cost })
+  test.each([
+    ['drops a route the first drawing had, routing another it lacked', false, scored(['a'], [], [0, 5, 9]), scored(['a'], [], [0, 5, 9]), scored(['b'], [], [0, 4, 8])],
+    ['leaves fewer unrouted, one of them routed in the first drawing', false, scored(['a', 'b'], [], [0, 5, 9]), scored(['a', 'b'], [], [0, 5, 9]), scored(['c'], [], [0, 4, 8])],
+    ['leaves unrouted only some of what the first drawing did', true, scored(['a', 'b'], [], [0, 5, 9]), scored(['a', 'b'], [], [0, 5, 9]), scored(['a'], [], [0, 5, 9])],
+    ['hides a caption the first drawing showed', false, scored([], ['C4_LABEL_COLLISION\0r1'], [1, 5, 9]), scored([], ['C4_LABEL_COLLISION\0r1'], [1, 5, 9]), scored([], ['C4_LABEL_COLLISION\0r2'], [1, 3, 9])],
+    ['is better than the first drawing but crosses more than the best', false, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 31]), scored([], [], [0, 8, 25])],
+    ['is better than the first drawing but bends more than the best', false, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 7, 22])],
+    ['is as good as the best', true, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 7, 21])],
+    ['crosses less than the best, bending more', true, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 6, 29])],
+  ])('a redo that %s stands: %p', (_name, stands, first, best, redo) => {
+    expect(c4RedoStands(first, best, redo)).toBe(stands)
+  })
+
+  // The redo drew at least once more even where it would place every card
+  // where the first drawing did.
+  test.each([
+    ['no relationships', 'C4Context\nPerson(a,"Customer")\nSystem(b,"Bank")\nSystem(c,"Mail")'],
+    ['only an empty caption', 'C4Context\nPerson(a,"Customer")\nSystem(b,"Bank")\nRel(a,b,"")'],
+  ])('a layout with %s, whose gaps the redo would not change, routes once', (_name, source) => {
+    const drawings = spyOn(routing, 'routeC4Pixels')
+    try {
+      layoutC4Diagram(parseC4Diagram(source))
+      expect(drawings).toHaveBeenCalledTimes(1)
+    } finally {
+      drawings.mockRestore()
+    }
   })
 
   // A route keeps its runs off its own cards' outlines, which its leads

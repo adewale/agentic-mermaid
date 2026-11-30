@@ -142,14 +142,16 @@ export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWi
  * layout is refused (C4RouteWorkLimitError). A redraw passes the steps it may
  * take of what is left of its layout's route work; past them it stops with
  * C4RouteBudgetError, never the limit. */
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget?: number): { work: number; unrouted: number } {
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget?: number): { work: number; unrouted: ReadonlySet<string> } {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
   let work = 0
   const charge = () => { if (++work > (budget ?? C4_ROUTE_WORK)) throw budget === undefined ? new C4RouteWorkLimitError() : new C4RouteBudgetError() }
-  let unrouted = 0
+  // Relationships no search routed under their rules; each takes the plainest
+  // orthogonal route instead.
+  const unrouted = new Set<string>()
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
     let distance = lane
@@ -363,7 +365,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
-    if (!found) unrouted++
+    if (!found) unrouted.add(edge.id!)
     if (from.side !== startSide) claimed.add(`${source.id}\0${from.side}`)
     if (to.side !== endSide) claimed.add(`${target.id}\0${to.side}`)
     // Leads that end against another card leave no clear route; draw the

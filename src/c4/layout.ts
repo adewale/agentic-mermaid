@@ -26,6 +26,20 @@ const REDO_WORK = 4
 const SEAT_CLEARANCE = 48
 /** Room a gap gives each other route running beside a caption seated in it. */
 const SEAT_RUN = 16
+/** One C4 drawing as the seat redo judges it: the relationships it leaves
+ * without a route their rules allow, the captions and arrowheads it hides
+ * (C4 visibility diagnostics, by code and statement), and its hidden paint,
+ * crossings and bends. */
+export interface C4DrawingScore { unrouted: ReadonlySet<string>; hidden: ReadonlySet<string>; cost: readonly [number, number, number] }
+/** A redo stands only if it leaves unrouted no relationship the first
+ * drawing routed, hides nothing the first drawing showed, and is no worse
+ * than the best drawing so far in hidden paint, then crossings, then bends
+ * (the layout objective's order). */
+export function c4RedoStands(first: C4DrawingScore, best: C4DrawingScore, redo: C4DrawingScore): boolean {
+  if ([...redo.unrouted].some(id => !first.unrouted.has(id)) || [...redo.hidden].some(key => !first.hidden.has(key))) return false
+  const order = redo.cost.findIndex((value, at) => value !== best.cost[at])
+  return order < 0 || redo.cost[order]! < best.cost[order]!
+}
 export interface PositionedC4Diagram extends PositionedGraph {
   body: C4Body; config: C4Config; diagnostics: C4Diagnostic[]
   textContext: { node?: TextTransform; edge?: TextTransform; group?: TextTransform; legendHeading?: TextTransform; title?: string }
@@ -145,12 +159,13 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   // takes closes to the base spacing, and the drawing is redone; where a
   // caption then moves into a gap narrower than it needs, or collides there,
   // that gap widens and the drawing is redone again. A redo stands once
-  // every caption has its room, unless it leaves a relationship without a
-  // route its rules allow, runs out of route work (four times the first
-  // drawing's, within what is left of the layout's; running out ends the
-  // redos and never refuses a layout whose first drawing routed), hides a
-  // caption or arrowhead the first drawing showed, or is worse than it in
-  // hidden paint, then crossings, then bends.
+  // every caption has its room, as c4RedoStands judges it against the first
+  // drawing and the best so far; it ends the redos if it runs out of route
+  // work (four times the first drawing's, within what is left of the
+  // layout's; running out never refuses a layout whose first drawing routed),
+  // leaves a relationship the first drawing routed without a route its rules
+  // allow, or does not stand. A placement already drawn would draw the same
+  // again, so it ends the redos: nothing would change.
   const hidden = () => c4PixelVisibilityDiagnostics(body, { nodes, groups: roots, edges }, style.lineWidth)
   const seated = (gaps: typeof placement.gaps, collided: ReadonlySet<string>, previous?: ReadonlyMap<string, number>) => {
     const held = new Map<string, Array<{ lo: number; hi: number; across: number }>>(), grown = new Map<string, number>()
@@ -187,26 +202,28 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const statementEdges = new Map(body.relationships.map(item => [item.statementId, item.id]))
   const collidedEdges = (diagnostics: C4Diagnostic[]) => new Set([...collisions(diagnostics)].flatMap(id => statementEdges.has(id) ? [statementEdges.get(id)!] : []))
   const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>) => a.size === b.size && [...a].every(([key, width]) => Math.abs(width - (b.get(key) ?? -1)) < .01)
-  // Hidden paint, then crossings, then bends: the layout objective's order.
-  // A redo hides nothing the first drawing showed.
-  const cost = (diagnostics: C4Diagnostic[]) => [diagnostics.length, countEdgeCrossings(edges), edges.reduce((sum, edge) => sum + Math.max(0, edge.points.length - 2), 0)]
-  const hiddenKey = (item: C4Diagnostic) => `${item.code}\0${item.statementId}`
-  const firstHidden = hidden(), firstCost = cost(firstHidden), firstKeys = new Set(firstHidden.map(hiddenKey))
-  let best = { placement, blocks, edges }, seats = seated(placement.gaps, collidedEdges(firstHidden))
+  const score = (unrouted: ReadonlySet<string>, diagnostics: C4Diagnostic[]): C4DrawingScore => ({ unrouted, hidden: new Set(diagnostics.map(item => `${item.code}\0${item.statementId}`)), cost: [diagnostics.length, countEdgeCrossings(edges), edges.reduce((sum, edge) => sum + Math.max(0, edge.points.length - 2), 0)] })
+  const firstHidden = hidden(), firstScore = score(first.unrouted, firstHidden)
+  const shape = (boxes: ReadonlyMap<string, C4Box>) => JSON.stringify([...boxes.values()])
+  const tried = new Set([shape(placement.boxes)])
+  let best = { placement, blocks, edges, score: firstScore }, seats = seated(placement.gaps, collidedEdges(firstHidden))
   for (let pass = 0; pass < SEAT_PASSES; pass++) {
-    placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors, seats })
+    const next = placeC4Boxes(body, sizes, { ...placementOptions, corridors, seats }), key = shape(next.boxes)
+    if (tried.has(key)) break
+    tried.add(key)
+    placement = next
     blocks = new Map(headerBlocks)
     edges = template.map(edge => ({ ...edge, points: [] }))
     const budget = Math.min(first.work * REDO_WORK, C4_LAYOUT_ROUTE_WORK - spent)
-    let redone: { work: number; unrouted: number }
+    let redone: ReturnType<typeof draw>
     try { redone = draw(budget) } catch (error) { if (error instanceof C4RouteBudgetError) break; throw error }
     spent += redone.work
-    if (redone.unrouted > first.unrouted) break
+    if ([...redone.unrouted].some(id => !first.unrouted.has(id))) break
     const diagnostics = hidden(), measured = seated(placement.gaps, collidedEdges(diagnostics), seats)
     if ([...measured].every(([key, width]) => width <= (seats.get(key) ?? 0) + .01)) {
-      const here = cost(diagnostics), order = here.findIndex((value, at) => value !== firstCost[at])
-      if (diagnostics.some(item => !firstKeys.has(hiddenKey(item))) || order >= 0 && here[order]! > firstCost[order]!) break
-      best = { placement, blocks, edges }
+      const here = score(redone.unrouted, diagnostics)
+      if (!c4RedoStands(firstScore, best.score, here)) break
+      best = { placement, blocks, edges, score: here }
       // Room kept for a caption that has since moved away is given back.
       if (same(measured, seats)) break
       seats = measured
