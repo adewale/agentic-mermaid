@@ -1,0 +1,40 @@
+# Evidence for PR #635
+
+Before: main 9069a4a54702e2a6e22d24f622bd7fc567eccaf2. After: 92e2b12523a7a3b3db02404be33b00200d27d5d9.
+Each pair renders src/<name>.mmd with `bun run bin/am.ts render <file> --format png --fit-width 1520 [--style <look>]` in each checkout (block-official-0-hc uses --style accessible-high-contrast).
+
+sha256:
+```
+eeb6e076a54036f17d2708663cc44944a552f24b27990016f9898bd0198d8207  pairs/block-official-0-hc.png
+5f5f86ae9f4c2eef4d1fa521200255fed9b8a16512945da1ec90a3ad1dea9968  pairs/c4-official-0.png
+e5132ea06399619641f8ba11038bf4a5424cdfeb7739b972a3cca0785173d923  pairs/cynefin-official-1.png
+a7ecef6f48918f940e6b7a8b77bcf012aed2441778b23f142eca8cfafe82b0b5  pairs/er-official-18.png
+58b279dfbf79aca344248490e797f75623dc57b3d8a50ef50beabbbd67fa8bad  pairs/gantt-official-10.png
+389658dee1b11817b439212628acae756eb270858e595cbdcaca943685d5d3eb  pairs/mermaid-6138.png
+72768a8af9cb0bc35f60ca6b60d42d66c3e682ee4fa0f7c4d184efd8d0ea9902  pairs/mermaid-7822.png
+9c6727481ccab3dd15be4b8abbbd330651ce615daf2a7b10a167909b917073be  pairs/mermaid-v13-1234.png
+d93cd6949a015bb91344e199d8ef9d9f34e9d17738d7b9432a4c6ce575c9ed26  pairs/quadrant-official-2.png
+b3748a486a2f4876b22d271443f960692339af058e4e0a3c1ce7963b8015675c  pairs/railroad-official-12.png
+566e0215db9aaaa6aa8bc18a8e1087f9264ac50b313e557cc2ae5d1b18db85b6  pairs/sankey-official-0.png
+8915118683d8c3fd4d05bbc9d87e01538dc7efdc287a6b7ca07d9650acd3ef59  pairs/swimlane-official-12.png
+7f63ceff236e498f92aee1c89484d7318bbe7f5f7a8c85cbca693c4e3b5d26f3  pairs/treemap-official-1.png
+6f49654912e1628d32e3ff07e0abf762b7bd66a5c44061ac7d71228ac39d713b  pairs/wardley-official-18.png
+3cd130e378c69aec1f7455d49c95e380a57c09dc3bfbafb2d62c57e048abe284  pairs/xmiksay-397.png
+8cb19132e78e6c9436ebb064edd4c06594f3e42711fa0b03e79ded781f6db422  pairs/xy-official-7.png
+184507ef2b04fd41eceab11bb8da218a701c02bec3e1ab9766cd520a152c5330  src/block-official-0-hc.mmd
+4b99276dc185a09af3b34c334472103a5c39d941a15a1594d4fa48d6cb1401f8  src/c4-official-0.mmd
+0e581a7c74023f175fe38f883086c43aa851c3fe9cbeba6004abcec584719e4f  src/cynefin-official-1.mmd
+482ca06f445e8bdc02efa7aca2d152986e693a490810c360ecc1586911a9769d  src/er-official-18.mmd
+9c882697ab50c71dc54828eb840aee71f81e3ea5a9f8d54c14baaaa104710770  src/gantt-official-10.mmd
+7785a781fdd1ef6ef84a3227cd3e1682e749604c15a5e7aa5b9a560145ea61ab  src/mermaid-6138.mmd
+785739aef06924506efb5cee3011bb6f75640a40a7d2ce47bad2da004169c1d4  src/mermaid-7822.mmd
+6da9a1a5680e2a620f179a6f0c52dc817ae7822f0225e92d900fb0d61596c95c  src/mermaid-v13-1234.mmd
+980c8901e505c06556566bc03575f4ff47c228b18700903c32fd6dcdb001e87f  src/quadrant-official-2.mmd
+b629d39991caa11778a4c90e85364bb16573e00947117f9a87f0f3f8e2399269  src/railroad-official-12.mmd
+15e3f2670c8752b7c332959858c2e2d18f07c975036be98b4a723b835a94438f  src/sankey-official-0.mmd
+f866403a4ee65017ad98b3330ccf8163a012127e0c03f21c2875046078f745df  src/swimlane-official-12.mmd
+cf6e2f4ad3e163c3c2be68dc9cf8a1c99f71526bcc818d7af2d6af3df77b00a2  src/treemap-official-1.mmd
+dd1154f942680a1b298a06e2926fcff38c868b221a9e538564505eea1b8166af  src/wardley-official-18.mmd
+4af577553203949dafa8ee004921a91f9980f09670659ef0964314157e8b69db  src/xmiksay-397.mmd
+69220afda10326c0cbff41de10c1bf966bec3426dd8ac57e8ad6227a5cbbb064  src/xy-official-7.mmd
+```
