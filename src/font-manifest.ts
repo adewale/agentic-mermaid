@@ -45,7 +45,7 @@ const HOSTED_FONT_RESOURCE_SEEDS: readonly HostedFontResourceSeed[] = [
  * face, the kind resvg can paint, so emoji draw without host fonts.
  */
 const RASTER_FALLBACK_FONT_RESOURCE_SEEDS: readonly HostedFontResourceSeed[] = [
-  { family: 'Noto Emoji', file: 'NotoEmoji-Regular.ttf', weight: '400', style: 'normal', sha256: '24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504', bytes: 886572, license: 'OFL-1.1' },
+  { family: 'Noto Emoji', file: 'NotoEmoji-Regular.ttf', weight: '400', style: 'normal', sha256: '820396c5de1a67545c769f33535bf18a706ae27c256b9ace4c0d1ac3a7662a4f', bytes: 884084, license: 'OFL-1.1' },
 ]
 
 function fontResourceLocalId(face: HostedFontFace): string {

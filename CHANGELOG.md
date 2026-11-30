@@ -31,8 +31,11 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   `render_png`) bundles Noto Emoji, a monochrome outline face, as its last
   fallback, so emoji draw without host fonts instead of as empty boxes. It
   loads after every other bundled face, so text those faces cover renders
-  unchanged. The npm package and the hosted Worker grow by the font's 886,572
-  bytes (about 0.58 MB gzip); the website and browser bundles do not carry it.
+  unchanged, and the face is subset to map no digit or other text character
+  another bundled face covers, so "12 🎉" keeps Inter's digits. The npm
+  package and the hosted Worker grow by the font's 884,084 bytes (about
+  0.58 MB gzip); the website and browser bundles do not carry it. Keycap
+  emoji (1️⃣, #️⃣) draw the plain digit and an empty box.
   PNG receipts' `bundledResources` list the new face.
 
 - The hosted MCP server has a new `preview` tool and its first MCP Apps view.

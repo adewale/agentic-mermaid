@@ -15,9 +15,10 @@ reference other families can supply them via the `fontDirs` PNG option.
 
 ## OFL-1.1 faces
 
-Each is redistributed unmodified from Google Fonts under the SIL Open Font
-License, Version 1.1 (OFL-1.1), whose full text is reproduced below as
-required by OFL condition 2.
+Each is redistributed from Google Fonts under the SIL Open Font License,
+Version 1.1 (OFL-1.1), whose full text is reproduced below as required by OFL
+condition 2. All are unmodified except `NotoEmoji-Regular.ttf`, a subset
+described below.
 
 | File | Typeface | Copyright / Reserved Font Name | Source |
 |---|---|---|---|
@@ -26,7 +27,26 @@ required by OFL condition 2.
 | `EBGaramond.ttf` | EB Garamond | Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12) | fonts.google.com/specimen/EB+Garamond |
 | `ArchitectsDaughter.ttf` | Architects Daughter | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | fonts.google.com/specimen/Architects+Daughter |
 | `ShareTechMono.ttf` | Share Tech Mono | Copyright (c) 2012, Carrois Type Design, Ralph du Carrois, with Reserved Font Name 'Share' | fonts.google.com/specimen/Share+Tech+Mono |
-| `NotoEmoji-Regular.ttf` | Noto Emoji (Version 3.006, static Regular 400 instance, Google Fonts v65 as published in `@expo-google-fonts/noto-emoji` 0.4.8) | Copyright 2013-2026 Google LLC | fonts.google.com/noto/specimen/Noto+Emoji |
+| `NotoEmoji-Regular.ttf` | Noto Emoji (Version 3.006, static Regular 400 instance, Google Fonts v65 as published in `@expo-google-fonts/noto-emoji` 0.4.8) | Copyright 2013-2026 Google LLC (no Reserved Font Name) | fonts.google.com/noto/specimen/Noto+Emoji |
+
+### `NotoEmoji-Regular.ttf` subset
+
+`NotoEmoji-Regular.ttf` is a Modified Version under the OFL: a cmap subset of
+`400Regular/NotoEmoji_400Regular.ttf` from the npm package
+`@expo-google-fonts/noto-emoji@0.4.8` (886,572 bytes, sha256
+`24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504`). Its
+copyright line declares no Reserved Font Name, so the subset keeps the name
+Noto Emoji. The subset drops 17 text characters that another bundled face
+already maps (NUL, CR, `#`, `*`, `0`-`9`, U+203C, U+2049, U+2139) and keeps
+every other codepoint, glyph and GSUB sequence, so the PNG rasterizer never
+draws digits or other text in Noto Emoji. It is 884,084 bytes, sha256
+`820396c5de1a67545c769f33535bf18a706ae27c256b9ace4c0d1ac3a7662a4f`,
+regenerated with fontTools 4.63.0 (Python 3.13) by:
+
+```bash
+python3 -m pip install fonttools==4.63.0
+python3 scripts/build/subset-noto-emoji.py NotoEmoji_400Regular.ttf assets/fonts/NotoEmoji-Regular.ttf
+```
 
 ## DejaVu Sans (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`)
 

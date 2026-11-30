@@ -413,8 +413,13 @@ character no loaded face covers draws as an empty box or nothing.
 - **DejaVu Sans** covers symbols, arrows and scripts that Inter lacks.
 - **Noto Emoji** is a monochrome outline emoji face, which resvg can draw. No
   other bundled face covers emoji, and color-bitmap emoji fonts (Noto Color
-  Emoji, Apple Color Emoji) cannot be drawn by resvg at all. It adds 886,572
-  bytes (about 0.58 MB compressed) to the package.
+  Emoji, Apple Color Emoji) cannot be drawn by resvg at all. It adds 884,084
+  bytes (about 0.58 MB compressed) to the package. The bundled copy is subset
+  to map no digit or other text character that another bundled face covers:
+  the rasterizer draws a whole label run in the first fallback face that
+  covers all of it, so the full face would draw "12 🎉" with its own digits.
+  Keycap emoji such as 1️⃣ therefore draw the plain digit and an empty box,
+  and warn.
 - **No CJK face is bundled.** Noto Sans SC would cover Simplified Chinese
   ideographs, but it is about 10.6 MB (6.3 MB compressed) per weight and still
   would not give Japanese or Korean their own glyph variants. CJK is therefore

@@ -118,6 +118,28 @@ describe('PNG glyph-coverage warnings', () => {
     expect(Buffer.from(rocket.png).equals(Buffer.from(party.png))).toBe(false)
   })
 
+  test('digits beside an emoji stay in the text face', () => {
+    // resvg reshapes a whole run with the first fallback face that covers all
+    // of it, so a Noto Emoji mapping digits would draw "12 🎉" in its own wide
+    // digits. No bundled face draws U+1F000, so "12 🀀" keeps text-face digits.
+    const digitRuns = (label: string) => {
+      const image = decodePng(renderMermaidPNG(`flowchart LR\n  A["${label}"]`, { ...HERMETIC, scale: 4, onWarning: () => {} }))
+      const runs: [number, number][] = []
+      let start = -1
+      for (let x = 0; x <= image.width; x++) {
+        let ink = false
+        for (let y = Math.floor(image.height * 0.4); x < image.width && y < Math.floor(image.height * 0.6); y++) {
+          if (image.rgba[(y * image.width + x) * 4]! < 128) ink = true
+        }
+        if (ink && start < 0) start = x
+        if (!ink && start >= 0) { runs.push([start, x - start]); start = -1 }
+      }
+      const [one, two] = runs
+      return { oneWidth: one![1], gap: two![0] - one![0], twoWidth: two![1] }
+    }
+    expect(digitRuns('12 🎉')).toEqual(digitRuns('12 \u{1F000}'))
+  })
+
   test('an emoji outside every bundled face still warns with the emoji script bucket', () => {
     // Noto Emoji has no Mahjong tiles; U+1F000 is in the emoji block range.
     const { warnings } = collectWarnings('flowchart LR\n  A[\u{1F000} East wind] --> B[Done]', { loadSystemFonts: false })
