@@ -78,11 +78,15 @@ export function applyHighDegreeLayers(layers: Node[][], options: Options): void 
     for (const edge of edges(root)) moveTree(other(edge, root), edges, remainder)
   }
   // Agentic Mermaid: a hub's free child (every incoming edge from the hub,
-  // through the label dummies a labelled edge is split into) still on its
-  // layering rank joins the hub's tree children in the tree layers, where
-  // ELK would leave it a rank below them (frankenmermaid#14: B's leaf STOP
-  // got a layer of its own above its sibling CONF). `following` holds the
-  // layers after the hub before the tree layers were inserted.
+  // through the label dummies a labelled edge is split into, or from a node
+  // on a layer before the tree layer it would join, which does not force it
+  // lower) still on its layering rank joins the hub's tree children in the
+  // tree layers, where ELK would leave it a rank below them
+  // (frankenmermaid#14: B's leaf STOP got a layer of its own above its
+  // sibling CONF; xmiksay#397: zone-1's Risk register moved beside the hub
+  // while CI server, also fed from zone-2's layer, stayed two layers on).
+  // `following` holds the layers after the hub before the tree layers were
+  // inserted.
   const seatFreeChildren = (hub: Node, following: readonly Node[][], after: Node[][]): void => {
     const paths = new Map<Node, Node[][]>()
     for (const edge of outgoing(hub)) {
@@ -93,7 +97,10 @@ export function applyHighDegreeLayers(layers: Node[][], options: Options): void 
     }
     for (const [child, routes] of paths) {
       const depth = routes[0]!.length
-      if (depth >= after.length || routes.length !== incoming(child).length || routes.some(route => route.length !== depth)) continue
+      if (depth >= after.length || routes.some(route => route.length !== depth)) continue
+      const seat = layers.indexOf(after[depth]!)
+      const others = incoming(child).filter(edge => !routes.some(route => edge.source.node === (route.at(-1) ?? hub)))
+      if (others.length !== incoming(child).length - routes.length || others.some(edge => { const layer = owningLayer.get(edge.source.node); return layer === undefined || !(layers.indexOf(layer) < seat) })) continue
       const seated = (n: Node, k: number) => owningLayer.get(n) === following[k]
       if (!seated(child, depth) || routes.some(route => route.some((dummy, k) => !seated(dummy, k)))) continue
       for (const [k, n] of [...routes.flatMap(route => route.map((dummy, k) => [k, dummy] as const)), [depth, child] as const]) {

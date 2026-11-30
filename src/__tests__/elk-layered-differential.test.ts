@@ -21,6 +21,9 @@ const leafChain = (layoutOptions: Record<string, string>) => downward(['A', 'B',
   { 'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING', ...layoutOptions })
 const hubLeaf = (layoutOptions: Record<string, string>) => downward(['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'H', 'L', 'C', 'D', 'E'], ['P1-H', 'P2-H', 'P3-H', 'P4-H', 'P5-H', 'P6-H', 'H-L', 'H-C', 'C-D', 'D-E', 'H-E'],
   { 'elk.layered.highDegreeNodes.treatment': 'true', 'elk.layered.highDegreeNodes.threshold': '8', ...layoutOptions })
+// xmiksay#397's shape: C is also fed from P1, a layer before the hub, which
+// does not force C below its sibling L.
+const hubFed = (layoutOptions: Record<string, string>) => { const graph = hubLeaf(layoutOptions); return { ...graph, edges: [...graph.edges, { id: 'P1-C', sources: ['P1'], targets: ['C'] }] } }
 // The same shape with every edge labelled: the hub's successors are label dummies.
 const labelled = (shape: typeof hubLeaf) => (layoutOptions: Record<string, string>) => { const graph = shape(layoutOptions); return { ...graph, edges: graph.edges.map(edge => ({ ...edge, labels: [{ text: edge.id, width: 24, height: 12 }] })) } }
 
@@ -463,6 +466,8 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
     ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
     ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
     ['agentic.layered.layering.freeChildBesideParent', labelled(hubLeaf), [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', hubFed, [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', labelled(hubFed), [['L', 'C']]],
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
     ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {

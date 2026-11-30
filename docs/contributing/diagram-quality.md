@@ -226,7 +226,12 @@ Every other finding is 0, and `audit:ugly` reports 0 hard findings in the
 default style and every audited look. The six `sharedRuns` and the `nearRuns`
 are gone since the scorer judges a bus's ink by the bundler's own predicate
 and the bus takes one junction lane, so its crossed trunks coincide (they ran
-0.375px apart on #83 and 3.7px apart on mermaid#8636).
+0.375px apart on #83 and 3.7px apart on mermaid#8636). The `siblingRowSplit`
+is gone too: xmiksay/mermaid#397's CI server, fed from zone-1 and from
+zone-2's layer, was layered beside Risk register until high-degree treatment
+moved Risk register beside the zone-1 hub alone; a hub's child whose other
+predecessors sit on layers before the tree layers now moves with it (one
+crossing more, between two of Risk connector's own edges).
 
 ## 4. Tools
 
