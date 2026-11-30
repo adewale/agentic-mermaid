@@ -7,14 +7,24 @@ import { resolveC4Config, c4Appearance, effectiveC4Shape, type C4Config, type C4
 import { projectC4Graph, c4ElementText, c4BoundaryText, c4RelationshipText } from './projection.ts'
 import { placeC4Boxes, type C4Box } from './placement.ts'
 import { translateRoute } from '../layout/route-values.ts'
-import { routeC4Pixels, c4StraightPairs, c4BoundaryTitleSpan } from './routing.ts'
+import { routeC4Pixels, c4StraightPairs, c4BoundaryTitleSpan, C4RouteBudgetError } from './routing.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
 import { c4LabelRect, c4MarkerRects, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import { countEdgeCrossings } from '../layout-rubric.ts'
 import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
 
+/** How many times a C4 drawing is redone to fit its gaps to the captions
+ * seated in them. */
+const SEAT_PASSES = 6
+/** A redo may take this many times the first drawing's route work. */
+const REDO_WORK = 4
+/** Room a gap keeps beside the captions seated in it, past their halos. */
+const SEAT_CLEARANCE = 48
+/** Room a gap gives each other route running beside a caption seated in it. */
+const SEAT_RUN = 16
 export interface PositionedC4Diagram extends PositionedGraph {
   body: C4Body; config: C4Config; diagnostics: C4Diagnostic[]
   textContext: { node?: TextTransform; edge?: TextTransform; group?: TextTransform; legendHeading?: TextTransform; title?: string }
@@ -55,7 +65,7 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     groups.set(item.id, group); sizes.set(item.id, { ...group, container: true })
   }
   const freshEdges = (): PositionedEdge[] => graph.edges.map((edge, index) => ({ ...edge, points: [], labelBlock: preparePixelText(c4RelationshipText(body, body.relationships[index]!), { display: 'literal', fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, transform: style.edgeTextTransform, ...(config.maxWidth === undefined ? {} : { maxWidth: wrapWidth() }) }), inlineStyle: graph.linkStyles.get(index), edgeIndex: index }))
-  const edges = freshEdges()
+  let edges = freshEdges()
   // A relationship to an ancestor needs a real interior lane between the
   // descendant's bottom face and the ancestor's frame. Ordinary box padding
   // can be shorter than the opaque label plus arrowhead and hide the entire
@@ -106,17 +116,97 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     return headerHeightOf(block)
   }
   const placementOptions = { header, gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
-  let placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
+  let corridors = edges.map(edge => corridor(edge)), placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors })
   if ([...pairCounts.values()].some(count => count > 1)) {
     const straight = c4StraightPairs(placement.boxes, edges), stepping = (edge: PositionedEdge) => pairCounts.get(pairKey(edge))! > 1 && !straight.has(pairKey(edge))
-    if (edges.some(stepping)) placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge, stepping(edge) ? pairCounts.get(pairKey(edge))! + 1 : 1)) })
+    if (edges.some(stepping)) placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: corridors = edges.map(edge => corridor(edge, stepping(edge) ? pairCounts.get(pairKey(edge))! + 1 : 1)) })
   }
-  for (const node of nodes) Object.assign(node, placement.boxes.get(node.id))
-  const roots: PositionedGroup[] = []
-  for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id), { labelBlock: headerBlocks.get(item.id) ?? group.labelBlock }); const parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
-  const titles = new Map(body.boundaries.map(item => [item.id, c4BoundaryTitleSpan(placement.boxes.get(item.id)!, groups.get(item.id)!.labelBlock!.width, item.alignment, config.padding)]))
-  routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body), titles)
-  placeC4PixelLabels({ nodes, groups: roots, edges }, style.lineWidth, body)
+  // Each drawing routes fresh copies of the relationships on one placement.
+  const template = edges.map(edge => ({ ...edge }))
+  let roots: PositionedGroup[] = [], blocks = new Map(headerBlocks)
+  const assign = () => {
+    for (const node of nodes) Object.assign(node, placement.boxes.get(node.id))
+    roots = []
+    for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id), { labelBlock: blocks.get(item.id) ?? group.labelBlock, children: [] }) }
+    for (const item of body.boundaries) { const group = groups.get(item.id)!, parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
+  }
+  const draw = (budget?: number) => {
+    assign()
+    const titles = new Map(body.boundaries.map(item => [item.id, c4BoundaryTitleSpan(placement.boxes.get(item.id)!, groups.get(item.id)!.labelBlock!.width, item.alignment, config.padding)]))
+    const result = routeC4Pixels(placement.boxes, { nodes, groups: roots, edges }, graph, style, planC4Identity(body), titles, budget)
+    placeC4PixelLabels({ nodes, groups: roots, edges }, style.lineWidth, body)
+    return result
+  }
+  const first = draw()
+  // A gap is as wide as the captions seated in it need, after routing: the
+  // corridors only reserve room before anything is drawn. A gap no caption
+  // takes closes to the base spacing, and the drawing is redone; where a
+  // caption then moves into a gap narrower than it needs, or collides there,
+  // that gap widens and the drawing is redone again. A redo stands once
+  // every caption has its room, unless it leaves a relationship without a
+  // route its rules allow, takes far more route work than the first drawing,
+  // hides a caption or arrowhead the first drawing showed, or is worse than
+  // it in hidden paint, then crossings, then bends.
+  const hidden = () => c4PixelVisibilityDiagnostics(body, { nodes, groups: roots, edges }, style.lineWidth)
+  const seated = (gaps: typeof placement.gaps, collided: ReadonlySet<string>, previous?: ReadonlyMap<string, number>) => {
+    const held = new Map<string, Array<{ lo: number; hi: number; across: number }>>(), grown = new Map<string, number>()
+    edges.forEach((edge, index) => {
+      const rect = c4LabelRect(edge)
+      if (!rect) return
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+      const gap = gaps.find(gap => x >= gap.x0 && x <= gap.x1 && y >= gap.y0 && y <= gap.y1)
+      if (!gap) return
+      const [lo, hi, across] = gap.axis === 'x' ? [rect.y, rect.y + rect.height, rect.width] : [rect.x, rect.x + rect.width, rect.height]
+      // Other routes running along the gap beside the caption pass it a
+      // route separation apart. A repeated pair stepping between its faces
+      // keeps its corridors; a caption that collides takes room to step
+      // aside of what it meets.
+      const beside = edges.filter(other => other !== edge && other.points.some((point, at) => {
+        const next = other.points[at + 1]
+        if (!next) return false
+        return gap.axis === 'x'
+          ? Math.abs(point.x - next.x) < .5 && point.x > gap.x0 && point.x < gap.x1 && Math.max(point.y, next.y) > lo && Math.min(point.y, next.y) < hi
+          : Math.abs(point.y - next.y) < .5 && point.y > gap.y0 && point.y < gap.y1 && Math.max(point.x, next.x) > lo && Math.min(point.x, next.x) < hi
+      })).length
+      const own = corridors[index]![gap.axis] > corridor(edge)[gap.axis] ? corridors[index]![gap.axis] - SEAT_CLEARANCE : across * (collided.has(edge.id!) ? 2 : 1) + beside * SEAT_RUN
+      held.set(gap.key, [...(held.get(gap.key) ?? []), { lo, hi, across: own }])
+      // A caption still colliding in a gap that already had its room takes
+      // that much more again.
+      if (collided.has(edge.id!) && previous?.has(gap.key)) grown.set(gap.key, Math.max(grown.get(gap.key) ?? 0, previous.get(gap.key)! + across))
+    })
+    // Captions side by side across a gap need their widths together.
+    const result = new Map<string, number>()
+    for (const [key, labels] of held) result.set(key, Math.max(grown.get(key) ?? 0, Math.max(...labels.map(label => labels.filter(other => other.lo < label.hi && label.lo < other.hi).reduce((sum, other) => sum + other.across, 0))) + SEAT_CLEARANCE))
+    return result
+  }
+  const collisions = (diagnostics: C4Diagnostic[]) => new Set(diagnostics.flatMap(item => item.code === 'C4_LABEL_COLLISION' && item.statementId ? [item.statementId] : []))
+  const statementEdges = new Map(body.relationships.map(item => [item.statementId, item.id]))
+  const collidedEdges = (diagnostics: C4Diagnostic[]) => new Set([...collisions(diagnostics)].flatMap(id => statementEdges.has(id) ? [statementEdges.get(id)!] : []))
+  const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>) => a.size === b.size && [...a].every(([key, width]) => Math.abs(width - (b.get(key) ?? -1)) < .01)
+  // Hidden paint, then crossings, then bends: the layout objective's order.
+  // A redo hides nothing the first drawing showed.
+  const cost = (diagnostics: C4Diagnostic[]) => [diagnostics.length, countEdgeCrossings(edges), edges.reduce((sum, edge) => sum + Math.max(0, edge.points.length - 2), 0)]
+  const hiddenKey = (item: C4Diagnostic) => `${item.code}\0${item.statementId}`
+  const firstHidden = hidden(), firstCost = cost(firstHidden), firstKeys = new Set(firstHidden.map(hiddenKey))
+  let best = { placement, blocks, edges }, seats = seated(placement.gaps, collidedEdges(firstHidden))
+  for (let pass = 0; pass < SEAT_PASSES; pass++) {
+    placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors, seats })
+    blocks = new Map(headerBlocks)
+    edges = template.map(edge => ({ ...edge, points: [] }))
+    let redone: { unrouted: number } | undefined
+    try { redone = draw(first.work * REDO_WORK) } catch (error) { if (!(error instanceof C4RouteBudgetError)) throw error }
+    if (!redone || redone.unrouted > first.unrouted) break
+    const diagnostics = hidden(), measured = seated(placement.gaps, collidedEdges(diagnostics), seats)
+    if ([...measured].every(([key, width]) => width <= (seats.get(key) ?? 0) + .01)) {
+      const here = cost(diagnostics), order = here.findIndex((value, at) => value !== firstCost[at])
+      if (diagnostics.some(item => !firstKeys.has(hiddenKey(item))) || order >= 0 && here[order]! > firstCost[order]!) break
+      best = { placement, blocks, edges }
+      // Room kept for a caption that has since moved away is given back.
+      if (same(measured, seats)) break
+      seats = measured
+    } else seats = new Map([...seats, ...[...measured].map(([key, width]) => [key, Math.max(width, seats.get(key) ?? 0)] as const)])
+  }
+  if (best.edges !== edges) { ({ placement, blocks, edges } = best); assign() }
   const paintBoxes = (): PositionedNode[] => [
     ...edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
     ...edges.flatMap(edge => c4MarkerRects(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),

@@ -267,6 +267,41 @@ describe('C4 measured pixel layout quality', () => {
     if (index === 4) expect(layout.labels!.find(label => label.id === 'boundary-label:comp')!.text.split('\n')).toHaveLength(2)
   })
 
+  // A gap took twice the widest caption of any relationship crossing it,
+  // wherever that caption was drawn: mermaid-7492's E-mail system and
+  // Mainframe stood 308px apart with no caption between them, and
+  // xmiksay-396's gap between zone-2 and zone-1 was 588px for "Findings,
+  // evidence metadata, ..." drawn at the canvas's left. A gap wider than the
+  // base spacing holds a caption.
+  test.each(['mermaid-7492', 'mermaid-v13-997'])('fixture/%s.mmd widens a gap only where a caption sits in it', name => {
+    const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === `fixture/${name}.mmd`)!.source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value), items = [...layout.nodes, ...layout.groups], byId = new Map(items.map(item => [item.id, item]))
+    const captions = layout.edges.flatMap(edge => edge.label ? [edge.label] : [])
+    const holds = (x0: number, x1: number, y0: number, y1: number) => captions.some(caption => caption.x >= x0 && caption.x <= x1 && caption.y >= y0 && caption.y <= y1)
+    const members = new Set(layout.groups.flatMap(group => group.members))
+    for (const siblings of [items.filter(item => !members.has(item.id)), ...layout.groups.map(group => group.members.map(id => byId.get(id)!))]) {
+      const lines = [...new Set(siblings.map(item => item.y))].sort((a, b) => a - b).map(y => siblings.filter(item => item.y === y).sort((a, b) => a.x - b.x))
+      lines.forEach((line, index) => {
+        const top = line[0]!.y, bottom = Math.max(...line.map(item => item.y + item.h))
+        for (let k = 1; k < line.length; k++) {
+          const left = line[k - 1]!.x + line[k - 1]!.w, right = line[k]!.x
+          if (right - left > 56.5) expect(holds(left, right, top, bottom), `${line[k - 1]!.id} | ${line[k]!.id}`).toBe(true)
+        }
+        const next = lines[index + 1]
+        if (next && Math.min(...next.map(item => item.y)) - bottom > 56.5) expect(holds(-Infinity, Infinity, bottom, Math.min(...next.map(item => item.y))), `below ${line.map(item => item.id)}`).toBe(true)
+      })
+    }
+  })
+
+  // Fitted to 1920 x 1080, xmiksay-396 drew its smallest text at 5.2px on a
+  // 4043 x 1668 canvas, its gaps sized for captions drawn elsewhere.
+  test('fixture/xmiksay-mermaid-396-c4.mmd fitted to 1920 x 1080 draws its smallest text above 6.5px', () => {
+    const tags = scanSvgStartTags(renderMermaidSVG(collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
+    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
+    expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1920 / width, 1080 / height)).toBeGreaterThan(6.5)
+  })
+
   // A route keeps its runs off its own cards' outlines, which its leads
   // reach at their true size. Official fence #0 with tighter gaps ran
   // E-mail system -> Banking Customer A up along the E-mail system's edge.

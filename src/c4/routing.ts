@@ -140,13 +140,14 @@ export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWi
  * entering or leaving a boundary may cross its header band edge to edge,
  * vertically, clear of the title (the header rule of graph-group-header.ts);
  * every other route keeps off the band. */
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map()): void {
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget = ROUTE_WORK): { work: number; unrouted: number } {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
   let work = 0
-  const charge = () => { if (++work > ROUTE_WORK) throw new C4RouteWorkLimitError() }
+  const charge = () => { if (++work > Math.min(budget, ROUTE_WORK)) throw work > ROUTE_WORK ? new C4RouteWorkLimitError() : new C4RouteBudgetError() }
+  let unrouted = 0
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
     let distance = lane
@@ -360,6 +361,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
+    if (!found) unrouted++
     if (from.side !== startSide) claimed.add(`${source.id}\0${from.side}`)
     if (to.side !== endSide) claimed.add(`${target.id}\0${to.side}`)
     // Leads that end against another card leave no clear route; draw the
@@ -413,4 +415,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   }
   separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
   for (const edge of edges) { const source = boxes.get(edge.source)!, target = boxes.get(edge.target)!; recertifyReroutedEdge(edge, edge.routeCertificate, { ...source, label: '', shape: 'rectangle' }, { ...target, label: '', shape: 'rectangle' }) }
+  return { work, unrouted }
 }
+/** A caller's route work budget, below the work limit, ran out: the caller
+ * keeps a drawing it already has. */
+export class C4RouteBudgetError extends Error {}
