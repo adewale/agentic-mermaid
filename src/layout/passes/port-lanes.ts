@@ -251,14 +251,43 @@ export function alignPortLaneCandidate(
     }
     return count
   }
+  // Nor may a slide lay a straight route along another route into the same
+  // target for longer than its own way from its source to the join: the
+  // shared line then reads as that route leaving its source
+  // (frankenmermaid#16: centring [*] -> Idle on Idle's top put most of its
+  // drop on Settling -> Idle's arrival, which ELK had kept 11px off). Only
+  // straight routes are judged: bent runs a slide shifts are rebuilt by
+  // later passes (mermaid-v13#674's dotted r --- tl in publication-figure).
+  const exitRuns = (): number => {
+    let count = 0
+    for (const a of edges) {
+      if (a.style === 'invisible' || a.points.length !== 2) continue
+      const s = a.points[0]!, t = a.points[1]!
+      for (const b of edges) {
+        if (b === a || b.target !== a.target || b.source === a.source || b.style === 'invisible') continue
+        for (let q = 1; q < b.points.length; q++) {
+          const u = b.points[q - 1]!, v = b.points[q]!
+          const vertical = s.x === t.x && u.x === v.x && Math.abs(s.x - u.x) <= 0.5, level = s.y === t.y && u.y === v.y && Math.abs(s.y - u.y) <= 0.5
+          if (!vertical && !level) continue
+          const along = vertical ? 'y' : 'x', dir = Math.sign(t[along] - s[along])
+          // The shared stretch of a's first run, and a's own way from its
+          // source to where b joins it.
+          const lo = Math.max(Math.min(s[along], t[along]), Math.min(u[along], v[along])), hi = Math.min(Math.max(s[along], t[along]), Math.max(u[along], v[along]))
+          if (hi - lo > 1 && hi - lo > Math.abs((dir > 0 ? lo : hi) - s[along])) { count++; break }
+        }
+      }
+    }
+    return count
+  }
   /** Run `slide`, which reports false when it declined before moving
-   * anything; undo it when it brought a caption onto another. */
+   * anything; undo it when it brought a caption onto another or laid a
+   * straight route along another arrival (exitRuns). */
   const keepsCaptionsApart = (slide: () => boolean | void): boolean => {
-    const before = captionOverlaps()
+    const before = captionOverlaps(), runs = exitRuns()
     const boxes = nodes.map(node => ({ x: node.x, y: node.y }))
     const routes = edges.map(edge => ({ points: edge.points, labelPosition: edge.labelPosition }))
     if (slide() === false) return false
-    if (captionOverlaps() <= before) return true
+    if (captionOverlaps() <= before && exitRuns() <= runs) return true
     nodes.forEach((node, index) => { node.x = boxes[index]!.x; node.y = boxes[index]!.y })
     edges.forEach((edge, index) => {
       edge.points = routes[index]!.points

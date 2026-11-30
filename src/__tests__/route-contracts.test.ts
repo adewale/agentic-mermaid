@@ -3094,6 +3094,20 @@ describe('port-lane caption room', () => {
   })
 })
 
+// frankenmermaid#16: ELK kept [*] -> Idle 11px beside Settling -> Idle's drop
+// onto Idle's top; centring the start's straight edge on Idle laid its whole
+// drop along that arrival, so the shared line read as [*]'s exit.
+it('port-lane alignment keeps a straight arrival off another arrival into its node', () => {
+  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/frankenmermaid-16.mmd'), 'utf8')))
+  const into = positioned.edges.filter(edge => edge.target === 'Idle')
+  const start = into.find(edge => edge.source.startsWith('_start'))!, quiet = into.find(edge => edge.source === 'Settling')!
+  const drop = (points: readonly Point[]) => ({ x: points.at(-1)!.x, from: points.at(-2)!.y, to: points.at(-1)!.y })
+  const [a, b] = [drop(start.points), drop(quiet.points)]
+  // Both drop onto Idle's top; they may not share a column.
+  expect([a.to, b.to]).toEqual([positioned.nodes.find(node => node.id === 'Idle')!.y, a.to])
+  expect(Math.abs(a.x - b.x)).toBeGreaterThan(1)
+})
+
 describe('port-lane reserved-header admission', () => {
   const n = (id: string, x: number, y: number, width = 40, height = 30): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width, height })
   const e = (source: string, target: string, points: Point[]): PositionedEdge => ({ source, target, points, style: 'solid', hasArrowStart: false, hasArrowEnd: true })
