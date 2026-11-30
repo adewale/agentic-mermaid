@@ -205,7 +205,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
     })
   }
 
-  const { block: headerBlock, band, title } = graphGroupHeader(group, style)
+  const { block: headerBlock, band, title, angle } = graphGroupHeader(group, style)
   const headerHeight = band.height
   const children: Array<{ node: T; indent: number }> = []
 
@@ -296,17 +296,21 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   const headerTone = style.groupTextColor ?? 'var(--_text-sec)'
   // A pool lane's title sits on its header strip, not on its (authored) body.
   const headerTextColor = paint?.color ?? (authoredFill && surface && !pool ? contrastTextColor(surface) : undefined) ?? headerTone
+  // A turned title (a side band's) is centred on its painted box and turned
+  // about that centre, so its outline is exactly `title`.
+  const centre = { x: title.x + title.width / 2, y: title.y + title.height / 2 }
   children.push({
     indent: 2,
     node: marks.text({
       id: `group-label:${group.id}`,
       role: 'group-header',
       text: headerText, block: headerBlock,
-      x: title.x,
-      y: title.y + title.height / 2,
+      x: angle ? centre.x : title.x,
+      y: centre.y,
       fontSize: style.groupHeaderFontSize,
-      anchor: 'start',
+      anchor: angle ? 'middle' : 'start',
       paint: { fill: headerTextColor },
+      ...(angle ? { transform: { kind: 'rotate' as const, angle, cx: centre.x, cy: centre.y } } : {}),
     }),
   })
 

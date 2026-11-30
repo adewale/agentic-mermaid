@@ -3,6 +3,7 @@ import { resolveEdgeInlineStyle, resolveNodeInlineStyle } from '../color-resolve
 import { graphClassNames } from '../shared/graph-classes.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { graphTextBlock } from '../graph-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { positionedHeaderRouteFindings } from '../layout/certification.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
@@ -270,14 +271,13 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     content += rankBefore[at]! + rankAfter[at]! + (step + 1 < grid.ranks ? rankGap[forward ? at : at - 1]! : 0)
   }
   // Lane titles sit at the leading edge of the flow: down the lane's left
-  // (or, right to left, right) side across a horizontal flow, and across the
-  // top of each lane of a vertical one. A side band is as wide as the widest
-  // title, and a top band as tall as the tallest, so every lane's content
-  // starts at one line.
+  // (or, right to left, right) side across a horizontal flow, turned to read
+  // bottom to top, and across the top of each lane of a vertical one.
   const headerSide = horizontal ? forward ? 'left' as const : 'right' as const : undefined
-  const header = horizontal
-    ? Math.max(32, ...measured.map(item => item.title.width + 2 * style.groupLabelPaddingX))
-    : Math.max(40, ...measured.map(item => item.title.height + 16))
+  // A turned title runs across its lane: the lane is at least as thick as
+  // its title's longest word, with the title's padding at both ends.
+  const titlePad = style.groupLabelPaddingX
+  const longestWord = (title: PixelTextBlock): number => Math.max(0, ...title.lines.flatMap(line => line.split(/\s+/u)).filter(Boolean).map(word => Math.ceil(graphTextBlock(word, style, 'group').width)))
   // Each lane is a band of tracks; each track is as thick as its thickest cell.
   // A track keeps room before and after it for the frames whose edge it lies on.
   const trackSize = lanes.map((_, lane) => Array.from({ length: grid.tracks[lane]! }, () => 0))
@@ -300,12 +300,23 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   const laneBands = measured.map((item, lane) => {
     const tracks = trackSize[lane]!, used = tracks.reduce((sum, size, track) => sum + size + trackBefore[lane]![track]! + trackAfter[lane]![track]!, 0) + contentGap * (tracks.length - 1)
-    const least = horizontal ? Math.max(48, item.title.height + 16) : Math.max(80, item.title.width + 2 * inset)
+    const least = horizontal ? Math.max(48, longestWord(item.title) + 2 * titlePad) : Math.max(80, item.title.width + 2 * inset)
     // Tasks in neighbouring lanes sit `gap` (nodeSpacing) apart across a
     // closed divider: each lane keeps half of it between its tracks and its edge.
     const room = returnRoom[lane]!
     return { thickness: Math.max(least, used + 2 * Math.max(inset, gap / 2)) + room, used, room }
   })
+  // A gap kept between two lanes leads the lane after it (below).
+  const leadIns = lanes.map((_, lane) => lane && gapStays(gaps, captionGaps, lane - 1) ? laneGaps[lane - 1]! : 0)
+  // A turned title longer than its lane wraps, between words, to the lane's
+  // thickness less its padding, so it stays within its own lane. A side
+  // band is as wide as the most lines a turned title takes, and a top band
+  // as tall as the tallest title, so every lane's content starts at one line.
+  const titles = measured.map((item, lane) => {
+    const room = laneBands[lane]!.thickness + leadIns[lane]! - 2 * titlePad
+    return horizontal && item.title.width > room ? graphTextBlock(resolveLabelContent(item.lane.label, item.lane.source?.labelContent), style, 'group', { maxWidth: room }) : item.title
+  })
+  const header = Math.max(horizontal ? 32 : 40, ...titles.map(title => title.height + 16))
   const laneLength = header + 2 * inset + content
   const nodes: PositionedNode[] = [], groups: PositionedGroup[] = []
   const shiftGroup = (group: PositionedGroup, dx: number, dy: number): void => {
@@ -323,7 +334,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const inner: number[] = []
   let cursor = horizontal ? laneTop : padding
   for (const [lane, item] of measured.entries()) {
-    const band = laneBands[lane]!, leadIn = lane && gapStays(gaps, captionGaps, lane - 1) ? laneGaps[lane - 1]! : 0
+    const band = laneBands[lane]!, leadIn = leadIns[lane]!
     const x = horizontal ? padding : cursor, y = horizontal ? cursor : laneTop
     inner.push(cursor + leadIn)
     // Content runs from the title band's inner edge.
@@ -363,7 +374,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     nodes.push(...item.local.nodes)
     groups.push({ id: item.lane.id, label: item.lane.label, labelContent: item.lane.source?.labelContent,
       x, y, width: horizontal ? laneLength : band.thickness + leadIn, height: horizontal ? band.thickness + leadIn : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
-      labelBlock: item.title, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
+      labelBlock: titles[lane]!, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
       nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children,
       poolLane: lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {} })
     cursor += band.thickness + leadIn

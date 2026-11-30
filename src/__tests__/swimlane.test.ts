@@ -6,6 +6,7 @@ import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { SceneNode } from '../scene/ir.ts'
+import { transformedBounds } from '../scene/bounds.ts'
 import type { PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
@@ -300,6 +301,52 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => acyclicOffici
     expect(along(centre(edge.target)) - along(centre(edge.source)), name).toBeGreaterThanOrEqual(-1e-6)
     for (let index = 1; index < edge.points.length; index++) expect(along(edge.points[index]!) - along(edge.points[index - 1]!), `${name} segment ${index}`).toBeGreaterThanOrEqual(-1e-6)
   }
+})
+
+// Lane titles across a horizontal flow sat level in a column as wide as the
+// longest title, which cost the pool its width. They read bottom to top, in a
+// strip as wide as a turned title's lines plus padding, whatever its length.
+// A title longer than its lane wraps between words, and a word longer than
+// its lane makes the lane thicker, so every title lies inside its own lane,
+// centred on it. The text is painted turned about the centre of the box that
+// certification, routing and caption seats reserve, so that box is its ink.
+const officialTwelve = extractOfficialCorpus().find(fence => fence.id === 'swimlane:official-syntax/swimlanes.md#12')!.source
+test.each((['LR', 'RL'] as const).flatMap(direction => ['default', 'accessible-high-contrast'].map(look => [direction, look] as const)))('Swimlane %s turns lane titles to read bottom to top in a slim strip: %s', (direction, look) => {
+  const long = 'Platform engineering and site reliability operations', word = 'Internationalisation'
+  const input = officialTwelve.replace('swimlane-beta LR', `swimlane-beta ${direction}`).replace('subgraph Engineering', `subgraph Engineering[${long}]`).replace('subgraph Product', `subgraph Product[${word}]`)
+  const request = resolveRenderRequestForExecution(input, { ...(look === 'default' ? {} : { style: look }), layoutSafety: 'strict' }, 'svg')
+  const layout = positionResolvedFamily('swimlane', request), positioned = layout.positioned as PositionedGraph
+  const marks = new Map<string, SceneNode>()
+  const collect = (node: SceneNode): void => { marks.set(node.id, node); if (node.kind === 'group') node.children.forEach(child => collect(child.node)) }
+  lowerPositionedFamilyScene(request, layout).parts.forEach(collect)
+  expect(positioned.uncertifiedLayout).toBeUndefined()
+  const style = resolveRenderStyle({}), lanes = positioned.groups
+  const lineHeight = lanes[0]!.labelBlock!.lineHeight, lines = Math.max(...lanes.map(lane => lane.labelBlock!.lines.length))
+  for (const lane of lanes) {
+    const { band, title, block } = graphGroupHeader(lane, style)
+    // A strip as wide as the most lines a title takes, not as its length.
+    expect(band.width, lane.id).toBeLessThanOrEqual(Math.max(32, lines * lineHeight + 16) + 1e-6)
+    // Turned: the block's height wide and its width tall, centred on the
+    // lane and its strip, inside both.
+    expect([title.width, title.height]).toEqual([block.height, block.width])
+    expect(title.y + title.height / 2).toBeCloseTo(lane.y + lane.height / 2, 6)
+    expect(title.x + title.width / 2).toBeCloseTo(band.x + band.width / 2, 6)
+    expect(title.y >= lane.y && title.y + title.height <= lane.y + lane.height && title.x >= band.x && title.x + title.width <= band.x + band.width, `${lane.id} inside its lane and strip`).toBe(true)
+    // Painted turned a quarter anticlockwise about its own centre, exactly
+    // over the reserved box.
+    const label = marks.get(`group-label:${lane.id}`)
+    if (label?.kind !== 'text' || !label.block) throw new Error(`${lane.id}: missing painted title`)
+    expect(label.transform).toEqual({ kind: 'rotate', angle: -90, cx: label.x, cy: label.y })
+    expect(label.anchor).toBe('middle')
+    const painted = transformedBounds({ x0: label.x - label.block.width / 2, y0: label.y - label.block.height / 2, x1: label.x + label.block.width / 2, y1: label.y + label.block.height / 2 }, label.transform)!
+    ;[painted.x0, painted.y0, painted.x1, painted.y1].forEach((value, index) => expect(value).toBeCloseTo([title.x, title.y, title.x + title.width, title.y + title.height][index]!, 6))
+  }
+  // The long title needed wrapping, and wrapped between whole words; the
+  // long word kept whole by a thicker lane.
+  const engineering = lanes.find(lane => lane.id === 'Engineering')!.labelBlock!, product = lanes.find(lane => lane.id === 'Product')!.labelBlock!
+  expect(engineering.lines.length).toBeGreaterThan(1)
+  expect(engineering.lines.map(line => line.trim()).join(' ')).toBe(long)
+  expect(product.lines).toEqual([word])
 })
 
 // Lanes were separate rectangles at least 48px apart, so a Swimlane read as a
@@ -1087,7 +1134,10 @@ invoice --> request`
     for (const group of groups) {
       const header = marks.get(`group-header:${group.id}`), label = marks.get(`group-label:${group.id}`)
       if (header?.kind !== 'shape' || header.geometry.kind !== 'path' || label?.kind !== 'text' || !label.block) throw new Error(`${group.id}: missing painted header`)
-      const band = box(header.geometry.d), title = { x: label.x, y: label.y - label.block.height / 2, width: label.block.width, height: label.block.height }
+      // The title as painted: its advance box at its anchor, turned with it.
+      const start = label.anchor === 'middle' ? label.x - label.block.width / 2 : label.x
+      const turned = transformedBounds({ x0: start, y0: label.y - label.block.height / 2, x1: start + label.block.width, y1: label.y + label.block.height / 2 }, label.transform)!
+      const band = box(header.geometry.d), title = { x: turned.x0, y: turned.y0, width: turned.x1 - turned.x0, height: turned.y1 - turned.y0 }
       // The band certification reads (retained headerHeight, or the side band
       // of a lane across a horizontal flow) is the painted band.
       const side = group.sideHeader

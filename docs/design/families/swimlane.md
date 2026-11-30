@@ -41,7 +41,12 @@ and Mermaid's ranker knobs (`ignoreCrossLaneEdges`,
 The authored direction is the flow. Lanes are bands across it, stacked in
 authored order and titled at their leading edge: down the left side of each
 lane for `LR` (the right side for `RL`), across the top of each lane for `TB`
-and `BT`. The lanes tile one pool frame: neighbouring lanes share one divider
+and `BT`. An `LR` or `RL` title is turned to read bottom to top, centred on
+its lane, in a strip as wide as the most lines a title takes plus padding,
+however long the titles are. A title longer than its lane wraps between
+words to the lane's thickness less its padding, and a lane is at least as
+thick as its title's longest word, so a title never reaches past its own
+lane. The lanes tile one pool frame: neighbouring lanes share one divider
 line, drawn once, by the lane after it, so an author's `style` stroke on a
 lane colours its leading divider, its sides and its title band's edge. The
 dividers meet the frame square; the pool's four outer corners take the radius
@@ -88,9 +93,10 @@ output places tasks on the same steps and tracks as the SVG (one grid), in
 cells: the lanes tile one pool frame, each sharing one divider with the next,
 every route crosses a lane or nested group border straight through and never
 runs along it, a lane's title rows are crossed, never travelled, and a
-hand-off across further lanes seeks its caption in the lane it joins. Cell
-geometry, parent regions and endpoint-connected handoffs stay the terminal
-adapter's own.
+hand-off across further lanes seeks its caption in the lane it joins. A
+terminal cannot turn text, so terminal lane titles stay level, at the top of
+each lane's band across a horizontal flow. Cell geometry, parent regions
+and endpoint-connected handoffs stay the terminal adapter's own.
 
 ## Executable evidence
 
