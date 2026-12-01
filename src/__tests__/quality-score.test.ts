@@ -1,7 +1,7 @@
 // The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, underGroupTitle } from '../../eval/quality/score.ts'
+import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -35,7 +35,9 @@ test('a shared run into one target misleads unless it is a fan-in to one arrowhe
 // crossed reading of its trunk is a real edge painted alike
 // (sharedInkMisleads). The scorer judges ink between unrelated routes by the
 // same predicate, so a bus's shared or near runs are not counted; the same
-// ink counts when a crossed reading is painted differently or missing. Two
+// ink counts when a crossed reading is painted differently or missing; where
+// a Markdown string keeps the typed body opaque, the renderer's own parse
+// supplies the paint (mermaid#4619). Two
 // trunks 2px apart run side by side, and overlap where each meets the other's
 // column (mermaid#8636's verticals 3.7px apart before the bus shared a lane).
 test('ink between unrelated routes misleads unless it reads only real edges painted alike', () => {
@@ -48,6 +50,7 @@ test('ink between unrelated routes misleads unless it reads only real edges pain
     ['B --> D missing', 'flowchart TB\n  A --> C & D\n  B --> C', 110, 1, 0],
     ['a complete join 2px apart', 'flowchart TB\n  A & B --> C & D', 112, 0, 0],
     ['a broken join 2px apart', 'flowchart TB\n  A --> C & D\n  B --> C\n  B -.-> D', 112, 1, 1],
+    ['a complete join with a Markdown label', 'flowchart TB\n  A["`**A**`"] & B --> C & D', 110, 0, 0],
   ] as const) {
     const layout = {
       version: 1, kind: 'flowchart', bounds: { w: 240, h: 220 }, groups: [],
@@ -62,6 +65,19 @@ test('ink between unrelated routes misleads unless it reads only real edges pain
     const s = score(layout, { source })
     expect([name, s.sharedRuns, s.nearRuns, s.touches]).toEqual([name, shared, near, 0])
   }
+})
+
+// Children of one parent split across ranks count when their edges are
+// alike: `-->` and `--->` ask for different ranks, read from the typed body
+// or, where a Markdown string keeps it opaque, the renderer's own parse.
+test('siblings split across ranks count only when their edges are alike', () => {
+  const nodes = [{ id: 'P', x: 0, y: 0, w: 40, h: 20 }, { id: 'C1', x: 0, y: 50, w: 40, h: 20 }, { id: 'C2', x: 0, y: 100, w: 40, h: 20 }]
+  const edges = [{ id: 'P->C1', from: 'P', to: 'C1', path: [] }, { id: 'P->C2', from: 'P', to: 'C2', path: [] }]
+  for (const [name, source, expected] of [
+    ['alike edges', 'flowchart TB\n  P --> C1\n  P --> C2', 1],
+    ['a longer link', 'flowchart TB\n  P --> C1\n  P ---> C2', 0],
+    ['a longer link beside a Markdown label', 'flowchart TB\n  P["`**P**`"] --> C1\n  P ---> C2', 0],
+  ] as const) expect([name, siblingRowSplit({ kind: 'flowchart', groups: [], nodes, edges } as unknown as RenderedLayout, source)]).toEqual([name, expected])
 })
 
 // A subgraph's authored direction is judged by its internal edges as drawn:

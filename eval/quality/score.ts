@@ -173,13 +173,12 @@ type Bus = (a: LayoutEdge, b: LayoutEdge) => boolean
  * crossed readings are real edges painted alike, so the bus they draw reads
  * only edges that exist (official flowchart.md#83's `A & B --> C & D`). Each
  * layout edge's paint is its authored edge's, resolved from the source by its
- * id as the edge operations resolve it. Undefined outside Flowchart, or when
- * the source does not parse; an edge that does not resolve to an authored
- * edge with its ends is never part of a bus. */
+ * id as the edge operations resolve it, from the graph `flowchartGraph` reads
+ * (the renderer's own parse where the typed body is opaque). Undefined outside
+ * Flowchart, or when the source does not parse; an edge that does not resolve
+ * to an authored edge with its ends is never part of a bus. */
 export function busPairs(layout: RenderedLayout, source = ''): Bus | undefined {
-  if (layout.kind !== 'flowchart' || !source) return undefined
-  const parsed = parseRegisteredMermaid(source)
-  const graph = parsed.ok && parsed.value.body.kind === 'flowchart' ? parsed.value.body.graph : undefined
+  const graph = layout.kind === 'flowchart' ? flowchartGraph(source) : undefined
   if (!graph) return undefined
   const authored = graph.edges.map((_, index) => positionedEdgeFromAuthored(graph, index, [], undefined))
   const indices = edgeSelectorIndices(graph.edges)
@@ -488,13 +487,9 @@ export function siblingRowSplit(layout: RenderedLayout, source = ''): number {
   if (!LAYERED.has(layout.kind)) return 0
   const extent = flowExtent(authoredDirection(source) ?? 'TB')
   const lengths = new Map<string, number>()
-  if (layout.kind === 'flowchart') {
-    const parsed = parseRegisteredMermaid(source)
-    const body = parsed.ok ? parsed.value.body : undefined
-    if (body?.kind === 'flowchart') for (const e of body.graph.edges) {
-      const key = `${e.source}->${e.target}`
-      lengths.set(key, Math.max(lengths.get(key) ?? 1, e.length ?? 1))
-    }
+  if (layout.kind === 'flowchart') for (const e of flowchartGraph(source)?.edges ?? []) {
+    const key = `${e.source}->${e.target}`
+    lengths.set(key, Math.max(lengths.get(key) ?? 1, e.length ?? 1))
   }
   const nodes = new Map(layout.nodes.map(node => [node.id, node]))
   const visible = layout.edges.filter(edge => edge.from !== edge.to && edge.visibility !== 'hidden' && nodes.has(edge.from) && nodes.has(edge.to))
