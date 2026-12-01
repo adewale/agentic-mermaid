@@ -296,8 +296,9 @@ describe('C4 measured pixel layout quality', () => {
   // xmiksay-396's gap between zone-2 and zone-1 was 588px for "Findings,
   // evidence metadata, ..." drawn at the canvas's left. A gap wider than the
   // base spacing holds a caption, a route or an arrowhead.
-  // (mermaid-7492's Mainframe now stands over the route that enters it from
-  // below, round the boundary's corner, so its gap is held from outside it.)
+  // (mermaid-7492's Mainframe stands over the run that enters it from below,
+  // 16px outside the boundary's wall, its port at the end of its face's
+  // middle half, so its gap is held from outside it.)
   test.each(['mermaid-v13-997'])('fixture/%s.mmd widens a gap only where a relationship is drawn in it', name => {
     const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === `fixture/${name}.mmd`)!.source)
     if (!parsed.ok) throw new Error('Expected structured C4 source')
@@ -344,20 +345,52 @@ describe('C4 measured pixel layout quality', () => {
   // crossing, and a step drawn straight once its two cards stand level, hold
   // the crossings and lower the bends.
   test.each([
-    ['c4:official-syntax/c4.md#0', 9.5, 1, 9],
-    ['c4:official-syntax/c4.md#4', 9.5, 0, 10],
-    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 83],
-    ['fixture/mermaid-7492.mmd', 11, 0, 6],
-  ] as const)('%s fitted to 1920 x 1080 draws its smallest text at %fpx or more, with at most %i crossings and %i bends', (id, size, crossings, bends) => {
+    ['c4:official-syntax/c4.md#0', 9.5, 1, 9, 'default'],
+    ['c4:official-syntax/c4.md#4', 9.5, 0, 10, 'default'],
+    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 83, 'default'],
+    ['fixture/mermaid-7492.mmd', 11, 0, 6, 'default'],
+    // Drawn straight once its cards close up, E-Mail System -> Customer's
+    // caption fits on the run beside its arrowhead but not at its middle.
+    ['fixture/mermaid-7492.mmd', 11, 0, 4, 'accessible-high-contrast'],
+  ] as const)('%s fitted to 1920 x 1080 draws its smallest text at %fpx or more, with at most %i crossings and %i bends in the %s look', (id, size, crossings, bends, look) => {
     const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
-    const tags = scanSvgStartTags(renderMermaidSVG(source)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
+    const options = look === 'default' ? {} : { style: [look] }
+    const tags = scanSvgStartTags(renderMermaidSVG(source, options)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
     const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
     expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1, 1920 / width, 1080 / height)).toBeGreaterThanOrEqual(size)
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('Expected structured C4 source')
-    const quality = measureQuality(layoutMermaid(parsed.value))
+    const quality = measureQuality(layoutMermaid(parsed.value, options))
     expect(quality.edgeCrossings).toBeLessThanOrEqual(crossings)
     expect(quality.routeGeometry!.bends).toBeLessThanOrEqual(bends)
+  })
+
+  // mermaid#7492: Web Application -> Mainframe enters Mainframe from below,
+  // up a run 16px outside the boundary's right wall. Compaction held that
+  // port at the face's centre, so Mainframe stood 228px from the E-mail
+  // system with nothing drawn between them (1244px canvas, 1204px before
+  // the drawing was compacted). A port alone on its face slides within the
+  // face's middle half, so Mainframe stands as near the E-mail system as
+  // that run lets it, and a lone port keeps where the routing put it where
+  // the room allows: Customer -> Single-Page App beside the boundary's
+  // title, not in the middle of its room.
+  test('a port alone on its face slides along it, so its card is not held apart by a run beside it (mermaid#7492)', () => {
+    const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === 'fixture/mermaid-7492.mmd')!.source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value), at = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    const mainframe = at('mainframe'), mail = at('mailSystem'), boundary = at('c1'), route = (from: string, to: string) => layout.edges.find(edge => edge.from === from && edge.to === to)!.path
+    const [portX, portY] = route('webApp', 'mainframe').at(-1)!
+    expect(portY).toBeCloseTo(mainframe.y + mainframe.h, 1)
+    expect(portX).toBeGreaterThanOrEqual(boundary.x + boundary.w + 16 - .01)
+    // Mainframe stands at the base spacing from the E-mail system, or as
+    // near it as its port's middle half reaches the run.
+    expect(Math.min(mainframe.x - mail.x - mail.w - 56, mainframe.x + mainframe.w * .75 - portX)).toBeCloseTo(0, 1)
+    expect(layout.bounds.w).toBeLessThan(1204)
+    // Customer -> Mainframe enters the middle of Mainframe's top face.
+    expect(route('customer', 'mainframe').at(-1)![0]).toBeCloseTo(mainframe.x + mainframe.w / 2, 1)
+    const title = layout.labels!.find(label => label.id === 'boundary-label:c1')!.bounds!, [spaX] = route('customer', 'spa')[0]!
+    expect(route('customer', 'spa')).toHaveLength(2)
+    expect(spaX - title.x - title.w).toBeCloseTo(12, 1)
   })
 
   // Compaction keeps the order of what is drawn, so a direction hint
