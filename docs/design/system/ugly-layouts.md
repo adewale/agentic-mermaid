@@ -160,6 +160,31 @@ the corners of that diagonal step were read from its ends rather than from
 the elbow it is painted with; `orthogonalPolyline` in `src/ascii/draw.ts` now
 turns the step into that elbow first, and every terminal render certifies.
 
+### Surface agreement (Flowchart groups)
+
+The SVG and terminal outputs lay out a diagram separately, and both cell
+certification and the glyph-grid check judge each output alone, so neither
+saw the two arrange a group differently. mermaid#7477's edgeless `Y`
+(`direction TB` or `LR`) was a 2×2 grid in SVG and, in the terminal, a row of
+B, C and D with A stranded below; pele#104's TB `1` was a column in SVG and a
+row in the terminal.
+
+| Finding | What it looks like | Detector |
+|---|---|---|
+| **group-arrangement-disagrees** (soft, ASCII and Unicode) | a Flowchart group's members arranged one way in the SVG and another in the terminal | `detectGroupArrangement`: for each pair of a group's direct node members, a row (apart along x only) in one output and a column (apart along y only) in the other, or opposite order along the group's flow axis (its own authored direction, else its nearest directed ancestor's, else the diagram's). Terminal extents are each node's owned cells. Order across the flow is not compared: each output minimises its own crossings. One finding per group |
+
+It is soft because the terminal is a projection with its own grid layout and
+the check does not say which output is wrong: in mermaid#660 the SVG draws
+`receive wage` before `work` against `earn`'s LR flow and the terminal does
+not; in the CI/CD Pipeline site sample the SVG draws Push Code below Tests
+Pass? and the terminal follows the flow. On 8ab6cbde3 it flags 8 groups in 5
+real diagrams (official Flowchart #99's RL `B1` and BT `B2`, reversed in the
+terminal; frankenmermaid#14's `CHANNELS`, a column in SVG and a row in the
+terminal, and `EDUCATION`; mermaid#2793's `t`, whose chain the terminal
+draws upward; mermaid#5094's `router` and `smartdns`; mermaid#660's `earn`)
+and that site sample, each in ASCII and Unicode: 20 of the audit's 61 soft
+findings, with 0 hard.
+
 ## Running the audit
 
 ```

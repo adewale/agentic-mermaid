@@ -199,6 +199,8 @@ from the layout and the source.
 |---|---|---|
 | `siblingRowSplit` | children of one parent drawn on different ranks for no structural reason (mermaid#6138: one of Store's four children pushed below its siblings) | Flowchart, State, Class, ER. Among one parent's children in the same group, drawn forward, with alike edges (same Flowchart length, all labelled or all unlabelled), a child is *free* when every other predecessor sits wholly before the first child rank. A parent counts once when a free child starts at or after the far edge of the first free child. A child that depends on a sibling has a predecessor at the child rank, so it may sit lower. |
 | `directionMismatch` | the authored direction (`LR`, `TB`, ...) is not the direction the flow is drawn in (`swimlane-beta LR` drawn down the page, with hand-offs running back against the flow) | Flowchart, State, Swimlane, with an explicit diagram direction. Judges edges outside cycles and outside own-direction subgraphs: an edge advances when its target starts at or after its source's far edge along the flow, runs backward when its target ends before its source starts, and is level otherwise. In Swimlane a level edge is a same-step hand-off straight across lanes, so only backward edges count: flagged when two run backward, or one does and advancing edges do not outnumber the rest. In the other families level and backward edges both count: flagged when at least two do not advance and they are not outnumbered, so one deliberate back-route (mermaid-8767) is not flagged. |
+| `groupDirection` | a subgraph's authored `direction` is not the way its own edges are drawn (mermaid#6438's `Group`, `direction TB` with C --> D --> E, drawn as a row in the parent's LR flow) | Flowchart subgraphs with an authored direction and at least one internal edge: both ends among the subgraph's recursive members (an edge to the subgraph itself is not one; `~~~` links are, since authors place members with them). An internal edge follows when its target starts at or after its source's far edge along the authored axis and sense, as `directionMismatch` reads an advancing edge; a target beside its source (a row for TB, a column for LR) or behind it does not. Edges inside a nested subgraph with its own direction are that subgraph's; an edge on a cycle of the subgraph's own internal edges is not judged. A subgraph counts when the edges that do not follow outnumber those that do. A subgraph with no internal edge is never judged, so the finding reads the drawing against the author's statement, not against the layout's rule for when a crossed subgraph keeps its direction. Where the typed body keeps the source opaque (Markdown strings), the renderer's own parse supplies the subgraphs |
+| `underGroupTitle` | a route runs level just under a group's title, inside the strip between its title band and its first member, and reads as underlining the title (mermaid#4619's dashed route out of its blank-titled `left`) | Any routed family: the predicate verify reports as `EDGE_UNDER_GROUP_TITLE` (`compactnessFindings` in `src/layout/compactness.ts`), over each group's projected title band; as in verify, a Swimlane lane's strip ends at the pool's first row. A route crossing the band edge to edge, which certification allows, is not one (the option-2 renders of mermaid#6066 and #2410 cross a band beside its title; `textOverMark` counts a route through the title text itself) |
 | `sprawl` | the drawing takes far more room than its boxes need: long detours, wide empty bands, captions far from their routes (mermaid#3856, #5060) | Flowchart, State, Class, ER, Swimlane with at least 3 nodes. *Spread* is the area of the box around everything drawn (canvas padding excluded) divided by the total node area. Flagged at 3x the family's corpus median or more (medians 5.6, 7.0, 3.3, 3.8, 7.2 in that family order, measured on the 638-diagram corpus); `quality:report` prints the ratio in its note column. 3x is above the 95th percentile of every family but State, where it separates the three outliers (3.1x to 5.1x) from the next (2.2x). |
 
 On the 647 real diagrams `quality:report` flags 30 with a finding of either
@@ -231,6 +233,36 @@ moved Risk register beside the zone-1 hub alone; a hub's child whose other
 predecessors sit on layers before the tree layers now moves with it (one
 crossing more, between two of Risk connector's own edges).
 
+`groupDirection` and `underGroupTitle` were added after research on subgraph
+`direction` found the scorer blind to both. Without a finding for an ignored
+direction, flattening each crossed directed subgraph into the parent's flow
+(Mermaid's rule) scored better on 11 of 18 changed issue diagrams purely from
+fewer bends, while for 11 of the 14 with a clear stated intent it drew what
+the author reported as the bug (mermaid#6438, #6066, #2410, #4738). Both are
+placement findings, so they now outrank the bends that rule saves. On
+8ab6cbde3, `quality:report` flags 13 of 649 real diagrams, none by either new
+finding: `groupDirection` judges 13 subgraphs in 6 Flowcharts and each
+follows its direction; `underGroupTitle` counts 0, as verify does. On the
+research corpus (54 issue diagrams and 4 fixtures with subgraph directions)
+`groupDirection` flags no diagram as written and all 18 option-2 renders
+that drop a direction from a subgraph with internal edges; `underGroupTitle`
+counts mermaid#4619 as written and the option-2 renders of frankenmermaid#14
+and zombie-mermaid#445.
+
+**A ranking observation, not acted on.** On frankenmermaid#14 and
+mermaid-rs-renderer#152, the option-2 render removes the sprawl
+(frankenmermaid#14) or 9 crossings and a `siblingRowSplit` (rs-renderer#152)
+but draws 2 shared runs or 3 border runs, and `quality:impact` ranks it worse
+because misleading findings come first. To the eye rs-renderer#152's option-2
+render is the cleaner drawing. The ranking stays: two diagrams from one
+experiment do not outweigh mermaid#7822, where 32 fewer crossings were not
+worth 11 shared runs, and a contact the router draws is better removed by the
+router than forgiven by the ranking. With
+`groupDirection`, both option-2 renders also carry a placement finding (2 and
+1). If more real diagrams show a few contacts outranking a large crossing or
+sprawl reduction that a reader prefers, the case for weighing misleading
+findings by count against crossings should be made on those diagrams.
+
 ## 4. Tools
 
 | Command | Question it answers | When |
@@ -238,7 +270,7 @@ crossing more, between two of Risk connector's own edges).
 | `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look? | Start of any quality work: pick targets from this list, not from generated graphs. |
 | `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
-| `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
+| `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. Soft findings include a Flowchart group the terminal arranges differently from the SVG (`group-arrangement-disagrees`: 8 groups in 5 real diagrams on 8ab6cbde3; [ugly-layouts.md](../design/system/ugly-layouts.md#surface-agreement-flowchart-groups)). | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
 | `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |
 | `bun run layout:gate --base <rev> --balanced` | Did the objective improve or regress, per input, against the base, with timing? | Per PR, in CI. Real inputs are judged; robustness inputs break only on hard losses, and their objective moves are listed for information. |
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
