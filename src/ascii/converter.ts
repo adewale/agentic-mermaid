@@ -10,7 +10,7 @@ import { OccupancyMap } from './occupancy.ts'
 // ============================================================================
 
 import type { Direction, MermaidGraph, MermaidSubgraph } from '../types.ts'
-import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
+import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from '../flowchart/subgraph-direction.ts'
 import type {
   AsciiGraph, AsciiNode, AsciiEdge, AsciiSubgraph, AsciiConfig,
 } from './types.ts'
@@ -70,10 +70,11 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
 
   // Convert subgraphs recursively
   const subgraphs: AsciiSubgraph[] = []
-  const directions = resolvedSubgraphDirections(parsed)
+  const directions = resolvedSubgraphDirections(parsed), linedUp = subgraphsLiningUpMembers(parsed)
   for (const mSg of parsed.subgraphs) {
     convertSubgraph(mSg, null, nodeMap, subgraphs, directions, parsed.direction)
   }
+  for (const group of subgraphs) if (linedUp.has(group.id)) group.linesUp = true
   for (const group of subgraphs) group.name = wrapText(group.name, width).join('\n')
 
   // Deduplicate subgraph node membership to match Go parser behavior.

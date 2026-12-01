@@ -82,6 +82,28 @@ export function resolvedSubgraphDirections(graph: MermaidGraph): Map<string, Dir
   return out
 }
 
+/**
+ * The subgraphs that line their members up along their own direction, in
+ * source order (reversed for RL and BT): a subgraph with its own `direction`
+ * and no child subgraph whose two or more members no link has an end at (a
+ * link to the subgraph id itself has none). Members no link touches share no
+ * rank, so the direction can only mean the line they form: mermaid#7477's
+ * `direction TB` is a column and `direction LR` a row, and pele#104's TB
+ * pair a column. Both layouts (SVG and terminal) read it, from
+ * flowchartLayoutGraph's graph for a flowchart.
+ */
+export function subgraphsLiningUpMembers(graph: MermaidGraph): Set<string> {
+  const linked = new Set<string>()
+  for (const edge of graph.edges) { linked.add(edge.source); linked.add(edge.target) }
+  const out = new Set<string>()
+  const visit = (sg: MermaidSubgraph) => {
+    if (sg.direction !== undefined && sg.children.length === 0 && sg.nodeIds.length >= 2 && !sg.nodeIds.some(id => linked.has(id))) out.add(sg.id)
+    for (const child of sg.children) visit(child)
+  }
+  for (const sg of graph.subgraphs) visit(sg)
+  return out
+}
+
 /** The graph both flowchart layouts (SVG and terminal) read: the parsed
  * graph, with the directions subgraphsFollowingParentDirection names
  * removed, so those subgraphs inherit their parent's. The parsed graph is

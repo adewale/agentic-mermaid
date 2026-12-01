@@ -15,6 +15,8 @@ import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout, hardViolations, onShapeOutline } from '../layout-rubric.ts'
 import { parseMermaid as parseGraph } from '../parser.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { flowchartLayoutGraph, resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import { detectGroupArrangement } from '../../eval/ugly-detector/detect.ts'
@@ -383,6 +385,7 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
 // other, or ordered oppositely along the group's flow (detectGroupArrangement,
 // the audit's `group-arrangement-disagrees`).
 describe('the terminal arranges a group\'s members as the SVG layout does', () => {
+  const fixture = (name: string) => readFileSync(join(import.meta.dir, '..', '..', 'eval', 'layout-compare', 'fixtures', name), 'utf8')
   const official = (id: string) => extractOfficialCorpus().find(fence => fence.id === id)!.source
   // `svg`: members in this order along an axis in the SVG layout.
   const cases: Array<{ name: string; source: () => string; svg?: Array<{ axis: 'x' | 'y'; order: string[] }> }> = [
@@ -400,6 +403,26 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       name: 'a nested subgraph inherits a reversed direction',
       source: () => 'flowchart TB\n  subgraph P\n    direction RL\n    subgraph C\n      a --> b\n    end\n    p --> q\n  end',
       svg: [{ axis: 'x', order: ['b', 'a'] }, { axis: 'x', order: ['q', 'p'] }],
+    },
+    {
+      name: 'mermaid#7477 (TB): members no link touches form a column',
+      source: () => fixture('mermaid-7477-tb.mmd'),
+      svg: [{ axis: 'y', order: ['A', 'B', 'C', 'D'] }],
+    },
+    {
+      name: 'mermaid#7477 (LR): members no link touches form a row',
+      source: () => fixture('mermaid-7477-lr.mmd'),
+      svg: [{ axis: 'x', order: ['A', 'B', 'C', 'D'] }],
+    },
+    {
+      name: 'pele#104: a TB pair no link touches is a column',
+      source: () => fixture('pele-104.mmd'),
+      svg: [{ axis: 'y', order: ['a', 'b'] }],
+    },
+    {
+      name: 'members no link touches line up against a reversed direction',
+      source: () => 'flowchart LR\n  subgraph S\n    direction BT\n    a\n    b\n    c\n  end',
+      svg: [{ axis: 'y', order: ['c', 'b', 'a'] }],
     },
   ]
 

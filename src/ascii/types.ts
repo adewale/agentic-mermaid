@@ -186,6 +186,9 @@ export interface AsciiSubgraph {
    * and its parent's is not, or the reverse: placement lays every subgraph
    * forward and then reflects its cells along these axes. */
   reflect?: { readonly x: boolean; readonly y: boolean }
+  /** Members are lined up along `direction` in source order
+   * (subgraphsLiningUpMembers). */
+  linesUp?: true
   /** State-only synthetic parallel region; drawn as a dashed separator, not a frame. */
   concurrencyRegion?: true
 }

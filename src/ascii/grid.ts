@@ -696,6 +696,7 @@ interface GridPlacement {
  */
 function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, number>): GridPlacement {
   const dir = graph.config.graphDirection
+  const links = placementLinks(graph)
   // Sparse level tracker — levels grow by 4 per generation, so a fixed-size
   // array would run out on deep chains (a ~25-node chain already reaches
   // level 100) and the resulting `undefined` positions turned into NaN grid
@@ -730,7 +731,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
       initialRoots.push(node)
     }
     nodesFound.add(node.name)
-    for (const child of getChildren(graph, node)) {
+    for (const child of getChildren(links, node)) {
       nodesFound.add(child.name)
     }
   }
@@ -760,7 +761,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   let hasSubgraphRootsWithEdges = false
   for (const node of rootNodes) {
     if (isNodeInAnySubgraph(graph, node)) {
-      if (getChildren(graph, node).length > 0) hasSubgraphRootsWithEdges = true
+      if (getChildren(links, node).length > 0) hasSubgraphRootsWithEdges = true
     } else {
       hasExternalRoots = true
     }
@@ -783,7 +784,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // stable, so declaration order survives within each group and graphs
   // without shared targets are unaffected.
   const rootGroupKey = (n: AsciiNode): string => {
-    const kids = getChildren(graph, n)
+    const kids = getChildren(links, n)
     return kids.length > 0 ? kids[0]!.name : `__ungrouped__${n.name}`
   }
   const rootGroupOrder = new Map<string, number>()
@@ -804,7 +805,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // instead of being parked at the level of whichever parent places first
   // (which made later parents' edges run backward — issue #25 criterion 1).
   const forwardParents = new Map<string, Array<typeof graph.nodes[number]>>()
-  for (const edge of graph.edges) {
+  for (const edge of links) {
     // Skip self-loops: a node is not its own fan-in source (issues #68/#69).
     if (edge.from.name === edge.to.name) continue
     if (edge.routeClass !== 'primary-forward') continue
@@ -850,7 +851,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
       if (node.gridCoord === null) continue  // skip unplaced nodes
       const gc = node.gridCoord
 
-      for (const edge of getEdgesFromNode(graph, node)) {
+      for (const edge of getEdgesFromNode(links, node)) {
         const child = edge.to
         if (child.gridCoord !== null) continue // already placed
         // Longest-path layering: wait until every forward parent is placed,
@@ -1202,12 +1203,27 @@ function shareSiblingEdgeTrunks(graph: AsciiGraph): void {
 // Graph traversal helpers
 // ============================================================================
 
-/** Get all edges originating from a node. */
-function getEdgesFromNode(graph: AsciiGraph, node: AsciiNode): AsciiGraph['edges'] {
-  return graph.edges.filter(e => e.from.name === node.name)
+/** A link placement follows: an edge, or a placement-only link. */
+type PlacementLink = Pick<AsciiEdge, 'from' | 'to' | 'routeClass' | 'fromSubgraph' | 'toSubgraph'>
+
+/** The graph's edges, then a placement-only link from each member of a
+ * subgraph that lines its members up (subgraphsLiningUpMembers) to the next,
+ * so placement lays them along the subgraph's direction as an internal chain
+ * would; they are neither routed nor drawn. */
+function placementLinks(graph: AsciiGraph): PlacementLink[] {
+  const links: PlacementLink[] = [...graph.edges]
+  for (const group of graph.subgraphs) if (group.linesUp) {
+    for (let i = 1; i < group.nodes.length; i++) links.push({ from: group.nodes[i - 1]!, to: group.nodes[i]!, routeClass: 'primary-forward', fromSubgraph: undefined, toSubgraph: undefined })
+  }
+  return links
 }
 
-/** Get all direct children of a node (targets of outgoing edges). */
-function getChildren(graph: AsciiGraph, node: AsciiNode): AsciiNode[] {
-  return getEdgesFromNode(graph, node).map(e => e.to)
+/** Get all links originating from a node. */
+function getEdgesFromNode(links: readonly PlacementLink[], node: AsciiNode): PlacementLink[] {
+  return links.filter(e => e.from.name === node.name)
+}
+
+/** Get all direct children of a node (targets of outgoing links). */
+function getChildren(links: readonly PlacementLink[], node: AsciiNode): AsciiNode[] {
+  return getEdgesFromNode(links, node).map(e => e.to)
 }

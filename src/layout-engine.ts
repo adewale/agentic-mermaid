@@ -35,7 +35,7 @@ import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
-import { resolvedSubgraphDirections } from './flowchart/subgraph-direction.ts'
+import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
 import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRect, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
@@ -646,12 +646,12 @@ function mermaidToElk(
   const useSourceAwareChildOrder = !opts.preserveSubgraphChildOrder
 
   const topLevelSubgraphs = new Map(graph.subgraphs.map(sg => [sg.id, sg]))
-  const directions = resolvedSubgraphDirections(graph)
+  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpMembers(graph)
   const rootOrder = rootChildOrder(graph, subgraphNodeIds, subgraphIds, nodeToRootSubgraph, Boolean(opts.preserveSubgraphChildOrder))
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions))
+      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp))
       continue
     }
     const node = graph.nodes.get(id)
@@ -1054,6 +1054,7 @@ function subgraphToElk(
   balancingLabels: Map<number, BalancingLabel>,
   separateHierarchy: boolean,
   directions: ReadonlyMap<string, Direction>,
+  linedUp: ReadonlySet<string>,
 ): ElkGraphNode {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
@@ -1084,6 +1085,16 @@ function subgraphToElk(
   // SEPARATE scopes are independent ELK runs; direction is not inherited.
   if (sg.direction || separateHierarchy) {
     layoutOptions['elk.direction'] = directionToElk(effectiveDirection)
+  }
+  // Members no link touches line up along the direction in source order
+  // (subgraphsLiningUpMembers), not ELK's packing of separate components
+  // into rows by aspect ratio: one layer across the perpendicular flow,
+  // in model order.
+  const linesUp = linedUp.has(sg.id)
+  if (linesUp) {
+    layoutOptions['elk.direction'] = effectiveDirection === 'LR' || effectiveDirection === 'RL' ? 'DOWN' : 'RIGHT'
+    layoutOptions['elk.separateConnectedComponents'] = 'false'
+    layoutOptions['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'true'
   }
 
   // The header title is drawn from the group's left edge, so a group narrower
@@ -1137,7 +1148,8 @@ function subgraphToElk(
   // Add direct child nodes using the same source-aware ordering within the group
   // for flowchart-like graphs; architecture keeps parser order for stable
   // group-boundary routing.
-  const childNodeOrder = useSourceAwareOrder ? sourceAwareNodeOrder(sg.nodeIds, graph.edges) : sg.nodeIds
+  const childNodeOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...sg.nodeIds].reverse() : sg.nodeIds)
+    : useSourceAwareOrder ? sourceAwareNodeOrder(sg.nodeIds, graph.edges) : sg.nodeIds
   for (const nodeId of childNodeOrder) {
     const node = graph.nodes.get(nodeId)
     if (node) {
@@ -1155,7 +1167,7 @@ function subgraphToElk(
 
   // Add nested subgraphs recursively
   for (const child of sg.children) {
-    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions))
+    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp))
   }
 
   // Add internal edges (edges where both endpoints are in this subgraph)
