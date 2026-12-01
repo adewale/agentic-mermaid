@@ -70,12 +70,14 @@ test('ink between unrelated routes misleads unless it reads only real edges pain
 // drawn as a row, as Mermaid's rule for a crossed subgraph draws it, does not
 // follow; neither does a column drawn upward. A nested subgraph's own
 // direction judges its own edges, an edge on a cycle of internal edges is
-// not judged, and a subgraph without an internal edge is never judged.
+// not judged, and a subgraph without an internal edge is never judged. A
+// State composite's `direction` is read the same way (official State #17).
 test('a subgraph direction is followed when its internal edges advance along it', () => {
   const at = (id: string, x: number, y: number) => ({ id, x, y, w: 40, h: 20 })
   const edge = (from: string, to: string) => ({ id: `${from}->${to}`, from, to, path: [] })
   const column = [at('C', 0, 0), at('D', 0, 50), at('E', 0, 100)], row = [at('C', 0, 0), at('D', 60, 0), at('E', 120, 0)]
   const group = (direction: string, body: string) => `flowchart LR\n  A --> C\n  subgraph G\n    direction ${direction}\n${body}\n  end\n  E --> F`
+  const composite = (direction: string) => `stateDiagram-v2\n  A --> G\n  state G {\n    direction ${direction}\n    C --> D\n    D --> E\n  }\n  G --> F`
   const chain = [edge('C', 'D'), edge('D', 'E')]
   for (const [name, source, nodes, edges, expected] of [
     ['TB drawn as a column', group('TB', '    C --> D --> E'), column, chain, 0],
@@ -91,8 +93,10 @@ test('a subgraph direction is followed when its internal edges advance along it'
       [at('C', 0, 0), at('D', 0, 50), at('D2', 0, 100), at('E', 60, 100)], [edge('C', 'D'), edge('D', 'D2'), edge('D2', 'E')], 0],
     ['a nested LR subgraph drawn as a column', group('TB', '    C --> D\n    subgraph H\n      direction LR\n      D2 --> E\n    end\n    D --> D2'),
       [at('C', 0, 0), at('D', 0, 50), at('D2', 0, 100), at('E', 0, 150)], [edge('C', 'D'), edge('D', 'D2'), edge('D2', 'E')], 1],
+    ['an LR State composite drawn as a row', composite('LR'), row, chain, 0],
+    ['an LR State composite drawn as a column', composite('LR'), column, chain, 1],
   ] as const) {
-    const layout = { kind: 'flowchart', groups: [], nodes, edges } as unknown as RenderedLayout
+    const layout = { kind: source.startsWith('stateDiagram') ? 'state' : 'flowchart', groups: [], nodes, edges } as unknown as RenderedLayout
     expect([name, groupDirection(layout, source)]).toEqual([name, expected])
   }
 })

@@ -690,9 +690,11 @@ export function authoredOrderReversed(layout: RenderedLayout, source = ''): numb
   }).length
 }
 
-/** The Flowchart graph a source draws: its typed body, or, where the typed
- * body keeps the source opaque (Markdown strings, for one), the renderer's own
- * parse of it. Undefined when neither reads a Flowchart. */
+/** The graph a Flowchart or State source draws: a Flowchart's typed body,
+ * or, where the typed body keeps the source opaque (Markdown strings, for
+ * one) or is not a Flowchart's, the renderer's own parse of it, whose
+ * subgraphs are a State diagram's composites and concurrency regions.
+ * Undefined when neither parses. */
 export function flowchartGraph(source: string): MermaidGraph | undefined {
   if (!source) return undefined
   const parsed = parseRegisteredMermaid(source)
@@ -700,8 +702,9 @@ export function flowchartGraph(source: string): MermaidGraph | undefined {
   try { return parseMermaid(source.replace(/\r\n/g, '\n').replace(/^\s*---\n[\s\S]*?\n---\n/, '')) } catch { return undefined }
 }
 
-/** Flowchart subgraphs with an authored `direction` whose internal edges are
- * drawn mostly against it. An internal edge joins two of the subgraph's
+/** Flowchart subgraphs and State composites with an authored `direction`
+ * whose internal edges are drawn mostly against it (official State #17's
+ * `B`, LR with a --> b). An internal edge joins two of the subgraph's
  * recursive members (an edge to the subgraph itself is not one; `~~~` links
  * count, since authors place members with them). It follows the direction
  * when its target starts at or after its source's far edge along the authored
@@ -716,7 +719,7 @@ export function flowchartGraph(source: string): MermaidGraph | undefined {
  * this reads the drawing against the author's statement, not against the
  * layout's own rule for when to honour it. */
 export function groupDirection(layout: RenderedLayout, source = ''): number {
-  const graph = layout.kind === 'flowchart' ? flowchartGraph(source) : undefined
+  const graph = layout.kind === 'flowchart' || layout.kind === 'state' ? flowchartGraph(source) : undefined
   if (!graph) return 0
   type Subgraph = typeof graph.subgraphs[number]
   const boxes = new Map<string, Box>([...layout.groups, ...layout.nodes].map(box => [box.id, box]))
