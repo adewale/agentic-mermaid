@@ -76,7 +76,7 @@
     "gantt": {
       "requests": 32,
       "raw": 689000,
-      "gzip": 222000,
+      "gzip": 234000,
       "brotli": 200000
     },
     "mindmap": {
