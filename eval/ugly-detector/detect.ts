@@ -430,3 +430,53 @@ export function detectAscii(ascii: string, regions: AsciiRegion[], options: { us
   }
   return sortByImpact(out)
 }
+
+/** A group as the graphical layout draws it: its direct node members and the
+ * axis its flow runs along (its own authored direction, else its nearest
+ * directed ancestor's, else the diagram's). */
+export interface ArrangedGroup { id: string; members: readonly string[]; horizontal: boolean }
+type Extent = { x0: number; x1: number; y0: number; y1: number }
+
+/** Order of two extents along x and y: -1 when the first ends before the
+ * second starts, 1 when it starts after the second ends, 0 when they overlap. */
+const order = (a: Extent, b: Extent): [number, number] => [a.x1 <= b.x0 ? -1 : b.x1 <= a.x0 ? 1 : 0, a.y1 <= b.y0 ? -1 : b.y1 <= a.y0 ? 1 : 0]
+
+/** Groups whose members the terminal render arranges differently from the
+ * graphical layout. A pair of direct members disagrees when one output sets
+ * them side by side in a row and the other stacks them in a column, or when
+ * the two outputs order them oppositely along the group's flow axis (mermaid
+ * #7477's TB group drawn as a 2×2 grid in SVG and as a row with A stranded
+ * below in the terminal; pele#104's TB group a column in SVG, a row in the
+ * terminal; official flowchart.md#99's RL and BT subgraphs reversed in the
+ * terminal). Order across the flow is not compared: each output minimises
+ * its own crossings and may order a rank's members differently. A terminal
+ * node's extent is its owned cells (its label cells when it owns none). One
+ * finding per group, soft: the terminal is a projection with its own grid
+ * layout, and neither output is shown to be the wrong one (mermaid#660's
+ * SVG draws `receive wage` before `work` against its LR flow; the terminal
+ * does not). */
+export function detectGroupArrangement(layout: { nodes: readonly { id: string; x: number; y: number; w: number; h: number }[] }, groups: readonly ArrangedGroup[], regions: readonly AsciiRegion[]): Finding[] {
+  const drawn = new Map<string, Extent>(layout.nodes.map(node => [node.id, { x0: node.x, x1: node.x + node.w, y0: node.y, y1: node.y + node.h }]))
+  const cells = new Map<string, Extent>()
+  for (const region of regions) {
+    if (region.kind !== 'node') continue
+    const spans = region.ownedCellSpans ?? []
+    cells.set(region.id, spans.length
+      ? { x0: Math.min(...spans.map(span => span.start)), x1: Math.max(...spans.map(span => span.end)), y0: Math.min(...spans.map(span => span.row)), y1: Math.max(...spans.map(span => span.row)) + 1 }
+      : { x0: region.canvasColStart, x1: region.canvasColEnd, y0: region.canvasRow, y1: region.canvasRow + (region.rowSpan ?? 1) })
+  }
+  const out: Finding[] = []
+  for (const group of groups) {
+    const members = group.members.filter(id => drawn.has(id) && cells.has(id))
+    const pairs: string[] = []
+    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+      const a = members[i]!, b = members[j]!
+      const [sx, sy] = order(drawn.get(a)!, drawn.get(b)!), [tx, ty] = order(cells.get(a)!, cells.get(b)!)
+      const row = (x: number, y: number) => x !== 0 && y === 0, column = (x: number, y: number) => x === 0 && y !== 0
+      if ((row(sx, sy) && column(tx, ty)) || (column(sx, sy) && row(tx, ty))) pairs.push(`${a}/${b} a ${row(sx, sy) ? 'row' : 'column'} in SVG, a ${row(tx, ty) ? 'row' : 'column'} in the terminal`)
+      else if (group.horizontal ? sx * tx < 0 : sy * ty < 0) pairs.push(`${a}/${b} in opposite order along the flow`)
+    }
+    if (pairs.length) out.push({ kind: 'group-arrangement-disagrees', severity: 'soft', detail: `${group.id}: ${pairs.length} of ${members.length * (members.length - 1) / 2} member pairs arranged differently from the SVG (${pairs[0]})` })
+  }
+  return out
+}

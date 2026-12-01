@@ -36,11 +36,11 @@ import { contactSheetScenarios } from '../visual-rubric/scenarios.ts'
 import { trackedExamples } from '../heuristic-tracker/catalog.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'
-import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, detectPngWarnings, detectTerminalCertification, type Finding } from './detect.ts'
+import { detect, parseSvg, detectPngPixels, detectAscii, detectText, detectPaintCertification, detectPngWarnings, detectTerminalCertification, detectGroupArrangement, type ArrangedGroup, type Finding } from './detect.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
-import { ownBorderRuns } from '../quality/score.ts'
+import { flowchartGraph, ownBorderRuns } from '../quality/score.ts'
 import { issueUrl } from '../quality/real-diagrams.ts'
 import { inferBackend, resolveStyleStack } from '../../src/scene/style-registry.ts'
 
@@ -179,7 +179,7 @@ export interface Result {
   terminalCertification?: 'passed' | 'failed' | 'unverified'
 }
 
-function inspectRenderedLayout(source: string, look?: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string } {
+function inspectRenderedLayout(source: string, look?: string): { admission?: StructuralAdmission; findings: Finding[]; error?: string; layout?: ReturnType<typeof layoutMermaid> } {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) return { findings: [], error: parsed.error.map(error => error.message).join('; ') }
   let layout: ReturnType<typeof layoutMermaid>
@@ -218,7 +218,23 @@ function inspectRenderedLayout(source: string, look?: string): { admission?: Str
   return {
     admission: { source: 'rendered-layout', nodes: layout.nodes.length, edges: layout.edges.length, groups: layout.groups.length },
     findings,
+    layout,
   }
+}
+
+/** A Flowchart layout's groups with the axis each one's flow runs along: its
+ * own authored direction, else its nearest directed ancestor's, else the
+ * diagram's. Empty outside Flowchart. */
+function arrangedGroups(layout: ReturnType<typeof layoutMermaid> | undefined, source: string): ArrangedGroup[] {
+  const graph = layout?.kind === 'flowchart' ? flowchartGraph(source) : undefined
+  if (!graph) return []
+  const directions = new Map<string, string>()
+  const visit = (subgraph: typeof graph.subgraphs[number], inherited: string): void => {
+    directions.set(subgraph.id, subgraph.direction ?? inherited)
+    for (const child of subgraph.children) visit(child, subgraph.direction ?? inherited)
+  }
+  for (const subgraph of graph.subgraphs) visit(subgraph, graph.direction)
+  return layout!.groups.map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))
 }
 
 /** Rasterizes one diagram in its look through the real PNG path and reads
@@ -326,7 +342,8 @@ export function auditOne(d: Diagram, outputs: readonly AuditOutput[] = DEFAULT_O
       if (failure) res.push({ d, format, findings: [], error: failure.message })
       else if (!ascii.trim()) res.push({ d, format, findings: [], error: 'Terminal renderer returned empty output without a failure diagnostic' })
       else {
-        const findings = detectAscii(ascii, regions, { useAscii: format === 'ascii' })
+        // The terminal arranges a Flowchart group's members as the SVG does.
+        const findings = [...detectAscii(ascii, regions, { useAscii: format === 'ascii' }), ...structure.layout ? detectGroupArrangement(structure.layout, arrangedGroups(structure.layout, d.source), regions) : []]
         // The metadata render does not return its cell certification; the
         // public receipt render does, for the same bytes when layout is
         // deterministic, which the certificate's output digest confirms.

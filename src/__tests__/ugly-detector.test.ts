@@ -2,7 +2,7 @@
 // (eval/ugly-detector/detect.ts, specified by docs/design/system/ugly-layouts.md).
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { detect, detectAscii, detectPaintCertification, detectPngWarnings, detectSvg, detectTerminalCertification, detectText } from '../../eval/ugly-detector/detect.ts'
+import { detect, detectAscii, detectGroupArrangement, detectPaintCertification, detectPngWarnings, detectSvg, detectTerminalCertification, detectText } from '../../eval/ugly-detector/detect.ts'
 import { auditOne, auditPng } from '../../eval/ugly-detector/audit.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi } from '../../eval/shared/painted-text.ts'
@@ -147,6 +147,28 @@ describe('rendered output has no ugly-layout defects', () => {
           expect.objectContaining({ kind: 'ascii-label-corrupted', severity: 'hard' }),
         ])
       }
+    }
+  })
+
+  // The SVG and terminal outputs arranged mermaid#7477's edgeless `Y`
+  // (direction TB or LR) as a 2×2 grid and as a row of B, C, D with A
+  // stranded below, and pele#104's TB `1` as a column and as a row. Members
+  // a rank orders differently across the flow (each output minimises its own
+  // crossings) agree.
+  test('the terminal arranging a group\'s members differently from the SVG is a soft finding', () => {
+    const box = (id: string, x: number, y: number) => ({ id, x, y, w: 60, h: 37 })
+    const cells = (id: string, column: number, row: number) => ({ kind: 'node', id, canvasRow: row + 2, canvasColStart: column + 2, canvasColEnd: column + 3, ownedCellSpans: [0, 1, 2, 3, 4].map(r => ({ row: row + r, start: column, end: column + 5 })) })
+    const grid = [box('A', 56, 169), box('B', 136, 169), box('C', 56, 226), box('D', 136, 226)]
+    const stranded = [cells('A', 14, 19), cells('B', 24, 4), cells('C', 34, 4), cells('D', 44, 4)]
+    for (const [name, nodes, regions, horizontal, expected] of [
+      ['mermaid#7477 TB', grid, stranded, false, 'Y: 3 of 6 member pairs arranged differently from the SVG (A/C in opposite order along the flow)'],
+      ['mermaid#7477 LR', grid, stranded, true, 'Y: 2 of 6 member pairs arranged differently from the SVG (B/C in opposite order along the flow)'],
+      ['pele#104 TB', [box('A', 56, 84), box('B', 56, 141)], [cells('A', 2, 4), cells('B', 12, 4)], false, 'Y: 1 of 1 member pairs arranged differently from the SVG (A/B a column in SVG, a row in the terminal)'],
+      ['a column in both', [box('A', 56, 84), box('B', 56, 141)], [cells('A', 2, 4), cells('B', 2, 12)], false, undefined],
+      ['a rank ordered differently across the flow', [box('A', 56, 84), box('B', 136, 84)], [cells('A', 12, 4), cells('B', 2, 4)], false, undefined],
+    ] as const) {
+      const found = detectGroupArrangement({ nodes }, [{ id: 'Y', members: nodes.map(node => node.id), horizontal }], regions)
+      expect([name, found]).toEqual([name, expected ? [{ kind: 'group-arrangement-disagrees', severity: 'soft', detail: expected }] : []])
     }
   })
 

@@ -615,7 +615,7 @@ export function directionMismatch(layout: RenderedLayout, source = ''): number {
 /** The Flowchart graph a source draws: its typed body, or, where the typed
  * body keeps the source opaque (Markdown strings, for one), the renderer's own
  * parse of it. Undefined when neither reads a Flowchart. */
-function flowchartGraph(source: string): MermaidGraph | undefined {
+export function flowchartGraph(source: string): MermaidGraph | undefined {
   if (!source) return undefined
   const parsed = parseRegisteredMermaid(source)
   if (parsed.ok && parsed.value.body.kind === 'flowchart') return parsed.value.body.graph
