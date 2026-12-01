@@ -25,16 +25,12 @@ export const EMOJI_SEQUENCE_JOINER = /[\u200d\u20e3\u{1f1e6}-\u{1f1ff}\u{1f3fb}-
 // joiner (1 U+200D) is text, as is a keycap without U+FE0F (# U+20E3,
 // unqualified in emoji-test.txt and drawn by a terminal as `#` with an
 // enclosing mark).
-const MODIFIER_SEQUENCE = '\\p{Emoji_Modifier_Base}\\p{Emoji_Modifier}'
-const QUALIFIED = `(?:${MODIFIER_SEQUENCE}|\\p{Emoji_Presentation}\\ufe0f?|\\p{Emoji}\\ufe0f)`
-const ZWJ_ELEMENT = `(?:${MODIFIER_SEQUENCE}|\\p{Emoji}\\ufe0f?)`
-const EMOJI_SEQUENCE = new RegExp(`^(?:${[
-  '[0-9#*]\\ufe0f\\u20e3',
-  '\\p{Regional_Indicator}{2}',
-  MODIFIER_SEQUENCE,
-  `${QUALIFIED}[\\u{e0020}-\\u{e007e}]+\\u{e007f}`,
-  `${QUALIFIED}(?:\\u200d${ZWJ_ELEMENT})+`,
-].join('|')})$`, 'u')
+// Alternatives in order: a keycap, a flag, a modifier sequence, then a
+// qualified emoji (a modifier sequence, an Emoji_Presentation code point with
+// an optional U+FE0F, or any emoji with U+FE0F) followed by a tag run or by
+// ZWJ elements (each a modifier sequence or an emoji with an optional U+FE0F).
+// One literal: the rule is a constant, so it is not assembled at run time.
+const EMOJI_SEQUENCE = /^(?:[0-9#*]\ufe0f\u20e3|\p{Regional_Indicator}{2}|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|\p{Emoji_Presentation}\ufe0f?|\p{Emoji}\ufe0f)(?:[\u{e0020}-\u{e007e}]+\u{e007f}|(?:\u200d(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|\p{Emoji}\ufe0f?))+))$/u
 
 /** One extended grapheme cluster that draws as a single emoji: a keycap
  * (1️⃣), a flag (🇳🇬), a modifier sequence (👍🏽), a tag sequence (🏴󠁧󠁢󠁳󠁣󠁴󠁿) or a ZWJ
