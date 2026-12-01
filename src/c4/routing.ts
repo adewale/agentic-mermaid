@@ -6,7 +6,7 @@ import type { planC4Identity } from './identity.ts'
 import type { C4Box } from './placement.ts'
 import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-contracts.ts'
 import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterBox, type RouterDirection, type RouterPort } from '../layout/orthogonal-router.ts'
-import { calculatePathMidpoint } from '../layout/geometry.ts'
+import { calculatePathMidpoint, orthogonalRunsCross } from '../layout/geometry.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
 import { denseLabelSeats } from '../layout/label-seat-search.ts'
 
@@ -215,8 +215,15 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     gutters.x.push((frame.x + Math.min(...inside.map(item => item.x))) / 2, (x1 + Math.max(...inside.map(item => item.x + item.width))) / 2)
     gutters.y.push((frame.y + (frame.headerHeight ?? 0) + Math.min(...inside.map(item => item.y))) / 2, (y1 + Math.max(...inside.map(item => item.y + item.height))) / 2)
   }
-  const drawn: (readonly [Point, Point])[] = []
+  // The runs already drawn, and the relationship each belongs to.
+  const drawn: (readonly [Point, Point])[] = [], drawnBy: number[] = []
   const crossings = { segments: drawn, cost: CROSSING }
+  // How often a route's runs cross each relationship already drawn.
+  const crossingsBy = (points: readonly Point[]) => {
+    const count = new Map<number, number>()
+    for (let at = 0; at + 1 < points.length; at++) drawn.forEach(([c, d], k) => { if (orthogonalRunsCross(points[at]!, points[at + 1]!, c, d)) count.set(drawnBy[k]!, (count.get(drawnBy[k]!) ?? 0) + 1) })
+    return count
+  }
   const keepOff = (segments: readonly (readonly [Point, Point])[]) => ({ segments, separation: 8, gap: 16 })
   const counts = new Map<string, number>()
   // The header of a boundary holding exactly one end is crossed, not
@@ -409,19 +416,21 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // (mermaid-v13#1177). A relationship that is alone on both faces moves
     // its two ends along them, within the middle half of each, to one
     // straight run, where that run keeps the rules its route was searched
-    // under.
+    // under and crosses no relationship more often than its route did.
     if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
       const slide = { start: c4Face(source, startSide).range, end: c4Face(target, endSide).range }
       let straight: Point[] | undefined
+      const bent = crossingsBy(route)
       search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, [...physical, ...walls]]) {
         straight = routeStraight({ ...request, obstacles, avoid }, slide)
+        if (straight && [...crossingsBy(straight)].some(([other, count]) => count > (bent.get(other) ?? 0))) straight = undefined
         if (straight) break search
       }
       if (straight) route = [c4Face(source, startSide).at(straight[0]![along]), c4Face(target, endSide).at(straight[1]![along])]
     }
     edge.points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
-    for (let at = 1; at < edge.points.length; at++) drawn.push([edge.points[at - 1]!, edge.points[at]!])
+    for (let at = 1; at < edge.points.length; at++) { drawn.push([edge.points[at - 1]!, edge.points[at]!]); drawnBy.push(index) }
     edge.labelPosition = calculatePathMidpoint(edge.points)
   }
   certifyC4Routes(boxes, edges, graph)

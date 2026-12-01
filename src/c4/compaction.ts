@@ -1,5 +1,6 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import { c4LabelRect, c4MarkerRects } from './pixel-labels.ts'
+import { orthogonalRunsCross } from '../layout/geometry.ts'
 
 type Axis = 'x' | 'y'
 /** What the compaction keeps apart, in pixels. Each is asked only as far as
@@ -114,9 +115,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
   const crossings = (points: readonly Point[], self: PositionedEdge) => {
     const count = new Map<PositionedEdge, number>()
     for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
-      const a = points[at]!, b = points[at + 1]!, c = other.points[k]!, d = other.points[k + 1]!
-      const [v, h] = Math.abs(a.x - b.x) < .5 ? [[a, b], [c, d]] : [[c, d], [a, b]]
-      if (Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)) count.set(other, (count.get(other) ?? 0) + 1)
+      if (orthogonalRunsCross(points[at]!, points[at + 1]!, other.points[k]!, other.points[k + 1]!)) count.set(other, (count.get(other) ?? 0) + 1)
     }
     return count
   }

@@ -459,6 +459,27 @@ describe('C4 measured pixel layout quality', () => {
     expect(edges[0]!.points).toHaveLength(length)
   })
 
+  // The port slide that turns a lone relationship's jog into one straight
+  // run keeps the rules its route was searched under: it crosses no
+  // relationship more often than the bent route did. Here c5 -> c4's slid
+  // run crossed c7 -> c6, c10 -> c7, c8 -> c7 and c2 -> c7, none of which its
+  // bent route crosses (a reduced random C4 diagram).
+  test('the port slide crosses no relationship the bent route avoided', () => {
+    const parsed = parseRegisteredMermaid(['C4Context', 'System_Boundary(b1, "b1") {', '  System(c3, "c3 sys")', '  System(c4, "c4 sys")', '  System(c8, "c8 sys")', '}', 'System_Boundary(b2, "b2") {', '  System(c2, "c2 sys")', '}',
+      'Person(c1, "c1 node")', 'System(c5, "c5 node")', 'Person(c6, "c6 node")', 'System(c7, "c7 node")', 'System(c10, "c10 node")',
+      'Rel(c7, c6, "calls")', 'Rel(c10, c7, "calls")', 'Rel(c8, c7, "sends")', 'Rel(c5, c4, "calls")', 'Rel(c7, c2, "uses")', 'Rel(c2, c7, "sends")'].join('\n'))
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const edges = layoutMermaid(parsed.value).edges
+    const runs = (path: readonly (readonly [number, number])[]) => path.slice(1).map((end, at) => [path[at]!, end] as const)
+    const cross = ([[ax, ay], [bx, by]]: readonly [readonly [number, number], readonly [number, number]], [[cx, cy], [dx, dy]]: readonly [readonly [number, number], readonly [number, number]]) => {
+      const [v, h] = ax === bx ? [[ax, ay, by], [cy, cx, dx]] : [[cx, cy, dy], [ay, ax, bx]]
+      return v[0]! > Math.min(h[1]!, h[2]!) && v[0]! < Math.max(h[1]!, h[2]!) && h[0]! > Math.min(v[1]!, v[2]!) && h[0]! < Math.max(v[1]!, v[2]!)
+    }
+    const slid = edges.find(edge => edge.from === 'c5' && edge.to === 'c4')!
+    const crossed = edges.filter(edge => edge !== slid && runs(slid.path).some(run => runs(edge.path).some(other => (run[0][0] === run[1][0]) !== (other[0][0] === other[1][0]) && cross(run, other))))
+    expect(crossed.map(edge => `${edge.from}->${edge.to}`)).toEqual([])
+  })
+
   // A route keeps its runs off its own cards' outlines, which its leads
   // reach at their true size. Official fence #0 with tighter gaps ran
   // E-mail system -> Banking Customer A up along the E-mail system's edge.
