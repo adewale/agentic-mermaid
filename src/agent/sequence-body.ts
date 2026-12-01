@@ -51,7 +51,8 @@ import { isCharacterReference, sequenceGrammarText } from '../sequence/family-so
 import { isSequenceCommentLine, scanSequenceStatementLines, splitSequenceStatementLines } from '../sequence/statements.ts'
 import { appendOpaqueSegment, coalesceOpaqueSegments } from './opaque-segments.ts'
 import { writeMermaidComment } from '../shared/trailing-comment.ts'
-import { normalizeSequenceMessageText, readSequenceText, writeSequenceText, writeSequenceControlledText } from '../sequence/text.ts'
+import { readSequenceText, readTypedSequenceText, writeSequenceText, writeSequenceControlledText } from '../sequence/text.ts'
+import type { LabelContent } from '../shared/display-text.ts'
 import { readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { sequenceRectColor } from '../sequence/colors.ts'
 import { DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
@@ -1084,6 +1085,22 @@ function cloneSequenceBody(body: SequenceBody): SequenceBody {
   return { kind: 'sequence', participants, messages, statements }
 }
 
+/** A typed message or note text and its display sidecar, as a parse of its
+ * written source would hold them. */
+function typedSequenceText(text: string): { text: string; textContent?: LabelContent } {
+  const typed = readTypedSequenceText(text)
+  return { text: typed.value, ...(typed.content ? { textContent: typed.content } : {}) }
+}
+
+/** Replace a message's or note's text, keeping its sidecar only while it
+ * still describes the same text. */
+function setTypedSequenceText(target: { text: string; textContent?: LabelContent }, text: string): void {
+  const typed = readTypedSequenceText(text)
+  if (typed.content) target.textContent = typed.content
+  else if (target.text !== typed.value || target.textContent?.value !== target.text) delete target.textContent
+  target.text = typed.value
+}
+
 function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<SequenceBody, MutationError> {
   // Ops edit the body in place: keep the source the lifecycle and activation
   // checks compare.
@@ -1143,7 +1160,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       ensureParticipant(participants, op.from)
       ensureParticipant(participants, op.to)
       const index = op.index ?? messages.length
-      messages.splice(index, 0, { from: op.from, to: op.to, text: normalizeSequenceMessageText(op.text), style: op.style ?? 'sync', ...(op.wrap === undefined ? {} : { wrap: op.wrap }) })
+      messages.splice(index, 0, { from: op.from, to: op.to, ...typedSequenceText(op.text), style: op.style ?? 'sync', ...(op.wrap === undefined ? {} : { wrap: op.wrap }) })
       insertMessageStatement(statements, index)
       break
     }
@@ -1230,9 +1247,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
     case 'set_message_text': {
       if (op.index < 0 || op.index >= messages.length) return err({ code: 'MESSAGE_NOT_FOUND', message: `No message at index ${op.index}` })
       const message = messages[op.index]!
-      const text = normalizeSequenceMessageText(op.text)
-      if (message.text !== text || message.textContent?.value !== message.text) delete message.textContent
-      message.text = text
+      setTypedSequenceText(message, op.text)
       break
     }
     case 'add_fragment': {
@@ -1347,7 +1362,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       ensureParticipant(participants, op.from)
       ensureParticipant(participants, op.to)
       target.value.retire()
-      branch.messages.splice(index, 0, { from: op.from, to: op.to, text: normalizeSequenceMessageText(op.text), style: op.style ?? 'sync', ...(op.wrap === undefined ? {} : { wrap: op.wrap }) })
+      branch.messages.splice(index, 0, { from: op.from, to: op.to, ...typedSequenceText(op.text), style: op.style ?? 'sync', ...(op.wrap === undefined ? {} : { wrap: op.wrap }) })
       // As at top level, the new message takes the place of the one at
       // `index`, after the directives, notes and fragments above it.
       for (const entry of branch.statements ?? []) if (entry.before > index) entry.before++
@@ -1369,9 +1384,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
         if (op.wrap === null) delete message.wrap
         else message.wrap = op.wrap
       } else {
-        const text = normalizeSequenceMessageText(op.text)
-        if (message.text !== text || message.textContent?.value !== message.text) delete message.textContent
-        message.text = text
+        setTypedSequenceText(message, op.text)
       }
       break
     }
@@ -1383,7 +1396,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       const at = notePosition(statements, messages.length, op)
       if (!at.ok) return at
       statements.splice(at.value, 0, {
-        kind: 'note', position: op.position, actorIds: [...op.actorIds], text: normalizeSequenceMessageText(op.text),
+        kind: 'note', position: op.position, actorIds: [...op.actorIds], ...typedSequenceText(op.text),
         ...(op.wrap === undefined ? {} : { wrap: op.wrap }),
       })
       break
@@ -1398,9 +1411,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       const target = noteStatements(statements)[op.index]
       if (!target) return err(noteNotFound(statements, op.index))
       const note = target.statement
-      const text = normalizeSequenceMessageText(op.text)
-      if (note.text !== text || note.textContent?.value !== note.text) delete note.textContent
-      note.text = text
+      setTypedSequenceText(note, op.text)
       break
     }
     case 'move_note': {
@@ -1424,7 +1435,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       if (!at.ok) return at
       target.value.retire()
       ;(branch.statements ??= []).splice(at.value.at, 0, { before: at.value.before, statement: {
-        kind: 'note', position: op.position, actorIds: [...op.actorIds], text: normalizeSequenceMessageText(op.text),
+        kind: 'note', position: op.position, actorIds: [...op.actorIds], ...typedSequenceText(op.text),
         ...(op.wrap === undefined ? {} : { wrap: op.wrap }),
       } })
       break
@@ -1442,9 +1453,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       target.value.retire()
       if (op.kind === 'set_fragment_note_text') {
         const note = entry.statement
-        const text = normalizeSequenceMessageText(op.text)
-        if (note.text !== text || note.textContent?.value !== note.text) delete note.textContent
-        note.text = text
+        setTypedSequenceText(note, op.text)
         break
       }
       entries.splice(entries.indexOf(entry), 1)

@@ -165,11 +165,18 @@ function validId(value: unknown, field: string): Result<string, MutationError> {
 
 function validLabel(value: unknown, field: string): Result<string, MutationError> {
   if (typeof value !== 'string') return err({ code: 'INVALID_OP', message: `Radar ${field} must be a string` })
-  // The title is drawn as written, so no code spells a space beside a line
-  // break; the edit drops it as reading the written source would.
-  const text = normalizeBrTags(value).replace(/ *(?:\r\n?|\n) */g, '\n').trim()
+  const text = normalizeBrTags(value).trim()
   if (!text) return err({ code: 'INVALID_OP', message: `Radar ${field} must be non-empty text` })
   return ok(text)
+}
+
+/** The title is written unquoted with `<br/>` breaks, and drawn as written:
+ * no code spells a space beside a break there, so the edit drops it as
+ * reading the written source would. Axis and curve labels are quoted
+ * strings whose `\n` escape keeps the spaces beside it. */
+function validTitle(value: unknown): Result<string, MutationError> {
+  const label = validLabel(value, 'title')
+  return label.ok ? ok(label.value.replace(/ *(?:\r\n?|\n) */g, '\n')) : label
 }
 
 function validValue(value: unknown, field: string): Result<number, MutationError> {
@@ -195,7 +202,7 @@ export function mutateRadar(body: RadarBody, op: RadarMutationOp): Result<RadarB
 
   switch (op.kind) {
     case 'set_title': {
-      const title = setOptionalField(next, 'title', op.title, value => validLabel(value, 'title'))
+      const title = setOptionalField(next, 'title', op.title, validTitle)
       if (!title.ok) return title
       break
     }

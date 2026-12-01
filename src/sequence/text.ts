@@ -1,4 +1,4 @@
-import { displayText, normalizeBrTags } from '../multiline-utils.ts'
+import { displayText, normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { isCharacterReference } from './family-source.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, ENTITY_MARKER_RE, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
@@ -63,6 +63,17 @@ export function normalizeSequenceMessageText(text: string): string {
   return text.replace(/\r\n|[\r\n]/g, '<br/>')
 }
 
+/** A typed message or note string as the body holds it (see
+ * normalizeSequenceMessageText). The reader drops the blanks beside a `<br/>`
+ * as source spacing, so a space typed beside a line break is kept in the
+ * display sidecar, read from the source the writer emits for it. */
+export function readTypedSequenceText(text: string): { value: string; content?: LabelContent } {
+  const value = normalizeSequenceMessageText(text)
+  if (!/ (?:\r\n|[\r\n])|[\r\n] /.test(text)) return { value }
+  const read = readSequenceText(writeLineBreaks(writeLiteral(text), '<br/>'))
+  return read.value === value && read.content ? { value, content: read.content } : { value }
+}
+
 function writeLiteral(text: string): string {
   return encodeMermaidEntities(text, '#;')
 }
@@ -75,7 +86,7 @@ export function writeSequenceText(value: string, content?: LabelContent, prefix 
   if (content?.value === value && content.authored !== undefined) {
     source = encodeMermaidAuthoredEntities(content.authored, '#;')
   } else if (content?.value === value) {
-    source = writeDisplayText(content.prepared, text => encodeMermaidEntities(text, '#;*~_<').replace(/\\(?=n)/g, '#92;'), '<br/>')
+    source = writeDisplayText(content.prepared, text => encodeMermaidEntities(text, '#;*~_<').replace(/\\(?=n)/g, '#92;'), '\n')
   } else {
     source = writeLiteral(value)
   }
@@ -83,9 +94,10 @@ export function writeSequenceText(value: string, content?: LabelContent, prefix 
   // (./family-source.ts) is written as its entity.
   source = source.replace(/&(?=#\d+;|#[xX][0-9a-fA-F]+;|([a-zA-Z][a-zA-Z\d]{0,31});)/g, (amp, name: string | undefined) =>
     name === undefined || isCharacterReference(name) ? '#38;' : amp)
-  // The readers trim statement text before decoding entities. Preserve typed
-  // boundary spaces without turning them into statement indentation.
-  source = normalizeSequenceMessageText(source).replace(/^ +| +$/g, spaces => '#32;'.repeat(spaces.length))
+  // A line break is written `<br/>`, a space beside it as a code the reader
+  // keeps. The readers trim statement text before decoding entities. Preserve
+  // typed boundary spaces without turning them into statement indentation.
+  source = writeLineBreaks(source, '<br/>').replace(/^ +| +$/g, spaces => '#32;'.repeat(spaces.length))
   // Comments are recognized before TXT/ALIAS payloads. Keep a literal pair
   // shielded until field decoding, including a directive-looking opener.
   source = source.replace(/%%/g, '%#37;')

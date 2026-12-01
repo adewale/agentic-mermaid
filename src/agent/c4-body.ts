@@ -180,7 +180,7 @@ function renderC4Unchecked(body: C4Body, portable = false): string {
     else if (statement.kind === 'trivia' && canonical.has(statement.id)) current = 'UpdateLayoutConfig("")'
     else if (statement.kind === 'title') {
       if (body.title === undefined) continue
-      current = protectMermaidEntityPrepass(reserved => `title ${encodeMermaidEntities(body.title!, '#;<>' + reserved).replace(/%%\{/g, '%#37;{').replace(/\r\n?|\n/g, '<br/>')}`); signature = body.title
+      current = protectMermaidEntityPrepass(reserved => `title ${writeLineBreaks(encodeMermaidEntities(body.title!, '#;<>' + reserved).replace(/%%\{/g, '%#37;{'), '<br/>')}`); signature = body.title
     } else if (statement.kind === 'accessibility') {
       const value = statement.entityId === 'title' ? body.accessibilityTitle : body.accessibilityDescription
       if (value === undefined) continue
