@@ -212,7 +212,10 @@ the family registry into the schema, mutation dispatcher, SDK declaration, and t
 
 - `set_shape(id, shape)` — geometry or v11 name/alias.
 - `set_direction(direction, subgraph?)` — diagram direction, or a subgraph's
-  `direction` override.
+  `direction` override. The body and the writer keep an override; layout
+  drops it for a subgraph that links cross and whose members are not linked
+  to each other, which follows its parent's direction
+  (`flowchart_subgraph_direction_inherited`, docs/project/divergences.md).
 - `add_subgraph(id, label?, parent?, members?)` — members are existing nodes
   MOVED into the new subgraph (the state `make_composite` precedent);
   duplicate ids and unknown members reject prescriptively.

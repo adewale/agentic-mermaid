@@ -55,6 +55,7 @@ import { detectsFlowchartFamily, familyRoutingRevision } from './family-router.t
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
@@ -482,6 +483,21 @@ function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   }
 }
 
+/** A subgraph direction the flowchart layouts drop (flowchart/subgraph-direction.ts):
+ * the subgraph follows its parent's direction. */
+function flowchartSubgraphDirectionWarnings(d: ValidDiagram): LayoutWarning[] {
+  if (d.kind !== 'flowchart' || d.body.kind !== 'flowchart') return []
+  return subgraphsFollowingParentDirection(d.body.graph).map(({ subgraph, direction }) => {
+    const label = subgraph.label && subgraph.label !== subgraph.id ? ` (${JSON.stringify(subgraph.label)})` : ''
+    return {
+      code: 'UNSUPPORTED_SYNTAX',
+      syntax: 'flowchart_subgraph_direction_inherited',
+      node: subgraph.id,
+      message: `Subgraph "${subgraph.id}"${label} follows its parent's direction ${direction}, not its own direction ${subgraph.direction}: links cross it and its members are not linked to each other, so they stack along the parent's flow, as Mermaid lays out a crossed subgraph. The source keeps the direction statement; link two members (an invisible a ~~~ b will do) to keep direction ${subgraph.direction}.`,
+    }
+  })
+}
+
 // v11 typed shapes (repo #44): documented names whose geometry mapping is
 // approximate render with the nearest existing geometry — announce each
 // substitution (Tier-3, never flips ok) so the approximation is honest.
@@ -897,7 +913,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
 
   const d = parsed as ValidDiagram
   const familySourceWarnings =
-    d.kind === 'flowchart' ? dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
+    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
   // Native comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.

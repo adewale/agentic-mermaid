@@ -1,0 +1,14 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/8066
+flowchart LR
+  subgraph Branches
+    dev --> uat --> main
+  end
+  subgraph Orgs
+    direction TB
+    org1([org1])
+    org2([org2])
+    org3([org3])
+  end
+  dev -.-> org1
+  uat -.-> org2
+  main -.-> org3

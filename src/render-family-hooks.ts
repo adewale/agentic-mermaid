@@ -46,6 +46,7 @@ import { flipCanvasVertically } from './ascii/canvas.ts'
 import { nativeTerminalRenderer, terminalArtifact, type TerminalArtifact } from './ascii/terminal-artifact.ts'
 import { renderClassTerminal } from './ascii/class-diagram.ts'
 import { convertToAsciiGraph } from './ascii/converter.ts'
+import { flowchartLayoutGraph } from './flowchart/subgraph-direction.ts'
 import { drawGraph } from './ascii/draw.ts'
 import { renderErTerminal } from './ascii/er-diagram.ts'
 import { renderGanttTerminal } from './ascii/gantt.ts'
@@ -113,7 +114,7 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
     config.graphDirection = 'TD'
   }
 
-  const graph = convertToAsciiGraph(parsed, config)
+  const graph = convertToAsciiGraph(flowchartLayoutGraph(parsed), config)
   createMapping(graph)
   drawGraph(graph)
 

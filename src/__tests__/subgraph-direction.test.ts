@@ -2,12 +2,14 @@
 //
 // Mermaid itself ignores `direction` inside a subgraph whenever any inner
 // node links outward (mermaid-js/mermaid#2509, #6438). Our ELK SEPARATE
-// hierarchy handling and the ASCII grid layout both honor it; these tests
-// pin that differentiator with geometry assertions so layout work cannot
-// silently regress it.
+// hierarchy handling and the ASCII grid layout both honor it, except for a
+// crossed subgraph whose members are not linked to each other, which follows
+// its parent (src/flowchart/subgraph-direction.ts, docs/project/divergences.md).
+// These tests pin both with geometry assertions so layout work cannot
+// silently regress them.
 
 import { describe, test, expect } from 'bun:test'
-import { parseRegisteredMermaid as parseMermaid, layoutMermaid } from '../agent/index.ts'
+import { parseRegisteredMermaid as parseMermaid, layoutMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
@@ -198,5 +200,174 @@ describe('subgraph direction override (ASCII grid layout)', () => {
     for (const label of ['A', 'B', 'In', 'Work', 'Out', 'Done', 'Audit']) {
       expect(out).toContain(label)
     }
+  })
+})
+
+// A crossed subgraph whose members no link joins follows its parent's
+// direction; every other authored direction is kept. `svg`/`terminal` say
+// how the pair of members sits, along x (`row`) or along y (`column`).
+// Neither is given where the direction does not show in the arrangement
+// (unlinked members of an uncrossed subgraph), and `terminal` is left out
+// where the terminal grid places members by its own rules: beside the member
+// each one links from (mermaid#8066), or with no direction inherited into
+// nested subgraphs.
+describe('a crossed subgraph whose members are not linked follows its parent', () => {
+  const cases: Array<{ name: string; source: string; pair: [string, string]; svg?: 'row' | 'column'; terminal?: 'row' | 'column'; follows: Array<[string, string]> }> = [
+    {
+      name: 'crossed, members not linked (pele#82): stacked in the parent\'s LR',
+      source: `flowchart LR
+  subgraph S["Sources"]
+    direction TB
+    s1
+    s2
+  end
+  subgraph P["Processing"]
+    direction TB
+    p1
+    p2
+  end
+  s1 --> p2
+  s2 --> p1`,
+      pair: ['s1', 's2'], svg: 'column', terminal: 'column', follows: [['S', 'LR'], ['P', 'LR']],
+    },
+    {
+      name: 'crossed, members not linked (mermaid#8066): stacked beside the linked chain',
+      source: `flowchart LR
+  subgraph Branches
+    dev --> uat --> main
+  end
+  subgraph Orgs
+    direction TB
+    org1([org1])
+    org2([org2])
+    org3([org3])
+  end
+  dev -.-> org1
+  uat -.-> org2
+  main -.-> org3`,
+      pair: ['org1', 'org3'], svg: 'column', follows: [['Orgs', 'LR']],
+    },
+    {
+      name: 'crossed, members joined by an invisible link (mermaid#6066): own LR kept',
+      source: `flowchart TB
+  subgraph Top
+    direction LR
+    t1 ~~~ t2
+  end
+  t1 --> m`,
+      pair: ['t1', 't2'], svg: 'row', terminal: 'row', follows: [],
+    },
+    {
+      name: 'crossed, members not linked, direction already the parent\'s: kept as written',
+      source: `flowchart LR
+  subgraph S
+    direction LR
+    s1
+    s2
+  end
+  s1 --> o
+  s2 --> o`,
+      pair: ['s1', 's2'], svg: 'column', follows: [],
+    },
+    {
+      name: 'not crossed: own TB kept',
+      source: `flowchart LR
+  subgraph S
+    direction TB
+    s1
+    s2
+  end
+  x --> y`,
+      pair: ['s1', 's2'], follows: [],
+    },
+    {
+      name: 'a link to the subgraph id itself does not cross it: own TB kept',
+      source: `flowchart LR
+  subgraph S
+    direction TB
+    s1
+    s2
+  end
+  x --> S`,
+      pair: ['s1', 's2'], follows: [],
+    },
+    {
+      name: 'nested: crossed through its child subgraphs, members not linked',
+      source: `flowchart LR
+  subgraph Outer
+    direction TB
+    subgraph I1
+      a
+    end
+    subgraph I2
+      b
+    end
+  end
+  a --> o
+  b --> o`,
+      pair: ['a', 'b'], svg: 'column', terminal: 'column', follows: [['Outer', 'LR']],
+    },
+    {
+      name: 'nested: members of two child subgraphs linked to each other, own TB kept',
+      source: `flowchart LR
+  subgraph Outer
+    direction TB
+    subgraph I1
+      a
+    end
+    subgraph I2
+      b
+    end
+  end
+  a ~~~ b
+  a --> o`,
+      pair: ['a', 'b'], svg: 'column', follows: [],
+    },
+    {
+      name: 'nested: a child that follows its parent takes the parent\'s own direction',
+      source: `flowchart LR
+  subgraph Outer
+    direction TB
+    x1 --> x2
+    subgraph Inner
+      direction LR
+      i1
+      i2
+    end
+  end
+  x1 --> i1
+  x1 --> i2`,
+      pair: ['i1', 'i2'], svg: 'row', follows: [['Inner', 'TB']],
+    },
+  ]
+
+  const along = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? 'row' : 'column'
+  const DIRECTION = /^\s*direction \w+$/gm
+
+  test.each(cases)('$name', ({ source, pair, svg, terminal, follows }) => {
+    if (svg) {
+      const layout = layoutOf(source)
+      const [a, b] = pair.map(id => node(layout, id)).map(n => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 }))
+      expect(along(a!, b!)).toBe(svg)
+    }
+    if (terminal) {
+      const lines = renderMermaidASCII(source).split('\n')
+      const [a, b] = pair.map(label => {
+        const word = new RegExp(`\\b${label}\\b`), y = lines.findIndex(line => word.test(line))
+        return { x: lines[y]!.search(word), y }
+      })
+      expect(along(a!, b!)).toBe(terminal)
+    }
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error('parse failed')
+    const warnings = verifyMermaid(parsed.value).warnings.flatMap(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'flowchart_subgraph_direction_inherited' ? [w] : [])
+    expect(warnings.map(w => w.node)).toEqual(follows.map(([id]) => id))
+    for (const [index, [id, direction]] of follows.entries()) {
+      expect(warnings[index]!.message).toContain(`Subgraph "${id}"`)
+      expect(warnings[index]!.message).toContain(`follows its parent's direction ${direction}`)
+      expect(warnings[index]!.message).toContain('not linked to each other')
+    }
+    // The writer keeps every authored direction statement.
+    expect(serializeMermaid(parsed.value).match(DIRECTION)).toHaveLength(source.match(DIRECTION)!.length)
   })
 })
