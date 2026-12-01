@@ -75,6 +75,30 @@ describe('PNG raster font matches the metrics font', () => {
     expect({ overflowColumns: overflow.length, firstColumns: overflow.slice(0, 5) })
       .toEqual({ overflowColumns: 0, firstColumns: [] })
   })
+
+  // The PNG draws each emoji sequence as one Noto Emoji glyph, so its task box
+  // must keep the padding a label with a single emoji in each place gets: a
+  // keycap measured as its digit overflowed the box, and a family or flag
+  // measured per component left a wide empty margin.
+  test.each([
+    ['Rate 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ #️⃣ please', 'Rate 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 please'],
+    ['Families 👨‍👩‍👧‍👦 and flags 🇳🇬 🇯🇵 👍🏽 done', 'Families 🎉 and flags 🎉 🎉 🎉 done'],
+  ])('emoji sequences in "%s" rasterize inside their task box with its padding', (label, single) => {
+    const scale = 4
+    const margins = (text: string) => {
+      const source = JOURNEY_LONG_LABEL.replace(/^ {4}.*$/m, `    ${text}: 3: User`)
+      const box = taskBox(renderMermaidSVG(source, { embedFontImport: false }))
+      const img = decodePng(renderMermaidPNG(source, { scale, loadSystemFonts: false }))
+      const rows = [(box.y + 3) * scale, (box.y + box.h - 3) * scale] as const
+      const ink = inkColumns(img, (box.x + 3) * scale, img.width, ...rows)
+      return { width: box.w, left: ink[0]! / scale - box.x, right: box.x + box.w - (ink.at(-1)! + 1) / scale }
+    }
+    const drawn = margins(label), expected = margins(single)
+    expect(drawn.right).toBeGreaterThan(0)
+    expect(drawn.width).toBe(expected.width)
+    expect(Math.abs(drawn.left - expected.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(drawn.right - expected.right)).toBeLessThanOrEqual(1)
+  })
 })
 
 // ---------------------------------------------------------------------------

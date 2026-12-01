@@ -5,7 +5,7 @@ import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { LINE_HEIGHT_RATIO, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
-import { graphemes } from './graphemes.ts'
+import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './graphemes.ts'
 import { serializeStyledSegment } from './inline-format.ts'
 import { isImmutableDisplayTextPart, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
 import { createImmutableParts } from './immutable-parts.ts'
@@ -117,12 +117,14 @@ function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number
   // intervals; reserve their envelope rather than shrinking to final advance.
   if (!custom && /[^\x20-\x7e]/u.test(text)) {
     // Unknown fallback faces need an em envelope, rather than the Latin bucket
-    // for Ω/Ш/etc. Count visible code points: a fallback can draw separate
-    // glyphs for components of a flag or a ZWJ cluster. Zero-width marks stay
-    // attached to their base. ASCII sharing this shaping run uses safe metrics.
-    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + [...run.text].reduce((line, char) => line + (getCharWidth(char) === 0 ? 0 : /[^\x20-\x7e]/u.test(char) ? options.fontSize * 1.2 : measureSystemFontSafeTextWidth(char, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
+    // for Ω/Ш/etc. Count visible code points, except that an emoji sequence (a
+    // keycap, flag, ZWJ or skin-tone sequence) is one glyph, as the PNG face
+    // and colour emoji fonts draw it. Zero-width marks stay attached to their
+    // base. ASCII sharing this shaping run uses safe metrics.
+    const glyphs = (text: string) => EMOJI_SEQUENCE_JOINER.test(text) ? graphemes(text).flatMap(cluster => isEmojiSequenceCluster(cluster) ? [cluster] : [...cluster]) : [...text]
+    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + glyphs(run.text).reduce((line, glyph) => line + (isEmojiSequenceCluster(glyph) ? options.fontSize * 1.2 : getCharWidth(glyph) === 0 ? 0 : /[^\x20-\x7e]/u.test(glyph) ? options.fontSize * 1.2 : measureSystemFontSafeTextWidth(glyph, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
     const orphanMarks = graphemes(text).filter(cluster => /\p{M}/u.test(cluster) && [...cluster].every(char => getCharWidth(char) === 0)).length
-    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * 1.2) + Math.max(0, [...text].length - 1) * Math.abs(options.letterSpacing ?? 0)
+    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * 1.2) + Math.max(0, glyphs(text).length - 1) * Math.abs(options.letterSpacing ?? 0)
   }
   if ((options.letterSpacing ?? 0) < 0) return trackedBounds(grouped, options).width
   const letterSpacing = options.letterSpacing ?? 0

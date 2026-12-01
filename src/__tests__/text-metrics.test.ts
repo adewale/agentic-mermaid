@@ -31,7 +31,8 @@ describe('TEXT_MEASUREMENT_CONTRACT', () => {
     const measured = measureText({ text: 'Hello中国🙂', fontSize: 14, fontWeight: 500 })
     expect(measured.contract).toBe(TEXT_MEASUREMENT_CONTRACT)
     expect(measured.contract.ambiguousWidth).toBe('single-cell')
-    expect(measured.contract.version).toBe(4)
+    expect(measured.contract.version).toBe(5)
+    expect(measured.contract.emojiSequences).toBe('one-emoji-advance-per-grapheme-cluster')
     expect(measured.contract.paintedAdvanceProjection).toBe('prepared-positions-or-svg-textLength-spacingAndGlyphs')
     expect(measured.contract.naturalAdvanceExemptions).toBe('prepared-non-ascii-shaping-runs')
     // Wide codepoints (CJK, emoji) take two monospace cells: 1 + 2 + 2 = 5 × 6px.
@@ -263,6 +264,24 @@ describe('measureTextWidth', () => {
     const textHeart = measureTextWidth('❤', fontSize, fontWeight)
     const emojiHeart = measureTextWidth('❤️', fontSize, fontWeight)
     expect(emojiHeart).toBeCloseTo(textHeart, 1)
+  })
+
+  // The PNG face and colour emoji fonts draw each of these sequences as one
+  // glyph, as wide as a single emoji such as 🎉: a keycap is not its digit, and
+  // a family, flag or toned emoji is not the sum of its components.
+  it.each([
+    ['Step 1️⃣ then', 'Step 🎉 then'],
+    ['#️⃣', '🎉'],
+    ['Family 👨‍👩‍👧‍👦 trip', 'Family 🎉 trip'],
+    ['🇳🇬', '🎉'],
+    ['👍🏽', '🎉'],
+    ['❤️‍🔥 and 🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🎉 and 🎉'],
+  ])('measures the emoji sequence in %s as one emoji advance', (text, single) => {
+    for (const weight of [400, 500, 700]) {
+      expect(measureTextWidth(text, fontSize, weight)).toBe(measureTextWidth(single, fontSize, weight))
+      expect(measureSystemFontSafeTextWidth(text, fontSize, weight)).toBe(measureSystemFontSafeTextWidth(single, fontSize, weight))
+    }
+    expect(measureMonospaceTextWidth(text, fontSize)).toBe(measureMonospaceTextWidth(single, fontSize))
   })
 
   it('distinguishes ambiguous-width symbols from fullwidth and emoji labels', () => {

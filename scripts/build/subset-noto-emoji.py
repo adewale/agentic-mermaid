@@ -59,7 +59,7 @@ SEQUENCE_COMPONENTS = (
 VS16 = 0xFE0F
 SKIN_TONES = set(range(0x1F3FB, 0x1F400))
 # Every aliased sequence holds one of these, so the adapter can skip text
-# without them: EMOJI_SEQUENCE_JOINER in src/resvg-emoji-sequences.ts.
+# without them: EMOJI_SEQUENCE_JOINER in src/shared/graphemes.ts.
 JOINERS = {0x200D, 0x20E3} | set(range(0x1F1E6, 0x1F200)) | SKIN_TONES | set(range(0xE0020, 0xE0080))
 ALIAS_START = 0xF0000
 

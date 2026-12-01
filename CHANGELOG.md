@@ -321,6 +321,16 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Fixed
 
+- Text measurement gives an emoji sequence (a keycap such as 1️⃣ or #️⃣, a
+  flag, a ZWJ sequence such as 👨‍👩‍👧‍👦, a skin-tone or tag sequence) the
+  width of one emoji, as the PNG output and colour emoji fonts draw it. A
+  keycap measured as its digit, so a label holding several overflowed its box
+  in SVG and PNG; a family, flag or toned emoji measured as the sum of its
+  components and left a wide empty margin. Monospace text gives a keycap two
+  cells, as the terminal already did. `TEXT_MEASUREMENT_CONTRACT` is now
+  version 5 and records the rule as `emojiSequences`. Text without an emoji
+  sequence measures exactly as before.
+
 - `idPrefix` keeps every SVG resource and reference pointing at the same
   thing. A document that already held both `arrowhead` and `p-arrowhead`
   came out with two markers named `p-arrowhead` (and `p-p-arrowhead` for an

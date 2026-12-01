@@ -190,6 +190,19 @@ describe('prepared display text', () => {
     expect(block.unit).toBe('px')
   })
 
+  // An emoji sequence draws as one glyph, so the non-ASCII envelope reserves
+  // one emoji for it, not a glyph per component (or, for a keycap, a digit).
+  it.each([
+    ['Step 1️⃣ then', 'Step 🎉 then'],
+    ['#️⃣', '🎉'],
+    ['Family 👨‍👩‍👧‍👦 trip', 'Family 🎉 trip'],
+    ['🇳🇬 <b>👍🏽</b>', '🎉 <b>🎉</b>'],
+  ])('reserves one emoji for the sequence in %s', (text, single) => {
+    for (const options of [typography, { ...typography, safeFont: true }, { ...typography, monospace: true }, { ...typography, letterSpacing: 2 }]) {
+      expect(preparePixelText(text, options).width).toBe(preparePixelText(single, options).width)
+    }
+  })
+
   it.each(["'Share Tech Mono', sans-serif", '"JetBrains Mono", monospace', 'monospace', 'ui-monospace'])('uses uniform tracked glyph allocations for explicit %s', fontFamily => {
     const block = preparePixelText('IMI', { fontSize: 13.2, fontWeight: 400, fontFamily, letterSpacing: 2 })
     expect(block.monospace).toBe(true)

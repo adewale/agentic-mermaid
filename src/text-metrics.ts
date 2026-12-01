@@ -15,7 +15,7 @@
 
 import { isWideRange, isZeroWidth, VS_EMOJI, VS_TEXT } from './shared/unicode-ranges.ts'
 import { HAS_FORMAT_TAGS, openInlineFormat, parseInlineFormatting, type InlineFormatState } from './shared/inline-format.ts'
-import { graphemes } from './shared/graphemes.ts'
+import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './shared/graphemes.ts'
 import type { DisplayTextInput } from './shared/display-text.ts'
 import { customTextMeasurementActive, profileTextWidth } from './text-measurement-profile.ts'
 
@@ -80,6 +80,9 @@ function isEmoji(char: string): boolean {
   return EMOJI_REGEX.test(char)
 }
 
+/** Width units of one emoji, and of an emoji sequence drawn as one glyph. */
+const EMOJI_WIDTH = 2.0
+
 /**
  * Get the relative width of a single character.
  *
@@ -101,7 +104,7 @@ export function getCharWidth(char: string): number {
   if (isCombiningMark(code)) return 0
 
   // Fullwidth: CJK, emoji
-  if (isFullwidth(code) || isEmoji(char)) return 2.0
+  if (isFullwidth(code) || isEmoji(char)) return EMOJI_WIDTH
 
   // Space
   if (char === ' ') return 0.3
@@ -143,24 +146,26 @@ export function getCharWidth(char: string): number {
  * @returns Estimated width in pixels
  */
 export interface TextMeasurementContract {
-  version: 4
+  version: 5
   unit: 'px'
   fontCalibration: 'Inter-compatible proportional estimate'
   monospaceCalibration: '0.6em-per-cell'
   wideCodepoints: 'src/shared/unicode-ranges.ts'
   emojiDetection: 'Emoji_Presentation-or-Extended_Pictographic'
+  emojiSequences: 'one-emoji-advance-per-grapheme-cluster'
   ambiguousWidth: 'single-cell'
   paintedAdvanceProjection: 'prepared-positions-or-svg-textLength-spacingAndGlyphs'
   naturalAdvanceExemptions: 'prepared-non-ascii-shaping-runs'
 }
 
 export const TEXT_MEASUREMENT_CONTRACT: TextMeasurementContract = {
-  version: 4,
+  version: 5,
   unit: 'px',
   fontCalibration: 'Inter-compatible proportional estimate',
   monospaceCalibration: '0.6em-per-cell',
   wideCodepoints: 'src/shared/unicode-ranges.ts',
   emojiDetection: 'Emoji_Presentation-or-Extended_Pictographic',
+  emojiSequences: 'one-emoji-advance-per-grapheme-cluster',
   ambiguousWidth: 'single-cell',
   paintedAdvanceProjection: 'prepared-positions-or-svg-textLength-spacingAndGlyphs',
   naturalAdvanceExemptions: 'prepared-non-ascii-shaping-runs',
@@ -196,10 +201,18 @@ export function measureText(input: TextMeasurementInput): TextMeasurementResult 
   const baseRatio = textBaseRatio(input.fontWeight)
   let charWidthUnits = 0
   let codePointCount = 0
-  // Iterate over code points (handles surrogate pairs for emoji/CJK)
-  for (const char of input.text) {
-    charWidthUnits += getCharWidth(char)
-    codePointCount++
+  // Iterate over code points (handles surrogate pairs for emoji/CJK). An
+  // emoji sequence (a keycap, flag, ZWJ, skin-tone or tag sequence) draws as
+  // one glyph, so its grapheme cluster takes one emoji advance. Text without
+  // a sequence joiner holds no sequence and is not segmented.
+  const sequences = EMOJI_SEQUENCE_JOINER.test(input.text)
+  for (const cluster of sequences ? graphemes(input.text) : [input.text]) {
+    const sequence = sequences && isEmojiSequenceCluster(cluster)
+    if (sequence) charWidthUnits += EMOJI_WIDTH
+    for (const char of cluster) {
+      if (!sequence) charWidthUnits += getCharWidth(char)
+      codePointCount++
+    }
   }
   const minPadding = input.fontSize * 0.15
   return {
@@ -239,7 +252,8 @@ export function measureSystemFontSafeTextWidth(text: string, fontSize: number, f
  * Italic/decorations do not materially change this estimator's advance width;
  * bold runs use at least weight 700. */
 /** Deterministic advance for code-like monospace runs. One ordinary
- * grapheme occupies 0.6em; CJK/emoji graphemes occupy two cells. */
+ * grapheme occupies 0.6em; CJK/emoji graphemes, emoji sequences included,
+ * occupy two cells. */
 export function measureMonospaceTextWidth(
   text: string,
   fontSize: number,
@@ -253,8 +267,10 @@ export function measureMonospaceTextWidth(
   const custom = profileTextWidth({ text, fontSize, fontWeight, fontStyle, fontFamily, monospace: true })
   if (custom !== undefined) return Math.max(0, custom + tracking)
   let cells = 0
+  const sequences = EMOJI_SEQUENCE_JOINER.test(text)
   for (const cluster of clusters) {
-    let width = 0
+    // A keycap is an emoji, not its digit.
+    let width = sequences && isEmojiSequenceCluster(cluster) ? 2 : 0
     for (const char of cluster) {
       const code = char.codePointAt(0)
       if (code === undefined || isCombiningMark(code)) continue

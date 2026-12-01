@@ -1,9 +1,6 @@
 import { NOTO_EMOJI_SEQUENCE_ALIASES } from './noto-emoji-sequence-aliases.ts'
-import { graphemes } from './shared/graphemes.ts'
+import { EMOJI_SEQUENCE_JOINER, graphemes } from './shared/graphemes.ts'
 
-/** Every aliased sequence holds one of these: ZWJ, the combining keycap, a
- * regional indicator, a skin-tone modifier or a tag character. */
-const EMOJI_SEQUENCE_JOINER = /[‍⃣\u{1f1e6}-\u{1f1ff}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/u
 const SKIN_TONES = /[\u{1f3fb}-\u{1f3ff}]/gu
 
 let aliases: ReadonlyMap<string, string> | undefined
