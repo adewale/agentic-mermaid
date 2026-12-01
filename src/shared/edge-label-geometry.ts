@@ -39,8 +39,13 @@ export function captionBesideOffset(edge: Pick<PositionedEdge, 'style' | 'inline
  * passes under the middle half of its text (at least within a pixel of its
  * centre). Farther, toward the text's edge, the halo's strip of knocked-out
  * line reads as a gap beside the text. */
+export function captionOnRunOffset(across: number): number {
+  return Math.max(1, across / 4)
+}
+
+/** captionOnRunOffset, with room for float noise in a seat placed there. */
 export function captionOnRunReach(across: number): number {
-  return Math.max(1, across / 4) + CAPTION_ON_RUN_TOLERANCE
+  return captionOnRunOffset(across) + CAPTION_ON_RUN_TOLERANCE
 }
 const CAPTION_ON_RUN_TOLERANCE = 0.01
 

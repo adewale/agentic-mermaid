@@ -94,8 +94,10 @@ export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: 
  * gap between them), where the two faces' middle halves share a line and
  * the run on it keeps every separation the compaction keeps: off other
  * cards, frames, titles, routes (and so off the other ports of a face it
- * shares), captions and arrowheads, crossing no more routes than the bent
- * route crossed, with a clear seat on it for its caption. The faces need
+ * shares), captions and arrowheads, crossing no relationship more often than
+ * the bent route crossed it (so none the bent route did not cross: a straight
+ * run that crosses one route once less and another once more is a new
+ * crossing, not an even trade), with a clear seat on it for its caption. The faces need
  * not be the ones the route used: a route into a side face of a card that
  * now stands level with its other end straightens too (official fence #2's
  * Security Component -> Database in the accessible-high-contrast look).
@@ -103,17 +105,18 @@ export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: 
  * drawing offers no such line where its search took bends (it would have
  * taken the line); the compacted one may. One pass over the routes, in
  * order. */
-function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
   const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
   const inflate = (box: { x: number; y: number; width: number; height: number }, by: number) => ({ x: box.x - by, y: box.y - by, width: box.width + by * 2, height: box.height + by * 2 })
   const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
+  // How often a route's runs cross each other relationship, by relationship.
   const crossings = (points: readonly Point[], self: PositionedEdge) => {
-    let count = 0
+    const count = new Map<PositionedEdge, number>()
     for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
       const a = points[at]!, b = points[at + 1]!, c = other.points[k]!, d = other.points[k + 1]!
       const [v, h] = Math.abs(a.x - b.x) < .5 ? [[a, b], [c, d]] : [[c, d], [a, b]]
-      if (Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)) count++
+      if (Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)) count.set(other, (count.get(other) ?? 0) + 1)
     }
     return count
   }
@@ -152,7 +155,8 @@ function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: Positio
     })) continue
     if (edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[along] - other.points[at - 1]![along]) < .5 && Math.abs(point[along] - line) < ROUTE_TO_ROUTE - EPS && Math.max(point[across], other.points[at - 1]![across]) > Math.min(start[across], end[across]) && Math.min(point[across], other.points[at - 1]![across]) < Math.max(start[across], end[across]))
       || c4MarkerRects(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelRect(other))))) continue
-    if (crossings([start, end], edge) > crossings(points, edge)) continue
+    const bent = crossings(points, edge)
+    if ([...crossings([start, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
     // The caption takes the clear seat on the run nearest its middle, the
     // seats SEAT_STEP apart.
     const length = Math.abs(end[across] - start[across]), sign = Math.sign(end[across] - start[across])

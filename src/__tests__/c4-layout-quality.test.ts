@@ -10,6 +10,7 @@ import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { c4LabelRect } from '../c4/pixel-labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
+import { straightenRoutes } from '../c4/compaction.ts'
 import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
@@ -433,6 +434,29 @@ describe('C4 measured pixel layout quality', () => {
     expect(at('c').y).toBeGreaterThanOrEqual(at('a').y + at('a').height + layout.config.rowGap - .01)
     expect(at('d').x).toBeGreaterThanOrEqual(at('b').x + at('b').width + layout.config.gap - .01)
     expect(layout.diagnostics).toEqual([])
+  })
+
+  // A bent route straightens only where the straight run crosses no route
+  // the bent one did not. S -> T steps out to x=200 and back; A crosses that
+  // step twice and the straight run once. B crosses only the straight run:
+  // both runs then cross routes twice, but B is a new crossing.
+  test.each([
+    ['without B, crossing A once instead of twice', false, 2],
+    ['with B, crossing a route the bent run did not', true, 6],
+  ] as const)('a bent route between facing cards is straightened %s', (_, withB, length) => {
+    const card = (id: string, y: number) => ({ id, label: id, shape: 'rectangle' as const, x: 0, y, width: 100, height: 60 })
+    const route = (id: string, source: string, target: string, points: Array<[number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: points.map(([x, y]) => ({ x, y })) })
+    const edges = [
+      route('e', 's', 't', [[50, 60], [50, 100], [200, 100], [200, 300], [50, 300], [50, 400]]),
+      route('a', 'p', 'q', [[150, 250], [150, 50], [120, 50], [120, 150], [-50, 150]]),
+      ...withB ? [route('b', 'p', 'q', [[20, 250], [100, 250]])] : [],
+    ]
+    straightenRoutes({ nodes: [card('s', 0), card('t', 400)], groups: [], edges }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+      face: (id, side) => side === 'B' || side === 'T' ? { range: [25, 75], at: x => ({ x, y: id === 's' ? 60 : 400 }) } : undefined,
+    })
+    expect(edges[0]!.points).toHaveLength(length)
   })
 
   // A route keeps its runs off its own cards' outlines, which its leads

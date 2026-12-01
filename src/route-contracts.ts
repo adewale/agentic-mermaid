@@ -19,7 +19,7 @@ import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
+import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
 import {
   withinLayoutPreferenceBudget,
@@ -1617,6 +1617,20 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     // the ladder by the captions and shafts they actually cover.
     if (dense) for (const point of routeSeats(edge.points)) {
       if (clearPaintRect(pillRect(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)) yield point
+    }
+    // On its run is anywhere the run passes under the middle half of the
+    // text (captionCentredOnRun), not only its centre: a caption whose
+    // centred halo knocks out a line just beside its run, the seats beside
+    // it taken, sits as far from that line as the run still passes under its
+    // text (mermaid#4790's "Get Events from", 18px from "Store Events in").
+    // Both ends of that reach are offered last, at the ladder's points along
+    // each run that holds the pill: where what the halo must clear lies on
+    // one side of the run, the end away from it is clear at every point
+    // where any seat on the run is. Not searched: a gap open only between
+    // things on both sides, and a run shorter than the pill (its dense seats
+    // stay centred).
+    if (options?.clippedOnly) for (const sign of [1, -1]) {
+      for (const point of labelSegmentSamples(segs, pw, ph, vertical => sign * captionOnRunOffset(vertical ? m.width : m.height))) if (clearAt(point.x, point.y, true)) yield point
     }
   }
   const slide = (edge: PositionedEdge, masking = true): boolean => {

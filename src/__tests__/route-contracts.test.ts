@@ -7,7 +7,7 @@ import { bendCount } from '../layout/route-geometry.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
 import { seatLabelsOnOwnRoutes } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline, segmentThroughShape } from '../layout-rubric.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -566,6 +566,35 @@ describe('label candidate endpoint clearance', () => {
       && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.h + halo > header.y).toBe(false)
     expect(edge.points).toEqual(before.points)
     expect([edge.source, edge.target, edge.label]).toEqual(['A', 'B', 'handoff'])
+  })
+
+  // mermaid#4790's "Get Events from": its run lies nearer a parallel line
+  // than half its halo, and the seat beside it on the other side knocks out
+  // a line there. The run still passes under the middle half of the text
+  // with the caption a few pixels off-centre, away from the near line: that
+  // seat is on its run and knocks out no other line. In run coordinates (u
+  // along, v across) the near line lies a quarter of that reach inside the
+  // centred seat's knockout, the far one a pixel outside the off-centre
+  // seat's, both along the whole run.
+  it.each(['LR', 'TD'] as const)('seats a clipped caption on its run off-centre, clear of a parallel line too near its centre (%s)', direction => {
+    const graph = parseMermaid(`flowchart ${direction}\nA -->|Get Events from| B\nC --> D\nE --> F`), style = resolveRenderStyle()
+    const block = graphEdgeTextBlock('Get Events from', style), text = direction === 'LR' ? block.height : block.width
+    const halfKnockout = (text + 2 * LABEL_PILL_PADDING) / 2 + 4 + 0.5, reach = Math.max(1, text / 4), near = halfKnockout - reach / 2, far = -(halfKnockout + reach + 1)
+    const turn = (u: number, v: number): Point => direction === 'LR' ? { x: u, y: v } : { x: v, y: u }
+    const node = (id: string, u: number, v: number, length: number, depth: number): PositionedNode => {
+      const a = turn(u, v), b = turn(u + length, v + depth)
+      return { ...graph.nodes.get(id)!, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
+    }
+    const nodes = [node('A', -60, -15, 60, 30), node('B', 400, -15, 60, 30), node('C', -20, near + 80, 60, 30), node('D', 360, near + 80, 60, 30), node('E', -20, far - 110, 60, 30), node('F', 360, far - 110, 60, 30)]
+    const routes = [[[0, 0], [400, 0]], [[10, near + 80], [10, near], [390, near], [390, near + 80]], [[10, far - 80], [10, far], [390, far], [390, far - 80]]]
+    const edges: PositionedEdge[] = graph.edges.map((edge, edgeIndex) => ({ ...edge, edgeIndex, points: routes[edgeIndex]!.map(([u, v]) => turn(u!, v!)), ...(edgeIndex === 0 ? { labelPosition: turn(200, -(reach + halfKnockout) / 2) } : {}) }))
+    seatClippedGraphCaptions({ nodes, edges, groups: [] }, graph, style)
+    const seat = edges[0]!.labelPosition!, v = direction === 'LR' ? seat.y : seat.x
+    // On its run: within the middle half of the text across it.
+    expect(Math.abs(v)).toBeLessThanOrEqual(reach)
+    // Its knockout clears both parallel lines.
+    expect(near - v).toBeGreaterThanOrEqual(halfKnockout)
+    expect(v - far).toBeGreaterThanOrEqual(halfKnockout)
   })
 
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
