@@ -374,6 +374,31 @@ Mermaid runs `Forseti --> User` back and draws User first, and ours runs
 the flow in either: mermaid#2793 declares Commit before updateUserProfile,
 which feeds it, and mermaid#6138 declares the finished DISH first.
 
+### Links, not declarations, order the terminal flowchart
+
+The terminal flowchart grid was ported from AlexanderGrooff/mermaid-ascii
+(MIT), whose convention is declaration order: any node no earlier-declared
+node links to is a root, on the first level, in the order declared. Its
+`preserve_order_of_definition` golden (taken from mermaid-ascii at commit
+aaa3eac; `src/__tests__/testdata/{ascii,unicode}/preserve_order_of_definition.txt`)
+declares `A` and `B` before linking `B --> A`, `A --> A`, `B --> C`,
+`C --> A`, and mermaid-ascii draws A first. This is a deliberate divergence
+(owner decision B): the links decide the order, as in the SVG and every other
+renderer compared, so both of our outputs draw B, then C, then A, with
+B --> A in its own lane round C. Only a node no forward link enters is a root
+(`forwardLinks` and the root filter in `src/ascii/grid.ts`); the
+declaration-order roots are kept only as the fallback when the bounded cell
+router cannot draw every route from the linked order.
+
+The evidence for links over declarations, on the real corpus: 10 real
+diagrams declare standalone nodes, and none of them would draw differently
+under either convention; 12 real flowcharts declare nodes in an order their
+links contradict, and in each the links carry the author's flow
+(mermaid#2793 declares Commit before updateUserProfile, which feeds it;
+mermaid#6138 declares the finished DISH first; mermaid#660 declares `end`
+before the steps that lead to it). Declaration order would draw those 12
+against their links and change nothing elsewhere.
+
 ### Repeated flowchart groups retain one ownership tree
 
 Repeated `subgraph` IDs merge their members into one group, retaining the first authored title. A declaration nested inside an ancestor with the same ID extends that ancestor without adding another containment edge, so `S → S` and `S → T → S` retain all node bodies in an acyclic tree. Mermaid 12.1 can instead select the first completed declaration's title or produce cyclic parent references. Serialization and both renderers consume our normalized ownership tree; work budgets still count the full syntactic nesting before flattening.
