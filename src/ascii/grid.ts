@@ -753,6 +753,18 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // flowchart.md #98's a1 after all of `three`).
   const groupPredecessors = siblingSubgraphPredecessors(graph, forward)
   const gated = graph.nodes.filter(node => !entered.has(node) && groupPredecessors.has(node))
+  const levelOf = (node: AsciiNode): number => dir === 'LR' ? node.gridCoord!.x : node.gridCoord!.y
+  // For each gated node, the other nodes placing each member of its own
+  // group it feeds (in a group that flows with the graph).
+  const feeding = new Map(gated.map(node => {
+    const group = getNodeSubgraph(graph, node)
+    const flows = !group?.direction || group.direction === dir
+    const fed = flows ? [...new Set(forward.filter(link => link.from === node && link.to !== node && getNodeSubgraph(graph, link.to) === group).map(link => link.to))] : []
+    return [node, fed.flatMap(child => {
+      const parents = [...forward.filter(link => link.to === child && link.from !== node && link.from !== child).map(link => link.from), ...groupPredecessors.get(child) ?? []]
+      return parents.length ? [parents] : []
+    })] as const
+  }))
 
   // Filter out subgraph nodes that have incoming edges from external sources.
   // This handles the case where subgraph is declared before external nodes
@@ -945,7 +957,14 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
     for (const node of gated) {
       const predecessors = groupPredecessors.get(node)!
       if (node.gridCoord !== null || (!force && predecessors.some(p => (placedIn.get(p) ?? pass) >= pass))) continue
-      const level = Math.max(0, ...predecessors.flatMap(p => p.gridCoord ? [dir === 'LR' ? p.gridCoord.x : p.gridCoord.y] : [])) + 4
+      // It feeds members of its group that other nodes enter: it sits one
+      // level before the first of them, as the SVG lays a group out as a
+      // graph of its own and draws a source beside what it feeds
+      // (xmiksay#397's Risk connector beside Vuln intel, before Database).
+      const parentsOf = feeding.get(node)!
+      if (!force && parentsOf.some(parents => parents.some(p => p.gridCoord === null))) continue
+      const fed = parentsOf.flatMap(parents => parents.some(p => p.gridCoord) ? [Math.max(...parents.flatMap(p => p.gridCoord ? [levelOf(p)] : [])) + 4] : [])
+      const level = Math.max(Math.max(0, ...predecessors.flatMap(p => p.gridCoord ? [levelOf(p)] : [])) + 4, fed.length ? Math.min(...fed) - 4 : 0)
       reserve(node, dir === 'LR' ? { x: level, y: levelPos(level) } : { x: levelPos(level), y: level })
       advanceLevel(level, levelPos(level))
       placedCount++

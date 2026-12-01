@@ -468,6 +468,12 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       svg: [{ axis: 'x', order: ['a', 'b', 'x', 'y'] }],
     },
     {
+      name: 'xmiksay#397: a member no link enters sits beside the first member of its group it feeds',
+      source: () => fixture('xmiksay-mermaid-397.mmd'),
+      groups: ['zone1'],
+      svg: [{ axis: 'y', order: ['vulns', 'sync'] }],
+    },
+    {
       name: 'frankenmermaid#14: a member of an LR subgraph in a TB chart follows its parent inside the subgraph',
       source: () => fixture('frankenmermaid-14.mmd'),
       groups: ['EDUCATION'],
