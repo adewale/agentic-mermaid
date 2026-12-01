@@ -393,9 +393,10 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
   // along an axis, in both outputs.
   const cases: Array<{ name: string; source: () => string; groups?: string[]; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }> }> = [
     {
-      name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent',
+      name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent, one after the other down TOP',
       source: () => official('flowchart:official-syntax/flowchart.md#99'),
       svg: [{ axis: 'x', order: ['f1', 'i1'] }, { axis: 'y', order: ['f2', 'i2'] }],
+      follows: [{ axis: 'y', groups: ['B1', 'B2'] }],
     },
     {
       name: 'a nested subgraph without a direction inherits its directed parent\'s',
@@ -474,9 +475,10 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       svg: [{ axis: 'y', order: ['vulns', 'sync'] }],
     },
     {
-      name: 'frankenmermaid#14: a member of an LR subgraph in a TB chart follows its parent inside the subgraph',
+      name: 'frankenmermaid#14: an LR subgraph in a TB chart is laid out as a unit, in its own direction',
       source: () => fixture('frankenmermaid-14.mmd'),
-      groups: ['EDUCATION'],
+      groups: ['EDUCATION', 'CHANNELS'],
+      svg: [{ axis: 'y', order: ['S', 'E', 'P'] }, { axis: 'x', order: ['S', 'H'] }],
     },
   ]
 

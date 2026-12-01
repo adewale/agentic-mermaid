@@ -752,6 +752,18 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // enters is not a root then, but placed after them (official
   // flowchart.md #98's a1 after all of `three`).
   const groupPredecessors = siblingSubgraphPredecessors(graph, forward)
+  // A subgraph laid out across the graph's flow is one unit in that flow,
+  // as the SVG lays it out as a graph of its own: a node one of its members
+  // links to follows all of its members (frankenmermaid#14's Robotický hovor
+  // feeds D and N, which follow the whole of CHANNELS).
+  const crossed = new Set(graph.subgraphs.filter(group => group.direction && group.direction !== dir && !group.linesUp && group.nodes.length > 0))
+  for (const group of crossed) for (const link of forward) {
+    if (!group.nodes.includes(link.from) || group.nodes.includes(link.to)) continue
+    groupPredecessors.set(link.to, [...new Set([...groupPredecessors.get(link.to) ?? [], ...group.nodes])])
+  }
+  // Its members no member of it links to start it together, in its first
+  // layer across its own direction (CHANNELS's S, E and P in a column).
+  const firstMember = new Map<AsciiSubgraph, AsciiNode>()
   const gated = graph.nodes.filter(node => !entered.has(node) && groupPredecessors.has(node))
   const levelOf = (node: AsciiNode): number => dir === 'LR' ? node.gridCoord!.x : node.gridCoord!.y
   // For each gated node, the other nodes placing each member of its own
@@ -895,15 +907,29 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         // Use subgraph direction only if both are in the same subgraph with override
         const parentSg = getNodeSubgraph(graph, node)
         const childSg = getNodeSubgraph(graph, child)
+        // Within a crossed subgraph, a link between two of its nested
+        // subgraphs runs in its direction (official flowchart.md #99's B1
+        // --> B2 down TOP, a TB subgraph in an LR chart).
+        const unit = parentSg !== childSg ? [...crossed].find(group => group.nodes.includes(node) && group.nodes.includes(child)
+          && !group.children.some(nested => nested.nodes.includes(node) && nested.nodes.includes(child))) : undefined
         const edgeDir = (parentSg && parentSg === childSg && parentSg.direction)
           ? parentSg.direction
-          : graph.config.graphDirection
+          : unit?.direction ?? graph.config.graphDirection
         // A member of a subgraph laid across the graph's flow is placed from a
         // forward parent in its own subgraph when it has one, along the
         // subgraph's direction, not from an outside parent that comes first
         // (frankenmermaid#14's V1 follows EDU in its LR EDUCATION).
         if (!force && childSg && parentSg !== childSg && childSg.direction !== graph.config.graphDirection
           && (forwardParents.get(child.name) ?? []).some(p => getNodeSubgraph(graph, p) === childSg)) continue
+        const starts = childSg !== null && crossed.has(childSg) && parentSg !== childSg
+          && !(forwardParents.get(child.name) ?? []).some(p => getNodeSubgraph(graph, p) === childSg)
+        const first = starts ? firstMember.get(childSg) : undefined
+        if (first) {
+          reserve(graph.nodes[child.index]!, { ...first.gridCoord! }, childSg!.direction)
+          placedCount++
+          continue
+        }
+        if (starts) firstMember.set(childSg, graph.nodes[child.index]!)
 
         // Longest path: the child's level comes from its deepest placed
         // forward parent, not from whichever parent iterates first.
