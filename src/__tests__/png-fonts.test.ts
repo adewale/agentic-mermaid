@@ -98,6 +98,28 @@ function collectWarnings(source: string, opts: Parameters<typeof renderMermaidPN
   return { png, warnings }
 }
 
+/** Inked column runs [start, width] across the middle band of a one-node
+ * flowchart drawn at 4x, left to right: the label's glyphs. */
+function labelInkRuns(label: string): [number, number][] {
+  const image = decodePng(renderMermaidPNG(`flowchart LR\n  A["${label}"]`, { ...HERMETIC, scale: 4, onWarning: () => {} }))
+  const runs: [number, number][] = []
+  let start = -1
+  for (let x = 0; x <= image.width; x++) {
+    let ink = false
+    for (let y = Math.floor(image.height * 0.4); x < image.width && y < Math.floor(image.height * 0.6); y++) {
+      if (image.rgba[(y * image.width + x) * 4]! < 128) ink = true
+    }
+    if (ink && start < 0) start = x
+    if (!ink && start >= 0) { runs.push([start, x - start]); start = -1 }
+  }
+  return runs
+}
+
+/** Runs measured from the first run's start. */
+function relativeRuns(runs: readonly [number, number][]): [number, number][] {
+  return runs.map(([start, width]) => [start - runs[0]![0], width])
+}
+
 describe('PNG glyph-coverage warnings', () => {
   test('CJK text without a covering font warns, naming the script and the escape hatch', () => {
     const { png, warnings } = collectWarnings(CJK_SRC, HERMETIC)
@@ -118,26 +140,43 @@ describe('PNG glyph-coverage warnings', () => {
     expect(Buffer.from(rocket.png).equals(Buffer.from(party.png))).toBe(false)
   })
 
-  test('digits beside an emoji stay in the text face', () => {
+  test.each(['12 🎉', '12 1️⃣'])('digits beside an emoji stay in the text face: %s', label => {
     // resvg reshapes a whole run with the first fallback face that covers all
     // of it, so a Noto Emoji mapping digits would draw "12 🎉" in its own wide
-    // digits. No bundled face draws U+1F000, so "12 🀀" keeps text-face digits.
-    const digitRuns = (label: string) => {
-      const image = decodePng(renderMermaidPNG(`flowchart LR\n  A["${label}"]`, { ...HERMETIC, scale: 4, onWarning: () => {} }))
-      const runs: [number, number][] = []
-      let start = -1
-      for (let x = 0; x <= image.width; x++) {
-        let ink = false
-        for (let y = Math.floor(image.height * 0.4); x < image.width && y < Math.floor(image.height * 0.6); y++) {
-          if (image.rgba[(y * image.width + x) * 4]! < 128) ink = true
-        }
-        if (ink && start < 0) start = x
-        if (!ink && start >= 0) { runs.push([start, x - start]); start = -1 }
-      }
-      const [one, two] = runs
-      return { oneWidth: one![1], gap: two![0] - one![0], twoWidth: two![1] }
+    // digits (11 px wide, a 62 px gap). No bundled face draws U+1F000, so
+    // "12 🀀" keeps text-face digits (15 px, a 23 px gap). A keycap measures
+    // narrower, so its label sits at another subpixel offset: each edge may
+    // move by one pixel.
+    const digitRuns = (text: string) => {
+      const [one, two] = labelInkRuns(text)
+      return [one![1], two![0] - one![0], two![1]]
     }
-    expect(digitRuns('12 🎉')).toEqual(digitRuns('12 \u{1F000}'))
+    const reference = digitRuns('12 \u{1F000}')
+    const drawn = digitRuns(label)
+    expect(Math.max(...drawn.map((edge, index) => Math.abs(edge - reference[index]!))), `${drawn} vs ${reference}`).toBeLessThanOrEqual(1)
+  })
+
+  // resvg merges a fallback face's shaping into a run only glyph for glyph, so
+  // a sequence Noto Emoji ligates drew as empty boxes beside text, and keycaps
+  // never drew once their digit left the face's cmap. Each sequence must draw
+  // the face's own glyph: the family as it draws alone, a keycap as the glyph
+  // the face maps at its private-use codepoint.
+  test.each([
+    ['Family', '👨‍👩‍👧‍👦', 'trip', '👨‍👩‍👧‍👦'],
+    ['Step', '1️⃣', 'then', '\u{FE82E}'],
+    ['then', '#️⃣', 'done', '\u{FE82C}'],
+  ])('%s %s %s draws the sequence as one emoji', (before, sequence, after, reference) => {
+    const { warnings } = collectWarnings(`flowchart LR\n  A["${before} ${sequence} ${after}"]`, HERMETIC)
+    expect(warnings).toEqual([])
+    const runs = labelInkRuns(`${before} ${sequence} ${after}`)
+    const prefix = labelInkRuns(before).length
+    const expected = relativeRuns(labelInkRuns(reference))
+    const drawn = relativeRuns(runs.slice(prefix, prefix + expected.length))
+    expect(runs.length).toBe(prefix + expected.length + labelInkRuns(after).length)
+    // The label places the glyph at another subpixel offset, so each run edge
+    // may move by one pixel.
+    const deviation = Math.max(...drawn.flatMap((run, index) => run.map((edge, at) => Math.abs(edge - expected[index]![at]!))))
+    expect(deviation).toBeLessThanOrEqual(1)
   })
 
   test('an emoji outside every bundled face still warns with the emoji script bucket', () => {
@@ -227,7 +266,8 @@ describe('PNG glyph coverage counts only drawn glyphs', () => {
   // ⚙ and 🛠 draw from bundled faces; VS16 only asks for emoji presentation,
   // which the shaper hides. ZWJ sequences and combining marks still need
   // shaping this check cannot verify (resvg drops a ligated ZWJ family in a
-  // mixed run).
+  // mixed run); the PNG adapter draws the ones Noto Emoji ligates through
+  // single-character aliases before this check reads its text.
   test.each([
     ['a VS16 emoji is as certain as its base', '⚙️ 🛠️', []],
     ['a ZWJ sequence stays unverified', '👨‍👩‍👧', [{ script: 'emoji', chars: ['👧', '👨', '👩'] }]],

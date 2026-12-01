@@ -33,9 +33,12 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   loads after every other bundled face, so text those faces cover renders
   unchanged, and the face is subset to map no digit or other text character
   another bundled face covers, so "12 🎉" keeps Inter's digits. The npm
-  package and the hosted Worker grow by the font's 884,084 bytes (about
-  0.58 MB gzip); the website and browser bundles do not carry it. Keycap
-  emoji (1️⃣, #️⃣) draw the plain digit and an empty box.
+  package and the hosted Worker grow by the font's 885,032 bytes (about
+  0.58 MB gzip); the website and browser bundles do not carry it. Emoji
+  sequences the face draws as one glyph (ZWJ sequences such as 👨‍👩‍👧‍👦,
+  keycaps such as 1️⃣ and #️⃣, flags, skin-tone variants) draw whole beside
+  other text, through a private-use alias only the face maps, and no longer
+  warn.
   PNG receipts' `bundledResources` list the new face.
 
 - The hosted MCP server has a new `preview` tool and its first MCP Apps view.

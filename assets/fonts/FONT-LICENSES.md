@@ -37,15 +37,22 @@ described below.
 `24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504`). Its
 copyright line declares no Reserved Font Name, so the subset keeps the name
 Noto Emoji. The subset drops 17 text characters that another bundled face
-already maps (NUL, CR, `#`, `*`, `0`-`9`, U+203C, U+2049, U+2139) and keeps
-every other codepoint, glyph and GSUB sequence, so the PNG rasterizer never
-draws digits or other text in Noto Emoji. It is 884,084 bytes, sha256
-`820396c5de1a67545c769f33535bf18a706ae27c256b9ace4c0d1ac3a7662a4f`,
-regenerated with fontTools 4.63.0 (Python 3.13) by:
+already maps (NUL, CR, `#`, `*`, `0`-`9`, U+203C, U+2049, U+2139), so the PNG
+rasterizer never draws digits or other text in Noto Emoji. It keeps every
+other codepoint and GSUB sequence. Each of the 495 glyphs the face shapes an
+emoji sequence to (a ZWJ sequence, keycap, flag, tag sequence or skin-tone
+variant) also gets a private-use cmap alias: the glyph's own private-use
+codepoint where the source has one (the keycaps' U+FE82C..U+FE837, the
+flags'), otherwise the next free codepoint from U+F0000. The PNG adapter draws
+each sequence through its alias, from the table the same run writes to
+`src/noto-emoji-sequence-aliases.ts`, so keycap glyphs stay although their
+digits left the cmap. It is 885,032 bytes, sha256
+`9cf7e4fcd33009370232b4570a51141ab0c1d9cb199d32eab632150b37f63c92`,
+regenerated with fontTools 4.63.0 and uharfbuzz 0.57.0 (Python 3.13) by:
 
 ```bash
-python3 -m pip install fonttools==4.63.0
-python3 scripts/build/subset-noto-emoji.py NotoEmoji_400Regular.ttf assets/fonts/NotoEmoji-Regular.ttf
+python3 -m pip install fonttools==4.63.0 uharfbuzz==0.57.0
+python3 scripts/build/subset-noto-emoji.py NotoEmoji_400Regular.ttf assets/fonts/NotoEmoji-Regular.ttf src/noto-emoji-sequence-aliases.ts
 ```
 
 ## DejaVu Sans (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`)

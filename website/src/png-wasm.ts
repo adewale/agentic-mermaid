@@ -27,6 +27,7 @@ import fontShareTechMono from './generated/ShareTechMono.ttf'
 import fontNotoEmoji from './generated/NotoEmoji-Regular.ttf'
 import { inlineFontVarForRaster } from '../../src/theme.ts'
 import { prepareResvgMarkerOrientation } from '../../src/resvg-marker-orientation.ts'
+import { prepareResvgEmojiSequences } from '../../src/resvg-emoji-sequences.ts'
 import { findUncoveredScriptsFromBuffers } from '../../src/agent/font-coverage-core.ts'
 import { buildPngFontWarnings, type PngRasterResult } from '../../src/shared/png-font-warnings.ts'
 import type { RenderOptions } from '../../src/types.ts'
@@ -85,7 +86,7 @@ export async function renderMermaidPNGWasm(source: string, opts: RenderOptions &
   assertHostedPngRasterBudget(graphical.rasterDimensions)
   const outputPolicy = graphical.outputPolicy
   const svg = finalizePngRasterSvg(
-    prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg)),
+    prepareResvgEmojiSequences(prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg))),
     graphical.rasterDimensions,
   )
   const fontBuffers = FONT_INPUTS.map(({ bytes }) => bytes)

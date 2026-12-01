@@ -37,6 +37,7 @@ import type { GraphicalLayoutConsumer } from '../graphical-render.ts'
 import type { RenderRequestReceipt } from '../render-contract.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
+import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
 import { assessPngFontCoverage } from './font-coverage.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
@@ -266,7 +267,7 @@ export function renderMermaidPNGWithReceiptForHost(
   )
   const outputPolicy = graphical.outputPolicy
   const svg = finalizePngRasterSvg(
-    prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg)),
+    prepareResvgEmojiSequences(prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg))),
     graphical.rasterDimensions,
   )
 
