@@ -76,31 +76,36 @@ function runGap(box: { x: number; y: number; width: number; height: number }, a:
  * allows.
  *
  * Closing the gaps brings facing cards level that the routed drawing had
- * offset, so between the two passes over each axis a route that steps
- * between two faces it has to itself is drawn straight where a straight run
- * is clear (straightenSteps); the second passes then close the room the
- * step took.
+ * offset, so between the two passes over each axis a bent route between two
+ * cards that now face each other is drawn straight where a straight run is
+ * clear (straightenRoutes); the second passes then close the room its bends
+ * took.
  *
  * Work is fixed before it starts: at most C4_COMPACTION_PAIRS item pairs and
  * C4_COMPACTION_WORK relaxations per axis, and two passes over each axis. */
 export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
-  straightenSteps(positioned, rules)
+  straightenRoutes(positioned, rules)
   for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
 }
 
-/** A route of two bends between facing faces of two cards, alone on both,
- * becomes one straight run where the two faces' middle halves share a line
- * and the run on it keeps every separation the compaction keeps: off other
- * cards, frames, titles, routes, captions and arrowheads, crossing no route
- * the step did not cross, with a clear seat on it for its caption. The routed
- * drawing offers no such line (its search would have taken it); the
- * compacted one may. One pass over the routes, in order. */
-function straightenSteps(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+/** A bent route between two cards becomes one straight run between the
+ * faces by which the cards now face each other (they overlap across the
+ * gap between them), where the two faces' middle halves share a line and
+ * the run on it keeps every separation the compaction keeps: off other
+ * cards, frames, titles, routes (and so off the other ports of a face it
+ * shares), captions and arrowheads, crossing no more routes than the bent
+ * route crossed, with a clear seat on it for its caption. The faces need
+ * not be the ones the route used: a route into a side face of a card that
+ * now stands level with its other end straightens too (official fence #2's
+ * Security Component -> Database in the accessible-high-contrast look).
+ * Repeated relationships between one pair keep their corridors. The routed
+ * drawing offers no such line where its search took bends (it would have
+ * taken the line); the compacted one may. One pass over the routes, in
+ * order. */
+function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
   const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
-  const used = new Map<string, number>()
-  for (const edge of edges) for (const key of endFaces(edge)) used.set(key, (used.get(key) ?? 0) + 1)
   const inflate = (box: { x: number; y: number; width: number; height: number }, by: number) => ({ x: box.x - by, y: box.y - by, width: box.width + by * 2, height: box.height + by * 2 })
   const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
   const crossings = (points: readonly Point[], self: PositionedEdge) => {
@@ -112,18 +117,27 @@ function straightenSteps(positioned: { nodes: PositionedNode[]; groups: Position
     }
     return count
   }
+  const pairs = new Map<string, number>()
+  for (const edge of edges) { const key = JSON.stringify([edge.source, edge.target].sort()); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
   for (const edge of edges) {
     const points = edge.points, source = cards.get(edge.source), target = cards.get(edge.target)
-    if (points.length !== 4 || !source || !target || source === target) continue
-    const [sourceKey, targetKey] = endFaces(edge) as [string, string], leaves = sideOf(points[0]!, points[1]!), enters = sideOf(points[3]!, points[2]!)
-    const along: Axis = leaves === 'T' || leaves === 'B' ? 'x' : 'y', across: Axis = along === 'x' ? 'y' : 'x'
-    if (enters !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[leaves] || used.get(sourceKey) !== 1 || used.get(targetKey) !== 1 || Math.abs(points[1]![across] - points[2]![across]) >= .5) continue
+    if (points.length < 3 || !source || !target || source === target || pairs.get(JSON.stringify([edge.source, edge.target].sort()))! > 1) continue
+    // The faces of the two cards that face each other where they now stand.
+    const overlap = (axis: Axis) => Math.min(source[axis] + source[extent(axis)], target[axis] + target[extent(axis)]) - Math.max(source[axis], target[axis])
+    const along: Axis | undefined = overlap('x') > 0 ? 'x' : overlap('y') > 0 ? 'y' : undefined
+    if (!along) continue
+    const across: Axis = along === 'x' ? 'y' : 'x', forward = source[across] < target[across]
+    const leaves: C4Side = along === 'x' ? forward ? 'B' : 'T' : forward ? 'R' : 'L', enters = ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[leaves]
     const from = rules.face(edge.source, leaves), to = rules.face(edge.target, enters)
     if (!from || !to) continue
     const lo = Math.max(Math.min(...from.range), Math.min(...to.range)), hi = Math.min(Math.max(...from.range), Math.max(...to.range))
     if (lo > hi) continue
-    const line = Math.max(lo, Math.min(hi, (points[0]![along] + points[3]![along]) / 2)), start = from.at(line), end = to.at(line)
-    if ((end[across] - start[across]) * (points[1]![across] - points[0]![across]) < rules.lead(edge, 'start') + rules.lead(edge, 'end')) continue
+    // The line nearest where the route meets those faces now: its port on a
+    // face it already ends on, the face's centre on one it does not.
+    const [sourceKey, targetKey] = endFaces(edge) as [string, string]
+    const kept = (face: typeof from, key: string, side: C4Side, point: Point) => key.endsWith(`\0${side}`) ? point[along] : (face.range[0] + face.range[1]) / 2
+    const line = Math.max(lo, Math.min(hi, (kept(from, sourceKey, leaves, points[0]!) + kept(to, targetKey, enters, points.at(-1)!)) / 2)), start = from.at(line), end = to.at(line)
+    if ((end[across] - start[across]) * (forward ? 1 : -1) < rules.lead(edge, 'start') + rules.lead(edge, 'end')) continue
     const near = (box: { x: number; y: number; width: number; height: number }, by: number) => runGap(box, start, end) < by - EPS
     if (positioned.nodes.some(card => card !== source && card !== target && near(card, ROUTE_TO_CARD))) continue
     if (frames.some(frame => {

@@ -342,13 +342,18 @@ describe('C4 measured pixel layout quality', () => {
   // (after 5.2px on a 4043 x 1668 canvas before it), mermaid-7492 with 9
   // bends. Compacting the routed drawing closes each gap to what is drawn in
   // it; a route taking another port of its face where that saves a bend or a
-  // crossing, and a step drawn straight once its two cards stand level, hold
-  // the crossings and lower the bends.
+  // crossing, and a bent route drawn straight once its two cards stand
+  // level, hold the crossings and lower the bends (official fence #2, 11
+  // bends in the accessible-high-contrast look before compaction, drew 13
+  // after it until a route on a shared face or into a side face could be
+  // straightened).
   test.each([
     ['c4:official-syntax/c4.md#0', 9.5, 1, 9, 'default'],
-    ['c4:official-syntax/c4.md#4', 9.5, 0, 10, 'default'],
-    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 83, 'default'],
+    ['c4:official-syntax/c4.md#4', 9.5, 0, 8, 'default'],
+    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 72, 'default'],
     ['fixture/mermaid-7492.mmd', 11, 0, 6, 'default'],
+    ['c4:official-syntax/c4.md#2', 11, 3, 11, 'default'],
+    ['c4:official-syntax/c4.md#2', 12, 3, 12, 'accessible-high-contrast'],
     // Drawn straight once its cards close up, E-Mail System -> Customer's
     // caption fits on the run beside its arrowhead but not at its middle.
     ['fixture/mermaid-7492.mmd', 11, 0, 4, 'accessible-high-contrast'],
@@ -391,6 +396,32 @@ describe('C4 measured pixel layout quality', () => {
     const title = layout.labels!.find(label => label.id === 'boundary-label:c1')!.bounds!, [spaX] = route('customer', 'spa')[0]!
     expect(route('customer', 'spa')).toHaveLength(2)
     expect(spaX - title.x - title.w).toBeCloseTo(12, 1)
+  })
+
+  // Official fence #2 was routed with Mobile App standing right of Accounts
+  // Summary Controller and Database right of Security Component; once the
+  // drawing closed up, both pairs stood level, but only a two-bend step
+  // between faces a route had to itself was drawn straight. Mobile App ->
+  // Accounts Summary Controller shares both faces with another route (a
+  // 14px jog in the default look), and in the accessible-high-contrast
+  // look Security Component -> Database turned into Database's side face
+  // and Mobile App's route into Accounts Summary Controller's side face (13
+  // bends, 11 before 3624ab673). A bent route between two cards whose
+  // facing faces now share a line in their middle halves is drawn straight
+  // there when the run keeps every separation.
+  test.each([
+    ['default', 'ma', 'accounts'],
+    ['accessible-high-contrast', 'security', 'db'],
+  ] as const)('official fence #2 in the %s look draws %s -> %s straight between the faces its cards now face each other by', (look, from, to) => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#2')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value, look === 'default' ? {} : { style: [look] }), path = layout.edges.find(edge => edge.from === from && edge.to === to)!.path
+    expect(path).toHaveLength(2)
+    expect(path[0]![0]).toBe(path[1]![0])
+    for (const [card, [x]] of [[layout.nodes.find(node => node.id === from)!, path[0]!], [layout.nodes.find(node => node.id === to)!, path[1]!]] as const) {
+      expect(x).toBeGreaterThanOrEqual(card.x + card.w / 4 - .01)
+      expect(x).toBeLessThanOrEqual(card.x + card.w * 3 / 4 + .01)
+    }
   })
 
   // Compaction keeps the order of what is drawn, so a direction hint
