@@ -445,11 +445,11 @@ const order = (a: Extent, b: Extent): [number, number] => [a.x1 <= b.x0 ? -1 : b
 /** Groups whose members the terminal render arranges differently from the
  * graphical layout. A pair of direct members disagrees when one output sets
  * them side by side in a row and the other stacks them in a column, or when
- * the two outputs order them oppositely along the group's flow axis (mermaid
- * #7477's TB group drawn as a 2×2 grid in SVG and as a row with A stranded
- * below in the terminal; pele#104's TB group a column in SVG, a row in the
- * terminal; official flowchart.md#99's RL and BT subgraphs reversed in the
- * terminal). Order across the flow is not compared: each output minimises
+ * the two outputs order them oppositely along the group's flow axis (as,
+ * before both outputs read the same resolved directions, mermaid#7477's TB
+ * group was a 2×2 grid in SVG and a row with A stranded below in the
+ * terminal, and official flowchart.md#99's RL and BT subgraphs ran forwards
+ * in the terminal). Order across the flow is not compared: each output minimises
  * its own crossings and may order a rank's members differently. A terminal
  * node's extent is its owned cells (its label cells when it owns none). One
  * finding per group, soft: the terminal is a projection with its own grid

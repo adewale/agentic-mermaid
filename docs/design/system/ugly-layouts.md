@@ -171,19 +171,34 @@ row in the terminal.
 
 | Finding | What it looks like | Detector |
 |---|---|---|
-| **group-arrangement-disagrees** (soft, ASCII and Unicode) | a Flowchart group's members arranged one way in the SVG and another in the terminal | `detectGroupArrangement`: for each pair of a group's direct node members, a row (apart along x only) in one output and a column (apart along y only) in the other, or opposite order along the group's flow axis (its own authored direction, else its nearest directed ancestor's, else the diagram's). Terminal extents are each node's owned cells. Order across the flow is not compared: each output minimises its own crossings. One finding per group |
+| **group-arrangement-disagrees** (soft, ASCII and Unicode) | a Flowchart group's members arranged one way in the SVG and another in the terminal | `detectGroupArrangement`: for each pair of a group's direct node members, a row (apart along x only) in one output and a column (apart along y only) in the other, or opposite order along the group's flow axis (the direction both layouts resolve for it: its own unless they drop it, else its nearest directed ancestor's, else the diagram's). Terminal extents are each node's owned cells. Order across the flow is not compared: each output minimises its own crossings. One finding per group |
 
 It is soft because the terminal is a projection with its own grid layout and
-the check does not say which output is wrong: in mermaid#660 the SVG draws
-`receive wage` before `work` against `earn`'s LR flow and the terminal does
-not; in the CI/CD Pipeline site sample the SVG draws Push Code below Tests
-Pass? and the terminal follows the flow. On 8ab6cbde3 it flags 8 groups in 5
-real diagrams (official Flowchart #99's RL `B1` and BT `B2`, reversed in the
-terminal; frankenmermaid#14's `CHANNELS`, a column in SVG and a row in the
-terminal, and `EDUCATION`; mermaid#2793's `t`, whose chain the terminal
-draws upward; mermaid#5094's `router` and `smartdns`; mermaid#660's `earn`)
-and that site sample, each in ASCII and Unicode: 20 of the audit's 61 soft
-findings, with 0 hard.
+the check does not say which output is wrong. On 8ab6cbde3 it flagged 8 groups
+in 5 real diagrams and the CI/CD Pipeline site sample, each in ASCII and
+Unicode. The two outputs now read the same resolved subgraph directions
+(`src/flowchart/subgraph-direction.ts`): the terminal reflects a subgraph
+reversed against its parent (official Flowchart #99's RL `B1` and BT `B2`), a
+nested subgraph inherits its directed parent's direction, members no link
+touches line up along their subgraph's own direction in both outputs
+(mermaid#7477, pele#104), a node a forward link enters is no longer a terminal
+root (mermaid#2793's `t`, mermaid#5094's `router` and `smartdns`), a sibling
+subgraph linked from another follows all of it (mermaid#8066's `Orgs`), and a
+member of a cross-direction subgraph is placed from its parent inside it
+(frankenmermaid#14's `EDUCATION`). The check reads each group's flow axis from
+the same resolver, so a crossed subgraph whose direction the layouts drop is
+judged on its parent's axis.
+
+On 315a4b0f2 the audit flags 4 groups (8 findings of its 51 soft, 0 hard).
+Two are cases where the SVG is the odd one: in mermaid#660 the SVG draws
+`receive wage` before `work` against `earn`'s LR flow, and in the CI/CD
+Pipeline sample it draws Push Code below Tests Pass?. Both times the
+terminal follows the flow. frankenmermaid#14's `CHANNELS` is an LR subgraph
+in a TB chart. The SVG lays it out as its own ELK run, with S, E and P in its
+first layer, a column, and the terminal places them from their outside
+parent, in a row. xmiksay#397's `zone1` differs in 1 of 28 pairs: `sync`,
+which no link enters, starts its own level in the terminal, while the SVG
+ranks it beside `vulns`.
 
 ## Running the audit
 
