@@ -7,19 +7,18 @@ export interface C4Corridor { from: string; to: string; x: number; y: number }
  * relationship crosses, so one long label does not spread every gap.
  * `header` gives a boundary's header height once its width is known, so a
  * title can take the whole width of a frame its children widened. */
-export interface C4PlacementOptions { gapX: number; gapY: number; padding: number; marginX: number; marginY: number; shapesPerRow: number; boundariesPerRow: number; direction: C4Direction; maxWidth?: number; corridors?: readonly C4Corridor[]; header?: (id: string, width: number) => number; seats?: ReadonlyMap<string, number> }
-/** A gap between two lines (`across`) or two neighbours in a line, with the
- * region it takes once placed. `seats` gives a gap's width by its key in
- * place of the corridors crossing it: the caller measures where captions
- * actually sit. Corridors still decide which line a child takes. A parent
- * whose children carry direction constraints (a directional relationship
- * or `Lay_*` hint between two of them) has no gaps and ignores `seats`:
- * the constraints, not its lines, place those children. */
-export interface C4Gap { key: string; axis: 'x' | 'y'; x0: number; y0: number; x1: number; y1: number }
+export interface C4PlacementOptions { gapX: number; gapY: number; padding: number; marginX: number; marginY: number; shapesPerRow: number; boundariesPerRow: number; direction: C4Direction; maxWidth?: number; corridors?: readonly C4Corridor[]; header?: (id: string, width: number) => number }
+/** The lines one parent's children were packed in: `rows` along `along`,
+ * each row's members sharing their start on the other axis. A parent whose
+ * children carry direction constraints has no lines. */
+export interface C4Line { parent: string | undefined; along: 'x' | 'y'; rows: string[][] }
+/** A direction constraint kept between two siblings: `before` ends ahead of
+ * `after` on `axis`. */
+export interface C4Order { before: string; after: string; axis: 'x' | 'y' }
 /** Shared semantic ordering; callers independently supply pixel or cell extents. */
-export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, options: C4PlacementOptions): { boxes: Map<string, C4Box>; width: number; height: number; diagnostics: C4Diagnostic[]; gaps: C4Gap[] } {
+export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, options: C4PlacementOptions): { boxes: Map<string, C4Box>; width: number; height: number; diagnostics: C4Diagnostic[]; lines: C4Line[]; order: C4Order[] } {
   const boxes = new Map([...sizes].map(([id, box]) => [id, { ...box }])), diagnostics: C4Diagnostic[] = []
-  const lines: Array<{ parent: string | undefined; along: 'x' | 'y'; rows: string[][] }> = []
+  const lines: C4Line[] = [], order: C4Order[] = []
   const statementOrder = new Map(body.statements.map((statement, index) => [statement.id, index]))
   const all = [...body.boundaries, ...body.elements].sort((a, b) => (statementOrder.get(a.statementId) ?? 0) - (statementOrder.get(b.statementId) ?? 0)), parents = new Map(all.map(item => [item.id, item.parentId]))
   const hints = [...body.layout.hints, ...body.relationships.filter(item => item.direction).map(item => ({ from: item.from, to: item.to, direction: item.direction!, statementId: item.statementId }))]
@@ -70,7 +69,7 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
     // lines, and in each of their two lines the gaps between their columns,
     // where its run turns between them.
     const along = horizontal ? 'x' : 'y', across = horizontal ? 'y' : 'x'
-    const acrossGaps: number[] = [], alongGaps = new Map<string, number>(), seats = options.seats
+    const acrossGaps: number[] = [], alongGaps = new Map<string, number>()
     const rows: string[][] = []
     for (const child of bands.flatMap(band => band.members)) (rows[slots.get(child.id)!.line] ??= []).push(child.id)
     for (const corridor of corridors) {
@@ -94,13 +93,9 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
       constraints.push({ before, after, axis, statementId: hint.statementId })
     }
     // Constrained children stand where their constraints and the
-    // non-overlap pass put them, not in the lines a gap lies between: such a
-    // parent keeps the corridors and has no gap a caption is seated in.
-    if (!constraints.length) lines.push({ parent, along, rows })
-    if (seats && !constraints.length) for (let j = 0; j < rows.length; j++) {
-      acrossGaps[j] = seats.get(gapKey(parent, 'across', j)) ?? 0
-      for (let k = 0; k + 1 < rows[j]!.length; k++) alongGaps.set(`${j}:${k}`, seats.get(gapKey(parent, 'along', j, k)) ?? 0)
-    }
+    // non-overlap pass put them, not in lines.
+    if (constraints.length) order.push(...constraints.map(({ before, after, axis }) => ({ before, after, axis })))
+    else lines.push({ parent, along, rows })
     const floor = { x: options.gapX, y: options.gapY }
     let offset = 0, depth = 0, extent = 0, current = 0
     for (const child of bands.flatMap(band => band.members)) {
@@ -145,27 +140,5 @@ export function placeC4Boxes(body: C4Body, sizes: ReadonlyMap<string, C4Box>, op
     for (const child of all.filter(item => item.parentId === parent)) { const box = boxes.get(child.id); if (!box || seen.has(child.id)) continue; seen.add(child.id); box.x += x; box.y += y; if (box.container) absolute(child.id, box.x + options.padding, box.y + (box.headerHeight ?? 0) + options.padding, seen) }
   }
   absolute(undefined, options.marginX, options.marginY, new Set())
-  // Each gap's region: between two lines across the parent's inner width, or
-  // between two neighbours across their line's depth.
-  const gaps: C4Gap[] = []
-  for (const { parent, along, rows } of lines) {
-    const across = along === 'x' ? 'y' : 'x', frame = parent === undefined ? undefined : boxes.get(parent)
-    const lo = (id: string, axis: 'x' | 'y') => boxes.get(id)![axis], hi = (id: string, axis: 'x' | 'y') => { const box = boxes.get(id)!; return box[axis] + (axis === 'x' ? box.width : box.height) }
-    const inner = frame ? [frame[along] + options.padding, frame[along] + (along === 'x' ? frame.width : frame.height) - options.padding] : [-Infinity, Infinity]
-    const region = (axis: 'x' | 'y', a0: number, a1: number, b0: number, b1: number) => axis === 'x' ? { x0: a0, x1: a1, y0: b0, y1: b1 } : { y0: a0, y1: a1, x0: b0, x1: b1 }
-    for (let j = 0; j < rows.length; j++) {
-      const row = rows[j]!, top = Math.min(...row.map(id => lo(id, across))), bottom = Math.max(...row.map(id => hi(id, across)))
-      for (let k = 0; k + 1 < row.length; k++) {
-        const [first, second] = [row[k]!, row[k + 1]!].sort((a, b) => lo(a, along) - lo(b, along)) as [string, string]
-        if (lo(second, along) > hi(first, along)) gaps.push({ key: gapKey(parent, 'along', j, k), axis: along, ...region(along, hi(first, along), lo(second, along), top, bottom) })
-      }
-      const next = rows[j + 1]
-      if (!next) continue
-      const nextTop = Math.min(...next.map(id => lo(id, across))), nextBottom = Math.max(...next.map(id => hi(id, across)))
-      const [from, to] = nextTop >= bottom ? [bottom, nextTop] : [nextBottom, top]
-      if (to > from) gaps.push({ key: gapKey(parent, 'across', j), axis: across, ...region(across, from, to, inner[0]!, inner[1]!) })
-    }
-  }
-  return { boxes, width: extent.width + options.marginX * 2, height: extent.height + options.marginY * 2, diagnostics, gaps }
+  return { boxes, width: extent.width + options.marginX * 2, height: extent.height + options.marginY * 2, diagnostics, lines, order }
 }
-const gapKey = (parent: string | undefined, kind: 'across' | 'along', line: number, column = 0) => JSON.stringify([parent ?? null, kind, line, column])

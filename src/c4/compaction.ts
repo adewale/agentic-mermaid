@@ -1,0 +1,315 @@
+import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
+import { c4LabelRect, c4MarkerRects } from './pixel-labels.ts'
+
+type Axis = 'x' | 'y'
+/** What the compaction keeps apart, in pixels. Each is asked only as far as
+ * the routed drawing already gives it: a pair drawn closer stays as close. */
+const ROUTE_TO_CARD = 12, ROUTE_TO_ROUTE = 16, OWN_RUNS = 12, ROUTE_TO_FRAME = 16, ROUTE_TO_TITLE = 12, CAPTION = 8, ARROWHEAD = 4, RUN = 8, PORT_INSET = 8, CAPTION_INSET = 4
+/** Pairs of drawn items one axis may compare, and constraint relaxations one
+ * axis may take. Both are fixed before any work; past either the axis keeps
+ * the routed drawing. */
+export const C4_COMPACTION_PAIRS = 8_000_000, C4_COMPACTION_WORK = 40_000_000
+
+export interface C4CompactionRules {
+  /** The floor between two sibling cards or frames on each axis. */
+  gap: Record<Axis, number>
+  /** Between a frame and what it holds. */
+  padding: number
+  titlePadding: number
+  minimumWidth: number
+  lineWidth: number
+  parents: ReadonlyMap<string, string | undefined>
+  /** Placement's lines: the members of one row share their start across it. */
+  lines: ReadonlyArray<{ along: Axis; rows: readonly string[][] }>
+  /** Placement's direction constraints between siblings. */
+  order: ReadonlyArray<{ before: string; after: string; axis: Axis }>
+  /** A frame's title span where the frame is drawn, and the frames whose
+   * title is end-anchored. */
+  title: (frame: PositionedGroup) => readonly [number, number]
+  endAnchored: ReadonlySet<string>
+  /** A caption's authored offset from its seat. */
+  offset: (edge: PositionedEdge) => Point
+  /** How long a route's first or last run stays for its arrowhead. */
+  lead: (edge: PositionedEdge, end: 'start' | 'end') => number
+  /** A card's face as drawn: the span along it a lone port may slide over,
+   * and the point of the face at a coordinate along it. Undefined for a
+   * frame. */
+  face: (id: string, side: C4Side) => { range: readonly [number, number]; at: (along: number) => Point } | undefined
+}
+export type C4Side = 'T' | 'R' | 'B' | 'L'
+type Kind = 'card' | 'wall' | 'band' | 'title' | 'run' | 'caption' | 'head'
+/** A drawn item on one axis: from `lo + loOff` to `hi + hiOff` (positions of
+ * two variables), spanning `c0..c1` on the other axis. */
+interface Item { lo: number; loOff: number; hi: number; hiOff: number; c0: number; c1: number; kind: Kind; owner: string; route?: number; endpoint?: string }
+
+const EPS = 0.01
+const extent = (axis: Axis) => axis === 'x' ? 'width' : 'height'
+const flat = (groups: readonly PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...flat(group.children)])
+function runGap(box: { x: number; y: number; width: number; height: number }, a: Point, b: Point): number {
+  return Math.hypot(Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - (box.x + box.width)), Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - (box.y + box.height)))
+}
+
+/** One-dimensional constraint compaction of a routed C4 drawing, in place.
+ *
+ * Cards, frames, title bands, route runs, caption halos and arrowheads are
+ * items. On each axis, every two items that are near on the other axis keep
+ * their order: apart by the separation their kinds ask (never more than they
+ * are drawn apart), or, where they already meet (a run crossing a frame or
+ * another run, a caption on its run), with their ends in the same order; a
+ * caption or arrowhead the routed drawing left over something foreign stays
+ * exactly where it meets it. A
+ * route's ends stay on their cards, its runs stay axis-aligned, a caption
+ * stays on its run, and a row stays level. The routed drawing satisfies
+ * every constraint, so the system always has a solution; its least solution
+ * is unique and moves nothing away from the origin, so no crossing, bend or
+ * overlap is added and the drawing never grows. Cards and frames take the
+ * least solution; runs and captions take the middle of the room it leaves
+ * them, which the constraints (a convex set) also allow.
+ *
+ * Closing the gaps brings facing cards level that the routed drawing had
+ * offset, so between the two passes over each axis a route that steps
+ * between two faces it has to itself is drawn straight where a straight run
+ * is clear (straightenSteps); the second passes then close the room the
+ * step took.
+ *
+ * Work is fixed before it starts: at most C4_COMPACTION_PAIRS item pairs and
+ * C4_COMPACTION_WORK relaxations per axis, and two passes over each axis. */
+export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+  for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
+  straightenSteps(positioned, rules)
+  for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
+}
+
+/** A route of two bends between facing faces of two cards, alone on both,
+ * becomes one straight run where the two faces' middle halves share a line
+ * and the run on it keeps every separation the compaction keeps: off other
+ * cards, frames, titles, routes, captions and arrowheads, crossing no route
+ * the step did not cross, with a clear seat on it for its caption. The routed
+ * drawing offers no such line (its search would have taken it); the
+ * compacted one may. One pass over the routes, in order. */
+function straightenSteps(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+  const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
+  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
+  const sideOf = (from: Point, to: Point): C4Side => Math.abs(from.x - to.x) < .5 ? to.y > from.y ? 'B' : 'T' : to.x > from.x ? 'R' : 'L'
+  const ends = (edge: PositionedEdge) => edge.points.length < 2 ? [] : [`${edge.source}\0${sideOf(edge.points[0]!, edge.points[1]!)}`, `${edge.target}\0${sideOf(edge.points.at(-1)!, edge.points.at(-2)!)}`]
+  const used = new Map<string, number>()
+  for (const edge of edges) for (const key of ends(edge)) used.set(key, (used.get(key) ?? 0) + 1)
+  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number) => ({ x: box.x - by, y: box.y - by, width: box.width + by * 2, height: box.height + by * 2 })
+  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
+  const crossings = (points: readonly Point[], self: PositionedEdge) => {
+    let count = 0
+    for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
+      const a = points[at]!, b = points[at + 1]!, c = other.points[k]!, d = other.points[k + 1]!
+      const [v, h] = Math.abs(a.x - b.x) < .5 ? [[a, b], [c, d]] : [[c, d], [a, b]]
+      if (Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)) count++
+    }
+    return count
+  }
+  for (const edge of edges) {
+    const points = edge.points, source = cards.get(edge.source), target = cards.get(edge.target)
+    if (points.length !== 4 || !source || !target || source === target) continue
+    const [sourceKey, targetKey] = ends(edge) as [string, string], leaves = sideOf(points[0]!, points[1]!), enters = sideOf(points[3]!, points[2]!)
+    const along: Axis = leaves === 'T' || leaves === 'B' ? 'x' : 'y', across: Axis = along === 'x' ? 'y' : 'x'
+    if (enters !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[leaves] || used.get(sourceKey) !== 1 || used.get(targetKey) !== 1 || Math.abs(points[1]![across] - points[2]![across]) >= .5) continue
+    const from = rules.face(edge.source, leaves), to = rules.face(edge.target, enters)
+    if (!from || !to) continue
+    const lo = Math.max(Math.min(...from.range), Math.min(...to.range)), hi = Math.min(Math.max(...from.range), Math.max(...to.range))
+    if (lo > hi) continue
+    const line = Math.max(lo, Math.min(hi, (points[0]![along] + points[3]![along]) / 2)), start = from.at(line), end = to.at(line)
+    if ((end[across] - start[across]) * (points[1]![across] - points[0]![across]) < rules.lead(edge, 'start') + rules.lead(edge, 'end')) continue
+    const near = (box: { x: number; y: number; width: number; height: number }, by: number) => runGap(box, start, end) < by - EPS
+    if (positioned.nodes.some(card => card !== source && card !== target && near(card, ROUTE_TO_CARD))) continue
+    if (frames.some(frame => {
+      const inside = [edge.source, edge.target].filter(id => holds(frame.id, id)).length, header = frame.headerHeight ?? 0
+      if (inside === 0) return near(frame, ROUTE_TO_FRAME)
+      const [titleLo, titleHi] = rules.title(frame)
+      // A frame holding an end is crossed or stayed in, never run along; its
+      // header band is crossed only downwards, beside the title.
+      if (along === 'y') return near({ x: frame.x, y: frame.y, width: frame.width, height: header }, ROUTE_TO_FRAME) || Math.abs(line - frame.y - frame.height) < ROUTE_TO_FRAME
+      if (Math.abs(line - frame.x) < ROUTE_TO_FRAME || Math.abs(line - frame.x - frame.width) < ROUTE_TO_FRAME) return true
+      return inside === 1 && near({ x: titleLo, y: frame.y, width: titleHi - titleLo, height: header }, ROUTE_TO_TITLE)
+    })) continue
+    if (edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[along] - other.points[at - 1]![along]) < .5 && Math.abs(point[along] - line) < ROUTE_TO_ROUTE - EPS && Math.max(point[across], other.points[at - 1]![across]) > Math.min(start[across], end[across]) && Math.min(point[across], other.points[at - 1]![across]) < Math.max(start[across], end[across]))
+      || c4MarkerRects(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelRect(other))))) continue
+    if (crossings([start, end], edge) > crossings(points, edge)) continue
+    // The caption takes the first clear seat on the run: its middle, then a
+    // quarter of the way from either end.
+    const seated = (fraction: number) => ({ ...edge, points: [start, end], labelPosition: edge.labelPosition && { x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction } })
+    const clear = (straight: PositionedEdge) => {
+      const caption = c4LabelRect(straight)
+      if (!caption) return true
+      const room = inflate(caption, CAPTION), within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
+      if (Math.abs(end[across] - start[across]) < caption[extent(across)] + CAPTION_INSET * 2 || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
+      return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(c4LabelRect(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+        && ![...edges.filter(other => other !== edge), straight].some(other => c4MarkerRects(other, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head)))
+    }
+    const straight = [.5, .25, .75].map(seated).find(clear)
+    if (!straight) continue
+    edge.points = straight.points
+    if (straight.labelPosition) edge.labelPosition = straight.labelPosition
+  }
+}
+
+function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, axis: Axis): void {
+  const cross: Axis = axis === 'x' ? 'y' : 'x', size = extent(axis), crossSize = extent(cross)
+  const cards = positioned.nodes, frames = flat(positioned.groups), edges = positioned.edges.filter(edge => edge.points.length > 1)
+  // position(v) = solved[root(v)] + offset(v): variables joined rigidly share a root.
+  const parent: number[] = [], offset: number[] = [], drawn: number[] = [], reach: number[] = [], fixed: boolean[] = []
+  const variable = (position: number, structural = false) => { parent.push(parent.length); offset.push(0); drawn.push(position); reach.push(0); fixed.push(structural); return parent.length - 1 }
+  const find = (v: number): number => {
+    const path: number[] = []
+    while (parent[v] !== v) { path.push(v); v = parent[v]! }
+    for (let at = path.length - 1; at >= 0; at--) { const node = path[at]!; offset[node] = offset[node]! + offset[parent[node]!]!; parent[node] = v }
+    return v
+  }
+  const join = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra === rb) return; parent[rb] = ra; offset[rb] = drawn[b]! - drawn[a]! + offset[a]! - offset[b]!; fixed[ra] = fixed[ra]! || fixed[rb]! }
+  const constraints: Array<[number, number, number, number, number]> = []
+  // position(v) + vo >= position(u) + uo + min(wanted, drawn).
+  const need = (u: number, uo: number, v: number, vo: number, wanted: number) => { constraints.push([u, uo, v, vo, Math.min(wanted, drawn[v]! + vo - drawn[u]! - uo)]) }
+  const frameOf = new Map(frames.map(frame => [frame.id, frame])), cardOf = new Map(cards.map(card => [card.id, card]))
+  const cardVar = new Map(cards.map(card => [card.id, variable(card[axis], true)]))
+  const wallLo = new Map(frames.map(frame => [frame.id, variable(frame[axis], true)])), wallHi = new Map(frames.map(frame => [frame.id, variable(frame[axis] + frame[size], true)]))
+  const startOf = (id: string) => cardVar.get(id) ?? wallLo.get(id), sizeOf = (id: string) => (cardOf.get(id) ?? frameOf.get(id))?.[size] ?? 0
+  const endOf = (id: string): [number, number] | undefined => cardVar.has(id) ? [cardVar.get(id)!, sizeOf(id)] : wallHi.has(id) ? [wallHi.get(id)!, 0] : undefined
+  const items: Item[] = []
+  const item = (value: Item) => { reach[value.hi] = Math.max(reach[value.hi]!, value.hiOff); reach[value.lo] = Math.max(reach[value.lo]!, value.loOff); items.push(value) }
+  for (const card of cards) item({ lo: cardVar.get(card.id)!, loOff: 0, hi: cardVar.get(card.id)!, hiOff: card[size], c0: card[cross], c1: card[cross] + card[crossSize], kind: 'card', owner: card.id })
+  for (const frame of frames) {
+    const lo = wallLo.get(frame.id)!, hi = wallHi.get(frame.id)!, header = frame.headerHeight ?? 0, c0 = frame[cross], c1 = frame[cross] + frame[crossSize]
+    const [titleLo, titleHi] = rules.title(frame)
+    if (axis === 'x') {
+      item({ lo, loOff: 0, hi: lo, hiOff: 0, c0, c1, kind: 'wall', owner: frame.id })
+      const anchor = rules.endAnchored.has(frame.id) ? hi : lo, from = rules.endAnchored.has(frame.id) ? frame.x + frame.width : frame.x
+      item({ lo: anchor, loOff: titleLo - from, hi: anchor, hiOff: titleHi - from, c0: frame.y, c1: frame.y + header, kind: 'title', owner: frame.id })
+      need(lo, 0, hi, 0, Math.max(rules.minimumWidth, titleHi - titleLo + rules.titlePadding * 2))
+    } else {
+      // The header band is solid to runs along it and crossed by runs across it.
+      item({ lo, loOff: 0, hi: lo, hiOff: header, c0, c1, kind: 'band', owner: frame.id })
+      item({ lo, loOff: 0, hi: lo, hiOff: header, c0: titleLo, c1: titleHi, kind: 'title', owner: frame.id })
+      need(lo, 0, hi, 0, header + rules.padding * 2)
+    }
+    item({ lo: hi, loOff: 0, hi, hiOff: 0, c0, c1, kind: 'wall', owner: frame.id })
+    const inset = axis === 'x' ? rules.padding : header + rules.padding
+    for (const [id, holder] of rules.parents) if (holder === frame.id && startOf(id) !== undefined) { need(lo, 0, startOf(id)!, 0, inset); const [end, endOff] = endOf(id)!; need(end, endOff, hi, 0, rules.padding) }
+  }
+  for (const line of rules.lines) if (line.along !== axis) for (const row of line.rows) {
+    const first = row.find(id => startOf(id) !== undefined)
+    if (first !== undefined) for (const id of row) if (startOf(id) !== undefined && Math.abs(drawn[startOf(id)!]! - drawn[startOf(first)!]!) < EPS) join(startOf(first)!, startOf(id)!)
+  }
+  for (const order of rules.order) if (order.axis === axis && endOf(order.before) && startOf(order.after) !== undefined) { const [end, endOff] = endOf(order.before)!; need(end, endOff, startOf(order.after)!, 0, rules.gap[axis]) }
+  const pointVars = edges.map(edge => edge.points.map(point => variable(point[axis])))
+  edges.forEach((edge, route) => {
+    const vars = pointVars[route]!, points = edge.points, last = points.length - 1
+    for (let at = 0; at < last; at++) if (Math.abs(points[at]![axis] - points[at + 1]![axis]) < .5) join(vars[at]!, vars[at + 1]!)
+    for (const [at, id] of [[0, edge.source], [last, edge.target]] as const) {
+      const point = points[at]!, frame = frameOf.get(id)
+      if (cardVar.has(id)) join(cardVar.get(id)!, vars[at]!)
+      else if (frame) {
+        // An end on a frame's face stays on that face, off its corners.
+        const lo = wallLo.get(id)!, hi = wallHi.get(id)!
+        if (Math.abs(point[axis] - frame[axis]) < .5) join(lo, vars[at]!)
+        else if (Math.abs(point[axis] - frame[axis] - frame[size]) < .5) join(hi, vars[at]!)
+        else { need(lo, 0, vars[at]!, 0, axis === 'y' ? (frame.headerHeight ?? 0) + PORT_INSET : PORT_INSET); need(vars[at]!, 0, hi, 0, PORT_INSET) }
+      }
+    }
+    for (let at = 0; at < last; at++) {
+      const a = points[at]!, b = points[at + 1]!
+      if (Math.abs(a[axis] - b[axis]) < .5) { item({ lo: vars[at]!, loOff: 0, hi: vars[at]!, hiOff: 0, c0: Math.min(a[cross], b[cross]), c1: Math.max(a[cross], b[cross]), kind: 'run', owner: edge.id!, route }); continue }
+      const [lo, hi] = a[axis] < b[axis] ? [vars[at]!, vars[at + 1]!] : [vars[at + 1]!, vars[at]!]
+      item({ lo, loOff: 0, hi, hiOff: 0, c0: a[cross], c1: a[cross], kind: 'run', owner: edge.id!, route })
+      need(lo, 0, hi, 0, Math.max(RUN, (at === 0 ? rules.lead(edge, 'start') : 0) + (at === last - 1 ? rules.lead(edge, 'end') : 0)))
+    }
+    for (const head of c4MarkerRects(edge, rules.lineWidth)) {
+      const at = Math.hypot(head.polygon[0]!.x - points[0]!.x, head.polygon[0]!.y - points[0]!.y) < .5 ? 0 : last, tip = points[at]!
+      item({ lo: vars[at]!, loOff: head[axis] - tip[axis], hi: vars[at]!, hiOff: head[axis] + head[size] - tip[axis], c0: head[cross], c1: head[cross] + head[crossSize], kind: 'head', owner: edge.id!, route, endpoint: head.endpoint })
+    }
+  })
+  // A caption rides the run its halo is nearest: rigidly across the run, and
+  // along it between the run's ends.
+  const captions = edges.map((edge, route) => {
+    const rect = c4LabelRect(edge)
+    if (!rect) return undefined
+    let ridden = 0, nearest = Infinity
+    for (let at = 0; at + 1 < edge.points.length; at++) { const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+    const a = edge.points[ridden]!, b = edge.points[ridden + 1]!, vars = pointVars[route]!, v = variable(rect[axis]), along = Math.abs(a[axis] - b[axis]) >= .5
+    if (along) { const [lo, hi] = a[axis] < b[axis] ? [vars[ridden]!, vars[ridden + 1]!] : [vars[ridden + 1]!, vars[ridden]!]; need(lo, 0, v, 0, CAPTION_INSET); need(v, rect[size], hi, 0, CAPTION_INSET) }
+    else join(vars[ridden]!, v)
+    item({ lo: v, loOff: 0, hi: v, hiOff: rect[size], c0: rect[cross], c1: rect[cross] + rect[crossSize], kind: 'caption', owner: edge.id!, route })
+    return { v, from: rect[axis], wanted: along ? rules.offset(edge)[axis] : 0 }
+  })
+  if (items.length * (items.length - 1) / 2 > C4_COMPACTION_PAIRS) return
+  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
+  const solid = (kind: Kind) => kind === 'card' || kind === 'wall' || kind === 'band'
+  const separation = (a: Item, b: Item, along: Axis): number => {
+    if (a.kind === 'head' || b.kind === 'head') return ARROWHEAD
+    if (a.kind === 'caption' || b.kind === 'caption') return CAPTION
+    if (a.kind === 'title' || b.kind === 'title') return a.kind === 'run' || b.kind === 'run' ? ROUTE_TO_TITLE : CAPTION
+    if (a.kind === 'run' && b.kind === 'run') return a.route === b.route ? OWN_RUNS : ROUTE_TO_ROUTE
+    if (a.kind === 'run' || b.kind === 'run') return a.kind === 'card' || b.kind === 'card' ? ROUTE_TO_CARD : ROUTE_TO_FRAME
+    if (a.owner === b.owner) return 0
+    if (a.kind === 'card' && b.kind === 'card') return rules.gap[along]
+    const [frame, other] = a.kind === 'card' ? [b, a] : [a, b]
+    return holds(frame.owner, other.owner) || other.kind !== 'card' && holds(other.owner, frame.owner) ? rules.padding : rules.gap[along]
+  }
+  const position = (v: number, off: number) => drawn[v]! + off
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i]!, b = items[j]!
+    if (solid(a.kind) && solid(b.kind) && a.owner === b.owner) continue
+    if (a.kind === 'head' || b.kind === 'head') { const [head, other] = a.kind === 'head' ? [a, b] : [b, a]; if (other.route === head.route && other.kind !== 'caption' || other.kind === 'card' && other.owner === head.endpoint || other.kind === 'wall' || other.kind === 'band' && other.owner === head.endpoint) continue }
+    if (Math.max(a.c0 - b.c1, b.c0 - a.c1) >= separation(a, b, cross) - EPS) continue
+    const a0 = position(a.lo, a.loOff), a1 = position(a.hi, a.hiOff), b0 = position(b.lo, b.loOff), b1 = position(b.hi, b.hiOff)
+    if (a1 <= b0 + EPS) need(a.hi, a.hiOff, b.lo, b.loOff, separation(a, b, axis))
+    else if (b1 <= a0 + EPS) need(b.hi, b.hiOff, a.lo, a.loOff, separation(a, b, axis))
+    else if ((a.kind === 'caption' || b.kind === 'caption' || a.kind === 'head' || b.kind === 'head') && a.route !== b.route) {
+      // A caption or arrowhead the routed drawing could not keep clear of
+      // something stays exactly where it meets it: no more of it is hidden.
+      need(a.lo, a.loOff, b.lo, b.loOff, Infinity); need(b.lo, b.loOff, a.lo, a.loOff, Infinity)
+    } else {
+      // Items that meet keep their ends in order, so what crosses still
+      // crosses and what is clear of an end stays clear of it.
+      if (a0 < b0 - EPS) need(a.lo, a.loOff, b.lo, b.loOff, RUN); else if (b0 < a0 - EPS) need(b.lo, b.loOff, a.lo, a.loOff, RUN)
+      if (a1 < b1 - EPS) need(a.hi, a.hiOff, b.hi, b.hiOff, RUN); else if (b1 < a1 - EPS) need(b.hi, b.hiOff, a.hi, a.hiOff, RUN)
+      if (a1 - b0 > EPS) need(b.lo, b.loOff, a.hi, a.hiOff, RUN)
+      if (b1 - a0 > EPS) need(a.lo, a.loOff, b.hi, b.hiOff, RUN)
+    }
+  }
+  // The least solution with nothing before the origin.
+  const count = parent.length, roots: number[] = [], least = new Float64Array(count)
+  for (let v = 0; v < count; v++) { const root = find(v); if (root === v) roots.push(v); least[root] = Math.max(least[root]!, -offset[v]!) }
+  for (const value of items) { const root = find(value.lo); least[root] = Math.max(least[root]!, -offset[value.lo]! - value.loOff) }
+  const links = constraints.flatMap(([u, uo, v, vo, distance]) => { const from = find(u), to = find(v); return from === to ? [] : [[from, to, offset[u]! + uo + distance - offset[v]! - vo, drawn[from]!] as const] }).sort((a, b) => a[3] - b[3])
+  if (links.length * (roots.length + 1) * 2 > C4_COMPACTION_WORK && links.length * 64 > C4_COMPACTION_WORK) return
+  const rounds = Math.min(roots.length + 1, Math.floor(C4_COMPACTION_WORK / 2 / Math.max(1, links.length)))
+  let moved = true
+  for (let round = 0; moved && round < rounds; round++) { moved = false; for (const [from, to, weight] of links) if (least[from]! + weight > least[to]! + 1e-9) { least[to] = least[from]! + weight; moved = true } }
+  if (moved) return
+  // Runs and captions take the middle of their room: between the least
+  // solution and the greatest one that keeps cards, frames and the extent.
+  let far = 0
+  for (let v = 0; v < count; v++) far = Math.max(far, least[find(v)]! + offset[v]! + reach[v]!)
+  const greatest = new Float64Array(count)
+  for (const root of roots) greatest[root] = fixed[root] ? least[root]! : Infinity
+  for (let v = 0; v < count; v++) { const root = find(v); if (!fixed[root]) greatest[root] = Math.min(greatest[root]!, far - offset[v]! - reach[v]!) }
+  moved = true
+  for (let round = 0; moved && round < rounds; round++) { moved = false; for (let at = links.length - 1; at >= 0; at--) { const [from, to, weight] = links[at]!; if (!fixed[from] && greatest[to]! - weight < greatest[from]! - 1e-9) { greatest[from] = greatest[to]! - weight; moved = true } } }
+  const settled = new Float64Array(count)
+  for (const root of roots) settled[root] = moved || fixed[root] ? least[root]! : (least[root]! + greatest[root]!) / 2
+  // An authored offset is a preference: along its run it moves a caption
+  // that far from the middle of its room, as far as the room allows with
+  // everything else where it now is. One variable moved within its own
+  // bounds keeps every constraint; no room is kept for the offset.
+  for (const caption of captions) {
+    if (!caption?.wanted || find(caption.v) !== caption.v || moved) continue
+    let lo = -Infinity, hi = Infinity
+    for (const [from, to, weight] of links) { if (to === caption.v) lo = Math.max(lo, settled[from]! + weight); if (from === caption.v) hi = Math.min(hi, settled[to]! - weight) }
+    settled[caption.v] = Math.max(lo, Math.min(hi, settled[caption.v]! + caption.wanted))
+  }
+  const solved = (v: number) => settled[find(v)]! + offset[v]!
+  for (const card of cards) card[axis] = solved(cardVar.get(card.id)!)
+  for (const frame of frames) { const lo = solved(wallLo.get(frame.id)!); frame[size] = solved(wallHi.get(frame.id)!) - lo; frame[axis] = lo }
+  edges.forEach((edge, route) => {
+    edge.points = edge.points.map((point, at) => ({ ...point, [axis]: solved(pointVars[route]![at]!) }))
+    const caption = captions[route]
+    if (caption && edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: edge.labelPosition[axis] + solved(caption.v) - caption.from }
+  })
+}

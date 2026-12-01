@@ -129,12 +129,15 @@ routes certify only after a detour around a group's reserved title band ranks
 like one with an unreadable title: the next bounded candidate is tried, and the
 detoured placement is drawn only when that alternative does not certify.
 
-C4 bounds its route work per layout. The first drawing may check 400,000
-corridor steps; past them the layout is refused with `C4_ROUTE_WORK_LIMIT`.
-The redraws that fit its gaps to the captions seated in them share what the
-first drawing leaves of 1,000,000 for the whole layout, each taking at most
-four times the first drawing's work. A redraw that runs out ends the redraws
-and the drawing kept so far stands, so a redraw never refuses a layout.
+C4 bounds its work per layout, in a fixed number of phases that never
+repeat. Its routes are searched once, within 400,000 corridor steps; past them
+the layout is refused with `C4_ROUTE_WORK_LIMIT`. The routed drawing is then
+compacted (`src/c4/compaction.ts`): two passes over each axis, each comparing
+at most 8,000,000 pairs of drawn items and taking at most 40,000,000 constraint
+relaxations. An axis past either bound keeps the routed drawing on that axis;
+compaction never refuses a layout. The compacted drawing is checked once
+against the routed one: if it hides a caption or arrowhead the routed drawing
+showed, the routed drawing is drawn instead.
 
 A repaired viewport with non-scaling strokes is unverified: keeping the display
 size changes the stroke extent in user units. Endpoint checks allow an arrow’s

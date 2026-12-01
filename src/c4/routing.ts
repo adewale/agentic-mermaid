@@ -1,7 +1,7 @@
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { C4RouteWorkLimitError, C4_ROUTE_WORK } from './errors.ts'
 export { C4RouteWorkLimitError } from './errors.ts'
-import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph, RouteCertificate } from '../types.ts'
+import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../types.ts'
 import type { planC4Identity } from './identity.ts'
 import type { C4Box } from './placement.ts'
 import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-contracts.ts'
@@ -34,6 +34,15 @@ function portAt(box: C4Box, side: Side, t: number): Point {
 }
 function port(box: C4Box, side: Side, index: number, count: number): Point {
   return portAt(box, side, (index + 1) / (count + 1))
+}
+
+/** A card's face: the middle half of it, which a port alone on the face may
+ * slide over, and the point of the face at a coordinate along it. A
+ * cylinder's curved face lies a little off the line its centre port gives;
+ * a run keeps its line and ends on the face. */
+export function c4Face(box: C4Box, side: Side): { range: readonly [number, number]; at: (along: number) => Point } {
+  const axis = side === 'L' || side === 'R' ? 'y' : 'x', from = portAt(box, side, 0)[axis], to = portAt(box, side, 1)[axis]
+  return { range: [portAt(box, side, 0.25)[axis], portAt(box, side, 0.75)[axis]], at: along => ({ ...portAt(box, side, (along - from) / (to - from)), [axis]: along }) }
 }
 
 /** A step smaller than this between facing ports draws as a dogleg, not a
@@ -112,6 +121,14 @@ const ROUTE_CLEARANCE = 4
 /** How far a route's runs first keep from its own end cards' outlines: the
  * routes' separation, so a run beside its card reads as a separate line. */
 const OUTLINE_CLEARANCE = 8
+/** Taking a port of its face other than its own costs a route this many
+ * pixels for each port between them: far less than a bend or a crossing, so
+ * either is worth another port, and more than the length a nearer port
+ * saves, so a route does not take a later route's port for that alone.
+ * xmiksay-396 draws the same routes for every value from 40 to 100. */
+const PORT_STEP = 60
+/** The shortest lead a route takes straight out of a port. */
+export const C4_PORT_LEAD = 14
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
 
 /** How far a route crossing a boundary's header band keeps from its title. */
@@ -137,21 +154,16 @@ export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWi
 /** `titles` gives each boundary's title span (c4BoundaryTitleSpan). A route
  * entering or leaving a boundary may cross its header band edge to edge,
  * vertically, clear of the title (the header rule of graph-group-header.ts);
- * every other route keeps off the band. Without a `budget` this is a layout's
- * first drawing: past C4_ROUTE_WORK checked grid steps over all its routes the
- * layout is refused (C4RouteWorkLimitError). A redraw passes the steps it may
- * take of what is left of its layout's route work; past them it stops with
- * C4RouteBudgetError, never the limit. */
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), budget?: number): { work: number; unrouted: ReadonlySet<string> } {
+ * every other route keeps off the band. Past C4_ROUTE_WORK checked grid
+ * steps over all its routes the layout is refused (C4RouteWorkLimitError).
+ * Each relationship is searched once: nothing here is redone. */
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map()): void {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
   let work = 0
-  const charge = () => { if (++work > (budget ?? C4_ROUTE_WORK)) throw budget === undefined ? new C4RouteWorkLimitError() : new C4RouteBudgetError() }
-  // Relationships no search routed under their rules; each takes the plainest
-  // orthogonal route instead.
-  const unrouted = new Set<string>()
+  const charge = () => { if (++work > C4_ROUTE_WORK) throw new C4RouteWorkLimitError() }
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
     let distance = lane
@@ -256,9 +268,17 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const pairs = new Map<string, typeof plans>()
   for (const plan of plans) { const key = JSON.stringify([plan.source.id, plan.target.id].sort()); const members = pairs.get(key) ?? []; members.push(plan); pairs.set(key, members) }
   const claimed = new Set<string>()
+  // The ports of each face already given to a route.
+  const taken = new Map<string, Set<number>>()
   for (const [index, plan] of plans.entries()) {
     const { edge, at, source, target, startSide, endSide } = plan
-    const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => ({ index: order.get(`${box.id}\0${side}`)!.indexOf(`${at}\0${end}`), count: counts.get(`${box.id}\0${side}`)! })
+    // A relationship's own port on a face is the one its order gives it, or
+    // the free port nearest that once another route has taken it.
+    const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => {
+      const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`), used = taken.get(key)
+      const open = Array.from({ length: count }, (_, slot) => slot).filter(slot => !used?.has(slot)).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)
+      return { index: open[0]!, count, open, key }
+    }
     const startPort = cursor(source, startSide, 'start'), endPort = cursor(target, endSide, 'end')
     const crossed = crossedBy(source, target)
     // A top face alone on its port, under the title of a header its route
@@ -279,7 +299,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const startSign = source.container && source.id !== target.id && contains(source, target) ? -1 : 1
     const endSign = target.container && source.id !== target.id && contains(target, source) ? -1 : 1
     const pair = pairs.get(JSON.stringify([source.id, target.id].sort()))!
-    const lane = 14 + (index % 5) * 4
+    const lane = C4_PORT_LEAD + (index % 5) * 4
     const terminal = graphEdgeTerminalClearance(edge, style)
     // A corridor must carry its measured label halo as well as its stroke.
     // Otherwise a path ten pixels below a database is clear for ink while
@@ -321,22 +341,37 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const leave = startSign > 0 ? DIRECTION[startSide] : REVERSE[DIRECTION[startSide]]
     const arrive = REVERSE[endSign > 0 ? DIRECTION[endSide] : REVERSE[DIRECTION[endSide]]]
     // The planned faces, and for a relationship between two cards neither of
-    // which holds the other, every face of each end that no other
-    // relationship uses, at its centre: one search takes the cheapest route
-    // through any of them, for example out of a boundary whose header band
+    // which holds the other: every other free port of each planned face, at
+    // PORT_STEP for each port it lies from the relationship's own, and every
+    // face of each end that no other relationship uses, at its centre. One
+    // search takes the cheapest route through any of them: a route takes
+    // another port of its face where that saves a bend or a crossing, as
+    // routes leaving one face in the wrong order would cross (xmiksay-396),
+    // or another face, for example out of a boundary whose header band
     // blocks the facing faces (mermaid#7492), where the planned faces would
-    // circle the canvas.
+    // circle the canvas. Each port offered on a facing target face is also
+    // offered level with each start port (facingPort). Repeated
+    // relationships between one pair keep their own ports.
     const choosing = source.id !== target.id && startSign > 0 && endSign > 0
     const free = (item: C4Box, side: Side) => !counts.has(`${item.id}\0${side}`) && !claimed.has(`${item.id}\0${side}`)
-    const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number) => {
-      const result = [{ side: planned, port: { point: at, direction: leaving ? leave : arrive, stub: apart(at, tip) } as RouterPort }]
+    const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number, slots: ReturnType<typeof cursor>, facing: readonly Point[] = []) => {
+      const result: Array<{ side: Side; slot?: number; port: RouterPort }> = [{ side: planned, slot: slots.index, port: { point: at, direction: leaving ? leave : arrive, stub: apart(at, tip) } }]
+      const offer = (slot: number, point: Point) => {
+        if (result.some(face => face.side === planned && Math.abs(face.port.point.x - point.x) + Math.abs(face.port.point.y - point.y) < .01)) return
+        result.push({ side: planned, slot, port: { point, direction: leaving ? leave : arrive, stub: apart(point, lead(point, planned, 1, item.id, length)), cost: PORT_STEP * Math.abs(slot - slots.index) } })
+      }
+      if (choosing && pair.length === 1) for (const slot of slots.open) {
+        if (slot !== slots.index) offer(slot, port(item, planned, slot, slots.count))
+        for (const from of facing) offer(slot, facingPort(from, startSide, item, planned, slot, slots.count))
+      }
       if (choosing) for (const side of SIDES) if (side !== planned && free(item, side)) {
         const point = portAt(item, side, 0.5)
         result.push({ side, port: { point, direction: leaving ? DIRECTION[side] : REVERSE[DIRECTION[side]], stub: apart(point, lead(point, side, 1, item.id, length)) } })
       }
       return result
     }
-    const starts = faces(source, startSide, start, startExit, true, terminal.start), ends = faces(target, endSide, end, endExit, false, terminal.end)
+    const starts = faces(source, startSide, start, startExit, true, terminal.start, startPort)
+    const ends = faces(target, endSide, end, endExit, false, terminal.end, endPort, starts.filter(face => face.side === startSide).map(face => face.port.point))
     // Where another face is offered, lines beyond everything the route keeps
     // off, a route separation apart, let it pass round the outside of routes
     // already drawn in the outermost gutter (official fence #2).
@@ -364,7 +399,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
-    if (!found) unrouted.add(edge.id!)
+    for (const [face, slots] of [[from, startPort], [to, endPort]] as const) if (face.slot !== undefined) taken.set(slots.key, (taken.get(slots.key) ?? new Set()).add(face.slot))
     if (from.side !== startSide) claimed.add(`${source.id}\0${from.side}`)
     if (to.side !== endSide) claimed.add(`${target.id}\0${to.side}`)
     // Leads that end against another card leave no clear route; draw the
@@ -377,36 +412,19 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // under.
     if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
-      const middle = (item: C4Box, side: Side) => [portAt(item, side, 0.25)[along], portAt(item, side, 0.75)[along]] as const
-      const slide = { start: middle(source, startSide), end: middle(target, endSide) }
+      const slide = { start: c4Face(source, startSide).range, end: c4Face(target, endSide).range }
       let straight: Point[] | undefined
       search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, [...physical, ...walls]]) {
         straight = routeStraight({ ...request, obstacles, avoid }, slide)
         if (straight) break search
       }
-      // A cylinder's curved face lies a little off the line its centre
-      // port gives; the run keeps its line and ends on the face.
-      const onFace = (item: C4Box, side: Side, point: Point) => {
-        const from = portAt(item, side, 0)[along], to = portAt(item, side, 1)[along]
-        return { ...portAt(item, side, (point[along] - from) / (to - from)), [along]: point[along] }
-      }
-      if (straight) route = [onFace(source, startSide, straight[0]!), onFace(target, endSide, straight[1]!)]
+      if (straight) route = [c4Face(source, startSide).at(straight[0]![along]), c4Face(target, endSide).at(straight[1]![along])]
     }
     edge.points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
     for (let at = 1; at < edge.points.length; at++) drawn.push([edge.points[at - 1]!, edge.points[at]!])
     edge.labelPosition = calculatePathMidpoint(edge.points)
   }
-  // The routes keep rules the graph route passes do not know (boundary
-  // walls, header bands, titles): they are certified as drawn, never
-  // straightened or shortened. A bent route is a detour C4's search chose;
-  // whether a straight lane was clear is not claimed.
-  const classes = classifyRoutes(graph)
-  const certify = (edge: PositionedEdge, saved: RouteCertificate | undefined) => { const source = boxes.get(edge.source)!, target = boxes.get(edge.target)!; recertifyReroutedEdge(edge, saved, { ...source, label: '', shape: 'rectangle' }, { ...target, label: '', shape: 'rectangle' }) }
-  for (const edge of edges) {
-    if (!boxes.has(edge.source) || !boxes.has(edge.target)) continue
-    const routeClass = classes[edge.edgeIndex ?? -1] ?? 'primary-forward'
-    certify(edge, { edgeIndex: edge.edgeIndex ?? -1, routeClass, bendCount: 0, invariant: routeClass === 'self-loop' ? 'self-loop' : routeClass === 'container' ? 'container-attach' : 'explained-detour' })
-  }
+  certifyC4Routes(boxes, edges, graph)
   repairMarkerTerminals(positioned, graph, style)
   const labelNodes = [...positioned.nodes, ...headerNodes], labelPositioned = { ...positioned, nodes: labelNodes }
   const { ctx } = laneContextFor(labelNodes, edges, graph.direction, style, positioned.groups)
@@ -417,9 +435,19 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     for (const { start, end } of segments) { const slot = findLabelSlot(edge, start, end, ctx); if (slot) { edge.labelPosition = slot; break } }
   }
   separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
-  for (const edge of edges) if (boxes.has(edge.source) && boxes.has(edge.target)) certify(edge, edge.routeCertificate)
-  return { work, unrouted }
+  certifyC4Routes(boxes, edges, graph)
 }
-/** A redraw's route work budget ran out: the caller keeps a drawing it
- * already has. */
-export class C4RouteBudgetError extends Error {}
+/** The routes keep rules the graph route passes do not know (boundary
+ * walls, header bands, titles): they are certified as drawn, never
+ * straightened or shortened. A bent route is a detour C4's search chose;
+ * whether a straight lane was clear is not claimed. `boxes` are the end
+ * cards and frames where they are drawn. */
+export function certifyC4Routes(boxes: ReadonlyMap<string, { x: number; y: number; width: number; height: number }>, edges: readonly PositionedEdge[], graph: MermaidGraph): void {
+  const classes = classifyRoutes(graph)
+  for (const edge of edges) {
+    const source = boxes.get(edge.source), target = boxes.get(edge.target)
+    if (!source || !target) continue
+    const routeClass = classes[edge.edgeIndex ?? -1] ?? 'primary-forward'
+    recertifyReroutedEdge(edge, edge.routeCertificate ?? { edgeIndex: edge.edgeIndex ?? -1, routeClass, bendCount: 0, invariant: routeClass === 'self-loop' ? 'self-loop' : routeClass === 'container' ? 'container-attach' : 'explained-detour' }, { ...source, id: edge.source, label: '', shape: 'rectangle' }, { ...target, id: edge.target, label: '', shape: 'rectangle' })
+  }
+}

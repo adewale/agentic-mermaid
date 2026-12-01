@@ -6,7 +6,7 @@ import type { FamilyDescriptor } from '../agent/families.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { measureQuality } from '../agent/quality.ts'
-import { layoutC4Diagram, c4RedoStands, type PositionedC4Diagram, type C4DrawingScore } from '../c4/layout.ts'
+import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { c4LabelRect } from '../c4/pixel-labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
@@ -255,10 +255,11 @@ describe('C4 measured pixel layout quality', () => {
     // between the E-mail system and Banking System D: base spacing.
     expect(at('b3').y - at('b2').y - at('b2').h).toBeCloseTo(56, 6)
     expect(at('SystemD').x - at('SystemC').x - at('SystemC').w).toBeCloseTo(56, 6)
-    // "Sends e-mails [SMTP]" crosses the line under the Internet Banking
-    // System, so that gap still takes twice its two-line label.
+    // "Sends e-mails [SMTP]" is drawn in the line under the Internet Banking
+    // System, so that gap holds its two-line label and no longer twice it.
     const smtp = layout.edges.find(edge => edge.from === 'SystemAA' && edge.to === 'SystemC')!.label!.bounds!
-    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeGreaterThanOrEqual(smtp.h * 2 + 48)
+    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeGreaterThanOrEqual(smtp.h + 16)
+    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeLessThan(smtp.h * 2 + 48)
     // A margin from the frame on the left and below it (the legend is beside).
     expect(at('b0').x).toBeCloseTo(24, 6)
     expect(layout.bounds.h - at('b0').y - at('b0').h).toBeCloseTo(24, 6)
@@ -294,13 +295,15 @@ describe('C4 measured pixel layout quality', () => {
   // Mainframe stood 308px apart with no caption between them, and
   // xmiksay-396's gap between zone-2 and zone-1 was 588px for "Findings,
   // evidence metadata, ..." drawn at the canvas's left. A gap wider than the
-  // base spacing holds a caption.
-  test.each(['mermaid-7492', 'mermaid-v13-997'])('fixture/%s.mmd widens a gap only where a caption sits in it', name => {
+  // base spacing holds a caption, a route or an arrowhead.
+  // (mermaid-7492's Mainframe now stands over the route that enters it from
+  // below, round the boundary's corner, so its gap is held from outside it.)
+  test.each(['mermaid-v13-997'])('fixture/%s.mmd widens a gap only where a relationship is drawn in it', name => {
     const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === `fixture/${name}.mmd`)!.source)
     if (!parsed.ok) throw new Error('Expected structured C4 source')
     const layout = layoutMermaid(parsed.value), items = [...layout.nodes, ...layout.groups], byId = new Map(items.map(item => [item.id, item]))
-    const captions = layout.edges.flatMap(edge => edge.label ? [edge.label] : [])
-    const holds = (x0: number, x1: number, y0: number, y1: number) => captions.some(caption => caption.x >= x0 && caption.x <= x1 && caption.y >= y0 && caption.y <= y1)
+    const drawn = layout.edges.flatMap(edge => [...edge.path.map(([x, y]) => ({ x, y })), ...(edge.label ? [edge.label] : [])])
+    const holds = (x0: number, x1: number, y0: number, y1: number) => drawn.some(point => point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y1)
     const members = new Set(layout.groups.flatMap(group => group.members))
     for (const siblings of [items.filter(item => !members.has(item.id)), ...layout.groups.map(group => group.members.map(id => byId.get(id)!))]) {
       const lines = [...new Set(siblings.map(item => item.y))].sort((a, b) => a - b).map(y => siblings.filter(item => item.y === y).sort((a, b) => a.x - b.x))
@@ -316,91 +319,14 @@ describe('C4 measured pixel layout quality', () => {
     }
   })
 
-  // A caption reserved room only in the gap holding its centre: on
-  // xmiksay-396 a caption centred beside the gap between intel and analyze
-  // reached 37px into it, and the gap closed to 56px. Where a redo stands,
-  // each gap holds the part of every halo inside it, stacked where they
-  // overlap along it, plus 48px.
-  test.each([
-    ['fixture/xmiksay-mermaid-396-c4.mmd', () => collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source],
-    ['official fence #2', () => extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#2')!.source],
-    ['fixture/mermaid-7492.mmd', () => collectSamples().find(sample => sample.id === 'fixture/mermaid-7492.mmd')!.source],
-    ['fixture/mermaid-v13-997.mmd', () => collectSamples().find(sample => sample.id === 'fixture/mermaid-v13-997.mmd')!.source],
-  ])('%s gives each caption room in every gap its halo overlaps', (_name, source) => {
-    const body = parseC4Diagram(source()), layout = layoutC4Diagram(body), padding = layout.config.boundaryPadding
-    const boxes = new Map([...layout.nodes, ...flatGroups(layout.groups)].map(item => [item.id, item]))
-    const parents = new Map([...body.elements, ...body.boundaries].map(item => [item.id, item.parentId]))
-    const halos = layout.edges.flatMap(edge => { const rect = c4LabelRect(edge); return rect ? [{ id: edge.id!, ...rect }] : [] })
-    const roomy = (name: string, axis: 'x' | 'y', x0: number, y0: number, x1: number, y1: number) => {
-      const parts = halos.flatMap(halo => {
-        const a0 = Math.max(halo.x, x0), a1 = Math.min(halo.x + halo.width, x1), b0 = Math.max(halo.y, y0), b1 = Math.min(halo.y + halo.height, y1)
-        return a1 > a0 && b1 > b0 ? [axis === 'x' ? { across: a1 - a0, lo: b0, hi: b1 } : { across: b1 - b0, lo: a0, hi: a1 }] : []
-      })
-      const need = Math.max(0, ...parts.map(part => parts.filter(other => other.lo < part.hi && part.lo < other.hi).reduce((sum, other) => sum + other.across, 0)))
-      if (need) expect(need + 48, name).toBeLessThanOrEqual((axis === 'x' ? x1 - x0 : y1 - y0) + .01)
-    }
-    for (const parent of [undefined, ...body.boundaries.map(item => item.id)]) {
-      const siblings = [...boxes.values()].filter(item => parents.get(item.id) === parent), frame = parent === undefined ? undefined : boxes.get(parent)!
-      const lines = [...new Set(siblings.map(item => item.y))].sort((a, b) => a - b).map(y => siblings.filter(item => item.y === y).sort((a, b) => a.x - b.x))
-      lines.forEach((line, index) => {
-        const top = line[0]!.y, bottom = Math.max(...line.map(item => item.y + item.height))
-        for (let k = 1; k < line.length; k++) roomy(`${line[k - 1]!.id} | ${line[k]!.id}`, 'x', line[k - 1]!.x + line[k - 1]!.width, top, line[k]!.x, bottom)
-        const next = lines[index + 1]
-        if (next) roomy(`below ${line.map(item => item.id)}`, 'y', frame ? frame.x + padding : -Infinity, bottom, frame ? frame.x + frame.width - padding : Infinity, Math.min(...next.map(item => item.y)))
-      })
-    }
-  })
-
-  // Seats are measured against the lines a parent's children stand in. A
-  // direction constraint moves its children off those lines (and its pairs
-  // kept their corridors), so their gaps credited captions to the wrong
-  // room: such a parent has no gaps, and seats leave it as the corridors
-  // place it. Without the hint the same parent has gaps and takes seats.
-  test('a parent with a direction constraint has no gaps and ignores seats', () => {
-    const sizes = new Map(['a', 'b', 'c', 'd'].map(id => [id, { id, x: 0, y: 0, width: 120, height: 60 }]))
-    const options = { gapX: 50, gapY: 50, padding: 20, marginX: 0, marginY: 0, shapesPerRow: 3, boundariesPerRow: 2, direction: 'TB' as const, corridors: [{ from: 'a', to: 'b', x: 200, y: 100 }] }
-    const source = 'C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")'
-    const constrained = parseC4Diagram(`${source}\nLay_D(a,c)`), free = parseC4Diagram(source)
-    const corridors = placeC4Boxes(constrained, sizes, options), seated = placeC4Boxes(constrained, sizes, { ...options, seats: new Map() })
-    expect(corridors.gaps).toEqual([])
-    expect(seated.boxes).toEqual(corridors.boxes)
-    expect(placeC4Boxes(free, sizes, options).gaps.length).toBeGreaterThan(0)
-    expect(placeC4Boxes(free, sizes, { ...options, seats: new Map() }).boxes.get('b')!.y).toBeLessThan(placeC4Boxes(free, sizes, options).boxes.get('b')!.y)
-  })
-
-  // Fitted to 1920 x 1080, xmiksay-396 drew its smallest text at 5.2px on a
-  // 4043 x 1668 canvas, its gaps sized for captions drawn elsewhere.
-  test('fixture/xmiksay-mermaid-396-c4.mmd fitted to 1920 x 1080 draws its smallest text above 6.5px', () => {
-    const tags = scanSvgStartTags(renderMermaidSVG(collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
-    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
-    expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1920 / width, 1080 / height)).toBeGreaterThan(6.5)
-  })
-
-  // A redo was judged against the first drawing alone: by how many
-  // relationships it left without a route their rules allow, not which (a
-  // random diagram's redo routed two the first drawing left unrouted and
-  // dropped one it routed), and by its cost against the first drawing's, so
-  // a later redo could replace a better earlier one.
-  const scored = (unrouted: string[], hidden: string[], cost: [number, number, number]): C4DrawingScore => ({ unrouted: new Set(unrouted), hidden: new Set(hidden), cost })
-  test.each([
-    ['drops a route the first drawing had, routing another it lacked', false, scored(['a'], [], [0, 5, 9]), scored(['a'], [], [0, 5, 9]), scored(['b'], [], [0, 4, 8])],
-    ['leaves fewer unrouted, one of them routed in the first drawing', false, scored(['a', 'b'], [], [0, 5, 9]), scored(['a', 'b'], [], [0, 5, 9]), scored(['c'], [], [0, 4, 8])],
-    ['leaves unrouted only some of what the first drawing did', true, scored(['a', 'b'], [], [0, 5, 9]), scored(['a', 'b'], [], [0, 5, 9]), scored(['a'], [], [0, 5, 9])],
-    ['hides a caption the first drawing showed', false, scored([], ['C4_LABEL_COLLISION\0r1'], [1, 5, 9]), scored([], ['C4_LABEL_COLLISION\0r1'], [1, 5, 9]), scored([], ['C4_LABEL_COLLISION\0r2'], [1, 3, 9])],
-    ['is better than the first drawing but crosses more than the best', false, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 31]), scored([], [], [0, 8, 25])],
-    ['is better than the first drawing but bends more than the best', false, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 7, 22])],
-    ['is as good as the best', true, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 7, 21])],
-    ['crosses less than the best, bending more', true, scored([], [], [0, 9, 30]), scored([], [], [0, 7, 21]), scored([], [], [0, 6, 29])],
-  ])('a redo that %s stands: %p', (_name, stands, first, best, redo) => {
-    expect(c4RedoStands(first, best, redo)).toBe(stands)
-  })
-
-  // The redo drew at least once more even where it would place every card
-  // where the first drawing did.
-  test.each([
-    ['no relationships', 'C4Context\nPerson(a,"Customer")\nSystem(b,"Bank")\nSystem(c,"Mail")'],
-    ['only an empty caption', 'C4Context\nPerson(a,"Customer")\nSystem(b,"Bank")\nRel(a,b,"")'],
-  ])('a layout with %s, whose gaps the redo would not change, routes once', (_name, source) => {
+  // The drawing was placed and routed, measured for the gaps its captions
+  // sat in, and placed and routed again, up to six times: xmiksay-396
+  // searched its routes five times (688,000 grid steps against a limit of
+  // 400,000 for one drawing) and official fence #2 alternated between two
+  // placements until the cap. A layout now searches its routes once and
+  // closes the room no caption took by compaction.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s searches its routes once', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
     const drawings = spyOn(routing, 'routeC4Pixels')
     try {
       layoutC4Diagram(parseC4Diagram(source))
@@ -408,6 +334,41 @@ describe('C4 measured pixel layout quality', () => {
     } finally {
       drawings.mockRestore()
     }
+  })
+
+  // What the redo reached, fitted to 1920 x 1080: official fences #0 and #4
+  // at 9.2 and 9.1px, xmiksay-396 at 6.7px with 50 crossings and 83 bends
+  // (after 5.2px on a 4043 x 1668 canvas before it), mermaid-7492 with 9
+  // bends. Compacting the routed drawing closes each gap to what is drawn in
+  // it; a route taking another port of its face where that saves a bend or a
+  // crossing, and a step drawn straight once its two cards stand level, hold
+  // the crossings and lower the bends.
+  test.each([
+    ['c4:official-syntax/c4.md#0', 9.5, 1, 9],
+    ['c4:official-syntax/c4.md#4', 9.5, 0, 10],
+    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 83],
+    ['fixture/mermaid-7492.mmd', 11, 0, 6],
+  ] as const)('%s fitted to 1920 x 1080 draws its smallest text at %fpx or more, with at most %i crossings and %i bends', (id, size, crossings, bends) => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const tags = scanSvgStartTags(renderMermaidSVG(source)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
+    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
+    expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1, 1920 / width, 1080 / height)).toBeGreaterThanOrEqual(size)
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const quality = measureQuality(layoutMermaid(parsed.value))
+    expect(quality.edgeCrossings).toBeLessThanOrEqual(crossings)
+    expect(quality.routeGeometry!.bends).toBeLessThanOrEqual(bends)
+  })
+
+  // Compaction keeps the order of what is drawn, so a direction hint
+  // survives it: without the hint's order C slides up beside A, the room
+  // between them being free.
+  test('a direction hint between two cards holds after the drawing is compacted', () => {
+    const layout = layoutC4Diagram(parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")\nLay_D(a,c)\nLay_R(b,d)'))
+    const at = (id: string) => layout.nodes.find(node => node.id === id)!
+    expect(at('c').y).toBeGreaterThanOrEqual(at('a').y + at('a').height + layout.config.rowGap - .01)
+    expect(at('d').x).toBeGreaterThanOrEqual(at('b').x + at('b').width + layout.config.gap - .01)
+    expect(layout.diagnostics).toEqual([])
   })
 
   // A route keeps its runs off its own cards' outlines, which its leads
@@ -748,15 +709,19 @@ Rel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")`, 1],
     expect(verifyMermaid(source, { renderOptions: options }).warnings.some(warning => warning.code === 'LAYOUT_LIMIT_EXCEEDED' && warning.constraint === 'c4.maxWidth')).toBe(true)
   })
 
+  // An authored offset is a preference among the seats its route has: the
+  // gap between two cards holds its caption and no room for an offset, so a
+  // caption is displaced as far as its run has room (a short caption in the
+  // base spacing here).
   test('authored offsets displace clear labels and allocation avoids otherwise hidden markers', () => {
-    const source = 'C4Context\nSystem(a,"Alpha")\nSystem(b,"Beta")\nRel(a,b,"Visible text")'
+    const source = 'C4Context\nSystem(a,"Alpha")\nSystem(b,"Beta")\nRel(a,b,"x")'
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     const edge = layoutMermaid(parsed.value).edges[0]!, tip = edge.path.at(-1)!
-    const shiftedClear = parseRegisteredMermaid(`${source}\nUpdateRelStyle(a,b,$offsetX="5",$offsetY="3")`)
+    const shiftedClear = parseRegisteredMermaid(`${source}\nUpdateRelStyle(a,b,$offsetX="3",$offsetY="3")`)
     if (!shiftedClear.ok) throw new Error(JSON.stringify(shiftedClear.error))
     const clearOffset = layoutMermaid(shiftedClear.value).edges[0]!.label!
-    expect(clearOffset.x - edge.label!.x).toBeCloseTo(5, 8)
+    expect(clearOffset.x - edge.label!.x).toBeCloseTo(3, 8)
     expect(clearOffset.y - edge.label!.y).toBeCloseTo(3, 8)
     const shifted = `${source}\nUpdateRelStyle(a,b,$offsetX="${tip[0] - edge.label!.x}",$offsetY="${tip[1] - edge.label!.y}")`
     const output = painted(renderMermaidSVG(shifted)), verification = verifyMermaid(shifted)
