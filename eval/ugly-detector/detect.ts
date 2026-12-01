@@ -444,8 +444,11 @@ const order = (a: Extent, b: Extent): [number, number] => [a.x1 <= b.x0 ? -1 : b
 
 /** Groups whose members the terminal render arranges differently from the
  * graphical layout. A pair of direct members disagrees when one output sets
- * them side by side in a row and the other stacks them in a column, or when
- * the two outputs order them oppositely along the group's flow axis (as,
+ * them side by side in a row and the other stacks them in a column, when one
+ * output puts them on one level along the group's flow and the other on
+ * different levels (a rank the SVG lays out together, staggered in the
+ * terminal), or when the two outputs order them oppositely along the
+ * group's flow axis (as,
  * before both outputs read the same resolved directions, mermaid#7477's TB
  * group was a 2×2 grid in SVG and a row with A stranded below in the
  * terminal, and official flowchart.md#99's RL and BT subgraphs ran forwards
@@ -455,8 +458,14 @@ const order = (a: Extent, b: Extent): [number, number] => [a.x1 <= b.x0 ? -1 : b
  * finding per group, soft: the terminal is a projection with its own grid
  * layout, and neither output is shown to be the wrong one (mermaid#660's
  * SVG draws `receive wage` before `work` against its LR flow; the terminal
- * does not). */
-export function detectGroupArrangement(layout: { nodes: readonly { id: string; x: number; y: number; w: number; h: number }[] }, groups: readonly ArrangedGroup[], regions: readonly AsciiRegion[]): Finding[] {
+ * does not). `levels: false` leaves the level comparison out, for a caller
+ * that records a known level gap and checks the rest. */
+export function detectGroupArrangement(
+  layout: { nodes: readonly { id: string; x: number; y: number; w: number; h: number }[] },
+  groups: readonly ArrangedGroup[],
+  regions: readonly AsciiRegion[],
+  { levels = true }: { levels?: boolean } = {},
+): Finding[] {
   const drawn = new Map<string, Extent>(layout.nodes.map(node => [node.id, { x0: node.x, x1: node.x + node.w, y0: node.y, y1: node.y + node.h }]))
   const cells = new Map<string, Extent>()
   for (const region of regions) {
@@ -476,6 +485,10 @@ export function detectGroupArrangement(layout: { nodes: readonly { id: string; x
       const row = (x: number, y: number) => x !== 0 && y === 0, column = (x: number, y: number) => x === 0 && y !== 0
       if ((row(sx, sy) && column(tx, ty)) || (column(sx, sy) && row(tx, ty))) pairs.push(`${a}/${b} a ${row(sx, sy) ? 'row' : 'column'} in SVG, a ${row(tx, ty) ? 'row' : 'column'} in the terminal`)
       else if (group.horizontal ? sx * tx < 0 : sy * ty < 0) pairs.push(`${a}/${b} in opposite order along the flow`)
+      else if (levels && (group.horizontal ? (sx === 0) !== (tx === 0) : (sy === 0) !== (ty === 0))) {
+        const level = (along: number) => along === 0 ? 'on one level' : 'on different levels'
+        pairs.push(`${a}/${b} ${level(group.horizontal ? sx : sy)} in SVG, ${level(group.horizontal ? tx : ty)} in the terminal`)
+      }
     }
     if (pairs.length) out.push({ kind: 'group-arrangement-disagrees', severity: 'soft', detail: `${group.id}: ${pairs.length} of ${members.length * (members.length - 1) / 2} member pairs arranged differently from the SVG (${pairs[0]})` })
   }

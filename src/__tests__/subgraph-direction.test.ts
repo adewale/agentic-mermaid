@@ -383,15 +383,17 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
 // same resolved subgraph directions as the SVG layout
 // (src/flowchart/subgraph-direction.ts), so each group's direct members are
 // arranged alike in both: no pair is a row in one output and a column in the
-// other, or ordered oppositely along the group's flow (detectGroupArrangement,
-// the audit's `group-arrangement-disagrees`).
+// other, on one level in one and on different levels in the other, or
+// ordered oppositely along the group's flow (detectGroupArrangement, the
+// audit's `group-arrangement-disagrees`).
 describe('the terminal arranges a group\'s members as the SVG layout does', () => {
   const fixture = (name: string) => readFileSync(join(import.meta.dir, '..', '..', 'eval', 'layout-compare', 'fixtures', name), 'utf8')
   const official = (id: string) => extractOfficialCorpus().find(fence => fence.id === id)!.source
   // `svg`: members in this order along an axis in the SVG layout. `follows`:
   // every member of the second subgraph after every member of the first
-  // along an axis, in both outputs.
-  const cases: Array<{ name: string; source: () => string; groups?: string[]; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }> }> = [
+  // along an axis, in both outputs. `levelGap`: a pre-existing level
+  // disagreement in these groups, so levels are not compared for the case.
+  const cases: Array<{ name: string; source: () => string; groups?: string[]; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }>; levelGap?: string }> = [
     {
       name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent, one after the other down TOP',
       source: () => official('flowchart:official-syntax/flowchart.md#99'),
@@ -473,18 +475,20 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       source: () => fixture('xmiksay-mermaid-397.mmd'),
       groups: ['zone1'],
       svg: [{ axis: 'y', order: ['vulns', 'sync'] }],
+      levelGap: 'agent and toolgw share an SVG layer; the terminal levels each from its own outside source (flow, and ws or runner)',
     },
     {
       name: 'frankenmermaid#14: an LR subgraph in a TB chart is laid out as a unit, in its own direction',
       source: () => fixture('frankenmermaid-14.mmd'),
       groups: ['EDUCATION', 'CHANNELS'],
       svg: [{ axis: 'y', order: ['S', 'E', 'P'] }, { axis: 'x', order: ['S', 'H'] }],
+      levelGap: 'the SVG puts V2 a layer after V1 for the dotted V1 -.-> V2; the terminal levels both from EDU',
     },
   ]
 
   const centre = (box: { x: number; y: number; w: number; h: number }, axis: 'x' | 'y') => axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2
 
-  test.each(cases)('$name', ({ source: read, groups: only, svg, follows }) => {
+  test.each(cases)('$name', ({ source: read, groups: only, svg, follows, levelGap }) => {
     const source = read()
     const parsed = parseMermaid(source)
     if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('not a flowchart')
@@ -507,7 +511,7 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
     for (const useAscii of [false, true]) {
       const format = useAscii ? 'ascii' : 'unicode'
       const { regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
-      expect([format, detectGroupArrangement(layout, groups, regions)]).toEqual([format, []])
+      expect([format, detectGroupArrangement(layout, groups, regions, { levels: !levelGap })]).toEqual([format, []])
       const cells = (id: string) => regions.find(region => region.kind === 'node' && region.id === id)!
       for (const { axis, groups: [first, second] } of follows ?? []) {
         const end = Math.max(...membersOf(first).map(id => axis === 'x' ? cells(id).canvasColEnd : cells(id).canvasRow + (cells(id).rowSpan ?? 1)))
