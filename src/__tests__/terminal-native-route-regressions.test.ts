@@ -810,6 +810,26 @@ test.each([
   expect(() => renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })).toThrow(expect.objectContaining({ code: 'TERMINAL_WORK_LIMIT' }))
 })
 
+// Across a vertical flow, hand-offs within one step run straight across the
+// lanes, two or three rows apart. A two-row caption between two of them
+// filled the rows to the next run, which detoured round it (each caption
+// still beside its own line); the face now spaces its runs to hold the
+// tallest middle caption and a blank row.
+const SWIMLANE_TALL_MIDDLE_CAPTIONS = [
+  ['Swimlane TB three hand-offs within one step, two-row middle caption', 'swimlane-beta TB\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds<br/>into| n1\nn0 -->|checks| n1', 3],
+  ['Swimlane BT four hand-offs within one step, two-row middle captions', 'swimlane-beta BT\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds<br/>into| n1\nn0 -->|checks| n1\nn1 -->|reports<br/>to| n0', 4],
+] as const
+test.each(SWIMLANE_TALL_MIDDLE_CAPTIONS.flatMap(([name, source]) => [false, true].map(useAscii => [name, useAscii, source] as const)))('%s draws every hand-off as one straight run (ASCII=%s)', (_name, useAscii, source) => {
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+  expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  const rows = new Map<string, Set<number>>()
+  terminalDocumentOf(result)!.forEachCell((_x, y, cell) => {
+    if (cell.kind === 'stroke' || cell.kind === 'marker') for (const owner of cell.owners) if (owner.kind === 'edge') rows.set(owner.id, (rows.get(owner.id) ?? new Set()).add(y))
+  })
+  expect(rows.size).toBe(source.split('-->').length - 1)
+  expect([...rows].filter(([, ys]) => ys.size !== 1).map(([id]) => id)).toEqual([])
+})
+
 // A relationship caption or end text names its own line, so each of its rows
 // touches that line or stands one blank cell from it. Official class #27 (RL) wrote
 // "carries" four rows above its connector and a left-face cardinality above
@@ -852,6 +872,7 @@ test.each(([
   ['Swimlane LR reciprocal hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1', 2],
   ['Swimlane LR three captioned hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1', 3],
   ['Swimlane RL four captioned hand-offs within one step', 'swimlane-beta RL\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1\nn1 -->|reports to| n0', 4],
+  ...SWIMLANE_TALL_MIDDLE_CAPTIONS.map(([name, source, texts]) => [name, source, texts] as const),
 ] as const).flatMap(([name, source, texts]) => [false, true].map(useAscii => [name, useAscii, source, texts] as const)))('%s seats each relationship text beside its own line (ASCII=%s)', (_name, useAscii, source, texts) => {
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
