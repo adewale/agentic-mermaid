@@ -1,7 +1,7 @@
-// The quality scorer's same-target shared runs, border runs, group directions and covered text (eval/quality/score.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, title strips and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns } from '../../eval/quality/score.ts'
+import { bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -94,6 +94,29 @@ test('a subgraph direction is followed when its internal edges advance along it'
   ] as const) {
     const layout = { kind: 'flowchart', groups: [], nodes, edges } as unknown as RenderedLayout
     expect([name, groupDirection(layout, source)]).toEqual([name, expected])
+  }
+})
+
+// A level run in a group's title strip, between its title band and its first
+// member, underlines the title (mermaid#4619's dashed route out of its blank-
+// titled `left`): verify's EDGE_UNDER_GROUP_TITLE predicate, read from the
+// layout. A route crossing the band edge to edge, or running above the frame,
+// is not one. A Swimlane lane's members sit on ranks shared across the pool,
+// so a run above a lane's first member but below the pool's first row is
+// lane body.
+test('a level run under a group title is counted as verify counts it', () => {
+  const lane = (id: string, x: number) => ({ id, x, y: 0, w: 100, h: 300, headerHeight: 28, members: [`${id}1`] })
+  const nodes = [{ id: 'A1', x: 20, y: 60, w: 60, h: 30 }, { id: 'B1', x: 120, y: 200, w: 60, h: 30 }]
+  const route = (path: number[][]) => [{ id: 'e', from: 'P', to: 'Q', path }]
+  for (const [name, kind, path, expected] of [
+    ['a level run in the strip', 'flowchart', [[10, -20], [10, 40], [90, 40], [90, 200]], 1],
+    ['a level run above the frame', 'flowchart', [[10, -20], [90, -20], [90, 200]], 0],
+    ['a crossing of the title band', 'flowchart', [[50, -20], [50, 60]], 0],
+    ['a level run in lane B above its first member', 'flowchart', [[110, 100], [190, 100]], 1],
+    ['the same run between Swimlane lanes', 'swimlane', [[110, 100], [190, 100]], 0],
+  ] as const) {
+    const layout = { kind, nodes, groups: [lane('A', 0), lane('B', 100)], edges: route(path as unknown as number[][]) } as unknown as RenderedLayout
+    expect([name, underGroupTitle(layout)]).toEqual([name, expected])
   }
 })
 

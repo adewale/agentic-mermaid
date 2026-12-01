@@ -4,6 +4,7 @@
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { onShapeOutline } from '../../src/layout-rubric.ts'
+import { compactnessFindings } from '../../src/layout/compactness.ts'
 import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
@@ -18,9 +19,9 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
- * against its authored direction among them). Ranked after crossings and
- * before bends. */
-export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'groupDirection', 'sprawl'] as const
+ * against its authored direction, a route underlining a group's title).
+ * Ranked after crossings and before bends. */
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'groupDirection', 'underGroupTitle', 'sprawl'] as const
 export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
@@ -672,6 +673,23 @@ export function groupDirection(layout: RenderedLayout, source = ''): number {
   return count
 }
 
+/** Routes that run level inside a group's title strip, between its title
+ * band and its first member, where the run reads as underlining the title:
+ * the predicate verify reports as EDGE_UNDER_GROUP_TITLE
+ * (`compactnessFindings` in src/layout/compactness.ts), over each group's
+ * reserved title band as the layout projects it (a State concurrency region
+ * projects none). Every top-level Swimlane group is a pool lane whose
+ * members sit on ranks shared across the pool, so, as verify reads it, a
+ * lane's strip ends at the pool's first row. One per route and group. */
+export function underGroupTitle(layout: RenderedLayout): number {
+  const lanes = layout.kind === 'swimlane' ? layout.groups.filter(group => !group.parentId) : []
+  const tops = new Map(layout.nodes.map(node => [node.id, node.y]))
+  const laneTops = lanes.flatMap(lane => [...lane.members.flatMap(id => tops.has(id) ? [tops.get(id)!] : []), ...layout.groups.filter(child => child.parentId === lane.id).map(child => child.y)])
+  const poolTop = laneTops.length ? Math.min(...laneTops) : undefined
+  const groups = layout.groups.map(group => ({ ...group, headerHeight: group.headerHeight ?? 0, ...lanes.includes(group) && poolTop !== undefined ? { contentTop: poolTop } : {} }))
+  return compactnessFindings({ nodes: layout.nodes, edges: layout.edges, groups }).titleStripRoutes.length
+}
+
 /** Median drawn extent per unit of node area (spread, below) over the real
  * diagrams with at least SPRAWL_MIN_NODES nodes, measured on the 638-diagram
  * corpus at ef7d73140 (n: flowchart 72, state 27, ER 18, swimlane 16, class 14;
@@ -735,6 +753,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     siblingRowSplit: siblingRowSplit(layout, input.source),
     directionMismatch: directionMismatch(layout, input.source),
     groupDirection: groupDirection(layout, input.source),
+    underGroupTitle: underGroupTitle(layout),
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),
