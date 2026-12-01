@@ -250,6 +250,25 @@ that drop a direction from a subgraph with internal edges; `underGroupTitle`
 counts mermaid#4619 as written and the option-2 renders of frankenmermaid#14
 and zombie-mermaid#445.
 
+Three gaps in these findings were closed later; the layout did not change
+(`quality:impact --base 66c3919be` reports no diagram). A route crossing a
+title band edge to edge was never judged. Through the title text it is
+`textOverMark`'s. Beside it, 23 routes in 8 real diagrams cross a band, and
+22 pass 9px or more from the title, the router's own clearance, where they
+read as entering the group (pele-3's ten arrivals into `C`, mermaid#6131's
+six into `B`, official Flowchart #96 and #97). The other, zombie-mermaid#2110's
+Request --> A, passes 1.9px from "Cluster" and reads as a bar after it;
+`underGroupTitle` now counts a route within the 4px route clearance of a
+title's glyphs. `groupDirection` now judges State composites: official State
+#17's `B` and mermaid#6337's Client and ClientMobX (StateSyncFlow is one
+cycle), each followed. `busPairs` and `siblingRowSplit` now read the 12
+Markdown-string Flowcharts through the renderer's parse; none draws a bus
+contact or a link longer than one rank. On 1a90fd871, `quality:report` flags
+15 of 654 real diagrams: `underGroupTitle` 2 (zombie-mermaid#2110, and
+mermaid#660's loop back from receive wage to work running level 16px under
+`earn`'s title band), `cornerEnds` 6, `textOverMark` 4, `clippedCaptions` 1,
+`sprawl` 8.
+
 `authoredOrderReversed` was added after the SVG of mermaid#660 was found
 drawing its earn cycle against the source. No tool had caught it:
 `directionMismatch` and `groupDirection` skip edges on a cycle, since some
