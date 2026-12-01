@@ -486,6 +486,9 @@ const denseLabelledFlows: Record<string, { source: string; affected: number[] }>
   'cyclic-labelled-15-chains': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15-chains.mmd', import.meta.url), 'utf8'), affected: [31] },
   'cyclic-labelled-19': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd', import.meta.url), 'utf8'), affected: [19, 25, 22, 42] },
   'guided diagonal (cyclic-labelled-9-chains reduced)': { source: guidedDiagonal, affected: [] },
+  // Following the flow lays it out as one chain whose skip links outnumber
+  // the lanes beside it; the declaration-order fallback routes every link.
+  'cyclic-labelled-9-chains': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8'), affected: [18, 22] },
 }
 
 test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {

@@ -114,9 +114,22 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
     config.graphDirection = 'TD'
   }
 
-  const graph = convertToAsciiGraph(flowchartLayoutGraph(parsed), config)
+  const layoutGraph = flowchartLayoutGraph(parsed)
+  let graph = convertToAsciiGraph(layoutGraph, config)
   createMapping(graph)
   drawGraph(graph)
+  // The grid follows the flow, as the SVG does: a node a forward link enters
+  // is never a root. Where the bounded cell router cannot then draw every
+  // route (cyclic-labelled-9-chains lays out as one chain whose many skip
+  // links outnumber the lanes beside it), the declaration-order roots of
+  // the mermaid-ascii port are tried, and kept if they route every link.
+  const unrouted = (candidate: typeof graph) => candidate.canvas.diagnostics.some(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION')
+  if (unrouted(graph)) {
+    const fallback = convertToAsciiGraph(layoutGraph, config)
+    createMapping(fallback, { rootsInDeclarationOrder: true })
+    drawGraph(fallback)
+    if (!unrouted(fallback)) graph = fallback
+  }
 
   if (parsed.direction === 'BT') {
     flipCanvasVertically(graph.canvas)

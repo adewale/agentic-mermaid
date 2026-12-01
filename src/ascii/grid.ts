@@ -694,7 +694,7 @@ interface GridPlacement {
  * still end within the perpendicular extent already placed; it never moves a
  * target below the level's next free slot.
  */
-function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, number>): GridPlacement {
+function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, number>, rootsInDeclarationOrder = false): GridPlacement {
   const dir = graph.config.graphDirection
   const links = placementLinks(graph)
   // Sparse level tracker — levels grow by 4 per generation, so a fixed-size
@@ -746,7 +746,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // declared: mermaid#2793 declares Commit before updateUserProfile, which
   // links to it, and as a root Commit sat above its own predecessors.
   const forward = forwardLinks(links)
-  const entered = new Set(forward.map(link => link.to))
+  const entered = new Set(rootsInDeclarationOrder ? [] : forward.map(link => link.to))
   // Sibling subgraphs linked one way: the target's members follow all of
   // the source's (level and wait, not fan-in alignment). A member no link
   // enters is not a root then, but placed after them (official
@@ -977,7 +977,10 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
 }
 
 /**
- * createMapping performs the full grid layout:
+ * createMapping performs the full grid layout. `rootsInDeclarationOrder`
+ * roots the grid as the mermaid-ascii port did, at every node no
+ * earlier-declared node links to, even one a forward link enters.
+ *
  * 1. Place root nodes on the grid
  * 2. Place child nodes level by level
  * 3. Compute column widths and row heights
@@ -987,7 +990,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
  * 7. Generate node box drawings
  * 8. Calculate subgraph bounding boxes
  */
-export function createMapping(graph: AsciiGraph): void {
+export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOrder?: boolean } = {}): void {
   const dir = graph.config.graphDirection
   // Fan-in alignment can start a level beyond everything placed so far, and
   // the level's later nodes stack after it; repeated per layer, that drift
@@ -1000,11 +1003,11 @@ export function createMapping(graph: AsciiGraph): void {
   // Top-down grids only: in left-right grids the denser columns can leave
   // the bounded cell router no lane for an edge, which it then reports and
   // summarises as text instead of drawing.
-  const placement = placeNodesOnGrid(graph)
+  const placement = placeNodesOnGrid(graph, undefined, options.rootsInDeclarationOrder)
   if (placement.widened && dir === 'TD') {
     graph.grid.clear()
     for (const node of graph.nodes) node.gridCoord = null
-    placeNodesOnGrid(graph, placement.levelSizes)
+    placeNodesOnGrid(graph, placement.levelSizes, options.rootsInDeclarationOrder)
   }
 
   separateRootSubgraphLanes(graph, dir)
