@@ -432,8 +432,9 @@ export function detectAscii(ascii: string, regions: AsciiRegion[], options: { us
 }
 
 /** A group as the graphical layout draws it: its direct node members and the
- * axis its flow runs along (its own authored direction, else its nearest
- * directed ancestor's, else the diagram's). */
+ * axis its flow runs along (the direction both layouts resolve for it:
+ * its own unless they drop it, else its nearest directed ancestor's, else
+ * the diagram's). */
 export interface ArrangedGroup { id: string; members: readonly string[]; horizontal: boolean }
 type Extent = { x0: number; x1: number; y0: number; y1: number }
 

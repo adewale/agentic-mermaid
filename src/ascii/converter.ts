@@ -9,7 +9,8 @@ import { OccupancyMap } from './occupancy.ts'
 // for ASCII rendering — we reuse parseMermaid() and convert its output.
 // ============================================================================
 
-import type { MermaidGraph, MermaidSubgraph } from '../types.ts'
+import type { Direction, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import type {
   AsciiGraph, AsciiNode, AsciiEdge, AsciiSubgraph, AsciiConfig,
 } from './types.ts'
@@ -69,8 +70,9 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
 
   // Convert subgraphs recursively
   const subgraphs: AsciiSubgraph[] = []
+  const directions = resolvedSubgraphDirections(parsed)
   for (const mSg of parsed.subgraphs) {
-    convertSubgraph(mSg, null, nodeMap, subgraphs)
+    convertSubgraph(mSg, null, nodeMap, subgraphs, directions, parsed.direction)
   }
   for (const group of subgraphs) group.name = wrapText(group.name, width).join('\n')
 
@@ -220,12 +222,16 @@ function convertSubgraph(
   parent: AsciiSubgraph | null,
   nodeMap: Map<string, AsciiNode>,
   allSubgraphs: AsciiSubgraph[],
+  directions: ReadonlyMap<string, Direction>,
+  parentDirection: Direction,
 ): AsciiSubgraph {
-  // Normalize subgraph direction: BT→TD, RL→LR (same as root graph normalization)
-  let normalizedDirection: 'LR' | 'TD' | undefined
-  if (mSg.direction) {
-    normalizedDirection = (mSg.direction === 'LR' || mSg.direction === 'RL') ? 'LR' : 'TD'
-  }
+  // The direction the SVG layout lays this subgraph out in (its own, else its
+  // nearest directed ancestor's, else the diagram's), on its axis: BT→TD,
+  // RL→LR as for the root. A reversal its parent does not share (or that the
+  // parent has and it does not) is applied by reflecting its placed cells.
+  const direction = directions.get(mSg.id) ?? parentDirection
+  const normalizedDirection: 'LR' | 'TD' = direction === 'LR' || direction === 'RL' ? 'LR' : 'TD'
+  const reflect = { x: (direction === 'RL') !== (parentDirection === 'RL'), y: (direction === 'BT') !== (parentDirection === 'BT') }
 
   const sg: AsciiSubgraph = {
     id: mSg.id,
@@ -235,6 +241,7 @@ function convertSubgraph(
     children: [],
     minX: 0, minY: 0, maxX: 0, maxY: 0,
     direction: normalizedDirection,
+    ...(reflect.x || reflect.y ? { reflect } : {}),
     ...(mSg.concurrencyRegion ? { concurrencyRegion: true as const } : {}),
   }
 
@@ -248,7 +255,7 @@ function convertSubgraph(
 
   // Recurse into children
   for (const childMSg of mSg.children) {
-    const child = convertSubgraph(childMSg, sg, nodeMap, allSubgraphs)
+    const child = convertSubgraph(childMSg, sg, nodeMap, allSubgraphs, directions, direction)
     sg.children.push(child)
 
     // Child nodes are also part of parent subgraphs (Go behavior).

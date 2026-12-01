@@ -15,6 +15,10 @@ import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout, hardViolations, onShapeOutline } from '../layout-rubric.ts'
 import { parseMermaid as parseGraph } from '../parser.ts'
+import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
+import { flowchartLayoutGraph, resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
+import { detectGroupArrangement } from '../../eval/ugly-detector/detect.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 function layoutOf(source: string) {
   const r = parseMermaid(source)
@@ -369,5 +373,55 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
     }
     // The writer keeps every authored direction statement.
     expect(serializeMermaid(parsed.value).match(DIRECTION)).toHaveLength(source.match(DIRECTION)!.length)
+  })
+})
+
+// The terminal lays a flowchart out on its own cell grid, but it reads the
+// same resolved subgraph directions as the SVG layout
+// (src/flowchart/subgraph-direction.ts), so each group's direct members are
+// arranged alike in both: no pair is a row in one output and a column in the
+// other, or ordered oppositely along the group's flow (detectGroupArrangement,
+// the audit's `group-arrangement-disagrees`).
+describe('the terminal arranges a group\'s members as the SVG layout does', () => {
+  const official = (id: string) => extractOfficialCorpus().find(fence => fence.id === id)!.source
+  // `svg`: members in this order along an axis in the SVG layout.
+  const cases: Array<{ name: string; source: () => string; svg?: Array<{ axis: 'x' | 'y'; order: string[] }> }> = [
+    {
+      name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent',
+      source: () => official('flowchart:official-syntax/flowchart.md#99'),
+      svg: [{ axis: 'x', order: ['f1', 'i1'] }, { axis: 'y', order: ['f2', 'i2'] }],
+    },
+    {
+      name: 'a nested subgraph without a direction inherits its directed parent\'s',
+      source: () => 'flowchart LR\n  x --> P\n  subgraph P\n    direction TB\n    subgraph C\n      a --> b --> c\n    end\n  end',
+      svg: [{ axis: 'y', order: ['a', 'b', 'c'] }],
+    },
+    {
+      name: 'a nested subgraph inherits a reversed direction',
+      source: () => 'flowchart TB\n  subgraph P\n    direction RL\n    subgraph C\n      a --> b\n    end\n    p --> q\n  end',
+      svg: [{ axis: 'x', order: ['b', 'a'] }, { axis: 'x', order: ['q', 'p'] }],
+    },
+  ]
+
+  const centre = (box: { x: number; y: number; w: number; h: number }, axis: 'x' | 'y') => axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2
+
+  test.each(cases)('$name', ({ source: read, svg }) => {
+    const source = read()
+    const parsed = parseMermaid(source)
+    if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('not a flowchart')
+    const graph = parsed.value.body.graph
+    const layout = layoutMermaid(parsed.value)
+    for (const { axis, order } of svg ?? []) {
+      const at = order.map(id => centre(node(layout, id), axis))
+      expect([axis, order, at.every((value, i) => i === 0 || value > at[i - 1]!)]).toEqual([axis, order, true])
+    }
+    const directions = resolvedSubgraphDirections(flowchartLayoutGraph(graph))
+    const groups = layout.groups
+      .map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))
+    for (const useAscii of [false, true]) {
+      const format = useAscii ? 'ascii' : 'unicode'
+      const { regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
+      expect([format, detectGroupArrangement(layout, groups, regions)]).toEqual([format, []])
+    }
   })
 })

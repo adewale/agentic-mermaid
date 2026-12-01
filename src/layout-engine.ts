@@ -35,6 +35,7 @@ import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
+import { resolvedSubgraphDirections } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
 import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRect, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
@@ -645,11 +646,12 @@ function mermaidToElk(
   const useSourceAwareChildOrder = !opts.preserveSubgraphChildOrder
 
   const topLevelSubgraphs = new Map(graph.subgraphs.map(sg => [sg.id, sg]))
+  const directions = resolvedSubgraphDirections(graph)
   const rootOrder = rootChildOrder(graph, subgraphNodeIds, subgraphIds, nodeToRootSubgraph, Boolean(opts.preserveSubgraphChildOrder))
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, graph.direction))
+      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions))
       continue
     }
     const node = graph.nodes.get(id)
@@ -1051,16 +1053,16 @@ function subgraphToElk(
   useSourceAwareOrder: boolean,
   balancingLabels: Map<number, BalancingLabel>,
   separateHierarchy: boolean,
-  inheritedDirection: Direction = 'TB',
+  directions: ReadonlyMap<string, Direction>,
 ): ElkGraphNode {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
   const titleBlock = graphGroupTitleBlocks(graph, style).get(sg.id)
   const measuredHeaderHeight = groupHeaderHeight(sg, style, titleBlock)
   const dividerMargin = sg.concurrencyRegion ? (opts.stateVisual?.dividerMargin ?? 0) : 0
-  // Effective direction of THIS scope — drives direction-dependent node
-  // sizing (fork/join bars) for direct children.
-  const effectiveDirection = sg.direction ?? inheritedDirection
+  // Effective direction of THIS scope (resolvedSubgraphDirections) — drives
+  // direction-dependent node sizing (fork/join bars) for direct children.
+  const effectiveDirection = directions.get(sg.id) ?? graph.direction
   const layoutOptions: LayoutOptions = {
     'elk.algorithm': 'layered',
     'elk.padding': `[top=${measuredHeaderHeight + style.groupPaddingY + dividerMargin},left=${style.groupPaddingX + dividerMargin},bottom=${style.groupPaddingY + dividerMargin},right=${style.groupPaddingX + dividerMargin}]`,
@@ -1153,7 +1155,7 @@ function subgraphToElk(
 
   // Add nested subgraphs recursively
   for (const child of sg.children) {
-    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, effectiveDirection))
+    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions))
   }
 
   // Add internal edges (edges where both endpoints are in this subgraph)

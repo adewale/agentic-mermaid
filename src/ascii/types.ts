@@ -179,8 +179,13 @@ export interface AsciiSubgraph {
   maxY: number
   /** Content-to-frame capacity reserved for incident descendant approaches. */
   insets?: Partial<Record<'left' | 'right' | 'top' | 'bottom', number>>
-  /** Optional direction override for layout within this subgraph (LR or TD). */
+  /** The axis the subgraph's members are laid out along (LR or TD): its
+   * resolved direction (resolvedSubgraphDirections), RL and BT on their axis. */
   direction?: 'LR' | 'TD'
+  /** The axes along which the subgraph's direction is reversed (RL, BT)
+   * and its parent's is not, or the reverse: placement lays every subgraph
+   * forward and then reflects its cells along these axes. */
+  reflect?: { readonly x: boolean; readonly y: boolean }
   /** State-only synthetic parallel region; drawn as a dashed separator, not a frame. */
   concurrencyRegion?: true
 }

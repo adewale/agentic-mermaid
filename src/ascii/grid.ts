@@ -973,6 +973,7 @@ export function createMapping(graph: AsciiGraph): void {
 
   separateRootSubgraphLanes(graph, dir)
   placeCompoundItems(graph)
+  reflectReversedSubgraphs(graph)
   if (graph.compoundRepacked) { graph.columnWidth.clear(); graph.rowHeight.clear() }
 
   // Compute column widths and row heights
@@ -1060,6 +1061,36 @@ export function createMapping(graph: AsciiGraph): void {
 // ============================================================================
 // Reverse-direction projection
 // ============================================================================
+
+/**
+ * Placement lays every subgraph forward along its axis. A subgraph whose
+ * resolved direction is reversed (RL, BT) where its parent's is not, or the
+ * reverse, is reflected along that axis within its own cells, so its members
+ * run the way the SVG lays them out (official flowchart.md #99's RL and BT
+ * subgraphs). The root's own reversal is the whole-grid mirror (RL) or canvas
+ * flip (BT) applied later. Placement leaves no non-member inside a
+ * subgraph's cells (placeCompoundItems repacks one that would), so a
+ * reflection moves only members, onto cells only members held; nested
+ * reflections commute.
+ */
+function reflectReversedSubgraphs(graph: AsciiGraph): void {
+  let moved = false
+  for (const group of graph.subgraphs) {
+    if (!group.reflect || group.nodes.length < 2) continue
+    const xs = group.nodes.map(node => node.gridCoord!.x), ys = group.nodes.map(node => node.gridCoord!.y)
+    const sumX = Math.min(...xs) + Math.max(...xs), sumY = Math.min(...ys) + Math.max(...ys)
+    for (const node of group.nodes) {
+      const { x, y } = node.gridCoord!
+      node.gridCoord = { x: group.reflect.x ? sumX - x : x, y: group.reflect.y ? sumY - y : y }
+    }
+    moved = true
+  }
+  if (!moved) return
+  graph.grid.clear()
+  for (const node of graph.nodes) for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) {
+    graph.grid.set(gridKey({ x: node.gridCoord!.x + dx, y: node.gridCoord!.y + dy }), node)
+  }
+}
 
 function mirrorHorizontalDirection(direction: Direction): Direction {
   return { x: 2 - direction.x, y: direction.y }

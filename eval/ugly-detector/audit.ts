@@ -41,6 +41,7 @@ import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts
 import { extractOfficialCorpus } from '../shared/official-fences.ts'
 import { paintedTextApi } from '../shared/painted-text.ts'
 import { flowchartGraph, ownBorderRuns } from '../quality/score.ts'
+import { flowchartLayoutGraph, resolvedSubgraphDirections } from '../../src/flowchart/subgraph-direction.ts'
 import { issueUrl } from '../quality/real-diagrams.ts'
 import { inferBackend, resolveStyleStack } from '../../src/scene/style-registry.ts'
 
@@ -222,18 +223,15 @@ function inspectRenderedLayout(source: string, look?: string): { admission?: Str
   }
 }
 
-/** A Flowchart layout's groups with the axis each one's flow runs along: its
- * own authored direction, else its nearest directed ancestor's, else the
- * diagram's. Empty outside Flowchart. */
+/** A Flowchart layout's groups with the axis each one's flow runs along: the
+ * direction both layouts resolve for it (resolvedSubgraphDirections: its own
+ * direction unless the layouts drop it, else its nearest directed
+ * ancestor's, else the diagram's). Empty outside Flowchart. */
 function arrangedGroups(layout: ReturnType<typeof layoutMermaid> | undefined, source: string): ArrangedGroup[] {
   const graph = layout?.kind === 'flowchart' ? flowchartGraph(source) : undefined
   if (!graph) return []
-  const directions = new Map<string, string>()
-  const visit = (subgraph: typeof graph.subgraphs[number], inherited: string): void => {
-    directions.set(subgraph.id, subgraph.direction ?? inherited)
-    for (const child of subgraph.children) visit(child, subgraph.direction ?? inherited)
-  }
-  for (const subgraph of graph.subgraphs) visit(subgraph, graph.direction)
+  // The direction both layouts lay each group out in.
+  const directions = resolvedSubgraphDirections(flowchartLayoutGraph(graph))
   return layout!.groups.map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))
 }
 

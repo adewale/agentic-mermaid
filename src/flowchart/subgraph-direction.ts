@@ -63,6 +63,25 @@ export function subgraphsFollowingParentDirection(graph: MermaidGraph): Subgraph
   return out
 }
 
+/**
+ * The direction each subgraph is laid out in, by id: its own `direction`,
+ * else its nearest directed ancestor's, else the diagram's. The SVG layout
+ * (layout-engine.ts) and the terminal grid (ascii/converter.ts) both read
+ * it, from flowchartLayoutGraph's graph for a flowchart, so a direction that
+ * graph drops resolves to the parent's in both, and a nested subgraph
+ * without a direction inherits its directed parent's in both.
+ */
+export function resolvedSubgraphDirections(graph: MermaidGraph): Map<string, Direction> {
+  const out = new Map<string, Direction>()
+  const visit = (sg: MermaidSubgraph, inherited: Direction) => {
+    const own = sg.direction ?? inherited
+    out.set(sg.id, own)
+    for (const child of sg.children) visit(child, own)
+  }
+  for (const sg of graph.subgraphs) visit(sg, graph.direction)
+  return out
+}
+
 /** The graph both flowchart layouts (SVG and terminal) read: the parsed
  * graph, with the directions subgraphsFollowingParentDirection names
  * removed, so those subgraphs inherit their parent's. The parsed graph is
