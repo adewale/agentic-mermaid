@@ -13,9 +13,11 @@ export interface SubgraphFollowingParent {
  * subgraph a link crosses (exactly one end among its members, at any depth;
  * a link to the subgraph id itself does not cross it) whose members no link
  * joins to each other (`~~~` included). Members that are not linked to each
- * other are usually meant to be stacked (pele#82, mermaid#8066), and
- * honouring the direction would lay them across the parent's flow, so these
- * follow their parent, as Mermaid lays out every crossed subgraph. Every
+ * other are usually meant to share one rank of the parent's flow (pele#82,
+ * mermaid#8066), and honouring the direction would set them in a line along
+ * the parent's flow instead, so these follow their parent, as Mermaid lays
+ * out every crossed subgraph: side by side in a TB or BT parent, one above
+ * another in an LR or RL parent. Every
  * other authored direction is kept (docs/project/divergences.md), as is one
  * the parent's already is.
  *

@@ -489,11 +489,13 @@ function flowchartSubgraphDirectionWarnings(d: ValidDiagram): LayoutWarning[] {
   if (d.kind !== 'flowchart' || d.body.kind !== 'flowchart') return []
   return subgraphsFollowingParentDirection(d.body.graph).map(({ subgraph, direction }) => {
     const label = subgraph.label && subgraph.label !== subgraph.id ? ` (${JSON.stringify(subgraph.label)})` : ''
+    // Unlinked members share one rank, which lies across the flow.
+    const rank = direction === 'LR' || direction === 'RL' ? 'one above another in a column' : 'side by side in a row'
     return {
       code: 'UNSUPPORTED_SYNTAX',
       syntax: 'flowchart_subgraph_direction_inherited',
       node: subgraph.id,
-      message: `Subgraph "${subgraph.id}"${label} follows its parent's direction ${direction}, not its own direction ${subgraph.direction}: links cross it and its members are not linked to each other, so they stack along the parent's flow, as Mermaid lays out a crossed subgraph. The source keeps the direction statement; link two members (an invisible a ~~~ b will do) to keep direction ${subgraph.direction}.`,
+      message: `Subgraph "${subgraph.id}"${label} follows its parent's direction ${direction}, not its own direction ${subgraph.direction}: links cross it and its members are not linked to each other, so they share one rank of the parent's flow, ${rank}, as Mermaid lays out a crossed subgraph. The source keeps the direction statement; link two members (an invisible a ~~~ b will do) to keep direction ${subgraph.direction}.`,
     }
   })
 }

@@ -255,6 +255,19 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
       pair: ['org1', 'org3'], svg: 'column', follows: [['Orgs', 'LR']],
     },
     {
+      name: 'crossed, members not linked, in a TB parent: side by side in one rank',
+      source: `flowchart TB
+  subgraph S
+    direction RL
+    x
+    y
+    z
+  end
+  q --> x
+  y --> r`,
+      pair: ['x', 'z'], svg: 'row', follows: [['S', 'TB']],
+    },
+    {
       name: 'crossed, members joined by an invisible link (mermaid#6066): own LR kept',
       source: `flowchart TB
   subgraph Top
@@ -373,6 +386,8 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
       expect(warnings[index]!.message).toContain(`Subgraph "${id}"`)
       expect(warnings[index]!.message).toContain(`follows its parent's direction ${direction}`)
       expect(warnings[index]!.message).toContain('not linked to each other')
+      // The warning describes the arrangement the layout draws.
+      if (svg) expect(warnings[index]!.message).toContain(svg === 'row' ? 'side by side in a row' : 'one above another in a column')
     }
     // The writer keeps every authored direction statement.
     expect(serializeMermaid(parsed.value).match(DIRECTION)).toHaveLength(source.match(DIRECTION)!.length)
