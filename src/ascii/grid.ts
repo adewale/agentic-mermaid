@@ -736,10 +736,17 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
     }
   }
 
+  // A node a forward link enters is not a root either, wherever it is
+  // declared: mermaid#2793 declares Commit before updateUserProfile, which
+  // links to it, and as a root Commit sat above its own predecessors.
+  const forward = forwardLinks(links)
+  const entered = new Set(forward.map(link => link.to))
+
   // Filter out subgraph nodes that have incoming edges from external sources.
   // This handles the case where subgraph is declared before external nodes
   // (e.g., `subgraph s; A-->B; end; X-->A` - A shouldn't be a root, X should).
   const rootNodes = initialRoots.filter(node => {
+    if (entered.has(node)) return false
     const nodeSg = getNodeSubgraph(graph, node)
     if (!nodeSg) return true  // external nodes: keep as roots
 
@@ -1216,6 +1223,35 @@ function placementLinks(graph: AsciiGraph): PlacementLink[] {
     for (let i = 1; i < group.nodes.length; i++) links.push({ from: group.nodes[i - 1]!, to: group.nodes[i]!, routeClass: 'primary-forward', fromSubgraph: undefined, toSubgraph: undefined })
   }
   return links
+}
+
+/** The forward links, in source order. As in the route classifier, a link
+ * is forward unless it is a self-loop or its target already reaches its
+ * source through the forward links before it; a link from or to a container
+ * stands for every member of it (mermaid#2793's `t --> Rollback` comes
+ * before `Rollback -.-> DB`, so it is the forward one; mermaid#5094's
+ * `smartdns --> client` comes after `client --> smartdns`, so it is not). */
+function forwardLinks(links: readonly PlacementLink[]): PlacementLink[] {
+  const outgoing = new Map<AsciiNode, Set<AsciiNode>>(), out: PlacementLink[] = []
+  const reachable = (from: readonly AsciiNode[]): Set<AsciiNode> => {
+    const seen = new Set<AsciiNode>(), stack = [...from]
+    while (stack.length) {
+      const node = stack.pop()!
+      if (seen.has(node)) continue
+      seen.add(node)
+      stack.push(...outgoing.get(node) ?? [])
+    }
+    return seen
+  }
+  for (const link of links) {
+    if (link.from === link.to) continue
+    const sources = link.fromSubgraph?.nodes ?? [link.from], targets = link.toSubgraph?.nodes ?? [link.to]
+    const reached = reachable(targets)
+    if (sources.some(node => reached.has(node))) continue
+    for (const source of sources) for (const target of targets) outgoing.set(source, (outgoing.get(source) ?? new Set()).add(target))
+    out.push(link)
+  }
+  return out
 }
 
 /** Get all links originating from a node. */

@@ -10,11 +10,15 @@ const config: AsciiConfig = { useAscii: false, paddingX: 1, paddingY: 1, boxBord
 
 describe('Terminal bundle admission requires allocated forward clearance', () => {
   test('same-level fan-in stays on ordinary routes while a genuine forward join remains bundled', () => {
-    const graph = convertToAsciiGraph(parseMermaid('flowchart TD\nA --> C\nB --> C\nA1 --> A\nA2 --> A'), { ...config })
+    // The cycle through A and A1 leaves A, placed when waiting on its forward
+    // parents stalls, on C's own level, so A --> C is a primary edge with no
+    // empty row before its target.
+    const graph = convertToAsciiGraph(parseMermaid('flowchart TD\nA --> C\nB --> C\nA1 --> A\nA2 --> A\nA --> A1\nX --> Y\nZ --> Y'), { ...config })
     createMapping(graph)
-    expect(graph.nodes.find(node => node.name === 'A')!.gridCoord!.y).toBe(0)
-    expect(graph.bundles.map(bundle => bundle.sharedNode.name)).toEqual(['C'])
-    for (const edge of graph.edges.filter(edge => edge.to.name === 'A')) {
+    const at = (name: string) => graph.nodes.find(node => node.name === name)!.gridCoord!
+    expect(at('A').y).toBe(at('C').y)
+    expect(graph.bundles.map(bundle => bundle.sharedNode.name)).toEqual(['Y'])
+    for (const edge of graph.edges.filter(edge => edge.to.name === 'C')) {
       expect(edge.bundle).toBeUndefined()
       expect(edge.path.length).toBeGreaterThanOrEqual(2)
       for (const point of edge.path) { expect(point.x).toBeGreaterThanOrEqual(0); expect(point.y).toBeGreaterThanOrEqual(0) }

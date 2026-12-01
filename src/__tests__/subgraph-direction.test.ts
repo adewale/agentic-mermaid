@@ -424,6 +424,15 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       source: () => 'flowchart LR\n  subgraph S\n    direction BT\n    a\n    b\n    c\n  end',
       svg: [{ axis: 'y', order: ['c', 'b', 'a'] }],
     },
+    {
+      name: 'mermaid#2793: a node declared before the node linking to it follows it',
+      source: () => fixture('mermaid-2793.mmd'),
+      svg: [{ axis: 'y', order: ['StartTransaction', 'updateUserProfile', 'Commit'] }],
+    },
+    {
+      name: 'mermaid#5094: a container linked both ways keeps its members\' flow',
+      source: () => fixture('mermaid-5094.mmd'),
+    },
   ]
 
   const centre = (box: { x: number; y: number; w: number; h: number }, axis: 'x' | 'y') => axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2
