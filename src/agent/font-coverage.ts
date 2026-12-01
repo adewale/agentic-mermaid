@@ -261,6 +261,8 @@ export interface PngFontCoverage {
   readonly coveredBySystemFonts: ReadonlySet<string>
   /** Installed system font files to load after the bundled and caller fonts, in order. */
   readonly systemFontFiles: readonly string[]
+  /** Uncovered scripts an installed system font covers but could not be prepared to draw. */
+  readonly unpreparedBySystemFonts: ReadonlySet<string>
 }
 
 /** Every installed system font file, once, in the order fontdb scans them. */
@@ -295,12 +297,18 @@ function systemFontCandidates(directories: readonly string[]): FallbackCandidate
  * font itself, after the bundled and caller ones; each scanned directory is
  * one fallback tier. Under `none` nothing is loaded, but the result still
  * names the scripts an installed font would cover, so the warning can say so.
+ *
+ * `prepareSystemFile` makes a chosen file loadable and reports whether it
+ * could. A file it refuses is dropped and the choice is made again from the
+ * remaining files, so another installed file can still draw those scalars;
+ * what none can draw stays uncovered and is named in `unpreparedBySystemFonts`.
  */
 export function assessPngFontCoverage(
   svg: string,
   callerFontDirectories: readonly string[],
   verifiedFontBuffers: readonly Uint8Array[],
   policy: PngSystemFontPolicy,
+  prepareSystemFile: (file: string) => boolean = () => true,
 ): PngFontCoverage {
   // Bundled files load first in a fixed order, then caller directories.
   const loaded: CoverageFaceTiers = [
@@ -310,26 +318,40 @@ export function assessPngFontCoverage(
   const uncovered = findUncoveredScriptsFromFaceTiers(svg, loaded)
   const none: ReadonlySet<string> = new Set()
   const systemFonts: SystemFontCoverage = policy === 'none' ? 'not-loaded' : 'loaded'
-  if (uncovered.length === 0) return { uncovered, systemFonts, coveredBySystemFonts: none, systemFontFiles: [] }
+  if (uncovered.length === 0) return { uncovered, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
   const systemDirectories = systemFontDirectories()
   if (systemDirectories === undefined) {
     const unreproduced = policy === 'all' ? 'unknown' : policy === 'fallback' ? 'unavailable' : 'not-loaded'
-    return { uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [] }
+    return { uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
   }
   if (policy === 'all') {
     const withAll = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...tiersUnder(systemDirectories)])
-    return { uncovered: withAll, systemFonts, coveredBySystemFonts: none, systemFontFiles: [] }
+    return { uncovered: withAll, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
   }
   const candidates = systemFontCandidates(systemDirectories)
-  const chosen = selectFallbackCandidates(svg, loaded, candidates)
   const byFile = new Map(candidates.map(candidate => [candidate.key, candidate.faces]))
-  const withSystem = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...chosen.flatMap(file => byFile.get(file)!.map(face => [face]))])
-  if (policy === 'fallback') return { uncovered: withSystem, systemFonts, coveredBySystemFonts: none, systemFontFiles: Object.freeze(chosen) }
-  const stillUncovered = new Set(withSystem.map(entry => entry.script))
+  const tiersWith = (files: readonly string[]): CoverageFaceTiers => [...loaded, ...files.flatMap(file => byFile.get(file)!.map(face => [face]))]
+  const scriptsCoveredBy = (files: readonly string[], before: readonly UncoveredScript[]): ReadonlySet<string> => {
+    const stillUncovered = new Set(findUncoveredScriptsFromFaceTiers(svg, tiersWith(files)).map(entry => entry.script))
+    return new Set(before.map(entry => entry.script).filter(name => !stillUncovered.has(name)))
+  }
+  if (policy === 'none') {
+    const chosen = selectFallbackCandidates(svg, loaded, candidates)
+    return { uncovered, systemFonts, coveredBySystemFonts: scriptsCoveredBy(chosen, uncovered), systemFontFiles: [], unpreparedBySystemFonts: none }
+  }
+  // Each refusal removes one candidate, so this ends within candidates.length rounds.
+  const refused: string[] = []
+  let chosen = selectFallbackCandidates(svg, loaded, candidates)
+  for (let failed = chosen.filter(file => !prepareSystemFile(file)); failed.length > 0; failed = chosen.filter(file => !prepareSystemFile(file))) {
+    refused.push(...failed)
+    chosen = selectFallbackCandidates(svg, loaded, candidates.filter(candidate => !refused.includes(candidate.key)))
+  }
+  const withSystem = findUncoveredScriptsFromFaceTiers(svg, tiersWith(chosen))
   return {
-    uncovered,
+    uncovered: withSystem,
     systemFonts,
-    coveredBySystemFonts: new Set(uncovered.map(entry => entry.script).filter(name => !stillUncovered.has(name))),
-    systemFontFiles: [],
+    coveredBySystemFonts: none,
+    systemFontFiles: Object.freeze(chosen),
+    unpreparedBySystemFonts: refused.length === 0 ? none : scriptsCoveredBy([...chosen, ...refused], withSystem),
   }
 }

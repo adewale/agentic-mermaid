@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -147,25 +147,37 @@ const systemFallbackDirectories = new Map<string, string>()
  * font file would precede caller directories. Each chosen system file instead
  * gets its own private directory, holding a link to it, appended after the
  * caller directories: one file per directory keeps the load order exact.
+ *
+ * Every directory gets a fresh mkdtemp name and enters the cache only once
+ * its file is in place, so an attempt that fails part-way is removed and can
+ * never collide with a later one. A file that cannot be linked or copied
+ * yields undefined: that render goes without it, and later renders try again.
  */
-function systemFallbackDirectory(file: string): string {
-  let directory = systemFallbackDirectories.get(file)
-  if (directory) return directory
-  if (!systemFallbackRoot) {
-    systemFallbackRoot = mkdtempSync(join(tmpdir(), 'agentic-mermaid-system-fonts-'))
-    const root = systemFallbackRoot
-    process.once('exit', () => {
-      try { rmSync(root, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
-    })
-  }
-  directory = join(systemFallbackRoot, String(systemFallbackDirectories.size))
-  mkdirSync(directory)
-  const link = join(directory, basename(file))
+function systemFallbackDirectory(file: string): string | undefined {
+  const cached = systemFallbackDirectories.get(file)
+  if (cached) return cached
+  let directory: string | undefined
   try {
-    symlinkSync(file, link)
+    if (!systemFallbackRoot) {
+      const root = mkdtempSync(join(tmpdir(), 'agentic-mermaid-system-fonts-'))
+      systemFallbackRoot = root
+      process.once('exit', () => {
+        try { rmSync(root, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
+      })
+    }
+    directory = mkdtempSync(join(systemFallbackRoot, 'font-'))
+    const link = join(directory, basename(file))
+    try {
+      symlinkSync(file, link)
+    } catch {
+      // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
+      copyFileSync(file, link)
+    }
   } catch {
-    // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
-    copyFileSync(file, link)
+    if (directory) {
+      try { rmSync(directory, { recursive: true, force: true }) } catch { /* the uncached name is never reused */ }
+    }
+    return undefined
   }
   systemFallbackDirectories.set(file, directory)
   return directory
@@ -283,10 +295,12 @@ export function renderMermaidPNGWithReceiptForHost(
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
     outputPolicy.fonts.systemFonts,
+    file => systemFallbackDirectory(file) !== undefined,
   )
   for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
-  const systemFontDirs = withPngRasterizer('loading system fonts', () => coverage.systemFontFiles.map(systemFallbackDirectory))
+  // Every chosen file was prepared during the assessment, so each is cached.
+  const systemFontDirs = coverage.systemFontFiles.map(file => systemFallbackDirectories.get(file)!)
 
   const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
     background: graphical.rasterBackground,
