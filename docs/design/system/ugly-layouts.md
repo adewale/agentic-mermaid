@@ -189,11 +189,14 @@ member of a cross-direction subgraph is placed from its parent inside it
 the same resolver, so a crossed subgraph whose direction the layouts drop is
 judged on its parent's axis.
 
-On 315a4b0f2 the audit flags 4 groups (8 findings of its 51 soft, 0 hard).
-Two are cases where the SVG is the odd one: in mermaid#660 the SVG draws
-`receive wage` before `work` against `earn`'s LR flow, and in the CI/CD
-Pipeline sample it draws Push Code below Tests Pass?. Both times the
-terminal follows the flow. frankenmermaid#14's `CHANNELS` is an LR subgraph
+On 315a4b0f2 the audit flagged 4 groups (8 findings of its 51 soft, 0 hard).
+In two of them the SVG was the odd one: in mermaid#660 it drew `receive wage`
+before `work` against `earn`'s LR flow, and in the CI/CD Pipeline sample it
+drew Push Code below Tests Pass?. ELK broke each subgraph's cycle by degree,
+because a compound read ELK's greedy default rather than the root's
+model-order cycle breaking; it now breaks it at the link the author wrote
+closing it, as the terminal does, and both groups agree. The audit flags the
+other 2 groups (4 findings, 0 hard). frankenmermaid#14's `CHANNELS` is an LR subgraph
 in a TB chart. The SVG lays it out as its own ELK run, with S, E and P in its
 first layer, a column, and the terminal places them from their outside
 parent, in a row. xmiksay#397's `zone1` differs in 1 of 28 pairs: `sync`,

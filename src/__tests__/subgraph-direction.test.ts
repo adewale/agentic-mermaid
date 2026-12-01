@@ -21,6 +21,7 @@ import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { flowchartLayoutGraph, resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import { detectGroupArrangement } from '../../eval/ugly-detector/detect.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import { samples } from '../../scripts/site/samples-data.ts'
 
 function layoutOf(source: string) {
   const r = parseMermaid(source)
@@ -445,6 +446,26 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       name: 'official flowchart.md #98: linked sibling subgraphs follow one another, a member no link enters included',
       source: () => official('flowchart:official-syntax/flowchart.md#98'),
       follows: [{ axis: 'y', groups: ['three', 'one'] }, { axis: 'y', groups: ['one', 'two'] }],
+    },
+    {
+      name: 'mermaid#660: the earn group breaks its cycle at the link back to work, not at the link into receive wage',
+      source: () => fixture('mermaid-660.mmd'),
+      svg: [{ axis: 'x', order: ['Sa0', 'Sa1', 'Sa2'] }],
+    },
+    {
+      name: 'the CI/CD Pipeline sample breaks its cycle at the dotted link back to Push Code',
+      source: () => samples.find(sample => sample.title === 'CI/CD Pipeline')!.source,
+      svg: [{ axis: 'y', order: ['A', 'B', 'C'] }, { axis: 'y', order: ['A', 'B', 'D'] }],
+    },
+    {
+      name: 'a cycle in a subgraph breaks at the authored link back, though its decision has the most outgoing links',
+      source: () => 'flowchart TD\n  subgraph S\n    login --> check{ok?}\n    check -->|no| login\n    check -->|yes| home\n    check -->|audit| log\n  end',
+      svg: [{ axis: 'y', order: ['login', 'check', 'home'] }, { axis: 'y', order: ['login', 'check', 'log'] }],
+    },
+    {
+      name: 'a nested subgraph linked forward to a node of its parent stays before it',
+      source: () => 'flowchart LR\n  subgraph P\n    x\n    subgraph C\n      a --> b\n    end\n    b --> x\n    x --> y\n  end',
+      svg: [{ axis: 'x', order: ['a', 'b', 'x', 'y'] }],
     },
     {
       name: 'frankenmermaid#14: a member of an LR subgraph in a TB chart follows its parent inside the subgraph',

@@ -1077,6 +1077,17 @@ function subgraphToElk(
     'elk.layered.spacing.nodeNodeBetweenLayers': String(opts.layerSpacing),
     'elk.spacing.nodeNode': String(opts.nodeSpacing),
     'agentic.layered.layering.freeChildBesideParent': 'true',
+    // A compound reads its own options, not the root's, so without this its
+    // cycles were broken by ELK's greedy default, which ranks by degree:
+    // mermaid#660's earn group put `receive wage`, which also links out of the
+    // group, before `work`, reversing work --> receive wage instead of the
+    // link back. Over the source-aware child order below, model-order cycle
+    // breaking reverses the link that closes the cycle, as at the root, and
+    // the reversed link takes the root's outer feedback channel (without it,
+    // official State #16's reciprocal captions overlapped in the larger-type
+    // looks). Parser-ordered children (architecture) keep the greedy
+    // breaker: their order is not derived from the links.
+    ...(useSourceAwareOrder ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER', 'elk.layered.feedbackEdges': 'true' } : {}),
     // The strip under the title band is padding: a side face's ports start
     // no higher than the group's first node (pele#100).
     ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true' } : {}),
@@ -1145,16 +1156,25 @@ function subgraphToElk(
     if (avoidHeader) elkNode.layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
   }
 
-  // Add direct child nodes using the same source-aware ordering within the group
-  // for flowchart-like graphs; architecture keeps parser order for stable
-  // group-boundary routing.
-  const childNodeOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...sg.nodeIds].reverse() : sg.nodeIds)
-    : useSourceAwareOrder ? sourceAwareNodeOrder(sg.nodeIds, graph.edges) : sg.nodeIds
-  for (const nodeId of childNodeOrder) {
-    const node = graph.nodes.get(nodeId)
+  // Add direct child nodes and nested subgraphs. Flowchart-like graphs use
+  // the same source-aware order as the root, over nodes and nested subgraphs
+  // together: model-order cycle breaking reverses every link against it, so
+  // a nested subgraph listed after the nodes would turn its forward links to
+  // them around. Architecture keeps parser order (nodes, then subgraphs) for
+  // stable group-boundary routing.
+  const sourceAware = useSourceAwareOrder && !linesUp
+  const childOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...sg.nodeIds].reverse() : sg.nodeIds)
+    : sourceAware ? scopeChildOrder(sg, graph) : sg.nodeIds
+  const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
+  const addNested = (child: MermaidSubgraph) => {
+    placed.add(child)
+    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp))
+  }
+  for (const id of childOrder) {
+    const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined
     if (node) {
-      elkNode.children!.push(nodeToElkLeaf(nodeId, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(nodeId), opts.markerPortExtents?.get(nodeId)))
-    }
+      elkNode.children!.push(nodeToElkLeaf(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)))
+    } else if (sourceAware && nested.has(id)) addNested(nested.get(id)!)
   }
 
   // An empty group would collapse to a 0x0 frame. An unpainted placement
@@ -1165,10 +1185,8 @@ function subgraphToElk(
     elkNode.children!.push({ id: `${EMPTY_GROUP_BODY_PREFIX}${sg.id}`, width: Math.max(title - 2 * style.groupPaddingX, EMPTY_GROUP_BODY.width), height: EMPTY_GROUP_BODY.height })
   }
 
-  // Add nested subgraphs recursively
-  for (const child of sg.children) {
-    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp))
-  }
+  // Nested subgraphs the order above did not place follow the nodes.
+  for (const child of sg.children) if (!placed.has(child)) addNested(child)
 
   // Add internal edges (edges where both endpoints are in this subgraph)
   const internalEdges = edgesBySubgraph.get(sg.id) ?? []
@@ -1320,6 +1338,25 @@ function rootChildOrder(
     target: nodeToRootSubgraph.get(edge.target) ?? edge.target,
   }))
   return sourceAwareNodeOrder(rootIds, rootEdges)
+}
+
+/** A subgraph's direct members and nested subgraphs in source-aware order,
+ * as rootChildOrder orders the root's: a link into or out of a nested
+ * subgraph stands for the nested subgraph. */
+function scopeChildOrder(sg: MermaidSubgraph, graph: MermaidGraph): string[] {
+  const owner = new Map<string, string>(sg.nodeIds.map(id => [id, id]))
+  const claim = (child: MermaidSubgraph, top: string): void => {
+    owner.set(child.id, top)
+    for (const id of child.nodeIds) owner.set(id, top)
+    for (const grandchild of child.children) claim(grandchild, top)
+  }
+  for (const child of sg.children) claim(child, child.id)
+  const ids = new Set<string>()
+  for (const id of graph.nodes.keys()) if (owner.has(id)) ids.add(owner.get(id)!)
+  for (const id of sg.nodeIds) ids.add(id)
+  for (const child of sg.children) ids.add(child.id)
+  const edges = graph.edges.map(edge => ({ source: owner.get(edge.source) ?? edge.source, target: owner.get(edge.target) ?? edge.target }))
+  return sourceAwareNodeOrder([...ids], edges)
 }
 
 // ============================================================================

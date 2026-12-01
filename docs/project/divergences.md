@@ -350,6 +350,30 @@ are config; this renderer's looks are the `style` and `seed` render options
 not change output, and `verify` and render warnings name them with
 `INEFFECTIVE_CONFIG`; `look: classic` is the default and is silent.
 
+### A cycle runs back at the link written closing it
+
+Flowchart and State layouts read links in source order: a link whose target
+already reaches its source through the links written before it is the
+cycle's link back, and every other link runs forward. The SVG layout orders
+each ELK scope by this rule (`sourceAwareNodeOrder` in `src/layout-engine.ts`)
+and breaks cycles in that model order, at the root and inside every subgraph;
+the terminal grid reads the same rule (`forwardLinks` in `src/ascii/grid.ts`).
+A subgraph used ELK's greedy breaker, which ranks by degree, until it was given
+the root's: mermaid#660's `earn` group drew `receive wage`, which also links out
+of the group, before `work`, and mermaid#8869's `Adquirido` drew `Esperando`
+above `Activo`.
+
+Mermaid's dagre breaks cycles by a depth-first search over the nodes in
+insertion order and runs back each link that returns to a node on the search
+path. The two agree where the link written first leaves the node written first
+(mermaid#660, mermaid#8869, the CI/CD Pipeline site sample). They differ where
+a link into an earlier node is written first: mermaid-rs-renderer#29 declares
+User before Forseti and writes `Forseti --> User` before `User --> Forseti`;
+Mermaid runs `Forseti --> User` back and draws User first, and ours runs
+`User --> Forseti` back and draws Forseti first. Declarations do not order
+the flow in either: mermaid#2793 declares Commit before updateUserProfile,
+which feeds it, and mermaid#6138 declares the finished DISH first.
+
 ### Repeated flowchart groups retain one ownership tree
 
 Repeated `subgraph` IDs merge their members into one group, retaining the first authored title. A declaration nested inside an ancestor with the same ID extends that ancestor without adding another containment edge, so `S → S` and `S → T → S` retain all node bodies in an acyclic tree. Mermaid 12.1 can instead select the first completed declaration's title or produce cyclic parent references. Serialization and both renderers consume our normalized ownership tree; work budgets still count the full syntactic nesting before flattening.

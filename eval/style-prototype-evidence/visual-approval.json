@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "status": "approved",
-  "reviewedAt": "2026-10-30",
-  "reviewer": "Claude Code agent, AX assessment fix campaign (gantt status ink, 0530593a)",
-  "scope": "Agent review of the regenerated Cloudflare Workers-inspired cookbook capture after the gantt status-ink change. Inspected complete before/after at 900x339: the title, the EDGE and RUNTIME sections, the four tasks, the milestone diamond, the 01-11 today marker and every label are unchanged; the one difference is that the done task \"Route request\" is now drawn as a pale body inside a dashed outline (the terminal's done encoding) instead of a solid outline, so done, active, crit and plain tasks read apart by ink. Cupertino, Vercel, transit and mid-century cookbook bytes are unchanged. This is agent review, not human approval or exhaustive rendering proof.",
+  "reviewedAt": "2026-12-01",
+  "reviewer": "Claude Code agent, authored cycle order in subgraphs (model-order cycle breaking in every ELK compound)",
+  "scope": "Agent review of the regenerated Cupertino cookbook capture after subgraphs broke their cycles at the link the author wrote closing it. Inspected complete before (900x186) and after (900x221): before, the Routing core group drew Repair source at its left, before Valid?, with Intake above the row and the no branch running back; after, it runs Intake, Valid?, then Render SVG (yes) and Repair source (no) in one column, with the link back from Repair source to Valid? routed under them. Node styling, labels, captions, the group frame and the Contrast audit and Export PNG routes outside the group are unchanged in kind. Vercel and Cloudflare Workers cookbook bytes are unchanged. This is agent review, not human approval or exhaustive rendering proof.",
   "artifacts": [
     {
       "id": "cupertino-prototype",
       "path": "docs/assets/style-cookbook/cupertino-prototype.png",
-      "sha256": "7e50d010c627341c2dcf63fb30f0e364f3461027a49c78447272421c965305fd"
+      "sha256": "8f55de4f67ea867405a7afba7a6cf2ed0a5c02c5cd36899f28c0e4735dc9cef3"
     },
     {
       "id": "vercel-inspired-prototype",
