@@ -751,21 +751,40 @@ export function groupDirection(layout: RenderedLayout, source = ''): number {
   return count
 }
 
-/** Routes that run level inside a group's title strip, between its title
- * band and its first member, where the run reads as underlining the title:
- * the predicate verify reports as EDGE_UNDER_GROUP_TITLE
- * (`compactnessFindings` in src/layout/compactness.ts), over each group's
- * reserved title band as the layout projects it (a State concurrency region
- * projects none). Every top-level Swimlane group is a pool lane whose
- * members sit on ranks shared across the pool, so, as verify reads it, a
- * lane's strip ends at the pool's first row. One per route and group. */
-export function underGroupTitle(layout: RenderedLayout): number {
+/** Routes drawn against a group's title so that they read as part of it.
+ * A route that runs level inside the title strip, between the title band and
+ * the first member, underlines the title: the predicate verify reports as
+ * EDGE_UNDER_GROUP_TITLE (`compactnessFindings` in src/layout/compactness.ts),
+ * over each group's reserved title band as the layout projects it (a State
+ * concurrency region projects none). Every top-level Swimlane group is a pool
+ * lane whose members sit on ranks shared across the pool, so, as verify reads
+ * it, a lane's strip ends at the pool's first row. A route that passes the
+ * title's painted text within the route clearance without running through its
+ * glyphs (which `textOverMark` counts) abuts the title: zombie-mermaid#2110's
+ * Request --> A crosses the band 1.9px past "Cluster" and reads as a bar after
+ * it. A crossing at the router's own clearance from the title (9px, mermaid#6131's
+ * and pele-3's arrivals) reads as entering the group and is not counted. One
+ * per route and group. */
+export function underGroupTitle(layout: RenderedLayout, painting?: Painting): number {
   const lanes = layout.kind === 'swimlane' ? layout.groups.filter(group => !group.parentId) : []
   const tops = new Map(layout.nodes.map(node => [node.id, node.y]))
   const laneTops = lanes.flatMap(lane => [...lane.members.flatMap(id => tops.has(id) ? [tops.get(id)!] : []), ...layout.groups.filter(child => child.parentId === lane.id).map(child => child.y)])
   const poolTop = laneTops.length ? Math.min(...laneTops) : undefined
   const groups = layout.groups.map(group => ({ ...group, headerHeight: group.headerHeight ?? 0, ...lanes.includes(group) && poolTop !== undefined ? { contentTop: poolTop } : {} }))
-  return compactnessFindings({ nodes: layout.nodes, edges: layout.edges, groups }).titleStripRoutes.length
+  const marked = new Set(compactnessFindings({ nodes: layout.nodes, edges: layout.edges, groups }).titleStripRoutes.map(f => `${f.edge}\n${f.group}`))
+  const ids = new Set(layout.groups.map(group => group.id))
+  const titles = (painting?.texts ?? []).filter(text => text.role === 'group-header' && ids.has(text.owner)).flatMap(text => text.lines.map(quad => {
+    const xs = quad.map(p => p[0]), ys = quad.map(p => p[1])
+    return { group: text.owner, box: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) } }
+  }))
+  for (const edge of layout.edges) {
+    if (edge.visibility === 'hidden') continue
+    for (const { group, box } of titles) {
+      const gaps = edge.path.slice(1).map((b, i) => boxGap(box, edge.path[i]!, b))
+      if (gaps.length && Math.min(...gaps) < CLEARANCE && gaps.every(gap => gap > 0)) marked.add(`${edge.id}\n${group}`)
+    }
+  }
+  return marked.size
 }
 
 /** Median drawn extent per unit of node area (spread, below) over the real
@@ -832,7 +851,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     directionMismatch: directionMismatch(layout, input.source),
     authoredOrderReversed: authoredOrderReversed(layout, input.source),
     groupDirection: groupDirection(layout, input.source),
-    underGroupTitle: underGroupTitle(layout),
+    underGroupTitle: underGroupTitle(layout, input.painting),
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),

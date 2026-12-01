@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
+import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 
@@ -133,20 +133,27 @@ test('a cycle broken at another link than the author\'s link back is counted', (
 // layout. A route crossing the band edge to edge, or running above the frame,
 // is not one. A Swimlane lane's members sit on ranks shared across the pool,
 // so a run above a lane's first member but below the pool's first row is
-// lane body.
-test('a level run under a group title is counted as verify counts it', () => {
+// lane body. A route that crosses the band within the 4px route clearance of
+// the title's painted glyphs abuts the title (zombie-mermaid#2110's Request
+// --> A, 1.9px past "Cluster"); at the router's 9px clearance it reads as
+// entering the group, and through the glyphs it is textOverMark's.
+test('a route under or against a group title is counted', () => {
   const lane = (id: string, x: number) => ({ id, x, y: 0, w: 100, h: 300, headerHeight: 28, members: [`${id}1`] })
   const nodes = [{ id: 'A1', x: 20, y: 60, w: 60, h: 30 }, { id: 'B1', x: 120, y: 200, w: 60, h: 30 }]
   const route = (path: number[][]) => [{ id: 'e', from: 'P', to: 'Q', path }]
+  const painting = { family: 'flowchart', marks: [], texts: [{ id: 'group-label:A', role: 'group-header', owner: 'A', subjects: ['A'], order: 0, text: 'A title', lines: [[[12, 9], [52, 9], [52, 19], [12, 19]]] }] } as unknown as Painting
   for (const [name, kind, path, expected] of [
     ['a level run in the strip', 'flowchart', [[10, -20], [10, 40], [90, 40], [90, 200]], 1],
     ['a level run above the frame', 'flowchart', [[10, -20], [90, -20], [90, 200]], 0],
-    ['a crossing of the title band', 'flowchart', [[50, -20], [50, 60]], 0],
+    ['a crossing of the title band', 'flowchart', [[70, -20], [70, 60]], 0],
+    ['a crossing 2px past the title text', 'flowchart', [[54, -20], [54, 60]], 1],
+    ['a crossing 9px past the title text', 'flowchart', [[61, -20], [61, 60]], 0],
+    ['a crossing through the title text', 'flowchart', [[30, -20], [30, 60]], 0],
     ['a level run in lane B above its first member', 'flowchart', [[110, 100], [190, 100]], 1],
     ['the same run between Swimlane lanes', 'swimlane', [[110, 100], [190, 100]], 0],
   ] as const) {
     const layout = { kind, nodes, groups: [lane('A', 0), lane('B', 100)], edges: route(path as unknown as number[][]) } as unknown as RenderedLayout
-    expect([name, underGroupTitle(layout)]).toEqual([name, expected])
+    expect([name, underGroupTitle(layout, painting)]).toEqual([name, expected])
   }
 })
 
