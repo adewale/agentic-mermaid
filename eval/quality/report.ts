@@ -9,7 +9,8 @@
 // at a corner, a caption conflict, label text covered by other ink, text drawn
 // over other text or over another subject's mark (any family), or a
 // placement defect (siblings split across ranks, flow drawn along the wrong
-// axis). Start improvement work here, not from generated graphs.
+// axis, a subgraph drawn against its authored direction). Start improvement
+// work here, not from generated graphs.
 //
 // `--look <name>` lays out and renders every diagram in a registered look
 // (accessible-high-contrast, architectural-plan, ...): a look that changes

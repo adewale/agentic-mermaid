@@ -8,7 +8,8 @@ import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
 import { edgeSelectorIndices } from '../../src/shared/edge-selectors.ts'
-import type { PositionedEdge, PositionedNode } from '../../src/types.ts'
+import { parseMermaid } from '../../src/parser.ts'
+import type { MermaidGraph, PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
 
 /** Misleading-route classes, caption conflicts and hidden label text: each
@@ -16,8 +17,10 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
  * (docs/contributing/diagram-quality.md, "What we detect"). */
 export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
- * drawing is harder to read than its structure allows. Ranked after crossings. */
-export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'sprawl'] as const
+ * drawing is harder to read than its structure allows (a subgraph drawn
+ * against its authored direction among them). Ranked after crossings and
+ * before bends. */
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'groupDirection', 'sprawl'] as const
 export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
@@ -541,10 +544,11 @@ function ownDirectionScopes(layout: RenderedLayout, source: string): Map<string,
   return scopes
 }
 
-/** The strongly connected component of each node over visible non-loop edges. */
-function components(layout: RenderedLayout): Map<string, number> {
+/** The strongly connected component of each node over visible non-loop
+ * edges (of the layout, or of the given edges, hidden ones included). */
+function components(layout: RenderedLayout, edges?: readonly LayoutEdge[]): Map<string, number> {
   const out = new Map<string, string[]>()
-  for (const e of layout.edges) if (e.from !== e.to && e.visibility !== 'hidden') out.set(e.from, [...out.get(e.from) ?? [], e.to])
+  for (const e of edges ?? layout.edges.filter(e => e.visibility !== 'hidden')) if (e.from !== e.to) out.set(e.from, [...out.get(e.from) ?? [], e.to])
   const index = new Map<string, number>(), low = new Map<string, number>(), component = new Map<string, number>()
   const stack: string[] = [], onStack = new Set<string>()
   let next = 0, count = 0
@@ -555,7 +559,7 @@ function components(layout: RenderedLayout): Map<string, number> {
     }
     if (low.get(v) === index.get(v)) { let w: string; do { w = stack.pop()!; onStack.delete(w); component.set(w, count) } while (w !== v); count++ }
   }
-  for (const node of layout.nodes) if (!index.has(node.id)) visit(node.id)
+  for (const id of [...layout.nodes.map(node => node.id), ...out.keys()]) if (!index.has(id)) visit(id)
   return component
 }
 
@@ -605,6 +609,67 @@ export function directionMismatch(layout: RenderedLayout, source = ''): number {
   if (layout.kind === 'swimlane') return backward >= 2 || (backward >= 1 && advancing <= level + backward) ? backward : 0
   const other = level + backward
   return other >= 2 && advancing <= other ? other : 0
+}
+
+/** The Flowchart graph a source draws: its typed body, or, where the typed
+ * body keeps the source opaque (Markdown strings, for one), the renderer's own
+ * parse of it. Undefined when neither reads a Flowchart. */
+function flowchartGraph(source: string): MermaidGraph | undefined {
+  if (!source) return undefined
+  const parsed = parseRegisteredMermaid(source)
+  if (parsed.ok && parsed.value.body.kind === 'flowchart') return parsed.value.body.graph
+  try { return parseMermaid(source.replace(/\r\n/g, '\n').replace(/^\s*---\n[\s\S]*?\n---\n/, '')) } catch { return undefined }
+}
+
+/** Flowchart subgraphs with an authored `direction` whose internal edges are
+ * drawn mostly against it. An internal edge joins two of the subgraph's
+ * recursive members (an edge to the subgraph itself is not one; `~~~` links
+ * count, since authors place members with them). It follows the direction
+ * when its target starts at or after its source's far edge along the authored
+ * axis and sense, as `directionMismatch` reads an advancing edge; a target
+ * beside its source (a row drawn for TB, a column for LR) or behind it does
+ * not. Edges inside a nested subgraph that declares its own direction are
+ * that subgraph's, and an edge on a cycle of the subgraph's own internal
+ * edges is not judged (some edge of such a cycle must run back; a cycle
+ * through outside nodes is broken outside). A subgraph is counted when the
+ * edges that do not follow outnumber those that do. A subgraph with no
+ * internal edge gives the drawing nothing to follow, so it is never judged:
+ * this reads the drawing against the author's statement, not against the
+ * layout's own rule for when to honour it. */
+export function groupDirection(layout: RenderedLayout, source = ''): number {
+  const graph = layout.kind === 'flowchart' ? flowchartGraph(source) : undefined
+  if (!graph) return 0
+  type Subgraph = typeof graph.subgraphs[number]
+  const boxes = new Map<string, Box>([...layout.groups, ...layout.nodes].map(box => [box.id, box]))
+  const members = new Map<string, Set<string>>()
+  const collect = (subgraph: Subgraph): Set<string> => {
+    const own = new Set(subgraph.nodeIds)
+    for (const child of subgraph.children) { own.add(child.id); for (const id of collect(child)) own.add(id) }
+    members.set(subgraph.id, own)
+    return own
+  }
+  graph.subgraphs.forEach(collect)
+  // The member sets of the nearest nested subgraphs that declare their own direction.
+  const ownDirection = (subgraph: Subgraph): Set<string>[] => subgraph.children.flatMap(child => child.direction ? [members.get(child.id)!] : ownDirection(child))
+  let count = 0
+  const judge = (subgraph: Subgraph): void => {
+    subgraph.children.forEach(judge)
+    if (!subgraph.direction) return
+    const own = members.get(subgraph.id)!, inner = ownDirection(subgraph)
+    const internal = layout.edges.filter(edge => edge.from !== edge.to && own.has(edge.from) && own.has(edge.to) && boxes.has(edge.from) && boxes.has(edge.to)
+      && !inner.some(set => set.has(edge.from) && set.has(edge.to)))
+    const component = components(layout, internal)
+    const extent = flowExtent(subgraph.direction === 'TD' ? 'TB' : subgraph.direction)
+    let follow = 0, other = 0
+    for (const edge of internal) {
+      if (component.get(edge.from) === component.get(edge.to)) continue
+      if (extent(boxes.get(edge.to)!)[0] >= extent(boxes.get(edge.from)!)[1] - 0.5) follow++
+      else other++
+    }
+    if (other > follow) count++
+  }
+  graph.subgraphs.forEach(judge)
+  return count
 }
 
 /** Median drawn extent per unit of node area (spread, below) over the real
@@ -669,6 +734,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     labelInkOverlaps: labelInkOverlaps(layout, input.svg && GLYPH_FAMILIES.has(layout.kind) ? paintedGlyphs(input.svg) : []),
     siblingRowSplit: siblingRowSplit(layout, input.source),
     directionMismatch: directionMismatch(layout, input.source),
+    groupDirection: groupDirection(layout, input.source),
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),

@@ -94,7 +94,8 @@ try {
     // Misleading findings first, then crossings, then placement findings, then
     // bends: a reader is misled by a touch, a shared run or hidden text before
     // a crossing slows them down, and a crossing costs more than a sibling on
-    // the wrong rank or a flow drawn along the other axis.
+    // the wrong rank, a flow drawn along the other axis or a subgraph drawn
+    // against its authored direction (fewer bends never buy that back).
     const order = (s: Score) => [misleadingCount(s), s.crossings, placementCount(s), s.bends]
     const verdict = order(sh).map((n, i) => Math.sign(n - order(so)[i]!)).find(sign => sign !== 0) ?? 0
     if (verdict < 0) better++; else if (verdict > 0) worse++
