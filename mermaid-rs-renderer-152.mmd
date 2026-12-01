@@ -1,0 +1,39 @@
+%% source: https://github.com/1jehuang/mermaid-rs-renderer/issues/152
+flowchart LR
+    subgraph Hosts["Hosts"]
+        H1["Page A"]
+        H2["Page B"]
+    end
+    ADMIN["Admin console"]
+
+    subgraph GW["Gateway service"]
+        direction TB
+        EDGE["Chat API"]
+        IDP["Identity"]
+        APP["App registry"]
+        LOOP["Agent Loop"]
+        TOOLS["Tools"]
+        MEM["Memory"]
+        DS["Analytics"]
+        GOV["Governance"]
+        LLM["LLM Provider"]
+    end
+
+    subgraph Biz["Business APIs"]
+        B1["logistApi"]
+        B2["CostWise api"]
+    end
+    DB[("SQL Server")]
+    P1["DeepSeek"]
+
+    H1 & H2 --> EDGE
+    ADMIN --> EDGE
+    EDGE --> IDP --> APP --> LOOP
+    LOOP <--> TOOLS
+    LOOP <--> MEM
+    LOOP <--> DS
+    LOOP <--> LLM
+    LOOP --> GOV
+    MEM & GOV --> DB
+    TOOLS --> B1 & B2
+    LLM --> P1
