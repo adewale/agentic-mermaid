@@ -34,6 +34,8 @@ export interface PngFontWarningOptions {
   readonly systemFonts?: 'loaded' | 'unknown' | 'unavailable' | 'not-loaded'
   /** Scripts an installed system font would cover had fallback been allowed. */
   readonly coveredBySystemFonts?: ReadonlySet<string>
+  /** Scripts an installed system font covers but could not be prepared to draw. */
+  readonly unpreparedBySystemFonts?: ReadonlySet<string>
 }
 
 export function buildPngFontWarnings(
@@ -42,7 +44,8 @@ export function buildPngFontWarnings(
 ): PngFontWarning[] {
   return uncovered.map(({ script, chars }) => {
     const examples = chars.slice(0, 5).join(' ')
-    const sources = options.systemFonts === 'loaded' ? 'bundled, caller-provided or installed system' : 'known loaded'
+    const unprepared = options.unpreparedBySystemFonts?.has(script) ?? false
+    const sources = unprepared ? 'loaded' : options.systemFonts === 'loaded' ? 'bundled, caller-provided or installed system' : 'known loaded'
     const unenumerated = options.systemFonts === 'unavailable'
       ? ' Installed system fonts cannot be enumerated on this platform, so none were used.'
       : options.systemFonts === 'unknown'
@@ -54,11 +57,14 @@ export function buildPngFontWarnings(
     const systemRemedy = options.coveredBySystemFonts?.has(script)
       ? ' An installed system font covers them: omit loadSystemFonts: false (CLI: --no-system-fonts) to use it, at the cost of output that depends on the host\'s fonts.'
       : ''
+    const unpreparedNote = unprepared
+      ? ' An installed system font covers them, but it could not be linked or copied for the rasterizer, so it was not used.'
+      : ''
     return {
       code: 'PNG_FONT_COVERAGE' as const,
       script,
       chars: [...chars],
-      message: `no ${sources} face covers ${chars.length} ${script} character${chars.length === 1 ? '' : 's'} (${examples}) in one grapheme cluster. They may draw as tofu or fail to shape as one grapheme.${unenumerated}${colorEmoji} Supply fontDirs (CLI: --font-dirs <dir>) with a face that covers the cluster.${systemRemedy}`,
+      message: `no ${sources} face covers ${chars.length} ${script} character${chars.length === 1 ? '' : 's'} (${examples}) in one grapheme cluster. They may draw as tofu or fail to shape as one grapheme.${unenumerated}${unpreparedNote}${colorEmoji} Supply fontDirs (CLI: --font-dirs <dir>) with a face that covers the cluster.${systemRemedy}`,
     }
   })
 }

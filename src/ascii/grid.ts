@@ -751,7 +751,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // the source's (level and wait, not fan-in alignment). A member no link
   // enters is not a root then, but placed after them (official
   // flowchart.md #98's a1 after all of `three`).
-  const groupPredecessors = siblingSubgraphPredecessors(graph, forward)
+  const { predecessors: groupPredecessors, nodeSources } = siblingSubgraphPredecessors(graph, forward, [...forward, ...links.filter(link => link.routeClass === 'primary-forward')])
   // A subgraph laid out across the graph's flow is one unit in that flow,
   // as the SVG lays it out as a graph of its own: a node one of its members
   // links to follows all of its members (frankenmermaid#14's Robotický hovor
@@ -761,6 +761,12 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
     if (!group.nodes.includes(link.from) || group.nodes.includes(link.to)) continue
     groupPredecessors.set(link.to, [...new Set([...groupPredecessors.get(link.to) ?? [], ...group.nodes])])
   }
+  // A node waits for its group predecessors: for the members of a sibling
+  // subgraph, until a pass after the last of them is placed, so members on
+  // one level keep the order their links leave that subgraph in; for a
+  // sibling node, until it is placed.
+  const waitsForGroup = (node: AsciiNode): boolean => (groupPredecessors.get(node) ?? [])
+    .some(p => nodeSources.get(node)?.has(p) ? p.gridCoord === null : (placedIn.get(p) ?? pass) >= pass)
   // Its members no member of it links to start it together, in its first
   // layer across its own direction (CHANNELS's S, E and P in a column).
   const firstMember = new Map<AsciiSubgraph, AsciiNode>()
@@ -901,7 +907,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         // Longest-path layering: wait until every forward parent is placed,
         // so the child lands after its deepest parent.
         if (!force && (forwardParents.get(child.name) ?? []).some(p => p.gridCoord === null)) continue
-        if (!force && (groupPredecessors.get(child) ?? []).some(p => (placedIn.get(p) ?? pass) >= pass)) continue
+        if (!force && waitsForGroup(child)) continue
 
         // Determine direction for this edge (parent -> child)
         // Use subgraph direction only if both are in the same subgraph with override
@@ -982,7 +988,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
     }
     for (const node of gated) {
       const predecessors = groupPredecessors.get(node)!
-      if (node.gridCoord !== null || (!force && predecessors.some(p => (placedIn.get(p) ?? pass) >= pass))) continue
+      if (node.gridCoord !== null || (!force && waitsForGroup(node))) continue
       // It feeds members of its group that other nodes enter: it sits one
       // level before the first of them, as the SVG lays a group out as a
       // graph of its own and draws a source beside what it feeds
@@ -1332,35 +1338,69 @@ function forwardLinks(links: readonly PlacementLink[]): PlacementLink[] {
 
 /**
  * The nodes each node is placed after because of the subgraphs holding
- * them: when a forward link joins two sibling subgraphs (children of the
- * same subgraph, or both top level), every member of the target subgraph is
- * placed after every member of the source subgraph, as the SVG layout lays a
- * linked sibling subgraph after the whole of the one it is linked from
+ * them. The SVG layout lays a subgraph out as one unit among its siblings:
+ * the subgraphs and nodes directly in the same parent (or all top level).
+ * When a forward link joins two siblings and one of them is a subgraph,
+ * every member of the target is placed after every member of the source:
+ * a linked sibling subgraph follows the whole of the one it is linked from
  * (mermaid#8066's Orgs after all of Branches, its unlinked members on one
- * level). Two sibling subgraphs linked both ways keep their members' own
- * levels.
+ * level), a subgraph a node links into follows that node (its members no
+ * link enters share the entered member's level), and a node a subgraph
+ * links to follows all of it. Two siblings linked both ways keep their
+ * members' own levels, and a pairing that would make a node wait, through
+ * the links placement waits on and the pairings before it, for a node that
+ * waits for it is skipped, so placement never stalls on a cycle.
  */
-function siblingSubgraphPredecessors(graph: AsciiGraph, links: readonly PlacementLink[]): Map<AsciiNode, AsciiNode[]> {
+function siblingSubgraphPredecessors(
+  graph: AsciiGraph,
+  links: readonly PlacementLink[],
+  waits: readonly PlacementLink[],
+): { predecessors: Map<AsciiNode, AsciiNode[]>; nodeSources: Map<AsciiNode, Set<AsciiNode>> } {
   const chain = (node: AsciiNode): AsciiSubgraph[] => {
     const out: AsciiSubgraph[] = []
     for (let group = getNodeSubgraph(graph, node); group; group = group.parent) out.unshift(group)
     return out
   }
-  const pairs = new Map<AsciiSubgraph, Set<AsciiSubgraph>>()
+  type Sibling = AsciiSubgraph | AsciiNode
+  const membersOf = (sibling: Sibling): readonly AsciiNode[] => 'nodes' in sibling ? sibling.nodes : [sibling]
+  const pairs = new Map<Sibling, Set<Sibling>>(), ordered: Array<[Sibling, Sibling]> = []
   for (const link of links) {
     const from = chain(link.from), to = chain(link.to)
     let depth = 0
     while (depth < from.length && depth < to.length && from[depth] === to[depth]) depth++
     const source = from[depth], target = to[depth]
-    if (!source || !target) continue
-    pairs.set(source, (pairs.get(source) ?? new Set()).add(target))
+    if (!source && !target) continue
+    const sourceSibling = source ?? link.from, targetSibling = target ?? link.to
+    const targets = pairs.get(sourceSibling) ?? new Set()
+    if (!targets.has(targetSibling)) ordered.push([sourceSibling, targetSibling])
+    pairs.set(sourceSibling, targets.add(targetSibling))
   }
-  const out = new Map<AsciiNode, AsciiNode[]>()
-  for (const [source, targets] of pairs) for (const target of targets) {
+  const after = new Map<AsciiNode, Set<AsciiNode>>()
+  const wait = (from: AsciiNode, to: AsciiNode) => { if (from !== to) after.set(from, (after.get(from) ?? new Set()).add(to)) }
+  for (const link of waits) wait(link.from, link.to)
+  const reachable = (from: readonly AsciiNode[]): Set<AsciiNode> => {
+    const seen = new Set<AsciiNode>(), stack = [...from]
+    while (stack.length) {
+      const node = stack.pop()!
+      if (seen.has(node)) continue
+      seen.add(node)
+      stack.push(...after.get(node) ?? [])
+    }
+    return seen
+  }
+  const out = new Map<AsciiNode, AsciiNode[]>(), nodeSources = new Map<AsciiNode, Set<AsciiNode>>()
+  for (const [source, target] of ordered) {
     if (pairs.get(target)?.has(source)) continue
-    for (const node of target.nodes) out.set(node, [...out.get(node) ?? [], ...source.nodes])
+    const sources = membersOf(source), targets = membersOf(target)
+    const reached = reachable(targets)
+    if (sources.some(node => reached.has(node))) continue
+    for (const node of targets) {
+      for (const predecessor of sources) wait(predecessor, node)
+      out.set(node, [...out.get(node) ?? [], ...sources])
+      if (!('nodes' in source)) nodeSources.set(node, (nodeSources.get(node) ?? new Set()).add(source))
+    }
   }
-  return out
+  return { predecessors: out, nodeSources }
 }
 
 /** Get all links originating from a node. */

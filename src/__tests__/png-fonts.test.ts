@@ -10,7 +10,7 @@
 
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { renderMermaidPNG, type PngFontWarning } from '../agent/png.ts'
@@ -339,8 +339,13 @@ describe('system font directories mirror the rasterizer', () => {
 
 // Bun cannot change the native process environment after start-up, so system
 // font sets are pinned in a child process through FONTCONFIG_FILE.
-interface ChildRender { sha: string; warnings: PngFontWarning[]; fontSources: string[]; reproducibility: string }
-function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Record<string, Record<string, unknown>>, source = CJK_SRC): Record<string, ChildRender> {
+interface ChildRender { sha: string; warnings: PngFontWarning[]; fontSources: string[]; reproducibility: string; error?: string }
+function renderWithSystemFonts(
+  systemFontDirs: readonly string[],
+  renders: Record<string, Record<string, unknown>>,
+  source = CJK_SRC,
+  env: Record<string, string> = {},
+): Record<string, ChildRender> {
   const root = temp.dir('am-system-fonts-')
   const config = join(root, 'fonts.conf')
   writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
@@ -350,11 +355,15 @@ function renderWithSystemFonts(systemFontDirs: readonly string[], renders: Recor
     const results = {}
     for (const [name, options] of Object.entries(${JSON.stringify(renders)})) {
       const warnings = []
-      const { png, runtime } = renderMermaidPNGWithReceipt(${JSON.stringify(source)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
-      results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings, fontSources: runtime.fontSources, reproducibility: runtime.reproducibility }
+      try {
+        const { png, runtime } = renderMermaidPNGWithReceipt(${JSON.stringify(source)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
+        results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings, fontSources: runtime.fontSources, reproducibility: runtime.reproducibility }
+      } catch (error) {
+        results[name] = { error: String(error) }
+      }
     }
     process.stdout.write(JSON.stringify(results))
-  `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root } })
+  `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
   expect(child.status, child.stderr).toBe(0)
   return JSON.parse(child.stdout)
 }
@@ -441,6 +450,44 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
     })
     expect(auto!.sha).toBe(directory!.sha)
     expect(auto!.fontSources).toEqual(['verified-files', 'caller-directories'])
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a system font that cannot be linked or copied is skipped, render after render', () => {
+    // A real link-and-copy failure: the private fallback directories live
+    // under TMPDIR, deep enough that a 240-character font name pushes the
+    // link path past PATH_MAX while a short name and the bundled snapshot fit.
+    const cjkFile = readdirSync(CJK_FONT_DIR).find(name => /\.(ttf|ttc|otf|otc)$/i.test(name))!
+    const extension = cjkFile.slice(cjkFile.lastIndexOf('.'))
+    const unlinkable = `a${'x'.repeat(239 - extension.length)}${extension}`
+    const blocked = temp.dir('am-unlinkable-font-')
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(blocked, unlinkable))
+    const usable = temp.dir('am-unlinkable-and-usable-fonts-')
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(usable, unlinkable))
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(usable, `b${extension}`))
+    let deep = temp.dir('am-deep-tmp-')
+    while (deep.length < 3860) deep = join(deep, 'd'.repeat(Math.min(200, 3860 - deep.length)))
+    mkdirSync(deep, { recursive: true })
+
+    // Only the unlinkable file covers CJK: every render succeeds, warns, and
+    // matches the bundled bytes; the next render does not inherit a failure.
+    const alone = renderWithSystemFonts([blocked], { bundled: HERMETIC, first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    for (const render of [alone.first!, alone.second!]) {
+      expect(render.error).toBeUndefined()
+      expect(render.sha).toBe(alone.bundled!.sha)
+      expect(render.fontSources).toEqual(['verified-files'])
+      expect(render.warnings.find(w => w.script === 'CJK')?.message).toContain('could not be linked or copied')
+    }
+
+    // Another installed file covers the same text: it draws in its place, as
+    // it would had the unlinkable file never been installed.
+    const reference = renderWithSystemFonts([CJK_FONT_DIR], { auto: {} }).auto!
+    const fallback = renderWithSystemFonts([usable], { first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    for (const render of [fallback.first!, fallback.second!]) {
+      expect(render.error).toBeUndefined()
+      expect(render.warnings.filter(w => w.script === 'CJK')).toEqual([])
+      expect(render.sha).toBe(reference.sha)
+      expect(render.fontSources).toEqual(['verified-files', 'system-fonts'])
+    }
   })
 })
 
