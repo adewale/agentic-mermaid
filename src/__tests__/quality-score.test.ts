@@ -1,7 +1,7 @@
-// The quality scorer's same-target shared runs, border runs, group directions, title strips and covered text (eval/quality/score.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips and covered text (eval/quality/score.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, underGroupTitle } from '../../eval/quality/score.ts'
+import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -94,6 +94,36 @@ test('a subgraph direction is followed when its internal edges advance along it'
   ] as const) {
     const layout = { kind: 'flowchart', groups: [], nodes, edges } as unknown as RenderedLayout
     expect([name, groupDirection(layout, source)]).toEqual([name, expected])
+  }
+})
+
+// A cycle is drawn as the author wrote it when the link written closing it
+// runs back and the links before it run forward (mermaid#660's earn group drew
+// work --> receive wage backward and the link back to work forward). Links are
+// read in source order, so `B --> A` written before `A --> B` is the forward
+// one. A link is read in the innermost group holding both ends, an end in a
+// nested group standing for that group (the CI/CD Pipeline sample's link back
+// into `ci`), and judged along that group's direction (the LR StateSyncFlow
+// composite in mermaid#6337's TB chart). A link outside every cycle is
+// directionMismatch's; one between a group and its member is not judged.
+test('a cycle broken at another link than the author\'s link back is counted', () => {
+  const at = (id: string, x: number, y = 0, parentId?: string) => ({ id, x, y, w: 40, h: 20, ...parentId ? { parentId } : {} })
+  for (const [name, kind, source, nodes, groups, expected] of [
+    ['drawn in the authored order', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('b', 60), at('c', 120)], [], 0],
+    ['the forward link drawn back', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('c', 60), at('b', 120)], [], 1],
+    ['the first-written link of a pair is forward', 'flowchart', 'flowchart LR\n  b --> a\n  a --> b', [at('a', 0), at('b', 60)], [], 1],
+    ['the default direction is top to bottom', 'flowchart', 'flowchart\n  a --> b --> a', [at('a', 0, 50), at('b', 0, 0)], [], 1],
+    ['a link outside every cycle drawn back', 'flowchart', 'flowchart LR\n  a --> b', [at('a', 60), at('b', 0)], [], 0],
+    ['a TB group in an LR chart, drawn down', 'flowchart', 'flowchart LR\n  subgraph G\n    direction TB\n    a --> b --> a\n  end', [at('a', 60, 0, 'G'), at('b', 0, 50, 'G')], [at('G', 0, 0)], 0],
+    ['a TB group in an LR chart, drawn up', 'flowchart', 'flowchart LR\n  subgraph G\n    direction TB\n    a --> b --> a\n  end', [at('a', 0, 50, 'G'), at('b', 60, 0, 'G')], [at('G', 0, 0)], 1],
+    ['the link back into a group from a later node', 'flowchart', 'flowchart LR\n  subgraph G\n    a --> b\n  end\n  b --> c\n  c --> a', [at('a', 0, 0, 'G'), at('b', 0, 50, 'G'), at('c', 100, 0)], [at('G', 0, 0)], 0],
+    ['the link out of a group drawn back', 'flowchart', 'flowchart LR\n  subgraph G\n    a --> b\n  end\n  b --> c\n  c --> a', [at('a', 100, 0, 'G'), at('b', 100, 50, 'G'), at('c', 0, 0)], [at('G', 100, 0)], 1],
+    ['an LR State composite drawn left to right', 'state', 'stateDiagram-v2\n  state G {\n    direction LR\n    a --> b\n    b --> a\n  }', [at('a', 0, 50, 'G'), at('b', 60, 0, 'G')], [at('G', 0, 0)], 0],
+    ['an LR State composite drawn right to left', 'state', 'stateDiagram-v2\n  state G {\n    direction LR\n    a --> b\n    b --> a\n  }', [at('a', 60, 0, 'G'), at('b', 0, 50, 'G')], [at('G', 0, 0)], 1],
+    ['a State composite drawn upward', 'state', 'stateDiagram-v2\n  state G {\n    a --> b\n    b --> a\n  }', [at('a', 0, 50, 'G'), at('b', 0, 0, 'G')], [at('G', 0, 0)], 1],
+  ] as const) {
+    const layout = { kind, nodes, groups, edges: [] } as unknown as RenderedLayout
+    expect([name, authoredOrderReversed(layout, source)]).toEqual([name, expected])
   }
 })
 

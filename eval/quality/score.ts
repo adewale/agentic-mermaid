@@ -19,9 +19,10 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
- * against its authored direction, a route underlining a group's title).
+ * against its authored direction, a cycle broken at another link than the
+ * author's link back, a route underlining a group's title).
  * Ranked after crossings and before bends. */
-export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'groupDirection', 'underGroupTitle', 'sprawl'] as const
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'authoredOrderReversed', 'groupDirection', 'underGroupTitle', 'sprawl'] as const
 export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
@@ -612,6 +613,83 @@ export function directionMismatch(layout: RenderedLayout, source = ''): number {
   return other >= 2 && advancing <= other ? other : 0
 }
 
+/** Groups that declare their own direction: a Flowchart `subgraph` or a
+ * State composite (`state X {`) with a `direction` statement directly in it. */
+function ownDirectionGroups(source: string): Map<string, Direction> {
+  const open: string[] = [], own = new Map<string, Direction>()
+  for (const line of statements(source)) {
+    const group = line.match(/^subgraph\s+"?([^\s["]+)/)?.[1] ?? line.match(/^state\s+(?:"[^"]*"\s+as\s+)?([^\s{"]+)\s*\{/)?.[1]
+    const direction = line.match(DIRECTION_STATEMENT)?.[1]
+    if (group) open.push(group)
+    else if (/^(?:end\b|\})/.test(line)) open.pop()
+    else if (open.length && direction) own.set(open[open.length - 1]!, direction === 'TD' ? 'TB' : direction as Direction)
+  }
+  return own
+}
+
+/** Links of a cycle the author wrote forward that the drawing runs backward
+ * along the flow: the drawing broke the cycle at another link than the one
+ * the author wrote closing it (mermaid#660's earn group drew `receive wage`
+ * before `work`, so work --> receive wage ran back and the link back to work
+ * ran forward). A link is read in the innermost group holding both its ends,
+ * where an end inside a nested group stands for that group, as both layouts
+ * read it (the CI/CD Pipeline sample's `F --> D` into its `ci` group is the
+ * link back from F to the group). Links are read in source order: a link is
+ * the author's link back when its target already reaches its source through
+ * the forward links written before it in that group, and every other link is
+ * forward (a self-loop is neither). Only forward links on a cycle are judged;
+ * one outside every cycle that runs backward is `directionMismatch`'s. A link
+ * runs backward when the box its target stands for ends before the box its
+ * source stands for starts, along the group's flow: its own direction, else
+ * its nearest enclosing group's (mermaid#6337's LR StateSyncFlow in a TB
+ * chart), else the authored direction, else the family default, top to
+ * bottom. A link between a group and its own member is not judged.
+ * Flowchart and State; counts links. */
+export function authoredOrderReversed(layout: RenderedLayout, source = ''): number {
+  const graph = layout.kind === 'flowchart' || layout.kind === 'state' ? flowchartGraph(source) : undefined
+  if (!graph) return 0
+  const boxes = new Map<string, Box & { parentId?: string }>([...layout.groups, ...layout.nodes].map(box => [box.id, box]))
+  const own = ownDirectionGroups(source), direction = authoredDirection(source) ?? 'TB'
+  const chain = (id: string): string[] => { const ids = [id]; for (let at = boxes.get(id)?.parentId; at; at = boxes.get(at)?.parentId) ids.push(at); return ids }
+  const flowOf = (group: string | undefined): Direction => { for (let at = group; at; at = boxes.get(at)?.parentId) if (own.has(at)) return own.get(at)!; return direction }
+  // Each link as the pair of boxes it joins in the innermost group holding both ends.
+  type Link = { from: string; to: string; group?: string; visible: boolean }
+  const links: Link[] = []
+  for (const edge of graph.edges) {
+    if (edge.source === edge.target || !boxes.has(edge.source) || !boxes.has(edge.target)) continue
+    const from = chain(edge.source), to = chain(edge.target)
+    if (from.includes(edge.target) || to.includes(edge.source)) continue
+    const group = from.slice(1).find(id => to.includes(id))
+    const stand = (ids: string[]) => group === undefined ? ids[ids.length - 1]! : ids[ids.indexOf(group) - 1]!
+    links.push({ from: stand(from), to: stand(to), group, visible: edge.style !== 'invisible' })
+  }
+  const out = new Map<string, Set<string>>()
+  const reaches = (from: string, to: string): boolean => {
+    const seen = new Set<string>(), stack = [from]
+    while (stack.length) {
+      const id = stack.pop()!
+      if (id === to) return true
+      if (seen.has(id)) continue
+      seen.add(id)
+      stack.push(...out.get(id) ?? [])
+    }
+    return false
+  }
+  // A box takes part only in links of its parent group, so one graph holds them all.
+  const forward: Link[] = []
+  for (const link of links) {
+    if (link.from === link.to || reaches(link.to, link.from)) continue
+    out.set(link.from, (out.get(link.from) ?? new Set()).add(link.to))
+    forward.push(link)
+  }
+  const component = components(layout, links.map(link => ({ from: link.from, to: link.to }) as LayoutEdge))
+  return forward.filter(link => {
+    if (!link.visible || component.get(link.from) !== component.get(link.to)) return false
+    const extent = flowExtent(flowOf(link.group))
+    return extent(boxes.get(link.to)!)[1] <= extent(boxes.get(link.from)!)[0] + 0.5
+  }).length
+}
+
 /** The Flowchart graph a source draws: its typed body, or, where the typed
  * body keeps the source opaque (Markdown strings, for one), the renderer's own
  * parse of it. Undefined when neither reads a Flowchart. */
@@ -752,6 +830,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     labelInkOverlaps: labelInkOverlaps(layout, input.svg && GLYPH_FAMILIES.has(layout.kind) ? paintedGlyphs(input.svg) : []),
     siblingRowSplit: siblingRowSplit(layout, input.source),
     directionMismatch: directionMismatch(layout, input.source),
+    authoredOrderReversed: authoredOrderReversed(layout, input.source),
     groupDirection: groupDirection(layout, input.source),
     underGroupTitle: underGroupTitle(layout),
     crossings: q.edgeCrossings,
