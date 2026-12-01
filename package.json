@@ -281,6 +281,7 @@
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.9",
     "browserslist": "4.28.9",
+    "cross-spawn": "7.1.2",
     "dompurify": "3.4.17",
     "esbuild": "0.28.1",
     "fast-uri": "3.1.8",
