@@ -886,6 +886,12 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         const edgeDir = (parentSg && parentSg === childSg && parentSg.direction)
           ? parentSg.direction
           : graph.config.graphDirection
+        // A member of a subgraph laid across the graph's flow is placed from a
+        // forward parent in its own subgraph when it has one, along the
+        // subgraph's direction, not from an outside parent that comes first
+        // (frankenmermaid#14's V1 follows EDU in its LR EDUCATION).
+        if (!force && childSg && parentSg !== childSg && childSg.direction !== graph.config.graphDirection
+          && (forwardParents.get(child.name) ?? []).some(p => getNodeSubgraph(graph, p) === childSg)) continue
 
         // Longest path: the child's level comes from its deepest placed
         // forward parent, not from whichever parent iterates first.

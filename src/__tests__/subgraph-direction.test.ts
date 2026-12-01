@@ -390,7 +390,7 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
   // `svg`: members in this order along an axis in the SVG layout. `follows`:
   // every member of the second subgraph after every member of the first
   // along an axis, in both outputs.
-  const cases: Array<{ name: string; source: () => string; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }> }> = [
+  const cases: Array<{ name: string; source: () => string; groups?: string[]; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }> }> = [
     {
       name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent',
       source: () => official('flowchart:official-syntax/flowchart.md#99'),
@@ -446,11 +446,16 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       source: () => official('flowchart:official-syntax/flowchart.md#98'),
       follows: [{ axis: 'y', groups: ['three', 'one'] }, { axis: 'y', groups: ['one', 'two'] }],
     },
+    {
+      name: 'frankenmermaid#14: a member of an LR subgraph in a TB chart follows its parent inside the subgraph',
+      source: () => fixture('frankenmermaid-14.mmd'),
+      groups: ['EDUCATION'],
+    },
   ]
 
   const centre = (box: { x: number; y: number; w: number; h: number }, axis: 'x' | 'y') => axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2
 
-  test.each(cases)('$name', ({ source: read, svg, follows }) => {
+  test.each(cases)('$name', ({ source: read, groups: only, svg, follows }) => {
     const source = read()
     const parsed = parseMermaid(source)
     if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('not a flowchart')
@@ -462,6 +467,7 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
     }
     const directions = resolvedSubgraphDirections(flowchartLayoutGraph(graph))
     const groups = layout.groups
+      .filter(group => !only || only.includes(group.id))
       .map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))
     const membersOf = (id: string) => layout.groups.find(group => group.id === id)!.members
     for (const { axis, groups: [first, second] } of follows ?? []) {
