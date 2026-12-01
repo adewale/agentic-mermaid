@@ -1,5 +1,5 @@
 import { NOTO_EMOJI_SEQUENCE_ALIASES } from './noto-emoji-sequence-aliases.ts'
-import { EMOJI_SEQUENCE_JOINER, graphemes } from './shared/graphemes.ts'
+import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './shared/graphemes.ts'
 
 const SKIN_TONES = /[\u{1f3fb}-\u{1f3ff}]/gu
 
@@ -20,7 +20,9 @@ function aliasEmojiSequences(text: string): string {
   if (!EMOJI_SEQUENCE_JOINER.test(text)) return text
   const table = sequenceAliases()
   return graphemes(text).map(cluster => {
-    if (!EMOJI_SEQUENCE_JOINER.test(cluster)) return cluster
+    // Only an emoji sequence draws as one glyph (a keycap without U+FE0F,
+    // a key the table holds, is text).
+    if (!isEmojiSequenceCluster(cluster)) return cluster
     const exact = cluster.replace(/️/g, '')
     return table.get(exact) ?? table.get(exact.replace(SKIN_TONES, '')) ?? cluster
   }).join('')

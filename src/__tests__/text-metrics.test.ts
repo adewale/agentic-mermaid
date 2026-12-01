@@ -12,6 +12,9 @@ import {
   measureTextWidth,
   TEXT_MEASUREMENT_CONTRACT,
 } from '../text-metrics'
+import { visualWidth } from '../ascii/width.ts'
+import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
+import { isEmojiSequenceCluster } from '../shared/graphemes.ts'
 
 describe('explicit font family classification', () => {
   it.each([MONO_FONT, " 'Share Tech Mono' , sans-serif", '"JetBrains Mono", serif', 'SHARE   TECH MONO, sans-serif', 'monospace, sans-serif', 'ui-monospace'])('recognizes the selected known mono family %s', font => {
@@ -282,6 +285,27 @@ describe('measureTextWidth', () => {
       expect(measureSystemFontSafeTextWidth(text, fontSize, weight)).toBe(measureSystemFontSafeTextWidth(single, fontSize, weight))
     }
     expect(measureMonospaceTextWidth(text, fontSize)).toBe(measureMonospaceTextWidth(single, fontSize))
+  })
+
+  // A cluster is one emoji glyph everywhere or nowhere (UTS #51 emoji
+  // sequences: a keycap needs U+FE0F, a ZWJ or tag sequence a qualified first
+  // emoji, a modifier sequence a modifier base). As one emoji it measures as
+  // 🎉 does, takes two terminal cells and the PNG draws its Noto Emoji glyph;
+  // otherwise each output measures it as its characters, each alone, and the
+  // PNG leaves it as written.
+  it.each([
+    ['#⃣', false], ['1‍', false], ['©‍', false], ['\u{1f389}\u{1f3fd}', false], ['❤‍\u{1f525}', false],
+    ['1️⃣', true], ['#️⃣', true], ['👨‍👩‍👧‍👦', true], ['🇳🇬', true], ['👍🏽', true], ['☝\u{1f3fd}', true], ['🏴󠁧󠁢󠁳󠁣󠁴󠁿', true],
+  ] as const)('%s is one emoji: %p, in every output', (cluster, emoji) => {
+    const units = (text: string) => measureText({ text, fontSize, fontWeight }).charWidthUnits
+    const cells = (text: string) => measureMonospaceTextWidth(text, fontSize) / (fontSize * 0.6)
+    const sum = (measure: (text: string) => number) => [...cluster].reduce((total, char) => total + measure(char), 0)
+    const svg = `<text>${cluster}</text>`
+    expect(isEmojiSequenceCluster(cluster)).toBe(emoji)
+    expect(units(cluster)).toBe(emoji ? units('🎉') : sum(units))
+    expect(cells(cluster)).toBe(emoji ? 2 : sum(cells))
+    expect(visualWidth(cluster)).toBe(emoji ? 2 : sum(visualWidth))
+    expect(prepareResvgEmojiSequences(svg) !== svg).toBe(emoji)
   })
 
   it('distinguishes ambiguous-width symbols from fullwidth and emoji labels', () => {

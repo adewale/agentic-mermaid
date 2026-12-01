@@ -9,11 +9,13 @@
 // base codepoint, so `visualWidth` does a two-pass tally rather than a
 // per-codepoint sum: it remembers the last-emitted width and rewrites it
 // when a selector arrives. ZWJ (U+200D) and FE0E both have width 0; FE0F
-// forces the previous base to width 2.
+// forces the previous base to width 2. An emoji sequence (a keycap, flag,
+// modifier, tag or ZWJ sequence) takes two cells, by the rule text
+// measurement and the PNG share (isEmojiSequenceCluster).
 // ============================================================================
 
-import { isEmojiModifier, isWideRange, isZeroWidth, VS_TEXT, VS_EMOJI, ZWJ } from '../shared/unicode-ranges.ts'
-import { graphemes } from '../shared/graphemes.ts'
+import { isWideRange, isZeroWidth, VS_TEXT, VS_EMOJI, ZWJ } from '../shared/unicode-ranges.ts'
+import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from '../shared/graphemes.ts'
 
 /** Sentinel stored in the canvas cell following a fullwidth character. */
 export const WIDE_CHAR_CONTINUATION = '\x00'
@@ -46,17 +48,23 @@ function codePointWidth(code: number): number {
 /**
  * Terminal display width of a string, in cells.
  *
- * Iterates codepoints and applies these post-process rules:
+ * An emoji sequence cluster (isEmojiSequenceCluster) takes two cells. Every
+ * other code point takes its own width, with these post-process rules:
  *   - FE0F  (emoji-presentation selector): force the preceding base to width 2
  *   - FE0E  (text-presentation selector):  force the preceding base to width 1
- *   - 200D  (ZWJ):                          zero width; binds the next base
- *           into an emoji ZWJ sequence — the next base is also forced to 0
- *           so a man-with-laptop (👨‍💻) totals 2 cells, not 4.
+ *   - zero-width code points (ZWJ, combining marks, tags) take no cell
  */
 export function visualWidth(text: string): number {
+  // Text without a sequence joiner holds no emoji sequence.
+  if (!EMOJI_SEQUENCE_JOINER.test(text)) return codePointsWidth(text)
+  let total = 0
+  for (const cluster of graphemes(text)) total += isEmojiSequenceCluster(cluster) ? 2 : codePointsWidth(cluster)
+  return total
+}
+
+function codePointsWidth(text: string): number {
   let total = 0
   let lastBaseWidth = 0
-  let zwjPending = false
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0
     if (code === VS_EMOJI) {
@@ -73,21 +81,11 @@ export function visualWidth(text: string): number {
       }
       continue
     }
-    if (code === ZWJ) {
-      zwjPending = true
+    if (code === ZWJ || isZeroWidth(code)) {
       lastBaseWidth = 0
       continue
     }
-    if (isEmojiModifier(code) && lastBaseWidth === 2) continue
-    if (isZeroWidth(code)) {
-      lastBaseWidth = 0
-      continue
-    }
-    let w = isWideRange(code) ? 2 : 1
-    if (zwjPending) {
-      w = 0
-      zwjPending = false
-    }
+    const w = isWideRange(code) ? 2 : 1
     total += w
     lastBaseWidth = w
   }

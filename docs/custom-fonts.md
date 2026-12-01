@@ -490,8 +490,9 @@ glyphs may be horizontally fitted rather than changing deterministic layout.
 Non-ASCII text keeps native shaping for joining scripts and combining clusters.
 Its conservative measured band does not prove exact glyph pixels for arbitrary
 installed fonts or host CSS. An emoji sequence (a keycap, flag, ZWJ, skin-tone
-or tag sequence) is measured as one emoji, as the PNG output and colour emoji
-fonts draw it; a host font that draws one as separate components, such as a
+or tag sequence, by the Unicode emoji sequence rules: a keycap needs U+FE0F) is
+measured as one emoji, as the PNG output and colour emoji fonts draw it, and
+takes two terminal cells; a host font that draws one as separate components, such as a
 flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their native Scene scope;
 they are not post-raster glyph checks. Test long and formatted labels across
 target families and output formats for visual quality.

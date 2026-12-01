@@ -335,6 +335,17 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   (🏴󠁧󠁢󠁳󠁣󠁴󠁿) two cells. It took one more cell per tag character, eight in
   all, so the box around it was drawn six cells too wide.
 
+- Text measurement, terminal output and the PNG output share one rule for
+  which grapheme clusters are one emoji (Unicode emoji keycap, flag,
+  modifier, tag and ZWJ sequences), so a cluster is one emoji in all of them
+  or in none. A keycap needs U+FE0F: `#` followed only by the keycap mark
+  (U+20E3) measured and drew as an emoji keycap in SVG and PNG but took one
+  terminal cell; it is now `#` with an enclosing mark everywhere. A joiner
+  after a digit or symbol (`1` U+200D) no longer makes it measure as an
+  emoji, a toned text-style emoji such as ☝🏽 takes two terminal cells (it
+  took three), and a skin-tone modifier after an emoji that takes none (🎉🏽)
+  measures as the two glyphs it draws as.
+
 - `idPrefix` keeps every SVG resource and reference pointing at the same
   thing. A document that already held both `arrowhead` and `p-arrowhead`
   came out with two markers named `p-arrowhead` (and `p-p-arrowhead` for an

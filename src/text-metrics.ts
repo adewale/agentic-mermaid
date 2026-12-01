@@ -270,11 +270,16 @@ export function measureMonospaceTextWidth(
   const sequences = EMOJI_SEQUENCE_JOINER.test(text)
   for (const cluster of clusters) {
     // A keycap is an emoji, not its digit.
-    let width = sequences && isEmojiSequenceCluster(cluster) ? 2 : 0
+    if (sequences && isEmojiSequenceCluster(cluster)) { cells += 2; continue }
+    // A joiner outside an emoji sequence joins nothing: 🎉 then a skin-tone
+    // swatch is two glyphs, as in the proportional and terminal widths.
+    const joined = !(sequences && EMOJI_SEQUENCE_JOINER.test(cluster))
+    let width = 0
     for (const char of cluster) {
       const code = char.codePointAt(0)
       if (code === undefined || isCombiningMark(code)) continue
-      width = Math.max(width, isFullwidth(code) || isEmoji(char) ? 2 : 1)
+      const cell = isFullwidth(code) || isEmoji(char) ? 2 : 1
+      width = joined ? Math.max(width, cell) : width + cell
     }
     cells += width
   }
