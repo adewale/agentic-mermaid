@@ -195,13 +195,17 @@ before `work` against `earn`'s LR flow, and in the CI/CD Pipeline sample it
 drew Push Code below Tests Pass?. ELK broke each subgraph's cycle by degree,
 because a compound read ELK's greedy default rather than the root's
 model-order cycle breaking; it now breaks it at the link the author wrote
-closing it, as the terminal does, and both groups agree. The audit flags the
-other 2 groups (4 findings, 0 hard). frankenmermaid#14's `CHANNELS` is an LR subgraph
-in a TB chart. The SVG lays it out as its own ELK run, with S, E and P in its
-first layer, a column, and the terminal places them from their outside
-parent, in a row. xmiksay#397's `zone1` differs in 1 of 28 pairs: `sync`,
-which no link enters, starts its own level in the terminal, while the SVG
-ranks it beside `vulns`.
+closing it, as the terminal does, and both groups agree. The other 2 groups
+now agree too, and the audit flags none. xmiksay#397's `zone1` differed in 1
+of 28 pairs: `sync`, which no link enters, took the level its sibling-subgraph
+gate gave it, while the SVG ranks it beside `vulns`; the terminal now seats
+such a member one level before the first member of its group it feeds
+(67f3d7fc2). frankenmermaid#14's `CHANNELS` is an LR subgraph in a TB chart,
+which the SVG lays out as its own ELK run, with S, E and P in its first layer,
+a column; the terminal placed them from their outside parent, in a row. It
+now places a subgraph laid across the chart's flow as a unit: its members no
+member links to start it together, across its own direction, and what it
+links to follows all of it (ebed8d4ea).
 
 ## Running the audit
 
