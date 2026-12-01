@@ -1090,7 +1090,9 @@ function subgraphToElk(
     ...(useSourceAwareOrder ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER', 'elk.layered.feedbackEdges': 'true' } : {}),
     // The strip under the title band is padding: a side face's ports start
     // no higher than the group's first node (pele#100).
-    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true' } : {}),
+    // and a link back between two members of a left-to-right group runs
+    // below them, not along under the title (mermaid#660's earn group).
+    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true', 'agentic.layered.placement.feedbackBelowContent': 'true' } : {}),
   }
 
   // SEPARATE scopes are independent ELK runs; direction is not inherited.

@@ -294,12 +294,40 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   splitLongEdges(layers)
   if (!feedback) assignPortSides(layers.flat())
   insertInvertedPortDummies(layers, graph)
+  if (booleanOption(state.options, 'agentic.layered.placement.feedbackBelowContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatFeedbackBelowContent(layers)
   sortPortLists(layers.flat(), state.options)
   graph.layers = layers; graph.phaseOptions = state.options; graph.random = random
   prepareCrossingModelOrder(graph)
   const northSouthPorts = preprocessNorthSouthPorts(layers, state.options)
   const phaseNodes = layers.flat()
   return { compound, hierarchyPorts, northSouthPorts, nodes, graph, random, direction, state, loops, centerLabels, layers, phaseNodes }
+}
+/** Agentic Mermaid: in a left-to-right compound whose top padding holds a
+ * title band, a feedback edge between two of its nodes takes the channel
+ * below them. Crossing minimisation leaves its dummies wherever the sweep
+ * put them, and in a compound that was the top of each layer (mermaid#660:
+ * earn's link back from `receive wage` to `work` ran along under the title).
+ * Each dummy of such an edge, its label's included, goes to the bottom of
+ * its layer (ELK's in-layer constraint, enforced after crossing
+ * minimisation). A feedback edge to an external port keeps its place: it
+ * leaves through a side the compound's ports decide. */
+function seatFeedbackBelowContent(layers: LayoutNode[][]): void {
+  const dummy = (node: LayoutNode): boolean => node.type === 'LONG_EDGE' || node.type === 'LABEL'
+  const end = (node: LayoutNode, forward: boolean): LayoutNode => {
+    const seen = new Set<LayoutNode>()
+    while (dummy(node) && !seen.has(node)) {
+      seen.add(node)
+      const next = node.ports.flatMap(port => forward ? port.outgoing.map(edge => edge.target.node) : port.incoming.map(edge => edge.source.node))[0]
+      if (next === undefined) break
+      node = next
+    }
+    return node
+  }
+  for (const node of layers.flat()) {
+    if (!dummy(node) || (node.inLayerConstraint ?? 'NONE') !== 'NONE') continue
+    if (!node.ports.some(port => [...port.incoming, ...port.outgoing].some(edge => edge.reversed))) continue
+    if (end(node, false).type === 'NORMAL' && end(node, true).type === 'NORMAL') node.inLayerConstraint = 'BOTTOM'
+  }
 }
 /** Agentic Mermaid: in a compound whose top padding holds a title band, the
  * strip between the band and the first node is padding, not a lane. Node

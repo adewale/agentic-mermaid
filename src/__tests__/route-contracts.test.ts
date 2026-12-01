@@ -412,6 +412,26 @@ describe('route proposal crossing consistency', () => {
     expect(underTitle).toEqual([])
   })
 
+  // A link back between two members of a titled left-to-right group runs
+  // below them, not along the strip under the title. mermaid#660: earn's
+  // link back from `receive wage` to `work` ran 16px under "earn".
+  const loopGroup = (direction: string, back: string) => [
+    `graph ${direction}`, '  X --> A', '  subgraph G[group]', '    A --> B --> C', `    C ${back} A`, '  end', '  C --> Y',
+  ].join('\n')
+  it.each([
+    { name: 'mermaid#660', source: readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-660.mmd'), 'utf8'), group: 'earn', from: 'Sa2', to: 'Sa1' },
+    { name: 'LR group', source: loopGroup('LR', '-->'), group: 'G', from: 'C', to: 'A' },
+    { name: 'RL group, labelled', source: loopGroup('RL', '-->|again|'), group: 'G', from: 'C', to: 'A' },
+  ])('runs a link back inside a titled group below its members ($name)', ({ source, group: id, from, to }) => {
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const group = positioned.groups.flatMap(function all(g): PositionedGroup[] { return [g, ...g.children.flatMap(all)] }).find(g => g.id === id)!
+    const members = positioned.nodes.filter(node => node.x > group.x && node.x + node.width < group.x + group.width && node.y > group.y && node.y + node.height < group.y + group.height)
+    const firstTop = Math.min(...members.map(node => node.y))
+    const back = positioned.edges.find(edge => edge.source === from && edge.target === to)!
+    expect(back.points.filter(p => p.y < firstTop)).toEqual([])
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
   // Port-lane admission (alignPortLanes) and label-seat paint admission read
   // one header rule: a route entering or leaving a group may cross its band
   // vertically beside the title; any other shaft meeting the band is refused.
