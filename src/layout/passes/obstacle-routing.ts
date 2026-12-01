@@ -345,7 +345,10 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         const prior = basis.at(-2)!, before = basis.at(-3)
         return prior.x === basis.at(-1)!.x && prior.y < group.y && (before === undefined || before.y === prior.y && before.x !== prior.x) ? [{ edge, basis, at: end.x, strip }] : []
       })
-      const throughTitle = drops.some(drop => drop.at >= titleLo && drop.at <= titleHi)
+      // A drop within the arrival gap of the title reads as a bar beside its
+      // last letter (zombie-mermaid#2110's Request --> A, 1.9px from
+      // "Cluster"), so it is seated as one through the title.
+      const throughTitle = drops.some(drop => drop.at >= titleLo - TITLE_ARRIVAL_GAP && drop.at <= titleHi + TITLE_ARRIVAL_GAP)
       if (drops.length === 0 || drops.length !== face.length || !throughTitle && !drops.some(drop => drop.strip)) continue
       const ordered = drops.toSorted((a, b) => a.at - b.at)
       let seats = ordered.map(drop => drop.at)
@@ -378,7 +381,11 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         ordered.forEach((drop, index) => { drop.edge.points = original[index]! })
         return clear
       }
-      const routes = slid && admits(slid) ? slid : jogged && admits(jogged) ? jogged : undefined
+      // A straight drop from a source whose face also spans the seat moves
+      // whole and stays straight.
+      const straight = ordered.every(({ edge, basis }, index) => basis.length === 2 && onShapeOutline(nodeMap.get(edge.source) ?? frames.get(edge.source)!, { x: seats[index]!, y: basis[0]!.y }))
+        ? ordered.map(({ basis }, index) => [{ x: seats[index]!, y: basis[0]!.y }, { x: seats[index]!, y: basis[1]!.y }]) : undefined
+      const routes = straight && admits(straight) ? straight : slid && admits(slid) ? slid : jogged && admits(jogged) ? jogged : undefined
       if (!routes) continue
       ordered.forEach(({ edge }, index) => {
         const savedCert = edge.routeCertificate

@@ -21,6 +21,7 @@ import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { labelRect } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { measureLabelConflicts } from '../layout/label-conflicts.ts'
@@ -383,6 +384,22 @@ describe('route proposal crossing consistency', () => {
     }
     expect(countEdgeCrossings(positioned.edges)).toBe(0)
     expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
+  // A drop beside a group title keeps the arrival gap from it and stays
+  // straight when its source's face spans the seat. zombie-mermaid#2110:
+  // Request --> A dropped 1.9px after "Cluster" and read as a bar after it.
+  it('keeps a straight drop beside a group title clear of it (zombie-mermaid#2110)', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zombie-mermaid-2110.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const style = resolveRenderStyle({})
+    const group = positioned.groups.find(g => g.id === 'Cluster')!
+    const titleLo = group.x + style.groupLabelPaddingX, titleHi = titleLo + group.labelBlock!.width
+    const drop = positioned.edges.find(edge => edge.source === 'In' && edge.target === 'A')!
+    expect(drop.points).toHaveLength(2)
+    expect(drop.points[0]!.x).toBe(drop.points[1]!.x)
+    const x = drop.points[0]!.x
+    expect(x <= titleLo - TITLE_ARRIVAL_GAP || x >= titleHi + TITLE_ARRIVAL_GAP).toBe(true)
   })
 
   // The LR counterpart: a route entering a titled group through its side
