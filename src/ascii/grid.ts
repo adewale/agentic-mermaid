@@ -709,7 +709,13 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   const placedPerLevel = new Map<number, number>()
   const alignments: Array<{ level: number; index: number; aligned: number; extent: number }> = []
   let extent = 0
+  // The pass that placed each node: a member waiting on a sibling subgraph
+  // is placed in a pass after the last of it, so members on that level keep
+  // the order their links leave the source subgraph in.
+  let pass = 0
+  const placedIn = new Map<AsciiNode, number>()
   const reserve = (node: AsciiNode, requested: GridCoord, edgeDir?: 'LR' | 'TD'): void => {
+    placedIn.set(node, pass)
     const placed = reserveSpotInGrid(graph, node, requested, edgeDir)
     extent = Math.max(extent, dir === 'LR' ? placed.y : placed.x)
   }
@@ -741,12 +747,18 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // links to it, and as a root Commit sat above its own predecessors.
   const forward = forwardLinks(links)
   const entered = new Set(forward.map(link => link.to))
+  // Sibling subgraphs linked one way: the target's members follow all of
+  // the source's (level and wait, not fan-in alignment). A member no link
+  // enters is not a root then, but placed after them (official
+  // flowchart.md #98's a1 after all of `three`).
+  const groupPredecessors = siblingSubgraphPredecessors(graph, forward)
+  const gated = graph.nodes.filter(node => !entered.has(node) && groupPredecessors.has(node))
 
   // Filter out subgraph nodes that have incoming edges from external sources.
   // This handles the case where subgraph is declared before external nodes
   // (e.g., `subgraph s; A-->B; end; X-->A` - A shouldn't be a root, X should).
   const rootNodes = initialRoots.filter(node => {
-    if (entered.has(node)) return false
+    if (entered.has(node) || groupPredecessors.has(node)) return false
     const nodeSg = getNodeSubgraph(graph, node)
     if (!nodeSg) return true  // external nodes: keep as roots
 
@@ -854,6 +866,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   let force = false
   while (placedCount < graph.nodes.length) {
     const prevCount = placedCount
+    pass++
     for (const node of graph.nodes) {
       if (node.gridCoord === null) continue  // skip unplaced nodes
       const gc = node.gridCoord
@@ -864,6 +877,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         // Longest-path layering: wait until every forward parent is placed,
         // so the child lands after its deepest parent.
         if (!force && (forwardParents.get(child.name) ?? []).some(p => p.gridCoord === null)) continue
+        if (!force && (groupPredecessors.get(child) ?? []).some(p => (placedIn.get(p) ?? pass) >= pass)) continue
 
         // Determine direction for this edge (parent -> child)
         // Use subgraph direction only if both are in the same subgraph with override
@@ -877,7 +891,7 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         // forward parent, not from whichever parent iterates first.
         let parentLevel = edgeDir === 'LR' ? gc.x : gc.y
         if (edgeDir === graph.config.graphDirection) {
-          for (const parent of forwardParents.get(child.name) ?? []) {
+          for (const parent of [...forwardParents.get(child.name) ?? [], ...groupPredecessors.get(child) ?? []]) {
             if (parent.gridCoord === null) continue
             parentLevel = Math.max(parentLevel, edgeDir === 'LR' ? parent.gridCoord.x : parent.gridCoord.y)
           }
@@ -921,6 +935,14 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         if (edgeDir === graph.config.graphDirection) advanceLevel(childLevel, highestPosition)
         placedCount++
       }
+    }
+    for (const node of gated) {
+      const predecessors = groupPredecessors.get(node)!
+      if (node.gridCoord !== null || (!force && predecessors.some(p => (placedIn.get(p) ?? pass) >= pass))) continue
+      const level = Math.max(0, ...predecessors.flatMap(p => p.gridCoord ? [dir === 'LR' ? p.gridCoord.x : p.gridCoord.y] : [])) + 4
+      reserve(node, dir === 'LR' ? { x: level, y: levelPos(level) } : { x: levelPos(level), y: level })
+      advanceLevel(level, levelPos(level))
+      placedCount++
     }
     if (placedCount === prevCount) {
       // A component may have no surviving root after container entry filtering.
@@ -1250,6 +1272,39 @@ function forwardLinks(links: readonly PlacementLink[]): PlacementLink[] {
     if (sources.some(node => reached.has(node))) continue
     for (const source of sources) for (const target of targets) outgoing.set(source, (outgoing.get(source) ?? new Set()).add(target))
     out.push(link)
+  }
+  return out
+}
+
+/**
+ * The nodes each node is placed after because of the subgraphs holding
+ * them: when a forward link joins two sibling subgraphs (children of the
+ * same subgraph, or both top level), every member of the target subgraph is
+ * placed after every member of the source subgraph, as the SVG layout lays a
+ * linked sibling subgraph after the whole of the one it is linked from
+ * (mermaid#8066's Orgs after all of Branches, its unlinked members on one
+ * level). Two sibling subgraphs linked both ways keep their members' own
+ * levels.
+ */
+function siblingSubgraphPredecessors(graph: AsciiGraph, links: readonly PlacementLink[]): Map<AsciiNode, AsciiNode[]> {
+  const chain = (node: AsciiNode): AsciiSubgraph[] => {
+    const out: AsciiSubgraph[] = []
+    for (let group = getNodeSubgraph(graph, node); group; group = group.parent) out.unshift(group)
+    return out
+  }
+  const pairs = new Map<AsciiSubgraph, Set<AsciiSubgraph>>()
+  for (const link of links) {
+    const from = chain(link.from), to = chain(link.to)
+    let depth = 0
+    while (depth < from.length && depth < to.length && from[depth] === to[depth]) depth++
+    const source = from[depth], target = to[depth]
+    if (!source || !target) continue
+    pairs.set(source, (pairs.get(source) ?? new Set()).add(target))
+  }
+  const out = new Map<AsciiNode, AsciiNode[]>()
+  for (const [source, targets] of pairs) for (const target of targets) {
+    if (pairs.get(target)?.has(source)) continue
+    for (const node of target.nodes) out.set(node, [...out.get(node) ?? [], ...source.nodes])
   }
   return out
 }

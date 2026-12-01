@@ -387,8 +387,10 @@ describe('a crossed subgraph whose members are not linked follows its parent', (
 describe('the terminal arranges a group\'s members as the SVG layout does', () => {
   const fixture = (name: string) => readFileSync(join(import.meta.dir, '..', '..', 'eval', 'layout-compare', 'fixtures', name), 'utf8')
   const official = (id: string) => extractOfficialCorpus().find(fence => fence.id === id)!.source
-  // `svg`: members in this order along an axis in the SVG layout.
-  const cases: Array<{ name: string; source: () => string; svg?: Array<{ axis: 'x' | 'y'; order: string[] }> }> = [
+  // `svg`: members in this order along an axis in the SVG layout. `follows`:
+  // every member of the second subgraph after every member of the first
+  // along an axis, in both outputs.
+  const cases: Array<{ name: string; source: () => string; svg?: Array<{ axis: 'x' | 'y'; order: string[] }>; follows?: Array<{ axis: 'x' | 'y'; groups: [string, string] }> }> = [
     {
       name: 'official flowchart.md #99: the RL and BT subgraphs run against their parent',
       source: () => official('flowchart:official-syntax/flowchart.md#99'),
@@ -433,11 +435,22 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       name: 'mermaid#5094: a container linked both ways keeps its members\' flow',
       source: () => fixture('mermaid-5094.mmd'),
     },
+    {
+      name: 'mermaid#8066: a subgraph linked from a sibling follows all of it, its unlinked members on one level',
+      source: () => fixture('mermaid-8066.mmd'),
+      svg: [{ axis: 'y', order: ['org1', 'org2', 'org3'] }],
+      follows: [{ axis: 'x', groups: ['Branches', 'Orgs'] }],
+    },
+    {
+      name: 'official flowchart.md #98: linked sibling subgraphs follow one another, a member no link enters included',
+      source: () => official('flowchart:official-syntax/flowchart.md#98'),
+      follows: [{ axis: 'y', groups: ['three', 'one'] }, { axis: 'y', groups: ['one', 'two'] }],
+    },
   ]
 
   const centre = (box: { x: number; y: number; w: number; h: number }, axis: 'x' | 'y') => axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2
 
-  test.each(cases)('$name', ({ source: read, svg }) => {
+  test.each(cases)('$name', ({ source: read, svg, follows }) => {
     const source = read()
     const parsed = parseMermaid(source)
     if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('not a flowchart')
@@ -450,10 +463,22 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
     const directions = resolvedSubgraphDirections(flowchartLayoutGraph(graph))
     const groups = layout.groups
       .map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))
+    const membersOf = (id: string) => layout.groups.find(group => group.id === id)!.members
+    for (const { axis, groups: [first, second] } of follows ?? []) {
+      const end = Math.max(...membersOf(first).map(id => { const n = node(layout, id); return axis === 'x' ? n.x + n.w : n.y + n.h }))
+      const start = Math.min(...membersOf(second).map(id => axis === 'x' ? node(layout, id).x : node(layout, id).y))
+      expect(['svg', first, second, end < start]).toEqual(['svg', first, second, true])
+    }
     for (const useAscii of [false, true]) {
       const format = useAscii ? 'ascii' : 'unicode'
       const { regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
       expect([format, detectGroupArrangement(layout, groups, regions)]).toEqual([format, []])
+      const cells = (id: string) => regions.find(region => region.kind === 'node' && region.id === id)!
+      for (const { axis, groups: [first, second] } of follows ?? []) {
+        const end = Math.max(...membersOf(first).map(id => axis === 'x' ? cells(id).canvasColEnd : cells(id).canvasRow + (cells(id).rowSpan ?? 1)))
+        const start = Math.min(...membersOf(second).map(id => axis === 'x' ? cells(id).canvasColStart : cells(id).canvasRow))
+        expect([format, first, second, end <= start]).toEqual([format, first, second, true])
+      }
     }
   })
 })
