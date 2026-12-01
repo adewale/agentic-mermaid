@@ -130,6 +130,18 @@ describe('ASCII CJK/fullwidth display width', () => {
     expect(output).not.toContain('\x00')
   })
 
+  it('treats emoji tag characters as continuations of their flag', () => {
+    // 🏴󠁧󠁢󠁳󠁣󠁴󠁿 is a black flag, five tag letters and a cancel tag: one emoji,
+    // which terminals draw in two cells (a flag, or the black flag alone).
+    const { visualWidth } = require('../ascii/width.ts') as typeof import('../ascii/width.ts')
+    expect(visualWidth('🏴󠁧󠁢󠁳󠁣󠁴󠁿')).toBe(2)
+    expect(visualWidth('Go 🏴󠁧󠁢󠁳󠁣󠁴󠁿 now')).toBe(visualWidth('Go 🎉 now'))
+    const rows = renderMermaidASCII('flowchart LR\n  A[Go 🏴󠁧󠁢󠁳󠁣󠁴󠁿 now]').split('\n')
+    const plain = renderMermaidASCII('flowchart LR\n  A[Go 🎉 now]').split('\n')
+    expect(rows.map(row => visualWidth(row))).toEqual(plain.map(row => visualWidth(row)))
+    expect(rows.find(row => row.includes('Go'))!.replace('🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🎉')).toBe(plain.find(row => row.includes('Go'))!)
+  })
+
   it('renders emoji and ambiguous-width labels without corrupting node boxes', () => {
     const output = renderMermaidASCII('graph LR\n  A[Ω·±×] --> B[Deploy 🚀]\n  B --> C[Fullwidth ＡＢ]')
     expect(output).toContain('Ω·±×')

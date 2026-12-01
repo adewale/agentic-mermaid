@@ -331,6 +331,10 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   version 5 and records the rule as `emojiSequences`. Text without an emoji
   sequence measures exactly as before.
 
+- Terminal output gives a tag-sequence emoji such as the flag of Scotland
+  (🏴󠁧󠁢󠁳󠁣󠁴󠁿) two cells. It took one more cell per tag character, eight in
+  all, so the box around it was drawn six cells too wide.
+
 - `idPrefix` keeps every SVG resource and reference pointing at the same
   thing. A document that already held both `arrowhead` and `p-arrowhead`
   came out with two markers named `p-arrowhead` (and `p-p-arrowhead` for an
