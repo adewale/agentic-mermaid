@@ -202,11 +202,12 @@ function validateExternalDocument(value: Record<string, unknown> & { parts: unkn
   if (widthOk && heightOk && diagnostics.length === 0) {
     const docWidth = value.width as number
     const docHeight = value.height as number
+    const documentFont = record(value.colors) && typeof value.colors.font === 'string' ? value.colors.font : undefined
     const visitBounds = (node: unknown, path: string): void => {
       if (!record(node)) return
       if (['shape', 'connector', 'text'].includes(String(node.kind))) {
         try {
-          const bounds = nodeWorldBounds(node as unknown as SceneNode)
+          const bounds = nodeWorldBounds(node as unknown as SceneNode, documentFont)
           if (bounds && (bounds.x0 < -1 || bounds.y0 < -1 || bounds.x1 > docWidth + 1 || bounds.y1 > docHeight + 1)) {
             add(diagnostics, 'SCENE_BOUNDS', path, `visual bounds [${bounds.x0}, ${bounds.y0}, ${bounds.x1}, ${bounds.y1}] escape the ${docWidth}x${docHeight} document`)
           }

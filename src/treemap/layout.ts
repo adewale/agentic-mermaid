@@ -122,9 +122,19 @@ export function layoutTreemapDiagram(body: TreemapBody, options: RenderOptions =
   const hiddenLabels: string[] = []
   let formatValue: ReturnType<typeof compileTreemapValueFormat> | undefined
   const roots = children.get(undefined) ?? []
-  const categories = new Map(roots.map((node, index) => [node.id, index]))
+  // Colour follows the top-level branches: the first level below a single
+  // wrapping section (a lone root, or a chain of them) that splits. The
+  // wrappers frame every branch and take category -1.
+  const wrappers: TreemapNode[] = []
+  let branches = roots
+  while (branches.length === 1 && (children.get(branches[0]!.id)?.length ?? 0) > 0) {
+    wrappers.push(branches[0]!)
+    branches = children.get(branches[0]!.id)!
+  }
+  if (branches.length === 1) { wrappers.length = 0; branches = roots }
+  const categories = new Map<string, number>([...wrappers.map(node => [node.id, -1] as const), ...branches.map((node, index) => [node.id, index] as const)])
   const nodesById = new Map(body.nodes.map(node => [node.id, node]))
-  const pending: { items: TreemapNode[]; box: { x: number; y: number; width: number; height: number }; depth: number; category?: number }[] = [{ items: roots, box: { x: padding, y: padding + (titleBand?.height ?? 0), width: width - padding * 2, height: config.height }, depth: 0 }]
+  const pending: { items: TreemapNode[]; box: { x: number; y: number; width: number; height: number }; depth: number; category?: number; shade?: number }[] = [{ items: roots, box: { x: padding, y: padding + (titleBand?.height ?? 0), width: width - padding * 2, height: config.height }, depth: 0 }]
   while (pending.length) {
     const plan = pending.pop()!
     const tiles = squarifyTreemap(
@@ -133,8 +143,10 @@ export function layoutTreemapDiagram(body: TreemapBody, options: RenderOptions =
     )
     for (const tile of tiles) {
       const node = nodesById.get(tile.id)!
-      const category = plan.category ?? categories.get(node.id) ?? 0
-      const cell: TreemapCell = { node, total: tile.value, x: tile.x, y: tile.y, width: tile.width, height: tile.height, depth: plan.depth, category }
+      // A branch starts its category; its descendants inherit it, one shade
+      // step per level below the branch.
+      const own = categories.get(node.id), category = own ?? plan.category ?? 0, shade = own === undefined ? (plan.shade ?? 0) : 0
+      const cell: TreemapCell = { node, total: tile.value, x: tile.x, y: tile.y, width: tile.width, height: tile.height, depth: plan.depth, category, shade }
       const inner = children.get(node.id)
       let labelHeight = 0
       if (tile.width > 0 && tile.height > 0) {
@@ -165,7 +177,7 @@ export function layoutTreemapDiagram(body: TreemapBody, options: RenderOptions =
         const gap = Math.min(config.padding, tile.width / 4, Math.max(0, tile.height - header) / 4)
         const gapX = styleFace?.group?.paddingX === undefined ? gap : Math.min(styleFace.group.paddingX, tile.width / 4),
           gapY = styleFace?.group?.paddingY === undefined ? gap : Math.min(styleFace.group.paddingY, Math.max(0, tile.height - header) / 4)
-        pending.push({ items: inner, box: { x: tile.x + gapX, y: tile.y + header + gapY, width: Math.max(0, tile.width - 2 * gapX), height: Math.max(0, tile.height - header - 2 * gapY) }, depth: plan.depth + 1, category })
+        pending.push({ items: inner, box: { x: tile.x + gapX, y: tile.y + header + gapY, width: Math.max(0, tile.width - 2 * gapX), height: Math.max(0, tile.height - header - 2 * gapY) }, depth: plan.depth + 1, category, shade: shade + 1 })
       }
     }
   }

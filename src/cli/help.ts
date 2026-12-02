@@ -37,8 +37,9 @@ Flags:
   --style <NAMES|file>   Style stack — comma-separated names and/or .json spec files
   --options <JSON|file>  Shared advanced render options across output adapters
   --seed <N>             Re-roll ink wobble of styled looks (never layout)
-  --font-dirs <DIRS>     For render png: extra font directories, comma-separated (CJK/emoji coverage)
-  --system-fonts         For render png: also load OS fonts (coverage warnings then skipped)
+  --font-dirs <DIRS>     For render png: extra font directories, comma-separated (CJK coverage)
+  --no-system-fonts      For render png: bundled/--font-dirs faces only (host-independent bytes)
+  --system-fonts         For render png: load every OS font, so diagrams can name installed families
   --suppress <CODES>     For verify: comma-separated WarningCodes to suppress
   --label-cap <N>        For verify: LABEL_OVERFLOW char cap (default 40)
   --certificates         For render --format layout: include route/family certificates
@@ -85,10 +86,13 @@ ${cliRenderFormatHelpLines()}
   --graph-layout-fallback <none> Compatibility spelling; no second graph engine
   --seed <N>        Re-roll ink wobble of styled looks; never moves layout
   --font-dirs <DIRS> PNG only: extra font directories (comma-separated) for
-                    scripts the bundled Inter/DejaVu fonts don't cover (CJK,
-                    emoji); uncovered characters warn on stderr
-  --system-fonts    PNG only: also load OS-installed fonts (trades cross-machine
-                    determinism for coverage; skips coverage warnings)
+                    scripts the bundled Inter/DejaVu/Noto Emoji fonts don't
+                    cover (CJK); uncovered characters warn on stderr
+  --no-system-fonts PNG only: draw with bundled and --font-dirs faces only, so
+                    the bytes never depend on the host's fonts. By default an
+                    installed font draws only glyphs no bundled face covers
+  --system-fonts    PNG only: load every installed font, so a diagram can name
+                    an installed family (output depends on the host)
   --security strict Enforce the strict SVG output-security policy
   --gantt-today <DATE> Gantt only: draw the today marker at DATE (in the
                     diagram's dateFormat or ISO YYYY-MM-DD); rendering never

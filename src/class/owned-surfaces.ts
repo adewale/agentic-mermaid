@@ -10,7 +10,11 @@ import type { Point } from '../types.ts'
 import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission.ts'
 import { type ClassHeaderPeerContext, type ClassHeaderNumericCapture, captureClassHeaderNumericContext, classHeaderDetourCandidates } from './header-lanes.ts'
 import { classRelationshipTerminalClearance, type ClassMarkerPiece, classCaptionAnchor, classCardinalityAnchor, classMarkerPieces, classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
-import type { PositionedClassDiagram, PositionedClassNote } from './types.ts'
+import type { PositionedClassDiagram, PositionedClassNamespace, PositionedClassNote } from './types.ts'
+import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
+import { resolveLabelContent } from '../shared/display-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import { classTextBlock } from './layout.ts'
 export interface ClassSurfaceBox {
   x: number
   y: number
@@ -75,6 +79,24 @@ const overlaps = (left: ClassSurfaceBox, right: ClassSurfaceBox) => {
   const a = emittedBox(left),
     b = emittedBox(right)
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+}
+/** The header text a namespace paints, wrapped to its width when the label
+ * would run past the frame (renderer.ts draws this block). */
+export function classNamespaceTitleBlock(ns: PositionedClassNamespace, style: ResolvedRenderStyle): PixelTextBlock {
+  return ns.labelBlock ?? classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', ns.width - 2 * style.groupLabelPaddingX)
+}
+/** Whether the run `a`-`b` of `points` may cross `ns`'s header band: the
+ * shared header rule (crossesHeaderBesideTitle), a route entering or leaving
+ * the namespace crossing the band edge to edge, vertically, beside its title. */
+function namespaceHeaderPermits(ns: PositionedClassNamespace, points: readonly Point[], a: Point, b: Point, style: ResolvedRenderStyle): boolean {
+  // Compared as written: a repaired run joins canonical and raw coordinates.
+  const x = emitted(a.x)
+  return x === emitted(b.x) && points.length > 1 && crossesHeaderBesideTitle({ ...ns, labelBlock: classNamespaceTitleBlock(ns, style) }, points[0]!, points.at(-1)!, x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)
+}
+/** Whether `points` meets the (stroke-expanded) `header` box of `ns` other
+ * than by namespaceHeaderPermits. */
+function routeBreaksNamespaceHeader(ns: PositionedClassNamespace, header: ClassSurfaceBox, points: readonly Point[], style: ResolvedRenderStyle): boolean {
+  return points.some((point, i) => i > 0 && classSegmentEntersBox(points[i - 1]!, point, header) && !namespaceHeaderPermits(ns, points, points[i - 1]!, point, style))
 }
 const HEADER_DETOUR_GAP = 4
 const HEADER_ESCAPE_GAP = 8
@@ -477,6 +499,45 @@ function headerMarkerMayMeet(support: HeaderMarkerSupport | undefined, box: Clas
 // envelopes include sharp joins; overlap is unproved, not a collision claim.
 export { headerMarkerSupport as classCarrierSupportBounds, headerMarkerMayMeet as classCarrierBoundsMayMeetMarker }
 /** Test every retained band; endpoint ancestry grants no header exemption. */
+/** Seat a relationship that drops straight onto a namespace member's top face
+ * under the namespace title beside that title instead: the end slides along
+ * the face past the title's ink (namespaceTitleBlock leaves that span free
+ * for a route from outside), with a jog above the namespace, so the route
+ * crosses the header band as the header rule allows rather than being
+ * bracketed under the title (official Class #21). Returns the moved
+ * relationships. */
+export function seatClassArrivalsBesideTitles(diagram: PositionedClassDiagram, style: ResolvedRenderStyle): Set<number> {
+  const moved = new Set<number>()
+  const cards = new Map(diagram.classes.map(node => [node.id, node]))
+  const owner = new Map<string, PositionedClassNamespace>()
+  for (const ns of diagram.namespaces) for (const id of ns.classIds) owner.set(id, ns)
+  const gap = Math.max(HEADER_DETOUR_GAP, style.lineWidth / 2), escape = Math.max(HEADER_ESCAPE_GAP, style.edgeBendRadius + style.lineWidth / 2)
+  diagram.relationships.forEach((relation, ri) => {
+    for (const end of ['to', 'from'] as const) {
+      const card = cards.get(relation[end]), ns = card && owner.get(card.id)
+      if (!card || card.isInterface || !ns || !(ns.headerHeight > 0) || relation.points.length < 2) continue
+      const points = end === 'to' ? relation.points : relation.points.toReversed()
+      const tip = points.at(-1)!, prior = points.at(-2)!
+      if (tip.x !== prior.x || Math.abs(tip.y - card.y) > 0.5 || prior.y >= ns.y - escape) continue
+      const block = classNamespaceTitleBlock(ns, style), titleLo = ns.x + style.groupLabelPaddingX, titleHi = titleLo + block.width
+      if (!(tip.x > titleLo - gap && tip.x <= titleHi + gap)) continue
+      const faceHi = card.x + card.width - Math.max(style.cornerRadius ?? 0, gap)
+      // One route on the face: several share their contacts and lanes, which
+      // the header repair below proves together.
+      if (diagram.relationships.some((other, oi) => oi !== ri && (['from', 'to'] as const).some(side => other[side] === card.id && Math.abs((side === 'to' ? other.points.at(-1)! : other.points[0]!).y - card.y) < 0.5))) continue
+      const x = titleHi + escape
+      if (x > faceHi) continue
+      // The jog runs just above the namespace frame, where no header is
+      // crossed; the rest of the route, and the caption seated on it, stay.
+      const jog = ns.y - escape, head = points.slice(0, -1), last = head.at(-1)!
+      const route = [...head, { x: last.x, y: jog }, { x, y: jog }, { x, y: tip.y }]
+      relation.points = simplifyOrthogonal(end === 'to' ? route : route.toReversed())
+      moved.add(ri)
+    }
+  })
+  return moved
+}
+
 export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, work?: ClassMarkerAdmissionWork, numeric?: ClassHeaderNumericCapture): Set<number> {
   const changed = new Set<number>()
   if (!diagram.namespaces.length) {
@@ -512,17 +573,18 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
   }
   // Relationship annotations and unauthored notes are finalized AFTER routes.
   // They cannot veto immutable geometry using stale, initially unsafe seats.
-  const localBoxes = [...cards.map(c=>{pay();return expanded(c,style.lineWidth/2)}), ...headers, ...furniture.map(c=>{pay();return expanded(c,style.lineWidth/2)})]
+  const detourBoxes = [...cards.map(c=>{pay();return expanded(c,style.lineWidth/2)}), ...furniture.map(c=>{pay();return expanded(c,style.lineWidth/2)})]
+  const localBoxes = [...detourBoxes, ...headers]
   let peerContext: ClassHeaderPeerContext | undefined
   // Allocate scarce bypass room before flexible carriers can consume it.
   // Keep authored occurrence order intact; only this repair schedule changes.
   const order = diagram.relationships.map((relation, ri) => {
     pay()
     let slack = Infinity
-    for (const header of headers) for (let i = 1; i < relation.points.length; i++) {
+    for (const [k, header] of headers.entries()) for (let i = 1; i < relation.points.length; i++) {
       pay()
       const a = emittedPoint(relation.points[i - 1]!), b = emittedPoint(relation.points[i]!)
-      if (!classSegmentEntersBox(a, b, header)) continue
+      if (!classSegmentEntersBox(a, b, header) || namespaceHeaderPermits(diagram.namespaces[k]!, relation.points, relation.points[i - 1]!, relation.points[i]!, style)) continue
       const vertical = a.x === b.x
       if (!vertical && a.y !== b.y) continue
       const main = vertical ? 'y' : 'x', start = emitted(header[main]), size = emitted(vertical ? header.height : header.width), gap = Math.max(HEADER_DETOUR_GAP, style.lineWidth / 2), lo = emitted(start - gap), hi = emitted(start + size + gap)
@@ -533,13 +595,14 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
   for (const { ri } of order) {
     pay()
     const relation = diagram.relationships[ri]!
-    for (const header of headers) {
+    for (const [k, header] of headers.entries()) {
       pay()
-      if (!routeEnters(relation.points, header)) continue
+      const ns = diagram.namespaces[k]!
+      if (!routeBreaksNamespaceHeader(ns, header, relation.points, style)) continue
       for (let segment = 1; segment < relation.points.length; segment++) {
         pay()
         const a = relation.points[segment - 1]!, b = relation.points[segment]!
-        if (!classSegmentEntersBox(a, b, header)) continue
+        if (!classSegmentEntersBox(a, b, header) || namespaceHeaderPermits(ns, relation.points, a, b, style)) continue
         const gap = Math.max(HEADER_DETOUR_GAP, style.lineWidth / 2),
           escape = Math.max(HEADER_ESCAPE_GAP, style.edgeBendRadius + style.lineWidth / 2)
         let accepted: {points:Point[];length:number} | undefined
@@ -548,7 +611,8 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
           pay()
           const detour = candidate.points
           if(detour.some(p=>{pay();return p.y<titleFloor}))continue
-          if (localBoxes.some(box => { pay(); return routeEnters(detour, box) })) continue
+          // Other headers are judged on the whole trial below, by the header rule.
+          if (routeEnters(detour, header) || detourBoxes.some(box => { pay(); return routeEnters(detour, box) })) continue
           const support = headerMarkerSupport(detour, style.lineWidth, pay)
           if (markers.some(p => headerMarkerMayMeet(support, p.box, pay) && detour.some((point, i) => { pay(); return i > 0 && classCarrierEntersMarker(detour[i - 1]!, point, p.pieces ?? [], style.lineWidth) }))) continue
           const raw = simplifyOrthogonal([...relation.points.slice(0, segment), ...detour, ...relation.points.slice(segment)])
@@ -564,7 +628,7 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
           if (!simpleClassRoute(trial) || (style.edgeBendRadius <= 0 && markers.some(p => { pay(); return classNewMiterEntersMarker(trial, relation.points, p.pieces ?? [], style.lineWidth) }))) continue
           if (style.edgeBendRadius > 0 && !classNewRoundedCornersClear(trial,relation.points,localBoxes,paint.filter(p=>p.kind==='marker').map(p=>p.pieces??[]),style,pay)) continue
           if (trial[0]!.x !== relation.points[0]!.x || trial[0]!.y !== relation.points[0]!.y || trial.at(-1)!.x !== relation.points.at(-1)!.x || trial.at(-1)!.y !== relation.points.at(-1)!.y) continue
-          if ([...cards,...furniture,...headers.filter(h=>h!==header&&!routeEnters(relation.points,h))].some(box=>{pay();return routeEnters(trial,box)})) continue
+          if ([...cards,...furniture].some(box=>{pay();return routeEnters(trial,box)}) || headers.some((h,other)=>{pay();return h!==header&&!routeBreaksNamespaceHeader(diagram.namespaces[other]!,h,relation.points,style)&&routeBreaksNamespaceHeader(diagram.namespaces[other]!,h,trial,style)})) continue
           if (!candidate.peerProof.clear(trial)) continue
           pay()
           accepted={points:trial,length:detour.length}
@@ -731,7 +795,7 @@ export function classOwnedSurfaceViolations(diagram: PositionedClassDiagram, sty
     for (let i = 1; i < rel.points.length; i++) {
       const a = rel.points[i - 1]!,
         b = rel.points[i]!
-      for (const h of headers) if (classSegmentEntersBox(a, b, expanded(h, shaftHalf))) {
+      for (const [k, h] of headers.entries()) if (classSegmentEntersBox(a, b, expanded(h, shaftHalf)) && !namespaceHeaderPermits(diagram.namespaces[k]!, rel.points, a, b, style)) {
         violations.push(`Relationship ${rel.from} -> ${rel.to} enters namespace header ${h.id}`)
         headerRouteFailures++
       }
@@ -769,7 +833,7 @@ export function classMarkerHeaderInsets(diagram: PositionedClassDiagram, style: 
     owners = new Map(diagram.namespaces.flatMap(ns => ns.classIds.map(id => [id, ns.id] as const)))
   for (const ns of diagram.namespaces) {
     const header = { x: ns.x, y: ns.y, width: ns.width, height: ns.headerHeight },
-      channel = diagram.relationships.some(r => routeEnters(r.points, header)) ? HEADER_DETOUR_GAP + style.lineWidth / 2 : 0,
+      channel = diagram.relationships.some(r => routeBreaksNamespaceHeader(ns, header, r.points, style)) ? HEADER_DETOUR_GAP + style.lineWidth / 2 : 0,
       required = { ...header, height: header.height + channel }
     for (const p of paint) {
       if (!classMarkerEntersBox(p.pieces ?? [], required)) continue
@@ -817,11 +881,13 @@ export function classMarkerHeaderInsets(diagram: PositionedClassDiagram, style: 
       // Under an outer header the drop ends at the nearest crossed inner
       // header instead, whose stroke-expanded box the whole corner must clear.
       const radius=Math.max(0,style.edgeBendRadius)
-      let floor=emitted(a.y)-reach-Math.min(radius,half+reach),parent=owners.get(node.id)
+      // A bypass round a header the route may not cross also bypasses each
+      // enclosing header it enters, even one it could cross beside the title.
+      let floor=emitted(a.y)-reach-Math.min(radius,half+reach),parent=owners.get(node.id),bypassed=false
       for(let depth=0;parent&&depth<=groups.size;depth++){
         pay();const ns=groups.get(parent)!
-        const header={x:ns.x,y:ns.y,width:ns.width,height:ns.headerHeight}
-        if(routeEnters(rel.points,expanded(header,half))){
+        const header=expanded({x:ns.x,y:ns.y,width:ns.width,height:ns.headerHeight},half)
+        if(bypassed?routeEnters(rel.points,header):bypassed=routeBreaksNamespaceHeader(ns,header,rel.points,style)){
           const free=floor-emitted(ns.y)-emitted(ns.headerHeight),old=demands.get(parent)
           demands.set(parent,{count:(old?.count??0)+1,free:Math.min(old?.free??Infinity,free)})
           floor=emitted(ns.y)-radius-half

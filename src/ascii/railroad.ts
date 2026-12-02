@@ -1,4 +1,5 @@
 import type { AsciiContext } from '../agent/families.ts'
+import { railroadPredicateText } from '../railroad/identity.ts'
 import { parseRailroad } from '../railroad/parser.ts'
 import type { RailroadNode } from '../railroad/types.ts'
 import { TerminalDocument } from './terminal-document.ts'
@@ -22,7 +23,7 @@ export function renderRailroadTerminal(ctx: AsciiContext) {
       case 'choice': return node.ordered ? 'ordered choice' : 'choice'
       case 'optional': return 'optional'
       case 'repetition': return `repeat ${node.min}..${node.max ?? 'unbounded'}`
-      case 'predicate': return `lookahead ${node.operator}`
+      case 'predicate': return `${railroadPredicateText(node.operator)} (lookahead, consumes nothing)`
       case 'exception': return 'exception (base, excluded expression)'
     }
   }

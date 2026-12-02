@@ -449,7 +449,7 @@ for precedence and custom looks. This table is generated from runtime descriptor
 | `embedFontImport` | `boolean` | `false` | Embed the Google Fonts import in SVG styles; PNG forces this off for offline rasterization. Not consumed by terminal output. |
 | `compact` | `boolean` | `false` | Compact SVG serialization while preserving agent hooks. Not consumed by terminal output. |
 | `idPrefix` | `string` | unset | Non-empty namespace for generated SVG definition IDs and local references. Not consumed by terminal output. |
-| `security` | `'default' \| 'strict'` | `default` | Active SVG content is rejected in every mode; strict additionally rejects every external reference. Raw Mermaid themeCSS is rejected in both modes. Not consumed by terminal output. |
+| `security` | `'default' \| 'strict'` | `default` | Active SVG content is rejected in every mode; strict additionally rejects every external reference. Raw Mermaid themeCSS is never applied in either mode: the diagram draws without it and the config diagnostics name it. Not consumed by terminal output. |
 | `ganttToday` | `string` | unset | Explicit deterministic date for the Gantt today marker. Built-in families: gantt. |
 | `seed` | `number` | `0` | Deterministic re-roll seed for stochastic Styles. Not consumed by terminal output. |
 <!-- END GENERATED: render-options -->
@@ -477,7 +477,7 @@ Mermaid source directive or a terminal-cell routing control.
 | `fitTo` | `{ width?: number; height?: number }` | — | Portable on the same surfaces. Constrain output to exactly one positive width or height. |
 | `minLabelPx` | `number` | `9` | Portable on the same surfaces. Warn with `BELOW_READABLE_SIZE` when rasterization puts the smallest measurable label below this effective-pixel floor; `0` disables the gate. The default is provisional product policy for general-purpose screen diagrams, not a universal readability or accessibility threshold. |
 | `fontDirs` | `string[]` | — | Trusted native-host input: Node/Bun library, CLI, and local MCP only. Extra font directories for unbundled families and scripts the bundled fonts do not cover. CLI: `--font-dirs <dirs>` (comma-separated). |
-| `loadSystemFonts` | `boolean` | `false` | Trusted native-host input on the same native surfaces. Trades cross-machine determinism for glyph coverage. CLI: `--system-fonts`. |
+| `loadSystemFonts` | `boolean` | omitted | Trusted native-host input on the same native surfaces. Omitted: installed system fonts draw only characters no bundled or `fontDirs` face covers, so text the bundled faces cover is byte-identical on every host. `true`: load every installed font, so a diagram can name an installed family (host-dependent output). `false`: bundled and `fontDirs` faces only (use it for golden tests). CLI: `--system-fonts` / `--no-system-fonts`. The receipt records `fonts.systemFonts: 'fallback' \| 'all' \| 'none'`. |
 | `onWarning` | `(w: PngRasterWarning) => void` | stderr | Native library callback only. Receives `PNG_FONT_COVERAGE` and `BELOW_READABLE_SIZE` warnings; callbacks never enter serializable requests or receipts. |
 
 SVG font declarations do not load fonts. See [custom fonts](./custom-fonts.md)

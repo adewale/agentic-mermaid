@@ -1,6 +1,7 @@
 // Hosted render_png: resvg-wasm (pinned to the same version as the local napi
 // build) with the repo's bundled Inter (the text-metrics model) + DejaVu
-// fallback fonts plus the built-in style faces, mirroring src/agent/png.ts
+// fallback fonts, the built-in style faces and the Noto Emoji fallback,
+// mirroring src/agent/png.ts
 // option-for-option. The wasm rasterizer is not guaranteed byte-identical to
 // the napi build, so hosted PNG is a convenience surface, not part of the
 // byte-determinism contract (see docs/quality.md "PNG determinism").
@@ -23,8 +24,10 @@ import fontCaveat from './generated/Caveat.ttf'
 import fontEbGaramond from './generated/EBGaramond.ttf'
 import fontArchitectsDaughter from './generated/ArchitectsDaughter.ttf'
 import fontShareTechMono from './generated/ShareTechMono.ttf'
+import fontNotoEmoji from './generated/NotoEmoji-Regular.ttf'
 import { inlineFontVarForRaster } from '../../src/theme.ts'
 import { prepareResvgMarkerOrientation } from '../../src/resvg-marker-orientation.ts'
+import { prepareResvgEmojiSequences } from '../../src/resvg-emoji-sequences.ts'
 import { findUncoveredScriptsFromBuffers } from '../../src/agent/font-coverage-core.ts'
 import { buildPngFontWarnings, type PngRasterResult } from '../../src/shared/png-font-warnings.ts'
 import type { RenderOptions } from '../../src/types.ts'
@@ -57,6 +60,7 @@ const FONT_INPUTS = Object.freeze([
   { entry: hostedFontResource('EBGaramond.ttf'), bytes: new Uint8Array(fontEbGaramond) },
   { entry: hostedFontResource('ArchitectsDaughter.ttf'), bytes: new Uint8Array(fontArchitectsDaughter) },
   { entry: hostedFontResource('ShareTechMono.ttf'), bytes: new Uint8Array(fontShareTechMono) },
+  { entry: hostedFontResource('NotoEmoji-Regular.ttf'), bytes: new Uint8Array(fontNotoEmoji) },
 ])
 
 async function initializeRasterResources(): Promise<void> {
@@ -82,7 +86,7 @@ export async function renderMermaidPNGWasm(source: string, opts: RenderOptions &
   assertHostedPngRasterBudget(graphical.rasterDimensions)
   const outputPolicy = graphical.outputPolicy
   const svg = finalizePngRasterSvg(
-    prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg)),
+    prepareResvgEmojiSequences(prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg))),
     graphical.rasterDimensions,
   )
   const fontBuffers = FONT_INPUTS.map(({ bytes }) => bytes)
@@ -94,7 +98,9 @@ export async function renderMermaidPNGWasm(source: string, opts: RenderOptions &
     background: graphical.rasterBackground,
     fitTo: { mode: 'zoom', value: 1 },
     font: {
-      loadSystemFonts: outputPolicy.fonts.loadSystemFonts,
+      // The Worker has no system fonts; its receipt still records the
+      // portable fallback policy shared with every substrate.
+      loadSystemFonts: false,
       fontBuffers,
       defaultFontFamily: outputPolicy.fonts.defaultFamily,
     },

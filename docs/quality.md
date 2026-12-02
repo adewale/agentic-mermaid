@@ -317,15 +317,21 @@ Loop 8 added PNG export via `@resvg/resvg-js` (pinned exact `2.6.2`,
 napi-rs native build). The rasterizer choice was hardened by the Loop 8
 critic pass:
 
-- `loadSystemFonts: false` is the default — fontconfig differs between
-  OSes and CI images, so system fonts would collapse cross-runtime
-  parity. (`loadSystemFonts: true` / `--system-fonts` is an explicit
-  opt-in for CJK/emoji coverage; determinism is the caller's tradeoff.)
+- resvg's own system-font scan runs only for an explicit
+  `loadSystemFonts: true` — fontconfig differs between OSes and CI images,
+  and every installed face can then answer family queries. By default the renderer loads only the installed files that cover
+  characters no bundled or `fontDirs` face covers, after the bundled faces,
+  so text the bundled faces cover keeps identical bytes on every host. PNGs
+  whose text needs such a file depend on the host's fonts, and their runtime
+  provenance says so (`'system-fonts'`, `host-dependent`). Golden tests and
+  other reproducible artifacts should pass `loadSystemFonts: false`
+  (`--no-system-fonts`).
 - Bundled `assets/fonts/Inter-*.ttf` (400/500/600/700) plus
-  `DejaVuSans.ttf` + `-Bold.ttf` ship with the package.
-  `defaultFontFamily: 'Inter'` — the family the SVG requests and the one
-  `src/text-metrics.ts` models, so raster text fits its measured boxes;
-  resvg falls back per-glyph to DejaVu for symbols Inter lacks.
+  `DejaVuSans.ttf` + `-Bold.ttf` and `NotoEmoji-Regular.ttf` ship with the
+  package. `defaultFontFamily: 'Inter'` — the family the SVG requests and the
+  one `src/text-metrics.ts` models, so raster text fits its measured boxes;
+  resvg falls back to DejaVu for symbols Inter lacks and to Noto Emoji, loaded
+  last, for emoji.
 - SVG input passes `embedFontImport: false` so resvg doesn't fetch
   Google Fonts at rasterization time. CSS variable `--font` still
   declares family preference for browser consumers.
@@ -352,6 +358,22 @@ What's NOT tested (honest gaps):
   change PNG bytes (zlib compression, font hinting). The version is
   pinned exact (no caret) to prevent silent drift on `npm install`,
   but a deliberate bump needs re-baseline.
-- **Different system fonts.** Bundled Inter (+ DejaVu fallback) is what
+- **Different system fonts.** Bundled Inter (+ DejaVu and Noto Emoji fallbacks) is what
   we render with; consumers post-processing the output font-substituted
   SVGs will get different pixels. By design.
+
+### Native PNG memory
+
+Each native render allocates an RGBA pixmap of width × height × 4 bytes
+inside resvg-js. The N-API binding has no explicit release, so Bun and Node
+free that memory only after a garbage collection and a later event-loop turn.
+`renderMermaidPNG` reports the pixmap's size to the engine (an engine-visible,
+never-written buffer with the same lifetime), so collections keep pace with
+sustained rendering. `agent-png.test.ts` bounds the peak resident pixmaps over
+60 large renders that yield between calls.
+
+A synchronous loop that never yields cannot release any of its pixmaps until it
+does. Batch callers rendering many or large PNGs should yield between renders,
+for example `await new Promise(resolve => setImmediate(resolve))`. Freed memory
+returns to the process allocator and is reused by later renders; the resident
+size may stay at its high-water mark.

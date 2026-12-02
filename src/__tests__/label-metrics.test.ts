@@ -44,9 +44,13 @@ describe('labelDisplayLength counts grapheme clusters', () => {
   const glyph = fc.constantFrom('a', 'Z', '7', ' ', 'é', 'e\u0301', '中', '🎉', '👍🏽', '👨‍👩‍👧', '🇯🇵', 'ক্ষ')
   const line = fc.array(glyph, { minLength: 1, maxLength: 12 }).map(chars => chars.join(''))
 
+  // The spaces beside a break are source spacing, not drawn.
+  const drawn = (line: string, i: number, lines: string[]) =>
+    line.replace(i > 0 ? /^ +/ : /^$/, '').replace(i < lines.length - 1 ? / +$/ : /^$/, '')
+
   test('the longest <br>-separated line, in clusters', () => {
     fc.assert(fc.property(fc.array(line, { minLength: 1, maxLength: 3 }), lines => {
-      expect(labelDisplayLength(lines.join('<br/>'))).toBe(Math.max(...lines.map(clusters)))
+      expect(labelDisplayLength(lines.join('<br/>'))).toBe(Math.max(...lines.map(drawn).map(clusters)))
     }), fcParameters({ numRuns: 200, examples: [[['🎉'.repeat(25)]], [['👨‍👩‍👧'.repeat(15)]]] }))
   })
 })

@@ -475,8 +475,24 @@ A --> B : edge`)
   expect(hasOwnedRoute(doc, edge)).toBe(true)
 })
 
-test.each(['cyclic-labelled-15-chains', 'cyclic-labelled-19'].flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {
-  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
+// cyclic-labelled-9-chains, reduced: n7 --> n5 leaves its source through a
+// guide point one row off the next grid point. That diagonal step painted
+// horizontal first, but its corners were read from the diagonal's ends, so the
+// real bend got no corner and its far end a one-direction stub, which the
+// ASCII certification refused as a turn on another route's cell. (Its label
+// sits on its own line, so the walk below does not follow that route.)
+const guidedDiagonal = 'flowchart RL\nn0[(Node 131-0)]\nn2{Node 131-2}\nn0 --> n1\nn5 --> n1\nn7 -->|edge 4 xxxxxxx| n5\nn3 --> n6\nn7 --> n3\nn7 --> n1\nn2 --> n7\nn6 --> n0'
+const denseLabelledFlows: Record<string, { source: string; affected: number[] }> = {
+  'cyclic-labelled-15-chains': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15-chains.mmd', import.meta.url), 'utf8'), affected: [31] },
+  'cyclic-labelled-19': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd', import.meta.url), 'utf8'), affected: [19, 25, 22, 42] },
+  'guided diagonal (cyclic-labelled-9-chains reduced)': { source: guidedDiagonal, affected: [] },
+  // Following the flow lays it out as one chain whose skip links outnumber
+  // the lanes beside it; the declaration-order fallback routes every link.
+  'cyclic-labelled-9-chains': { source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8'), affected: [18, 22] },
+}
+
+test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {
+  const { source, affected } = denseLabelledFlows[fixture]!
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: { backend: 'elk', fallback: 'none' } })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], budget: { exhausted: false, maxOperations: 1_000_000 } })
   const parsed = parseMermaid(source), doc = terminalDocumentOf(result)!, regions = doc.regions()
@@ -489,7 +505,6 @@ test.each(['cyclic-labelled-15-chains', 'cyclic-labelled-19'].flatMap(fixture =>
     expect(edge.ports).toHaveLength(2)
     if (authored.label) expect(edge.projectedText).toContain(authored.label)
   }
-  const affected = fixture === 'cyclic-labelled-15-chains' ? [31] : [19, 25, 22, 42]
   for (const index of affected) {
     const authored = parsed.edges[index]!, edge = edges.find(region => region.id === `edge#${index}:${authored.source}->${authored.target}`)!
     expect(hasOwnedRoute(doc, edge), edge.id).toBe(true)
@@ -793,4 +808,75 @@ test.each([
   ['ER', bipartiteTable((i, j) => `A${i} ||--o{ B${j} : r${i}_${j}`, ['erDiagram'])],
 ])('%s 20 x 20 table of distinctly labelled relations still refuses with the typed work limit', (_family, source) => {
   expect(() => renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })).toThrow(expect.objectContaining({ code: 'TERMINAL_WORK_LIMIT' }))
+})
+
+// Across a vertical flow, hand-offs within one step run straight across the
+// lanes, two or three rows apart. A two-row caption between two of them
+// filled the rows to the next run, which detoured round it (each caption
+// still beside its own line); the face now spaces its runs to hold the
+// tallest middle caption and a blank row.
+const SWIMLANE_TALL_MIDDLE_CAPTIONS = [
+  ['Swimlane TB three hand-offs within one step, two-row middle caption', 'swimlane-beta TB\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds<br/>into| n1\nn0 -->|checks| n1', 3],
+  ['Swimlane BT four hand-offs within one step, two-row middle captions', 'swimlane-beta BT\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds<br/>into| n1\nn0 -->|checks| n1\nn1 -->|reports<br/>to| n0', 4],
+] as const
+test.each(SWIMLANE_TALL_MIDDLE_CAPTIONS.flatMap(([name, source]) => [false, true].map(useAscii => [name, useAscii, source] as const)))('%s draws every hand-off as one straight run (ASCII=%s)', (_name, useAscii, source) => {
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+  expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  const rows = new Map<string, Set<number>>()
+  terminalDocumentOf(result)!.forEachCell((_x, y, cell) => {
+    if (cell.kind === 'stroke' || cell.kind === 'marker') for (const owner of cell.owners) if (owner.kind === 'edge') rows.set(owner.id, (rows.get(owner.id) ?? new Set()).add(y))
+  })
+  expect(rows.size).toBe(source.split('-->').length - 1)
+  expect([...rows].filter(([, ys]) => ys.size !== 1).map(([id]) => id)).toEqual([])
+})
+
+// A relationship caption or end text names its own line, so each of its rows
+// touches that line or stands one blank cell from it. Official class #27 (RL) wrote
+// "carries" four rows above its connector and a left-face cardinality above
+// its card; official requirement #5 (LR) wrote "<<satisfies>>" above both
+// cards; a TB Swimlane hand-off within one step (TrekLink rent lifecycle,
+// reduced) wrote "create request" above its target card, and an LR one its
+// caption outside the pool; an LR reciprocal pair within one step left no
+// seat for one caption between its two runs three cells apart, and three
+// or four such runs left each middle caption beside a neighbour's run (the
+// card's face spaced its runs three cells apart; the gaps now hold the
+// widest middle caption). Each gap was too narrow to seat the caption on
+// its line, a left-face end had no seat outside its card, and the fallback
+// took any free cell. A wrapped C4
+// caption left of a vertical run (official c4 #1, mermaid-v13 #1177) kept
+// its widest row beside the line and its short "Uses" row far from it.
+const relationshipTextGaps = (doc: TerminalDocument): Array<{ text: string; gap: number }> => {
+  const texts = new Map<string, Array<[number, number]>>(), lines = new Map<string, Array<[number, number]>>()
+  const add = (map: typeof texts, key: string, x: number, y: number) => map.set(key, [...(map.get(key) ?? []), [x, y]])
+  doc.forEachCell((x, y, cell) => {
+    for (const owner of cell.owners) {
+      if (cell.kind === 'text' && owner.kind === 'label' && owner.parent?.kind === 'edge') add(texts, `${owner.parent.id}\0${owner.id}`, x, y)
+      else if (owner.kind !== 'edge') continue
+      else if (cell.kind === 'text') add(texts, `${owner.id}\0${owner.id}`, x, y)
+      else if (cell.kind === 'stroke' || cell.kind === 'marker') add(lines, owner.id, x, y)
+    }
+  })
+  return [...texts].map(([key, cells]) => {
+    const [edge, text] = key.split('\0') as [string, string], line = lines.get(edge) ?? []
+    const rows = Map.groupBy(cells, ([, y]) => y)
+    return { text, gap: Math.max(...[...rows.values()].map(row => Math.min(...row.flatMap(([x, y]) => line.map(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y))))))) }
+  })
+}
+test.each(([
+  ['official class #27', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard{\n    -id : int\n    -name : string\n  }\n  class Bike{\n    -id : int\n    -name : string\n  }\n  Student "1" --o "1" IdCard : carries\n  Student "1" --o "1" Bike : rides', 6],
+  ['Class LR cardinality at a left face', 'classDiagram\n  direction LR\n  Customer "1" --> "*" Ticket : buys', 3],
+  ['official requirement #5', 'requirementDiagram\n\ndirection LR\n\nrequirement test_req {\n    id: 1\n    text: the test text.\n    risk: high\n    verifymethod: test\n}\n\nelement test_entity {\n    type: simulation\n}\n\ntest_entity - satisfies -> test_req', 1],
+  ['Swimlane hand-off within one step (TrekLink, reduced)', 'swimlane-beta TB\n  subgraph system["System"]\n    s1[Asset check]\n  end\n  subgraph staff["TrekLink Staff"]\n    t1[Confirm asset]\n  end\n  subgraph manager["Organization Manager"]\n    m1[Book]\n  end\n  m1 -->|create request| t1\n  t1 --> s1', 1],
+  ['Swimlane LR hand-off within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0', 1],
+  ['C4 wrapped caption left of its run (mermaid-v13 #1177)', 'C4Container\nSystem_Ext(mail, "E-Mail")\nPerson(customer, "Customer")\nContainer_Boundary(c1, "Internet Banking") {\n  Container(spa, "Single-Page App", "JavaScript, Angular", "Provides all the Internet banking functionality to customers via their web browser")\n  Container_Ext(mobile_app, "Mobile App", "C#, Xamarin", "Provides a limited subset of the Internet banking functionality to customers via their mobile device")\n  Container(web_app, "Web Application", "Java, Spring MVC", "Delivers the static content and the Internet banking SPA")\n  ContainerDb(database, "Database", "SQL Database", "Stores user registration information, hashed auth credentials, access logs, etc.")\n  ContainerDb_Ext(backend_api, "API Application", "Java, Docker Container", "Provides Internet banking functionality via API")\n}\nSystem_Ext(banking_system, "Mainframe Banking System", "Stores all of the core banking information about customers, accounts, transactions, etc.")\nRel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")\nRel(backend_api, banking_system, "Uses", "sync/async, XML/HTTPS")', 2],
+  ['Swimlane LR reciprocal hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1', 2],
+  ['Swimlane LR three captioned hand-offs within one step', 'swimlane-beta LR\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1', 3],
+  ['Swimlane RL four captioned hand-offs within one step', 'swimlane-beta RL\nsubgraph L0\n  n0[Node 0]\nend\nsubgraph L1\n  n1[Node 1]\nend\nn1 -->|is composed of| n0\nn0 -->|feeds| n1\nn0 -->|checks| n1\nn1 -->|reports to| n0', 4],
+  ...SWIMLANE_TALL_MIDDLE_CAPTIONS.map(([name, source, texts]) => [name, source, texts] as const),
+] as const).flatMap(([name, source, texts]) => [false, true].map(useAscii => [name, useAscii, source, texts] as const)))('%s seats each relationship text beside its own line (ASCII=%s)', (_name, useAscii, source, texts) => {
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+  expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  const gaps = relationshipTextGaps(terminalDocumentOf(result)!)
+  expect(gaps).toHaveLength(texts)
+  expect(gaps.filter(({ gap }) => gap > 2)).toEqual([])
 })

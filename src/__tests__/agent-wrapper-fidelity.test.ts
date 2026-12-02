@@ -235,10 +235,19 @@ describe('wrapper fidelity (1C): a parsed or edited diagram renders under its wr
   })
 
   test('verify refuses a parsed diagram whose wrapper render refuses', () => {
+    const styled = parseMermaid('%%{init: {"themeVariables": {"primaryColor": "notacolor"}}}%%\nflowchart LR\n  A --> B')
+    if (!styled.ok) throw new Error('parse failed')
+    expect(() => renderMermaidSVG(styled.value)).toThrow(/primaryColor/)
+    expect(verifyMermaid(styled.value).warnings.map(w => w.code)).toContain('RENDER_FAILED')
+  })
+
+  test('a parsed diagram whose wrapper carries raw themeCSS draws without it and verify names it', () => {
     const styled = parseMermaid('%%{init: {"themeCSS": ".node rect { fill: red }"}}%%\nflowchart LR\n  A --> B')
     if (!styled.ok) throw new Error('parse failed')
-    expect(() => renderMermaidSVG(styled.value)).toThrow(/themeCSS/)
-    expect(verifyMermaid(styled.value).warnings.map(w => w.code)).toContain('RENDER_FAILED')
+    expect(renderMermaidSVG(styled.value)).toBe(renderMermaidSVG('flowchart LR\n  A --> B'))
+    const codes = verifyMermaid(styled.value).warnings.map(w => `${w.code}:${'field' in w ? w.field : ''}`)
+    expect(codes).toContain('INEFFECTIVE_CONFIG:themeCSS')
+    expect(codes).not.toContain('RENDER_FAILED:')
   })
 })
 

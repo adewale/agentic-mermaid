@@ -76,9 +76,22 @@ export interface MermaidNode {
   icon?: string
   /** Authored image URL retained as inert data; the renderer never fetches it. */
   image?: string
+  /** The area an image or icon node reserves for its media beside its label. */
+  imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
   /** Safe inert interaction metadata; callbacks and unsafe schemes never enter SVG. */
   href?: string
+}
+
+/** Mermaid `img` node metadata as it shapes the node: the picture's area in
+ *  pixels (`w`/`h`), which side of it the label sits on (`pos`: `t` puts the
+ *  label above the picture, `b` below), and whether a drawn picture keeps its
+ *  aspect ratio inside that area (`constraint`). */
+export interface FlowchartImageFrame {
+  width: number
+  height: number
+  pos: 't' | 'b'
+  constraint: 'on' | 'off'
 }
 
 export type NodeShape =
@@ -257,6 +270,7 @@ export interface PositionedNode {
   classNames?: string[]
   icon?: string
   image?: string
+  imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
   href?: string
 }
@@ -468,6 +482,15 @@ export interface PositionedGroup {
   /** Authored direct leaf ownership, retained independently of geometry. */
   nodeIds?: string[]
   headerHeight?: number
+  /** A title band down one side of the frame, `width` wide and the frame's
+   *  height, in place of one across its top (`headerHeight` is then 0):
+   *  Swimlane lanes of a horizontal flow title their leading edge. */
+  sideHeader?: { readonly side: 'left' | 'right'; readonly width: number }
+  /** Swimlane lanes only: the lanes tile one pool frame, each outlining its
+   *  leading edge, its sides and its title band's inner edge. `openSide`
+   *  names the far edge a lane leaves to the next lane, which outlines it as
+   *  their one shared divider; the pool's last lane has none. */
+  poolLane?: { readonly openSide?: 'bottom' | 'right' }
   /** @internal Retained family placement request; absent on ordinary graphs. */
   headerMinHeight?: number
   labelBlock?: PixelTextBlock

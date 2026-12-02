@@ -155,7 +155,7 @@ style A font-family:Missing Font\, Inter`
     }
     const cjk = 'flowchart TB\nA[漢字漢字 漢字漢字] --> B[Done]\nstyle A font-family:monospace'
     const warnings: Array<{ code: string }> = []
-    const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, onWarning: warning => warnings.push(warning) })
+    const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) })
     expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PNG_FONT_COVERAGE' })]))
     expect(output.receipt.layoutCertification).toMatchObject({ status: 'passed' })
   })

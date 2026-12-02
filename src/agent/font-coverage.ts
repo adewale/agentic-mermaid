@@ -1,64 +1,357 @@
-// Node-only font discovery for explicitly caller-supplied directories.
-// Bundled resources enter through verified byte snapshots instead; this module
-// must never scan the package font directory as an implicit source of truth.
+// Node-only font discovery for caller-supplied and installed system font
+// directories. Bundled resources enter through verified byte snapshots
+// instead; this module must never scan the package font directory as an
+// implicit source of truth.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { decodeXML } from 'entities'
 import {
-  findUncoveredScriptsFromBuffers,
+  findUncoveredScriptsFromFaceTiers,
+  parseCompactCoverageFaces,
+  parseCoverageFaces,
+  selectFallbackCandidates,
+  type CoverageFace,
+  type CoverageFaceTiers,
+  type FallbackCandidate,
   type UncoveredScript,
 } from './font-coverage-core.ts'
+import type { PngSystemFontPolicy } from '../png-contract.ts'
 
-const FONT_EXT = /\.(ttf|otf|ttc|otc)$/i
+// fontdb 0.14.1 (inside resvg-js 2.6.2) loads exactly these extensions.
+const FONT_EXTENSIONS = new Set(['ttf', 'ttc', 'TTF', 'TTC', 'otf', 'otc', 'OTF', 'OTC'])
 
-function fontFilesUnder(directory: string, depth = 4): string[] {
-  if (depth < 0) return []
+/** Mirror fontdb's recursive directory scan; symlinks are followed. */
+function fontFilesUnder(directory: string, files: string[] = [], visited = new Set<string>()): string[] {
+  let real: string
   let entries: string[]
   try {
+    real = realpathSync(directory)
+    if (visited.has(real)) return files
+    visited.add(real)
     entries = readdirSync(directory).sort()
   } catch {
-    return []
+    return files
   }
-
-  const files: string[] = []
   for (const entry of entries) {
     const path = join(directory, entry)
     try {
       const stat = statSync(path)
-      if (stat.isDirectory()) files.push(...fontFilesUnder(path, depth - 1))
-      else if (FONT_EXT.test(entry)) files.push(path)
+      if (stat.isFile()) {
+        const dot = entry.lastIndexOf('.')
+        if (dot > 0 && FONT_EXTENSIONS.has(entry.slice(dot + 1))) files.push(path)
+      } else if (stat.isDirectory()) {
+        fontFilesUnder(path, files, visited)
+      }
     } catch {
-      // A missing or unreadable caller file contributes no coverage.
+      // A missing or unreadable file contributes no coverage.
     }
   }
   return files
 }
 
-function fontBuffersUnder(directories: readonly string[]): Uint8Array[] {
-  const buffers: Uint8Array[] = []
-  for (const directory of directories) {
-    for (const file of fontFilesUnder(directory)) {
-      try {
-        buffers.push(new Uint8Array(readFileSync(file)))
-      } catch {
-        // A missing or unreadable caller file contributes no coverage.
+const TTCF = 0x74746366
+// Coverage reads only the font directory and these tables; glyph outlines
+// themselves are never needed.
+const COVERAGE_TABLES = new Set([0x636d6170, 0x68656164, 0x6d617870, 0x6c6f6361]) // cmap head maxp loca
+const MAX_SFNT_ENTRIES = 4096
+
+/**
+ * Read the regions coverage parsing touches into an otherwise untouched,
+ * file-sized buffer. Large system fonts (CJK, color emoji) cost kilobytes of
+ * I/O instead of their full size; the unread zero pages stay non-resident.
+ */
+function readCoverageRegions(path: string): Uint8Array {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const bytes = new Uint8Array(size)
+    const view = new DataView(bytes.buffer)
+    const fill = (offset: number, length: number): boolean => {
+      const end = Math.min(size, offset + length)
+      for (let at = offset; at < end;) {
+        const read = readSync(fd, bytes, at, end - at, at)
+        if (read <= 0) return false
+        at += read
+      }
+      return offset + length <= size
+    }
+    if (!fill(0, 12)) return bytes
+    const faces = view.getUint32(0) === TTCF ? Math.min(view.getUint32(8), MAX_SFNT_ENTRIES) : 0
+    if (faces > 0 && !fill(12, faces * 4)) return bytes
+    const bases = faces > 0 ? Array.from({ length: faces }, (_, index) => view.getUint32(12 + index * 4)) : [0]
+    for (const base of bases) {
+      if (!fill(base, 12)) continue
+      const tables = Math.min(view.getUint16(base + 4), MAX_SFNT_ENTRIES)
+      if (!fill(base + 12, tables * 16)) continue
+      for (let index = 0; index < tables; index++) {
+        const record = base + 12 + index * 16
+        if (COVERAGE_TABLES.has(view.getUint32(record))) fill(view.getUint32(record + 8), view.getUint32(record + 12))
       }
     }
+    return bytes
+  } finally {
+    closeSync(fd)
   }
-  return buffers
+}
+
+interface CachedFontFile { readonly identity: string; readonly faces: readonly CoverageFace[] }
+
+// Coverage is cached as compact scalar ranges keyed by file identity, so
+// repeated renders neither re-read font files nor retain their bytes.
+const fontFileCoverage = new Map<string, CachedFontFile>()
+
+function facesForFile(path: string): readonly CoverageFace[] {
+  try {
+    const stat = statSync(path)
+    const identity = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
+    const cached = fontFileCoverage.get(path)
+    if (cached?.identity === identity) return cached.faces
+    const faces = Object.freeze(parseCompactCoverageFaces(readCoverageRegions(path)))
+    fontFileCoverage.set(path, { identity, faces })
+    return faces
+  } catch {
+    return []
+  }
+}
+
+/** One fallback tier per directory, in the order the rasterizer loads them. */
+function tiersUnder(directories: readonly string[]): CoverageFaceTiers {
+  return directories.map(directory => fontFilesUnder(directory).flatMap(facesForFile))
+}
+
+const verifiedBufferFaces = new WeakMap<Uint8Array, readonly CoverageFace[]>()
+
+function facesForVerifiedBuffer(bytes: Uint8Array): readonly CoverageFace[] {
+  let faces = verifiedBufferFaces.get(bytes)
+  if (!faces) {
+    faces = Object.freeze(parseCoverageFaces(bytes))
+    verifiedBufferFaces.set(bytes, faces)
+  }
+  return faces
+}
+
+type Env = Readonly<Record<string, string | undefined>>
+
+function expandHome(path: string, home: string | undefined): string | undefined {
+  if (path !== '~' && !path.startsWith('~/')) return path
+  return home === undefined ? undefined : join(home, path.slice(1))
+}
+
+interface FontconfigState { dirs: string[]; readonly visiting: Set<string> }
+
+function xmlAttribute(attributes: string, name: string): string | undefined {
+  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attributes)
+  return match ? decodeXML(match[1] ?? match[2] ?? '') : undefined
 }
 
 /**
- * Determine glyph coverage from the exact verified bundled buffers plus fonts
- * in directories the caller explicitly opted into.
+ * Collect <dir> entries the way fontconfig-parser 0.5 does for fontdb:
+ * a default-prefixed relative path stays relative to the working directory
+ * (including `<include>conf.d</include>`), `xdg` prefixes XDG_DATA_HOME or
+ * XDG_CONFIG_HOME, `relative` resolves against the config file, and a
+ * leading `~` expands to HOME (or `/`).
  */
-export function findUncoveredScripts(
+function mergeFontconfig(file: string, state: FontconfigState, env: Env): boolean {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return false
+  }
+  if (!/<fontconfig\b/.test(text)) return false
+  const canonical = (() => { try { return realpathSync(file) } catch { return file } })()
+  if (state.visiting.has(canonical)) return true
+  state.visiting.add(canonical)
+  const home = env.HOME
+  // Rust's Path::join replaces the base when the joined path is absolute.
+  const under = (base: string, raw: string) => isAbsolute(raw) ? raw : join(base, raw)
+  const resolvePath = (raw: string, prefix: string | undefined, xdgVariable: string, xdgFallback: string): string => {
+    const path = prefix === 'xdg'
+      ? under(env[xdgVariable] ?? xdgFallback, raw)
+      : prefix === 'relative'
+        ? under(dirname(file), raw)
+        : prefix === 'cwd' ? under('.', raw) : raw
+    return expandHome(path, home ?? '/') ?? path
+  }
+  const body = text.replace(/<!--[\s\S]*?-->/g, '')
+  for (const match of body.matchAll(/<(dir|include)\b([^>]*)>([^<]*)<\/\1\s*>|<reset-dirs\s*\/>/g)) {
+    if (match[0].startsWith('<reset-dirs')) {
+      state.dirs = []
+      continue
+    }
+    const raw = decodeXML(match[3]!)
+    const prefix = xmlAttribute(match[2]!, 'prefix')
+    if (match[1] === 'dir') {
+      state.dirs.push(resolvePath(raw, prefix, 'XDG_DATA_HOME', '~/.local/share'))
+      continue
+    }
+    const expanded = expandHome(raw, home ?? '/') ?? raw
+    const target = isAbsolute(expanded) ? expanded : resolvePath(raw, prefix, 'XDG_CONFIG_HOME', '~/.config')
+    try {
+      const stat = statSync(target)
+      if (stat.isFile()) mergeFontconfig(target, state, env)
+      else if (stat.isDirectory()) {
+        for (const entry of readdirSync(target).sort()) mergeFontconfig(join(target, entry), state, env)
+      }
+    } catch {
+      // fontconfig-parser skips a missing include.
+    }
+  }
+  state.visiting.delete(canonical)
+  return true
+}
+
+/**
+ * The installed system font directories, as resvg-js 2.6.2's own fontdb
+ * system scan would find them, or undefined where that set cannot be
+ * reproduced. Mirrors fontdb 0.14.1's `load_system_fonts` with its fontconfig
+ * feature. System fallback faces are chosen from these directories.
+ */
+export function systemFontDirectories(platform: NodeJS.Platform = process.platform, env: Env = process.env): readonly string[] | undefined {
+  if (platform === 'win32') {
+    const dirs = ['C:\\Windows\\Fonts\\']
+    if (env.USERPROFILE !== undefined) {
+      dirs.push(join(env.USERPROFILE, 'AppData\\Local\\Microsoft\\Windows\\Fonts'))
+      dirs.push(join(env.USERPROFILE, 'AppData\\Roaming\\Microsoft\\Windows\\Fonts'))
+    }
+    return dirs
+  }
+  if (platform === 'darwin') {
+    const dirs = ['/Library/Fonts', '/System/Library/Fonts']
+    try {
+      for (const entry of readdirSync('/System/Library/AssetsV2').sort()) {
+        if (entry.startsWith('com_apple_MobileAsset_Font')) dirs.push(join('/System/Library/AssetsV2', entry))
+      }
+    } catch {
+      // Older macOS releases keep no downloadable font assets here.
+    }
+    dirs.push('/Network/Library/Fonts')
+    if (env.HOME !== undefined) dirs.push(join(env.HOME, 'Library/Fonts'))
+    return dirs
+  }
+  if (platform === 'android') return []
+  if (!['linux', 'freebsd', 'openbsd', 'netbsd', 'sunos', 'aix'].includes(platform)) return undefined
+  const state: FontconfigState = { dirs: [], visiting: new Set() }
+  if (env.FONTCONFIG_FILE !== undefined) {
+    mergeFontconfig(env.FONTCONFIG_FILE, state, env)
+  } else {
+    const configHome = env.XDG_CONFIG_HOME ?? (env.HOME === undefined ? undefined : join(env.HOME, '.config'))
+    const readGlobal = configHome === undefined || !mergeFontconfig(join(configHome, 'fontconfig/fonts.conf'), state, env)
+    if (readGlobal) mergeFontconfig('/etc/fonts/local.conf', state, env)
+    mergeFontconfig('/etc/fonts/fonts.conf', state, env)
+  }
+  return state.dirs.map(dir => resolve(dir))
+}
+
+export type SystemFontCoverage =
+  /** System fonts could draw text and the installed set was part of the check. */
+  | 'loaded'
+  /** Every installed font was loaded, but the set cannot be reproduced here. */
+  | 'unknown'
+  /** Fallback was allowed, but this platform's set cannot be enumerated, so none was used. */
+  | 'unavailable'
+  /** System fonts were disabled (`loadSystemFonts: false`). */
+  | 'not-loaded'
+
+export interface PngFontCoverage {
+  readonly uncovered: readonly UncoveredScript[]
+  readonly systemFonts: SystemFontCoverage
+  /** Uncovered scripts an installed system font would cover if fallback were allowed. */
+  readonly coveredBySystemFonts: ReadonlySet<string>
+  /** Installed system font files to load after the bundled and caller fonts, in order. */
+  readonly systemFontFiles: readonly string[]
+  /** Uncovered scripts an installed system font covers but could not be prepared to draw. */
+  readonly unpreparedBySystemFonts: ReadonlySet<string>
+}
+
+/** Every installed system font file, once, in the order fontdb scans them. */
+function systemFontCandidates(directories: readonly string[]): FallbackCandidate<string>[] {
+  const seen = new Set<string>()
+  const candidates: FallbackCandidate<string>[] = []
+  for (const directory of directories) {
+    for (const file of fontFilesUnder(directory)) {
+      let real: string
+      try {
+        real = realpathSync(file)
+      } catch {
+        continue
+      }
+      if (seen.has(real)) continue
+      seen.add(real)
+      const faces = facesForFile(real)
+      if (faces.length > 0) candidates.push({ key: real, faces })
+    }
+  }
+  return candidates
+}
+
+/**
+ * Determine glyph coverage from the exact verified bundled buffers and fonts
+ * in directories the caller opted into. Under the `fallback` policy, choose
+ * the installed system font files that draw what they leave uncovered. Those
+ * files are loaded after every bundled and caller face, so they only reach
+ * scalars no earlier face maps: text the bundled and caller faces cover
+ * renders as it would without them, and a render whose text they cover loads
+ * no system font at all. Under `all` the rasterizer loads every installed
+ * font itself, after the bundled and caller ones; each scanned directory is
+ * one fallback tier. Under `none` nothing is loaded, but the result still
+ * names the scripts an installed font would cover, so the warning can say so.
+ *
+ * `prepareSystemFile` makes a chosen file loadable and reports whether it
+ * could. A file it refuses is dropped and the choice is made again from the
+ * remaining files, so another installed file can still draw those scalars;
+ * what none can draw stays uncovered and is named in `unpreparedBySystemFonts`.
+ */
+export function assessPngFontCoverage(
   svg: string,
   callerFontDirectories: readonly string[],
   verifiedFontBuffers: readonly Uint8Array[],
-): UncoveredScript[] {
-  return findUncoveredScriptsFromBuffers(svg, [
-    ...verifiedFontBuffers,
-    ...fontBuffersUnder(callerFontDirectories),
-  ])
+  policy: PngSystemFontPolicy,
+  prepareSystemFile: (file: string) => boolean = () => true,
+): PngFontCoverage {
+  // Bundled files load first in a fixed order, then caller directories.
+  const loaded: CoverageFaceTiers = [
+    ...verifiedFontBuffers.flatMap(facesForVerifiedBuffer).map(face => [face]),
+    ...tiersUnder(callerFontDirectories),
+  ]
+  const uncovered = findUncoveredScriptsFromFaceTiers(svg, loaded)
+  const none: ReadonlySet<string> = new Set()
+  const systemFonts: SystemFontCoverage = policy === 'none' ? 'not-loaded' : 'loaded'
+  if (uncovered.length === 0) return { uncovered, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
+  const systemDirectories = systemFontDirectories()
+  if (systemDirectories === undefined) {
+    const unreproduced = policy === 'all' ? 'unknown' : policy === 'fallback' ? 'unavailable' : 'not-loaded'
+    return { uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
+  }
+  if (policy === 'all') {
+    const withAll = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...tiersUnder(systemDirectories)])
+    return { uncovered: withAll, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
+  }
+  const candidates = systemFontCandidates(systemDirectories)
+  const byFile = new Map(candidates.map(candidate => [candidate.key, candidate.faces]))
+  const tiersWith = (files: readonly string[]): CoverageFaceTiers => [...loaded, ...files.flatMap(file => byFile.get(file)!.map(face => [face]))]
+  const scriptsCoveredBy = (files: readonly string[], before: readonly UncoveredScript[]): ReadonlySet<string> => {
+    const stillUncovered = new Set(findUncoveredScriptsFromFaceTiers(svg, tiersWith(files)).map(entry => entry.script))
+    return new Set(before.map(entry => entry.script).filter(name => !stillUncovered.has(name)))
+  }
+  if (policy === 'none') {
+    const chosen = selectFallbackCandidates(svg, loaded, candidates)
+    return { uncovered, systemFonts, coveredBySystemFonts: scriptsCoveredBy(chosen, uncovered), systemFontFiles: [], unpreparedBySystemFonts: none }
+  }
+  // Each refusal removes one candidate, so this ends within candidates.length rounds.
+  const refused: string[] = []
+  let chosen = selectFallbackCandidates(svg, loaded, candidates)
+  for (let failed = chosen.filter(file => !prepareSystemFile(file)); failed.length > 0; failed = chosen.filter(file => !prepareSystemFile(file))) {
+    refused.push(...failed)
+    chosen = selectFallbackCandidates(svg, loaded, candidates.filter(candidate => !refused.includes(candidate.key)))
+  }
+  const withSystem = findUncoveredScriptsFromFaceTiers(svg, tiersWith(chosen))
+  return {
+    uncovered: withSystem,
+    systemFonts,
+    coveredBySystemFonts: none,
+    systemFontFiles: Object.freeze(chosen),
+    unpreparedBySystemFonts: refused.length === 0 ? none : scriptsCoveredBy([...chosen, ...refused], withSystem),
+  }
 }

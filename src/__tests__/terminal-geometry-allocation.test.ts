@@ -4,6 +4,7 @@ import { getPath } from '../ascii/pathfinder.ts'
 import { allocateBoxRoutes, paintBoxRoute, type BoxRoute } from '../ascii/class-like-layout.ts'
 import { TerminalDocument, type TerminalMarker } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
+import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalRoute } from '../ascii/terminal-route.ts'
 import { reserveGraphEdgeCapacity } from '../ascii/graph-capacity.ts'
@@ -192,6 +193,33 @@ test('an unarrowed Architecture face port connects to its card without inventing
   expect(document.cell(source.x, source.y)?.glyph).toBe('-')
   expect(document.cell(source.x, source.y)?.stroke?.mask).toBe(10)
   expect(document.cell(source.x + 1, source.y)?.owners.some(owner => owner.id === edge.id)).toBe(true)
+})
+
+// A face's allocated slots follow the side each route leaves to. A link
+// that passes an intermediate node goes round it on the outer slot, so the
+// direct links keep straight runs and nothing crosses (the
+// preserve_order_of_definition golden: B --> A took B's upper slot round C,
+// B --> C climbed across it into C and C --> A crossed it into A).
+test.each([
+  { name: 'preserve_order_of_definition', source: 'graph LR\nA\nB\nB --> A\nA --> A\nB --> C\nC --> A', straight: ['B->C', 'C->A'] },
+  { name: 'backlink_from_top', source: 'graph LR\nA --> B\nB --> C\nA --> C\nB --> D\nD --> C', straight: ['A->B', 'B->D', 'D->C'] },
+])('a link past an intermediate node takes the outer slot, crossing nothing ($name)', ({ source, straight }) => {
+  for (const useAscii of [false, true]) {
+    const { regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
+    const edges = regions.filter(region => region.kind === 'edge' && region.from !== region.to)
+    const cells = new Map(edges.map(edge => [edge.id, new Set((edge.ownedCellSpans ?? []).flatMap(span => Array.from({ length: span.end - span.start }, (_, i) => `${span.start + i},${span.row}`)))]))
+    const shared: string[] = []
+    for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+      const a = cells.get(edges[i]!.id)!, b = cells.get(edges[j]!.id)!
+      for (const cell of a) if (b.has(cell) && edges[i]!.from !== edges[j]!.from && edges[i]!.to !== edges[j]!.to) shared.push(`${edges[i]!.id} x ${edges[j]!.id} at ${cell}`)
+    }
+    expect(shared).toEqual([])
+    for (const id of straight) {
+      const [from, to] = id.split('->')
+      const edge = edges.find(region => region.from === from && region.to === to)!
+      expect(new Set((edge.ownedCellSpans ?? []).map(span => span.row)).size).toBe(1)
+    }
+  }
 })
 
 test.each(['LR', 'RL', 'TD', 'BT'] as const)('terminal escape capacity grows the trailing spacer, not an adjacent body (%s)', direction => {

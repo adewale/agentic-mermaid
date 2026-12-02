@@ -1,3 +1,4 @@
+import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 
@@ -9,8 +10,14 @@ export function timelineLexicalLines(lines: readonly string[]): string[] {
   return lines.map(line => toEntityMarkers(line.trimStart()))
 }
 
+/** A break ends one line and starts the next: the spaces an author leaves
+ * around it (`island.<br> The people`) are spacing in the source, not text
+ * that starts or ends a line, so a left-aligned card or a terminal line does
+ * not start one blank to the right. The blanks are the ones breakLineTags
+ * drops, so writeLineBreaks is the writer's inverse: a space beside a break
+ * is written `#32;`, and a tab stays, since no code spells one back. */
 export function normalizeTimelineBreaks(value: string): string {
-  return value.replace(/<br>/g, '\n')
+  return value.replace(/ *(?:<br>|\n) */g, '\n')
 }
 
 export function readTimelineText(value: string, role: TimelineTextRole): string {
@@ -30,7 +37,7 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   const reserved = '#&' + (nodeLabel ? ':<>' : '') + (role === 'accessibility' ? '{}' : '')
     + (value.includes('%%') || role === 'period' && value.startsWith('%') ? '%' : '')
   let text = nodeLabel
-    ? value.split('\n').map(line => encodeMermaidEntities(line, reserved)).join('<br>')
+    ? writeLineBreaks(value.split('\n').map(line => encodeMermaidEntities(line, reserved)).join('\n'), '<br>')
     : encodeMermaidEntities(value, reserved)
   // These tokens can start an INITIAL-state statement. Shield their first
   // character so the grammar sees one period token in every list position.

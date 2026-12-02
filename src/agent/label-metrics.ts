@@ -27,21 +27,25 @@ export type LabelEmphasis = 'markdown-lite' | 'plain' | 'literal'
  * an accented letter and a ZWJ emoji sequence each count as one character;
  * in a formatted label `<br/>` starts a new line and counts as zero.
  */
-export function labelDisplayLength(label: DisplayTextInput, emphasis: LabelEmphasis = 'markdown-lite'): number {
-  if (typeof label !== 'string') return longestLine(preparedDisplayTextValue(label))
+export function labelDisplayLength(label: DisplayTextInput, emphasis: LabelEmphasis = 'markdown-lite', wrapped = false): number {
+  if (typeof label !== 'string') return longestLine(preparedDisplayTextValue(label), wrapped)
   const decoded = decodeXML(label)
   const rendered = emphasis === 'literal'
     ? displayText(decoded, 'literal')
     : displayText(emphasis === 'plain' ? normalizePlainLabel(decoded) : normalizeBrTags(decoded))
-  return longestLine(rendered)
+  return longestLine(rendered, wrapped)
 }
 
-function longestLine(rendered: string): number {
-  return rendered.split('\n').reduce((max, line) => Math.max(max, graphemes(line).length), 0)
+/** A label its family wraps to its box (Timeline, Kanban) breaks at spaces,
+ * so only its longest unbroken word can run past the cap. */
+function longestLine(rendered: string, wrapped: boolean): number {
+  const pieces = wrapped ? rendered.split(/\s+/) : rendered.split('\n')
+  return pieces.reduce((max, piece) => Math.max(max, graphemes(piece).length), 0)
 }
 
-/** Build a LABEL_OVERFLOW warning when the rendered length exceeds the cap, else null. */
-export function labelOverflowWarning(target: string, text: DisplayTextInput, cap: number, emphasis?: LabelEmphasis): LayoutWarning | null {
-  const charCount = labelDisplayLength(text, emphasis)
+/** Build a LABEL_OVERFLOW warning when the rendered length exceeds the cap,
+ * else null. `wrapped` marks a label the family wraps to its box. */
+export function labelOverflowWarning(target: string, text: DisplayTextInput, cap: number, emphasis?: LabelEmphasis, wrapped = false): LayoutWarning | null {
+  const charCount = labelDisplayLength(text, emphasis, wrapped)
   return charCount > cap ? { code: 'LABEL_OVERFLOW', target, charCount, limit: cap } : null
 }

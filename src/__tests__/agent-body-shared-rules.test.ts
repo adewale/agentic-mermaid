@@ -12,6 +12,7 @@ import { parseRegisteredMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import type { AnyMutationOp } from '../agent/types.ts'
 import { verifyMermaid } from '../agent/verify.ts'
+import { sequenceDisplayText } from '../sequence/text.ts'
 
 const SOURCES = {
   pie: 'pie\n  title Pets\n  "Dogs" : 3\n  "Cats" : 2\n',
@@ -123,4 +124,37 @@ test('sankey reports LABEL_OVERFLOW once per distinct node label, in link order,
     { code: 'LABEL_OVERFLOW', target: 'BB', charCount: 2, limit: 1 },
     { code: 'LABEL_OVERFLOW', target: 'CC', charCount: 2, limit: 1 },
   ])
+})
+
+// A reader drops the spaces an author leaves beside a line break (breakLineTags).
+// A text holding such a space, typed or read from an entity code, must still
+// read back as itself: writers whose reader decodes entity codes spell the
+// space `#32;` (writeLineBreaks); Radar's title is drawn as written, so its
+// edit drops the space as reading would. A null edit writes the parsed source.
+describe('a space beside a line break survives writing and reading back', () => {
+  const read = (source: string) => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(parsed.error.map(e => e.message).join('; '))
+    return parsed.value
+  }
+  const message = (b: any) => sequenceDisplayText(b.messages[0].text, b.messages[0].textContent)
+  const note = (b: any) => { const n = b.statements.find((s: any) => s.kind === 'note'); return sequenceDisplayText(n.text, n.textContent) }
+  test.each([
+    ['C4 title', 'C4Context\n  title Alpha #32;<br/>#32;Beta\n  Person(a, "x")', null, (b: any) => b.title, 'Alpha  \n Beta'],
+    ['State label', 'stateDiagram-v2\n  X --> Y', { kind: 'set_state_label', id: 'X', label: 'a \nb' }, (b: any) => b.states.find((s: any) => s.id === 'X')?.label, 'a \nb'],
+    ['Timeline event', 'timeline\n  2020 : x', { kind: 'set_event_text', sectionIndex: 0, periodIndex: 0, eventIndex: 0, text: 'a \n b' }, (b: any) => b.sections[0].periods[0].events[0].text, 'a \n b'],
+    ['Timeline event with a tab', 'timeline\n  2020 : x', { kind: 'set_event_text', sectionIndex: 0, periodIndex: 0, eventIndex: 0, text: 'a\t\n\tb' }, (b: any) => b.sections[0].periods[0].events[0].text, 'a\t\n\tb'],
+    ['Sequence message', 'sequenceDiagram\n  A->>B: x', { kind: 'set_message_text', index: 0, text: 'a \n b' }, message, 'a \n b'],
+    ['Sequence note', 'sequenceDiagram\n  A->>B: x', { kind: 'add_note', position: 'over', actorIds: ['A'], text: 'a \nb' }, note, 'a \nb'],
+    ['Radar axis label', 'radar-beta\n  axis A,B,C\n  curve c{1,2,3}', { kind: 'set_axis_label', id: 'A', label: 'a \nb' }, (b: any) => b.axes[0].label, 'a \nb'],
+    ['Radar curve label', 'radar-beta\n  axis A,B,C\n  curve c{1,2,3}', { kind: 'set_curve_label', id: 'c', label: 'a\n b' }, (b: any) => b.curves[0].label, 'a\n b'],
+    ['Radar title', 'radar-beta\n  axis A,B,C\n  curve c{1,2,3}', { kind: 'set_title', title: 'a \nb' }, (b: any) => b.title, 'a\nb'],
+  ] as const)('%s', (_name, source, op, pick, expected) => {
+    const parsed = read(source)
+    const edited = op === null ? { ok: true as const, value: parsed } : mutate(parsed, op as unknown as AnyMutationOp)
+    expect(edited.ok, edited.ok ? '' : edited.error.message).toBe(true)
+    if (!edited.ok) return
+    expect(pick(edited.value.body)).toBe(expected)
+    expect(pick(read(serializeMermaid(edited.value)).body)).toBe(expected)
+  })
 })

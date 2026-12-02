@@ -7,6 +7,10 @@ export interface VennSubset {
   sets: string[]
   size: number
   label?: string
+  /** The source wrote no size: `size` is Mermaid's default, 10 for a set
+   * and 10 / n² for an overlap of n sets. Absent for a written size, even
+   * one equal to the default. */
+  defaultSize?: true
 }
 export interface VennText {
   sets: string[]

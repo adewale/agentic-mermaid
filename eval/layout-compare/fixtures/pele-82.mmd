@@ -1,0 +1,27 @@
+%% Real diagram from a user issue: https://github.com/obsidianmd/pele/issues/82
+flowchart LR
+    subgraph S["Sources"]
+        direction TB
+        s1[Files]
+        s2[Database]
+        s3[API]
+        s4[Events]
+    end
+    subgraph P["Processing"]
+        direction TB
+        p1[Validate]
+        p2[Transform]
+        p3[Aggregate]
+    end
+    subgraph O["Outputs"]
+        direction TB
+        o1[Dashboard]
+        o2[Report]
+    end
+    s1 --> p2
+    s2 --> p1
+    s3 --> p1
+    s4 --> p3
+    p1 --> o1
+    p2 --> o1
+    p3 --> o2

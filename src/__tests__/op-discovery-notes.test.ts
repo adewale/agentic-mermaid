@@ -1,6 +1,6 @@
 import { describeSdkPayload } from '../mcp/sdk-discovery.ts'
 // Discovery completion: op field-shapes now carry constraint/default NOTES the
-// mutator enforces (journey score 1..5, quadrant x/y 0..1, pie value > 0,
+// mutator enforces (journey score 1..5, quadrant x/y 0..1, pie value >= 0,
 // flowchart shape/edge defaults, xychart kind2 footgun), and the read-only
 // discovery helpers describeOps/opSignatures are reachable from Code Mode so a
 // script can look up an op's exact shape instead of guessing.
@@ -24,9 +24,9 @@ describe('op field notes (mutator-enforced constraints + omit-defaults)', () => 
     expect(noteOf('quadrant', 'add_point', 'y')).toBe('0..1')
     expect(noteOf('quadrant', 'move_point', 'x')).toBe('0..1')
   })
-  test('pie value is annotated positive', () => {
-    expect(noteOf('pie', 'add_slice', 'value')).toBe('> 0, finite')
-    expect(noteOf('pie', 'set_slice_value', 'value')).toBe('> 0, finite')
+  test('pie value is annotated non-negative', () => {
+    expect(noteOf('pie', 'add_slice', 'value')).toBe('>= 0, finite')
+    expect(noteOf('pie', 'set_slice_value', 'value')).toBe('>= 0, finite')
   })
   test('flowchart shape/edge carry their omit-defaults', () => {
     expect(noteOf('flowchart', 'add_node', 'shape')).toContain('default: rectangle')
@@ -46,7 +46,7 @@ describe('op field notes (mutator-enforced constraints + omit-defaults)', () => 
     const rows: Array<[Parameters<typeof buildChecked>[0], (value: number) => unknown[], number, number, RegExp]> = [
       ['journey', score => [{ kind: 'add_section', label: 'S' }, { kind: 'add_task', sectionIndex: 0, text: 'T', score }], 5, 6, /Journey score must be a finite number 1\.\.5/],
       ['quadrant', x => [{ kind: 'add_point', label: 'P', x, y: 0.5 }], 1, 1.5, /Quadrant point x must be a number in \[0, 1\]/],
-      ['pie', value => [{ kind: 'add_slice', label: 'A', value }], 2, 0, /Pie slice value must be a positive finite number/],
+      ['pie', value => [{ kind: 'add_slice', label: 'A', value }], 0, -1, /Pie slice value must be a finite number >= 0/],
     ]
     for (const [family, ops, inside, outside, diagnostic] of rows) {
       expect({ family, ok: buildChecked(family, ops(inside) as never).ok }).toEqual({ family, ok: true })

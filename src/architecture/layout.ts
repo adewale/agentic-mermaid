@@ -228,6 +228,7 @@ export function layoutArchitectureDiagram(
       const extent = memberExtentX(group, services, junctions)
       return [group.id, extent ? { left: extent.left - group.x, right: group.x + group.width - extent.right } : undefined] as const
     }))
+    const labelPadding = typography.groupLabelPaddingX ?? DEFAULT_ARCHITECTURE_VISUAL.groupLabelPaddingX
     const sideConstraintsChanged = applyArchitectureSideConstraints(
       diagram,
       services,
@@ -240,6 +241,7 @@ export function layoutArchitectureDiagram(
       serviceBounds,
       junctionBounds,
       edgeText,
+      labelPadding,
       reservedHeaderPadding,
     )
     if (sideConstraintsChanged) {
@@ -250,10 +252,10 @@ export function layoutArchitectureDiagram(
       // together kept its old width as empty space at one side. Trim it back
       // to its members and placement's side padding, never narrower than its
       // title.
-      const labelPadding = typography.groupLabelPaddingX ?? DEFAULT_ARCHITECTURE_VISUAL.groupLabelPaddingX
       trimGroupSides(groups, services, junctions, sidePadding, group =>
         (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : labelPadding) + (group.labelBlock?.width ?? 0) + labelPadding)
     }
+    const titlesMoved = clearGroupTitlesOverTopContacts(diagram, groups, flatGroups, services, junctions, servicesById, labelPadding, reservedHeaderPadding)
 
     if (diagram.alignments.length) {
       // Side ordering and container cleanup must preserve every fixed-axis
@@ -269,6 +271,44 @@ export function layoutArchitectureDiagram(
       if (alignmentFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-alignments', violations: alignmentFailures }])
     }
 
+    // Relations from different sources arriving on one side of one service
+    // each take their own contact along that side, in the order of their
+    // sources, so a reader can follow each back (mermaid#6194: six
+    // bidirectional relations into vCenter's right side drew one trunk).
+    // Relations leaving one contact fan out from it and keep sharing it, as
+    // does a side too short for a contact pitch each.
+    const spread: Array<{ source?: number; target?: number }> = diagram.edges.map(() => ({}))
+    const sharedSides = new Map<string, Array<{ index: number; end: 'source' | 'target' }>>()
+    diagram.edges.forEach((edge, index) => {
+      if (edge.source.id === edge.target.id) return
+      for (const end of ['target'] as const) {
+        const endpoint = edge[end]
+        if (endpoint.boundary === 'group' || !serviceBounds.has(endpoint.id)) continue
+        const key = `${endpoint.id}:${endpoint.side}`
+        sharedSides.set(key, [...sharedSides.get(key) ?? [], { index, end }])
+      }
+    })
+    for (const members of sharedSides.values()) {
+      if (new Set(members.map(member => diagram.edges[member.index]!.source.id)).size < 2) continue
+      const { index, end } = members[0]!, endpoint = diagram.edges[index]![end], bounds = serviceBounds.get(endpoint.id)!
+      const vertical = endpoint.side === 'L' || endpoint.side === 'R', axis = vertical ? 'y' : 'x'
+      const lo = vertical ? bounds.y : bounds.x, length = vertical ? bounds.height : bounds.width
+      const min = lo + SPREAD_CONTACT_MARGIN, max = lo + length - SPREAD_CONTACT_MARGIN
+      if ((members.length - 1) * SPREAD_CONTACT_PITCH > max - min) continue
+      // Each contact sits facing its other end where it can, a pitch from its
+      // neighbours: a relation straight across keeps its straight run.
+      const far = (member: { index: number; end: 'source' | 'target' }): number => {
+        const other = diagram.edges[member.index]![member.end === 'source' ? 'target' : 'source']
+        const box = serviceBounds.get(other.id) ?? junctionBounds.get(other.id)
+        return box ? box[axis] + (vertical ? box.height : box.width) / 2 : lo + length / 2
+      }
+      const ordered = members.toSorted((a, b) => far(a) - far(b) || a.index - b.index)
+      const at = ordered.map(member => Math.min(max, Math.max(min, far(member))))
+      for (let rank = 1; rank < at.length; rank++) at[rank] = Math.max(at[rank]!, at[rank - 1]! + SPREAD_CONTACT_PITCH)
+      for (let rank = at.length - 1; rank >= 0; rank--) at[rank] = Math.min(at[rank]!, rank + 1 < at.length ? at[rank + 1]! - SPREAD_CONTACT_PITCH : max)
+      ordered.forEach((member, rank) => { spread[member.index]![member.end] = at[rank] })
+    }
+    const spreadSide = (end: ArchitectureEndpoint): boolean => diagram.edges.some((edge, index) => edge.target === end && spread[index]!.target !== undefined)
     const routeOnce = (drawnFor: (index: number) => readonly Point[][], apartFor: (index: number, routed: readonly PositionedArchitectureEdge[]) => readonly Point[][] = () => []) => diagram.edges.reduce<PositionedArchitectureEdge[]>((routed, edge, index) => (routed.push(
       routeArchitectureEdge(
         edge,
@@ -281,7 +321,9 @@ export function layoutArchitectureDiagram(
         { start: edge.hasArrowStart ? architectureMarkerTerminal('architecture-arrow-start', typography.edgeLineWidth, 'start') : 0, end: edge.hasArrowEnd ? architectureMarkerTerminal('architecture-arrow-end', typography.edgeLineWidth, 'end') : 0 },
         typography.edgeBendRadius,
         drawnFor(index),
+        labelPadding,
         apartFor(index, routed),
+        spread[index],
       )), routed), [])
     // A detour should not cross the other relations. Route once without them,
     // then route again knowing every other relation's route: only detours
@@ -299,13 +341,62 @@ export function layoutArchitectureDiagram(
       const others = first.map(edge => edge.points)
       const contact = (end: ArchitectureEndpoint): string => `${end.boundary ?? 'item'}:${end.id}:${end.side}`
       const sharesContact = (a: ArchitectureDiagram['edges'][number], b: ArchitectureDiagram['edges'][number]): boolean =>
-        [a.source, a.target].some(end => [b.source, b.target].some(other => contact(end) === contact(other)))
+        [a.source, a.target].some(end => !spreadSide(end) && [b.source, b.target].some(other => contact(end) === contact(other)))
       const pass = (others: readonly Point[][]) => routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
         routed.filter((_, other) => !sharesContact(diagram.edges[index]!, diagram.edges[other]!)).map(edge => edge.points))
       const second = pass(others)
       return pass(second.map(edge => edge.points))
     }
-    const edges = routeEdges()
+    let edges = routeEdges()
+    // A side whose spread contacts leave an arrival more than its one turn
+    // (no lane for it beside its neighbours, so it detours: mermaid#6194's
+    // iscsiHead --> veeam in status-dashboard), or two arrivals on one line
+    // (cnode1 and cnode6 in chalkboard), keeps its one shared contact.
+    const runsTogether = (a: Point[], b: Point[]): boolean => a.some((p, i) => i > 0 && b.some((q, k) => {
+      if (k === 0) return false
+      const p0 = a[i - 1]!, q0 = b[k - 1]!
+      const vertical = p0.x === p.x && q0.x === q.x && p.x === q.x, horizontal = p0.y === p.y && q0.y === q.y && p.y === q.y
+      if (!vertical && !horizontal) return false
+      const axis = vertical ? 'y' : 'x'
+      return Math.min(Math.max(p0[axis], p[axis]), Math.max(q0[axis], q[axis])) - Math.max(Math.min(p0[axis], p[axis]), Math.min(q0[axis], q[axis])) > ROUTE_EPSILON
+    }))
+    let respread = false
+    for (const members of sharedSides.values()) {
+      const moved = members.filter(member => spread[member.index]!.target !== undefined)
+      if (!moved.some((member, i) => edges[member.index]!.points.length > 4 || moved.slice(i + 1).some(other => runsTogether(edges[member.index]!.points, edges[other.index]!.points)))) continue
+      for (const member of members) delete spread[member.index]!.target
+      respread = true
+    }
+    if (respread) edges = routeEdges()
+    // Two arrivals at spread contacts of one side that each turn once onto
+    // their contact cross when the router laid their lanes out of nesting
+    // order (mermaid#6194 in accessible-high-contrast). Swapping the two
+    // lanes, when that removes their crossing and adds none elsewhere,
+    // nests them.
+    const lanePair = (a: Point[], b: Point[]): boolean => a.length === 4 && b.length === 4
+      && a[1]!.y === a[0]!.y && a[2]!.y === a[3]!.y && a[1]!.x === a[2]!.x && b[1]!.y === b[0]!.y && b[2]!.y === b[3]!.y && b[1]!.x === b[2]!.x
+    const swapped = (a: Point[], x: number): Point[] => [a[0]!, { x, y: a[1]!.y }, { x, y: a[2]!.y }, a[3]!]
+    for (const members of sharedSides.values()) for (const [i, first] of members.entries()) for (const second of members.slice(i + 1)) {
+      const a = edges[first.index]!, b = edges[second.index]!
+      if (spread[first.index]!.target === undefined || spread[second.index]!.target === undefined || !lanePair(a.points, b.points)) continue
+      const routes = edges.map(edge => ({ points: edge.points })), involved = new Set([first.index, second.index])
+      const before = countPolylineCrossings(routes, involved)
+      if (before === 0) continue
+      const pa = swapped(a.points, b.points[1]!.x), pb = swapped(b.points, a.points[1]!.x)
+      routes[first.index] = { points: pa }; routes[second.index] = { points: pb }
+      if (countPolylineCrossings(routes, involved) >= before) continue
+      // Each swapped lane clears what the router keeps the route clear of.
+      const clear = (index: number, points: Point[]): boolean => {
+        const edge = diagram.edges[index]!
+        return routeClearsObstacles(points, architectureRouteObstacles(edge, servicesById, flatGroups, services, junctionBounds, labelPadding))
+          && !runsAlongFrame(points, ancestorFrameLines(edge, servicesById, flatGroups, junctionBounds))
+      }
+      if (!clear(first.index, pa) || !clear(second.index, pb)) continue
+      if (edges.some((edge, index) => !involved.has(index) && (runsTogether(pa, edge.points) || runsTogether(pb, edge.points)))) continue
+      a.points = pa; b.points = pb
+      if (a.labelPosition) a.labelPosition = edgeMidpoint(pa)
+      if (b.labelPosition) b.labelPosition = edgeMidpoint(pb)
+    }
     edges.forEach((edge, index) => { edge.labelBlock = edgeText[index] })
     separateEdgeLabels(edges, services, metrics)
 
@@ -317,7 +408,7 @@ export function layoutArchitectureDiagram(
     const titleHeight = titleBlock ? titleBlock.height - (titleBlock.lineHeight - titleBlock.fontSize) : 0
     let width = positioned.width
     let height = positioned.height
-    if (diagram.alignments.length > 0 || sideConstraintsChanged) {
+    if (diagram.alignments.length > 0 || sideConstraintsChanged || titlesMoved) {
       // Alignment may collapse several old ranks into one; derive the canvas
       // from post-constraint geometry instead of retaining ELK's stale extent.
       // That holds for the top and left margins too: lining units up can move
@@ -424,16 +515,19 @@ export function layoutArchitectureDiagram(
     }
     // Route proposals are checked again after all side constraints, slot moves
     // and title translations, against the actual final family header geometry.
-    const headers = [...flatGroups.values()].flatMap(group => {
-      const header = architectureHeaderObstacle(group)
-      return header ? [header] : []
+    // A route may cross the band of a group it enters or leaves edge to edge
+    // beside the title, and no other header (graph-group-header.ts).
+    const headerFailures = edges.flatMap(edge => {
+      const crossed = groupsEdgeEntersOrLeaves(edge, servicesById, flatGroups, junctionBounds)
+      return [...flatGroups.values()]
+        .filter(group => !routeClearsObstacles(edge.points, architectureHeaderObstacles(group, crossed.has(group.id), labelPadding)))
+        .map(group => `edge ${edge.source.id}->${edge.target.id}: crosses group ${group.id} header`)
     })
-    const headerFailures = edges.flatMap(edge => headers
-      .filter(header => !routeClearsObstacles(edge.points, [header]))
-      .map(header => `edge ${edge.source.id}->${edge.target.id}: crosses group ${header.id} header`))
-    if (reservedHeaderPadding !== undefined) for (const group of flatGroups.values()) {
+    // Members sit below the band (and an explicit header minimum's padding):
+    // a route may cross a band, a member never covers one.
+    for (const group of flatGroups.values()) {
       const children = [...group.children, ...services.filter(service => service.parentId === group.id), ...junctions.filter(junction => junction.parentId === group.id)]
-      for (const child of children) if (child.y < group.y + group.headerHeight! + reservedHeaderPadding) headerFailures.push(`group ${group.id}: child ${child.id} lacks reserved header clearance`)
+      for (const child of children) if (child.y < group.y + group.headerHeight! + (reservedHeaderPadding ?? 0) - ROUTE_EPSILON) headerFailures.push(`group ${group.id}: child ${child.id} lacks reserved header clearance`)
     }
     if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
     return {
@@ -671,6 +765,7 @@ function applyArchitectureSideConstraints(
   positionedServices: Map<string, Bounds>,
   positionedJunctions: Map<string, Bounds>,
   edgeLabels: readonly ({ width: number; height: number } | undefined)[],
+  labelPadding: number,
   reservedHeaderPadding?: number,
 ): boolean {
   let changed = false
@@ -1116,11 +1211,14 @@ function applyArchitectureSideConstraints(
     const run = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
     const enters = (box: Bounds): boolean => run.x < box.x + box.width - ROUTE_EPSILON && run.x + run.width > box.x + ROUTE_EPSILON
       && run.y < box.y + box.height - ROUTE_EPSILON && run.y + run.height > box.y + ROUTE_EPSILON
-    const ends = new Set([...itemPath(edge.source.id) ?? [], ...itemPath(edge.target.id) ?? []])
+    const sourcePath = new Set(itemPath(edge.source.id) ?? []), targetPath = new Set(itemPath(edge.target.id) ?? [])
     for (const item of [...positionedServices.values(), ...positionedJunctions.values()]) if (item !== source && item !== target && enters(item)) return false
     for (const group of groups.values()) {
-      const own = ends.has(unitKey('group', group.id))
-      if (enters(own ? { ...group, height: group.headerHeight ?? 0 } : group)) return false
+      const inSource = sourcePath.has(unitKey('group', group.id)), inTarget = targetPath.has(unitKey('group', group.id))
+      const band = { ...group, height: group.headerHeight ?? 0 }
+      // A run entering or leaving the group crosses its band beside the title.
+      const blocking = !inSource && !inTarget ? group : inSource !== inTarget && run.width <= ROUTE_EPSILON ? { ...band, width: titleClearX(group, labelPadding) - group.x } : band
+      if (enters(blocking)) return false
     }
     return true
   }
@@ -1156,7 +1254,7 @@ function applyArchitectureSideConstraints(
     if (from === undefined || to === undefined || Math.abs(from - to) <= ROUTE_EPSILON) continue
     const siblings = siblingKeysFor(parentId)
     const parent = parentId ? groups.get(parentId) : undefined
-    const topPadding = reservedHeaderPadding === undefined ? GROUP_EDGE_PAD : (parent?.headerHeight ?? 0) + reservedHeaderPadding
+    const topPadding = reservedHeaderPadding === undefined ? Math.max(GROUP_EDGE_PAD, (parent?.headerHeight ?? 0) + ROUTE_CLEARANCE) : (parent?.headerHeight ?? 0) + reservedHeaderPadding
     const faces = constraints.filter(constraint => constraint.axis === axis && constraint.parentId === parentId)
     const holds = (constraint: ArchitectureSideConstraint): boolean => {
       const before = unitBounds(constraint.before), after = unitBounds(constraint.after)
@@ -1323,10 +1421,11 @@ function expandSingleGroup(
   // The graph projection can seat a wider member flush against (or poking past)
   // the group box on same-side edge patterns; padding every member edge keeps
   // each service fully inside the drawable interior instead of drawn onto the
-  // group border (#90). The graph engine already reserves the header strip, so
-  // the padded top never rises above group.y and the header stays clear.
+  // group border (#90). The graph engine reserves the header strip, but a
+  // member moved up after it (a side constraint) keeps a route clearance below
+  // the band: members never cover the header.
   const minX = Math.min(group.x, ...childBounds.map(child => child.x - GROUP_EDGE_PAD))
-  const topPadding = reservedHeaderPadding === undefined ? GROUP_EDGE_PAD : group.headerHeight! + reservedHeaderPadding
+  const topPadding = reservedHeaderPadding === undefined ? Math.max(GROUP_EDGE_PAD, (group.headerHeight ?? 0) + ROUTE_CLEARANCE) : group.headerHeight! + reservedHeaderPadding
   const minY = Math.min(group.y, ...childBounds.map(child => child.y - topPadding))
   const maxX = Math.max(group.x + group.width, ...childBounds.map(child => child.x + child.width + GROUP_EDGE_PAD))
   const maxY = refitAfterAlignment
@@ -1340,6 +1439,73 @@ function expandSingleGroup(
   return group
 }
 
+/**
+ * A route from a top contact leaves each group that holds only its end
+ * straight up across that group's header band, which it may cross beside the
+ * title (architectureHeaderObstacles). Where the contact's line runs under a
+ * title, widen the frame to the left so the title moves off that line, when
+ * the frame and the ancestors that grow to hold it stay clear of every other
+ * unit. Returns whether any frame moved.
+ */
+function clearGroupTitlesOverTopContacts(
+  diagram: ArchitectureDiagram,
+  roots: PositionedArchitectureGroup[],
+  groups: Map<string, PositionedArchitectureGroup>,
+  services: PositionedArchitectureService[],
+  junctions: PositionedArchitectureJunction[],
+  servicesById: Map<string, ArchitectureService>,
+  labelPadding: number,
+  reservedHeaderPadding?: number,
+): boolean {
+  const junctionsById = new Map(junctions.map(junction => [junction.id, junction]))
+  const items = new Map<string, Bounds>([...services, ...junctions].map(item => [item.id, item]))
+  const ancestors = (id: string | undefined): string[] => {
+    const result: string[] = []
+    for (let current = id; current && !result.includes(current); current = groups.get(current)?.parentId) result.push(current)
+    return result
+  }
+  const within = (group: PositionedArchitectureGroup, parentId: string | undefined) => ancestors(parentId).includes(group.id)
+  let moved = false
+  for (let pass = 0; pass <= groups.size; pass++) {
+    let changed = false
+    for (const edge of diagram.edges) {
+      const crossed = groupsEdgeEntersOrLeaves(edge, servicesById, groups, junctionsById)
+      for (const end of [edge.source, edge.target]) {
+        const item = items.get(end.id)
+        if (end.boundary === 'group' || end.side !== 'T' || !item) continue
+        const line = item.x + item.width / 2
+        for (const id of ancestors(servicesById.get(end.id)?.parentId ?? junctionsById.get(end.id)?.parentId)) {
+          const group = groups.get(id)!
+          const shift = titleClearX(group, labelPadding) - line
+          if (!crossed.has(id) || !(group.headerHeight! > 0) || shift <= ROUTE_EPSILON) continue
+          // The strips this frame and each ancestor would grow by, and every
+          // unit outside the grown frame they must keep a frame pad from.
+          let left = group.x - shift, clear = true
+          for (const owner of ancestors(id)) {
+            const frame = groups.get(owner)!
+            if (owner !== id) left = Math.min(frame.x, left - GROUP_EDGE_PAD)
+            if (left >= frame.x - ROUTE_EPSILON) break
+            const strip = { x: left - GROUP_EDGE_PAD, y: frame.y, width: frame.x - left + GROUP_EDGE_PAD, height: frame.height }
+            const overlaps = (box: Bounds) => box.x < strip.x + strip.width && box.x + box.width > strip.x && box.y < strip.y + strip.height && box.y + box.height > strip.y
+            const outside = [
+              ...[...services, ...junctions].filter(unit => !within(frame, unit.parentId)),
+              ...[...groups.values()].filter(other => other.id !== owner && !within(frame, other.parentId) && !ancestors(owner).includes(other.id)),
+            ]
+            if (outside.some(overlaps)) { clear = false; break }
+          }
+          if (!clear) continue
+          group.width += shift
+          group.x -= shift
+          expandGroupBounds(roots, services, junctions, false, reservedHeaderPadding)
+          changed = moved = true
+        }
+      }
+    }
+    if (!changed) break
+  }
+  return moved
+}
+
 function routeArchitectureEdge(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
@@ -1351,9 +1517,12 @@ function routeArchitectureEdge(
   terminal: { start: number; end: number },
   radius: number,
   drawn: readonly Point[][],
+  labelPadding: number,
   apart: readonly Point[][] = [],
+  spread: { source?: number; target?: number } = {},
 ): PositionedArchitectureEdge {
-  const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById)
+  const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById, labelPadding)
+  const strips = titleStrips(groups, services, junctionsById)
   const groupFrames = ancestorFrameLines(edge, servicesById, groups, junctionsById)
   const cardFrames = [edge.source.id, edge.target.id].flatMap(id => { const card = serviceBounds.get(id); return card ? boxLines(card) : [] })
   // Other relations' ink this route must not run on or beside: drawn on top
@@ -1370,6 +1539,13 @@ function routeArchitectureEdge(
   const routeFrom = (along: { source?: number; target?: number }) => {
     const source = resolveEndpoint(edge.source, servicesById, serviceBounds, junctionBounds, groups, terminal.start ? terminal.start + radius : 0, along.source)
     const target = resolveEndpoint(edge.target, servicesById, serviceBounds, junctionBounds, groups, terminal.end ? terminal.end + radius : 0, along.target)
+    // Facing contacts that alignment put on one line up to rounding (a card
+    // centre is not always representable exactly) draw a hairline jog where a
+    // straight run belongs: the target contact takes the source's line.
+    if (OPPOSITE_SIDE[edge.source.side] === edge.target.side) {
+      const cross = edge.source.side === 'L' || edge.source.side === 'R' ? 'y' : 'x'
+      if (Math.abs(target.anchor[cross] - source.anchor[cross]) <= ROUTE_EPSILON) target.anchor[cross] = target.exit[cross] = source.anchor[cross]
+    }
     // A fixed exit can land inside the clearance envelope of a neighboring
     // card. Stop at that envelope so the visibility search has a reachable
     // start/end, while retaining the authored attachment side.
@@ -1403,8 +1579,8 @@ function routeArchitectureEdge(
       const startHeading = headingOf(source.anchor, exits.start), endHeading = headingOf(exits.end, target.anchor)
       const lanes = [...frames ? [...groupFrames, ...cardFrames] : [], ...separate ? apartLines : []]
       const middle = keepOff
-        ? (direct && !runsAlongFrame(directMiddle, keepOff) ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn, keepOff, lanes))
-        : (direct ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn) ?? directMiddle)
+        ? (direct && !runsAlongFrame(directMiddle, keepOff) ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn, strips, keepOff, lanes))
+        : (direct ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn, strips) ?? directMiddle)
       return middle && simplifyOrthogonalPoints([source.anchor, ...middle, target.anchor])
     }
     // A route on its own group's frame or header divider reads as part of
@@ -1426,7 +1602,7 @@ function routeArchitectureEdge(
     if (extended && extended !== points && routeClearsObstacles(extended, obstacles)) points = extended
     return { source, target, points }
   }
-  let { source, target, points } = routeFrom({})
+  let { source, target, points } = routeFrom(spread)
   // A `{group}` contact may sit anywhere along its group's side. When the
   // default contact puts this route on another relation's line, slide each
   // group contact to the clear place with the fewest crossings, then bends
@@ -1492,10 +1668,16 @@ function routeArchitectureEdge(
 
 interface RouteObstacle extends Bounds {
   id: string
-  kind: 'service' | 'junction' | 'group' | 'group-header'
+  /** `group-band` blocks only runs along the band (a header band crossed
+   * edge to edge); `group-header` blocks every run through it. */
+  kind: 'service' | 'junction' | 'group' | 'group-header' | 'group-band'
 }
 
 const ROUTE_CLEARANCE = 6
+/** Contacts several relations take along one side of one service. */
+const SPREAD_CONTACT_PITCH = 6, SPREAD_CONTACT_MARGIN = 6
+/** How far a route crossing a header band keeps from the title's text. */
+const TITLE_CLEARANCE = 2 * ROUTE_CLEARANCE
 const ROUTE_BEND_COST = 1e4
 const ROUTE_MIN_RUN = 8
 const ROUTE_EPSILON = 0.001
@@ -1511,10 +1693,50 @@ function architectureHeaderObstacle(group: PositionedArchitectureGroup): RouteOb
 }
 
 /**
+ * How a group's measured header band blocks a route (the header rule of
+ * graph-group-header.ts): a route entering or leaving the group (`crossed`)
+ * may cross the band edge to edge, vertically, clear of the title, which
+ * runs from the frame's left side to the end of its label; any other route
+ * keeps off the whole band.
+ */
+function architectureHeaderObstacles(group: PositionedArchitectureGroup, crossed: boolean, labelPadding: number): RouteObstacle[] {
+  const band = architectureHeaderObstacle(group)
+  if (!band || !crossed) return band ? [band] : []
+  const title = titleClearX(group, labelPadding) - group.x
+  return [{ ...band, kind: 'group-band' }, { ...band, width: Math.min(band.width, title) }]
+}
+
+/** The least x of a route crossing a group's header band beside its title:
+ * the end of the painted title (icon offset, or label padding, plus the
+ * label, as the renderer draws it) and TITLE_CLEARANCE. */
+function titleClearX(group: PositionedArchitectureGroup, labelPadding: number): number {
+  return group.x + (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : labelPadding) + (group.labelBlock?.width ?? 0) + TITLE_CLEARANCE
+}
+
+/** Groups that hold exactly one end of `edge`: the route enters or leaves
+ * them. A `{group}` end sits on its group's frame, inside neither it nor out. */
+function groupsEdgeEntersOrLeaves(
+  edge: Pick<ArchitectureDiagram['edges'][number], 'source' | 'target'>,
+  servicesById: Map<string, ArchitectureService>,
+  groups: Map<string, PositionedArchitectureGroup>,
+  junctionsById: Map<string, { parentId?: string }>,
+): Set<string> {
+  const chain = (end: ArchitectureEndpoint): Set<string> => {
+    const parent = servicesById.get(end.id)?.parentId ?? junctionsById.get(end.id)?.parentId
+    const result = new Set<string>()
+    for (let current = end.boundary === 'group' ? parent && groups.get(parent)?.parentId : parent; current && !result.has(current); current = groups.get(current)?.parentId) result.add(current)
+    return result
+  }
+  const source = chain(edge.source), target = chain(edge.target)
+  return new Set([...source].filter(id => !target.has(id)).concat([...target].filter(id => !source.has(id))))
+}
+
+/**
  * Node cards, junctions, and unrelated group interiors are hard route
- * obstacles. An endpoint ancestor keeps its measured header as an obstacle:
- * an item-level edge may leave the body but cannot traverse its title band.
- * A `{group}` north exterior contact touches only the open band boundary.
+ * obstacles. An endpoint ancestor keeps its measured header as an obstacle
+ * (architectureHeaderObstacles): a route entering or leaving it may cross the
+ * band beside the title, and any other keeps off the band. A `{group}` north
+ * exterior contact touches only the open band boundary.
  */
 function architectureRouteObstacles(
   edge: ArchitectureDiagram['edges'][number],
@@ -1522,8 +1744,10 @@ function architectureRouteObstacles(
   groups: Map<string, PositionedArchitectureGroup>,
   services: PositionedArchitectureService[],
   junctionsById: Map<string, PositionedArchitectureJunction>,
+  labelPadding: number,
 ): RouteObstacle[] {
   const excludedGroups = endpointAncestorGroups(edge, servicesById, groups, junctionsById)
+  const crossed = groupsEdgeEntersOrLeaves(edge, servicesById, groups, junctionsById)
   const inflate = (id: string, kind: RouteObstacle['kind'], bounds: Bounds): RouteObstacle => ({
     id,
     kind,
@@ -1542,10 +1766,8 @@ function architectureRouteObstacles(
     obstacles.push(inflate(junction.id, 'junction', junction))
   }
   for (const group of groups.values()) {
-    if (excludedGroups.has(group.id)) {
-      const header = architectureHeaderObstacle(group)
-      if (header) obstacles.push(header)
-    } else obstacles.push(inflate(group.id, 'group', group))
+    if (excludedGroups.has(group.id)) obstacles.push(...architectureHeaderObstacles(group, crossed.has(group.id), labelPadding))
+    else obstacles.push(inflate(group.id, 'group', group))
   }
   return obstacles
 }
@@ -1650,13 +1872,19 @@ function routeClearsObstacles(points: Point[], obstacles: RouteObstacle[]): bool
 }
 
 function segmentCrossesObstacleInterior(a: Point, b: Point, obstacle: RouteObstacle): boolean {
+  if (obstacle.kind === 'group-band') {
+    if (Math.abs(a.x - b.x) <= ROUTE_EPSILON) return false
+    if (Math.abs(a.y - b.y) > ROUTE_EPSILON) return true
+    return a.y > obstacle.y + ROUTE_EPSILON && a.y < obstacle.y + obstacle.height - ROUTE_EPSILON
+      && Math.min(a.x, b.x) < obstacle.x + obstacle.width - ROUTE_EPSILON && Math.max(a.x, b.x) > obstacle.x + ROUTE_EPSILON
+  }
   if (obstacle.kind === 'group-header') {
     let low = 0, high = 1
     for (const [start, delta, min, max] of [
       [a.x, b.x - a.x, obstacle.x, obstacle.x + obstacle.width],
       [a.y, b.y - a.y, obstacle.y, obstacle.y + obstacle.height],
     ]) {
-      if (delta === 0) { if (start! <= min! || start! >= max!) return false; continue }
+      if (delta === 0) { if (start! <= min! + ROUTE_EPSILON || start! >= max! - ROUTE_EPSILON) return false; continue }
       const first = (min! - start!) / delta!, last = (max! - start!) / delta!
       low = Math.max(low, Math.min(first, last)); high = Math.min(high, Math.max(first, last))
       if (low >= high) return false
@@ -1678,6 +1906,22 @@ function segmentCrossesObstacleInterior(a: Point, b: Point, obstacle: RouteObsta
   return true
 }
 
+/** Cost per pixel of a level run in a group's title strip: below one bend
+ * over any route, so it only settles a jog between equal routes elsewhere. */
+const TITLE_STRIP_COST = 0.5
+
+/** The strip of each group between its header band and its first member or
+ * child group (`lo`, `hi`): a level run there reads as underlining the title
+ * (EDGE_UNDER_GROUP_TITLE). */
+function titleStrips(groups: Map<string, PositionedArchitectureGroup>, services: readonly PositionedArchitectureService[], junctions: Map<string, PositionedArchitectureJunction>): [number, number][] {
+  const members = [...services, ...junctions.values(), ...groups.values()]
+  return [...groups.values()].flatMap(group => {
+    const tops = members.filter(member => member.parentId === group.id).map(member => member.y)
+    const lo = group.y + (group.headerHeight ?? 0), hi = Math.min(group.y + group.height, ...tops)
+    return group.headerHeight && hi > lo ? [[lo, hi] as [number, number]] : []
+  })
+}
+
 /**
  * The shared orthogonal router over the obstacle faces and endpoint lanes,
  * never through an obstacle's interior. Turning off an anchor lead counts as
@@ -1685,23 +1929,27 @@ function segmentCrossesObstacleInterior(a: Point, b: Point, obstacle: RouteObsta
  * unless that needs another bend; no turn follows the last by less than
  * ROUTE_MIN_RUN, so a detour never makes a visible tiny jog.
  */
-function routeOrthogonalAroundObstacles(start: Point, end: Point, obstacles: RouteObstacle[], startHeading: RouterDirection | undefined, endHeading: RouterDirection | undefined, drawn: readonly Point[][], frames?: readonly FrameLine[], lanes: readonly FrameLine[] = frames ?? []): Point[] | null {
+function routeOrthogonalAroundObstacles(start: Point, end: Point, obstacles: RouteObstacle[], startHeading: RouterDirection | undefined, endHeading: RouterDirection | undefined, drawn: readonly Point[][], strips: readonly (readonly [number, number])[], frames?: readonly FrameLine[], lanes: readonly FrameLine[] = frames ?? []): Point[] | null {
   // Lanes a clearance either side of each outline line (`lanes`, every frame
   // and endpoint card side), so a route keeping off `frames` still has
   // somewhere to run.
   const frameX = lanes.filter(([p, q]) => p.x === q.x).flatMap(([p]) => [p.x - ROUTE_CLEARANCE, p.x + ROUTE_CLEARANCE])
   const frameY = lanes.filter(([p, q]) => p.y === q.y).flatMap(([p]) => [p.y - ROUTE_CLEARANCE, p.y + ROUTE_CLEARANCE])
+  const channelY = [...obstacles.flatMap(obstacle => [obstacle.y, obstacle.y + obstacle.height]), ...frameY]
   const route = routeOrthogonal({
     start, end, exit: ANY_DIRECTION, entry: ANY_DIRECTION, startHeading, endHeading, clearance: 0, channelsOnly: true,
     bendCost: ROUTE_BEND_COST, minRun: ROUTE_MIN_RUN,
     crossings: { segments: drawn.flatMap(points => points.slice(1).map((point, index) => [points[index]!, point] as const)), cost: ROUTE_BEND_COST / 2 },
-    obstacles: obstacles.map(obstacle => ({ x0: obstacle.x, y0: obstacle.y, x1: obstacle.x + obstacle.width, y1: obstacle.y + obstacle.height })),
-    channels: { x: [...obstacles.flatMap(obstacle => [obstacle.x, obstacle.x + obstacle.width]), ...frameX], y: [...obstacles.flatMap(obstacle => [obstacle.y, obstacle.y + obstacle.height]), ...frameY] },
+    obstacles: obstacles.filter(obstacle => obstacle.kind !== 'group-band').map(routerBox),
+    axisObstacles: { horizontal: obstacles.filter(obstacle => obstacle.kind === 'group-band').map(routerBox) },
+    channels: { x: [...obstacles.flatMap(obstacle => [obstacle.x, obstacle.x + obstacle.width]), ...frameX], y: channelY },
+    lineCosts: { y: channelY.filter(at => strips.some(([lo, hi]) => at > lo && at < hi)).map(at => ({ at, cost: TITLE_STRIP_COST })) },
     ...(frames ? { avoid: { segments: frames, separation: ROUTE_CLEARANCE, gap: 0 } } : {}),
   })
   return route ? route.map(point => ({ x: point.x, y: point.y })) : null
 }
 const ANY_DIRECTION = ['E', 'S', 'W', 'N'] as const
+const routerBox = (obstacle: Bounds) => ({ x0: obstacle.x, y0: obstacle.y, x1: obstacle.x + obstacle.width, y1: obstacle.y + obstacle.height })
 /** Direction of an axis-aligned lead from `from` to `to`, when it has length. */
 function headingOf(from: Point, to: Point): RouterDirection | undefined {
   if (from.x === to.x && from.y === to.y) return undefined
@@ -1791,6 +2039,7 @@ function resolveEndpoint(
   const serviceBoundsEntry = serviceBounds.get(endpoint.id)
   if (serviceBoundsEntry) {
     const anchor = rectAnchor(serviceBoundsEntry, endpoint.side)
+    if (along !== undefined) anchor[endpoint.side === 'L' || endpoint.side === 'R' ? 'y' : 'x'] = along
     return { anchor, exit: movePoint(anchor, endpoint.side, Math.max(EDGE_EXIT_GAP, lead)) }
   }
 

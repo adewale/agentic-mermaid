@@ -537,7 +537,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     maturity: 'stable',
     label: 'Flowchart',
     headers: ['flowchart', 'graph'],
-    aliases: ['swimlane'],
     narrower: 'asFlowchart',
     editorDiagramType: 'Flowchart',
     editorLabel: 'Flowchart',
@@ -907,8 +906,8 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
       nativeSceneRole('entity', 'container', 'shape'),
       nativeSceneRole('attribute', 'container', 'text'),
       nativeSceneRole('relationship', 'connector'),
-      nativeSceneRole('cardinality', 'shape'),
-      nativeSceneRole('label', 'text'),
+      nativeSceneRole('cardinality', 'container', 'shape'),
+      nativeSceneRole('label', 'container', 'text'),
     ],
     example: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }',
     editorExample: `erDiagram
@@ -1479,11 +1478,16 @@ gitGraph LR:
   },
   {
     id: 'swimlane', upstreamId: 'swimlane', maturity: 'beta', label: 'Swimlane',
-    headers: ['swimlane-beta'], narrower: 'asSwimlane',
+    // Bare `swimlane` was the header of Mermaid's unreleased Swimlane preview
+    // (mermaid#7791); 12.2.0 recognises only `swimlane-beta`. Read it as the
+    // lanes its author meant, warn, and write the beta header.
+    headers: ['swimlane-beta'], aliases: ['swimlane'], narrower: 'asSwimlane',
     editorDiagramType: 'Swimlane', editorLabel: 'Swimlane workflow',
     editorDescription: 'Responsibility lanes with source-ordered tasks and directed connections.',
     editorExampleId: 'swimlane-workflow', editorGlyph: 'SL',
-    config: { section: 'swimlane', keys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'], noopKeys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'] },
+    // Each key is honoured, or named by the family's config diagnostics
+    // (src/swimlane/config.ts) when its value asks for what is not drawn.
+    config: { section: 'swimlane', keys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'] },
     semanticChannels: [], detect: familyDetection.detectsSwimlaneFamily,
     sceneRoles: [
       nativeSceneRole('prelude', 'document'), nativeSceneRole('title', 'text'),

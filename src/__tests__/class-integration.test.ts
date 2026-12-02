@@ -118,6 +118,18 @@ describe('renderMermaidSVG – class diagrams', () => {
     expect(relationshipTag(svg)).toContain('marker-start="url(#cls-inherit)"')
   })
 
+  it('keeps separator-bearing endpoint names independent of unrelated relationship insertion', () => {
+    const first = '`A->B` --> C : first', other = 'A --> `B->C` : other', second = '`A->B` --> C : second'
+    const observe = (relations: string[]) => [...renderMermaidSVG('classDiagram\n' + relations.join('\n')).matchAll(/<polyline\b[^>]*class="class-relationship"[^>]*>/g)]
+      .map(([tag]) => [tag.match(/data-label="([^"]*)"/)?.[1], tag.match(/data-id="([^"]*)"/)?.[1]])
+    const original = observe([first, second])
+    const inserted = observe([first, other, second])
+    expect(inserted.filter(([label]) => label !== 'other')).toEqual(original)
+    expect(new Set(inserted.map(([, id]) => id)).size).toBe(3)
+    // Only the name's own `>` is escaped; its `-` and the `->` separator stay readable.
+    expect(original.map(([, id]) => id)).toEqual(['rel:A-%3EB-&gt;C#0', 'rel:A-%3EB-&gt;C#1'])
+  })
+
   it('keeps unknown tag-like relationship text visible and measured', () => {
     const source = 'classDiagram\nA --> B : </c>'
     const relationship = layoutClassDiagram(parseClassDiagram(source.split('\n'))).relationships[0]!

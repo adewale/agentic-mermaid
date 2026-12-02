@@ -80,7 +80,7 @@ class NetworkSimplex<Node> {
   private cutvalue: number[] = []
   private subtreeNodesStack: Array<[NNode<Node>, NEdge<Node>]> = []
 
-  constructor(private graph: NGraph<Node>, private iterationLimit: number, private previousLayeringNodeCounts: number[] | null) {}
+  constructor(private graph: NGraph<Node>, private iterationLimit: number, private previousLayeringNodeCounts: number[] | null, private besideParent?: (node: Node) => boolean) {}
 
   private initialize(): void {
     for (const node of this.graph.nodes) node.treeNode = false
@@ -380,6 +380,21 @@ class NetworkSimplex<Node> {
       if (node.incoming.length === node.outgoing.length) {
         let newLayer = node.layer
         const [minSpanIn, minSpanOut] = this.minimalSpan(node)
+        // Agentic Mermaid: a free child, whose every incoming edge comes from
+        // one parent, sits right after that parent. The move costs nothing
+        // (in- and out-degree are equal) and keeps it on its siblings' rank,
+        // where filling would send it to the emptiest layer between its
+        // parent and its successors (mermaid#6138: two of Store's children
+        // dropped to Preparation's layer).
+        if (minSpanIn > 0 && this.besideParent?.(node.origin) && node.incoming.every(edge => edge.source === node.incoming[0]!.source)) {
+          const earliest = node.layer - minSpanIn + 1
+          if (earliest < node.layer) {
+            filling[node.layer]!--
+            filling[earliest]!++
+            node.layer = earliest
+          }
+          continue
+        }
         for (let i = node.layer - minSpanIn + 1; i < node.layer + minSpanOut; i++) {
           if (filling[i]! < filling[newLayer]!) newLayer = i
         }
@@ -394,7 +409,7 @@ class NetworkSimplex<Node> {
 }
 
 /** NetworkSimplexLayerer.process, connectedComponents, and initialize, same source pin. */
-export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Node>[]; rank: number }>(nodes: Node[], thoroughness: number): Node[][] {
+export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Node>[]; rank: number }>(nodes: Node[], thoroughness: number, besideParent?: (node: Node) => boolean): Node[][] {
   if (nodes.length < 1) return []
   const components: Node[][] = []
   const visited = new Set<Node>()
@@ -445,7 +460,7 @@ export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Nod
       }
     }
     const iterLimit = thoroughness * 4 * Math.trunc(Math.sqrt(component.length))
-    new NetworkSimplex(graph, iterLimit, previousLayeringNodeCounts).execute()
+    new NetworkSimplex(graph, iterLimit, previousLayeringNodeCounts, besideParent).execute()
     for (const node of graph.nodes) {
       while (layers.length <= node.layer) layers.push([])
       node.origin.rank = node.layer

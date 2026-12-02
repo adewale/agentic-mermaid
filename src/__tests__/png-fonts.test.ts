@@ -9,7 +9,8 @@
 // any ink there is label overflow.
 
 import { describe, test, expect } from 'bun:test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { renderMermaidPNG, type PngFontWarning } from '../agent/png.ts'
@@ -74,6 +75,30 @@ describe('PNG raster font matches the metrics font', () => {
     expect({ overflowColumns: overflow.length, firstColumns: overflow.slice(0, 5) })
       .toEqual({ overflowColumns: 0, firstColumns: [] })
   })
+
+  // The PNG draws each emoji sequence as one Noto Emoji glyph, so its task box
+  // must keep the padding a label with a single emoji in each place gets: a
+  // keycap measured as its digit overflowed the box, and a family or flag
+  // measured per component left a wide empty margin.
+  test.each([
+    ['Rate 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ #️⃣ please', 'Rate 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 🎉 please'],
+    ['Families 👨‍👩‍👧‍👦 and flags 🇳🇬 🇯🇵 👍🏽 done', 'Families 🎉 and flags 🎉 🎉 🎉 done'],
+  ])('emoji sequences in "%s" rasterize inside their task box with its padding', (label, single) => {
+    const scale = 4
+    const margins = (text: string) => {
+      const source = JOURNEY_LONG_LABEL.replace(/^ {4}.*$/m, `    ${text}: 3: User`)
+      const box = taskBox(renderMermaidSVG(source, { embedFontImport: false }))
+      const img = decodePng(renderMermaidPNG(source, { scale, loadSystemFonts: false }))
+      const rows = [(box.y + 3) * scale, (box.y + box.h - 3) * scale] as const
+      const ink = inkColumns(img, (box.x + 3) * scale, img.width, ...rows)
+      return { width: box.w, left: ink[0]! / scale - box.x, right: box.x + box.w - (ink.at(-1)! + 1) / scale }
+    }
+    const drawn = margins(label), expected = margins(single)
+    expect(drawn.right).toBeGreaterThan(0)
+    expect(drawn.width).toBe(expected.width)
+    expect(Math.abs(drawn.left - expected.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(drawn.right - expected.right)).toBeLessThanOrEqual(1)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -88,15 +113,40 @@ const CJK_FONT_DIR = process.env.AM_CJK_FONT_DIR ?? '/usr/share/fonts/truetype/w
 const HAS_CJK_FONT = existsSync(CJK_FONT_DIR)
 if (process.env.CI === 'true' && !HAS_CJK_FONT) throw new Error('CI requires a CJK font: install fonts-wqy-zenhei or set AM_CJK_FONT_DIR')
 
+/** Bundled faces only, so the outcome cannot depend on this host's fonts. */
+const HERMETIC = { loadSystemFonts: false } as const
+
 function collectWarnings(source: string, opts: Parameters<typeof renderMermaidPNG>[1] = {}): { png: Uint8Array; warnings: PngFontWarning[] } {
   const warnings: PngFontWarning[] = []
   const png = renderMermaidPNG(source, { ...opts, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
   return { png, warnings }
 }
 
+/** Inked column runs [start, width] across the middle band of a one-node
+ * flowchart drawn at 4x, left to right: the label's glyphs. */
+function labelInkRuns(label: string): [number, number][] {
+  const image = decodePng(renderMermaidPNG(`flowchart LR\n  A["${label}"]`, { ...HERMETIC, scale: 4, onWarning: () => {} }))
+  const runs: [number, number][] = []
+  let start = -1
+  for (let x = 0; x <= image.width; x++) {
+    let ink = false
+    for (let y = Math.floor(image.height * 0.4); x < image.width && y < Math.floor(image.height * 0.6); y++) {
+      if (image.rgba[(y * image.width + x) * 4]! < 128) ink = true
+    }
+    if (ink && start < 0) start = x
+    if (!ink && start >= 0) { runs.push([start, x - start]); start = -1 }
+  }
+  return runs
+}
+
+/** Runs measured from the first run's start. */
+function relativeRuns(runs: readonly [number, number][]): [number, number][] {
+  return runs.map(([start, width]) => [start - runs[0]![0], width])
+}
+
 describe('PNG glyph-coverage warnings', () => {
   test('CJK text without a covering font warns, naming the script and the escape hatch', () => {
-    const { png, warnings } = collectWarnings(CJK_SRC)
+    const { png, warnings } = collectWarnings(CJK_SRC, HERMETIC)
     expect(png.length).toBeGreaterThan(100)
     const cjk = warnings.find(w => w.script === 'CJK')
     expect(cjk?.code).toBe('PNG_FONT_COVERAGE')
@@ -106,11 +156,59 @@ describe('PNG glyph-coverage warnings', () => {
     expect(cjk?.message).toContain('fontDirs')
   })
 
-  test('uncovered emoji warns with the emoji script bucket', () => {
-    const { warnings } = collectWarnings(EMOJI_SRC)
+  test('bundled Noto Emoji draws emoji without host fonts', () => {
+    // Undrawn emoji all rasterize as the same notdef box; drawn ones differ.
+    const rocket = collectWarnings(EMOJI_SRC, { loadSystemFonts: false })
+    const party = collectWarnings(EMOJI_SRC.replace('🚀', '🎉'), { loadSystemFonts: false })
+    expect([...rocket.warnings, ...party.warnings]).toEqual([])
+    expect(Buffer.from(rocket.png).equals(Buffer.from(party.png))).toBe(false)
+  })
+
+  test.each(['12 🎉', '12 1️⃣'])('digits beside an emoji stay in the text face: %s', label => {
+    // resvg reshapes a whole run with the first fallback face that covers all
+    // of it, so a Noto Emoji mapping digits would draw "12 🎉" in its own wide
+    // digits (11 px wide, a 62 px gap). No bundled face draws U+1F000, so
+    // "12 🀀" keeps text-face digits (15 px, a 23 px gap). A keycap measures
+    // narrower, so its label sits at another subpixel offset: each edge may
+    // move by one pixel.
+    const digitRuns = (text: string) => {
+      const [one, two] = labelInkRuns(text)
+      return [one![1], two![0] - one![0], two![1]]
+    }
+    const reference = digitRuns('12 \u{1F000}')
+    const drawn = digitRuns(label)
+    expect(Math.max(...drawn.map((edge, index) => Math.abs(edge - reference[index]!))), `${drawn} vs ${reference}`).toBeLessThanOrEqual(1)
+  })
+
+  // resvg merges a fallback face's shaping into a run only glyph for glyph, so
+  // a sequence Noto Emoji ligates drew as empty boxes beside text, and keycaps
+  // never drew once their digit left the face's cmap. Each sequence must draw
+  // the face's own glyph: the family as it draws alone, a keycap as the glyph
+  // the face maps at its private-use codepoint.
+  test.each([
+    ['Family', '👨‍👩‍👧‍👦', 'trip', '👨‍👩‍👧‍👦'],
+    ['Step', '1️⃣', 'then', '\u{FE82E}'],
+    ['then', '#️⃣', 'done', '\u{FE82C}'],
+  ])('%s %s %s draws the sequence as one emoji', (before, sequence, after, reference) => {
+    const { warnings } = collectWarnings(`flowchart LR\n  A["${before} ${sequence} ${after}"]`, HERMETIC)
+    expect(warnings).toEqual([])
+    const runs = labelInkRuns(`${before} ${sequence} ${after}`)
+    const prefix = labelInkRuns(before).length
+    const expected = relativeRuns(labelInkRuns(reference))
+    const drawn = relativeRuns(runs.slice(prefix, prefix + expected.length))
+    expect(runs.length).toBe(prefix + expected.length + labelInkRuns(after).length)
+    // The label places the glyph at another subpixel offset, so each run edge
+    // may move by one pixel.
+    const deviation = Math.max(...drawn.flatMap((run, index) => run.map((edge, at) => Math.abs(edge - expected[index]![at]!))))
+    expect(deviation).toBeLessThanOrEqual(1)
+  })
+
+  test('an emoji outside every bundled face still warns with the emoji script bucket', () => {
+    // Noto Emoji has no Mahjong tiles; U+1F000 is in the emoji block range.
+    const { warnings } = collectWarnings('flowchart LR\n  A[\u{1F000} East wind] --> B[Done]', { loadSystemFonts: false })
     const emoji = warnings.find(w => w.script === 'emoji')
     expect(emoji?.code).toBe('PNG_FONT_COVERAGE')
-    expect(emoji?.chars).toContain('🚀')
+    expect(emoji?.chars).toEqual(['\u{1F000}'])
   })
 
   test('Latin labels plus DejaVu-covered symbols produce no warning', () => {
@@ -120,17 +218,9 @@ describe('PNG glyph-coverage warnings', () => {
     expect(warnings).toEqual([])
   })
 
-  test('loadSystemFonts: true keeps a qualified known-font warning', () => {
-    const { png, warnings } = collectWarnings(CJK_SRC, { loadSystemFonts: true })
-    expect(png.length).toBeGreaterThan(100)
-    expect(warnings.some(w => w.script === 'CJK')).toBe(true)
-    expect(warnings[0]!.message).toContain('installed system font may cover')
-    expect(warnings[0]!.message).not.toContain('will draw as')
-  })
-
   test('warnings are deterministic across identical renders', () => {
-    const a = collectWarnings(CJK_SRC)
-    const b = collectWarnings(CJK_SRC)
+    const a = collectWarnings(CJK_SRC, HERMETIC)
+    const b = collectWarnings(CJK_SRC, HERMETIC)
     expect(a.warnings).toEqual(b.warnings)
     const hash = (png: Uint8Array) => createHash('sha256').update(png).digest('hex')
     expect(hash(a.png)).toBe(hash(b.png))
@@ -139,11 +229,265 @@ describe('PNG glyph-coverage warnings', () => {
 
 describe('fontDirs escape hatch', () => {
   test.skipIf(!HAS_CJK_FONT)('a CJK-capable fontDirs clears the warning and changes the rendered bytes', () => {
-    const bare = collectWarnings(CJK_SRC)
-    const withFonts = collectWarnings(CJK_SRC, { fontDirs: [CJK_FONT_DIR] })
+    const bare = collectWarnings(CJK_SRC, HERMETIC)
+    const withFonts = collectWarnings(CJK_SRC, { ...HERMETIC, fontDirs: [CJK_FONT_DIR] })
     expect(withFonts.warnings.filter(w => w.script === 'CJK')).toEqual([])
     // Real glyphs instead of tofu — the extra directory reached the rasterizer.
     expect(Buffer.compare(Buffer.from(bare.png), Buffer.from(withFonts.png))).not.toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Coverage follows what the rasterizer actually draws: the first loaded face
+// whose cmap maps a scalar wins fallback, and only outline glyphs paint.
+// ---------------------------------------------------------------------------
+
+/** Minimal sfnt: a format-12 cmap, maxp, and optionally TrueType outlines. */
+function syntheticFont(map: readonly [number, number][], glyphLengths?: readonly number[]): Uint8Array {
+  const glyphCount = 1 + Math.max(...map.map(([, glyph]) => glyph))
+  const u16 = (...values: number[]) => values.flatMap(value => [value >> 8 & 0xff, value & 0xff])
+  const u32 = (...values: number[]) => values.flatMap(value => [value >>> 24 & 0xff, value >>> 16 & 0xff, value >>> 8 & 0xff, value & 0xff])
+  const tables: Record<string, number[]> = {
+    cmap: [...u16(0, 1, 3, 10), ...u32(12), ...u16(12, 0), ...u32(16 + map.length * 12, 0, map.length),
+      ...map.flatMap(([codepoint, glyph]) => u32(codepoint, codepoint, glyph))],
+    maxp: [...u32(0x00005000), ...u16(glyphCount)],
+  }
+  if (glyphLengths) {
+    const offsets = glyphLengths.reduce((acc, length) => [...acc, acc.at(-1)! + length], [0])
+    tables.head = Array.from({ length: 54 }, () => 0) // indexToLocFormat 0: short loca
+    tables.loca = u16(...offsets.map(offset => offset / 2))
+    tables.glyf = Array.from({ length: offsets.at(-1)! }, () => 0)
+  }
+  const tags = Object.keys(tables).sort()
+  const records: number[] = []
+  const data: number[] = []
+  for (const tag of tags) {
+    records.push(...[...tag].map(char => char.charCodeAt(0)), ...u32(0, 12 + tags.length * 16 + data.length, tables[tag]!.length))
+    data.push(...tables[tag]!, ...Array.from({ length: (4 - tables[tag]!.length % 4) % 4 }, () => 0))
+  }
+  return Uint8Array.from([...u32(0x00010000), ...u16(tags.length, 0, 0, 0), ...records, ...data])
+}
+
+describe('PNG glyph coverage counts only drawn glyphs', () => {
+  const ROCKET = 0x1f680
+  const IDEOGRAPHIC_SPACE = 0x3000
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><text>🚀\u3000</text></svg>`
+  // A color-bitmap emoji face maps the scalar but has no outline to paint.
+  // cmap groups are sorted by scalar.
+  const bitmapOnly = syntheticFont([[IDEOGRAPHIC_SPACE, 2], [ROCKET, 1]])
+  const outlined = syntheticFont([[IDEOGRAPHIC_SPACE, 2], [ROCKET, 1]], [0, 10, 0])
+
+  test.each([
+    ['an outline face', [outlined], []],
+    ['a bitmap-only face (whitespace needs no ink)', [bitmapOnly], [{ script: 'emoji', chars: ['🚀'] }]],
+    ['a bitmap-only face loaded before an outline face', [bitmapOnly, outlined], [{ script: 'emoji', chars: ['🚀'] }]],
+    ['an outline face loaded before a bitmap-only face', [outlined, bitmapOnly], []],
+  ])('%s', async (_name, fonts, expected) => {
+    const { findUncoveredScriptsFromBuffers } = await import('../agent/font-coverage-core.ts')
+    expect(findUncoveredScriptsFromBuffers(svg, fonts)).toEqual(expected)
+  })
+
+  // ⚙ and 🛠 draw from bundled faces; VS16 only asks for emoji presentation,
+  // which the shaper hides. ZWJ sequences and combining marks still need
+  // shaping this check cannot verify (resvg drops a ligated ZWJ family in a
+  // mixed run); the PNG adapter draws the ones Noto Emoji ligates through
+  // single-character aliases before this check reads its text.
+  test.each([
+    ['a VS16 emoji is as certain as its base', '⚙️ 🛠️', []],
+    ['a ZWJ sequence stays unverified', '👨‍👩‍👧', [{ script: 'emoji', chars: ['👧', '👨', '👩'] }]],
+    ['a keycap stays unverified', '1️⃣', [{ script: 'other', chars: ['1', '⃣'] }]],
+  ])('%s', async (_name, text, expected) => {
+    const { findUncoveredScriptsFromBuffers } = await import('../agent/font-coverage-core.ts')
+    const bundled = ['Inter-Regular.ttf', 'DejaVuSans.ttf', 'NotoEmoji-Regular.ttf']
+      .map(file => new Uint8Array(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', file))))
+    expect(findUncoveredScriptsFromBuffers(`<svg xmlns="http://www.w3.org/2000/svg"><text>${text}</text></svg>`, bundled)).toEqual(expected)
+  })
+})
+
+describe('system font directories mirror the rasterizer', () => {
+  test('fontconfig dirs resolve as fontdb 0.14.1 resolves them', async () => {
+    const { systemFontDirectories } = await import('../agent/font-coverage.ts')
+    const root = temp.dir('am-fontconfig-')
+    const extra = join(root, 'extra.conf')
+    writeFileSync(extra, '<fontconfig><dir>/from-include</dir></fontconfig>')
+    const config = join(root, 'fonts.conf')
+    writeFileSync(config, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>/dropped-by-reset</dir>
+  <reset-dirs />
+  <dir>/usr/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <dir>~/.fonts</dir>
+  <dir prefix="relative">beside</dir>
+  <!-- <dir>/commented-out</dir> -->
+  <include ignore_missing="yes">conf.d</include>
+  <include>${extra}</include>
+</fontconfig>`)
+    const env = { FONTCONFIG_FILE: config, HOME: '/home/someone', XDG_DATA_HOME: '/data' }
+    // A relative include resolves against the working directory, not the
+    // config file, so conf.d beside the config is not read.
+    writeFileSync(join(root, 'conf.d'), '<fontconfig><dir>/must-not-appear</dir></fontconfig>')
+    expect(systemFontDirectories('linux', env)).toEqual([
+      '/usr/share/fonts', '/data/fonts', '/home/someone/.fonts', join(root, 'beside'), '/from-include',
+    ])
+    expect(systemFontDirectories('win32', { USERPROFILE: 'C:\\Users\\a' })?.[0]).toBe('C:\\Windows\\Fonts\\')
+    expect(systemFontDirectories('android', {})).toEqual([])
+    expect(systemFontDirectories('haiku', {})).toBeUndefined()
+  })
+})
+
+// Bun cannot change the native process environment after start-up, so system
+// font sets are pinned in a child process through FONTCONFIG_FILE.
+interface ChildRender { sha: string; warnings: PngFontWarning[]; fontSources: string[]; reproducibility: string; error?: string }
+function renderWithSystemFonts(
+  systemFontDirs: readonly string[],
+  renders: Record<string, Record<string, unknown>>,
+  source = CJK_SRC,
+  env: Record<string, string> = {},
+): Record<string, ChildRender> {
+  const root = temp.dir('am-system-fonts-')
+  const config = join(root, 'fonts.conf')
+  writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
+  const child = spawnSync(process.execPath, ['--eval', `
+    const { createHash } = await import('node:crypto')
+    const { renderMermaidPNGWithReceipt } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
+    const results = {}
+    for (const [name, options] of Object.entries(${JSON.stringify(renders)})) {
+      const warnings = []
+      try {
+        const { png, runtime } = renderMermaidPNGWithReceipt(${JSON.stringify(source)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
+        results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings, fontSources: runtime.fontSources, reproducibility: runtime.reproducibility }
+      } catch (error) {
+        results[name] = { error: String(error) }
+      }
+    }
+    process.stdout.write(JSON.stringify(results))
+  `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
+  expect(child.status, child.stderr).toBe(0)
+  return JSON.parse(child.stdout)
+}
+
+/** Replace a TrueType face's name table so the face claims `family`. */
+function renamedFace(bytes: Uint8Array, family: string): Uint8Array {
+  const records: [number, string][] = [[1, family], [2, 'Regular'], [4, family], [6, `${family.replace(/\s+/g, '')}-Regular`]]
+  const strings = records.map(([, text]) => Buffer.from(text, 'utf16le').swap16())
+  const header = 6 + records.length * 12
+  const name = Buffer.alloc(header + strings.reduce((sum, text) => sum + text.length, 0))
+  name.writeUInt16BE(records.length, 2)
+  name.writeUInt16BE(header, 4)
+  let offset = 0
+  records.forEach(([id], index) => {
+    const at = 6 + index * 12
+    name.writeUInt16BE(3, at)
+    name.writeUInt16BE(1, at + 2)
+    name.writeUInt16BE(0x409, at + 4)
+    name.writeUInt16BE(id, at + 6)
+    name.writeUInt16BE(strings[index]!.length, at + 8)
+    name.writeUInt16BE(offset, at + 10)
+    strings[index]!.copy(name, header + offset)
+    offset += strings[index]!.length
+  })
+  const font = Buffer.from(bytes)
+  const tableOffset = (font.length + 3) & ~3
+  for (let index = 0; index < font.readUInt16BE(4); index++) {
+    const record = 12 + index * 16
+    if (font.toString('latin1', record, record + 4) !== 'name') continue
+    font.writeUInt32BE(tableOffset, record + 8)
+    font.writeUInt32BE(name.length, record + 12)
+  }
+  return Buffer.concat([font, Buffer.alloc(tableOffset - font.length), name])
+}
+
+describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
+  test('by default installed families answer no family request; an explicit true lets them', () => {
+    // The raster mono stack names JetBrains Mono before bundled Share Tech
+    // Mono, so an installed face of that family captures member text whenever
+    // system faces can answer family queries.
+    const decoys = temp.dir('am-decoy-fonts-')
+    writeFileSync(join(decoys, 'decoy.ttf'), renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'JetBrains Mono'))
+    const source = 'classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }\n  Animal <|-- Duck : Hello world'
+    const renders = renderWithSystemFonts([decoys], {
+      bundled: HERMETIC, auto: {}, explicit: { loadSystemFonts: true }, decoyDirectory: { ...HERMETIC, fontDirs: [decoys] },
+    }, source)
+    // A caller directory does answer family queries: the decoy is a live face.
+    expect(renders.decoyDirectory!.sha).not.toBe(renders.bundled!.sha)
+    // The default never loads it: text the bundled faces cover is unchanged.
+    expect(renders.auto!.sha).toBe(renders.bundled!.sha)
+    expect(renders.auto!.fontSources).toEqual(['verified-files'])
+    expect(renders.auto!.reproducibility).toBe('content-addressed')
+    // An explicit opt-in loads every installed font, so the diagram gets the
+    // installed family it names, exactly as from a caller directory.
+    expect(renders.explicit!.sha).toBe(renders.decoyDirectory!.sha)
+    expect(renders.explicit!.fontSources).toEqual(['verified-files', 'system-fonts'])
+    expect(renders.explicit!.reproducibility).toBe('host-dependent')
+  })
+
+  test('without a covering system font the warning is definite and the bytes match the bundled render', () => {
+    const empty = temp.dir('am-no-system-fonts-')
+    const { bundled, auto } = renderWithSystemFonts([empty], { bundled: HERMETIC, auto: {} })
+    const cjk = auto!.warnings.find(w => w.script === 'CJK')
+    expect(cjk?.message).toContain('installed system face covers')
+    expect(cjk?.message).not.toContain('--no-system-fonts')
+    expect(auto!.sha).toBe(bundled!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files'])
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a covering system font draws CJK by default and is named as the remedy when disabled', () => {
+    const { bundled, auto } = renderWithSystemFonts([CJK_FONT_DIR], { bundled: HERMETIC, auto: {} })
+    expect(auto!.warnings.filter(w => w.script === 'CJK')).toEqual([])
+    expect(auto!.sha).not.toBe(bundled!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files', 'system-fonts'])
+    expect(auto!.reproducibility).toBe('host-dependent')
+    const cjk = bundled!.warnings.find(w => w.script === 'CJK')
+    expect(cjk?.message).toContain('An installed system font covers them')
+    expect(cjk?.message).toContain('--no-system-fonts')
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a caller directory that covers the text loads no system font', () => {
+    const { directory, auto } = renderWithSystemFonts([CJK_FONT_DIR], {
+      directory: { ...HERMETIC, fontDirs: [CJK_FONT_DIR] }, auto: { fontDirs: [CJK_FONT_DIR] },
+    })
+    expect(auto!.sha).toBe(directory!.sha)
+    expect(auto!.fontSources).toEqual(['verified-files', 'caller-directories'])
+  })
+
+  test.skipIf(!HAS_CJK_FONT)('a system font that cannot be linked or copied is skipped, render after render', () => {
+    // A real link-and-copy failure: the private fallback directories live
+    // under TMPDIR, deep enough that a 240-character font name pushes the
+    // link path past PATH_MAX while a short name and the bundled snapshot fit.
+    const cjkFile = readdirSync(CJK_FONT_DIR).find(name => /\.(ttf|ttc|otf|otc)$/i.test(name))!
+    const extension = cjkFile.slice(cjkFile.lastIndexOf('.'))
+    const unlinkable = `a${'x'.repeat(239 - extension.length)}${extension}`
+    const blocked = temp.dir('am-unlinkable-font-')
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(blocked, unlinkable))
+    const usable = temp.dir('am-unlinkable-and-usable-fonts-')
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(usable, unlinkable))
+    copyFileSync(join(CJK_FONT_DIR, cjkFile), join(usable, `b${extension}`))
+    let deep = temp.dir('am-deep-tmp-')
+    while (deep.length < 3860) deep = join(deep, 'd'.repeat(Math.min(200, 3860 - deep.length)))
+    mkdirSync(deep, { recursive: true })
+
+    // Only the unlinkable file covers CJK: every render succeeds, warns, and
+    // matches the bundled bytes; the next render does not inherit a failure.
+    const alone = renderWithSystemFonts([blocked], { bundled: HERMETIC, first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    for (const render of [alone.first!, alone.second!]) {
+      expect(render.error).toBeUndefined()
+      expect(render.sha).toBe(alone.bundled!.sha)
+      expect(render.fontSources).toEqual(['verified-files'])
+      expect(render.warnings.find(w => w.script === 'CJK')?.message).toContain('could not be linked or copied')
+    }
+
+    // Another installed file covers the same text: it draws in its place, as
+    // it would had the unlinkable file never been installed.
+    const reference = renderWithSystemFonts([CJK_FONT_DIR], { auto: {} }).auto!
+    const fallback = renderWithSystemFonts([usable], { first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    for (const render of [fallback.first!, fallback.second!]) {
+      expect(render.error).toBeUndefined()
+      expect(render.warnings.filter(w => w.script === 'CJK')).toEqual([])
+      expect(render.sha).toBe(reference.sha)
+      expect(render.fontSources).toEqual(['verified-files', 'system-fonts'])
+    }
   })
 })
 
@@ -188,7 +532,7 @@ describe('am render --format png font flags', () => {
     const dir = temp.dir('am-png-only-flags-')
     const input = join(dir, 'in.mmd')
     writeFileSync(input, 'flowchart LR\n  A --> B')
-    for (const flag of [['--scale', '2'], ['--bg', '#fff'], ['--fit-width', '64'], ['--system-fonts']]) {
+    for (const flag of [['--scale', '2'], ['--bg', '#fff'], ['--fit-width', '64'], ['--system-fonts'], ['--no-system-fonts']]) {
       const { code, err } = captureCli(['render', input, '--format', 'svg', ...flag])
       expect(code).toBe(2)
       expect(err).toContain('valid only with --format png')
@@ -202,7 +546,7 @@ describe('am render --format png font flags', () => {
   })
 
   test('CJK render warns on stderr and reports warnings in the --json envelope', () => {
-    const { code, out, err, outFile } = tmpPngRun(CJK_SRC, ['--json'])
+    const { code, out, err, outFile } = tmpPngRun(CJK_SRC, ['--json', '--no-system-fonts'])
     expect(code).toBe(0)
     expect(existsSync(outFile)).toBe(true)
     expect(err).toContain('PNG_FONT_COVERAGE')
@@ -225,11 +569,22 @@ describe('am render --format png font flags', () => {
     expect(readFileSync(outFile).length).toBeGreaterThan(100)
   })
 
-  test('--system-fonts keeps a qualified bundled-font coverage warning', () => {
-    const { code, err, outFile } = tmpPngRun(CJK_SRC, ['--system-fonts'])
+  test.each([
+    [[], {}],
+    [['--system-fonts'], { loadSystemFonts: true }],
+    [['--no-system-fonts'], { loadSystemFonts: false }],
+  ] as const)('%p renders and warns exactly like the library with %p', (flags, options) => {
+    const { code, err, outFile } = tmpPngRun(CJK_SRC, [...flags])
     expect(code).toBe(0)
-    expect(err).toContain('PNG_FONT_COVERAGE')
-    expect(err).toContain('installed system font may cover')
-    expect(readFileSync(outFile).length).toBeGreaterThan(100)
+    const library = collectWarnings(CJK_SRC, options)
+    expect(Buffer.from(readFileSync(outFile)).equals(Buffer.from(library.png))).toBe(true)
+    for (const warning of library.warnings) expect(err).toContain(warning.message)
+    expect(err.includes('PNG_FONT_COVERAGE')).toBe(library.warnings.length > 0)
+  })
+
+  test('--system-fonts and --no-system-fonts are exclusive', () => {
+    const { code, err } = tmpPngRun('flowchart LR\n  A --> B', ['--system-fonts', '--no-system-fonts'])
+    expect(code).toBe(2)
+    expect(err).toContain('not both')
   })
 })

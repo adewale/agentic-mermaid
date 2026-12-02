@@ -7,8 +7,8 @@ classDiagram
         :
         :
         :
-        : uses
         :
+        : uses
         :
         :
         v

@@ -8,6 +8,7 @@ import { parseUsecaseDiagram } from '../usecase/parser.ts'
 import { serializeUsecase } from '../usecase/serializer.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import fixture from './testdata/usecase/docs.json'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const upstream = startUpstreamMermaid()
 afterAll(() => upstream.close())
@@ -339,4 +340,50 @@ test('UseCase dependency stereotypes retain visibly dashed carrier paint', () =>
   const carrier = svg.match(/<polyline\b[^>]*data-relationship="include"[^>]*>/)?.[0]
   expect(carrier).toBeDefined()
   expect(carrier!).toContain('stroke-dasharray=')
+})
+
+// A route meeting an actor from the side leaves the figure, not the space
+// its arms and legs enclose: past its port, no other stroke of the glyph runs
+// within 4px of the route's first run (the official #22 Customer's routes ran
+// along an arm). Covers both slot rules: one route and several on one side.
+test('UseCase routes meet an actor from the side without running along its strokes', () => {
+  const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#22')!.source
+  for (const source of [official, 'usecase-beta\ndirection LR\nactor A\nB\nC\nD\nA --> B\nA --> C\nA --> D', 'usecase-beta\ndirection RL\nactor A\nB\nA --> B']) {
+    const layout = layoutUsecaseDiagram(parseUsecaseDiagram(source))
+    let checked = 0
+    for (const edge of layout.edges) for (const [end, attachment] of Object.entries(layout.actorAttachments.get(edge.id!) ?? {})) {
+      const points = end === 'start' ? edge.points : [...edge.points].reverse(), port = points[0]!, next = points[1]!
+      if (port.y !== next.y) continue // north or south
+      const glyph = layout.actors.get(attachment.ownerId)!, direction = Math.sign(next.x - port.x)
+      for (const [a, b] of glyph.segments) {
+        const own = Math.abs((b.x - a.x) * (a.y - port.y) - (a.x - port.x) * (b.y - a.y)) / Math.hypot(b.x - a.x, b.y - a.y) <= glyph.strokeHalf + 0.5
+        if (own) continue
+        for (let i = 0; i <= 50; i++) {
+          const x = a.x + (b.x - a.x) * i / 50, y = a.y + (b.y - a.y) * i / 50
+          const beyond = (x - port.x) * direction > 0.5 && (next.x - x) * direction > 0
+          if (beyond) expect({ edge: edge.id, gap: Math.abs(y - port.y) >= 4 }).toEqual({ edge: edge.id, gap: true })
+        }
+      }
+      checked++
+    }
+    expect(checked).toBeGreaterThan(0)
+  }
+})
+
+// A markdown string ("`…`") formats its emphasis wherever the label is shown;
+// the official #22 note printed its `**` (the note and node display paths).
+test('UseCase markdown strings format their emphasis in notes, nodes and terminal output', () => {
+  const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#22')!.source
+  const runsOf = (source: string, id: string) => layoutUsecaseDiagram(parseUsecaseDiagram(source)).nodes.find(node => node.id === id)!.labelBlock!.lineBlocks.flatMap(line => line.runs)
+  for (const [source, id, text, bold] of [
+    [official, 'note-0', 'Validates the cart before payment', 'cart'],
+    ['usecase-beta\nA("`Pay **now**`")', 'A', 'Pay now', 'now'],
+  ] as const) {
+    const runs = runsOf(source, id)
+    expect(runs.map(run => run.text).join('')).toBe(text)
+    expect(runs.filter(run => run.bold).map(run => run.text)).toEqual([bold])
+    expect(renderMermaidASCII(source)).not.toContain('**')
+  }
+  // A plain string shows its stars.
+  expect(runsOf('usecase-beta\nA("Pay **now**")', 'A').map(run => run.text).join('')).toBe('Pay **now**')
 })

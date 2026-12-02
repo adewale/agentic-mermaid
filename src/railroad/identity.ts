@@ -15,18 +15,31 @@ export function railroadDisplayNode(node: RailroadNode): RailroadNode {
 }
 
 /** Child ordinals belong to the displayed expression, including operator
- * labels and the empty optional branch; maps and labels use the same IDs. */
+ * labels and the empty optional branch; maps and labels use the same IDs.
+ * A predicate's only child is the expression it tests: it consumes nothing,
+ * so its operator is the frame's annotation, not a box on the track. An
+ * exception's children are its base, which the track consumes, and the
+ * expression the base must not match, which is tested, never consumed. */
 export function railroadDisplayChildren(node: RailroadNode): readonly RailroadNode[] {
   switch (node.type) {
     case 'sequence': return node.elements
     case 'choice': return node.alternatives
     case 'optional': return [{ type: 'sequence', elements: [] }, node.element]
-    case 'predicate': return [{ type: 'special', text: `lookahead ${node.operator}` }, node.element]
-    case 'exception': return [node.base, { type: 'special', text: 'except' }, node.except]
+    case 'predicate': return [node.element]
+    case 'exception': return [node.base, node.except]
     case 'repetition': return [node.element]
     default: return []
   }
 }
+
+/** What a predicate asserts about the text after it, which it does not consume. */
+export const railroadPredicateText = (operator: '!' | '&'): string => operator === '!' ? 'not followed by' : 'followed by'
+
+const BLANK_NAMES: Record<string, string> = { ' ': '\u2423', '\t': '\\t', '\n': '\\n', '\r': '\\r' }
+/** A terminal of blanks would draw an empty pill: each space shows as the
+ * open-box glyph and any other blank by its escape. */
+export const railroadTerminalText = (value: string): string =>
+  value !== '' && value.trim() === '' ? [...value].map(char => BLANK_NAMES[char] ?? `\\u${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`).join('') : value
 
 export function walkRailroadOwners(root: RailroadNode, id: string, visit: (node: RailroadNode, id: string) => void): void {
   const pending = [{ node: root, id }]

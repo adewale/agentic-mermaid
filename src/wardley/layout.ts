@@ -48,6 +48,63 @@ function retainSegmentDirection(from: Point, to: Point, start: Point, end: Point
     ? [start, end] : [{ x: from.x, y: from.y }, { x: to.x, y: to.y }]
 }
 
+type Box = { x: number; y: number; width: number; height: number }
+
+/** The segment passes through the box interior; running along or touching
+ * its outline does not count. */
+function segmentEntersBox(a: Point, b: Point, rect: Box): boolean {
+  let t0 = 0, t1 = 1
+  const dx = b.x - a.x, dy = b.y - a.y
+  for (const [p, q] of [[-dx, a.x - rect.x], [dx, rect.x + rect.width - a.x], [-dy, a.y - rect.y], [dy, rect.y + rect.height - a.y]] as const) {
+    if (p === 0) { if (q <= 0) return false; continue }
+    const r = q / p
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r)
+    if (t0 >= t1) return false
+  }
+  return (t1 - t0) * Math.hypot(dx, dy) > 1e-6
+}
+
+/** The four sides of a box, as segments. */
+function boxOutline(rect: Box): [Point, Point][] {
+  const corners = [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }, { x: rect.x, y: rect.y + rect.height }]
+  return corners.map((corner, i) => [corner, corners[(i + 1) % 4]!])
+}
+
+/** Turns for a dependency between two authored centers. It stays straight
+ * unless it would cross the authored caption of a component it does not
+ * attach to; it then turns at a corner of that caption's clearance box, the
+ * shortest turn whose legs clear every such caption and every other
+ * component mark. Without a clear turn it stays straight. */
+function captionDetour(from: Point, to: Point, captions: readonly Box[], obstacles: readonly Box[]): Point[] {
+  let path = [from, to]
+  for (let turn = 0; turn < 4; turn++) {
+    let index = 0, rect: Box | undefined
+    for (let i = 1; i < path.length && !rect; i++) { rect = captions.find(caption => segmentEntersBox(path[i - 1]!, path[i]!, caption)); index = i }
+    if (!rect) break
+    let best: Point[] | undefined, bestLength = Infinity
+    for (const corner of [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x, y: rect.y + rect.height }, { x: rect.x + rect.width, y: rect.y + rect.height }]) {
+      const before = path[index - 1]!, after = path[index]!
+      if (Math.hypot(corner.x - from.x, corner.y - from.y) <= 12 || Math.hypot(corner.x - to.x, corner.y - to.y) <= 12) continue
+      if ([[before, corner], [corner, after]].some(([a, b]) => [...captions, ...obstacles].some(obstacle => segmentEntersBox(a!, b!, obstacle)))) continue
+      const length = Math.hypot(corner.x - before.x, corner.y - before.y) + Math.hypot(after.x - corner.x, after.y - corner.y)
+      if (length < bestLength) { bestLength = length; best = [...path.slice(0, index), corner, ...path.slice(index)] }
+    }
+    if (!best) break
+    path = best
+  }
+  return path.slice(1, -1)
+}
+
+function pathMidpoint(points: readonly Point[]): Point {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y))
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) / 2
+  for (const [i, length] of lengths.entries()) {
+    if (remaining <= length && length > 0) { const t = remaining / length, a = points[i]!, b = points[i + 1]!; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+    remaining -= length
+  }
+  return { x: points[0]!.x, y: points[0]!.y }
+}
+
 /** Wardley positions encode visibility and evolution; measuring labels never
  * changes their coordinate domain or their dependency endpoints. */
 export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions> = {}, styleFace?: InternalStyleFace): PositionedWardley {
@@ -79,11 +136,28 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   for (const node of nodes) if (node.node.sourceStrategy) labels.push(label(`strategy:${node.id}`, `[${node.node.sourceStrategy}]`, node.x, node.y + 24, 'edge'))
   body.accelerators.forEach((force, index) => labels.push(label(`accelerator:${index}`, `${force.name} >>`, x(force.x), y(force.y))))
   body.deaccelerators.forEach((force, index) => labels.push(label(`deaccelerator:${index}`, `${force.name} <<`, x(force.x), y(force.y))))
+  // Authored caption offsets are exact. A dependency that would cross one of
+  // them turns around it instead; component centers and offsets never move.
+  const box = (item: WardleyPlacedText): Box => ({ x: item.x - item.block.width / 2 - 4, y: item.y - item.block.height / 2 - 4, width: item.block.width + 8, height: item.block.height + 8 })
+  const markBox = (node: WardleyPlacedNode): Box => ({ x: node.x - 10, y: node.y - 10, width: 20, height: 20 })
+  for (const node of nodes) if (node.node.labelOffsetX !== undefined || node.node.labelOffsetY !== undefined) {
+    node.label = { ...node, x: node.x + (node.node.labelOffsetX ?? 14), y: node.y + (node.node.labelOffsetY ?? -14) }
+  }
   const edges: PositionedWardley['edges'] = body.links.map((link, index) => {
     const from = byId.get(link.source), to = byId.get(link.target)
     if (!from || !to) throw new Error('Wardley dependency has no positioned endpoint')
-    return { id: `dependency:${index}`, from: link.source, to: link.target, points: retainSegmentDirection(from, to, nodeContact(from, to, style.nodeLineWidth), nodeContact(to, from, style.nodeLineWidth)), flow: link.flow, dashed: link.dashed,
-      ...(link.label !== undefined ? { label: label(`dependency-label:${index}`, link.label, (from.x + to.x) / 2, (from.y + to.y) / 2, 'edge') } : {}) }
+    const foreign = nodes.filter(node => node !== from && node !== to)
+    // Its own components' authored captions too: the line attaches at the
+    // mark, and the caption the author placed beside it stays unstruck.
+    // A caption over its own mark cannot be avoided and is left out.
+    const covers = (rect: Box, point: Point) => point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
+    const turns = captionDetour(from, to, nodes.flatMap(node => node.label && !covers(box(node.label), from) && !covers(box(node.label), to) ? [box(node.label)] : []), foreign.map(markBox))
+    const points = turns.length
+      ? [nodeContact(from, turns[0]!, style.nodeLineWidth), ...turns, nodeContact(to, turns.at(-1)!, style.nodeLineWidth)]
+      : retainSegmentDirection(from, to, nodeContact(from, to, style.nodeLineWidth), nodeContact(to, from, style.nodeLineWidth))
+    const middle = pathMidpoint([from, ...turns, to])
+    return { id: `dependency:${index}`, from: link.source, to: link.target, points, flow: link.flow, dashed: link.dashed,
+      ...(link.label !== undefined ? { label: label(`dependency-label:${index}`, link.label, middle.x, middle.y, 'edge') } : {}) }
   })
   for (const [index, trend] of body.trends.entries()) {
     const from = byId.get(trend.nodeId)
@@ -95,32 +169,94 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   const pipelines = body.pipelines.map(pipeline => {
     const members = pipeline.componentIds.map(id => byId.get(id)!)
     const left = Math.min(...members.map(member => member.x)), right = Math.max(...members.map(member => member.x))
-    return { id: pipelineIds.get(pipeline.nodeId)!, members: [...pipeline.componentIds], x: left - 12, y: byId.get(pipeline.nodeId)!.y - 12, width: Math.max(24, right - left + 24), height: 24 }
+    const frame = { x: left - 12, y: byId.get(pipeline.nodeId)!.y - 12, width: Math.max(24, right - left + 24), height: 24 }
+    // An authored caption of the pipeline or one of its components that
+    // straddles the frame is taken inside it: the frame's extent is ours, the
+    // caption offset is the author's.
+    for (const owner of [byId.get(pipeline.nodeId)!, ...members]) {
+      const caption = owner.label && box(owner.label)
+      if (!caption || !boxOutline(frame).some(([a, b]) => segmentEntersBox(a, b, caption))) continue
+      const x0 = Math.min(frame.x, caption.x), y0 = Math.min(frame.y, caption.y)
+      Object.assign(frame, { x: x0, y: y0, width: Math.max(frame.x + frame.width, caption.x + caption.width) - x0, height: Math.max(frame.y + frame.height, caption.y + caption.height) - y0 })
+    }
+    return { id: pipelineIds.get(pipeline.nodeId)!, members: [...pipeline.componentIds], ...frame }
   })
-  // Only automatically placed captions move. Component coordinates and
-  // explicitly authored offsets remain exact; short leaders retain ownership.
-  type Box = { x: number; y: number; width: number; height: number }
-  const cells = new Map<string, Box[]>(), cellSize = 64
+  // Every line on the map with the components it belongs to: dependencies
+  // and evolution arrows belong to their components, pipeline frames and the
+  // axes to none. Leaders join as their captions are placed. Stage
+  // boundaries are the map's grid and text is written across them.
+  const lines: { a: Point; b: Point; owners: readonly string[] }[] = [
+    ...edges.flatMap(edge => edge.points.slice(1).map((point, i) => ({ a: edge.points[i]!, b: point, owners: [edge.from, edge.to] }))),
+    ...pipelines.flatMap(pipeline => boxOutline(pipeline).map(([a, b]) => ({ a, b, owners: [] }))),
+    { a: { x: plot.x, y: plot.y }, b: { x: plot.x, y: plot.y + plot.height }, owners: [] },
+    { a: { x: plot.x, y: plot.y + plot.height }, b: { x: plot.x + plot.width, y: plot.y + plot.height }, owners: [] },
+  ]
+  const crossed = (rect: Box, owner?: string): boolean => lines.some(line => !(owner && line.owners.includes(owner)) && segmentEntersBox(line.a, line.b, rect))
+  // Axis and stage labels, dependency labels on their routes, component marks
+  // and authored captions stay where they are. Every other label is placed
+  // in turn, near its anchor, clear of placed text, of component marks and
+  // of every line that does not belong to it: annotation numbers, notes and
+  // forces at their authored points, the annotation legend as one block,
+  // automatic captions, then sourcing tags against their components.
+  // Component coordinates and authored caption offsets remain exact.
+  const occupants = new Map<string, { rect: Box; owner?: string }[]>(), cellSize = 64
   let occupiedBottom = 0
-  const box = (item: WardleyPlacedText): Box => ({ x: item.x - item.block.width / 2 - 4, y: item.y - item.block.height / 2 - 4, width: item.block.width + 8, height: item.block.height + 8 })
   const keys = (rect: Box): string[] => { const result: string[] = []; for (let x = Math.floor(rect.x / cellSize); x <= Math.floor((rect.x + rect.width) / cellSize); x++) for (let y = Math.floor(rect.y / cellSize); y <= Math.floor((rect.y + rect.height) / cellSize); y++) result.push(`${x}:${y}`); return result }
-  const add = (rect: Box): void => { occupiedBottom = Math.max(occupiedBottom, rect.y + rect.height); for (const key of keys(rect)) { const values = cells.get(key) ?? []; values.push(rect); cells.set(key, values) } }
-  const intersects = (rect: Box): boolean => keys(rect).some(key => cells.get(key)?.some(other => rect.x < other.x + other.width && rect.x + rect.width > other.x && rect.y < other.y + other.height && rect.y + rect.height > other.y))
-  for (const item of [...labels, ...edges.flatMap(edge => edge.label ? [edge.label] : [])]) add(box(item))
-  for (const node of nodes) add({ x: node.x - 10, y: node.y - 10, width: 20, height: 20 })
-  for (const node of nodes) if (node.node.labelOffsetX !== undefined || node.node.labelOffsetY !== undefined) {
-    node.label = { ...node, x: node.x + (node.node.labelOffsetX ?? 14), y: node.y + (node.node.labelOffsetY ?? -14) }
-    add(box(node.label))
+  const add = (rect: Box, owner?: string): void => { occupiedBottom = Math.max(occupiedBottom, rect.y + rect.height); for (const key of keys(rect)) { const values = occupants.get(key) ?? []; values.push({ rect, ...(owner ? { owner } : {}) }); occupants.set(key, values) } }
+  const near = (rect: Box) => keys(rect).flatMap(key => occupants.get(key) ?? [])
+  const intersects = (rect: Box): boolean => near(rect).some(({ rect: other }) => rect.x < other.x + other.width && rect.x + rect.width > other.x && rect.y < other.y + other.height && rect.y + rect.height > other.y)
+  // Text boxes have no owner; a component mark is owned by its component.
+  const leaderBlocked = (node: WardleyPlacedNode, a: Point, b: Point): boolean =>
+    near({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }).some(({ rect, owner }) => owner !== node.id && segmentEntersBox(a, b, rect))
+  const unionBox = (items: readonly WardleyPlacedText[]): Box => {
+    const rects = items.map(box), x0 = Math.min(...rects.map(rect => rect.x)), y0 = Math.min(...rects.map(rect => rect.y))
+    return { x: x0, y: y0, width: Math.max(...rects.map(rect => rect.x + rect.width)) - x0, height: Math.max(...rects.map(rect => rect.y + rect.height)) - y0 }
   }
+  /** The first offset whose candidate passes `clear`, ring by ring out to
+   * `rings` text rows: above, below and slanting up by the ring's rows, and
+   * beside by the label's width once the rings reach that far. */
+  const search = (rect: Box, row: number, rings: number, clear: (dx: number, dy: number) => boolean): Point | undefined => {
+    const step = row + 12, side = rect.width - 4, offsets: { x: number; y: number; reach: number }[] = [{ x: 0, y: 0, reach: 0 }]
+    for (let ring = 1; ring < rings; ring++) {
+      for (const [x, y] of [[0, -ring * step], [0, ring * step], [-ring * 24, -ring * step], [ring * 24, -ring * step]]) offsets.push({ x: x!, y: y!, reach: ring * step })
+      for (const x of [-ring * side, ring * side]) offsets.push({ x, y: 0, reach: Math.max(ring * side, ring * step) })
+    }
+    const found = offsets.sort((a, b) => a.reach - b.reach).find(offset => clear(offset.x, offset.y))
+    return found && { x: found.x, y: found.y }
+  }
+  const shifted = (rect: Box, dx: number, dy: number): Box => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
+  for (const item of [...labels.filter(item => item.id.startsWith('axis:') || item.id.startsWith('stage:')), ...edges.flatMap(edge => edge.label ? [edge.label] : [])]) add(box(item))
+  for (const node of nodes) add(markBox(node), node.id)
+  for (const node of nodes) if (node.label) add(box(node.label))
+  const group = (prefix: string) => labels.filter(item => item.id.startsWith(prefix))
+  const legend = group('annotation-text:')
+  const clearOf = (rect: Box) => (dx: number, dy: number) => { const candidate = shifted(rect, dx, dy); return !intersects(candidate) && !crossed(candidate) }
+  for (const items of [...group('annotation:'), ...group('note:'), ...group('accelerator:'), ...group('deaccelerator:')].map(item => [item]).concat(legend.length ? [legend] : [])) {
+    // A label without a leader stays within four rings of its anchor; past
+    // them it keeps its anchor rather than lose what it annotates.
+    const rect = unionBox(items), offset = search(rect, Math.max(...items.map(item => item.block.height)), 4, clearOf(rect))
+    for (const item of items) { item.x += offset?.x ?? 0; item.y += offset?.y ?? 0; add(box(item)) }
+  }
+  const leaderFor = (node: WardleyPlacedNode, placed: WardleyPlacedText): Point[] => {
+    const dx = node.x - placed.x, dy = node.y - placed.y, t = Math.min(dx ? placed.block.width / (2 * Math.abs(dx)) : Infinity, dy ? placed.block.height / (2 * Math.abs(dy)) : Infinity)
+    return [{ x: node.x, y: node.y }, { x: placed.x + dx * t, y: placed.y + dy * t }]
+  }
+  // An automatic caption clears every line, its own component's included:
+  // those attach at the mark, and the caption sits on a side none leaves by.
+  // A leader to a moved caption passes no other text or mark.
   let overflowY = plot.y + plot.height + 96
   for (const node of nodes) if (!node.label) {
-    const preferred = { ...node, x: node.x + 14, y: node.y - 14 }, step = node.block.height + 12
-    let placed: WardleyPlacedText | undefined
-    for (let ring = 0; ring < 12 && !placed; ring++) {
-      const candidates = ring === 0 ? [[0, 0]] : [[0, -ring * step], [0, ring * step], [-ring * 24, -ring * step], [ring * 24, -ring * step]]
-      for (const [dx, dy] of candidates) { const candidate = { ...preferred, x: preferred.x + dx!, y: preferred.y + dy! }; if (!intersects(box(candidate))) { placed = candidate; break } }
-    }
-    if (!placed) {
+    const preferred = { ...node, x: node.x + 14, y: node.y - 14 }
+    const offset = search(box(preferred), node.block.height, 12, (dx, dy) => {
+      const candidate = { ...preferred, x: preferred.x + dx, y: preferred.y + dy }, rect = box(candidate)
+      if (intersects(rect) || crossed(rect)) return false
+      if (Math.hypot(dx, dy) <= 1) return true
+      const [a, b] = leaderFor(node, candidate)
+      return !leaderBlocked(node, a!, b!)
+    })
+    let placed: WardleyPlacedText
+    if (offset) placed = { ...preferred, x: preferred.x + offset.x, y: preferred.y + offset.y }
+    else {
       // Continue below every occupied box, including legends and captions
       // placed by an earlier successful search. No second search is needed.
       overflowY = Math.max(overflowY, occupiedBottom + 4)
@@ -129,9 +265,21 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     }
     node.label = placed; add(box(placed))
     if (Math.hypot(placed.x - preferred.x, placed.y - preferred.y) > 1) {
-      const dx = node.x - placed.x, dy = node.y - placed.y, t = Math.min(dx ? placed.block.width / (2 * Math.abs(dx)) : Infinity, dy ? placed.block.height / (2 * Math.abs(dy)) : Infinity)
-      node.leader = [{ x: node.x, y: node.y }, { x: placed.x + dx * t, y: placed.y + dy * t }]
+      node.leader = leaderFor(node, placed)
+      lines.push({ a: node.leader[0]!, b: node.leader[1]!, owners: [node.id] })
     }
+  }
+  // A sourcing tag stays against its component's mark: below it, above it,
+  // beside the below or above position, or level with the mark; only when
+  // all of those are taken does it search the rings around its anchor.
+  for (const tag of group('strategy:')) {
+    const half = tag.block.width / 2, drop = tag.y - byId.get(tag.id.slice('strategy:'.length))!.y, rect = box(tag), clear = clearOf(rect)
+    // Flush against the mark's clearance box, when a line passes close by.
+    const flush = 10 + rect.height / 2 - drop
+    const beside = [[0, 0], [0, -2 * drop], [half + 8, 0], [-half - 8, 0], [half + 14, -drop], [-half - 14, -drop], [half + 8, -2 * drop], [-half - 8, -2 * drop],
+      [0, flush], [0, -2 * drop - flush], [half + 8, flush], [-half - 8, flush], [half + 8, -2 * drop - flush], [-half - 8, -2 * drop - flush]].find(([dx, dy]) => clear(dx!, dy!))
+    const offset = beside ? { x: beside[0]!, y: beside[1]! } : search(rect, tag.block.height, 3, clear)
+    tag.x += offset?.x ?? 0; tag.y += offset?.y ?? 0; add(box(tag))
   }
   // Label retention may grow the canvas beyond an authored plot size; it
   // never compresses the authored coordinate domain or clips content.
@@ -152,5 +300,22 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     width += dx; height += dy
   }
   width = Math.max(width, (titleBand?.width ?? 0) + 2 * pad)
-  return { width, height, plot, body, nodes, labels, edges, pipelines, options, ...(titleBand ? { title: positionDiagramTitle(titleBand, width, pad) } : {}) }
+  // Stage boundaries are the map's grid: text is written across them, and
+  // the dashed line breaks behind each label's clearance box rather than
+  // striking it. Labels keep their positions; only the grid gives way.
+  const texts = [...labels, ...edges.flatMap(edge => edge.label ? [edge.label] : []), ...nodes.map(node => node.label!)].map(box)
+  const boundaries = stages.slice(1).map((_, index) => {
+    const at = plot.x + (body.axes.stageBoundaries?.[index] ?? (index + 1) / stages.length) * plot.width
+    const gaps = texts.filter(rect => rect.x < at && at < rect.x + rect.width).map(rect => [rect.y, rect.y + rect.height] as const).sort((a, b) => a[0] - b[0])
+    const runs: [number, number][] = []
+    let top = plot.y
+    for (const [y0, y1] of gaps) {
+      if (y0 > top) runs.push([top, Math.min(y0, plot.y + plot.height)])
+      top = Math.max(top, y1)
+      if (top >= plot.y + plot.height) break
+    }
+    if (top < plot.y + plot.height) runs.push([top, plot.y + plot.height])
+    return { id: `stage-boundary:${index}`, x: at, runs }
+  })
+  return { width, height, plot, body, nodes, labels, edges, pipelines, boundaries, options, ...(titleBand ? { title: positionDiagramTitle(titleBand, width, pad) } : {}) }
 }

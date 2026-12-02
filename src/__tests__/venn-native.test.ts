@@ -127,6 +127,29 @@ describe('native Venn', () => {
     expect(renderMermaidSVG(zero)).toContain('Still retained')
     expect(renderMermaidASCII(zero)).toContain('Empty set')
   })
+  // venn.md#0 printed "Desirable (10)" and "Ship it (1.1111111111111112)":
+  // sizes nobody wrote, Mermaid's 10 / n² defaults with their float noise.
+  // The body then kept only values, so a size written equal to the default
+  // ("set B:10", "union A,B:2.5") was not printed either. The parse now
+  // marks a region whose source wrote no size; the writer leaves that size
+  // unwritten, so the mark survives edits and serialization.
+  test('terminal output prints exactly the sizes the author wrote', () => {
+    const unsized = 'venn-beta\n  title What makes a good feature\n  set Desirable\n  set Feasible\n  set Viable\n  union Desirable,Feasible["Buildable"]\n  union Feasible,Viable["Sustainable"]\n  union Desirable,Viable["Marketable"]\n  union Desirable,Feasible,Viable["Ship it"]'
+    const body = parseVennDiagram(unsized), edited = mutateVenn(body, { kind: 'rename_set', from: 'Viable', to: 'Sellable' })
+    if (!edited.ok) throw Error(edited.error.message)
+    expect(body.subsets.map(subset => subset.defaultSize)).toEqual(Array(7).fill(true))
+    expect(edited.value.subsets.map(subset => subset.defaultSize)).toEqual(Array(7).fill(true))
+    expect(renderVenn(edited.value)).toContain('set "Sellable"\n')
+    const written = 'venn-beta\nset A["Alpha"]:20\nset B:10\nset C:0.30000000000000004\nunion A,B["Shared"]:2.5\nunion B,C'
+    expect(parseVennDiagram(written).subsets.map(subset => subset.defaultSize)).toEqual([undefined, undefined, undefined, undefined, true])
+    for (const useAscii of [true, false]) {
+      const text = renderMermaidASCII(unsized, { useAscii })
+      expect(text).toContain('Ship it')
+      expect(text).not.toMatch(/\(\d/)
+      const sized = renderMermaidASCII(written, { useAscii }).split('\n').map(line => line.trim())
+      for (const shown of ['A: Alpha (20)', 'B (10)', 'C (0.30000000000000004)', `A ${useAscii ? '&' : '∩'} B: Shared (2.5)`, `B ${useAscii ? '&' : '∩'} C`]) expect(sized).toContain(shown)
+    }
+  })
   test('keeps frontmatter accessibility and maps actual statement locations', () => {
     const result = parseRegisteredMermaid('---\ntitle: Membership\n---\nvenn-beta\naccTitle: A title\nset A:10\nset B:5\nunion A,B:2')
     if (!result.ok || result.value.body.kind !== 'venn') throw Error('Expected native Venn')
@@ -238,4 +261,20 @@ test('measured Venn captions fit their region or retain an owned outside leader 
   const svg = renderMermaidSVG(input)
   expect(svg).toContain('customer support workflows')
   expect(verifyMermaid(input).ok).toBe(true)
+})
+
+// Official venn.md #2 drew its title as `"Team overlap"`, quote marks and all.
+// One pair of wrapping quotes delimits the title; a title that keeps its own
+// quotes is written inside one more pair and reads back whole.
+test('Venn title quotes delimit the text, in SVG, terminal and round trip', () => {
+  const source = 'venn-beta\n  title "Team overlap"\n  set Frontend\n  set Backend\n  union Frontend,Backend["APIs"]'
+  const body = parseVennDiagram(source)
+  expect(body.title).toBe('Team overlap')
+  expect(layoutVennDiagram(body).title?.text).toBe('Team overlap')
+  expect(renderMermaidASCII(source).split('\n')[0]!.trim()).toBe('Team overlap')
+  for (const title of ['"quoted"', '"a" and "b"', 'plain', '""']) {
+    const next = mutateVenn(body, { kind: 'set_title', title })
+    if (!next.ok) throw new Error(JSON.stringify(next.error))
+    expect(parseVennDiagram(renderVenn(next.value)).title).toBe(title)
+  }
 })

@@ -12,6 +12,7 @@ import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedRequirementDiagram, RequirementBody, RequirementCard } from './types.ts'
+import { requirementDisplayText } from './display.ts'
 
 export function layoutRequirementDiagram(model: RequirementBody, options: RenderOptions = {}, face?: Readonly<InternalStyleFace>, config: Record<string, unknown> = {}): PositionedRequirementDiagram {
   assertRequirementDiagramWork(model)
@@ -42,7 +43,7 @@ export function layoutRequirementDiagram(model: RequirementBody, options: Render
     const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? undefined : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
     if (fontWeight !== undefined && (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000)) throw new Error(`style ${record.name}: font-weight must be normal, bold, or a number from 1 to 1000`)
-    const header = preparePixelText(`<<${requirement?.type ?? 'Element'}>>\n${record.name}`, { fontSize, fontWeight: fontWeight ?? style.nodeLabelFontWeight, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
+    const header = preparePixelText(`<<${requirement?.type ?? 'Element'}>>\n${requirementDisplayText(record.name)}`, { fontSize, fontWeight: fontWeight ?? style.nodeLabelFontWeight, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
     const fields = requirement
       ? [
           ['ID', requirement.requirementId],
@@ -58,7 +59,7 @@ export function layoutRequirementDiagram(model: RequirementBody, options: Render
     const measured = layoutTextRows(fields
       .filter(([, value]) => value)
       .map(([key, value]) => {
-        const block = preparePixelText(`${key}: ${value}`, { fontSize, fontWeight: fontWeight ?? 400, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
+        const block = preparePixelText(`${key}: ${requirementDisplayText(value!)}`, { fontSize, fontWeight: fontWeight ?? 400, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
         return { label: key!, block }
       }), { top: headerHeight + 8, gap: 9, minRowHeight: rowStride, align: 'start', trailingGap: true })
     const rows = measured.rows.map(({ item, textY }) => ({ ...item, y: textY }))

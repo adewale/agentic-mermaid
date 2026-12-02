@@ -228,7 +228,8 @@ export function kanbanUnsupportedSyntaxWarnings(canonicalSource: string): Layout
 
 export function verifyKanban(body: KanbanBody, options: VerifyOptions): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const overflow = labelOverflowCollector(warnings, options)
+  // Kanban wraps every column, card and metadata text to its column width.
+  const overflow = labelOverflowCollector(warnings, options, undefined, undefined, true)
   if (!body.columns.length) warnings.push({ code: 'EMPTY_DIAGRAM' })
   for (const column of body.columns)
     for (const item of [column, ...column.tasks]) {

@@ -7,11 +7,13 @@ export interface VisibleSpan { top: number; bottom: number; after?: string }
 /** Remove structural ink beneath labels without replacing the surface behind
  * them. Layout's measured display text (including numbering and all lines) is
  * the sole authority; this helper never measures or changes message geometry.
- * Index both axes: lifelines query a narrow column, activations a short row
- * range, so successive activations don't each scan every message. */
-export function messageLabelOcclusion(messages: readonly PositionedMessage[]) {
+ * Message captions and fragment section conditions (`[Alice to John]`, keyed
+ * by their own scene ids) both clear the lifelines and activation bars under
+ * them. Index both axes: lifelines query a narrow column, activations a short
+ * row range, so successive activations don't each scan every message. */
+export function messageLabelOcclusion(messages: readonly PositionedMessage[], sections: ReadonlyArray<{ key: string; bounds: SequenceBounds }> = []) {
   const occurrences = new Map<string, number>()
-  const areas: LabelArea[] = []
+  const areas: LabelArea[] = sections.map(({ key, bounds }) => ({ key, x: bounds.x - 2, y: bounds.y - 2, width: bounds.width + 4, height: bounds.height + 4 }))
   for (const message of messages) {
     const pair = `${message.from}->${message.to}`
     const occurrence = occurrences.get(pair) ?? 0

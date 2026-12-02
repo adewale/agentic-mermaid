@@ -47,7 +47,7 @@ flowchart:official-syntax/flowchart.md#103 [ Opaque Unsupported ] # click callba
 flowchart:official-syntax/flowchart.md#104 [ Opaque Unsupported ] # click hrefs with link targets are preserved but never executable
 # Gantt
 gantt:official-syntax/gantt.md#6 [ VerifyError ] # settings-only snippet renders an explicit empty state and remains diagnosed EMPTY_DIAGRAM
-gantt:official-syntax/gantt.md#10 [ Unsupported VerifyError RenderError ] # inline task comments are diagnosed and canonicalized onto their own line; the undocumented workaround tag still becomes an invalid date
+gantt:official-syntax/gantt.md#10 [ Unsupported ] # inline task comments are diagnosed and canonicalized onto their own line; raw themeCSS is dropped and named, not applied
 # Sequence: structured bodies with source-preserved opaque segments.
 sequence:official-syntax/sequenceDiagram.md#1 [ Unsupported ] # new order example contains a source-preserved 'autonumber'
 sequence:official-syntax/sequenceDiagram.md#2 [ Unsupported ] # configured order example contains a source-preserved 'autonumber'

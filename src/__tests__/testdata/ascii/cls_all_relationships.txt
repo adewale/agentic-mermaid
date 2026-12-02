@@ -11,9 +11,9 @@ classDiagram
     +---+      +---+      +---+      +---+      +---+      +---+
       ^          *          o          |          :          ^
       |          |          |          |          :          :
+      |          |          |          |          :          :
       |          |          |          |          :          : implements
       | inherits | owns     | has      | uses     : depends  :
-      |          |          |          |          :          :
       |          |          |          |          :          :
       |          |          |          |          :          :
       |          |          |          v          v          :

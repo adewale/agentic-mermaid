@@ -396,7 +396,6 @@ xychart
     })
     expect(chart.theme).toEqual({
       backgroundColor: '#fdfaf5',
-      themeCss: undefined,
       titleColor: '#102030',
       xAxisLabelColor: '#203040',
       xAxisTickColor: '#304050',
@@ -410,7 +409,7 @@ xychart
     })
   })
 
-  it('parses YAML palette lists and block-scalar themeCSS from frontmatter', () => {
+  it('parses YAML palette lists beside a block-scalar themeCSS in frontmatter', () => {
     const chart = parse(`---
   config:
     themeCSS: |
@@ -429,7 +428,6 @@ xychart
 
     expect(chart.config.xAxis?.showLabel).toBe(false)
     expect(chart.theme.plotColorPalette).toEqual(['#ff0000', '#00ff00'])
-    expect(chart.theme.themeCss).toContain('.xychart-title { letter-spacing: 0.08em; }')
   })
 
   it('uses header orientation ahead of frontmatter orientation', () => {

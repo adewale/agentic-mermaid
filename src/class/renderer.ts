@@ -17,9 +17,11 @@ import { diagramTitleFields, FONT_SIZES, FONT_WEIGHTS, resolveRenderStyle, STROK
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import { CLASS_STYLE_DEFAULTS, CLS, classAnnotationBlock, classMemberBlock, classTextBlock } from './layout.ts'
+import { classNamespaceTitleBlock } from './owned-surfaces.ts'
 import { classRelationshipLineStyle } from './parser.ts'
 import { classRelationshipTerminalClearance, classCaptionAnchor, classCardinalityAnchor, classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
 import { decodeClassText, memberToString } from './text.ts'
+import { escapeClassRelationshipKeyPart } from '../shared/relationship-key.ts'
 import type { ClassMember, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from './types.ts'
 
 // ============================================================================
@@ -126,7 +128,7 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // 1. Relationship lines (rendered behind boxes)
   const relOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.from}->${rel.to}`
+    const pairKey = relationshipPairKey(rel)
     const k = relOccurrence.get(pairKey) ?? 0
     relOccurrence.set(pairKey, k + 1)
     parts.push(renderRelationship(marks, rel, style, `rel:${pairKey}#${k}`, markerResources))
@@ -143,7 +145,7 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // an invisible carrier; the semantic connector and its line remain behind.
   const overlayOccurrence = new Map<string, number>()
   diagram.relationships.forEach((rel, index) => {
-    const pairKey = `${rel.from}->${rel.to}`
+    const pairKey = relationshipPairKey(rel)
     const occurrence = overlayOccurrence.get(pairKey) ?? 0
     overlayOccurrence.set(pairKey, occurrence + 1)
     const overlay = renderRelationshipMarkerOverlay(marks, rel, style, index, `rel:${pairKey}#${occurrence}`, markerResources)
@@ -156,7 +158,7 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // 4. Relationship labels and cardinality
   const labelOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.from}->${rel.to}`
+    const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
     parts.push(...renderRelationshipLabels(marks, rel, style, `${pairKey}#${k}`))
@@ -183,6 +185,12 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
  *
  * Uses var(--_arrow) for fill/stroke and var(--bg) for hollow marker fills.
  */
+
+/** `A->B`, with each name's own `>` and `#` percent-escaped, so `` `A->B` ``/`C`
+ * and `A`/`` `B->C` `` never share a key and plain names keep theirs. */
+function relationshipPairKey(rel: PositionedClassRelationship): string {
+  return `${escapeClassRelationshipKeyPart(rel.from)}->${escapeClassRelationshipKeyPart(rel.to)}`
+}
 
 // ============================================================================
 // Namespace box rendering (ELK compound groups — flowchart subgraph pattern)
@@ -226,7 +234,7 @@ function renderNamespaceBox<T>(marks: DrawingFactory<T>, ns: PositionedClassName
 
   // Header label (display label when given, else the segment name), wrapped
   // by layout when it is wider than the namespace.
-  const headerBlock = ns.labelBlock ?? classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', ns.width - 2 * style.groupLabelPaddingX)
+  const headerBlock = classNamespaceTitleBlock(ns, style)
   const headerText = headerBlock.text
   const headerTextColor = style.groupTextColor ?? 'var(--_text-sec)'
   children.push({

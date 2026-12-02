@@ -23,9 +23,10 @@ export function labelOverflowCollector(
   opts: VerifyOptions,
   cap = opts.labelCharCap ?? DEFAULT_LABEL_CHAR_CAP,
   emphasis?: LabelEmphasis,
+  wrapped = false,
 ): (target: string, text: DisplayTextInput) => void {
   return (target, text) => {
-    const warning = labelOverflowWarning(target, text, cap, emphasis)
+    const warning = labelOverflowWarning(target, text, cap, emphasis, wrapped)
     if (warning) warnings.push(warning)
   }
 }

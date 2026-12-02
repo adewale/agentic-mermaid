@@ -6,7 +6,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
 import { escapeXml } from '../multiline-utils.ts'
 import { radarStyleDefaults } from './layout.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { pieSliceColors } from '../pie/palette.ts'
+import { radarSeriesColors } from './colors.ts'
 import { wcagCssContrastRatio } from '../shared/color-math.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
@@ -31,9 +31,10 @@ import { resolveRoleStyle } from '../scene/style-registry.ts'
 //   label leaders + tick box → 'grid' / 'chrome' (crisp furniture)
 //   axis + ring labels       → 'axis'   legend → 'legend'   title → 'title'
 //
-// Per-curve colors come from the shared chart palette (pieSliceColors), so a
-// single radar renders correctly across every built-in Palette (the renderer
-// re-derives fills from RenderContext.colors) and matches pie/xychart identity.
+// Per-curve colors come from the shared chart palette's hue wheel
+// (radarSeriesColors, src/radar/colors.ts), so a single radar renders
+// correctly across every built-in Palette (the renderer re-derives fills from
+// RenderContext.colors) and overlapping areas differ in hue, not only shade.
 //
 // Derived label ink is contrast-guarded (journey discipline), while an
 // explicitly authored radar.axisColor remains authoritative and verify reports
@@ -71,7 +72,7 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   const style = resolveRenderStyle(options, radarStyleDefaults(chart.visual), resolved.styleFace)
   const parts: T[] = []
 
-  const fills = pieSliceColors(chart.curves.length, {
+  const fills = radarSeriesColors(chart.curves.length, {
     accent: colors.accent,
     bg: colors.bg,
     overrides: chart.visual.paletteOverrides,
@@ -233,6 +234,8 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       {
         id: `tick-box:${i}`,
         role: 'grid',
+        // The knockout is the value's own surface, laid over its ring.
+        owner: { id: `tick:${i}`, role: 'axis' },
         geometry: { kind: 'rect', x: bx, y: by, width: t.w, height: t.h, rx: 4, ry: 4 },
         paint: { fill: 'var(--bg)', stroke: graticuleColor, strokeOpacity: '0.35', strokeWidth: '0.75' },
         attributes: { className: 'radar-tick-box' },

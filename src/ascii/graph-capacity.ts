@@ -36,6 +36,16 @@ const logicalBounds = (endpoint: Endpoint): Bounds => {
   }
 }
 
+/** Where a route goes across one endpoint's face: the mean offset of its
+ * grid path from the endpoint's middle along the face (y for a left or
+ * right face, x for a top or bottom one), negative toward the face's start.
+ * A route without a grid path reads its other endpoint's middle. */
+function routeSide(edge: AsciiEdge, own: Bounds, other: Bounds, horizontal: boolean): number {
+  const middle = (bounds: Bounds) => horizontal ? (bounds.minY + bounds.maxY) / 2 : (bounds.minX + bounds.maxX) / 2
+  const points = edge.path.length ? edge.path.map(point => horizontal ? point.y : point.x) : [middle(other)]
+  return points.reduce((sum, value) => sum + value, 0) / points.length - middle(own)
+}
+
 /** Keep complete shared routing units when selecting unsafe contacts. */
 export function graphRoutingUnits(graph: AsciiGraph): Map<AsciiEdge, readonly AsciiEdge[]> {
   const groups = new Map<AsciiEdge | object | string, AsciiEdge[]>()
@@ -101,6 +111,14 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     perFace.set(face, { extent: before.extent + demand + 2, count: before.count + 1 }); faces.set(endpoint, perFace)
     return before.extent + Math.floor(demand / 2)
   }
+  // Each face's slots are taken in the order its routes leave it across the
+  // face, not in declaration order: a route that the grid sent round a node
+  // lying between its ends takes the slot on the side it goes round. In
+  // declaration order `B --> A` (round C, below it) took B's upper slot and
+  // `B --> C` the lower, so B --> C climbed across it into C and C --> A
+  // crossed it again into A. A route to or from a frame keeps declaration
+  // order: its grid path does not say which side of the frame it takes.
+  const requests: Array<{ edge: AsciiEdge; start: boolean; endpoint: Endpoint; face: Direction; demand: number; side: number }> = []
   for (const edge of graph.edges) {
     if (edge.style === 'invisible' || !selected.has(edge)) continue
     const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false), a = boundsOf(from), b = boundsOf(to)
@@ -118,7 +136,25 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       edge.startDir = Right; edge.endDir = Left
     }
     const demand = edge.startDir === Left || edge.startDir === Right ? lineCount(edge.text) : Math.max(1, maxLineWidth(edge.text))
-    edge.cellAllocation = { startOffset: slot(from, edge.startDir, demand), endOffset: slot(to, edge.endDir, demand) }
+    for (const start of [true, false]) {
+      const endpoint = start ? from : to, face = start ? edge.startDir : edge.endDir
+      requests.push({ edge, start, endpoint, face, demand, side: from === to || isGroup(from) || isGroup(to) ? 0 : routeSide(edge, logicalOf(endpoint), logicalOf(start ? to : from), face === Left || face === Right) })
+    }
+  }
+  const byFace = new Map<Endpoint, Map<Direction, typeof requests>>()
+  for (const request of requests) {
+    const perFace = byFace.get(request.endpoint) ?? new Map<Direction, typeof requests>()
+    perFace.set(request.face, [...perFace.get(request.face) ?? [], request]); byFace.set(request.endpoint, perFace)
+  }
+  for (const perFace of byFace.values()) for (const list of perFace.values()) {
+    // Stable: routes leaving to the same side keep declaration order.
+    const ordered = list.map((request, index) => ({ request, index })).sort((p, q) => p.request.side - q.request.side || p.index - q.index)
+    for (const { request: { edge, start, endpoint, face, demand } } of ordered) {
+      const offset = slot(endpoint, face, demand)
+      edge.cellAllocation ??= { startOffset: 0, endOffset: 0 }
+      if (start) edge.cellAllocation.startOffset = offset
+      else edge.cellAllocation.endOffset = offset
+    }
   }
   for (const edge of graph.edges) if (edge.cellAllocation) {
     for (const start of [true, false]) {

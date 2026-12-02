@@ -12,9 +12,10 @@
 //     curveTension                       → smooth-curve Catmull-Rom tension
 //     useMaxWidth (base config)          → responsive SVG root (100% width)
 //
-//   AGENTIC EXTENSION (not in upstream; off by default so parity is preserved):
-//     tickLabels                         → draw the ring value labels upstream
-//                                          #6473/#6481 still hasn't shipped
+//   AGENTIC EXTENSION (not in upstream):
+//     tickLabels                         → ring value labels (upstream
+//                                          #6473/#6481 still hasn't shipped);
+//                                          drawn by default, false hides them
 //
 // Body options (min/max/ticks/graticule/showLegend) are NOT config keys — they
 // live in the diagram body (see parser.ts), matching upstream's grammar.
@@ -41,7 +42,7 @@ export interface RadarVisualConfig {
   axisLabelFactor?: number
   curveTension?: number
   useMaxWidth?: boolean
-  /** Agentic extension: draw the ring value labels (default off). */
+  /** Agentic extension: ring value labels; drawn unless false. */
   tickLabels?: boolean
   /** Mermaid radar theme variables, validated once before reaching SVG/CSS. */
   axisColor?: string

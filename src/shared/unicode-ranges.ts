@@ -69,9 +69,6 @@ export const EMOJI_RANGES: readonly CodepointRange[] = [
   [0x1f300, 0x1faff], // Misc Symbols & Pictographs through Symbols & Pictographs Extended-A
 ]
 
-/** Fitzpatrick emoji modifiers; zero-width only when attached to a base emoji. */
-export const EMOJI_MODIFIER_RANGE: CodepointRange = [0x1f3fb, 0x1f3ff]
-
 // ----------------------------------------------------------------------------
 // Combining-mark and zero-width ranges. Iterating codepoints and treating
 // these as width 0 keeps display-width math correct for accented Latin and
@@ -97,6 +94,10 @@ export const COMBINING_RANGES: readonly CodepointRange[] = [
 export const ZERO_WIDTH_CODEPOINTS: ReadonlySet<number> = new Set([
   0x00ad, 0x200b, 0x200c, 0x200d, 0xfeff,
 ])
+
+/** Tag characters: invisible, they only complete an emoji tag sequence such
+ * as the flag of Scotland (black flag, tag letters, cancel tag). */
+export const TAG_RANGE: CodepointRange = [0xe0020, 0xe007f]
 
 // ----------------------------------------------------------------------------
 // Variation selectors — modify the preceding base codepoint:
@@ -132,12 +133,8 @@ export function isWideRange(cp: number): boolean {
 }
 
 /**
- * Is the codepoint zero-width (combining mark or a special ZWS/ZWJ/BOM)?
+ * Is the codepoint zero-width (combining mark, special ZWS/ZWJ/BOM or tag)?
  */
 export function isZeroWidth(cp: number): boolean {
-  return inRanges(cp, COMBINING_RANGES) || ZERO_WIDTH_CODEPOINTS.has(cp)
-}
-
-export function isEmojiModifier(cp: number): boolean {
-  return cp >= EMOJI_MODIFIER_RANGE[0] && cp <= EMOJI_MODIFIER_RANGE[1]
+  return inRanges(cp, COMBINING_RANGES) || ZERO_WIDTH_CODEPOINTS.has(cp) || (cp >= TAG_RANGE[0] && cp <= TAG_RANGE[1])
 }

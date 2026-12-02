@@ -11,19 +11,12 @@ const descriptorData = Object.freeze({
   "headers": [
     "swimlane-beta"
   ],
-  "aliases": [],
+  "aliases": [
+    "swimlane"
+  ],
   "config": {
     "section": "swimlane",
     "keys": [
-      "automaticLaneOrdering",
-      "ignoreCrossLaneEdges",
-      "layout",
-      "lineHops",
-      "look",
-      "optimizeRanksByCrossings",
-      "theme"
-    ],
-    "noopKeys": [
       "automaticLaneOrdering",
       "ignoreCrossLaneEdges",
       "layout",

@@ -240,7 +240,7 @@ type MermaidRuntimeConfig = {
   sequence?: { [key: string]: MermaidConfigValue | undefined; actorMargin?: number; width?: number; height?: number; diagramMarginX?: number; diagramMarginY?: number; messageMargin?: number; noteMargin?: number; activationWidth?: number; showSequenceNumbers?: boolean }
   useMaxWidth?: boolean
   useWidth?: number
-  /** Recognized for upstream accounting but public renderers reject raw CSS; use StyleSpec. */
+  /** Recognized for upstream accounting but never applied: renderers draw without it and verify names it; use StyleSpec. */
   themeCSS?: string
 }
 
@@ -329,7 +329,7 @@ ${SDK_FAMILY_TYPE_MAPS}
 // DECISION_BRANCH_UNLABELED, FLOW_IMBALANCE, COMMENT_DROPPED, UNSUPPORTED_SYNTAX,
 // CONTENT_DROPPED_ON_ROUNDTRIP, INEFFECTIVE_CONFIG, LOW_CONTRAST, LABELS_HIDDEN,
 // SCALE_RANGE_EXCLUDES_ZERO, BAR_RANGE_EXCLUDES_ZERO, VALUES_OUTSIDE_RANGE, EDGE_RANK_SLACK,
-// EDGE_UNDER_GROUP_TITLE, BRAND_CONSTRAINT_WARNING. BRAND_CONSTRAINT_ERROR is inspect-only policy
+// EDGE_UNDER_GROUP_TITLE, NODE_OUTSIDE_LANE, BRAND_CONSTRAINT_WARNING. BRAND_CONSTRAINT_ERROR is inspect-only policy
 // selected explicitly by a Style constraint with action "error".
 ${CODE_MODE_LAYOUT_SUMMARY_DECLARATION}
 

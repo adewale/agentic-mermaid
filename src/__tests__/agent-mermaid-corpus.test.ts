@@ -205,24 +205,22 @@ describe('mermaid-js legacy docs corpus (271 examples, 12 families)', () => {
         verify: `${verifyOk}/${N} (${((verifyOk / N) * 100).toFixed(0)}%)`,
         roundTrip: `${roundTripOk}/${N} (${((roundTripOk / N) * 100).toFixed(0)}%)`,
       }
-      // Gantt documentation includes an empty fragment and raw themeCSS that
-      // the public security boundary rejects. Check each verdict
-      // independently so an improvement cannot hide another example regressing.
+      // Gantt documentation includes an empty fragment, and raw themeCSS that
+      // the public security boundary drops (drawing the chart and naming the
+      // field). Check each verdict independently so an improvement cannot
+      // hide another example regressing.
       if (family === 'gantt') {
-        const rejected: Record<string, 'EMPTY_DIAGRAM' | 'RENDER_FAILED'> = {
+        const rejected: Record<string, 'EMPTY_DIAGRAM'> = {
           'gantt:syntax/gantt.md#6': 'EMPTY_DIAGRAM',
-          'gantt:syntax/gantt.md#10': 'RENDER_FAILED',
         }
-        expect(entries.filter(entry => corpusKey(entry) in rejected)).toHaveLength(2)
+        expect(entries.filter(entry => corpusKey(entry) in rejected)).toHaveLength(1)
         for (const entry of entries) {
           const result = verifyMermaid(entry.source)
           const warning = rejected[corpusKey(entry)]
           expect({ key: corpusKey(entry), ok: result.ok }).toEqual({ key: corpusKey(entry), ok: warning === undefined })
           if (warning) expect(result.warnings.map(value => value.code)).toContain(warning)
           if (corpusKey(entry) === 'gantt:syntax/gantt.md#10') {
-            expect(result.warnings).toContainEqual(expect.objectContaining({
-              code: 'RENDER_FAILED', reason: expect.stringContaining('Raw Mermaid themeCSS is not allowed'), origin: 'config',
-            }))
+            expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'themeCSS' }))
           }
         }
       }

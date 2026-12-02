@@ -67,6 +67,9 @@ widths remain zero. If the requested `width` cannot fit `nodeWidth` across the
 graph's layers, the effective flow corridor grows to the smallest non-
 overlapping width. Node labels sit beside the rectangles and flip sides at the
 canvas midline; the canvas grows so measured labels and nodes never clip.
+d3 spaces layers evenly; where a label would cover a bar or label of a later
+layer on the same rows, that gap alone widens until it clears, so a chart whose
+labels already fit keeps d3's spacing (Mermaid lets such labels overlap).
 
 ![Alignment demo](./sankey-alignment-demo.png)
 

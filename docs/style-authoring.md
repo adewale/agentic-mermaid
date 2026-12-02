@@ -201,9 +201,10 @@ accepted as a Style name.
 - **Determinism.** All stochastic artwork is seeded
   `hash(options.seed, stableNodeId, substream)`. Source, resolved options,
   frozen registry/capability/resource snapshots, runtime contract and seed fix
-  the bytes. `seed` re-rolls wobble without moving layout. Opt-in caller or
-  system fonts make PNG provenance `host-dependent`; the logical request
-  receipt is not a final-byte digest.
+  the bytes. `seed` re-rolls wobble without moving layout. Caller fonts, and
+  system fonts loaded for characters no bundled face covers, make PNG
+  provenance `host-dependent`; the logical request receipt is not a
+  final-byte digest.
 - **Semantics survive the graphical pipeline.** Markers, hit geometry and
   strict-security guarantees pass through every backend. SVG retains
   inspectable `class`/`data-*` identity and ARIA; PNG rasterizes the same

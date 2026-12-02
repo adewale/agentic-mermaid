@@ -493,7 +493,7 @@ describe('ER text as drawn', () => {
       entity: drawn.entities[0]!.label,
       relation: drawn.relationships[0]!.label,
       group: drawn.groups[0]!.label,
-    }).toEqual({ entity: 'p<i>q</i>', relation: 'has \nmany', group: 'p<i>q</i> r' })
+    }).toEqual({ entity: 'p<i>q</i>', relation: 'has\nmany', group: 'p<i>q</i> r' })
     const parsed = parseRegisteredMermaid(source)
     const er = parsed.ok ? asEr(parsed.value) : null
     if (!er) throw new Error('fixture is not a typed ER body')

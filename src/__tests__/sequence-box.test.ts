@@ -24,6 +24,7 @@ import { serializeMermaid } from '../agent/serialize.ts'
 import { mutate } from '../agent/mutate.ts'
 import { asSequence } from '../agent/types.ts'
 import { wcagContrastRatio } from '../shared/color-math.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function parse(text: string) {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%'))
@@ -249,6 +250,36 @@ describe('sequence box layout', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(p.width)
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.y + box.height).toBeLessThanOrEqual(p.height)
+  })
+
+  // Official sequenceDiagram.md#16: "Hello Bob, how is Charley?" (A in the
+  // purple box to B in the next) was centred across the purple frame's edge.
+  // J->>B has no clear spot inside either frame, so the gap between them
+  // must hold it.
+  const official16 = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#16')!.source
+  // Self-message labels and notes sit beside one lifeline and cannot slide
+  // along a message: the frame of their actor's box holds them, and frames
+  // keep clear of each other and of an unboxed neighbour's note (a probe: no
+  // real diagram puts them beside a frame edge).
+  const besideMembers = `${official16}\n    J->>J: John thinks it over carefully\n    Note right of J: John is not sure\n    Note left of B: Bob waits patiently\n    C->>C: Charley replies to himself\n    participant D\n    Note left of D: Dave stands outside the boxes`
+  it.each([
+    ['official #16', official16],
+    ['a long label between adjacent members of two boxes', `${official16}\n    J->>B: Hello Bob, a long label across frames`],
+    ['self-message labels and notes beside box members', besideMembers],
+  ])('%s: message labels and notes do not straddle a box frame edge', (_name, source) => {
+    const p = layoutSequenceDiagram(parse(source))
+    const edges = p.boxes.flatMap(box => [box.x, box.x + box.width])
+    const across = (text: string | undefined, b: { x: number; width: number }) => edges.filter(edge => b.x < edge && b.x + b.width > edge).map(edge => `"${text}" across the frame edge at x=${edge}`)
+    const findings = [
+      ...p.messages.filter(m => m.label).flatMap(m => {
+        const b = m.labelPosition.bounds, out = across(m.label, b)
+        if (!m.isSelf && (b.x < Math.min(m.x1, m.x2) || b.x + b.width > Math.max(m.x1, m.x2))) out.push(`"${m.label}" leaves its message`)
+        return out
+      }),
+      ...p.notes.flatMap(note => across(note.text, note)),
+      ...p.boxes.flatMap((a, i) => p.boxes.slice(i + 1).filter(b => a.x < b.x + b.width && b.x < a.x + a.width).map(b => `frames "${a.label}" and "${b.label}" overlap`)),
+    ]
+    expect(findings).toEqual([])
   })
 
   it('unboxed diagrams keep their geometry (no reserved title band)', () => {

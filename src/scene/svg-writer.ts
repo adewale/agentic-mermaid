@@ -272,6 +272,16 @@ export function topRoundedRectPath(x: number, y: number, width: number, height: 
   ].join(' ')
 }
 
+/** A band down the left or right side of a rounded frame: its outer corners
+ * follow the frame's, its inner ones are square. */
+export function sideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right'): string {
+  const r = clampRadius(radius, width, height / 2)
+  if (r === 0) return `M${x},${y} H${x + width} V${y + height} H${x} Z`
+  return side === 'left'
+    ? [`M${x + r},${y}`, `H${x + width}`, `V${y + height}`, `H${x + r}`, `A${r},${r} 0 0 1 ${x},${y + height - r}`, `V${y + r}`, `A${r},${r} 0 0 1 ${x + r},${y}`, 'Z'].join(' ')
+    : [`M${x},${y}`, `H${x + width - r}`, `A${r},${r} 0 0 1 ${x + width},${y + r}`, `V${y + height - r}`, `A${r},${r} 0 0 1 ${x + width - r},${y + height}`, `H${x}`, 'Z'].join(' ')
+}
+
 
 function clampRadius(radius: number, maxX: number, maxY: number): number {
   return Math.max(0, Math.min(radius, maxX, maxY))

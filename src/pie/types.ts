@@ -57,6 +57,9 @@ export interface PieSliceLabel {
   x: number
   y: number
   fontSize: number
+  /** A label that fits nowhere inside its wedge sits outside the disk on the
+   * wedge's mid-angle, joined to the rim by this leader. */
+  leader?: { x1: number; y1: number; x2: number; y2: number }
 }
 
 export interface PositionedPieSlice {

@@ -222,10 +222,10 @@ export function synthesizeFromGraph(payload: ValidDiagramPayload): Result<Parsed
       !Array.isArray(pie.slices) ||
       pie.slices.some(
         slice =>
-          !slice || typeof slice !== 'object' || typeof (slice as { id?: unknown }).id !== 'string' || typeof (slice as { label?: unknown }).label !== 'string' || typeof (slice as { value?: unknown }).value !== 'number' || !Number.isFinite((slice as { value: number }).value) || (slice as { value: number }).value <= 0,
+          !slice || typeof slice !== 'object' || typeof (slice as { id?: unknown }).id !== 'string' || typeof (slice as { label?: unknown }).label !== 'string' || typeof (slice as { value?: unknown }).value !== 'number' || !Number.isFinite((slice as { value: number }).value) || (slice as { value: number }).value < 0,
       )
     ) {
-      return err([{ code: 'INVALID_PAYLOAD', message: 'payload pie body must contain typed positive finite slices' }])
+      return err([{ code: 'INVALID_PAYLOAD', message: 'payload pie body must contain typed finite slices >= 0' }])
     }
   }
   try {

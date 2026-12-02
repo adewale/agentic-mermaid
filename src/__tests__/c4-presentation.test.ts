@@ -102,11 +102,14 @@ describe('C4 presentation', () => {
   })
 
   for (const fixture of [
-    { source: SOURCE, budget: 60, edges: 2, labels: ['User', 'API', 'Store', 'Calls', 'Reads', 'HTTPS', 'SQL'] },
-    { source: 'C4Deployment\nNode(prod,"Production","Linux") {\nContainer(api,"API 界","Go")\nContainerDb(db,"Store","SQL")\n}\nPerson(user,"User")\nRel(user,api,"Calls","HTTPS")\nBiRel(api,db,"Sync")\nRel_Back(api,db,"Returns")\nRel(api,api,"Retries")', budget: 100, edges: 4, labels: ['Production', 'Linux', 'User', 'API 界', 'Store', 'Calls', 'Sync', 'Returns', 'Retries', 'HTTPS', 'SQL'] },
+    { source: SOURCE, budget: 60, edges: 2, labels: ['User', 'API', 'Store', 'Calls', 'Reads', 'HTTPS', 'SQL'], overflows: true },
+    { source: 'C4Deployment\nNode(prod,"Production","Linux") {\nContainer(api,"API 界","Go")\nContainerDb(db,"Store","SQL")\n}\nPerson(user,"User")\nRel(user,api,"Calls","HTTPS")\nBiRel(api,db,"Sync")\nRel_Back(api,db,"Returns")\nRel(api,api,"Retries")', budget: 100, edges: 4, labels: ['Production', 'Linux', 'User', 'API 界', 'Store', 'Calls', 'Sync', 'Returns', 'Retries', 'HTTPS', 'SQL'], overflows: false },
   ]) test.each([false, true])(`compact terminal packing fits ${fixture.budget} cells with complete owned routes (ASCII=%s)`, useAscii => {
     const options = { useAscii, colorMode: 'none' as const, targetWidth: fixture.budget, mermaidConfig: { c4: { typeLegend: false } } }
-    expect(() => renderMermaidASCIIWithReceipt(fixture.source, options)).toThrow(`Cannot render c4 within ${fixture.budget} terminal cells`)
+    // The deployment node's shape packs on a line of its own above the node, so
+    // even the default spacing fits 100 cells; the first fixture still needs compact.
+    if (fixture.overflows) expect(() => renderMermaidASCIIWithReceipt(fixture.source, options)).toThrow(`Cannot render c4 within ${fixture.budget} terminal cells`)
+    else expect(Math.max(...renderMermaidASCIIWithReceipt(fixture.source, options).text.split('\n').map(visualWidth))).toBeLessThanOrEqual(fixture.budget)
     const rendered = renderMermaidASCIIWithReceipt(fixture.source, { ...options, mermaidConfig: { c4: { compact: true, typeLegend: false } } })
     expect(Math.max(...rendered.text.split('\n').map(visualWidth))).toBeLessThanOrEqual(fixture.budget)
     for (const text of fixture.labels) expect(rendered.text).toContain(text)

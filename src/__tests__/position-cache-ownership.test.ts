@@ -185,7 +185,8 @@ test('constructor text custody excludes mutable, accessor and function descendan
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
     import { preparePixelText } from './src/shared/prepared-text.ts'
-    import { clonePositioned } from './src/experimental/position-cache.ts'
+    import { clonePositioned, retainPositioned, cachedPositioned } from './src/experimental/position-cache.ts'
+    import { prepareDisplayText, preparedDisplayTextValue } from './src/shared/display-text.ts'
     import { createNativePaintEmission } from './src/scene/native-paint-emission.ts'
     for (const mode of ['mutable', 'shallow-frozen', 'accessor', 'function']) {
       const extra = mode === 'accessor' ? Object.freeze({ get value() { throw Error('uncaptured accessor') } })
@@ -209,6 +210,41 @@ test('constructor text custody excludes mutable, accessor and function descendan
         extra.nested.value = 'after'
         for (const copy of copies) assert.equal(copy.extra.nested.value, 'before')
         assert.equal(captured.prepared.lines[0][0].extra.nested.value, 'before')
+      }
+    }
+    // A caller's map override can return an array whose element is live: an
+    // own accessor (described as data while Object.prototype supplies 'value')
+    // or one its prototype serves. Freezing that array does not turn the live
+    // element into constructor-owned data, so the cache keeps what it read.
+    for (const shape of ['own-accessor', 'prototype-accessor']) {
+      let line = [{ text: 'Read', sourceStart: 0, sourceEnd: 4 }]
+      const live = { configurable: true, enumerable: true, get: () => line }
+      const liveLines = shape === 'own-accessor' ? Object.defineProperty([], '0', live)
+        : Object.assign(Object.setPrototypeOf([], Object.create(Array.prototype, { 0: live })), { length: 1 })
+      const suppliedLines = new Proxy([], {
+        get: (target, key, receiver) => key === 'map' ? () => liveLines : Reflect.get(target, key, receiver),
+      })
+      const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'value')
+      let plan
+      try {
+        Object.defineProperty(Object.prototype, 'value', { configurable: true, writable: true, value: 0 })
+        plan = prepareDisplayText({ source: 'Read', display: 'literal', lineStarts: [0], lines: suppliedLines })
+      } finally {
+        delete Object.prototype.value
+        if (previous) Object.defineProperty(Object.prototype, 'value', previous)
+      }
+      const block = preparePixelText(plan, { fontSize: 12, fontWeight: 400 }), family = {}
+      retainPositioned(family, shape, { positioned: { width: 100, height: 80, block } })
+      const cached = () => cachedPositioned(family, shape, false, true).positioned.block
+      const before = preparedDisplayTextValue(cached().prepared)
+      line = [{ text: 'Lost', sourceStart: 0, sourceEnd: 4 }]
+      assert.equal(preparedDisplayTextValue(block.prepared), 'Lost')
+      const retained = cached()
+      assert.equal(preparedDisplayTextValue(retained.prepared), before, shape)
+      assert.notEqual(retained, block)
+      if (shape === 'own-accessor') {
+        assert.equal(before, 'Read')
+        assert.equal(retained.lineBlocks[0].text, 'Read')
       }
     }
   `], { cwd: `${import.meta.dir}/../..` })

@@ -76,8 +76,8 @@
     "gantt": {
       "requests": 32,
       "raw": 689000,
-      "gzip": 222000,
-      "brotli": 189000
+      "gzip": 234000,
+      "brotli": 200000
     },
     "mindmap": {
       "requests": 32,
@@ -88,8 +88,8 @@
     "gitgraph": {
       "requests": 33,
       "raw": 682000,
-      "gzip": 221000,
-      "brotli": 188000
+      "gzip": 234000,
+      "brotli": 200000
     },
     "radar": {
       "requests": 35,
@@ -105,7 +105,7 @@
     },
     "c4": {
       "requests": 36,
-      "raw": 878000,
+      "raw": 936000,
       "gzip": 302000,
       "brotli": 258000
     },
@@ -141,13 +141,13 @@
     },
     "block": {
       "requests": 34,
-      "raw": 816000,
+      "raw": 865000,
       "gzip": 280000,
       "brotli": 239000
     },
     "eventmodeling": {
       "requests": 30,
-      "raw": 657000,
+      "raw": 695000,
       "gzip": 224000,
       "brotli": 190000
     },

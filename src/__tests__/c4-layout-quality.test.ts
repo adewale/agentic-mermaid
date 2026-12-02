@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG, layoutMermaid, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
@@ -6,14 +6,21 @@ import type { FamilyDescriptor } from '../agent/families.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { measureQuality } from '../agent/quality.ts'
-import type { PositionedC4Diagram } from '../c4/layout.ts'
+import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
+import { parseC4Diagram } from '../c4/parser.ts'
+import { c4LabelRect } from '../c4/pixel-labels.ts'
+import { placeC4Boxes } from '../c4/placement.ts'
+import { straightenRoutes } from '../c4/compaction.ts'
+import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import * as routing from '../c4/routing.ts'
 import { C4RouteWorkLimitError } from '../c4/routing.ts'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { groupRespectFindings } from '../family-rubric.ts'
 
 interface Box { x: number; y: number; width: number; height: number }
+const flatGroups = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...flatGroups(group.children)])
 const overlaps = (a: Box, b: Box) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > .01 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > .01
 function painted(svg: string) {
   const tags = scanSvgStartTags(svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
@@ -68,6 +75,22 @@ describe('C4 measured pixel layout quality', () => {
     await expect(renderLoadedFamilySvg(source, {}, browser)).rejects.toMatchObject({ name: 'C4RouteWorkLimitError', code: 'C4_ROUTE_WORK_LIMIT', message: expect.stringMatching(message) })
   })
 
+  // The graph route passes straightened and shortened C4 routes through
+  // header bands and titles they do not know, and the routes were then put
+  // back while their certificates kept what those passes claimed: official
+  // fence #1's E-Mail System -> Customer route, drawn with three bends over
+  // the top of the cards between them, claimed a clear straight lane.
+  test.each([0, 1, 2, 3, 4])('official C4 fence %d certifies each route as drawn', index => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    for (const edge of layoutMermaid(parsed.value, { debug: true }).edges) {
+      const route = edge.route!, bends = edge.path.length - 2
+      expect(route.bendCount, edge.id).toBe(bends)
+      expect(route.invariant === 'straight', edge.id).toBe(bends === 0)
+      if (bends) expect('directLaneClear' in route && route.directLaneClear, edge.id).not.toBe(true)
+    }
+  })
+
   test.each([2, 4])('official C4 fence %s keeps final relationship shafts clear of unrelated cards', index => {
     const source = extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source
     expect(() => renderMermaidSVG(source)).not.toThrow()
@@ -83,7 +106,8 @@ describe('C4 measured pixel layout quality', () => {
       for (const [id, point] of [[edge.from, edge.path[0]!], [edge.to, edge.path.at(-1)!]] as const) {
         const card = layout.nodes.find(node => node.id === id)!
         expect(point[0] >= card.x - .01 && point[0] <= card.x + card.w + .01 && point[1] >= card.y - .01 && point[1] <= card.y + card.h + .01).toBe(true)
-        expect(Math.min(Math.abs(point[0] - card.x), Math.abs(point[0] - card.x - card.w), Math.abs(point[1] - card.y), Math.abs(point[1] - card.y - card.h))).toBeLessThan(.01)
+        // A database's top and bottom faces curve up to 8px inside its box.
+        expect(Math.min(Math.abs(point[0] - card.x), Math.abs(point[0] - card.x - card.w), Math.abs(point[1] - card.y), Math.abs(point[1] - card.y - card.h))).toBeLessThan(card.shape === 'database' ? 8.01 : .01)
       }
       for (const card of layout.nodes) {
         if (card.id === edge.from || card.id === edge.to) continue
@@ -99,23 +123,39 @@ describe('C4 measured pixel layout quality', () => {
   })
 
   // mermaid-v13#997: a relationship that crosses a boundary ran through the
-  // boundary's header text when only cards were route obstacles. Header bands
-  // are obstacles here already, so this guards the contract.
-  test.each(['fixture/mermaid-v13-997.mmd', 'fixture/mermaid-7492.mmd', ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s keeps every relationship out of every boundary header band', id => {
+  // boundary's header text when only cards were route obstacles. A route
+  // entering or leaving a boundary may cross its band edge to edge,
+  // vertically, clear of the title text; nothing else meets a band.
+  test.each(['fixture/mermaid-v13-997.mmd', 'fixture/mermaid-7492.mmd', ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s keeps every relationship off every boundary header but across it beside the title', id => {
     const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('Expected structured C4 source')
     const layout = layoutMermaid(parsed.value)
-    const bands = (layout.labels ?? []).filter(label => label.id.startsWith('boundary-label:')).map(label => ({ id: label.id, ...label.container! }))
+    const frames = new Map(layout.groups.map(group => [group.id, group]))
+    const bands = (layout.labels ?? []).filter(label => label.id.startsWith('boundary-label:')).map(label => ({ id: label.id, frame: frames.get(label.id.slice('boundary-label:'.length))!, title: label.bounds!, ...label.container! }))
     expect(bands.length).toBeGreaterThan(0)
+    const inside = (frame: { x: number; y: number; w: number; h: number }, [x, y]: readonly [number, number]) => x > frame.x + .01 && x < frame.x + frame.w - .01 && y > frame.y + .01 && y < frame.y + frame.h - .01
     for (const edge of layout.edges) for (let i = 1; i < edge.path.length; i++) {
       const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!
       const run = { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) }
       for (const band of bands) {
         const entered = run.x + run.width > band.x + .01 && run.x < band.x + band.w - .01 && run.y + run.height > band.y + .01 && run.y < band.y + band.h - .01
-        expect(entered, `${edge.id} enters ${band.id}`).toBe(false)
+        const crosses = inside(band.frame, edge.path[0]!) !== inside(band.frame, edge.path.at(-1)!)
+        const besideTitle = crosses && run.width === 0 && run.y <= band.y + .01 && run.y + run.height >= band.y + band.h - .01 && (run.x < band.title.x || run.x > band.title.x + band.title.w)
+        expect(entered && !besideTitle, `${edge.id} enters ${band.id}`).toBe(false)
       }
     }
+  })
+
+  // xmiksay-396: zone-2's title covered all of Workflow's top face, so
+  // Workflow -> CI server left that face, ran left along under the band and
+  // crossed it at the frame's corner; Tool gateway -> Case manager ran 9px
+  // under zone-1's band over two cards. A top face under the title of a
+  // header its route crosses gives way to the side face towards the free
+  // band, and no route runs along the strip between a band and its first row.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s runs no relationship along under a boundary title', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE').map(warning => warning.message)).toEqual([])
   })
 
   // A relationship between two cards of one boundary stays inside the
@@ -167,15 +207,339 @@ describe('C4 measured pixel layout quality', () => {
   // Relationship faces are chosen by one route search over the planned faces
   // and every free face of each end. mermaid-v13#997: User -> Ext faced Ext's
   // left face across the boundary and needed four bends round Web and DB,
-  // which was short enough (under 1.5x) never to try another face; entering
-  // Ext from below needs two.
+  // which was short enough (under 1.5x) never to try another face. Entering
+  // Ext from above, across the boundary's band beside its title, needs two.
   test('a relationship takes the free faces with the cheapest route in one search (mermaid-v13#997)', () => {
     const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === 'fixture/mermaid-v13-997.mmd')!.source)
     if (!parsed.ok) throw new Error('Expected structured C4 source')
     const layout = layoutMermaid(parsed.value), edge = layout.edges.find(item => item.from === 'u' && item.to === 'x')!
     const target = layout.nodes.find(node => node.id === 'x')!, end = edge.path.at(-1)!
     expect(edge.path.length - 2).toBeLessThanOrEqual(2)
-    expect(end[1]).toBeCloseTo(target.y + target.h, 1)
+    expect(end[1]).toBeCloseTo(target.y, 1)
+  })
+
+  // Official fence #0 stacked every child of BankBoundary0 in one column
+  // (976 x 2935 px): a child boundary made every shape take a line of its
+  // own. Fence #4 stacked its deployment nodes because its one Rel_U became
+  // the whole diagram's direction. Shapes pack in lines of c4ShapeInRow, then
+  // child boundaries in lines of c4BoundaryInRow; a directional relationship
+  // orders only its own pair.
+  test('official fences #0 and #4 pack their lines across the page', () => {
+    const layoutOf = (index: number) => {
+      const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source)
+      if (!parsed.ok) throw new Error('Expected structured official C4 source')
+      return layoutMermaid(parsed.value)
+    }
+    const context = layoutOf(0), at = (layout: typeof context, id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    // c4ShapeInRow=3: three customers on the first line, then D and the system.
+    expect(new Set(['customerA', 'customerB', 'customerC'].map(id => at(context, id).y)).size).toBe(1)
+    expect(at(context, 'customerD').y).toBe(at(context, 'SystemAA').y)
+    expect(at(context, 'customerD').y).toBeGreaterThan(at(context, 'customerA').y)
+    expect(at(context, 'b1').y).toBeGreaterThan(at(context, 'SystemAA').y)
+    const deployment = layoutOf(4)
+    expect(at(deployment, 'comp').y).toBe(at(deployment, 'mob').y)
+    expect(at(deployment, 'plc').y).toBeGreaterThan(at(deployment, 'mob').y + at(deployment, 'mob').h)
+    // Rel_U(web, spa) still puts the web node below the browser.
+    expect(at(deployment, 'web').y).toBeGreaterThan(at(deployment, 'spa').y)
+  })
+
+  // Every gap was as wide as the widest label of the whole diagram needed
+  // (twice its extent plus 48px), and the canvas kept the placement's 40px
+  // outer allowance on every side: official fence #0 fitted to 1920 x 1080
+  // drew its smallest text at 7.4px. A gap widens only for the labels of the
+  // relationships that cross it, and the canvas fits what is drawn.
+  test('official fence #0 widens only the gaps its relationships cross and fits its canvas to the drawing', () => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#0')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value), at = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    // No relationship runs between BankBoundary2 and BankBoundary3, or
+    // between the E-mail system and Banking System D: base spacing.
+    expect(at('b3').y - at('b2').y - at('b2').h).toBeCloseTo(56, 6)
+    expect(at('SystemD').x - at('SystemC').x - at('SystemC').w).toBeCloseTo(56, 6)
+    // "Sends e-mails [SMTP]" is drawn in the line under the Internet Banking
+    // System, so that gap holds its two-line label and no longer twice it.
+    const smtp = layout.edges.find(edge => edge.from === 'SystemAA' && edge.to === 'SystemC')!.label!.bounds!
+    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeGreaterThanOrEqual(smtp.h + 16)
+    expect(at('b1').y - at('SystemAA').y - at('SystemAA').h).toBeLessThan(smtp.h * 2 + 48)
+    // A margin from the frame on the left and below it (the legend is beside).
+    expect(at('b0').x).toBeCloseTo(24, 6)
+    expect(layout.bounds.h - at('b0').y - at('b0').h).toBeCloseTo(24, 6)
+  })
+
+  // Fitted to a 1920 x 1080 screen, official fences #0 and #4 drew their
+  // smallest text at 8.7 and 8.1px. Each boundary's header band held its
+  // title plus 16px above and the line leading plus 16px below, and a title
+  // wrapped at 260px even in a frame its children made wider (#4's
+  // "Customer's computer" took three lines in a 360px frame). A band holds
+  // its title's ink and the padding round it, as graph group headers do, and
+  // a title wraps only where its frame is narrower.
+  test.each([0, 1, 2, 3, 4])('official fence #%i fitted to 1920 x 1080 draws its smallest text at 9px or more', index => {
+    const source = extractOfficialCorpus().find(fence => fence.id === `c4:official-syntax/c4.md#${index}`)!.source
+    const tags = scanSvgStartTags(renderMermaidSVG(source)), attrs = (name: string) => tags.flatMap(tag => tag.attributes.filter(attr => attr.name === name).map(attr => attr.value))
+    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
+    const smallest = Math.min(...attrs('font-size').map(Number))
+    expect(smallest * Math.min(1920 / width, 1080 / height)).toBeGreaterThanOrEqual(9)
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value)
+    for (const title of layout.labels!.filter(label => label.id.startsWith('boundary-label:'))) {
+      // The title's lines are 1.3 font sizes apart; its ink ends one font
+      // size below the last line's top.
+      const ink = title.bounds!.h - title.bounds!.h / title.text.split('\n').length * (1 - 1 / 1.3)
+      expect(title.container!.h - ink, title.id).toBeCloseTo(16, 1)
+    }
+    if (index === 4) expect(layout.labels!.find(label => label.id === 'boundary-label:comp')!.text.split('\n')).toHaveLength(2)
+  })
+
+  // A gap took twice the widest caption of any relationship crossing it,
+  // wherever that caption was drawn: mermaid-7492's E-mail system and
+  // Mainframe stood 308px apart with no caption between them, and
+  // xmiksay-396's gap between zone-2 and zone-1 was 588px for "Findings,
+  // evidence metadata, ..." drawn at the canvas's left. A gap wider than the
+  // base spacing holds a caption, a route or an arrowhead.
+  // (mermaid-7492's Mainframe stands over the run that enters it from below,
+  // 16px outside the boundary's wall, its port at the end of its face's
+  // middle half, so its gap is held from outside it.)
+  test.each(['mermaid-v13-997'])('fixture/%s.mmd widens a gap only where a relationship is drawn in it', name => {
+    const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === `fixture/${name}.mmd`)!.source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value), items = [...layout.nodes, ...layout.groups], byId = new Map(items.map(item => [item.id, item]))
+    const drawn = layout.edges.flatMap(edge => [...edge.path.map(([x, y]) => ({ x, y })), ...(edge.label ? [edge.label] : [])])
+    const holds = (x0: number, x1: number, y0: number, y1: number) => drawn.some(point => point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y1)
+    const members = new Set(layout.groups.flatMap(group => group.members))
+    for (const siblings of [items.filter(item => !members.has(item.id)), ...layout.groups.map(group => group.members.map(id => byId.get(id)!))]) {
+      const lines = [...new Set(siblings.map(item => item.y))].sort((a, b) => a - b).map(y => siblings.filter(item => item.y === y).sort((a, b) => a.x - b.x))
+      lines.forEach((line, index) => {
+        const top = line[0]!.y, bottom = Math.max(...line.map(item => item.y + item.h))
+        for (let k = 1; k < line.length; k++) {
+          const left = line[k - 1]!.x + line[k - 1]!.w, right = line[k]!.x
+          if (right - left > 56.5) expect(holds(left, right, top, bottom), `${line[k - 1]!.id} | ${line[k]!.id}`).toBe(true)
+        }
+        const next = lines[index + 1]
+        if (next && Math.min(...next.map(item => item.y)) - bottom > 56.5) expect(holds(-Infinity, Infinity, bottom, Math.min(...next.map(item => item.y))), `below ${line.map(item => item.id)}`).toBe(true)
+      })
+    }
+  })
+
+  // The drawing was placed and routed, measured for the gaps its captions
+  // sat in, and placed and routed again, up to six times: xmiksay-396
+  // searched its routes five times (688,000 grid steps against a limit of
+  // 400,000 for one drawing) and official fence #2 alternated between two
+  // placements until the cap. A layout now searches its routes once and
+  // closes the room no caption took by compaction.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s searches its routes once', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const drawings = spyOn(routing, 'routeC4Pixels')
+    try {
+      layoutC4Diagram(parseC4Diagram(source))
+      expect(drawings).toHaveBeenCalledTimes(1)
+    } finally {
+      drawings.mockRestore()
+    }
+  })
+
+  // What the redo reached, fitted to 1920 x 1080: official fences #0 and #4
+  // at 9.2 and 9.1px, xmiksay-396 at 6.7px with 50 crossings and 83 bends
+  // (after 5.2px on a 4043 x 1668 canvas before it), mermaid-7492 with 9
+  // bends. Compacting the routed drawing closes each gap to what is drawn in
+  // it; a route taking another port of its face where that saves a bend or a
+  // crossing, and a bent route drawn straight once its two cards stand
+  // level, hold the crossings and lower the bends (official fence #2, 11
+  // bends in the accessible-high-contrast look before compaction, drew 13
+  // after it until a route on a shared face or into a side face could be
+  // straightened).
+  test.each([
+    ['c4:official-syntax/c4.md#0', 9.5, 1, 9, 'default'],
+    ['c4:official-syntax/c4.md#4', 9.5, 0, 8, 'default'],
+    ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 72, 'default'],
+    ['fixture/mermaid-7492.mmd', 11, 0, 6, 'default'],
+    ['c4:official-syntax/c4.md#2', 11, 3, 11, 'default'],
+    ['c4:official-syntax/c4.md#2', 12, 3, 12, 'accessible-high-contrast'],
+    // Drawn straight once its cards close up, E-Mail System -> Customer's
+    // caption fits on the run beside its arrowhead but not at its middle.
+    ['fixture/mermaid-7492.mmd', 11, 0, 4, 'accessible-high-contrast'],
+  ] as const)('%s fitted to 1920 x 1080 draws its smallest text at %fpx or more, with at most %i crossings and %i bends in the %s look', (id, size, crossings, bends, look) => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const options = look === 'default' ? {} : { style: [look] }
+    const tags = scanSvgStartTags(renderMermaidSVG(source, options)), attrs = (attr: string) => tags.flatMap(tag => tag.attributes.filter(item => item.name === attr).map(item => item.value))
+    const [, , width, height] = attrs('viewBox')[0]!.split(/\s+/).map(Number) as [number, number, number, number]
+    expect(Math.min(...attrs('font-size').map(Number)) * Math.min(1, 1920 / width, 1080 / height)).toBeGreaterThanOrEqual(size)
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const quality = measureQuality(layoutMermaid(parsed.value, options))
+    expect(quality.edgeCrossings).toBeLessThanOrEqual(crossings)
+    expect(quality.routeGeometry!.bends).toBeLessThanOrEqual(bends)
+  })
+
+  // mermaid#7492: Web Application -> Mainframe enters Mainframe from below,
+  // up a run 16px outside the boundary's right wall. Compaction held that
+  // port at the face's centre, so Mainframe stood 228px from the E-mail
+  // system with nothing drawn between them (1244px canvas, 1204px before
+  // the drawing was compacted). A port alone on its face slides within the
+  // face's middle half, so Mainframe stands as near the E-mail system as
+  // that run lets it, and a lone port keeps where the routing put it where
+  // the room allows: Customer -> Single-Page App beside the boundary's
+  // title, not in the middle of its room.
+  test('a port alone on its face slides along it, so its card is not held apart by a run beside it (mermaid#7492)', () => {
+    const parsed = parseRegisteredMermaid(collectSamples().find(sample => sample.id === 'fixture/mermaid-7492.mmd')!.source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value), at = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+    const mainframe = at('mainframe'), mail = at('mailSystem'), boundary = at('c1'), route = (from: string, to: string) => layout.edges.find(edge => edge.from === from && edge.to === to)!.path
+    const [portX, portY] = route('webApp', 'mainframe').at(-1)!
+    expect(portY).toBeCloseTo(mainframe.y + mainframe.h, 1)
+    expect(portX).toBeGreaterThanOrEqual(boundary.x + boundary.w + 16 - .01)
+    // Mainframe stands at the base spacing from the E-mail system, or as
+    // near it as its port's middle half reaches the run.
+    expect(Math.min(mainframe.x - mail.x - mail.w - 56, mainframe.x + mainframe.w * .75 - portX)).toBeCloseTo(0, 1)
+    expect(layout.bounds.w).toBeLessThan(1204)
+    // Customer -> Mainframe enters the middle of Mainframe's top face.
+    expect(route('customer', 'mainframe').at(-1)![0]).toBeCloseTo(mainframe.x + mainframe.w / 2, 1)
+    const title = layout.labels!.find(label => label.id === 'boundary-label:c1')!.bounds!, [spaX] = route('customer', 'spa')[0]!
+    expect(route('customer', 'spa')).toHaveLength(2)
+    expect(spaX - title.x - title.w).toBeCloseTo(12, 1)
+  })
+
+  // Official fence #2 was routed with Mobile App standing right of Accounts
+  // Summary Controller and Database right of Security Component; once the
+  // drawing closed up, both pairs stood level, but only a two-bend step
+  // between faces a route had to itself was drawn straight. Mobile App ->
+  // Accounts Summary Controller shares both faces with another route (a
+  // 14px jog in the default look), and in the accessible-high-contrast
+  // look Security Component -> Database turned into Database's side face
+  // and Mobile App's route into Accounts Summary Controller's side face (13
+  // bends, 11 before 3624ab673). A bent route between two cards whose
+  // facing faces now share a line in their middle halves is drawn straight
+  // there when the run keeps every separation.
+  test.each([
+    ['default', 'ma', 'accounts'],
+    ['accessible-high-contrast', 'security', 'db'],
+  ] as const)('official fence #2 in the %s look draws %s -> %s straight between the faces its cards now face each other by', (look, from, to) => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#2')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value, look === 'default' ? {} : { style: [look] }), path = layout.edges.find(edge => edge.from === from && edge.to === to)!.path
+    expect(path).toHaveLength(2)
+    expect(path[0]![0]).toBe(path[1]![0])
+    for (const [card, [x]] of [[layout.nodes.find(node => node.id === from)!, path[0]!], [layout.nodes.find(node => node.id === to)!, path[1]!]] as const) {
+      expect(x).toBeGreaterThanOrEqual(card.x + card.w / 4 - .01)
+      expect(x).toBeLessThanOrEqual(card.x + card.w * 3 / 4 + .01)
+    }
+  })
+
+  // Compaction keeps the order of what is drawn, so a direction hint
+  // survives it: without the hint's order C slides up beside A, the room
+  // between them being free.
+  test('a direction hint between two cards holds after the drawing is compacted', () => {
+    const layout = layoutC4Diagram(parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")\nLay_D(a,c)\nLay_R(b,d)'))
+    const at = (id: string) => layout.nodes.find(node => node.id === id)!
+    expect(at('c').y).toBeGreaterThanOrEqual(at('a').y + at('a').height + layout.config.rowGap - .01)
+    expect(at('d').x).toBeGreaterThanOrEqual(at('b').x + at('b').width + layout.config.gap - .01)
+    expect(layout.diagnostics).toEqual([])
+  })
+
+  // A bent route straightens only where the straight run crosses no route
+  // the bent one did not. S -> T steps out to x=200 and back; A crosses that
+  // step twice and the straight run once. B crosses only the straight run:
+  // both runs then cross routes twice, but B is a new crossing.
+  test.each([
+    ['without B, crossing A once instead of twice', false, 2],
+    ['with B, crossing a route the bent run did not', true, 6],
+  ] as const)('a bent route between facing cards is straightened %s', (_, withB, length) => {
+    const card = (id: string, y: number) => ({ id, label: id, shape: 'rectangle' as const, x: 0, y, width: 100, height: 60 })
+    const route = (id: string, source: string, target: string, points: Array<[number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: points.map(([x, y]) => ({ x, y })) })
+    const edges = [
+      route('e', 's', 't', [[50, 60], [50, 100], [200, 100], [200, 300], [50, 300], [50, 400]]),
+      route('a', 'p', 'q', [[150, 250], [150, 50], [120, 50], [120, 150], [-50, 150]]),
+      ...withB ? [route('b', 'p', 'q', [[20, 250], [100, 250]])] : [],
+    ]
+    straightenRoutes({ nodes: [card('s', 0), card('t', 400)], groups: [], edges }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+      face: (id, side) => side === 'B' || side === 'T' ? { range: [25, 75], at: x => ({ x, y: id === 's' ? 60 : 400 }) } : undefined,
+    })
+    expect(edges[0]!.points).toHaveLength(length)
+  })
+
+  // The port slide that turns a lone relationship's jog into one straight
+  // run keeps the rules its route was searched under: it crosses no
+  // relationship more often than the bent route did. Here c5 -> c4's slid
+  // run crossed c7 -> c6, c10 -> c7, c8 -> c7 and c2 -> c7, none of which its
+  // bent route crosses (a reduced random C4 diagram).
+  test('the port slide crosses no relationship the bent route avoided', () => {
+    const parsed = parseRegisteredMermaid(['C4Context', 'System_Boundary(b1, "b1") {', '  System(c3, "c3 sys")', '  System(c4, "c4 sys")', '  System(c8, "c8 sys")', '}', 'System_Boundary(b2, "b2") {', '  System(c2, "c2 sys")', '}',
+      'Person(c1, "c1 node")', 'System(c5, "c5 node")', 'Person(c6, "c6 node")', 'System(c7, "c7 node")', 'System(c10, "c10 node")',
+      'Rel(c7, c6, "calls")', 'Rel(c10, c7, "calls")', 'Rel(c8, c7, "sends")', 'Rel(c5, c4, "calls")', 'Rel(c7, c2, "uses")', 'Rel(c2, c7, "sends")'].join('\n'))
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const edges = layoutMermaid(parsed.value).edges
+    const runs = (path: readonly (readonly [number, number])[]) => path.slice(1).map((end, at) => [path[at]!, end] as const)
+    const cross = ([[ax, ay], [bx, by]]: readonly [readonly [number, number], readonly [number, number]], [[cx, cy], [dx, dy]]: readonly [readonly [number, number], readonly [number, number]]) => {
+      const [v, h] = ax === bx ? [[ax, ay, by], [cy, cx, dx]] : [[cx, cy, dy], [ay, ax, bx]]
+      return v[0]! > Math.min(h[1]!, h[2]!) && v[0]! < Math.max(h[1]!, h[2]!) && h[0]! > Math.min(v[1]!, v[2]!) && h[0]! < Math.max(v[1]!, v[2]!)
+    }
+    const slid = edges.find(edge => edge.from === 'c5' && edge.to === 'c4')!
+    const crossed = edges.filter(edge => edge !== slid && runs(slid.path).some(run => runs(edge.path).some(other => (run[0][0] === run[1][0]) !== (other[0][0] === other[1][0]) && cross(run, other))))
+    expect(crossed.map(edge => `${edge.from}->${edge.to}`)).toEqual([])
+  })
+
+  // A route keeps its runs off its own cards' outlines, which its leads
+  // reach at their true size. Official fence #0 with tighter gaps ran
+  // E-mail system -> Banking Customer A up along the E-mail system's edge.
+  test.each([...['mermaid-7492', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s runs no route along its own card', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value)
+    for (const edge of layout.edges) for (const card of layout.nodes.filter(node => node.id === edge.from || node.id === edge.to)) for (let i = 1; i < edge.path.length; i++) {
+      const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!
+      const along = ax === bx
+        ? Math.min(Math.max(ay, by), card.y + card.h) - Math.max(Math.min(ay, by), card.y) > 10 && [card.x, card.x + card.w].some(x => Math.abs(x - ax) < 8)
+        : Math.min(Math.max(ax, bx), card.x + card.w) - Math.max(Math.min(ax, bx), card.x) > 10 && [card.y, card.y + card.h].some(y => Math.abs(y - ay) < 8)
+      expect(along, `${edge.id} runs along ${card.id}`).toBe(false)
+    }
+  })
+
+  // A caption sits on its own route: its painted halo meets one of the
+  // route's runs. Official fence #0's UpdateRelStyle offsets (-50, -40) for
+  // "Sends e-mails [SMTP]" were written for Mermaid's straight line and left
+  // the caption 60px from its route beside another; the seat search also
+  // offered seats 6 and 20px beside a run. Eleven captions of six real
+  // diagrams sat more than 4px off their routes.
+  test.each([...['mermaid-3221', 'mermaid-5289', 'mermaid-7183', 'mermaid-7492', 'mermaid-8419', 'mermaid-v13-1177', 'mermaid-v13-997', 'pele-51', 'xmiksay-mermaid-396-c4'].map(name => `fixture/${name}.mmd`), ...[0, 1, 2, 3, 4].map(index => `c4:official-syntax/c4.md#${index}`)])('%s seats every caption on its own route', id => {
+    const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
+    const svg = renderMermaidSVG(source), { halos, routes } = painted(svg)
+    for (const halo of halos) {
+      const route = routes.find(item => item.id === halo.id)!
+      const gap = Math.min(...route.points.slice(1).map(([bx, by], i) => {
+        const [ax, ay] = route.points[i]!
+        return Math.hypot(Math.max(halo.x - Math.max(ax, bx), 0, Math.min(ax, bx) - halo.x - halo.width), Math.max(halo.y - Math.max(ay, by), 0, Math.min(ay, by) - halo.y - halo.height))
+      }))
+      expect(gap, `${halo.id} caption off its route`).toBeLessThanOrEqual(4)
+    }
+    expect(verifyMermaid(source).warnings.filter(item => item.code === 'CONTENT_OCCLUDED')).toEqual([])
+  })
+
+  // Official fence #4: Oracle - Primary holds only the Database, and its
+  // centred title (and bigbank-db01's above it) covered the middle of the
+  // Database's top face, so API Application -> Database could not enter
+  // straight from above and came round to its left face. A start-anchored
+  // title leaves the right of the band free, and a lone top port under a
+  // crossed title moves beside it.
+  test('official fence #4 enters the database straight down beside its boundary titles', () => {
+    const parsed = parseRegisteredMermaid(extractOfficialCorpus().find(fence => fence.id === 'c4:official-syntax/c4.md#4')!.source)
+    if (!parsed.ok) throw new Error('Expected structured official C4 source')
+    const layout = layoutMermaid(parsed.value), edge = layout.edges.find(item => item.from === 'api' && item.to === 'db')!
+    const db = layout.nodes.find(node => node.id === 'db')!, api = layout.nodes.find(node => node.id === 'api')!
+    expect(edge.path).toHaveLength(2)
+    const [x0, y0] = edge.path[0]!, [x1, y1] = edge.path[1]!
+    expect(x0).toBe(x1)
+    expect(y0).toBeCloseTo(api.y + api.h, 1)
+    expect(y1).toBeLessThan(db.y + 9)
+    expect(x1).toBeGreaterThan(db.x + db.w * 0.1)
+    expect(x1).toBeLessThan(db.x + db.w * 0.9)
+    // Unaligned boundary titles start at the frame's left padding.
+    for (const id of ['bigbankdb01', 'oracle']) {
+      const frame = layout.groups.find(group => group.id === id)!, title = layout.labels!.find(label => label.id === `boundary-label:${id}`)!.bounds!
+      expect(title.x).toBeCloseTo(frame.x + 16, 0)
+    }
   })
 
   test('the official deployment fence draws no two relationships along one line', () => {
@@ -454,15 +818,19 @@ Rel(mobile_app, backend_api, "Uses", "async, JSON/HTTPS")`, 1],
     expect(verifyMermaid(source, { renderOptions: options }).warnings.some(warning => warning.code === 'LAYOUT_LIMIT_EXCEEDED' && warning.constraint === 'c4.maxWidth')).toBe(true)
   })
 
+  // An authored offset is a preference among the seats its route has: the
+  // gap between two cards holds its caption and no room for an offset, so a
+  // caption is displaced as far as its run has room (a short caption in the
+  // base spacing here).
   test('authored offsets displace clear labels and allocation avoids otherwise hidden markers', () => {
-    const source = 'C4Context\nSystem(a,"Alpha")\nSystem(b,"Beta")\nRel(a,b,"Visible text")'
+    const source = 'C4Context\nSystem(a,"Alpha")\nSystem(b,"Beta")\nRel(a,b,"x")'
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     const edge = layoutMermaid(parsed.value).edges[0]!, tip = edge.path.at(-1)!
-    const shiftedClear = parseRegisteredMermaid(`${source}\nUpdateRelStyle(a,b,$offsetX="5",$offsetY="3")`)
+    const shiftedClear = parseRegisteredMermaid(`${source}\nUpdateRelStyle(a,b,$offsetX="3",$offsetY="3")`)
     if (!shiftedClear.ok) throw new Error(JSON.stringify(shiftedClear.error))
     const clearOffset = layoutMermaid(shiftedClear.value).edges[0]!.label!
-    expect(clearOffset.x - edge.label!.x).toBeCloseTo(5, 8)
+    expect(clearOffset.x - edge.label!.x).toBeCloseTo(3, 8)
     expect(clearOffset.y - edge.label!.y).toBeCloseTo(3, 8)
     const shifted = `${source}\nUpdateRelStyle(a,b,$offsetX="${tip[0] - edge.label!.x}",$offsetY="${tip[1] - edge.label!.y}")`
     const output = painted(renderMermaidSVG(shifted)), verification = verifyMermaid(shifted)

@@ -13,7 +13,8 @@
 // child group. Certification already refuses routes that travel inside the
 // painted header band, cross its title or end in it; a route may only cross it
 // edge to edge (positionedHeaderRouteFindings in ./certification.ts), so the
-// strip starts exactly where that band ends.
+// strip starts exactly where that band ends. Swimlane lanes share their
+// pool's ranks, so a lane's strip ends at the pool's first row.
 
 import type { Direction } from '../types.ts'
 
@@ -42,6 +43,10 @@ export interface CompactnessGroup extends CompactnessNode {
   readonly parentId?: string
   /** Height of the reserved title band; 0 means the group draws no title. */
   readonly headerHeight: number
+  /** Where the group's body begins when ranks it shares with sibling groups
+   * place its members (Swimlane pool lanes): its title strip ends there, not
+   * at its own first member, which may sit ranks below the lanes' first row. */
+  readonly contentTop?: number
 }
 
 export interface CompactnessGeometry {
@@ -148,7 +153,7 @@ function titleStripRoutes({ nodes, edges, groups }: CompactnessGeometry): TitleS
     // An empty group has no content for a route to push down; any strip
     // ends at the group's own bottom edge.
     if (contentTops.length === 0) continue
-    const firstTop = Math.min(...contentTops, group.y + group.h)
+    const firstTop = group.contentTop ?? Math.min(...contentTops, group.y + group.h)
     const stripTop = group.y + group.headerHeight
     if (!(firstTop - EPSILON > stripTop)) continue
     for (const edge of edges) {

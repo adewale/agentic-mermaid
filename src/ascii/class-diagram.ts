@@ -8,7 +8,7 @@ import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
 import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
-import { allocateChannelledBoxRoutes, bipartiteBuses, type BusChoice, TerminalBoxRouteUnavailable, BOX_ROUTE_APPROACH_DISTANCE, type BoxRelation, type BoxSide, boxFaceDemands, boxFaceSizes, paintClassLikeCard, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox } from './class-like-layout.ts'
+import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, type BusChoice, TerminalBoxRouteUnavailable, BOX_ROUTE_APPROACH_DISTANCE, type BoxRelation, type BoxSide, boxFaceDemands, boxFaceSizes, paintClassLikeCard, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox } from './class-like-layout.ts'
 import { terminalIds } from './identity.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
@@ -200,6 +200,16 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   const allocateCards = () => {
     placed.clear()
     let axis = 4 + channel
+    // Across a horizontal flow a caption sits on its route's horizontal run
+    // through the gap between neighbouring ranks, which holds it; a fan's
+    // routes turn in their gap and seat captions beside those turns instead.
+    const captionGap: number[] = []
+    if (horizontal) for (const rel of relations) {
+      const from = level.get(rel.from), to = level.get(rel.to)
+      if (from === undefined || to === undefined || Math.abs(from - to) !== 1) continue
+      const gap = Math.min(from, to)
+      captionGap[gap] = Math.max(captionGap[gap] ?? 0, boxCaptionSpan(rel))
+    }
     const mainGap = Math.max(8, routingGapPromoted ? minimumRoutingGap : 0, ...relations.flatMap(rel => [rel.lines?.length ?? 0, rel.fromLines?.length ?? 0, rel.toLines?.length ?? 0]).map(count => count + 6))
     for (let index = 0; index <= Math.max(0, ...level.values()); index++) {
       let cross = 4 + channel,
@@ -210,7 +220,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         cross += (horizontal ? size.height : size.width) + (routingGapPromoted ? minimumRoutingGap : 6) + channel
         extent = Math.max(extent, horizontal ? size.width : size.height)
       }
-      axis += extent + Math.max(mainGap, 2 * (BOX_ROUTE_APPROACH_DISTANCE + 1) + (fanRows.get(index) ?? 1) - 1) + channel
+      axis += extent + Math.max(mainGap, fanRows.has(index) ? 0 : captionGap[index] ?? 0, 2 * (BOX_ROUTE_APPROACH_DISTANCE + 1) + (fanRows.get(index) ?? 1) - 1) + channel
     }
     reverseBoxes(placed.values(), direction)
   }

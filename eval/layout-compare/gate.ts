@@ -11,7 +11,9 @@
 // committed heuristic-tracker baseline from being a CI gate.
 //
 // Per sample:
-//   broken     support lost, authored nodes/edges lost, graph geometry or
+//   broken     support lost, authored nodes/edges lost (a labelled node is
+//              authored when the source spells its label; generated labels
+//              such as a value scale may come and go), graph geometry or
 //              paint certification lost, label measurement lost, or head
 //              nondeterministic.
 //   regressed  the declared objective prefers base. Its crossing axis
@@ -165,14 +167,44 @@ export function projectedPreferenceScore(metrics: QualityMetrics, objective?: Ob
 }
 
 /** Hard axes on which `to` lost something `from` had. */
-function losses(from: QualityMetrics, to: QualityMetrics): { axis: string; from: string | number; to: string | number }[] {
+/** What `to` drops of `from`'s public nodes. A labelled node is authored when
+ * every line of its label is written in the source; a generated one (a value
+ * scale, an operator caption) may come and go with the drawing. An unlabelled
+ * node may still draw authored data (a radar value dot), so one whose id is
+ * gone is lost. Added nodes lose nothing; `gains` reads the reverse
+ * comparison, where nodes `from` has over `to` are additions, not repairs. */
+export interface NodeLoss { authored: string[]; generated: number; unlabelled: string[] }
+export function nodeLoss(source: string, from: unknown, to: unknown, gains = false): NodeLoss | undefined {
+  type Node = { id?: unknown; label?: unknown }
+  const nodes = (layout: unknown) => (layout as { nodes?: Node[] } | undefined)?.nodes
+  const [a, b] = [nodes(from), nodes(to)]
+  if (!a || !b) return undefined
+  const text = (node: Node) => typeof node.label === 'string' ? node.label.trim() : ''
+  // Wrapping and the blanks beside a break change with layout, not content,
+  // so a label is matched by its words.
+  const words = (label: string) => label.replace(/\s+/g, ' ').trim()
+  const written = (label: string) => label.split('\n').every(line => !line.trim() || source.includes(line.trim()))
+  const byWords = new Map(a.map(node => [words(text(node)), text(node)]))
+  const vanished = surplus(a.map(node => words(text(node))).filter(Boolean), b.map(node => words(text(node))).filter(Boolean)).map(key => byWords.get(key) ?? key)
+  const ids = new Set(b.map(node => String(node.id)))
+  const unlabelled = a.filter(node => !text(node) && !ids.has(String(node.id))).map(node => String(node.id))
+  if (gains) return { authored: [], generated: vanished.length, unlabelled: [] }
+  return { authored: vanished.filter(written), generated: vanished.filter(label => !written(label)).length, unlabelled }
+}
+
+function losses(from: QualityMetrics, to: QualityMetrics, nodes?: NodeLoss): { axis: string; from: string | number; to: string | number }[] {
   const lost: { axis: string; from: string | number; to: string | number }[] = []
-  if (to.nodeCount !== from.nodeCount) lost.push({ axis: 'nodes', from: from.nodeCount, to: to.nodeCount })
+  if (!nodes) { if (to.nodeCount !== from.nodeCount) lost.push({ axis: 'nodes', from: from.nodeCount, to: to.nodeCount }) }
+  else {
+    if (nodes.authored.length) lost.push({ axis: 'authored nodes lost', from: from.nodeCount, to: nodes.authored.join(', ') })
+    if (nodes.unlabelled.length) lost.push({ axis: 'unlabelled nodes lost', from: from.nodeCount, to: nodes.unlabelled.join(', ') })
+  }
   if (to.edgeCount !== from.edgeCount) lost.push({ axis: 'edges', from: from.edgeCount, to: to.edgeCount })
   const paint = (m: QualityMetrics) => m.paintCertification?.status ?? 'absent'
   if (paint(from) === 'passed' && paint(to) !== 'passed') lost.push({ axis: 'paint certification', from: paint(from), to: paint(to) })
   const measured = (m: QualityMetrics) => (m.labelMeasurement?.measuredLabels ?? 0) + (m.labelMeasurement?.measuredNodes ?? 0)
-  if (from.labelMeasurement && measured(to) < measured(from)) lost.push({ axis: 'measured labels/nodes', from: measured(from), to: measured(to) })
+  // Generated nodes that went away take their measurements with them.
+  if (from.labelMeasurement && measured(to) < measured(from) - (nodes?.generated ?? 0)) lost.push({ axis: 'measured labels/nodes', from: measured(from), to: measured(to) })
   return lost
 }
 
@@ -233,9 +265,9 @@ export function classify(input: GateInput, base: readonly CapturedSample[], head
   try { baseMetrics = score(b.layout); baseObjective = objective(b.layout) } catch (error) {
     return { ...result, notes: [`base layout cannot be scored by head; no comparison: ${error instanceof Error ? error.message : String(error)}`] }
   }
-  const broken = losses(baseMetrics, headMetrics)
+  const broken = losses(baseMetrics, headMetrics, nodeLoss(input.source, b.layout, h.layout))
   if (broken.length) return { ...result, verdict: 'broken', notes: broken.map(loss => `${loss.axis} ${loss.from} → ${loss.to}`) }
-  const fixed = losses(headMetrics, baseMetrics)
+  const fixed = losses(headMetrics, baseMetrics, nodeLoss(input.source, h.layout, b.layout, true))
   result.tradeoffs = tradeoffNotes(baseMetrics, headMetrics)
   if (fixed.length) {
     const notes = fixed.map(gain => `${gain.axis} ${gain.to} → ${gain.from}`)

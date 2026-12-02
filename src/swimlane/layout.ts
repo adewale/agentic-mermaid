@@ -3,6 +3,7 @@ import { resolveEdgeInlineStyle, resolveNodeInlineStyle } from '../color-resolve
 import { graphClassNames } from '../shared/graph-classes.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { graphTextBlock } from '../graph-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { positionedHeaderRouteFindings } from '../layout/certification.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
@@ -14,18 +15,53 @@ import { pointOnRoutingBoundary, shapeCardinalPorts, shapeRoutingProfile } from 
 import { routeOrthogonal, routeStraight, type RouterBox, type RouterDirection } from '../layout/orthogonal-router.ts'
 import { rectsOverlap } from '../layout/geometry.ts'
 import type { MeasuredBox } from '../layout/measured-route-safety.ts'
-import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength } from '../layout/passes/bundled-labels.ts'
+import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength, terminalReadableGap } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { CLEARANCE, translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
 import { labelHaloExtension } from '../shared/edge-label-geometry.ts'
 import type { Direction, MermaidGraph, MermaidSubgraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
 import { swimlanePartitions } from './model.ts'
+import { gridPortSides, swimlaneGrid, type LaneCell } from './grid.ts'
 export { swimlanePartitions } from './model.ts'
 
 /** Ordinary Flowchart prepares and measures each lane's compound contents.
  * Swimlane owns band placement and all final routes; ELK supplies measured
  * placement without generic Flowchart route completion. */
 export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]> = {}, diagramTitle?: string): PositionedGraph {
+  try {
+    return layoutLanes(graph, options, diagramTitle, new Set(), { kept: new Set(), dropped: new Set() })
+  } catch (error) {
+    // Where closing the gap between two lanes leaves a route no clear way,
+    // every lane keeps the gap before it.
+    if (!(error instanceof Error) || !error.message.startsWith(ROUTING_FAILURE)) throw error
+    try {
+      return layoutLanes(graph, options, diagramTitle, new Set(), { kept: 'all', dropped: new Set() })
+    } catch (again) {
+      // Where a pair side by side still finds no clear way, every pair takes
+      // its outside channels.
+      if (!(again instanceof Error) || !again.message.startsWith(ROUTING_FAILURE)) throw again
+      const pairs = new Set(graph.edges.map(edge => [edge.source, edge.target].sort().join('\0')))
+      return layoutLanes(graph, options, diagramTitle, pairs, { kept: 'all', dropped: new Set() })
+    }
+  }
+}
+
+const ROUTING_FAILURE = 'Swimlane routing: '
+
+/** Which gaps between lanes stay, each named by the index of the lane before
+ * it. A gap stays where a hand-off caption is expected in it, unless the
+ * caption found its seat elsewhere (`dropped`), and wherever a route needs it
+ * (`kept`, which overrides `dropped`): a reciprocal pair turning in it, or a
+ * caption or run that would otherwise lie on the divider. */
+type GapPlan = { readonly kept: ReadonlySet<number> | 'all'; readonly dropped: ReadonlySet<number> }
+
+function gapStays(gaps: GapPlan, captioned: ReadonlySet<number>, index: number): boolean {
+  return gaps.kept === 'all' || gaps.kept.has(index) || (captioned.has(index) && !gaps.dropped.has(index))
+}
+
+/** `channelled` names the reciprocal pairs (by occurrence key) that keep
+ * their outside channels because their direct routes crossed. */
+function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]>, diagramTitle: string | undefined, channelled: ReadonlySet<string>, gaps: GapPlan): PositionedGraph {
   assertMermaidGraphWork(graph)
   const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
   const padding = options.padding ?? 40, inset = 24, gap = Math.max(48, options.nodeSpacing ?? 32)
@@ -64,6 +100,16 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     pair.push(edge); occurrences.set(key, pair)
   }
   for (const [key, pair] of occurrences) if (pair.length < 2 && pair[0]!.source !== pair[0]!.target) occurrences.delete(key)
+  // A reciprocal hand-off between two tasks in neighbouring lanes (a request
+  // and its answer, work and its rework) runs directly across the gap the
+  // lanes share, the two directions side by side, instead of round the
+  // outside on occurrence channels, each caption on its own route (the gap
+  // holds both of a pair captioned both ways). A pair whose direct routes
+  // cross, or whose captions find no seat clear of the other route, keeps its
+  // channels (layoutLanes tries again).
+  const reciprocal = new Map([...occurrences].filter(([key, pair]) => pair.length === 2 && pair[0]!.source === pair[1]!.target && pair[0]!.target === pair[1]!.source
+    && !channelled.has(key)
+    && graph.nodes.has(pair[0]!.source) && graph.nodes.has(pair[0]!.target) && Math.abs(owners.get(pair[0]!.source)! - owners.get(pair[0]!.target)!) === 1))
   // Independent caption seating needs genuine room between lanes for its
   // terminal markers and visible shaft, including ordinary hand-offs that
   // interact with an occurrence channel. Measure that space once, before packing.
@@ -78,16 +124,31 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   }
   const clearance = occurrences.size ? Math.max(8, (style.edgeBendRadius ?? 0) + style.lineWidth / 2) : 0
   const stubGap = Math.max(12, clearance + 4)
-  // The face a route leaves or enters a task by: across lanes toward the
+  // Every task takes a step (rank) along the authored flow, shared by all
+  // lanes, and a track across its own lane (swimlaneGrid).
+  const grid = swimlaneGrid(graph, lanes, options.layoutHints)
+  // Two hand-offs between neighbouring tasks of one lane on one track
+  // (parallel, or a pair back and forth) run directly between the faces the
+  // tasks turn to each other, side by side, instead of round the outside.
+  const alongLane = new Map([...occurrences].filter(([key, pair]) => {
+    if (pair.length !== 2 || channelled.has(key) || pair[0]!.source === pair[0]!.target) return false
+    const from = grid.cellOf.get(pair[0]!.source), to = grid.cellOf.get(pair[0]!.target)
+    return !!from && !!to && !from.group && !to.group && from.lane === to.lane && grid.track.get(from) === grid.track.get(to) && Math.abs(grid.rank.get(from)! - grid.rank.get(to)!) === 1
+  }))
+  // The face a route leaves or enters a task by follows the grid
+  // (gridPortSides); a lane or group endpoint is met across lanes toward the
   // other lane, within one along the process direction.
+  const forward = graph.direction !== 'RL' && graph.direction !== 'BT'
   const portSide = (id: string, other: string, end: 'source' | 'target'): RouterDirection => {
-    const forward = graph.direction !== 'RL' && graph.direction !== 'BT'
+    const sides = end === 'source' ? gridPortSides(grid, id, other, graph.direction) : gridPortSides(grid, other, id, graph.direction)
+    if (sides) return sides[end]
     const exiting = end === 'source' ? forward : !forward
     const ownLane = owners.get(id), otherLane = owners.get(other), crossing = ownLane !== undefined && otherLane !== undefined && ownLane !== otherLane
     return crossing ? (horizontal ? (otherLane > ownLane ? 'S' : 'N') : (otherLane > ownLane ? 'E' : 'W')) : horizontal ? (exiting ? 'E' : 'W') : (exiting ? 'S' : 'N')
   }
   const loops = selfLoopPlans(graph, edges, occurrences, owners, horizontal, portSide)
-  const nodeSizes = occurrences.size ? occurrenceNodeSizes(graph, occurrences, owners, horizontal, style, options.nodeSizes, loops) : options.nodeSizes
+  const compact = compactNodeSizes(graph, style, options.nodeSizes, new Set(edges.filter(edge => edge.source === edge.target).map(edge => edge.source)))
+  const nodeSizes = occurrences.size ? occurrenceNodeSizes(graph, occurrences, owners, horizontal, style, compact, loops) : compact
   // Placement reserves each task's self-loops beside it, inside its own lane
   // and groups: the reserve is centred across the process direction, so
   // routes between aligned tasks stay straight, and one-sided along it.
@@ -102,65 +163,235 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
     reserves.set(id, reserve)
     ;(placementSizes as Map<string, { width: number; height: number }>).set(id, { width: size.width + reserve.W + reserve.E, height: size.height + reserve.N + reserve.S })
   }
+  // Flowchart measures each lane's tasks and lays out the groups nested in
+  // it; the grid places them.
   const measured = lanes.map((lane, index) => {
     const local = layoutElkGraphPlacementSync(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes })
-    // An isolated task is a complete component, not a new process row. Pack
-    // independent components along the authored process direction inside the
-    // lane so matching hand-offs retain separate, short crossing channels.
-    if (!local.groups.length && local.nodes.length > 1) {
-      const parent = new Map(local.nodes.map(node => [node.id, node.id]))
-      const find = (id: string): string => { let root = id; while (parent.get(root) !== root) root = parent.get(root)!; while (id !== root) { const next = parent.get(id)!; parent.set(id, root); id = next } return root }
-      for (const edge of inputs[index]!.edges) { const a = find(edge.source), b = find(edge.target); if (a !== b) parent.set(b, a) }
-      const components = new Map<string, PositionedNode[]>()
-      for (const node of local.nodes) { const key = find(node.id), members = components.get(key) ?? []; members.push(node); components.set(key, members) }
-      let cursor = inset, crossExtent = 0
-      for (const component of components.values()) {
-        const left = Math.min(...component.map(node => node.x)), top = Math.min(...component.map(node => node.y)), width = Math.max(...component.map(node => node.x + node.width)) - left, height = Math.max(...component.map(node => node.y + node.height)) - top
-        const dx = (horizontal ? cursor : inset) - left, dy = (horizontal ? inset : cursor) - top
-        for (const node of component) { node.x += dx; node.y += dy }
-        cursor += (horizontal ? width : height) + gap
-        crossExtent = Math.max(crossExtent, horizontal ? height : width)
-      }
-      local.width = horizontal ? cursor - gap + inset : crossExtent + inset * 2
-      local.height = horizontal ? crossExtent + inset * 2 : cursor - gap + inset
-    }
-    for (const node of local.nodes) {
-      const reserve = reserves.get(node.id)
-      if (!reserve) continue
-      // Across the process direction the reserve is centred: keep the
-      // task's centre exactly where placement aligned it.
-      const width = node.width - reserve.W - reserve.E, height = node.height - reserve.N - reserve.S
-      if (horizontal) { node.x += reserve.W; node.y = node.y + node.height / 2 - height / 2 }
-      else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
-      node.width = width; node.height = height
-    }
     retainGraphText({ ...local, edges: [] }, style)
     const title = graphTextBlock(resolveLabelContent(lane.label, lane.source?.labelContent), style, 'group')
-    const header = Math.max(40, title.height + 16)
-    return { lane, local, title, header, width: Math.max(local.width, title.width + 2 * inset, 80), height: Math.max(local.height, 48) + header }
+    return { lane, local, title }
   })
-  const extent = Math.max(80, ...measured.map(item => horizontal ? item.width : item.height))
+  const localNodes = new Map<string, PositionedNode>(), localGroups = new Map<string, PositionedGroup>()
+  const collectLocal = (group: PositionedGroup): void => { localGroups.set(group.id, group); group.children.forEach(collectLocal) }
+  for (const { local } of measured) {
+    for (const node of local.nodes) localNodes.set(node.id, node)
+    local.groups.forEach(collectLocal)
+  }
+  const cellBox = (cell: LaneCell): MeasuredBox => (cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id)) ?? { x: 0, y: 0, width: 0, height: 0 }
+  const alongOf = (box: MeasuredBox) => horizontal ? box.width : box.height, acrossOf = (box: MeasuredBox) => horizontal ? box.height : box.width
+  // Each rank is as long as its longest cell. A task is aligned along its
+  // rank by its own centre, not by its self-loop reserve, so routes between
+  // aligned tasks stay straight: its extent before (left or above) and after
+  // that centre.
+  const extent = (cell: LaneCell): [number, number] => {
+    const box = cellBox(cell), reserve = cell.group ? undefined : reserves.get(cell.id)
+    const before = reserve ? (alongOf(box) - (horizontal ? reserve.W + reserve.E : reserve.N + reserve.S)) / 2 + (horizontal ? reserve.W : reserve.N) : alongOf(box) / 2
+    return [before, alongOf(box) - before]
+  }
+  // A group nested in a lane frames its members: around them its padding,
+  // and its title band across its top. Each member at the frame's edge keeps
+  // that room before (left or above) or after it, along the flow and across
+  // its lane, for every frame whose edge it lies on; a frame one step long is
+  // as long as its title too.
+  const margins = new Map<LaneCell, { alongBefore: number; alongAfter: number; acrossBefore: number; acrossAfter: number }>()
+  for (const nest of grid.nested) {
+    const header = localGroups.get(nest.group.id)?.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
+    const frame = horizontal ? { alongBefore: padX, alongAfter: padX, acrossBefore: header + padY, acrossAfter: padY } : { alongBefore: header + padY, alongAfter: padY, acrossBefore: padX, acrossAfter: padX }
+    const ranks = nest.cells.map(cell => grid.rank.get(cell)!), from = Math.min(...ranks), to = Math.max(...ranks)
+    const title = (localGroups.get(nest.group.id)?.labelBlock?.width ?? 0) + 2 * (style.groupLabelPaddingX ?? style.groupPaddingX)
+    // The title runs along a horizontal flow, and across a vertical one.
+    const short = horizontal ? from === to : nest.tracks === 1
+    const content = Math.max(...nest.cells.map(cell => horizontal ? alongOf(cellBox(cell)) : acrossOf(cellBox(cell)))) + 2 * padX
+    const widen = short ? Math.max(0, title - content) / 2 : 0
+    for (const cell of nest.cells) {
+      const margin = margins.get(cell) ?? { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }, at = grid.rank.get(cell)!, track = grid.track.get(cell)!
+      if (at === (forward ? from : to)) margin.alongBefore += frame.alongBefore + (horizontal ? widen : 0)
+      if (at === (forward ? to : from)) margin.alongAfter += frame.alongAfter + (horizontal ? widen : 0)
+      if (track === nest.track) margin.acrossBefore += frame.acrossBefore + (horizontal ? 0 : widen)
+      if (track === nest.track + nest.tracks - 1) margin.acrossAfter += frame.acrossAfter + (horizontal ? 0 : widen)
+      margins.set(cell, margin)
+    }
+  }
+  const rankBefore = Array.from({ length: grid.ranks }, () => 0), rankAfter = Array.from({ length: grid.ranks }, () => 0), rankGap = Array.from({ length: grid.ranks }, () => layerGap)
+  for (const cell of grid.cells) {
+    const at = grid.rank.get(cell)!, [before, after] = extent(cell), margin = margins.get(cell)
+    rankBefore[at] = Math.max(rankBefore[at]!, before + (margin?.alongBefore ?? 0)); rankAfter[at] = Math.max(rankAfter[at]!, after + (margin?.alongAfter ?? 0))
+  }
+  // A captioned route to the next rank of its lane widens the gap it runs
+  // along to hold its caption between its ends; one between lanes widens the
+  // gap it crosses into its target lane, or out of its source lane when it
+  // runs back across the lanes (the lead of the lane after the divider), to
+  // hold its painted caption clear of the divider and that lane's tasks, so
+  // the caption sits in a lane the hand-off joins, not one it only passes
+  // (across a vertical flow, only a straight one: a turning route also runs
+  // along a lane). Only such a gap, or one a route needs (`kept`), stays.
+  const laneGaps = lanes.map(() => laneGap), captionGaps = new Set<number>()
+  for (const edge of edges) {
+    if (!edge.label || edge.style === 'invisible' || edge.source === edge.target) continue
+    const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
+    if (!from || !to || from === to) continue
+    const [a, b] = [grid.rank.get(from)!, grid.rank.get(to)!]
+    if (from.lane === to.lane) { if (b === a + 1) rankGap[a] = Math.max(rankGap[a]!, terminalLabelCorridorLength(edge, horizontal ? 'LR' : 'TD', style)) }
+    else if (horizontal || a === b) {
+      const k = to.lane > from.lane ? to.lane - 1 : from.lane - 1
+      const caption = paintedCaption(edge, { x: 0, y: 0 }, style)
+      // Between neighbouring lanes the caption may reach the gap from either
+      // end; across further lanes the gap alone holds it with its marker.
+      const across = Math.abs(to.lane - from.lane) > 1 ? (horizontal ? caption.height : caption.width) + 16 + terminalReadableGap(style) / 2 : 0
+      laneGaps[k] = Math.max(laneGaps[k]!, (horizontal ? caption.height : caption.width) + 16, across)
+      captionGaps.add(k)
+    }
+  }
+  // A pair side by side holds both captions, one after the other along its
+  // routes: across the gap between neighbouring lanes, or along the step
+  // between neighbouring tasks.
+  for (const pair of reciprocal.values()) {
+    if (pair.filter(edge => edge.label).length < 2) continue
+    const k = Math.min(owners.get(pair[0]!.source)!, owners.get(pair[0]!.target)!)
+    const extent = pair.reduce((sum, edge) => { const caption = paintedCaption(edge, { x: 0, y: 0 }, style); return sum + (horizontal ? caption.height : caption.width) }, 0)
+    laneGaps[k] = Math.max(laneGaps[k]!, extent + 24)
+    captionGaps.add(k)
+  }
+  for (const pair of alongLane.values()) {
+    if (!pair.some(edge => edge.label)) continue
+    const at = Math.min(...pair.map(edge => grid.rank.get(grid.cellOf.get(edge.source)!)!))
+    // Routes half the narrower face apart hold their captions side by side
+    // where they are that far apart; otherwise one after the other.
+    const apart = Math.min(...pair.slice(0, 1).flatMap(edge => [edge.source, edge.target]).map(id => acrossOf(cellBox(grid.cellOf.get(id)!)))) / 2
+    const wide = Math.max(...pair.filter(edge => edge.label).map(edge => { const caption = paintedCaption(edge, { x: 0, y: 0 }, style); return horizontal ? caption.height : caption.width }))
+    const corridors = pair.map(edge => terminalLabelCorridorLength(edge, horizontal ? 'LR' : 'TD', style))
+    rankGap[at] = Math.max(rankGap[at]!, apart >= wide + 4 ? Math.max(...corridors) : corridors.reduce((sum, length) => sum + length, 0))
+  }
+  // Ranks run along the flow's direction; each gap keeps its rank pair.
+  const rankCentre: number[] = []
+  let content = 0
+  for (let step = 0; step < grid.ranks; step++) {
+    const at = forward ? step : grid.ranks - 1 - step
+    rankCentre[at] = content + rankBefore[at]!
+    content += rankBefore[at]! + rankAfter[at]! + (step + 1 < grid.ranks ? rankGap[forward ? at : at - 1]! : 0)
+  }
+  // Lane titles sit at the leading edge of the flow: down the lane's left
+  // (or, right to left, right) side across a horizontal flow, turned to read
+  // bottom to top, and across the top of each lane of a vertical one.
+  const headerSide = horizontal ? forward ? 'left' as const : 'right' as const : undefined
+  // A turned title runs across its lane: the lane is at least as thick as
+  // its title's longest word, with the title's padding at both ends.
+  const titlePad = style.groupLabelPaddingX
+  const longestWord = (title: PixelTextBlock): number => Math.max(0, ...title.lines.flatMap(line => line.split(/\s+/u)).filter(Boolean).map(word => Math.ceil(graphTextBlock(word, style, 'group').width)))
+  // Each lane is a band of tracks; each track is as thick as its thickest cell.
+  // A track keeps room before and after it for the frames whose edge it lies on.
+  const trackSize = lanes.map((_, lane) => Array.from({ length: grid.tracks[lane]! }, () => 0))
+  const trackBefore = trackSize.map(tracks => tracks.map(() => 0)), trackAfter = trackSize.map(tracks => tracks.map(() => 0))
+  for (const cell of grid.cells) {
+    const track = grid.track.get(cell)!, margin = margins.get(cell)
+    trackSize[cell.lane]![track] = Math.max(trackSize[cell.lane]![track]!, acrossOf(cellBox(cell)))
+    trackBefore[cell.lane]![track] = Math.max(trackBefore[cell.lane]![track]!, margin?.acrossBefore ?? 0)
+    trackAfter[cell.lane]![track] = Math.max(trackAfter[cell.lane]![track]!, margin?.acrossAfter ?? 0)
+  }
+  // A hand-off back along its lane returns along the lane's leading side,
+  // past its first track (gridPortSides): that lane keeps a further stub's
+  // room there, so the return runs nearer its tasks than the lane's frame
+  // and does not read as a second frame line.
+  const returnRoom = lanes.map(() => 0)
+  for (const edge of edges) {
+    const from = grid.cellOf.get(edge.source), to = grid.cellOf.get(edge.target)
+    if (edge.style === 'invisible' || !from || !to || from === to || from.lane !== to.lane || grid.rank.get(to)! >= grid.rank.get(from)!) continue
+    if (Math.min(grid.track.get(from)!, grid.track.get(to)!) === 0) returnRoom[from.lane] = stubGap
+  }
+  const laneBands = measured.map((item, lane) => {
+    const tracks = trackSize[lane]!, used = tracks.reduce((sum, size, track) => sum + size + trackBefore[lane]![track]! + trackAfter[lane]![track]!, 0) + contentGap * (tracks.length - 1)
+    const least = horizontal ? Math.max(48, longestWord(item.title) + 2 * titlePad) : Math.max(80, item.title.width + 2 * inset)
+    // Tasks in neighbouring lanes sit `gap` (nodeSpacing) apart across a
+    // closed divider: each lane keeps half of it between its tracks and its edge.
+    const room = returnRoom[lane]!
+    return { thickness: Math.max(least, used + 2 * Math.max(inset, gap / 2)) + room, used, room }
+  })
+  // A gap kept between two lanes leads the lane after it (below).
+  const leadIns = lanes.map((_, lane) => lane && gapStays(gaps, captionGaps, lane - 1) ? laneGaps[lane - 1]! : 0)
+  // A turned title longer than its lane wraps, between words, to the lane's
+  // thickness less its padding, so it stays within its own lane. A side
+  // band is as wide as the most lines a turned title takes, and a top band
+  // as tall as the tallest title, so every lane's content starts at one line.
+  const titles = measured.map((item, lane) => {
+    const room = laneBands[lane]!.thickness + leadIns[lane]! - 2 * titlePad
+    return horizontal && item.title.width > room ? graphTextBlock(resolveLabelContent(item.lane.label, item.lane.source?.labelContent), style, 'group', { maxWidth: room }) : item.title
+  })
+  const header = Math.max(horizontal ? 32 : 40, ...titles.map(title => title.height + 16))
+  const laneLength = header + 2 * inset + content
   const nodes: PositionedNode[] = [], groups: PositionedGroup[] = []
-  let cursor = padding
   const shiftGroup = (group: PositionedGroup, dx: number, dy: number): void => {
     const source = sourceGroups.get(group.id)
     if (source) group.nodeIds = source.nodeIds.filter(id => graph.nodes.has(id))
     group.x += dx; group.y += dy
     group.children.forEach(child => shiftGroup(child, dx, dy))
   }
-  for (const item of measured) {
-    const x = horizontal ? padding : cursor, y = (horizontal ? cursor : padding) + (titleBand?.height ?? 0)
-    const width = horizontal ? extent : item.width, height = horizontal ? item.height : extent
-    const dx = x, dy = y + item.header
-    for (const node of item.local.nodes) { node.x += dx; node.y += dy; nodes.push(node) }
-    item.local.groups.forEach(group => shiftGroup(group, dx, dy))
+  const laneTop = padding + (titleBand?.height ?? 0)
+  // The lanes tile one pool, each sharing one divider with the next. A gap
+  // kept between two lanes' bands of tracks leads the lane after it, so a
+  // caption seated there lies wholly inside that lane; elsewhere each lane's
+  // inset alone separates its tasks from the divider. `inner` is where each
+  // lane's own band starts across the flow, after its lead.
+  const inner: number[] = []
+  let cursor = horizontal ? laneTop : padding
+  for (const [lane, item] of measured.entries()) {
+    const band = laneBands[lane]!, leadIn = leadIns[lane]!
+    const x = horizontal ? padding : cursor, y = horizontal ? cursor : laneTop
+    inner.push(cursor + leadIn)
+    // Content runs from the title band's inner edge.
+    const contentStart = (horizontal ? x : y) + (headerSide === 'right' ? 0 : header) + inset
+    let trackStart = cursor + leadIn + band.room + (band.thickness - band.room - band.used) / 2
+    const trackCentre = trackSize[lane]!.map((size, track) => {
+      trackStart += trackBefore[lane]![track]!
+      const centre = trackStart + size / 2
+      trackStart += size + trackAfter[lane]![track]! + contentGap
+      return centre
+    })
+    const children: PositionedGroup[] = [], laneChildren = item.lane.source?.children ?? []
+    for (const cell of grid.cells) {
+      if (cell.lane !== lane) continue
+      const box = cellBox(cell), lead = contentStart + rankCentre[grid.rank.get(cell)!]! - extent(cell)[0], centreAcross = trackCentre[grid.track.get(cell)!]!
+      const dx = (horizontal ? lead : centreAcross - box.width / 2) - box.x, dy = (horizontal ? centreAcross - box.height / 2 : lead) - box.y
+      for (const id of cell.nodes) { const node = localNodes.get(id); if (node) { node.x += dx; node.y += dy } }
+      const group = cell.group && localGroups.get(cell.id)
+      if (group) shiftGroup(group, dx, dy)
+    }
+    // Each nested group's frame spans its members (innermost first), with
+    // its padding and title band.
+    const frames = new Map<string, PositionedGroup>()
+    for (const nest of [...grid.nested].reverse()) {
+      if (nest.lane !== lane) continue
+      const group = localGroups.get(nest.group.id)!, inner = nest.group.children.flatMap(child => frames.get(child.id) ?? localGroups.get(child.id) ?? [])
+      const boxes: MeasuredBox[] = [...nest.cells.map(cellBox), ...inner]
+      const header = group.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
+      let x0 = Math.min(...boxes.map(box => box.x)) - padX, x1 = Math.max(...boxes.map(box => box.x + box.width)) + padX
+      const y0 = Math.min(...boxes.map(box => box.y)) - padY - header, y1 = Math.max(...boxes.map(box => box.y + box.height)) + padY
+      const title = (group.labelBlock?.width ?? 0) + 2 * (style.groupLabelPaddingX ?? padX)
+      if (x1 - x0 < title) { const grow = (title - (x1 - x0)) / 2; x0 -= grow; x1 += grow }
+      Object.assign(group, { x: x0, y: y0, width: x1 - x0, height: y1 - y0, children: inner, nodeIds: nest.group.nodeIds.filter(id => graph.nodes.has(id)) })
+      frames.set(group.id, group)
+    }
+    for (const child of laneChildren) { const group = localGroups.get(child.id); if (group) children.push(group) }
+    nodes.push(...item.local.nodes)
     groups.push({ id: item.lane.id, label: item.lane.label, labelContent: item.lane.source?.labelContent,
-      x, y, width, height, headerHeight: item.header, labelBlock: item.title, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
-      nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children: item.local.groups })
-    cursor += (horizontal ? height : width) + laneGap
+      x, y, width: horizontal ? laneLength : band.thickness + leadIn, height: horizontal ? band.thickness + leadIn : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
+      labelBlock: titles[lane]!, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
+      nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children,
+      poolLane: lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {} })
+    cursor += band.thickness + leadIn
   }
-  let width = Math.max(titleBand ? titleBand.width + 2 * padding : 0, horizontal ? extent + 2 * padding : Math.max(2 * padding, cursor - laneGap + padding))
-  let height = (horizontal ? Math.max(2 * padding, cursor - laneGap + padding) : extent + 2 * padding) + (titleBand?.height ?? 0)
+  // Across the process direction a task's self-loop reserve is centred:
+  // keep the task's centre exactly where placement aligned it.
+  for (const node of nodes) {
+    const reserve = reserves.get(node.id)
+    if (!reserve) continue
+    const width = node.width - reserve.W - reserve.E, height = node.height - reserve.N - reserve.S
+    if (horizontal) { node.x += reserve.W; node.y = node.y + node.height / 2 - height / 2 }
+    else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
+    node.width = width; node.height = height
+  }
+  const laneEnd = cursor
+  let width = Math.max(titleBand ? titleBand.width + 2 * padding : 0, horizontal ? laneLength + 2 * padding : Math.max(2 * padding, laneEnd + padding))
+  let height = horizontal ? Math.max(2 * padding + (titleBand?.height ?? 0), laneEnd + padding) : laneLength + 2 * padding + (titleBand?.height ?? 0)
   const byId = new Map<string, PositionedNode | PositionedGroup>(nodes.map(node => [node.id, node]))
   const collect = (group: PositionedGroup): void => { byId.set(group.id, group); group.children.forEach(collect) }
   groups.forEach(collect)
@@ -176,27 +407,107 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   }
   // Containers are transparent responsibility regions. Nodes and header ink
   // remain obstacles even when a connector crosses an unrelated lane.
-  const headers: MeasuredBox[] = [], bands: MeasuredBox[] = []
+  const headers: MeasuredBox[] = [], bands: MeasuredBox[] = [], topBands: MeasuredBox[] = [], sideBands: MeasuredBox[] = []
   const addHeader = (group: PositionedGroup): void => {
     // Responsibility boundaries are crossed perpendicularly (the header rule in
     // layout/certification.ts): no segment may travel inside the painted band, so a
     // crossing runs edge to edge, and it passes beside the painted title. The
     // title's leading padding is reserved with it, since a crossing between
-    // the frame edge and the title would hug both.
+    // the frame edge and the title would hug both. A side band's title is
+    // reserved across the band's width.
     const { band, title } = graphGroupHeader(group, style)
-    headers.push({ x: band.x - 6, y: title.y - 6, width: title.x + title.width + 12 - band.x, height: title.height + 12 })
+    headers.push(group.sideHeader ? { x: band.x, y: title.y - 6, width: band.width, height: title.height + 12 } : { x: band.x - 6, y: title.y - 6, width: title.x + title.width + 12 - band.x, height: title.height + 12 })
     bands.push(band)
+    ;(group.sideHeader ? sideBands : topBands).push(band)
     group.children.forEach(addHeader)
   }
   groups.forEach(addHeader)
-  const fail = (reason: string): never => { throw new Error(`Swimlane routing: ${reason}`) }
-  const channels = handoffChannels(byId, occurrences, headers, owners, horizontal, style, stubGap, loops)
+  const fail = (reason: string): never => { throw new Error(`${ROUTING_FAILURE}${reason}`) }
+  // Whether a caption's painted box lies across the flow within the source
+  // or target lane of its hand-off, rather than a lane it only passes.
+  const joined = (edge: PositionedEdge) => (box: MeasuredBox): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
+    const lane = index === undefined ? undefined : groups[index]
+    if (!lane) return false
+    const [from, size] = horizontal ? [lane.y, lane.height] : [lane.x, lane.width]
+    const [at, extent] = horizontal ? [box.y, box.height] : [box.x, box.width]
+    return at >= from - 1e-6 && at + extent <= from + size + 1e-6
+  })
+  const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key) && !alongLane.has(key))), headers, owners, horizontal, style, stubGap, loops)
+  // Each direction of a reciprocal hand-off meets the two facing faces at
+  // its own third, the lower third on both for one and the higher for the
+  // other. Where one face lies within the other's span along the flow, the
+  // thirds are of that shared span, so each route runs straight across;
+  // otherwise they are of each face's half nearer the other task, clear of a
+  // route met at the face's centre, and the two routes turn along the gap,
+  // the one through the lower thirds on the side of the task later along
+  // that axis and the other on the earlier task's side, so they never cross.
+  const reciprocalEnds = new Map<PositionedEdge, { source: Terminal; target: Terminal }>()
+  for (const pair of reciprocal.values()) {
+    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
+    const towardB: RouterDirection = horizontal ? (owners.get(b.id)! > owners.get(a.id)! ? 'S' : 'N') : (owners.get(b.id)! > owners.get(a.id)! ? 'E' : 'W')
+    const axis = horizontal ? 'x' : 'y', size = horizontal ? 'width' : 'height'
+    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
+    const shared = hi - lo >= Math.min(a[size], b[size]) - 1e-6
+    // Routes that turn need the gap between the two lanes to turn in.
+    const gapIndex = Math.min(owners.get(a.id)!, owners.get(b.id)!)
+    if (!shared && gaps.kept !== 'all' && inner[gapIndex + 1] === (horizontal ? groups[gapIndex + 1]!.y : groups[gapIndex + 1]!.x)) {
+      return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, gapIndex]) })
+    }
+    // Where each lane's own band faces the other lane, and the space between
+    // them: the earlier lane's divider and the lead of the later lane.
+    const facing = (node: PositionedNode, side: RouterDirection) => {
+      const index = owners.get(node.id)!, lane = groups[index]!
+      return side === 'S' ? lane.y + lane.height : side === 'E' ? lane.x + lane.width : inner[index]!
+    }
+    const frames = new Map([[a, facing(a, towardB)], [b, facing(b, OPPOSITE[towardB])]]), middle = (frames.get(a)! + frames.get(b)!) / 2
+    const later = b[axis] + b[size] / 2 > a[axis] + a[size] / 2 ? b : a
+    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
+      const other = node === a ? b : a, half = node[size] / 2
+      const start = other[axis] + other[size] / 2 > node[axis] + half ? node[axis] + half : node[axis]
+      const along = shared ? lo + (hi - lo) * third / 3 : start + half * third / 3
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
+        ?? (horizontal ? { x: along, y: side === 'S' ? node.y + node.height : node.y } : { x: side === 'E' ? node.x + node.width : node.x, y: along })
+      // Where it turns and it is clear, a route leads out of its own lane first,
+      // so its run along the flow lies in the gap, not along the lane's edge;
+      // from the far lane it leads on into its own half of the gap. A route
+      // straight across needs no lead.
+      const plain = terminal(node, port, side, stubGap), at = horizontal ? port.y : port.x
+      const runsBeside = shared ? node : (third === 1) === (later === node) ? node : other
+      const exit = Math.abs(frames.get(node)! - at) + Math.max(CLEARANCE, clearance)
+      const lead = runsBeside === node ? exit : Math.max(exit, Math.abs(middle + Math.sign(frames.get(runsBeside)! - middle) * Math.max(6, clearance) / 2 - at))
+      return !shared && lead > plain.stub ? { ...plain, lead } : plain
+    }
+    pair.forEach((edge, index) => {
+      const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
+      reciprocalEnds.set(edge, { source: contact(forwardEdge ? a : b, side, index + 1), target: contact(forwardEdge ? b : a, OPPOSITE[side], index + 1) })
+    })
+  }
+  // Each of two hand-offs between neighbouring tasks of a lane meets the
+  // faces the tasks turn to each other at its own quarter of their shared span
+  // (a quarter in from each end, so their captions clear each other),
+  // so each runs straight along the step.
+  for (const pair of alongLane.values()) {
+    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
+    const towardB: RouterDirection = horizontal ? (b.x > a.x ? 'E' : 'W') : (b.y > a.y ? 'S' : 'N')
+    const axis = horizontal ? 'y' : 'x', size = horizontal ? 'height' : 'width'
+    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
+    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
+      const along = lo + (hi - lo) * (2 * third - 1) / 4
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
+        ?? (horizontal ? { x: side === 'E' ? node.x + node.width : node.x, y: along } : { x: along, y: side === 'S' ? node.y + node.height : node.y })
+      return terminal(node, port, side, stubGap)
+    }
+    pair.forEach((edge, index) => {
+      const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
+      reciprocalEnds.set(edge, { source: contact(forwardEdge ? a : b, side, index + 1), target: contact(forwardEdge ? b : a, OPPOSITE[side], index + 1) })
+    })
+  }
   // Occurrence detours run outside the content, so they keep painted
   // clearance from every card they pass on the way.
   const obstacles = channels.size ? [...nodes.map(box => routerBox(box, clearance)), ...headers.map(box => routerBox(box, 2))] : [...nodes.map(box => routerBox(box, CLEARANCE)), ...headers.map(box => routerBox(box))]
   // A route crosses a painted header band, stroke included, only
-  // perpendicularly.
-  const across = { horizontal: bands.map(box => routerBox(box, style.lineWidth / 2)) }
+  // perpendicularly: a top band vertically, a side band level.
+  const across = { horizontal: topBands.map(box => routerBox(box, style.lineWidth / 2)), vertical: sideBands.map(box => routerBox(box, style.lineWidth / 2)) }
   // Lane and group frames are crossed, never followed: a run along a border
   // reads as the border, or as attached to the lane. Only where no route
   // keeps off them does a route ask again without them.
@@ -206,20 +517,20 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   const swimlaneFrames: SwimlaneFrames = { bands, boxes: frameBoxes }
   const frameClearance = Math.max(CLEARANCE, clearance), frameRules = [{ boxes: frameBoxes, clearance: frameClearance }, undefined]
   const separation = Math.max(6, clearance)
-  // Lines across each gap between lanes, a separation apart, for routes that
-  // find no line of their own on the ordinary grid.
+  // Lines across the lead of each lane after the first, a separation apart,
+  // for routes that find no line of their own on the ordinary grid.
   const gapLines: number[] = []
   for (let k = 1; k < groups.length; k++) {
-    const previous = groups[k - 1]!, next = groups[k]!
-    const from = (horizontal ? previous.y + previous.height : previous.x + previous.width) + frameClearance, to = (horizontal ? next.y : next.x) - frameClearance
+    const next = groups[k]!
+    const from = (horizontal ? next.y : next.x) + frameClearance, to = inner[k]! - frameClearance
     for (let at = from; at <= to + 1e-6; at += separation) gapLines.push(at)
   }
   const gapChannels = horizontal ? { y: gapLines } : { x: gapLines }
   // Each route's terminals, and the stubs they fix before any route is drawn.
   const stubOf = (end: Terminal): readonly [Point, Point] => [end.port, { x: end.port.x + STEP[end.side].x * end.stub, y: end.port.y + STEP[end.side].y * end.stub }]
   const terminals = edges.map(edge => {
-    const channel = channels.get(edge)
-    const source = channel?.source ?? ports(edge.source, edge.target, 'source'), target = channel?.target ?? ports(edge.target, edge.source, 'target')
+    const fixed = channels.get(edge) ?? reciprocalEnds.get(edge)
+    const source = fixed?.source ?? ports(edge.source, edge.target, 'source'), target = fixed?.target ?? ports(edge.target, edge.source, 'target')
     return { source, target, stubs: [stubOf(source), stubOf(target)] }
   })
   // Centred ports on facing faces of offset tasks jog a few pixels between
@@ -343,10 +654,14 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       let seat: Point | undefined
       if (route && !channel && edge.label && edge.style !== 'invisible' && edge.source !== edge.target) {
         const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [{ x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }])]
-        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, edges.slice(0, order), taken, graph.direction, style, swimlaneFrames)
+        // The other route of a pair side by side, still to come, runs between
+        // its fixed ports: the caption keeps a stub off that line too.
+        const partner = [...reciprocal.values(), ...alongLane.values()].find(pair => pair.includes(edge))?.find(other => other !== edge)
+        const pending = partner && edges.indexOf(partner) > order ? [{ ...partner, points: grownLine(terminals[edges.indexOf(partner)]!, stubGap / 2) }] : []
+        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, [...edges.slice(0, order), ...pending], taken, graph.direction, style, swimlaneFrames, joined(edge))
         seat = seatOn(route)
         if (!seat) {
-          const room = { horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
+          const room = { ...across, horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
           let roomy = find(room, [...kept, ...seatBoxes])
           if (!roomy.route && seatBoxes.length) roomy = find(room, kept)
           const roomySeat = roomy.route && seatOn(roomy.route)
@@ -387,7 +702,45 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
       if (policy === 2) throw error
     }
   }
-  if (channels.size) {
+  // Two directions that cross each other read as one tangle, not a request
+  // and its answer: such a pair goes round the outside after all.
+  // A caption touching the other route of its pair reads as captioning both.
+  const tangled = [...reciprocal, ...alongLane].filter(([, pair]) => routesCross(pair[0]!.points, pair[1]!.points) || pair.some(edge => {
+    if (!edge.label || !edge.labelPosition) return false
+    const box = paintedCaption(edge, edge.labelPosition, style), other = pair.find(item => item !== edge)!
+    return labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, [other])
+  })).map(([key]) => key)
+  if (tangled.length) return layoutLanes(graph, options, diagramTitle, new Set([...channelled, ...tangled]), gaps)
+  // Only hand-offs cross a divider, each once, and a gap holds a caption.
+  // Where a caption still lies across a divider with no gap before it, or a
+  // route runs along one, the lanes keep that gap after all; where a gap kept
+  // for a caption holds none, because it found its seat elsewhere, it goes.
+  if (gaps.kept !== 'all') {
+    const reopen: number[] = [], drop: number[] = []
+    for (let k = 1; k < groups.length; k++) {
+      const lane = groups[k]!, at = horizontal ? lane.y : lane.x, end = inner[k]!
+      const lo = horizontal ? lane.x : lane.y, hi = lo + (horizontal ? lane.width : lane.height)
+      const along = (p: number, q: number) => Math.min(Math.max(p, q), hi) - Math.max(Math.min(p, q), lo) > 1
+      const across = (box: MeasuredBox) => horizontal ? [box.y, box.y + box.height] : [box.x, box.x + box.width]
+      const captions = edges.flatMap(edge => edge.label && edge.labelPosition ? [paintedCaption(edge, edge.labelPosition, style)] : [])
+        .filter(box => horizontal ? along(box.x, box.x + box.width) : along(box.y, box.y + box.height))
+      if (end !== at) {
+        if (!gaps.kept.has(k - 1) && !captions.some(box => across(box)[0]! < end && across(box)[1]! > at)) drop.push(k - 1)
+        continue
+      }
+      const misused = captions.some(box => across(box)[0]! < at && at < across(box)[1]!) || edges.some(edge => edge.points.slice(1).some((point, index) => {
+        const previous = edge.points[index]!
+        return horizontal ? point.y === previous.y && Math.abs(point.y - at) < frameClearance && along(previous.x, point.x)
+          : point.x === previous.x && Math.abs(point.x - at) < frameClearance && along(previous.y, point.y)
+      }))
+      if (misused) reopen.push(k - 1)
+    }
+    if (reopen.length) return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, ...reopen]) })
+    if (drop.length) return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, dropped: new Set([...gaps.dropped, ...drop]) })
+  }
+  // Outside channels, and captions seated on reciprocal hand-offs, can reach
+  // beyond the lanes: the canvas holds them.
+  if (channels.size || reciprocal.size || alongLane.size) {
     let halo = 0
     for (const edge of edges) if (edge.label) halo = Math.max(halo, labelHaloExtension(edge, style.lineWidth))
     translateGeometryToNonNegativeOrigin(nodes, edges, groups, padding, style, halo)
@@ -433,6 +786,36 @@ export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Paramet
   return uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
 }
 
+/** A decision or a start/end circle sized around its text, as Flowchart
+ * sizes it, is two to three times a task's height and thickens its whole
+ * lane. Swimlane draws a flatter diamond: at least 64px and three text lines
+ * tall, and wide enough that the text, grown by 6px each way for its halo and
+ * an arriving arrowhead, stays inside the rhombus (a centred tw x th box fits
+ * a w x h rhombus where tw/w + th/h <= 1). It is at most 2.5 times as wide as
+ * tall, so the side vertices stay wide enough for an arrowhead to meet. A
+ * circle is drawn just round its text, 8px clear at the text's corners.
+ * Sizes the caller gives win, and a task with self-loops keeps Flowchart's
+ * size, the room its loops' contacts spread over. */
+function compactNodeSizes(graph: MermaidGraph, style: ReturnType<typeof resolveRenderStyle>, existing: ReadonlyMap<string, { width: number; height: number }> | undefined, looped: ReadonlySet<string>): ReadonlyMap<string, { width: number; height: number }> | undefined {
+  let sizes: Map<string, { width: number; height: number }> | undefined
+  for (const [id, node] of graph.nodes) {
+    if (existing?.has(id) || looped.has(id) || node.semanticShape || node.imageFrame || !['diamond', 'circle', 'doublecircle'].includes(node.shape)) continue
+    const text = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+    let size: { width: number; height: number }
+    if (node.shape === 'diamond') {
+      // tw / (1 - th / h) <= 2.5 h once h >= tw / 2.5 + th.
+      const tw = text.width + 12, th = text.height + 12
+      const height = Math.ceil(Math.max(64, 3 * text.height, tw / 2.5 + th))
+      size = { width: Math.ceil(tw / (1 - th / height)), height }
+    } else {
+      const diameter = Math.max(40, Math.ceil(Math.hypot(text.width, text.height)) + 16) + (node.shape === 'doublecircle' ? 12 : 0)
+      size = { width: diameter, height: diameter }
+    }
+    ;(sizes ??= new Map(existing)).set(id, size)
+  }
+  return sizes ?? existing
+}
+
 /** Fractional occurrence contacts need enough physical face for their actual
  * marker resources. Feed only crowded rectangular dimensions to placement. */
 function occurrenceNodeSizes(graph: MermaidGraph, pairs: ReadonlyMap<string, PositionedEdge[]>, owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, existing: ReadonlyMap<string, { width: number; height: number }> | undefined, loops: ReadonlyMap<string, SelfLoopPlan>): ReadonlyMap<string, { width: number; height: number }> {
@@ -475,11 +858,29 @@ function terminal(box: MeasuredBox, port: Point, side: RouterDirection, gap: num
   return { port, side, stub: Math.max(0, inset) + gap }
 }
 
+/** The outline, `margin` out, of the straight line between two fixed
+ * ports (or just the line where they do not align). */
+function grownLine(ends: { source: Terminal; target: Terminal }, margin: number): Point[] {
+  const p = ends.source.port, q = ends.target.port
+  if (Math.abs(p.x - q.x) > 1e-6 && Math.abs(p.y - q.y) > 1e-6) return [p, q]
+  const [x0, x1, y0, y1] = [Math.min(p.x, q.x) - (p.x === q.x ? margin : 0), Math.max(p.x, q.x) + (p.x === q.x ? margin : 0), Math.min(p.y, q.y) - (p.y === q.y ? margin : 0), Math.max(p.y, q.y) + (p.y === q.y ? margin : 0)]
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }]
+}
+
 /** Bends dominate length, as in the router's own search. */
 function routeCost(route: readonly Point[]): number {
   let length = 0
   for (let index = 1; index < route.length; index++) length += Math.abs(route[index]!.x - route[index - 1]!.x) + Math.abs(route[index]!.y - route[index - 1]!.y)
   return (route.length - 2) * 1e4 + length
+}
+
+/** Whether two orthogonal routes cross: a level run of one passes through an
+ * upright run of the other, strictly inside both. */
+function routesCross(a: readonly Point[], b: readonly Point[]): boolean {
+  const runs = (points: readonly Point[]) => points.slice(1).map((point, index) => [points[index]!, point] as const)
+  const between = (value: number, p: number, q: number) => Math.min(p, q) + 1e-6 < value && value < Math.max(p, q) - 1e-6
+  return runs(a).some(([p, q]) => runs(b).some(([r, t]) => (p.y === q.y && r.x === t.x && between(r.x, p.x, q.x) && between(p.y, r.y, t.y))
+    || (p.x === q.x && r.y === t.y && between(p.x, r.x, t.x) && between(r.y, p.y, q.y))))
 }
 
 /** The parts of axis-aligned segment `segment` farther than `margin` from
@@ -502,8 +903,10 @@ function routerBox(box: MeasuredBox, margin = 0): RouterBox {
 /** Occurrences (parallel and reciprocal hand-offs, self-loops on a lane or
  * group) each run on their own channel outside the content, alternating
  * sides, with a straight stretch long enough for the complete caption; a
- * task's self-loops run beside it instead. The shared router reaches the
- * channel from each port around every card, header and other caption. */
+ * task's self-loops run beside it instead, and a reciprocal hand-off between
+ * neighbouring lanes across their gap (layoutLanes). The shared router
+ * reaches the channel from each port around every card, header and other
+ * caption. */
 type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: MeasuredBox }[][]; direction: Direction; region?: RouterBox }
 
 function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGroup>, allPairs: ReadonlyMap<string, PositionedEdge[]>, headers: MeasuredBox[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan>): Map<PositionedEdge, HandoffChannel> {
@@ -606,7 +1009,7 @@ function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<ty
  * every task, title, title band and frame line, the routes already drawn and
  * the captions already seated: the midpoint of its longest run where that is
  * clear, else the first clear seat seatHandoffLabels would rank. */
-function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames): Point | undefined {
+function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: MeasuredBox) => boolean): Point | undefined {
   const points = route.map(point => ({ x: point.x, y: point.y })), probe = { ...edge, points }
   const seats = bundledLabelCandidates(probe, points, nodes, direction, style, (_edge, point) => {
     const box = paintedCaption(probe, point, style)
@@ -614,7 +1017,11 @@ function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: Posit
       && clearOfFrames(box, frames) && !labelTouchesNeighborRoute(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
   })
   const longest = longestSegment(points), middle = longest && { x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }
-  return (seats.find(seat => middle && Math.abs(seat.point.x - middle.x) < 1e-6 && Math.abs(seat.point.y - middle.y) < 1e-6) ?? seats[0])?.point
+  // A seat in a lane the hand-off joins comes first: in a lane it only
+  // passes through, the caption reads as that lane's.
+  const inJoined = seats.filter(seat => joined(paintedCaption(probe, seat.point, style)))
+  const ranked = inJoined.length ? inJoined : seats
+  return (ranked.find(seat => middle && Math.abs(seat.point.x - middle.x) < 1e-6 && Math.abs(seat.point.y - middle.y) < 1e-6) ?? ranked[0])?.point
 }
 
 /** A route's longest run; the first of equal ones. */

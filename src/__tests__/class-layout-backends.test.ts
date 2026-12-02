@@ -430,10 +430,11 @@ C ..|> F : sends a notification payload`
     let placed!: ReturnType<typeof layoutClassDiagram>
     try {
       placed = layoutClassDiagram(model, elkOptions)
-      expect(producer).toHaveBeenCalledTimes(3)
-      expect(reservations.filter(entry => entry.retry)).toHaveLength(1)
+      // The cross-namespace branches cross their bands beside the titles, so
+      // no header crossing remains to spend a capacity retry on.
+      expect(producer).toHaveBeenCalledTimes(2)
+      expect(reservations.filter(entry => entry.retry)).toHaveLength(0)
       expect(reservations.every(entry => entry.work === reservations[0]!.work)).toBe(true)
-      expect(reservations.find(entry => entry.retry)!.operations).toBeGreaterThan(reservations[0]!.operations)
       expect(reservations[0]!.work.exhausted).toBe(false)
     } finally { producer.mockRestore(); reservation.mockRestore() }
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
@@ -765,7 +766,10 @@ describe('complete Class owned surfaces', () => {
         expect(p.relationships[0]!.from).toBe(kind === 'note' ? 'S' : 'A')
         expect(p.relationships[0]!.to).toBe(kind === 'note' ? 'T' : 'B')
         const points = p.relationships[0]!.points
-        for (const h of p.namespaces) for (let i = 1; i < points.length; i++) expect(inside(points[i - 1], points[i], { ...h, height: h.headerHeight })).toBe(false)
+        // A route leaving G may cross its band edge to edge, vertically,
+        // beside the one-letter title (which ends well inside x + 40).
+        const besideTitle = (a: any, b: any, h: any) => a.x === b.x && a.x > h.x + 40 && Math.min(a.y, b.y) <= h.y && Math.max(a.y, b.y) >= h.y + h.headerHeight
+        for (const h of p.namespaces) for (let i = 1; i < points.length; i++) expect(inside(points[i - 1], points[i], { ...h, height: h.headerHeight }) && !besideTitle(points[i - 1], points[i], h)).toBe(false)
         for (const note of p.notes) for (let i = 1; i < points.length; i++) expect(inside(points[i - 1], points[i], { x: note.x + 2, y: note.y + 2, width: note.width - 4, height: note.height - 4 })).toBe(false)
         if (kind === 'note') {
           expect(points).toEqual([
@@ -838,7 +842,7 @@ test('header detour cannot cross the preserved source prefix', () => {
         { id: 'S', x: 20, y: 50, width: 10, height: 10 },
         { id: 'T', x: 50, y: 70, width: 10, height: 10 },
       ],
-      namespaces: [{ id: 'G', x: 50, y: 50, width: 10, height: 40, headerHeight: 10, classIds: ['T'] }],
+      namespaces: [{ id: 'G', label: 'G', x: 50, y: 50, width: 10, height: 40, headerHeight: 10, classIds: ['T'] }],
       notes: [],
       relationships: [{ from: 'S', to: 'T', type: 'link-solid', markerAt: 'none', points: structuredClone(points) }],
     }
@@ -924,7 +928,7 @@ test('rounded header detour cannot cut through a foreign card and uses the oppos
       { id: 'T', x: 90, y: 360, width: 20, height: 20 },
       { id: 'foreign', x: 90, y: 235, width: 5, height: 5 },
     ],
-    namespaces: [{ id: 'G', x: 50, y: 250, width: 100, height: 100, headerHeight: 60, classIds: [] }],
+    namespaces: [{ id: 'G', label: 'G', x: 50, y: 250, width: 100, height: 100, headerHeight: 60, classIds: [] }],
     notes: [],
     relationships: [
       {
@@ -1610,11 +1614,14 @@ test.each([
   }
 })
 
+// A route leaving a namespace may cross its band beside the title; a title
+// spanning the band leaves these crossings no such room, so they bypass it.
+const WIDE_TITLE = 'A namespace title long enough to span the whole header band '.repeat(4)
 test('Class own-header bypass reservation measures distinct marked incidences without growing already-clear space', () => {
  const style=resolveRenderStyle({},CLASS_STYLE_DEFAULTS)
  const placement=(count:number,inset:number):PositionedClassDiagram=>{
   const classes=Array.from({length:6},(_,i)=>({id:'S'+i,label:'S'+i,x:100+i*150,y:68+inset,width:120,height:60,headerHeight:40,attrHeight:10,methodHeight:10,attributes:[],methods:[]}))
-  return{width:1240,height:300,classes:[...classes,{id:'T',label:'T',x:0,y:0,width:1200,height:20,headerHeight:20,attrHeight:0,methodHeight:0,attributes:[],methods:[]}],namespaces:[{id:'G',name:'G',label:'G',classIds:classes.map(c=>c.id),x:40,y:40,width:1100,height:220,headerHeight:28}],notes:[],relationships:Array.from({length:count},(_,i)=>({from:'S'+Math.floor(i/2),to:'T',type:'inheritance',markerAt:'from',points:[{x:100+Math.floor(i/2)*150+(i%2?80:40),y:68+inset},{x:100+Math.floor(i/2)*150+(i%2?80:40),y:20}]}))}
+  return{width:1240,height:300,classes:[...classes,{id:'T',label:'T',x:0,y:0,width:1200,height:20,headerHeight:20,attrHeight:0,methodHeight:0,attributes:[],methods:[]}],namespaces:[{id:'G',name:'G',label:WIDE_TITLE,classIds:classes.map(c=>c.id),x:40,y:40,width:1100,height:220,headerHeight:28}],notes:[],relationships:Array.from({length:count},(_,i)=>({from:'S'+Math.floor(i/2),to:'T',type:'inheritance',markerAt:'from',points:[{x:100+Math.floor(i/2)*150+(i%2?80:40),y:68+inset},{x:100+Math.floor(i/2)*150+(i%2?80:40),y:20}]}))}
  }
  const crowded=placement(11,20),before=structuredClone(crowded),current=new Map([['G',20]])
  expect(classMarkerHeaderInsets(crowded,style,current).get('G')).toBeGreaterThan(20)
@@ -1670,7 +1677,7 @@ test('Class header bypasses reserve tight turn spans before flexible carriers', 
   const card = (id: string, x: number, y: number) => ({ id, label: id, x, y, width: 60, height: 50, headerHeight: 30, attrHeight: 10, methodHeight: 10, attributes: [], methods: [] })
   const p: PositionedClassDiagram = {
     width: 1100, height: 450, notes: [],
-    namespaces: [{ id: 'G', name: 'G', label: 'G', classIds: [], x: 100, y: 200, width: 800, height: 150, headerHeight: 28 }],
+    namespaces: [{ id: 'G', name: 'G', label: WIDE_TITLE, classIds: [], x: 100, y: 200, width: 800, height: 150, headerHeight: 28 }],
     classes: [card('S1', 270, 300), card('S2', 370, 300), card('S3', 470, 300), card('T1', 570, 50), card('T2', 670, 50), card('T3', 770, 50)],
     relationships: [
       { from: 'S1', to: 'T1', type: 'link-solid', markerAt: 'none', points: [{ x: 300, y: 300 }, { x: 300, y: 150 }, { x: 600, y: 150 }, { x: 600, y: 100 }] },

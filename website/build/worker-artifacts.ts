@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { HOSTED_FONT_RESOURCES } from '../../src/font-manifest.ts'
+import { RASTER_FONT_RESOURCES } from '../../src/font-manifest.ts'
 import { computeDeployVersion } from '../src/deploy-hash.ts'
 
 export async function buildWorkerArtifacts({ root, websiteDirectory, packageVersion, verifiedFontById, check }: { root: string; websiteDirectory: string; packageVersion: string; check: boolean; verifiedFontById: ReadonlyMap<string, { readBytes(): Uint8Array }> }): Promise<Map<string, Buffer>> {
@@ -30,7 +30,7 @@ export async function buildWorkerArtifacts({ root, websiteDirectory, packageVers
   const harness = Buffer.from((await harnessBuild.outputs[0]!.text()).replace(/[ \t]+$/gm, ''))
   if (!harness.includes('import("./user.js")')) throw new Error('execute-harness bundle lost the ./user.js import')
   const resvgWasm = Buffer.from(await Bun.file(join(root, 'node_modules', '@resvg', 'resvg-wasm', 'index_bg.wasm')).arrayBuffer())
-  const hostedFonts = HOSTED_FONT_RESOURCES.map(resource => {
+  const hostedFonts = RASTER_FONT_RESOURCES.map(resource => {
     const verified = verifiedFontById.get(resource.identity.id)
     if (!verified) throw new Error(`Required font was not verified: ${resource.identity.id}`)
     return { name: resource.file, bytes: Buffer.from(verified.readBytes()) }

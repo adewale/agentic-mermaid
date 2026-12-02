@@ -3,6 +3,7 @@
 // properties, and verify reporting what the module finds.
 
 import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { compactnessFindings, type CompactnessEdge, type CompactnessGeometry, type CompactnessGroup, type CompactnessNode } from '../layout/compactness.ts'
@@ -86,6 +87,14 @@ describe('compactnessFindings', () => {
     { name: 'a segment overlapping the group by less than 8px is not', geometry: strip([[-100, 44], [5, 44]]) },
     { name: 'an empty titled group has no title strip', geometry: { ...strip([[-100, 44], [150, 44], [150, 80]]), groups: [{ ...titled, members: [] }] } },
     { name: 'an untitled group has no title strip', geometry: { ...strip([[-100, 44], [150, 44], [150, 80]]), groups: [{ ...titled, headerHeight: 0 }] } },
+    // A Swimlane lane's first member may sit ranks below its pool's first
+    // row: the strip ends at that row (contentTop), not at the member.
+    { name: 'a lane’s body below its pool’s first row is not a strip', geometry: { ...strip([[-100, 44], [150, 44], [150, 80]]), groups: [{ ...titled, contentTop: 40 }] } },
+    {
+      name: 'a segment above its pool’s first row is',
+      geometry: { ...strip([[-100, 34], [150, 34], [150, 80]]), groups: [{ ...titled, contentTop: 40 }] },
+      titleStripRoutes: [{ edge: 'O->M', from: 'O', to: 'M', group: 'G', clearancePx: 6 }],
+    },
     {
       name: 'a nested child group counts as the first member',
       geometry: nested,
@@ -218,5 +227,23 @@ describe('verify reports the compactness lint', () => {
     )
     const suppressed = verifyMermaid(source, { suppress: ['EDGE_RANK_SLACK', 'EDGE_UNDER_GROUP_TITLE'] })
     expect(suppressed.warnings.filter(warning => warning.code === 'EDGE_RANK_SLACK' || warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
+  // mermaid-v13#843's lanes are columns whose members sit on the pool's
+  // shared ranks: hand-offs cross a lane's body above its first member, not
+  // the strip under its title.
+  it('reads a Swimlane lane below its pool’s first row as lane body', () => {
+    const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-v13-843-swimlane-reduced.mmd', import.meta.url), 'utf8')
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
+  // obsidianmd/pele#100 (LR, ELK INCLUDE_CHILDREN): node placement seated
+  // the topmost external port of Wave 3's and Wave 5's west faces above
+  // every member (Wave 5's eight arrivals need a taller column of ports than
+  // t20), so t17 --> t19 and t03 --> t20 entered under the titles. A titled
+  // group's side ports start no higher than its first member.
+  it('enters a titled LR group through its side no higher than its first member', () => {
+    const source = readFileSync(new URL('../../eval/layout-compare/fixtures/pele-100.mmd', import.meta.url), 'utf8')
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
 })

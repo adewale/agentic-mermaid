@@ -72,7 +72,8 @@ describe('flowchart label escaping', () => {
   test('serializes line breaks as br tags and quoted bracket labels stably', () => {
     const out = ser('graph TD;A["chimpansen hoppar ()[]"] --> C(Chimpansen hoppar åäö  <br> -  ÅÄÖ);')
     expect(out).toContain('A["chimpansen hoppar ()[]"]')
-    expect(out).toContain('C(Chimpansen hoppar åäö  <br> -  ÅÄÖ)')
+    // The blanks around the break are source spacing (breakLineTags).
+    expect(out).toContain('C(Chimpansen hoppar åäö<br>-  ÅÄÖ)')
     expect(ser(out)).toBe(out)
   })
 })

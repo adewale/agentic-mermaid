@@ -280,8 +280,16 @@ function resolveRasterFontFamily(fallback: string): string {
  * it is raster-only and leaves SVG output byte-identical. Both PNG paths
  * (napi and wasm) share this one workaround.
  */
+/** The family stack of `.mono` text (ER attributes). */
+const MONO_FONT_STACK = "'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace"
+/** The rasterizer has none of MONO_FONT_STACK's named faces and does not map
+ * the generic `monospace` for styled text, so it would fit a proportional face
+ * to each text's textLength and stretch it. Raster copies name the bundled
+ * monospace face before the generics. */
+const RASTER_MONO_FONT_STACK = "'JetBrains Mono','SF Mono','Fira Code','Share Tech Mono',ui-monospace,monospace"
+
 export function inlineFontVarForRaster(svg: string): string {
-  const inlined = transformSvgCssValues(svg, inlineFontVarInCss)
+  const inlined = transformSvgCssValues(svg.replace(`.mono { font-family: ${MONO_FONT_STACK}; }`, `.mono { font-family: ${RASTER_MONO_FONT_STACK}; }`), inlineFontVarInCss)
   // Pinned resvg treats a space before a quoted fallback as part of its name.
   // Normalize only owned family values; quoted commas and spaces stay intact.
   return transformSvgAttributes(inlined, (attribute, tag) => {
@@ -372,7 +380,7 @@ export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boo
   return [
     '<style>',
     ...styleHead,
-    ...(hasMonoFont ? [`  .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }`] : []),
+    ...(hasMonoFont ? [`  .mono { font-family: ${MONO_FONT_STACK}; }`] : []),
     `  svg {${derivedVars}`,
     `  }${shadowRules}`,
     '</style>',

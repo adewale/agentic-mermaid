@@ -14,7 +14,7 @@ import { assertClassHeaderPeersClear, finalClassHeaderNumericSeed, type ClassHea
 import { classInterfaceMarker } from './interface-occurrences.ts'
 import { assertClassMarkerMeaning, type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission.ts'
 import { classElkMarkerMinimums } from './marker-port-capacity.ts'
-import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, repairClassHeaderRoutes, repairClassNoteSeats } from './owned-surfaces.ts'
+import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
 import { memberToString } from './text.ts'
 
 export { memberToString } from './text.ts'
@@ -53,7 +53,7 @@ import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { diagramTitleBand, FONT_SIZES, FONT_WEIGHTS, positionDiagramTitle, resolveRenderStyle, STROKE_WIDTHS, titleOnlyCanvas } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import type { Point, RenderOptions } from '../types.ts'
-import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassRelationship } from './types.ts'
+import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassRelationship } from './types.ts'
 
 /** Layout constants for class diagrams */
 export const CLS = {
@@ -709,7 +709,7 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
           // Freestanding notes need no engine work when there is no graph to place.
           const elkResult = elkGraph.children?.length || elkGraph.edges?.length ? elkLayoutSync(elkGraph) : { ...elkGraph, width: 0, height: 0 }
           result = extractClassLayout(projectClassElkPlacement(elkResult, namespaceLayouts), diagram, elkSizes, style, titles)
-          const wrapped = wrappedNamespaceTitles(result.namespaces, style)
+          const wrapped = wrappedNamespaceTitles(result.namespaces, diagram.relationships, style)
           const nextInsets = result.namespaces.length ? classMarkerHeaderInsets(result, style, headerInsets, inkWork) : headerInsets
           const minimums = markerAdmission ? classElkMarkerMinimums(result, style, markerAdmission.work) : new Map()
           let nextSizes = elkSizes
@@ -764,7 +764,7 @@ function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDia
     cls.methodBlocks = cls.methods.map(classMemberBlock)
     if (cls.annotation !== undefined) cls.annotationBlock = classAnnotationBlock(cls.annotation)
   }
-  for (const ns of positioned!.namespaces) ns.labelBlock = classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', ns.width - 2 * style.groupLabelPaddingX)
+  for (const ns of positioned!.namespaces) ns.labelBlock = namespaceTitleBlock(ns, positioned!.namespaces, diagram.relationships, style)
   for (const note of positioned!.notes) note.textBlock = preparePixelText(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
   for (const rel of positioned!.relationships) {
     if (rel.label !== undefined) rel.labelBlock = classTextBlock(resolveLabelContent(rel.label, rel.labelContent), style, 'edge')
@@ -816,7 +816,9 @@ function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRe
     if(!chargeClassMarkerAdmissionWork(peerWork))throw new LayoutCertificationError([{strategy:'class-final-sharp-contacts',violations:['Class final contact capture work limit']}])
     numeric={}
   }
+  const seated = seatClassArrivalsBesideTitles(result, style)
   const changed = repairClassHeaderRoutes(result, style, inkWork,numeric)
+  for (const ri of seated) changed.add(ri)
   const extra = [...result.namespaces.map(ns => ({ x0: ns.x, y0: ns.y, x1: ns.x + ns.width, y1: ns.y + ns.headerHeight })), ...result.notes.map(n => ({ x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height }))]
   if (result.relationships.some(rel => rel.markerAt !== 'none')) {
     const oldLeft = result.classes[0]?.x, oldTop = result.classes[0]?.y
@@ -914,12 +916,38 @@ function withClassTitle(positioned: PositionedClassDiagram, title: string | unde
   return { ...positioned, width, height: positioned.height + dy, title: positionDiagramTitle(band, width, CLS.padding) }
 }
 
-/** Titles of the namespaces whose header text does not fit their width, wrapped to fit. */
-function wrappedNamespaceTitles(namespaces: readonly PositionedClassNamespace[], style: ResolvedRenderStyle): Map<string, string> {
+/** The header text a namespace draws, wrapped to the frame's inner width.
+ * When a relationship joins a member to a class outside the namespace, a
+ * dotted path also breaks at each dot, as narrow as its widest part: the band
+ * beside that title stays free, where the route crosses the header straight
+ * to its member (crossesHeaderBesideTitle) instead of running under the
+ * title (official Class #21). */
+export function namespaceTitleBlock(ns: PositionedClassNamespace, namespaces: readonly PositionedClassNamespace[], relationships: readonly Pick<ClassRelationship, 'from' | 'to'>[], style: ResolvedRenderStyle): PixelTextBlock {
+  const room = ns.width - 2 * style.groupLabelPaddingX
+  const parts = ns.labelContent ? [] : ns.label.split(/(?<=\.)(?=.)/)
+  if (parts.length > 1) {
+    const members = new Set<string>()
+    const collect = (path: string): void => {
+      for (const each of namespaces) {
+        if (each.id === path) each.classIds.forEach(id => members.add(id))
+        if (each.parentId === path) collect(each.id)
+      }
+    }
+    collect(ns.id)
+    if (relationships.some(rel => members.has(rel.from) !== members.has(rel.to))) {
+      const widest = Math.max(...parts.map(part => classTextBlock(part, style, 'group').width))
+      return classTextBlock(parts.join('​'), style, 'group', Math.min(room, Math.ceil(widest)))
+    }
+  }
+  return classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', room)
+}
+
+/** Titles of the namespaces whose header text (namespaceTitleBlock) is not
+ * their label on one line. */
+function wrappedNamespaceTitles(namespaces: readonly PositionedClassNamespace[], relationships: readonly ClassRelationship[], style: ResolvedRenderStyle): Map<string, string> {
   const titles = new Map<string, string>()
   for (const ns of namespaces) {
-    const room = ns.width - 2 * style.groupLabelPaddingX
-    const block = classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', room)
+    const block = namespaceTitleBlock(ns, namespaces, relationships, style)
     const unwrapped = classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group')
     if (block.text !== unwrapped.text) titles.set(ns.id, block.text)
   }

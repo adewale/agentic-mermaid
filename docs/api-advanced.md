@@ -53,12 +53,15 @@ deterministic same-machine output: Inter (the default face — the same family
 the SVG requests and the family `src/text-metrics.ts` is calibrated for, so
 rasterized labels match their measured boxes), DejaVu Sans as a per-glyph
 fallback for symbols Inter lacks, plus the faces the built-in styles
-reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono — see
-`assets/fonts/FONT-LICENSES.md`). A style whose `font` is neither bundled
-nor supplied via `fontDirs` rasterizes with Inter. Characters no loaded font
-covers (CJK, most emoji) draw as tofu boxes and raise a `PNG_FONT_COVERAGE`
-warning naming the script and the escape hatches (`fontDirs` /
-`loadSystemFonts`).
+reference (Caveat, EB Garamond, Architects Daughter, Share Tech Mono), and
+Noto Emoji as the last fallback for emoji — see
+`assets/fonts/FONT-LICENSES.md`. A style whose `font` is neither bundled
+nor supplied via `fontDirs` rasterizes with Inter. Characters no bundled or
+`fontDirs` face covers fall back to installed system fonts unless
+`loadSystemFonts: false`; characters nothing draws (CJK on a host without a
+CJK font, rare symbols) appear as tofu boxes or blanks and raise a
+`PNG_FONT_COVERAGE` warning naming the script and the escape hatches; see
+[Diagnostics and layout limits](./custom-fonts.md#diagnostics-and-layout-limits).
 
 The raster-legibility gate measures literal absolute-pixel `font-size`
 attributes on `text`, `tspan`, and `textPath` elements in the secured SVG.
@@ -360,7 +363,7 @@ This is the current authoritative inventory. See the
 
 | Level | Public seam | What it can change | Boundary and availability |
 |---|---|---|---|
-| Mermaid-authored appearance | frontmatter/init config, theme variables, family style statements such as classes and link styles | Syntax-defined colors, labels, family geometry, and interaction metadata where the family advertises support | Source-level and family-dependent. Raw `themeCSS` is recognized but diagnosed at the render boundary because its selectors and markup can escape an imported SVG; use `StyleSpec` instead. |
+| Mermaid-authored appearance | frontmatter/init config, theme variables, family style statements such as classes and link styles | Syntax-defined colors, labels, family geometry, and interaction metadata where the family advertises support | Source-level and family-dependent. Raw `themeCSS` is recognized but never applied, because its selectors and markup can escape an imported SVG: the diagram draws without it and verify names it (`INEFFECTIVE_CONFIG` `themeCSS`); use `StyleSpec` instead. |
 | One-off render overrides | `RenderOptions` | Palette channels, font family, spacing/geometry controls, deterministic seed, security, accessibility-related output options, and a Style stack | The generated field×surface matrix marks each serializable shared field `forwarded`, `host-enforced`, or `unavailable`. Hosted SVG and editor SVG enforce strict security with external font imports disabled; effective receipts reflect those constraints. Host callbacks are library-only and never enter receipts. |
 | One-off declarative style | inline `StyleSpec` or a left-to-right `StyleInput[]` stack | Safe palette, font, stroke/fill treatment, backdrop, exact semantic-role defaults, named semantic slots, V1 `category` bindings, non-color cues, and inspect-only contrast/accent-area/mono-role constraints | JSON-safe and executable-code-free. Bindings supply defaults beneath authored family paint and semantics; constraints diagnose final effective paint without repainting or relayout. This is the lowest-complexity custom Style path. |
 | Named Palette/Look | `registerStyle`, `getStyle`, `knownStyleDescriptors` | Installs a versioned `palette:` or `look:` name backed by exactly the same `StyleSpec` accepted inline | Descriptors expose one `kind` (`look` or `palette`), explicit `isDefault`, and one stable `inputName`. In-process host registry. A CLI/MCP/server sees a registration only when that host installs it at startup. |

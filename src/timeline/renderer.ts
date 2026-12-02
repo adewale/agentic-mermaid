@@ -1,5 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
-import type { PositionedTimelineDiagram, PositionedTimelineSection, PositionedTimelinePeriod, PositionedTimelineEvent } from './types.ts'
+import type { PositionedTimelineDiagram, PositionedTimelineSection, PositionedTimelinePeriod, PositionedTimelineEvent, TimelineRail } from './types.ts'
 import type { RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
@@ -14,6 +14,7 @@ import { topRoundedRectPath } from '../scene/svg-writer.ts'
 import type { MarkAttributes } from '../scene/ir.ts'
 import { hashId } from '../scene/seed.ts'
 import { DefaultBackend } from '../scene/backend.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 
 // ============================================================================
 // Timeline diagram SVG renderer
@@ -141,11 +142,12 @@ export function lowerTimelineDrawing<T>(
   }
 
   // The rail segment is horizontal in LR (y1 === y2) and vertical in TD
-  // (x1 === x2) — the crisp emits the positioned endpoints either way.
+  // (x1 === x2) — the crisp emits the positioned endpoints either way, as
+  // runs between the section header bands where TD interrupts it.
   parts.push(marks.shape({
     id: 'rail',
     role: 'rail',
-    geometry: { kind: 'line', x1: diagram.rail.x1, y1: diagram.rail.y1, x2: diagram.rail.x2, y2: diagram.rail.y2 },
+    geometry: railGeometry(diagram.rail),
     paint: paints.rail,
     attributes: { className: 'timeline-rail' },
   }))
@@ -180,6 +182,18 @@ export function lowerTimelineDrawing<T>(
   parts.push(marks.documentClose())
 
   return { family: 'timeline', width: diagram.width, height: diagram.height, colors, transparent, parts }
+}
+
+function railGeometry(rail: TimelineRail) {
+  if (!rail.gaps?.length) return { kind: 'line' as const, x1: rail.x1, y1: rail.y1, x2: rail.x2, y2: rail.y2 }
+  const n = formatSvgNumber, runs: string[] = []
+  let from = rail.y1
+  for (const gap of rail.gaps) {
+    runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(gap.start)}`)
+    from = gap.end
+  }
+  runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(rail.y2)}`)
+  return { kind: 'path' as const, d: runs.join(' ') }
 }
 
 /** The paint of event text, which sits on its card: the style's node fill or

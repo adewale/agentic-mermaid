@@ -232,12 +232,30 @@ export function lowerPieDrawing<T>(
     const opacity = anyHighlighted && !dimmed ? 1 : dimmed ? (visual.opacity ?? 1) * PIE.dimOpacity : visual.opacity ?? 1
     const surface = drawnWedge(fills[index]!, opacity, colors)
     const pageInk = style.nodeTextColor ?? colors.fg
-    const fill = visual.sectionTextColor ?? (surface === undefined
-      ? dimmed ? pageInk : contrastTextColor(fills[index]!) ?? pageInk
-      : dimmed ? legibleInk(resolvedColorValue(pageInk, colors) ?? pageInk, surface) : contrastTextColor(surface) ?? pageInk)
+    const labelId = occurrenceId('slice-label', slice.label)
+    // A label outside the disk is written on the page, like the legend, and
+    // joined to its wedge by a leader drawn for the label.
+    const fill = label.leader
+      ? visual.legendTextColor ?? style.nodeTextColor ?? 'var(--_text)'
+      : visual.sectionTextColor ?? (surface === undefined
+        ? dimmed ? pageInk : contrastTextColor(fills[index]!) ?? pageInk
+        : dimmed ? legibleInk(resolvedColorValue(pageInk, colors) ?? pageInk, surface) : contrastTextColor(surface) ?? pageInk)
+    if (label.leader) {
+      const l = label.leader
+      parts.push(marks.shape(
+        {
+          id: `${labelId}:leader`,
+          role: 'chrome',
+          owner: { id: labelId, role: 'label' },
+          geometry: { kind: 'line', x1: l.x1, y1: l.y1, x2: l.x2, y2: l.y2 },
+          paint: { stroke: style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(style.lineWidth) },
+          attributes: { className: 'pie-slice-leader' },
+        },
+      ))
+    }
     parts.push(marks.text(
       {
-        id: occurrenceId('slice-label', slice.label),
+        id: labelId,
         role: 'label',
         text: label.text,
         x: label.x,

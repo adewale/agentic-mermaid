@@ -39,7 +39,7 @@ import { BUILTIN_SCENE_ROLE_TRAITS, sceneRoleTraits } from './roles.ts'
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { DiagramWorkLimitError, type DrawnSceneResource } from '../shared/diagram-limits.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
-import { inspectSvgOnce } from '../svg-inspection-cache.ts'
+import { createSvgInspector } from '../svg-inspection-cache.ts'
 import { canonicalizeSceneNodeSerialization, sceneNodeSerialization } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 
@@ -155,6 +155,8 @@ const PAINT_FIELDS = [
 
 type MutableDiagnostic = SceneValidationDiagnostic
 
+const withinFinalSvgByteBudget = createSvgInspector('final-svg-budget', (value: string) => boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES)
+
 /** Enforce the one post-backend/family SVG artifact budget without allocating
  * an encoded copy. Callers apply this both before and after SVG transforms so
  * neither extension output nor namespace/accessibility expansion can bypass it. */
@@ -163,7 +165,7 @@ export function assertFinalSvgByteBudget(value: unknown, stage = 'final SVG'): a
   // A UTF-16 code unit encodes to at most three UTF-8 bytes, so a string this
   // short is within the budget without counting.
   if (value.length * 3 <= MAX_FINAL_SVG_BYTES) return
-  if (!inspectSvgOnce('final-svg-budget', value, () => boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES)) {
+  if (!withinFinalSvgByteBudget(value)) {
     throw new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)
   }
 }
@@ -895,6 +897,14 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       } else if (!enclosing || !record(value.owner) || value.role !== enclosing.role || value.owner.id !== enclosing.id || value.owner.role !== enclosing.role) {
         add(state.diagnostics, 'SCENE_FIDELITY', `${path}.identity`, 'owned artwork without DOM identity must be inside its matching semantic group')
       }
+    }
+    // The writer puts a part's identity on the first of its elements; a part
+    // drawn as several elements needs a semantic group around it, or its other
+    // elements resolve to no owner through their nearest `data-id`.
+    if (state.crossChecks && !state.external && !enclosing && record(value.identity) && typeof value.role === 'string'
+      && hasDomSvgIdentityRole(value.role as SceneRole) && record(value.geometry) && value.geometry.kind === 'compound'
+      && Array.isArray(value.geometry.children) && value.geometry.children.length > 1) {
+      add(state.diagnostics, 'SCENE_FIDELITY', `${path}.geometry`, 'a part drawn as several elements must be inside a semantic group')
     }
     if (value.surfaceFragment !== undefined && typeof value.surfaceFragment !== 'boolean') {
       add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.surfaceFragment`, 'must be boolean')

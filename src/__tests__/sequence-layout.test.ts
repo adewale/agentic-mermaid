@@ -15,6 +15,7 @@ import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { estimateTextWidth } from '../styles.ts'
 import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid } from '../agent/index.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 /** Helper: parse and layout a sequence diagram from source lines */
 function layout(source: string) {
@@ -451,6 +452,33 @@ describe('sequence layout – render clearance', () => {
     expect(lifeline).toBeGreaterThan(0)
     expect(overlay).toBeGreaterThan(lifeline)
     expect(message).toBeGreaterThan(overlay)
+  })
+
+  // Official sequenceDiagram.md#29's lifelines run under "critical [Establish
+  // a connection to the DB]". The title is struck unless an opaque surface
+  // painted above the lifelines covers it (the default look's header tab) or
+  // no lifeline runs through it: a sketch look draws the tab open (hand-drawn)
+  // or hatched (excalidraw).
+  for (const style of [undefined, 'hand-drawn', 'excalidraw']) it(`keeps lifelines out of a fragment title (${style ?? 'default'} look)`, () => {
+    const source = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#29')!.source
+    const svg = renderMermaidSVG(source, { ...(style ? { style } : {}), embedFontImport: false })
+    const overlayAt = svg.indexOf('class="sequence-block-header-overlay"')
+    const overlay = svg.slice(overlayAt, svg.indexOf('</g>', overlayAt))
+    expect(overlayAt).toBeGreaterThan(svg.lastIndexOf('class="lifeline"'))
+    const attr = (element: string, name: string) => new RegExp(` ${name}="([^"]+)"`).exec(element)?.[1]
+    const num = (element: string, name: string) => Number(attr(element, name))
+    const title = /<text [^>]*>/.exec(overlay)!
+    const fontSize = num(title[0], 'font-size')
+    const baseline = num(title[0], 'y') + Number(attr(title[0], 'dy') ?? 0)
+    const glyphs = { x0: num(title[0], 'x'), x1: num(title[0], 'x') + num(title[0], 'textLength'), y0: baseline - 0.75 * fontSize, y1: baseline + 0.25 * fontSize }
+    const covered = [...overlay.slice(0, title.index).matchAll(/<rect [^>]*>/g)].map(match => match[0]).some(rect =>
+      !/^(none|transparent)$/.test(attr(rect, 'fill') ?? 'none') && Number(attr(rect, 'fill-opacity') ?? 1) === 1 &&
+      num(rect, 'x') <= glyphs.x0 && num(rect, 'y') <= glyphs.y0 && num(rect, 'x') + num(rect, 'width') >= glyphs.x1 && num(rect, 'y') + num(rect, 'height') >= glyphs.y1)
+    const strikes = [...svg.matchAll(/<line [^>]*data-relationship="lifeline"[^>]*>/g)].map(match => match[0]).filter(line =>
+      num(line, 'x1') > glyphs.x0 && num(line, 'x1') < glyphs.x1 && Math.min(num(line, 'y1'), num(line, 'y2')) < glyphs.y1 && Math.max(num(line, 'y1'), num(line, 'y2')) > glyphs.y0)
+    expect(covered || strikes.length === 0).toBe(true)
+    // Both lifelines run under this title.
+    if (!style) expect(strikes.length).toBe(2)
   })
 
   it('block header tab bottom is above the first message label', () => {

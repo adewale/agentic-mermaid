@@ -19,6 +19,15 @@ const outcome = (svg: string, strict: boolean, written: boolean): unknown => {
   catch (error) { return String(error) }
 }
 
+test('inherited parser metadata cannot allow elements inside style text', () => {
+  Object.defineProperty(Object.prototype, 'styleStart', { configurable: true, get: () => 0 })
+  try {
+    const svg = document('<g></g><style><path /></style>')
+    expect(() => applyOutputSecurityPolicy(svg)).toThrow('invalid SVG document envelope')
+    expect(() => applyWrittenOutputSecurityPolicy(svg)).toThrow('invalid SVG document envelope')
+  } finally { delete (Object.prototype as { styleStart?: number }).styleStart }
+})
+
 // Independent oracle is the unchanged full-byte admission path. Explicit
 // negative expectations also prevent shared acceptance bugs hiding a decline.
 test('writer-owned admission agrees with full scanning after color, numeric, identity and style projections', () => {

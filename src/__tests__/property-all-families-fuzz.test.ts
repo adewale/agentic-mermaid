@@ -378,10 +378,15 @@ function structuredBodyInventory(d: ParsedDiagram): SemanticInventory {
       }
     case 'radar': {
       // Complete public projection: labels, marks, furniture, and ring bounds.
+      // The value scale is drawn by default: one label per ring, its value
+      // (the fuzzed scales are integral, sparse enough for every label). An
+      // absent max is the largest curve value.
       const n = body.axes.length
+      const max = body.max ?? Math.max(...body.curves.flatMap(curve => curve.values))
       return {
         nodes: sorted([
           ...body.axes.map((axis, i) => item(`axis#${i}:${axis.id}`, axis.label)),
+          ...Array.from({ length: body.ticks }, (_, index) => item(`tick:${index}`, String(body.min + (max - body.min) * (index + 1) / body.ticks))),
           ...body.curves.flatMap(curve => (curve.values.length === n ? curve.values.map((_v, vertexIndex) => item(`dot:${curve.id}:${vertexIndex}`)) : [])),
           ...(body.showLegend ? body.curves.flatMap((curve, index) => [item(`legend-swatch#${index}`), item(`legend-label#${index}`, curve.label)]) : []),
           ...(body.title === undefined ? [] : [item('title', body.title)]),

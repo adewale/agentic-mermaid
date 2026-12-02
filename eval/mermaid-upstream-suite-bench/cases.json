@@ -3544,7 +3544,7 @@
       "groupCount": 0,
       "minNodes": 1,
       "labelsContain": [
-        "A \n end"
+        "A\nend"
       ]
     }
   },
@@ -3616,7 +3616,7 @@
       "groupCount": 0,
       "minNodes": 1,
       "labelsContain": [
-        "A \n end"
+        "A\nend"
       ]
     }
   },
@@ -3688,7 +3688,7 @@
       "groupCount": 0,
       "minNodes": 1,
       "labelsContain": [
-        "A \n end"
+        "A\nend"
       ]
     }
   },
@@ -3954,7 +3954,7 @@
       "groupCount": 0,
       "minNodes": 1,
       "labelsContain": [
-        "A \n end"
+        "A\nend"
       ]
     }
   },
@@ -7337,7 +7337,7 @@
       "minEdges": 1,
       "labelsContain": [
         "A",
-        "Chimpansen hoppar åäö  \n -  ÅÄÖ"
+        "Chimpansen hoppar åäö\n-  ÅÄÖ"
       ]
     }
   },
@@ -7913,7 +7913,7 @@
       ]
     },
     "assertions": {
-      "expectStructured": false,
+      "expectStructured": true,
       "nodeCount": 2,
       "edgeCount": 0,
       "groupCount": 0,
@@ -8530,10 +8530,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 14,
+      "nodeCount": 17,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 14,
+      "minNodes": 17,
       "minGroups": 5,
       "labelsContain": [
         "Axis A",
@@ -8560,10 +8560,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8588,10 +8588,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8616,10 +8616,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8644,10 +8644,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 9,
+      "nodeCount": 12,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 9,
+      "minNodes": 12,
       "minGroups": 5,
       "labelsContain": [
         "Axis A",
@@ -8673,10 +8673,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8701,10 +8701,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8729,10 +8729,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",
@@ -8757,10 +8757,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 8,
+      "nodeCount": 11,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 8,
+      "minNodes": 11,
       "minGroups": 5,
       "labelsContain": [
         "A",

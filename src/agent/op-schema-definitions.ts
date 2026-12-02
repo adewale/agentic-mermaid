@@ -346,10 +346,10 @@ const XYCHART_SCHEMA: Record<string, OpSpec> = {
 const PIE_SCHEMA: Record<string, OpSpec> = {
   set_title: { fields: { title: strOrNull() } },
   set_show_data: { fields: { showData: bool() } },
-  add_slice: { fields: { label: str(), value: withNote(num(), '> 0, finite') } },
+  add_slice: { fields: { label: str(), value: withNote(num(), '>= 0, finite') } },
   remove_slice: { fields: { label: str() } },
   rename_slice: { fields: { from: str(), to: str() } },
-  set_slice_value: { fields: { label: str(), value: withNote(num(), '> 0, finite') } },
+  set_slice_value: { fields: { label: str(), value: withNote(num(), '>= 0, finite') } },
   reorder_slice: { fields: { from: num(), to: num() } },
 }
 

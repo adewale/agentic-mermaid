@@ -1,3 +1,4 @@
+import { normalizeMarkdownEmphasis } from '../multiline-utils.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
@@ -9,8 +10,14 @@ import type { UsecaseBody, UsecaseNode } from './types.ts'
 // Re-escape those commas before using the shared property-list reader.
 const styleProps = (values: readonly string[]) => parseStyleProps(values.map(value => value.replaceAll(',', '\\,')).join(','))
 
-const content = (value: string, labelType: string = 'text') => ({ value, prepared: prepareDisplayText(value, labelType === 'markdown' ? 'formatted' : 'literal') })
-export const usecaseNodeLabel = (node: UsecaseNode) => `${node.stereotype ? `<<${node.stereotype}>>\n` : ''}${node.label}`
+/** A markdown string ("`…`") formats its `**bold**`, `*italic*` and
+ * `~~strike~~`; its display reads them as formatting tags. Other strings show
+ * every character. The label itself keeps the text as authored. */
+const displayed = (value: string, labelType: string = 'text') => labelType === 'markdown' ? normalizeMarkdownEmphasis(value) : value
+const content = (value: string, labelType: string = 'text', shown = displayed(value, labelType)) => ({ value, prepared: prepareDisplayText(shown, labelType === 'markdown' ? 'formatted' : 'literal') })
+/** The node's text: its stereotype line, then its label (as displayed when
+ * `display` is set). */
+export const usecaseNodeLabel = (node: UsecaseNode, display = false) => `${node.stereotype ? `<<${node.stereotype}>>\n` : ''}${display ? displayed(node.label, node.labelType) : node.label}`
 export function usecaseJsonLabel(node: UsecaseBody['jsonNodes'][number]): string {
   const order = new Map(node.propertyOrder),
     keys = order.get('') ?? Object.keys(node.value)
@@ -21,8 +28,9 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal = false): Mermai
     styles = new Map<string, Record<string, string>>(),
     assignments = new Map<string, string>()
   for (const node of body.nodes) {
-    const label = `${terminal && node.kind === 'actor' ? '[actor] ' : ''}${usecaseNodeLabel(node)}${terminal && node.kind === 'actor' && node.icon ? ` [${node.icon}]` : ''}`
-    nodes.set(node.id, { id: node.id, label, labelContent: content(label, node.labelType), shape: node.kind === 'usecase' && node.shape === 'ellipse' ? 'ellipse' : 'rectangle' })
+    const prefix = terminal && node.kind === 'actor' ? '[actor] ' : '', suffix = terminal && node.kind === 'actor' && node.icon ? ` [${node.icon}]` : ''
+    const label = `${prefix}${usecaseNodeLabel(node)}${suffix}`
+    nodes.set(node.id, { id: node.id, label, labelContent: content(label, node.labelType, `${prefix}${usecaseNodeLabel(node, true)}${suffix}`), shape: node.kind === 'usecase' && node.shape === 'ellipse' ? 'ellipse' : 'rectangle' })
     styles.set(node.id, checkedAuthoredStyle(styleProps(node.styles), `style ${node.id}`))
     assignments.set(node.id, node.classes.join(' '))
   }

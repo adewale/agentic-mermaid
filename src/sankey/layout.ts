@@ -31,7 +31,9 @@ import type { PositionedSankeyChart, PositionedSankeyLink, PositionedSankeyNode,
 // All coordinates are direct pixel positions — the renderer never recomputes
 // geometry. Legacy labels follow the upstream half-canvas convention;
 // outlined labels follow Mermaid's central-layer convention so upstream nodes
-// stay outside the main flow corridor. Values use Mermaid's two-decimal
+// stay outside the main flow corridor. d3 spaces layers evenly; a gap too
+// narrow for the labels drawn into it is widened (sankeyLayerOffsets) so no
+// label covers another layer's bar or label. Values use Mermaid's two-decimal
 // display rounding while exact numeric values remain on the typed scene marks.
 // ============================================================================
 
@@ -45,6 +47,9 @@ const SANKEY = {
   valueFontWeight: 400,
   /** Gap between a node rectangle and its label. */
   labelGap: 6,
+  /** Clearance a node label keeps from another layer's bar or label. */
+  labelClearanceX: 4,
+  labelClearanceY: 2,
   /** Line advance inside a two-line label (matches renderMultilineText). */
   labelLineHeight: 13 * 1.3,
   /** Visibility floor so a zero/tiny-value node cannot vanish entirely. */
@@ -264,8 +269,26 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
     const width = block.width
     labelPlans.set(node, { lines, block, anchor, width })
   }
+  // Anchors follow d3's even layer spacing; only then are the layers moved
+  // apart where a label needs the room, so the side a label takes never
+  // depends on how far its gap was widened.
+  const layerOffsets = sankeyLayerOffsets(nodes, visual.nodeWidth, flowWidth, node => {
+    const plan = labelPlans.get(node)!
+    const top = nodeY.get(node)!
+    const height = nodeHeights.get(node)!
+    const labelTop = top + height / 2 - plan.block.height / 2
+    const labelLeft = plan.anchor === 'start' ? visual.nodeWidth + SANKEY.labelGap : -SANKEY.labelGap - plan.width
+    return [
+      { left: 0, right: visual.nodeWidth, top, bottom: top + height, label: false },
+      { left: labelLeft, right: labelLeft + plan.width, top: labelTop, bottom: labelTop + plan.block.height, label: true },
+    ]
+  })
+  for (const node of nodes) {
+    node.x0 = layerOffsets.offsets[node.layer ?? node.depth ?? 0]!
+    node.x1 = node.x0 + visual.nodeWidth
+  }
   let minX: number = flowLeft
-  let maxX = flowLeft + flowWidth
+  let maxX = flowLeft + layerOffsets.width
   let minY = flowTop
   let maxY = flowTop + flowHeight
   for (const node of nodes) {
@@ -358,6 +381,53 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
     total: diagram.links.reduce((sum, link) => sum + link.value, 0),
     visual,
   }
+}
+
+interface LayerItem {
+  /** Horizontal extent relative to the left edge of its layer's bars. */
+  left: number
+  right: number
+  top: number
+  bottom: number
+  label: boolean
+}
+
+/**
+ * Left edge of each layer's bars. d3-sankey spaces layers evenly; a gap is
+ * widened only as far as a label needs to clear every bar and label of a later
+ * layer it shares rows with (a forward pass: every constraint points from an
+ * earlier layer to a later one). Bars alone never move a layer, so a chart
+ * whose labels already fit keeps d3's geometry exactly.
+ */
+function sankeyLayerOffsets(
+  nodes: readonly D3Node[],
+  nodeWidth: number,
+  flowWidth: number,
+  itemsOf: (node: D3Node) => LayerItem[],
+): { offsets: number[]; width: number } {
+  const layerOf = (node: D3Node) => node.layer ?? node.depth ?? 0
+  const layerCount = Math.max(0, ...nodes.map(layerOf)) + 1
+  const step = layerCount > 1 ? (flowWidth - nodeWidth) / (layerCount - 1) : 0
+  const items: LayerItem[][] = Array.from({ length: layerCount }, () => [])
+  for (const node of nodes) items[layerOf(node)]!.push(...itemsOf(node))
+  const offsets: number[] = []
+  let widened = 0
+  for (let layer = 0; layer < layerCount; layer++) {
+    // d3's own expression for the layer, plus what earlier gaps grew by.
+    let x = layer * step + widened
+    for (let earlier = 0; earlier < layer; earlier++) {
+      for (const before of items[earlier]!) {
+        for (const after of items[layer]!) {
+          if (!before.label && !after.label) continue
+          if (before.top >= after.bottom + SANKEY.labelClearanceY || after.top >= before.bottom + SANKEY.labelClearanceY) continue
+          x = Math.max(x, offsets[earlier]! + before.right - after.left + SANKEY.labelClearanceX)
+        }
+      }
+    }
+    widened = x - layer * step
+    offsets.push(x)
+  }
+  return { offsets, width: offsets[layerCount - 1]! + nodeWidth }
 }
 
 /** Centerline cubic Bézier plus its deterministic routed polyline projection

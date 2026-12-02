@@ -119,8 +119,10 @@ export interface Block {
   id?: string
   parentId?: string
   wrap?: boolean
-  /** Block type keyword */
-  type: 'loop' | 'alt' | 'opt' | 'par' | 'par_over' | 'critical' | 'break' | 'rect'
+  /** Block type keyword. `try` is ZenUML's try/catch/finally scope, which
+   *  Mermaid's sequence syntax has no keyword for; the sequence parser never
+   *  produces it. */
+  type: 'loop' | 'alt' | 'opt' | 'par' | 'par_over' | 'critical' | 'break' | 'rect' | 'try'
   /** Label for the block header */
   label: string
   labelContent?: LabelContent

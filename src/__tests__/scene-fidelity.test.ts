@@ -148,12 +148,11 @@ describe('scene fidelity', () => {
     expect([...new Set(scenes.map(scene => scene.family))].sort()).toEqual(lowering)
   })
 
-  test('only the known-unrenderable corpus samples drop out before lowering', () => {
-    // gantt/6 lowers an explicit empty state. gantt/10 still carries an
-    // undocumented workaround task tag and raw themeCSS, which default
-    // security refuses. Inline task comments now read generously, but do not
-    // make these other invalid/unsafe inputs lowerable.
-    expect(dropped.map(sample => sample.id).sort()).toEqual(['corpus/gantt/10'])
+  test('no corpus sample drops out before lowering', () => {
+    // gantt/6 lowers an explicit empty state. gantt/10 carries raw themeCSS,
+    // which every security mode drops, and an undocumented workaround task
+    // tag read generously, so it lowers too.
+    expect(dropped.map(sample => sample.id).sort()).toEqual([])
   })
 
   test('semantic fields agree with canonical serialization for every lowered mark', () => {

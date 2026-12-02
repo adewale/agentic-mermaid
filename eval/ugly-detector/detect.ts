@@ -11,8 +11,14 @@
 import { onShapeOutline } from '../../src/layout-rubric.ts'
 import { graphemes } from '../../src/shared/graphemes.ts'
 import { visualWidth } from '../../src/ascii/width.ts'
-import type { NodeShape, PositionedNode } from '../../src/types.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { countPolylineCrossings } from '../../src/shared/edge-crossings.ts'
+import { routeCandidateMarkersClear } from '../../src/layout/route-marker-clearance.ts'
+import { resolveRenderStyle } from '../../src/styles.ts'
+import { textCollisions, type Painting } from '../shared/painted-text.ts'
+import { DRAWABLE_PAINT_FAILURES, type PaintCertificationIssue, type PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
+import type { PngRasterWarning } from '../../src/shared/png-font-warnings.ts'
+import type { TerminalLayoutCertification } from '../../src/ascii/terminal-certification.ts'
 
 export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: string }
 
@@ -23,7 +29,7 @@ export interface Finding { kind: string; severity: 'hard' | 'soft'; detail: stri
 // raster-only sanity hints. detect()/detectSvg()/detectAscii() sort by this so
 // the worst finding is read first instead of in discovery order.
 const IMPACT_RANK: Record<string, number> = {
-  'edge-through-node': 0, 'ascii-edge-through-node': 0, 'ascii-label-corrupted': 0, 'node-overlap': 0,
+  'edge-through-node': 0, 'ascii-edge-through-node': 0, 'ascii-label-corrupted': 0, 'node-overlap': 0, 'text-over-text': 0,
   'diagonal-segment': 1, 'hitch': 1, 'floating-endpoint': 1,
   'png-diagonal-ink': 2,
 }
@@ -40,7 +46,8 @@ export function sortByImpact(findings: Finding[]): Finding[] {
     .map(([f]) => f)
 }
 export interface RNode { id: string; shape: NodeShape; x: number; y: number; w: number; h: number }
-export interface REdge { from: string; to: string; pts: { x: number; y: number }[]; label?: string }
+/** `start`/`end` name the drawn endpoint markers; absent means none. */
+export interface REdge { from: string; to: string; pts: { x: number; y: number }[]; label?: string; style?: EdgeStyle; strokeWidth?: number; start?: EdgeMarker; end?: EdgeMarker }
 interface RLabel { x: number; y: number; w: number; h: number; edge?: number }
 export interface Rendered { nodes: RNode[]; edges: REdge[]; labels?: RLabel[] }
 
@@ -48,6 +55,13 @@ const EPS = 1.0 // a segment shorter than this on the off-axis is "axis-aligned"
 
 function asPositioned(n: RNode): PositionedNode {
   return { id: n.id, label: n.id, shape: n.shape, x: n.x, y: n.y, width: n.w, height: n.h }
+}
+
+function asPositionedEdge(e: REdge): PositionedEdge {
+  return {
+    source: e.from, target: e.to, label: e.label, style: e.style ?? 'solid', points: e.pts,
+    hasArrowStart: e.start !== undefined, hasArrowEnd: e.end !== undefined, startMarker: e.start, endMarker: e.end,
+  }
 }
 
 /** Self-contained "does segment a→b pass through node n's body?" (rubric parity:
@@ -106,7 +120,12 @@ function clearHitchAlternative(d: Rendered, edge: REdge, start: number, horizont
         && Math.min(hi, Math.max(p[main], q[main])) - Math.max(lo, Math.min(p[main], q[main])) > EPS
     }))) continue
     const candidate = routes.map((route, index) => index === edgeIndex ? { points } : route)
-    if (countPolylineCrossings(candidate, involved) <= originalCrossings) return true
+    if (countPolylineCrossings(candidate, involved) > originalCrossings) continue
+    // The engine refuses a lane whose moved arrowhead would not clear another
+    // drawn marker; such a lane is no suggestion, and the jog no hitch.
+    const peers = d.edges.map(asPositionedEdge)
+    const style = { ...resolveRenderStyle({}), lineWidth: (edge.strokeWidth ?? 1) / (edge.style === 'thick' ? 2 : 1) }
+    if (routeCandidateMarkersClear(peers[edgeIndex]!, points, peers, style)) return true
   }
   return false
 }
@@ -199,15 +218,23 @@ export function parseSvg(svg: string): Rendered {
     if (!(attrs.get('class') ?? '').split(/\s+/).includes('edge')) continue
     const from = attrs.get('data-from'), to = attrs.get('data-to')
     if (from === undefined || to === undefined) continue
+    const marker = (end: 'start' | 'end'): EdgeMarker | undefined => attrs.get(`data-arrow-${end}`) === 'true' ? (attrs.get(`data-marker-${end}`) ?? 'arrow') as EdgeMarker : undefined
+    const drawn = {
+      label: attrs.get('data-label'), style: (attrs.get('data-style') ?? 'solid') as EdgeStyle,
+      strokeWidth: num(attrs.get('stroke-width')) || 1, start: marker('start'), end: marker('end'),
+    }
     if (tag[1] === 'polyline') {
       const points = attrs.get('points')
       if (!points) continue
       const pts = points.trim().split(/\s+/).map(p => { const [x, y] = p.split(',').map(Number); return { x: x!, y: y! } })
-      edges.push({ from, to, pts, label: attrs.get('data-label') })
+      edges.push({ from, to, pts, ...drawn })
     } else {
-      // path-form edges (bendRadius>0): take M/L corner points (arcs approximated by endpoints)
-      const coords = [...(attrs.get('d') ?? '').matchAll(/[ML]\s*([\d.-]+)[ ,]([\d.-]+)/g)].map(c => ({ x: num(c[1]), y: num(c[2]) }))
-      if (coords.length >= 2) edges.push({ from, to, pts: coords, label: attrs.get('data-label') })
+      // path-form edges (bendRadius>0): take M/L corner points; a rounded
+      // corner `Q c e` contributes its control point c, the corner of the
+      // orthogonal route it rounds (its end e lies on the next run). Other
+      // arcs are approximated by their endpoints.
+      const coords = [...(attrs.get('d') ?? '').matchAll(/([MLQ])\s*([\d.-]+)[ ,]([\d.-]+)/g)].map(c => ({ x: num(c[2]), y: num(c[3]) }))
+      if (coords.length >= 2) edges.push({ from, to, pts: coords, ...drawn })
     }
   }
   const labels: RLabel[] = [], assigned = new Set<number>()
@@ -222,6 +249,49 @@ export function parseSvg(svg: string): Rendered {
 }
 
 export function detectSvg(svg: string): Finding[] { return detect(parseSvg(svg)) }
+
+/** Severity of text drawn over other text: it hides content, so a finished
+ * render must have none (docs/contributing/diagram-quality.md, "What we
+ * detect"). */
+const TEXT_OVER_TEXT: Finding['severity'] = 'hard'
+
+/** Text other paint covers, in the painting of any family's render
+ * (eval/shared/painted-text.ts): two texts whose glyphs overlap, and text
+ * drawn over another subject's mark. A mark through a label leaves it
+ * readable with effort, so text-over-mark is soft. */
+export function detectText(painting: Painting): Finding[] {
+  return sortByImpact(textCollisions(painting).map(c => ({ kind: c.kind, severity: c.kind === 'text-over-text' ? TEXT_OVER_TEXT : 'soft', detail: c.detail })))
+}
+
+/** The final paint certification a render issued with its SVG
+ * (src/scene/paint-certification.ts), read as findings. A failed proof is a
+ * drawing whose artwork covers or crosses other artwork (covered text or
+ * markers, a connector across an unrelated card, text past its region) or
+ * paint past the canvas: each failing issue is a hard `paint-uncertified`
+ * finding. An unverified proof only marks where the proof stops (a rough
+ * backend, a potential overlap it cannot decide), so it is no finding. A
+ * connector across a card that the markup or group checks already report
+ * for the same route and obstacle (`edge-through-node`, `foreignGroupPass`)
+ * is not counted again. */
+export function detectPaintCertification(certification: Pick<PaintLayoutCertification, 'status' | 'issues'> | undefined, reported: readonly Finding[] = []): Finding[] {
+  if (certification?.status !== 'failed') return []
+  let failing = certification.issues.filter(issue => DRAWABLE_PAINT_FAILURES.has(issue.code))
+  // The only other failure is retained paint the final viewport clips.
+  if (!failing.length) failing = certification.issues.filter(issue => issue.code === 'UNMEASURED_PAINT' && issue.message.startsWith('Final viewport'))
+  if (!failing.length) return [{ kind: 'paint-uncertified', severity: 'hard', detail: 'final paint certification failed past its bounded issue list' }]
+  const subject = (id: string | undefined) => id?.slice(id.indexOf(':') + 1).replace(/#\d+$/, '')
+  const alreadyReported = (issue: PaintCertificationIssue) => {
+    if (issue.code !== 'CONNECTOR_CARD_CROSSING') return false
+    const route = subject(issue.id), obstacle = subject(issue.by)
+    return reported.some(finding => finding.severity === 'hard'
+      && (finding.kind === 'edge-through-node' && finding.detail === `${route} crosses ${obstacle}` || finding.kind === 'foreignGroupPass' && finding.detail === `${route} passes through ${obstacle}`))
+  }
+  return failing.filter(issue => !alreadyReported(issue)).map(issue => ({
+    kind: 'paint-uncertified',
+    severity: 'hard',
+    detail: `${issue.code} ${issue.id ?? 'scene'}${issue.by ? ` by ${issue.by}` : ''}: ${issue.message}`,
+  }))
+}
 
 // --------------------------------------------------------------------------
 // PNG adapter — a PNG is a deterministic raster of the SVG, so every STRUCTURAL
@@ -261,6 +331,39 @@ export function detectPngPixels(px: Pixels, nodes: RNode[], scale: number): Find
   const frac = diagonalOnly / total
   if (frac > 0.35) out.push({ kind: 'png-diagonal-ink', severity: 'soft', detail: `${(frac * 100).toFixed(0)}% of off-node edge ink is diagonal-only (raster may not match orthogonal SVG)` })
   return out
+}
+
+/** The warnings the real PNG path emits (renderMermaidPNG's onWarning) as
+ * findings. A script no loaded face covers draws as tofu, or misshapes its
+ * grapheme clusters: text is lost, so it is hard. Text rasterized below the
+ * readable size stays legible with effort, so it, and any other warning, is
+ * soft. */
+export function detectPngWarnings(warnings: readonly PngRasterWarning[]): Finding[] {
+  return warnings.map(warning => warning.code === 'PNG_FONT_COVERAGE'
+    ? { kind: 'png-font-coverage', severity: 'hard' as const, detail: `${warning.script}: ${warning.message}` }
+    : { kind: `png-${warning.code.toLowerCase().replaceAll('_', '-')}`, severity: 'soft' as const, detail: warning.message })
+}
+
+/** The terminal cell certification a terminal render issued
+ * (src/ascii/terminal-certification.ts), read as findings: every issue of a
+ * proof that did not pass is hard, failed or unverified, since every
+ * built-in family draws a native cell document the proof covers. A text cell
+ * the proof finds changed or omitted in an element that the glyph-grid check
+ * already reports corrupted or crossed (`ascii-label-corrupted`,
+ * `ascii-edge-through-node`) is not counted twice. */
+export function detectTerminalCertification(certification: Pick<TerminalLayoutCertification, 'status' | 'issues'> | undefined, reported: readonly Finding[] = []): Finding[] {
+  if (!certification) return [{ kind: 'terminal-uncertified', severity: 'hard', detail: 'the render issued no terminal cell certification' }]
+  if (certification.status === 'passed') return []
+  const reportedElements = new Set(reported.filter(finding => finding.severity === 'hard' && (finding.kind === 'ascii-label-corrupted' || finding.kind === 'ascii-edge-through-node')).map(finding => finding.detail.slice(0, finding.detail.indexOf(': '))))
+  const findings = certification.issues
+    .filter(issue => !((issue.code === 'TERMINAL_TEXT_CHANGED' || issue.code === 'TERMINAL_TEXT_OMITTED') && issue.elementId !== undefined && reportedElements.has(issue.elementId)))
+    .map(issue => ({
+      kind: 'terminal-uncertified',
+      severity: 'hard' as const,
+      detail: `${issue.code} (${issue.status})${issue.elementId === undefined ? '' : ` ${issue.elementId}`}${issue.cell ? ` at (${issue.cell.column},${issue.cell.row})` : ''}: ${issue.message}`,
+    }))
+  if (findings.length || certification.issues.length) return findings
+  return [{ kind: 'terminal-uncertified', severity: 'hard', detail: `terminal cell certification ${certification.status} past its bounded issue list` }]
 }
 
 // --------------------------------------------------------------------------
@@ -326,4 +429,68 @@ export function detectAscii(ascii: string, regions: AsciiRegion[], options: { us
     }
   }
   return sortByImpact(out)
+}
+
+/** A group as the graphical layout draws it: its direct node members and the
+ * axis its flow runs along (the direction both layouts resolve for it:
+ * its own unless they drop it, else its nearest directed ancestor's, else
+ * the diagram's). */
+export interface ArrangedGroup { id: string; members: readonly string[]; horizontal: boolean }
+type Extent = { x0: number; x1: number; y0: number; y1: number }
+
+/** Order of two extents along x and y: -1 when the first ends before the
+ * second starts, 1 when it starts after the second ends, 0 when they overlap. */
+const order = (a: Extent, b: Extent): [number, number] => [a.x1 <= b.x0 ? -1 : b.x1 <= a.x0 ? 1 : 0, a.y1 <= b.y0 ? -1 : b.y1 <= a.y0 ? 1 : 0]
+
+/** Groups whose members the terminal render arranges differently from the
+ * graphical layout. A pair of direct members disagrees when one output sets
+ * them side by side in a row and the other stacks them in a column, when one
+ * output puts them on one level along the group's flow and the other on
+ * different levels (a rank the SVG lays out together, staggered in the
+ * terminal), or when the two outputs order them oppositely along the
+ * group's flow axis (as,
+ * before both outputs read the same resolved directions, mermaid#7477's TB
+ * group was a 2×2 grid in SVG and a row with A stranded below in the
+ * terminal, and official flowchart.md#99's RL and BT subgraphs ran forwards
+ * in the terminal). Order across the flow is not compared: each output minimises
+ * its own crossings and may order a rank's members differently. A terminal
+ * node's extent is its owned cells (its label cells when it owns none). One
+ * finding per group, soft: the terminal is a projection with its own grid
+ * layout, and neither output is shown to be the wrong one (mermaid#660's
+ * SVG draws `receive wage` before `work` against its LR flow; the terminal
+ * does not). `levels: false` leaves the level comparison out, for a caller
+ * that records a known level gap and checks the rest. */
+export function detectGroupArrangement(
+  layout: { nodes: readonly { id: string; x: number; y: number; w: number; h: number }[] },
+  groups: readonly ArrangedGroup[],
+  regions: readonly AsciiRegion[],
+  { levels = true }: { levels?: boolean } = {},
+): Finding[] {
+  const drawn = new Map<string, Extent>(layout.nodes.map(node => [node.id, { x0: node.x, x1: node.x + node.w, y0: node.y, y1: node.y + node.h }]))
+  const cells = new Map<string, Extent>()
+  for (const region of regions) {
+    if (region.kind !== 'node') continue
+    const spans = region.ownedCellSpans ?? []
+    cells.set(region.id, spans.length
+      ? { x0: Math.min(...spans.map(span => span.start)), x1: Math.max(...spans.map(span => span.end)), y0: Math.min(...spans.map(span => span.row)), y1: Math.max(...spans.map(span => span.row)) + 1 }
+      : { x0: region.canvasColStart, x1: region.canvasColEnd, y0: region.canvasRow, y1: region.canvasRow + (region.rowSpan ?? 1) })
+  }
+  const out: Finding[] = []
+  for (const group of groups) {
+    const members = group.members.filter(id => drawn.has(id) && cells.has(id))
+    const pairs: string[] = []
+    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+      const a = members[i]!, b = members[j]!
+      const [sx, sy] = order(drawn.get(a)!, drawn.get(b)!), [tx, ty] = order(cells.get(a)!, cells.get(b)!)
+      const row = (x: number, y: number) => x !== 0 && y === 0, column = (x: number, y: number) => x === 0 && y !== 0
+      if ((row(sx, sy) && column(tx, ty)) || (column(sx, sy) && row(tx, ty))) pairs.push(`${a}/${b} a ${row(sx, sy) ? 'row' : 'column'} in SVG, a ${row(tx, ty) ? 'row' : 'column'} in the terminal`)
+      else if (group.horizontal ? sx * tx < 0 : sy * ty < 0) pairs.push(`${a}/${b} in opposite order along the flow`)
+      else if (levels && (group.horizontal ? (sx === 0) !== (tx === 0) : (sy === 0) !== (ty === 0))) {
+        const level = (along: number) => along === 0 ? 'on one level' : 'on different levels'
+        pairs.push(`${a}/${b} ${level(group.horizontal ? sx : sy)} in SVG, ${level(group.horizontal ? tx : ty)} in the terminal`)
+      }
+    }
+    if (pairs.length) out.push({ kind: 'group-arrangement-disagrees', severity: 'soft', detail: `${group.id}: ${pairs.length} of ${members.length * (members.length - 1) / 2} member pairs arranged differently from the SVG (${pairs[0]})` })
+  }
+  return out
 }

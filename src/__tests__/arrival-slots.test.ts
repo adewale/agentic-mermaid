@@ -7,7 +7,8 @@
 // they share an axis.
 
 import { expect, test } from 'bun:test'
-import { seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
+import { seatArrivalsOnSourceLanes, seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import { assignTerminals } from '../layout/terminal-assignment.ts'
 import { onShapeOutline } from '../layout-rubric.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
@@ -62,4 +63,46 @@ test('the terminal assignment judges a replaced roster entry as it now is', () =
   expect(terminals.shares(roster[0]!, roster[1]!, 'end')).toBe(true)
   roster[1] = arrival('B', 1, 'dotted')
   expect(terminals.shares(roster[0]!, { ...roster[1]!, points: [] }, 'end')).toBe(false)
+})
+
+// An arrival jogging a few pixels off its own source lane was seated by a plan
+// made without that lane. It takes the lane, and a bent arrival ahead of it
+// steps aside to the least slot pitch; a straight one cannot, so nothing moves.
+test('an arrival jogging within a slot of its source lane takes that lane', () => {
+  const box = (id: string, x: number, y: number, size = 40): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: size, height: size })
+  const nodes = [box('S', 0, 3), box('R', 0, -60), box('T', 200, 0, 60)]
+  const arrival = (source: string, points: Array<[number, number]>): PositionedEdge =>
+    ({ source, target: 'T', style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x, y })) })
+  for (const [neighbour, seated] of [
+    [[[40, -40], [150, -40], [150, 20], [200, 20]], { x: 200, y: 17 }],
+    [[[40, 20], [200, 20]], { x: 200, y: 20 }],
+  ] as Array<[Array<[number, number]>, { x: number; y: number }]>) {
+    const jogging = arrival('S', [[40, 23], [120, 23], [120, 26], [200, 26]]), beside = arrival('R', neighbour)
+    seatArrivalsOnSourceLanes(nodes, [jogging, beside], [], 'LR', new Set(), resolveRenderStyle({}))
+    expect(jogging.points).toEqual(neighbour.length > 2 ? [{ x: 40, y: 23 }, { x: 200, y: 23 }] : [[40, 23], [120, 23], [120, 26], [200, 26]].map(([x, y]) => ({ x: x!, y: y! })))
+    expect(beside.points.at(-1)).toEqual(seated)
+  }
+})
+
+// cyclic-labelled-19: two duplicate n6->n3 lanes were spread around the
+// diamond's vertex, 2.65px off the lanes they leave n6 on.
+test('duplicate lanes into a diamond run straight from their source slots', () => {
+  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd'), 'utf8')))
+  const lanes = positioned.edges.filter(edge => edge.source === 'n6' && edge.target === 'n3')
+  expect(lanes.map(edge => edge.points.length)).toEqual([2, 2])
+  expect(Math.abs(lanes[0]!.points[1]!.x - lanes[1]!.points[1]!.x)).toBeGreaterThanOrEqual(6)
+})
+
+// A seat that vacates a slot may let the route contracts merge alike arrivals
+// at the target's port. mermaid-v13#674's six inputs to LLM API collapsed
+// onto one arrowhead, Reference's route running out along Act's; the state
+// sample's two arrivals at its end state merged. Such a seat is refused.
+test('seating an arrival never merges the arrowheads its target showed', () => {
+  for (const [source, target, arrowheads] of [
+    [readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-v13-674-flowchart-markers.mmd'), 'utf8'), 'llm', 6],
+    ['stateDiagram-v2\n  [*] --> Still\n  Still --> [*]\n  Still --> Moving\n  Moving --> Still\n  Moving --> Crash\n  Crash --> [*]', '_end', 2],
+  ] as const) {
+    const tips = layoutGraphSync(parseMermaid(source)).edges.filter(edge => edge.target === target).map(edge => edge.points.at(-1)!)
+    expect(tips.filter((tip, i) => tips.findIndex(other => Math.hypot(other.x - tip.x, other.y - tip.y) < 0.5) === i)).toHaveLength(arrowheads)
+  }
 })

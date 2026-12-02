@@ -11,7 +11,7 @@ import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
 import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitCommitLabelY, gitGraphText, gitTagOffset } from './layout.ts'
+import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitCommitLabelPlacement, gitGraphText, gitTagOffset } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -187,13 +187,14 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
     const block = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), paints.commitLabelFontSize, 500)
     const label = block.text
     const extraHeight = block.height - block.lineHeight
-    const labelX = diagram.direction === 'LR' ? commit.x : commit.x + 14
-    const labelY = commit.y + gitCommitLabelY(block, diagram.direction)
-    const anchor = diagram.direction === 'LR' ? 'middle' : 'start'
-    const rotation = diagram.direction === 'LR' && diagram.rotateCommitLabel ? { kind: 'rotate' as const, angle: 45, cx: r(labelX), cy: r(labelY) } : undefined
+    const place = gitCommitLabelPlacement(block, diagram.direction, diagram.rotateCommitLabel, commit.labelSide)
+    const labelX = commit.x + place.dx
+    const labelY = commit.y + place.dy
+    const anchor = place.anchor
+    const rotation = place.angle ? { kind: 'rotate' as const, angle: place.angle, cx: r(labelX), cy: r(labelY) } : undefined
     if (paints.commitLabelBackground) {
       const width = r(Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2))
-      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
+      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : anchor === 'end' ? labelX + GITGRAPH_COMMIT_LABEL_PADDING_X - width : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
       children.push({
         node: marks.shape({
           id: semanticChildId(commit.id, 'label-bg'),

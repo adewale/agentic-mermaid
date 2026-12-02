@@ -1,6 +1,7 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
+import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
@@ -10,7 +11,7 @@ import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleF
 import type { ResolvedRenderStyle } from './styles.ts'
 import { escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
 import { authoredStrokeDasharray } from './graph-shape-style.ts'
-import { topRoundedRectPath } from './scene/svg-writer.ts'
+import { sideRoundedRectPath, topRoundedRectPath } from './scene/svg-writer.ts'
 import { contrastTextColor, resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
 import type { ConnectorLabelDescriptor, MarkAttributes, MarkerDescriptor, SemanticChannels } from './scene/ir.ts'
 import { sanitizeDisplayLines } from './shared/text-controls.ts'
@@ -118,9 +119,14 @@ export function lowerGraphDrawing<T>(
   if (graph.title) parts.push(marks.text(diagramTitleFields(graph.title, style)))
 
   // 1. Subgraph backgrounds (group rectangles with header bands)
+  // Every second Swimlane lane's body is tinted, so a long lane reads along
+  // its length; the pool's first and last lanes round its outer corners.
   if (composition?.surfaces !== false && graph.groups.length > 0) {
     const groupContext = { style, colors, styleHeader: !stateVisual, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
-    for (const group of graph.groups) parts.push(renderGroup(marks, group, groupContext))
+    for (const [index, group] of graph.groups.entries()) {
+      const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
+      parts.push(renderGroup(marks, group, groupContext, undefined, pool))
+    }
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -184,7 +190,7 @@ function groupSurface(fill: string, colors: DiagramColors, backdrop?: string): s
   return composite ? toHex(...composite) : undefined
 }
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, context: GroupDrawingContext, parentId?: string): T {
+function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, context: GroupDrawingContext, parentId?: string, poolLane?: PoolLanePaint): T {
   const { style, colors, styleHeader, backdrop } = context
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
@@ -199,7 +205,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
     })
   }
 
-  const { block: headerBlock, band, title } = graphGroupHeader(group, style)
+  const { block: headerBlock, band, title, angle } = graphGroupHeader(group, style)
   const headerHeight = band.height
   const children: Array<{ node: T; indent: number }> = []
 
@@ -209,60 +215,102 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   const open =
     `<g class="subgraph" data-id="${escapeAttr(group.id)}" data-region="subgraph" data-label="${escapeDisplayAttr(group.label)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`
 
-  // Group paint is local to these marks. The State composite header keeps its own fill.
+  // Group paint is local to these marks. The State composite header keeps its
+  // own fill. A Swimlane pool lane fills its body and band only: its outline
+  // is drawn once, below, so lanes tiling one pool share single divider
+  // lines. Its dividers meet square; only the pool's outer corners take the
+  // look's group corner radius.
   const paint = group.inlineStyle
-  const rectFill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
+  const pool = group.poolLane ? poolLane ?? { tinted: false, corners: NO_CORNERS } : undefined
+  const radius = pool ? 0 : style.groupCornerRadius
+  const poolRadius = pool ? clampedPoolRadius(group, band, style.groupCornerRadius) : 0
+  // A tinted lane's body lies halfway between the body and the title band
+  // paints; a lane the author fills keeps their fill. An author stroke or
+  // text colour names no fill, so it leaves the tint alone.
+  const bodyFill = style.groupFillColor ?? 'var(--_group-fill)', headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
+  const tint = !!pool?.tinted && !paint?.fill && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
+  const rectFill = paint?.fill ?? (tint ? `color-mix(in srgb, ${headerFill} 50%, ${bodyFill})` : bodyFill)
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const rectStrokeWidth = paint?.['stroke-width'] ?? String(style.groupLineWidth)
   const border = { stroke: rectStroke, strokeWidth: rectStrokeWidth, strokeDasharray: styleHeader ? authoredStrokeDasharray(paint?.['stroke-dasharray']) ?? undefined : undefined }
-  const rect = { kind: 'rect' as const, x: group.x, y: group.y, width: group.width, height: group.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius }
   const authoredFill = styleHeader && paint?.fill !== undefined
-  const authoredBorder = styleHeader && (paint?.stroke !== undefined || paint?.['stroke-width'] !== undefined || paint?.['stroke-dasharray'] !== undefined)
-  // A distinct header fill must be drawn before a shared authored perimeter.
-  // Painting coincident strokes or translucent fills twice changes their ink.
-  const separateBorder = authoredBorder && !authoredFill
-  children.push({ indent: 2, node: marks.shape({
-    id: `group-rect:${group.id}`, role: 'group', geometry: rect,
-    paint: separateBorder ? { fill: rectFill, stroke: 'none' } : { fill: rectFill, ...border },
-  }) })
-  if (!authoredFill) {
+  let surface: string | undefined
+  if (pool) {
+    children.push({ indent: 2, node: marks.shape({
+      id: `group-rect:${group.id}`, role: 'group',
+      geometry: poolRadius > 0 && hasCorner(pool.corners)
+        ? { kind: 'path', d: cornerRoundedRectPath(group.x, group.y, group.width, group.height, poolRadius, pool.corners) }
+        : { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: 0, ry: 0 },
+      paint: { fill: rectFill, stroke: 'none' },
+    }) })
     children.push({ indent: 2, node: marks.shape({
       id: `group-header:${group.id}`, role: 'group-header',
-      geometry: { kind: 'path', d: topRoundedRectPath(group.x, group.y, group.width, headerHeight, style.groupCornerRadius) },
-      paint: { fill: style.groupHeaderFillColor ?? 'var(--_group-hdr)', ...(separateBorder ? { stroke: 'none' } : border) },
+      geometry: { kind: 'path', d: cornerRoundedRectPath(band.x, band.y, band.width, band.height, poolRadius, bandCorners(group, pool.corners)) },
+      paint: { fill: headerFill, stroke: 'none' },
     }) })
-  }
-  if (separateBorder) children.push({ indent: 2, node: marks.shape({
-    id: `group-outline:${group.id}`, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
-  }) })
-  if (authoredFill || separateBorder) {
-    const y = group.y + headerHeight
-    const rx = Math.min(rect.rx, rect.width / 2), ry = Math.min(rect.ry, rect.height / 2)
-    const left = rx > 0 && ry > 0
-      ? pointOnRoutingBoundary({ ...rect, rx, ry }, 'W', y)?.x ?? rect.x
-      : rect.x
     children.push({ indent: 2, node: marks.shape({
-      id: `group-divider:${group.id}`, role: 'group-header',
-      geometry: { kind: 'line', x1: left, y1: y, x2: rect.x + rect.width - (left - rect.x), y2: y }, paint: border,
+      id: `group-outline:${group.id}`, role: 'group',
+      geometry: { kind: 'path', d: poolLaneOutline(group, band, poolRadius, pool.corners) },
+      paint: { fill: 'none', ...border },
     }) })
+    if (group.children.length) surface = groupSurface(rectFill, colors, backdrop)
+  } else {
+    const rect = { kind: 'rect' as const, x: group.x, y: group.y, width: group.width, height: group.height, rx: radius, ry: radius }
+    const authoredBorder = styleHeader && (paint?.stroke !== undefined || paint?.['stroke-width'] !== undefined || paint?.['stroke-dasharray'] !== undefined)
+    // A distinct header fill must be drawn before a shared authored perimeter.
+    // Painting coincident strokes or translucent fills twice changes their ink.
+    const separateBorder = authoredBorder && !authoredFill
+    children.push({ indent: 2, node: marks.shape({
+      id: `group-rect:${group.id}`, role: 'group', geometry: rect,
+      paint: separateBorder ? { fill: rectFill, stroke: 'none' } : { fill: rectFill, ...border },
+    }) })
+    if (!authoredFill) {
+      const headerPath = group.sideHeader
+        ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side)
+        : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
+      children.push({ indent: 2, node: marks.shape({
+        id: `group-header:${group.id}`, role: 'group-header',
+        geometry: { kind: 'path', d: headerPath },
+        paint: { fill: headerFill, ...(separateBorder ? { stroke: 'none' } : border) },
+      }) })
+    }
+    if (separateBorder) children.push({ indent: 2, node: marks.shape({
+      id: `group-outline:${group.id}`, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
+    }) })
+    if ((authoredFill || separateBorder) && !group.sideHeader) {
+      const y = group.y + headerHeight
+      const rx = Math.min(rect.rx, rect.width / 2), ry = Math.min(rect.ry, rect.height / 2)
+      const left = rx > 0 && ry > 0
+        ? pointOnRoutingBoundary({ ...rect, rx, ry }, 'W', y)?.x ?? rect.x
+        : rect.x
+      children.push({ indent: 2, node: marks.shape({
+        id: `group-divider:${group.id}`, role: 'group-header',
+        geometry: { kind: 'line', x1: left, y1: y, x2: rect.x + rect.width - (left - rect.x), y2: y }, paint: border,
+      }) })
+    }
+    surface = (authoredFill || group.children.length) ? groupSurface(rectFill, colors, backdrop) : undefined
   }
-  const surface = (authoredFill || group.children.length) ? groupSurface(rectFill, colors, backdrop) : undefined
 
   // Header label (supports multi-line via <br> tags)
   const headerText = headerBlock.text
   const headerTone = style.groupTextColor ?? 'var(--_text-sec)'
-  const headerTextColor = paint?.color ?? (authoredFill && surface ? contrastTextColor(surface) : undefined) ?? headerTone
+  // A pool lane's title sits on its header strip, not on its (authored) body.
+  const headerTextColor = paint?.color ?? (authoredFill && surface && !pool ? contrastTextColor(surface) : undefined) ?? headerTone
+  // A turned title (a side band's) is centred on its painted box and turned
+  // about that centre, so its outline is exactly `title`.
+  const centre = { x: title.x + title.width / 2, y: title.y + title.height / 2 }
   children.push({
     indent: 2,
     node: marks.text({
       id: `group-label:${group.id}`,
       role: 'group-header',
       text: headerText, block: headerBlock,
-      x: title.x,
-      y: band.y + headerHeight / 2,
+      x: angle ? centre.x : title.x,
+      y: centre.y,
       fontSize: style.groupHeaderFontSize,
-      anchor: 'start',
+      anchor: angle ? 'middle' : 'start',
       paint: { fill: headerTextColor },
+      ...(angle ? { transform: { kind: 'rotate' as const, angle, cx: centre.x, cy: centre.y } } : {}),
     }),
   })
 
@@ -293,6 +341,65 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
     close: '</g>',
     children,
   })
+}
+
+interface Corners { readonly tl: boolean; readonly tr: boolean; readonly br: boolean; readonly bl: boolean }
+interface PoolLanePaint { readonly tinted: boolean; readonly corners: Corners }
+type Box = { x: number; y: number; width: number; height: number }
+const NO_CORNERS: Corners = { tl: false, tr: false, br: false, bl: false }
+const hasCorner = (c: Corners) => c.tl || c.tr || c.br || c.bl
+
+/** The pool's outer corners a lane holds. Lanes titled at their side stack
+ *  down the pool, so its first lane holds the top corners and its last the
+ *  bottom ones; lanes titled across the top sit side by side. */
+function poolLaneCorners(group: PositionedGroup, first: boolean, last: boolean): Corners {
+  return group.sideHeader
+    ? { tl: first, tr: first, br: last, bl: last }
+    : { tl: first, tr: last, br: last, bl: first }
+}
+
+/** The lane's corners its title band shares: the band's outer side. */
+function bandCorners(group: PositionedGroup, c: Corners): Corners {
+  const side = group.sideHeader?.side
+  return side === 'left' ? { ...NO_CORNERS, tl: c.tl, bl: c.bl } : side === 'right' ? { ...NO_CORNERS, tr: c.tr, br: c.br } : { ...NO_CORNERS, tl: c.tl, tr: c.tr }
+}
+
+/** The look's group radius, no larger than the lane or its band allows. */
+function clampedPoolRadius(group: PositionedGroup, band: Box, radius: number): number {
+  const bandDepth = group.sideHeader ? band.width : band.height
+  return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
+}
+
+/** A rectangle whose named corners are rounded by `r`, the others square. */
+function cornerRoundedRectPath(x: number, y: number, width: number, height: number, r: number, c: Corners): string {
+  const x1 = x + width, y1 = y + height
+  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, br = c.br ? r : 0, bl = c.bl ? r : 0
+  if (tl + tr + br + bl === 0) return `M${x},${y} H${x1} V${y1} H${x} Z`
+  return [
+    `M${x + tl},${y}`, `H${x1 - tr}`, tr ? `A${tr},${tr} 0 0 1 ${x1},${y + tr}` : '',
+    `V${y1 - br}`, br ? `A${br},${br} 0 0 1 ${x1 - br},${y1}` : '',
+    `H${x + bl}`, bl ? `A${bl},${bl} 0 0 1 ${x},${y1 - bl}` : '',
+    `V${y + tl}`, tl ? `A${tl},${tl} 0 0 1 ${x + tl},${y}` : '', 'Z',
+  ].filter(Boolean).join(' ')
+}
+
+/** A pool lane's outline: its leading edge and sides, its far edge only where
+ *  no later lane draws it as their shared divider, and its title band's inner
+ *  edge. The pool's outer corners it holds are rounded by `r`. */
+function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corners): string {
+  const { x, y } = group, x1 = x + group.width, y1 = y + group.height
+  const open = group.poolLane?.openSide
+  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
+  const arc = (radius: number, sweep: 0 | 1, toX: number, toY: number) => radius ? ` A${radius},${radius} 0 0 ${sweep} ${toX},${toY}` : ''
+  // A lane that leaves its far edge open holds no corner on that edge.
+  const frame = open === 'bottom'
+    ? `M${x},${y1} V${y + tl}${arc(tl, 1, x + tl, y)} H${x1 - tr}${arc(tr, 1, x1, y + tr)} V${y1}`
+    : open === 'right'
+    ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
+    : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
+  const side = group.sideHeader?.side
+  const inner = side === 'left' ? `M${band.x + band.width},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
+  return `${frame} ${inner}`
 }
 
 interface RegionSeparator { index: number; x1: number; y1: number; x2: number; y2: number }
@@ -593,7 +700,7 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
     undefined
 
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
-  const media = renderFlowchartMedia(marks, node, ink)
+  const media = renderFlowchartMedia(marks, node, ink, style)
   if (media) children.push({ indent: 2, node: media })
   if (label) {
     children.push({ indent: 2, node: label })
@@ -614,10 +721,15 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
   })
 }
 
-function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode, ink: string): T | null {
-  const size = Math.min(28, node.height * 0.4)
-  const cx = node.x + node.width / 2
-  const y = node.y + 6
+function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode, ink: string, style: ResolvedRenderStyle): T | null {
+  // An icon fills the square area its node reserved beside the label; a node
+  // built without that area keeps the small icon at its top edge.
+  const area = node.icon && node.imageFrame
+    ? flowchartImagePlacement(node, node.imageFrame, node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')).image
+    : undefined
+  const size = area ? Math.min(area.width, area.height) : Math.min(28, node.height * 0.4)
+  const cx = area ? area.x + area.width / 2 : node.x + node.width / 2
+  const y = area ? area.y + (area.height - size) / 2 : node.y + 6
   if (node.icon) {
     const glyph = resolveMindmapIcon(node.icon)
     if (glyph) {
@@ -632,19 +744,28 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
     const token = iconFallbackToken(node.icon)
     return marks.text({ id: `node:${node.id}:icon`, role: 'icon', owner: { id: node.id, role: 'node' }, text: token,
       block: node.iconFallbackBlock,
-      x: cx, y: y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
+      // The token's line is centred in the area (its baseline 0.35em below).
+      x: cx, y: area ? y + size / 2 + 10 * 0.35 : y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
       attributes: { className: 'flowchart-icon-fallback', data: { icon: node.icon } } })
   }
-  if (node.image) {
-    const left = cx - size / 2
-    const d = `M${left + 2} ${y + size * 0.66}L${left + size * 0.36} ${y + size * 0.36}L${left + size * 0.52} ${y + size * 0.5}L${left + size * 0.7} ${y + size * 0.32}L${left + size - 2} ${y + size * 0.66}`
+  if (node.image && node.imageFrame) {
+    // The output-security policy admits no `<image>` in any mode (SECURITY.md:
+    // the renderer never fetches authored URLs), so a neutral placeholder
+    // fills exactly the picture area the node reserved beside its label.
+    const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+    const { image: area } = flowchartImagePlacement(node, node.imageFrame, block)
+    const glyph = Math.min(area.width, area.height) * 0.6
+    const left = area.x + (area.width - glyph) / 2
+    const top = area.y + (area.height - glyph * 0.72) / 2
+    const d = `M${left + glyph * 0.08} ${top + glyph * 0.62}L${left + glyph * 0.36} ${top + glyph * 0.34}L${left + glyph * 0.52} ${top + glyph * 0.48}L${left + glyph * 0.7} ${top + glyph * 0.3}L${left + glyph * 0.92} ${top + glyph * 0.62}`
     const paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }
     const owner = { id: node.id, role: 'node' as const }
+    const frame = node.imageFrame
     return marks.group({ id: `node:${node.id}:image`, role: 'icon', owner,
-      open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(node.image)}">`, close: '</g>', join: '',
+      open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(node.image)}" data-image-width="${frame.width}" data-image-height="${frame.height}" data-image-pos="${frame.pos}" data-image-constraint="${frame.constraint}">`, close: '</g>', join: '',
       children: [
-        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: left, y, width: size, height: size * 0.72, rx: 2 }, paint }) },
-        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: left + size * 0.72, cy: y + size * 0.2, r: size * 0.08 }, paint }) },
+        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
+        { indent: 0, node: marks.shape({ id: `node:${node.id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: left + glyph * 0.72, cy: top + glyph * 0.14, r: glyph * 0.07 }, paint }) },
         { indent: 0, node: marks.shape({ id: `node:${node.id}:image:landscape`, role: 'icon', owner, geometry: { kind: 'path', d }, paint }) },
       ],
     })
@@ -694,11 +815,10 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
     if (!node.label) return null
   }
 
-  const cx = node.x + node.width / 2
-  const cy = node.y + node.height / 2
-
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text
+  const cx = node.x + node.width / 2
+  const cy = (node.image || node.icon) && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
 
   return marks.text({
     id: `node-label:${node.id}`,

@@ -1,6 +1,7 @@
 // Measures every text element of a rendered SVG the way a reader sees it:
-// rasterized by resvg with the bundled fonts, so a check built on it cannot
-// agree with a wrong layout estimate. For each <text> it reports
+// rasterized by resvg with the bundled fonts, emoji sequences drawn as the PNG
+// adapter draws them, so a check built on it cannot agree with a wrong layout
+// estimate. For each <text> it reports
 //   - how many glyph pixels land on the canvas and how many outside it, and
 //   - the contrast between the glyph ink and the pixels immediately around the
 //     glyphs (the surface the reader sees the letters against: a node fill, a
@@ -19,6 +20,7 @@ import { initWasm, Resvg } from '@resvg/resvg-wasm'
 import { decodeXML } from 'entities'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { prepareResvgEmojiSequences } from '../../resvg-emoji-sequences.ts'
 
 const FONT_DIR = join(import.meta.dir, '..', '..', '..', 'assets', 'fonts')
 const FONT_BUFFERS = readdirSync(FONT_DIR)
@@ -179,7 +181,7 @@ export function pageColorOf(svg: string): string {
 }
 
 function raster(svg: string, options: { background?: string; aliased?: boolean } = {}): { data: Uint8Array; width: number; height: number } {
-  const renderer = new Resvg(svg, {
+  const renderer = new Resvg(prepareResvgEmojiSequences(svg), {
     fitTo: { mode: 'zoom', value: SCALE },
     font: { fontBuffers: FONT_BUFFERS, defaultFontFamily: 'Inter' },
     ...(options.background ? { background: options.background } : {}),

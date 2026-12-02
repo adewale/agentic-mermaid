@@ -9,6 +9,7 @@ import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { runCli } from '../cli/index.ts'
 import { measureQuality } from '../agent/quality.ts'
+import { countOpposingRouteOverlaps } from '../layout-rubric.ts'
 import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { clearElkLayoutCache } from '../elk-instance.ts'
@@ -143,7 +144,16 @@ describe('checked graph layout selection', () => {
     expect(layout.layout.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(facts)
     const quality = measureQuality(layout.layout)
     expect(quality.edgeCrossings).toBe(0)
-    expect(quality.routeOverlaps).toEqual({ opposing: 0, parallel: 0 })
+    expect(quality.routeOverlaps?.parallel).toBe(0)
+    // Routes may run back along each other only as a bus: where both crossed
+    // readings are authored edges (A & B --> C & D's A->D and B->C on one
+    // junction lane read A->C and B->D, which exist).
+    const routes = layout.layout.edges.map(edge => ({ edge, ink: { style: 'solid' as const, points: edge.path.map(([x, y]) => ({ x, y })) } }))
+    for (const [i, a] of routes.entries()) for (const b of routes.slice(i + 1)) {
+      if (countOpposingRouteOverlaps([a.ink, b.ink]) === 0) continue
+      expect(facts).toContain(`${a.edge.from}->${b.edge.to}`)
+      expect(facts).toContain(`${b.edge.from}->${a.edge.to}`)
+    }
     expect(quality.labelConflicts?.total).toBe(0)
     expect(svg.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     JSON.stringify(svg.receipt)

@@ -627,11 +627,11 @@ function chartStyles(
 
   const colorVarsBlock = colorVarDefs.length > 0 ? `\n  svg {\n${colorVarDefs.join('\n')}\n  }` : ''
 
-  const extraThemeCss = chart.theme.themeCss ? `\n${chart.theme.themeCss}\n` : ''
   // Marks are painted from their typed fields; the stylesheet keeps the
-  // series color variables, interaction rules and authored theme CSS.
+  // series color variables and interaction rules. Authored Mermaid themeCSS is
+  // never copied in: its selectors can escape an imported SVG.
   const style = `<style>
-  .xychart-data-label { pointer-events: none; }${colorVarsBlock}${tipRules}${extraThemeCss}
+  .xychart-data-label { pointer-events: none; }${colorVarsBlock}${tipRules}
 </style>`
 
   return { style, defs: '' }

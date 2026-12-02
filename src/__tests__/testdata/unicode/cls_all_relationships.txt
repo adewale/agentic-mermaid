@@ -11,9 +11,9 @@ classDiagram
     └───┘      └───┘      └───┘      └───┘      └───┘      └───┘
       △          ◆          ◇          │          ┊          △
       │          │          │          │          ┊          ┊
+      │          │          │          │          ┊          ┊
       │          │          │          │          ┊          ┊ implements
       │ inherits │ owns     │ has      │ uses     ┊ depends  ┊
-      │          │          │          │          ┊          ┊
       │          │          │          │          ┊          ┊
       │          │          │          │          ┊          ┊
       │          │          │          ▼          ▼          ┊

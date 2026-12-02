@@ -555,13 +555,11 @@ export function resolveXYChartConfig(frontmatter: MermaidFrontmatterMap): XYChar
 }
 
 export function resolveXYChartTheme(frontmatter: MermaidFrontmatterMap): XYChartTheme {
-  const configRoot = getFrontmatterMap(frontmatter, ['config']) ?? frontmatter
   const root = getFrontmatterMap(frontmatter, ['config', 'themeVariables', 'xyChart'])
     ?? getFrontmatterMap(frontmatter, ['themeVariables', 'xyChart'])
     ?? {}
   const theme: XYChartTheme = {
     backgroundColor: getString(root, ['backgroundColor']),
-    themeCss: getString(configRoot, ['themeCSS']),
     titleColor: getString(root, ['titleColor']),
     xAxisLabelColor: getString(root, ['xAxisLabelColor']),
     xAxisTickColor: getString(root, ['xAxisTickColor']),

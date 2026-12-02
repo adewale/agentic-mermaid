@@ -3,8 +3,8 @@
 //
 // A real diagram is one a person drew: an example from the official syntax
 // pages at the pinned Mermaid revision (every registered family), or a gate
-// fixture taken from a user's issue (its text names the issue's github.com
-// URL). Generated graphs, stress cases and hand-built fixtures are robustness
+// fixture taken from a user's issue or from a file in a public repository (its
+// text names the issue's github.com URL, or the file's URL at a commit). Generated graphs, stress cases and hand-built fixtures are robustness
 // inputs: they guard against crashes and hard defects but do not decide what
 // "better" means. See docs/contributing/diagram-quality.md.
 // ============================================================================
@@ -16,9 +16,9 @@ import { extractOfficialCorpus } from '../shared/official-fences.ts'
 export interface RealDiagram { id: string; family?: string; source: string; url?: string }
 
 export const FIXTURES_DIR = resolve(import.meta.dir, '..', 'layout-compare', 'fixtures')
-const ISSUE_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+/
+const ISSUE_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues\/\d+|blob\/[0-9a-f]{40}\/[^\s#?]+)/
 
-/** The issue a fixture was taken from, if any. */
+/** The issue, or repository file at a commit, a fixture was taken from. */
 export const issueUrl = (source: string): string | undefined => source.match(ISSUE_URL)?.[0]
 
 /** The pinned official syntax-page examples, one per distinct fence, named

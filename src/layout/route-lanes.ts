@@ -11,7 +11,7 @@ import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../shared/edge-cross
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
 import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
-import { LABEL_PILL_PADDING, labelEndpointClearance, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
+import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
 import {
   EPS,
@@ -237,6 +237,36 @@ function collectLaneBlockers(
       return false
     }
     for (const group of ctx.groups) if (headerBlocks(group)) return true
+    // Nor may it run through a group that holds neither end, or along its
+    // frame within the lane clearance: it would read as entering that group
+    // (foreignGroupPass) or as its outline. In chalkboard mermaid#4790's
+    // Service2 --> Database1 straightened 1px inside Service3's frame. A lane
+    // ending at the frame crosses it, which is not this check's to refuse.
+    // The frame stands as a node; State concurrency regions draw no frame
+    // and bound no route.
+    const box = (id: string, groups: readonly PositionedGroup[]): { x: number; y: number; width: number; height: number } | undefined => {
+      for (const group of groups) {
+        if (group.id === id) return group
+        const found = box(id, group.children)
+        if (found) return found
+      }
+      return undefined
+    }
+    const ends = [edge.source, edge.target].map(id => ctx.nodes.find(node => node.id === id) ?? box(id, ctx.groups!)).filter(end => end !== undefined)
+    const holds = (group: PositionedGroup, end: { x: number; y: number; width: number; height: number }): boolean => {
+      const x = end.x + end.width / 2, y = end.y + end.height / 2
+      return x > group.x && x < group.x + group.width && y > group.y && y < group.y + group.height
+    }
+    const foreignPass = (group: PositionedGroup): boolean => {
+      if (ends.some(end => holds(group, end))) return group.children.some(foreignPass)
+      const crossLo = axis.cross === 'x' ? group.x : group.y, crossHi = crossLo + (axis.cross === 'x' ? group.width : group.height)
+      const frameLo = (axis.main === 'x' ? group.x : group.y) + 1, frameHi = frameLo - 2 + (axis.main === 'x' ? group.width : group.height)
+      if (group.concurrencyRegion || c <= crossLo - CLEARANCE || c >= crossHi + CLEARANCE || Math.min(mainHi, frameHi) - Math.max(mainLo, frameLo) <= EPS) return false
+      if (!firstOnly) blockers!.push({ kind: 'node', id: group.id })
+      return true
+    }
+    // Membership is judged only when both ends are placed boxes.
+    if (ends.length === 2) for (const group of ctx.groups) if (foreignPass(group) && firstOnly) return true
   }
 
   const channels = ctx.routeChannelGeometry
@@ -779,8 +809,13 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
   if (!edge.label || !labelPosition) return null
   const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
   const pill = pillRect(labelPosition.x, labelPosition.y, m)
+  // A caption beside a trunk, its halo against the line (captionBesideOffset),
+  // names it as much as one on it: across the trunk the pill reaches as far
+  // as its halo does.
+  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(edge, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(edge, lineWidth)
   for (const other of edges) {
     if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
+    const reach = halo + Math.max(own, edgeStrokeWidth(other, lineWidth)) / 2
     for (let i = 1; i < other.points.length; i++) {
       const a = other.points[i - 1]!,
         b = other.points[i]!
@@ -791,7 +826,8 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
         sxHi = Math.max(a.x, b.x)
       const syLo = Math.min(a.y, b.y),
         syHi = Math.max(a.y, b.y)
-      const hitsPill = sxHi >= pill.x && sxLo <= pill.x + pill.w && syHi >= pill.y && syLo <= pill.y + pill.h
+      const rx = vertical ? reach : 0, ry = vertical ? 0 : reach
+      const hitsPill = sxHi >= pill.x - rx && sxLo <= pill.x + pill.w + rx && syHi >= pill.y - ry && syLo <= pill.y + pill.h + ry
       if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.

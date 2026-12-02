@@ -17,7 +17,7 @@ const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, ha
 import { resolveRenderStyle } from '../styles.ts'
 import { labelRect } from '../route-contracts.ts'
 import * as routeContracts from '../route-contracts.ts'
-import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes } from '../layout/passes/index.ts'
+import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes } from '../layout/passes/index.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
 import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
@@ -285,6 +285,18 @@ S1["same word ok"] --> D`],
     expect(failure).toBeInstanceOf(LayoutPassContractError)
     expect(failure).toMatchObject({ pass: 'settleEdgeLabels', contract: 'freeze' })
     expect(calls).toBe(1)
+  })
+
+  // frankenmermaid#14 in accessible-high-contrast: E, in an LR group of a TB
+  // chart, snaps up its layer; O --> E enters E's side with a point on the
+  // group border. The whole straight run moves with E, up to its turn.
+  test('a layer snap moves a side entry\'s straight run, not just its last two points', () => {
+    const box = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 100, height: 40 })
+    const nodes = [box('A', 400, 0), box('E', 200, 20), box('O', -300, 200)]
+    const edge = { source: 'O', target: 'E', style: 'solid', hasArrowEnd: true, points: [{ x: -250, y: 200 }, { x: -250, y: 40 }, { x: 150, y: 40 }, { x: 200, y: 40 }] } as PositionedEdge
+    alignLayerNodes(nodes, [edge], 'TD')
+    expect(nodes.find(node => node.id === 'E')!.y).toBe(10)
+    expect(edge.points).toEqual([{ x: -250, y: 200 }, { x: -250, y: 30 }, { x: 150, y: 30 }, { x: 200, y: 30 }])
   })
 
   test('separating already distinct parallel routes cannot buy a crossing merely to remove bends', () => {
@@ -600,7 +612,9 @@ S1["same word ok"] --> D`],
     const graph = parseMermaid('flowchart BT\nN0-->N3\nN3~~~N2\nN0-->N2\nN1-->N3\nN0-.-N2')
     const positioned = layoutGraphSync(graph)
     expect(positioned.certification?.status).toBe('passed')
-    expect(positioned.edges.find(edge => edge.style === 'invisible')?.points).toHaveLength(2)
+    // N0's fan-out no longer bundles into N1's arrival at N3 (it read N1->N2),
+    // so the invisible link may bend; the visible routes stay orthogonal.
+    expect(assessLayout(graph, positioned).metrics.diagonalSegments).toBe(0)
   })
 
   test('canonical contacts may yield to separating actual opposing shared ink', () => {

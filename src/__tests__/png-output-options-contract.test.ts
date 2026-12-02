@@ -146,9 +146,13 @@ describe('canonical PNG output-option authority', () => {
       scale: PNG_DEFAULT_SCALE,
       background: { mode: 'explicit', value: '#123456' },
       fitTo: { mode: 'height', value: 72 },
-      fonts: { callerDirectories: ['/tmp/fonts'], loadSystemFonts: true },
+      fonts: { callerDirectories: ['/tmp/fonts'], loadSystemFonts: true, systemFonts: 'all' },
     })
     expect(Object.isFrozen(native.fonts.callerDirectories)).toBe(true)
+    // Omitted and explicit true load system fonts differently, so they differ in the receipt.
+    expect(resolvePngOutputPolicy({}).fonts).toMatchObject({ loadSystemFonts: true, systemFonts: 'fallback' })
+    expect(resolvePngOutputPolicy({ loadSystemFonts: false }).fonts).toMatchObject({ loadSystemFonts: false, systemFonts: 'none' })
+    expect(resolvePortablePngOutputPolicy({}).fonts).toEqual(resolvePngOutputPolicy({}).fonts)
   })
 
   test('projects the canonical substrate schemas into both MCP surfaces', () => {
@@ -184,7 +188,7 @@ describe('canonical PNG output-option authority', () => {
       fitTo: ['fit-width', 'fit-height'],
       minLabelPx: ['min-label-px'],
       fontDirs: ['font-dirs'],
-      loadSystemFonts: ['system-fonts'],
+      loadSystemFonts: ['system-fonts', 'no-system-fonts'],
       onWarning: [],
     })
   })

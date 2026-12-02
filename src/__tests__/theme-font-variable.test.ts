@@ -168,3 +168,24 @@ describe('issue #18 — var() and font-stack font values', () => {
     expect(inlineFontVarForRaster(svg)).toContain("font-family: 'IBM Plex Sans', system-ui, sans-serif; }")
   })
 })
+
+// ER attributes are `.mono` text with a textLength. The rasterizer has none of
+// the stack's named faces, so unless the raster copy names the bundled
+// monospace face it fits a proportional face to each textLength: "iii" is
+// stretched wide and "mmm" squeezed. Monospace means equal natural advances.
+describe('raster .mono text uses a monospace face', () => {
+  it('equal-length mono strings get equal natural widths under the bundled fonts', async () => {
+    const { Resvg } = await import('@resvg/resvg-js')
+    const { readdirSync } = await import('node:fs')
+    const raster = inlineFontVarForRaster(renderMermaidSVG('erDiagram\n  A {\n    int id\n  }', { embedFontImport: false }))
+    const rule = raster.match(/\.mono\s*\{[^}]*\}/)?.[0]
+    expect(rule).toBeDefined()
+    const fontFiles = readdirSync('assets/fonts').filter(file => file.endsWith('.ttf')).map(file => `assets/fonts/${file}`)
+    const width = (text: string) => new Resvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="40"><style>${rule}</style><text x="5" y="25" font-size="20" class="mono">${text}</text></svg>`,
+      { font: { loadSystemFonts: false, fontFiles, defaultFontFamily: 'Inter' } },
+    ).getBBox()!.width
+    const narrow = width('iiiiiiii'), wide = width('mmmmmmmm')
+    expect(Math.abs(wide - narrow) / wide).toBeLessThan(0.1)
+  })
+})

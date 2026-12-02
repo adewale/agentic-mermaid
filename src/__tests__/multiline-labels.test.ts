@@ -12,12 +12,16 @@ import { describe, it, expect } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseMermaid } from '../parser.ts'
+import { renderMultilineText } from '../multiline-utils.ts'
+import { preparePixelText } from '../shared/prepared-text.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { measureMultilineText, LINE_HEIGHT_RATIO, measureTextWidth } from '../text-metrics.ts'
 import { renderMermaidSVGAsync } from '../index.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
+import { writeFlowchartLabelText } from '../flowchart-labels.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 // ============================================================================
 // Parser: <br> tag normalization
@@ -609,6 +613,39 @@ describe('renderMermaidSVGAsync – inline formatting', () => {
 })
 
 // ============================================================================
+// Blanks around a break: source spacing, not text that ends or starts a line
+// ============================================================================
+
+describe('the blanks written around a <br> are not drawn', () => {
+  const c4 = officialDiagrams().find(d => d.id === 'official/c4:c4.md#0')!.source
+  // [context, source, a line that ends at the break, the line after it]
+  const CASES: ReadonlyArray<readonly [string, string, string, string]> = [
+    ['official C4 person description', c4, 'A customer of the bank,', 'with personal bank accounts.'],
+    ['flowchart node', 'flowchart LR\n  A[Hello <br> World] --> B', 'Hello', 'World'],
+    ['flowchart edge', 'flowchart LR\n  A -->|Hello  <br/>  World| B', 'Hello', 'World'],
+    ['state description', 'stateDiagram-v2\n  s1 : Hello <br> World', 'Hello', 'World'],
+    ['sequence message', 'sequenceDiagram\n  A->>B: Hello <br/> World', 'Hello', 'World'],
+    ['Gantt section title', 'gantt\n  dateFormat YYYY-MM-DD\n  section Hello <br/> World\n    t :a1, 2024-01-01, 1d', 'Hello', 'World'],
+  ]
+  it.each(CASES)('%s', async (context, source, before, after) => {
+    const svg = await renderMermaidSVGAsync(source)
+    // Every drawn line: each <tspan>, or a <text> without tspans.
+    const lines = [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].flatMap(text => {
+      const spans = [...text[1]!.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(span => span[1]!)
+      return spans.length > 0 ? spans : [text[1]!]
+    }).filter(line => line.includes(before.split(' ')[0]!) || line.includes(after.split(' ')[0]!))
+    expect({ context, lines }).toEqual({ context, lines: expect.arrayContaining([before, after]) })
+  })
+
+  it('keeps an entity-coded blank beside a break, through the flowchart writer', () => {
+    for (const [written, label] of [['a#32;<br>b', 'a \nb'], ['a<br>#32;b', 'a\n b']] as const) {
+      expect(parseMermaid(`graph TD\n  A[${written}]`).nodes.get('A')!.label).toBe(label)
+      expect(writeFlowchartLabelText(label)).toBe(written)
+    }
+  })
+})
+
+// ============================================================================
 // Tag stripping: unsupported tags removed, formatting tags preserved
 // ============================================================================
 
@@ -886,5 +923,18 @@ describe('measureMultilineText – properties over random labels', () => {
       }),
       fcParameters({ numRuns: 400 }),
     )
+  })
+})
+
+describe('prepared text anchor', () => {
+  // The writer reads the anchor from its own attribute string. An attribute
+  // whose name merely ends in text-anchor (data-text-anchor) is not the
+  // anchor, so it must not move the prepared fragments.
+  it('reads text-anchor only from the attribute of that name', () => {
+    const block = preparePixelText('Wide label', { fontSize: 14, fontWeight: 400, letterSpacing: 1 })
+    const plain = renderMultilineText(block, 100, 50, 14, 'text-anchor="middle"')
+    for (const decoy of ['data-text-anchor="end" text-anchor="middle"', 'x-text-anchor="start" text-anchor="middle"']) {
+      expect(renderMultilineText(block, 100, 50, 14, decoy).replace(/ (?:data|x)-text-anchor="[^"]*"/, '')).toBe(plain)
+    }
   })
 })

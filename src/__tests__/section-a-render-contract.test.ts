@@ -84,7 +84,8 @@ const OPTION_EFFECT_PROBES: Readonly<Record<string, { source?: string; value?: u
   'mergeEdges/state': { source: 'stateDiagram-v2\nA --> B\nA --> C\nA --> D' },
   'layoutHints/state': { source: 'stateDiagram-v2\n  [*] --> A\n  [*] --> B\n  A --> C\n  B --> C', value: { adjacent: [['B', 'A']] } },
   'layoutHints/usecase': { source: 'usecase-beta\nactor A\nactor B\nC("c")\nA --> C\nB --> C' },
-  'layoutHints/swimlane': { source: 'swimlane-beta LR\nsubgraph lane[Team]\nA[a] --> C[c]\nB[b] --> C\nend' },
+  // A lane already places A and B one after the other; the hint swaps them.
+  'layoutHints/swimlane': { source: 'swimlane-beta LR\nsubgraph lane[Team]\nA[a] --> C[c]\nB[b] --> C\nend', value: { adjacent: [['B', 'A']] } },
   'layoutHints/agentflow': { value: { adjacent: [['B', 'A']] } },
   'nodeSpacing/state': { source: 'stateDiagram-v2\n  [*] --> A\n  [*] --> B\n  A --> C\n  B --> C' },
   'nodeSpacing/er': { source: 'erDiagram\n  A ||--o{ B : x\n  A ||--o{ C : y' },

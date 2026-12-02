@@ -8,14 +8,17 @@ calibrated for; DejaVu Sans serves as the per-glyph fallback for symbols
 Inter lacks; and the remaining OFL faces are the typefaces referenced by
 the built-in styles (hand-drawn, excalidraw, watercolor → Caveat;
 pen-and-ink, tufte → EB Garamond; freehand → Architects Daughter;
-blueprint → Share Tech Mono). Custom styles that reference other families
-can supply them via the `fontDirs` PNG option.
+blueprint → Share Tech Mono). Noto Emoji, a monochrome outline emoji face,
+is the last fallback, so emoji draw in PNG output without host fonts; the
+website does not serve it to browsers. Custom styles that
+reference other families can supply them via the `fontDirs` PNG option.
 
 ## OFL-1.1 faces
 
-Each is redistributed unmodified from Google Fonts under the SIL Open Font
-License, Version 1.1 (OFL-1.1), whose full text is reproduced below as
-required by OFL condition 2.
+Each is redistributed from Google Fonts under the SIL Open Font License,
+Version 1.1 (OFL-1.1), whose full text is reproduced below as required by OFL
+condition 2. All are unmodified except `NotoEmoji-Regular.ttf`, a subset
+described below.
 
 | File | Typeface | Copyright / Reserved Font Name | Source |
 |---|---|---|---|
@@ -24,6 +27,33 @@ required by OFL condition 2.
 | `EBGaramond.ttf` | EB Garamond | Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12) | fonts.google.com/specimen/EB+Garamond |
 | `ArchitectsDaughter.ttf` | Architects Daughter | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | fonts.google.com/specimen/Architects+Daughter |
 | `ShareTechMono.ttf` | Share Tech Mono | Copyright (c) 2012, Carrois Type Design, Ralph du Carrois, with Reserved Font Name 'Share' | fonts.google.com/specimen/Share+Tech+Mono |
+| `NotoEmoji-Regular.ttf` | Noto Emoji (Version 3.006, static Regular 400 instance, Google Fonts v65 as published in `@expo-google-fonts/noto-emoji` 0.4.8) | Copyright 2013-2026 Google LLC (no Reserved Font Name) | fonts.google.com/noto/specimen/Noto+Emoji |
+
+### `NotoEmoji-Regular.ttf` subset
+
+`NotoEmoji-Regular.ttf` is a Modified Version under the OFL: a cmap subset of
+`400Regular/NotoEmoji_400Regular.ttf` from the npm package
+`@expo-google-fonts/noto-emoji@0.4.8` (886,572 bytes, sha256
+`24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504`). Its
+copyright line declares no Reserved Font Name, so the subset keeps the name
+Noto Emoji. The subset drops 17 text characters that another bundled face
+already maps (NUL, CR, `#`, `*`, `0`-`9`, U+203C, U+2049, U+2139), so the PNG
+rasterizer never draws digits or other text in Noto Emoji. It keeps every
+other codepoint and GSUB sequence. Each of the 495 glyphs the face shapes an
+emoji sequence to (a ZWJ sequence, keycap, flag, tag sequence or skin-tone
+variant) also gets a private-use cmap alias: the glyph's own private-use
+codepoint where the source has one (the keycaps' U+FE82C..U+FE837, the
+flags'), otherwise the next free codepoint from U+F0000. The PNG adapter draws
+each sequence through its alias, from the table the same run writes to
+`src/noto-emoji-sequence-aliases.ts`, so keycap glyphs stay although their
+digits left the cmap. It is 885,032 bytes, sha256
+`9cf7e4fcd33009370232b4570a51141ab0c1d9cb199d32eab632150b37f63c92`,
+regenerated with fontTools 4.63.0 and uharfbuzz 0.57.0 (Python 3.13) by:
+
+```bash
+python3 -m pip install fonttools==4.63.0 uharfbuzz==0.57.0
+python3 scripts/build/subset-noto-emoji.py NotoEmoji_400Regular.ttf assets/fonts/NotoEmoji-Regular.ttf src/noto-emoji-sequence-aliases.ts
+```
 
 ## DejaVu Sans (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`)
 

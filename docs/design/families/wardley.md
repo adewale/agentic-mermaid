@@ -22,12 +22,19 @@ semantic input, not suggestions for an automatic graph layout.
 The renderer preserves component coordinates and adjusts automatic captions
 rather than moving components to remove text collisions. Short owned leaders
 connect displaced captions to their components. Explicit label offsets remain
-authored constraints. Pipeline spans, axes and evolution/dependency artwork
+authored constraints. No line strikes through a caption, not even the
+component's own dependencies: they attach at the mark, an automatic caption
+takes a side none of them leaves by, and a dependency turns around an authored
+caption of either of its components (unless the author placed the caption over
+the mark). A sourcing tag stays against its mark, flush with the mark when a
+line passes close by. Pipeline spans, axes and evolution/dependency artwork
 retain their distinct roles; dense caption avoidance can increase layout work.
 Dependency carriers meet visible component outlines, including stroke and inertia
 rings; evolution keeps its exact authored destination. Intentionally overlapping
 marks can still hide arrowheads. When overlap consumes a short carrier, it keeps
 the authored direction without moving the components or claiming visibility.
+Terminal output lists coordinates as percentages at twelve significant digits,
+so a stored fraction times 100 prints as authored (55%, not 55.00000000000001%).
 
 ## Executable evidence
 

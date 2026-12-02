@@ -1,4 +1,4 @@
-import { HOSTED_FONT_RESOURCES } from './font-manifest.ts'
+import { RASTER_FONT_RESOURCES } from './font-manifest.ts'
 import { PNG_OUTPUT_POLICY_VERSION, PNG_DEFAULT_SCALE } from './output-policy-versions.ts'
 export { PNG_OUTPUT_POLICY_VERSION, PNG_DEFAULT_SCALE } from './output-policy-versions.ts'
 import { tryParseCssColor } from './shared/color-math.ts'
@@ -157,8 +157,8 @@ function createPngOutputOptionFieldDescriptors() {
     loadSystemFonts: {
       ...PNG_OUTPUT_OPTION_FIELD_ROLES.loadSystemFonts,
       typeScript: 'boolean',
-      description: 'Allow the native rasterizer to load machine-dependent system fonts.',
-      schema: { type: 'boolean', default: false },
+      description: 'Omitted: installed system fonts draw only glyphs no bundled or fontDirs face covers, and bundled faces decide every glyph they cover. true: also load every installed font, so a diagram can name an installed family (host-dependent output). false: bundled and fontDirs faces only, output independent of host fonts.',
+      schema: { type: 'boolean' },
     },
     onWarning: {
       ...PNG_OUTPUT_OPTION_FIELD_ROLES.onWarning,
@@ -242,9 +242,19 @@ export interface ResolvedPngOutputPolicy {
     readonly defaultFamily: typeof PNG_DEFAULT_FONT_FAMILY
     readonly bundledResources: readonly string[]
     readonly callerDirectories: readonly string[]
+    /** Whether any installed system font may draw text (`systemFonts` is not `none`). */
     readonly loadSystemFonts: boolean
+    /**
+     * `fallback` (default): installed files load only for glyphs no bundled or
+     * caller face covers. `all` (explicit `loadSystemFonts: true`): every
+     * installed font loads and can answer family requests. `none` (explicit
+     * `false`): bundled and caller faces only.
+     */
+    readonly systemFonts: PngSystemFontPolicy
   }
 }
+
+export type PngSystemFontPolicy = 'fallback' | 'all' | 'none'
 
 export interface PngRasterDimensions {
   readonly width: number
@@ -498,7 +508,7 @@ export function withPngRasterizer<T>(stage: string, step: () => T): T {
 }
 
 const BUNDLED_FONT_RESOURCES = Object.freeze(
-  HOSTED_FONT_RESOURCES.map(resource => `${resource.identity.id}@${resource.identity.version}#sha256:${resource.sha256}`),
+  RASTER_FONT_RESOURCES.map(resource => `${resource.identity.id}@${resource.identity.version}#sha256:${resource.sha256}`),
 )
 
 function assertClosedPlainObject(
@@ -661,7 +671,11 @@ function normalizePngOutputPolicy(
   }
 
   let callerDirectories: readonly string[] = []
-  let loadSystemFonts = false
+  // Glyphs outside the bundled set may fall back to host fonts unless a native
+  // caller opts out: the browser substrate draws them with the browser's
+  // fonts, the hosted Worker has none. Which fonts actually drew is runtime
+  // provenance, so every substrate shares one receipt for one request.
+  let systemFonts: PngSystemFontPolicy = 'fallback'
   if (substrate === 'native') {
     if (input.fontDirs !== undefined) {
       const directories = input.fontDirs
@@ -688,7 +702,7 @@ function normalizePngOutputPolicy(
     if (input.loadSystemFonts !== undefined && typeof input.loadSystemFonts !== 'boolean') {
       throw new TypeError('PNG loadSystemFonts must be a boolean')
     }
-    loadSystemFonts = input.loadSystemFonts ?? false
+    if (input.loadSystemFonts !== undefined) systemFonts = input.loadSystemFonts ? 'all' : 'none'
   }
 
   const fitTo = width !== undefined
@@ -712,7 +726,8 @@ function normalizePngOutputPolicy(
       defaultFamily: PNG_DEFAULT_FONT_FAMILY,
       bundledResources: BUNDLED_FONT_RESOURCES,
       callerDirectories: Object.freeze([...callerDirectories]),
-      loadSystemFonts,
+      loadSystemFonts: systemFonts !== 'none',
+      systemFonts,
     }),
   })
 }
@@ -765,7 +780,10 @@ export const PNG_WASM_RUNTIME: PngRuntimeProvenance = Object.freeze({
   reproducibility: 'content-addressed',
 })
 
-/** Add host-controlled font inputs to the N-API artifact provenance. */
+/** Add host-controlled font inputs to the N-API artifact provenance.
+ * `loadSystemFonts` means installed system font files were loaded into the
+ * rasterizer (all of them, or the fallback files chosen for uncovered glyphs),
+ * not merely that fallback was allowed. */
 export function pngNapiRuntimeProvenance(input: {
   readonly callerDirectories?: readonly string[]
   readonly loadSystemFonts?: boolean

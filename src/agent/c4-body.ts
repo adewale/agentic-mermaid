@@ -1,3 +1,4 @@
+import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, protectMermaidEntityPrepass, TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import {
@@ -48,7 +49,7 @@ function edgeWhitespace(text: string): string {
 function alias(value: string, reserved = ''): string {
   return /^[A-Za-z_][A-Za-z_0-9]*$/.test(value) ? value : quote(value, reserved)
 }
-function displayQuote(value: string, reserved = ''): string { return `"${edgeWhitespace(encodeMermaidEntities(value, '"\\<>' + reserved).replace(/%%\{/g, '%#37;{').replace(/\r\n?|\n/g, '<br/>'))}"` }
+function displayQuote(value: string, reserved = ''): string { return `"${edgeWhitespace(writeLineBreaks(encodeMermaidEntities(value, '"\\<>' + reserved).replace(/%%\{/g, '%#37;{'), '<br/>'))}"` }
 
 function call(name: string, fields: Record<string, string | undefined>, slots: readonly string[], required: number): string {
   return protectMermaidEntityPrepass(reserved => {
@@ -179,7 +180,7 @@ function renderC4Unchecked(body: C4Body, portable = false): string {
     else if (statement.kind === 'trivia' && canonical.has(statement.id)) current = 'UpdateLayoutConfig("")'
     else if (statement.kind === 'title') {
       if (body.title === undefined) continue
-      current = protectMermaidEntityPrepass(reserved => `title ${encodeMermaidEntities(body.title!, '#;<>' + reserved).replace(/%%\{/g, '%#37;{').replace(/\r\n?|\n/g, '<br/>')}`); signature = body.title
+      current = protectMermaidEntityPrepass(reserved => `title ${writeLineBreaks(encodeMermaidEntities(body.title!, '#;<>' + reserved).replace(/%%\{/g, '%#37;{'), '<br/>')}`); signature = body.title
     } else if (statement.kind === 'accessibility') {
       const value = statement.entityId === 'title' ? body.accessibilityTitle : body.accessibilityDescription
       if (value === undefined) continue

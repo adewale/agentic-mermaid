@@ -18,10 +18,11 @@ export function lowerWardleyDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   const text = (item: WardleyPlacedText, owner?: { id: string; role: 'node' | 'edge' }) => marks.text({ id: `label:${item.id}`, role: 'label', ...(owner ? { owner } : {}), text: item.block.text, block: item.block, x: item.x, y: item.y, fontSize: item.block.fontSize, fontWeight: item.block.fontWeight, anchor: 'middle', paint: { fill: item.textRole === 'group' ? style.groupTextColor ?? ink : item.textRole === 'edge' ? style.edgeTextColor ?? ink : ink, stroke: 'var(--bg)', strokeWidth: '3', strokeLinejoin: 'round', paintOrder: 'stroke' } })
   const p = chart.plot
   parts.push(marks.connector({ id: 'axes', role: 'rail', geometry: { kind: 'polyline', points: [{ x: p.x, y: p.y }, { x: p.x, y: p.y + p.height }, { x: p.x + p.width, y: p.y + p.height }] }, lineStyle: 'solid', paint: { stroke, strokeWidth: String(style.lineWidth) } }))
-  const stages = chart.body.axes.stages ?? ['Genesis', 'Custom built', 'Product', 'Commodity']
-  for (let index = 0; index < stages.length - 1; index++) {
-    const boundary = chart.body.axes.stageBoundaries?.[index] ?? (index + 1) / stages.length
-    parts.push(marks.connector({ id: `stage-boundary:${index}`, role: 'rail', geometry: { kind: 'polyline', points: [{ x: p.x + boundary * p.width, y: p.y }, { x: p.x + boundary * p.width, y: p.y + p.height }] }, lineStyle: 'dashed', paint: { stroke: 'var(--_line)', strokeWidth: '1', opacity: '0.4' } }))
+  for (const { id, x, runs } of chart.boundaries) {
+    const subpaths = runs.map(([y0, y1]) => ({ points: [{ x, y: y0 }, { x, y: y1 }], closed: false }))
+    const geometry = subpaths.length === 1 ? { kind: 'polyline' as const, points: subpaths[0]!.points }
+      : { kind: 'path' as const, d: subpaths.map(({ points: [a, b] }) => `M${a!.x},${a!.y} L${b!.x},${b!.y}`).join(' '), points: subpaths.flatMap(subpath => subpath.points), subpaths }
+    if (subpaths.length) parts.push(marks.connector({ id, role: 'rail', geometry, lineStyle: 'dashed', paint: { stroke: 'var(--_line)', strokeWidth: '1', opacity: '0.4' } }))
   }
   for (const pipeline of chart.pipelines) parts.push(marks.shape({ id: pipeline.id, role: 'group', geometry: { kind: 'rect', x: pipeline.x, y: pipeline.y, width: pipeline.width, height: pipeline.height, rx: 12 }, paint: { fill: 'none', stroke: style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: String(style.groupLineWidth) } }))
   for (const edge of chart.edges) {

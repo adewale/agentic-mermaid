@@ -1,4 +1,31 @@
-import { test } from 'bun:test'
+import { expect, test } from 'bun:test'
+import { elkLayoutSync } from '../elk-instance.ts'
+import { readFileSync } from 'node:fs'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { countEdgeCrossings } from '../layout-rubric.ts'
+import { parseMermaid } from '../parser.ts'
+
+// Graphs whose free children (every incoming edge from one parent) ELK
+// draws off their siblings' rank: mermaid#6138's shape, where layering
+// balances two of S's children onto P's layer, and zombie-mermaid#1391's,
+// where the rightward post-compaction pass slides leaf B onto E's rank; and
+// frankenmermaid#14's, where high-degree treatment gives hub H's leaf L a
+// layer of its own above its sibling C.
+const downward = (nodes: string[], edges: string[], layoutOptions: Record<string, string>) => ({
+  id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', ...layoutOptions },
+  children: nodes.map(id => ({ id, width: 60, height: 30 })),
+  edges: edges.map(pair => { const [source, target] = pair.split('-') as [string, string]; return { id: pair, sources: [source], targets: [target] } }),
+})
+const freeChildren = (layoutOptions: Record<string, string>) => downward(['S', 'G', 'G1', 'I', 'I1', 'P', 'D'], ['S-G', 'S-G1', 'S-I', 'S-I1', 'G1-P', 'I1-P', 'G-D', 'I-D', 'P-D'], layoutOptions)
+const leafChain = (layoutOptions: Record<string, string>) => downward(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], ['A-B', 'A-C', 'C-D', 'D-E', 'D-F', 'F-G', 'G-H', 'G-I'],
+  { 'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING', ...layoutOptions })
+const hubLeaf = (layoutOptions: Record<string, string>) => downward(['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'H', 'L', 'C', 'D', 'E'], ['P1-H', 'P2-H', 'P3-H', 'P4-H', 'P5-H', 'P6-H', 'H-L', 'H-C', 'C-D', 'D-E', 'H-E'],
+  { 'elk.layered.highDegreeNodes.treatment': 'true', 'elk.layered.highDegreeNodes.threshold': '8', ...layoutOptions })
+// xmiksay#397's shape: C is also fed from P1, a layer before the hub, which
+// does not force C below its sibling L.
+const hubFed = (layoutOptions: Record<string, string>) => { const graph = hubLeaf(layoutOptions); return { ...graph, edges: [...graph.edges, { id: 'P1-C', sources: ['P1'], targets: ['C'] }] } }
+// The same shape with every edge labelled: the hub's successors are label dummies.
+const labelled = (shape: typeof hubLeaf) => (layoutOptions: Record<string, string>) => { const graph = shape(layoutOptions); return { ...graph, edges: graph.edges.map(edge => ({ ...edge, labels: [{ text: edge.id, width: 24, height: 12 }] })) } }
 
 const cases = [
   {
@@ -380,6 +407,8 @@ const cases = [
       ]
     },
   },
+  { name: 'free children balanced off their parent rank', graph: freeChildren({}) },
+  { name: 'a free leaf compacted off its parent rank', graph: leafChain({}) },
 ]
 
 test('elk-instance matches supported elkjs layouts exactly and refuses unsupported algorithms', () => {
@@ -430,4 +459,33 @@ test('elk-instance matches supported elkjs layouts exactly and refuses unsupport
   `
   const child = Bun.spawnSync([process.execPath, '--eval', source], { cwd: new URL('../..', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe' })
   if (child.exitCode !== 0) throw new Error(child.stderr.toString() + child.stdout.toString())
+})
+
+test('the agentic free-child options keep a parent\'s free children on one rank', () => {
+  for (const [option, graph, siblings] of [
+    ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
+    ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', labelled(hubLeaf), [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', hubFed, [['L', 'C']]],
+    ['agentic.layered.layering.freeChildBesideParent', labelled(hubFed), [['L', 'C']]],
+    ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
+    ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
+  ] as const) {
+    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
+    for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
+  }
+})
+
+// Aligning one parent's free siblings may push their descendants along the
+// flow, never a parent or an unrelated node. mermaid-rs-renderer#29: merging
+// Forseti's captioned children User, GenerateKE1 and GenerateKE3 moved
+// Forseti and the unconnected Database File over Forseti's top, where User's
+// reply arrives over the top, and that route fell back to a lap round the
+// whole diagram (1 -> 7 crossings). beautiful-mermaid#25: E's captioned
+// children F and H stay on one rank.
+test('free-sibling compaction moves only the siblings and their descendants', () => {
+  const fixture = (name: string) => layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
+  expect(countEdgeCrossings(fixture('mermaid-rs-renderer-29').edges)).toBeLessThanOrEqual(1)
+  const tree = fixture('beautiful-mermaid-25'), top = (id: string) => tree.nodes.find(node => node.id === id)!.y
+  expect([top('F') === top('H'), top('I') === top('K')]).toEqual([true, true])
 })

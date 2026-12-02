@@ -24,7 +24,7 @@ export function eligibilityFromScope(scope: ReferenceFixtureScope, reason: strin
 export const REVIEWED_DIAGNOSTIC_FIXTURES: readonly ReviewedDiagnosticFixture[] = [
   {
     caseId: 'flowchart-upstream-should-accept-swimlane-as-a-graph-keyword',
-    family: 'flowchart',
+    family: 'swimlane',
     source: 'swimlane LR;A-->B;',
     eligible: false,
     scope: 'historical-dialect',

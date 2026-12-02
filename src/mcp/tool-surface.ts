@@ -683,7 +683,7 @@ output "image" returns { ok, bytes, width, height } plus an MCP image content bl
 Set output to "file" or "url" to write a managed artifact instead; artifact responses include
 {path?, url?, mimeType, bytes, sha256}. File/URL artifacts are generated under the MCP server's
 artifact directory with safe names, size limits, and TTL cleanup.
-Uses bundled resvg + Inter (DejaVu Sans fallback) for same-machine cross-runtime determinism where verified.
+Uses bundled resvg + Inter (DejaVu Sans and Noto Emoji fallbacks) for same-machine cross-runtime determinism where verified.
 ${budget}
 Agentic Mermaid outputs SVG, PNG, ASCII, Unicode, and JSON layout. For non-PNG output, use render_svg, render_ascii (useAscii true for ASCII, false for Unicode), or verify. Code Mode execute also exposes the corresponding mermaid.* SDK functions.`,
     inputSchema: mcpRenderToolInputSchema({

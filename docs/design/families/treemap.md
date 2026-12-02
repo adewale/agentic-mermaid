@@ -17,6 +17,18 @@ Leading wrappers are preserved by the shared source envelope.
 A dedicated hierarchical tiler computes area partitions. Shared prepared text, owned Scene rectangles/groups, palettes and numeric formatters compose the output. Terminal output keeps the hierarchy and values in a family-owned cell projection. Small values and dense labels remain visible or explicitly reported; the model never loses them.
 
 The family uses Agentic Mermaid typography, theme tokens, readable padding and deterministic styling.
+Fills follow the top-level branches: each branch takes its own slot of the
+theme's categorical palette, and a lone root (or chain of lone sections) that
+wraps every branch takes a neutral panel, so a single-root chart is not one
+colour. The panel is the node surface, or else the first step of the theme's
+ink toward the page, that keeps the page-visibility floors and 0.1 ΔE_OK from
+every fill drawn inside it; like every cell it has page-coloured separators,
+not a node outline, and its text is inked against the panel. A cell below its branch takes one step of
+the branch colour toward the page per level (at most three), smaller where a
+step would leave the page-visibility floors, fall under a fixed ink's 4.5:1 or
+come nearer to another branch's colour than to its own. Authored `classDef`
+fills and Style bindings remain exact and unshaded; the `category` channel a
+binding matches is the branch index (-1 for a wrapper).
 The Scene retains explicit class and Style text colors; shared sketch backends
 still apply their existing page-halo readability policy. When a Style chooses
 opaque text ink but leaves categorical fills automatic, the shared palette

@@ -5,6 +5,7 @@ import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
 import type { SceneDoc } from '../scene/ir.ts'
 import type { RenderContext } from '../types.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const BASIC = 'sankey-beta\n  Coal,Electricity,127.93\n  Gas,Electricity,80\n  Electricity,Homes,120\n  Electricity,Industry,87.93'
 
@@ -227,5 +228,50 @@ describe('sankey SVG renderer · config wiring', () => {
     const svg = renderMermaidSVG(`---\ntitle: Energy flows\n---\n${BASIC}`)
     expect(svg).toContain('class="sankey-title"')
     expect(svg).toContain('Energy flows')
+  })
+})
+
+describe('sankey SVG renderer · label placement on the official examples', () => {
+  interface Box { name: string; left: number; right: number; top: number; bottom: number }
+  const attr = (tag: string, name: string) => {
+    const match = new RegExp(`\\s${name}="([^"]*)"`).exec(tag)
+    return match ? match[1]! : undefined
+  }
+  const num = (tag: string, name: string) => Number(attr(tag, name) ?? 0)
+  /** Node bars and label line boxes as the SVG draws them: each line is its
+   * textLength wide on the side its anchor names, one font size tall around
+   * the centre its dy reaches. */
+  function measure(svg: string): { bars: Box[]; labels: Box[] } {
+    const bars = [...svg.matchAll(/<rect class="sankey-node"[^>]*>/g)].map(([tag]) => ({
+      name: attr(tag, 'data-label')!, left: num(tag, 'x'), right: num(tag, 'x') + num(tag, 'width'), top: num(tag, 'y'), bottom: num(tag, 'y') + num(tag, 'height'),
+    }))
+    const labels: Box[] = []
+    for (const [, open, body] of svg.matchAll(/(<text[^>]*class="sankey-node-label"[^>]*>)(.*?)<\/text>/gs)) {
+      const anchor = attr(open!, 'text-anchor'), size = num(open!, 'font-size')
+      const lines = body!.includes('<tspan')
+        ? [...body!.matchAll(/(<tspan[^>]*>)([^<]*)<\/tspan>/g)].map(([, tag, text]) => ({ tag: tag!, text: text! }))
+        : [{ tag: open!, text: body! }]
+      let y = num(open!, 'y')
+      for (const { tag, text } of lines) {
+        y += num(tag, 'dy')
+        const x = attr(tag, 'x') === undefined ? num(open!, 'x') : num(tag, 'x'), width = num(tag, 'textLength')
+        const left = anchor === 'end' ? x - width : x
+        labels.push({ name: text, left, right: left + width, top: y - size / 2, bottom: y + size / 2 })
+      }
+    }
+    return { bars, labels }
+  }
+  const meets = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+  const examples = extractOfficialCorpus().filter(fence => fence.family === 'sankey')
+  test.each(examples.map(fence => [fence.id, fence.source] as const))('%s: no label covers another label or a bar', (_id, source) => {
+    const { bars, labels } = measure(renderMermaidSVG(source))
+    expect(labels.length).toBeGreaterThan(0)
+    const collisions: string[] = []
+    labels.forEach((label, index) => {
+      for (const other of labels.slice(index + 1)) if (meets(label, other)) collisions.push(`${label.name} / ${other.name}`)
+      for (const bar of bars) if (meets(label, bar)) collisions.push(`${label.name} / bar ${bar.name}`)
+    })
+    expect(collisions).toEqual([])
   })
 })

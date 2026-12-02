@@ -162,9 +162,14 @@ export function layoutRadarChart(
       maxWidth,
       ...(radius === undefined ? {} : { radius }),
     })
-    // A smaller plot must not trade away scale annotations that were visible
-    // at the natural radius. Keep the prior arrangement and report overflow.
-    return natural.tickLabels.some((tick, i) => next.tickLabels[i]?.text !== tick.text) ? previous : next
+    // A smaller plot must not trade away scale annotations an author asked
+    // for (`tickLabels: true`): keep the prior arrangement and report
+    // overflow. The default scale only needs its endpoint to stay readable.
+    const kept = new Set(next.tickLabels.map(tick => tick.text))
+    const lost = visual.tickLabels === true
+      ? natural.tickLabels.some((tick, i) => next.tickLabels[i]?.text !== tick.text)
+      : natural.tickLabels.length > 0 && !kept.has(natural.tickLabels.at(-1)!.text)
+    return lost ? previous : next
   })
 }
 
@@ -398,7 +403,7 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
   // Ring value labels (Agentic extension) — along the gap ray between axis 0
   // and axis 1 so they never sit on a spoke; each carries a knockout box.
   const tickLabels: PositionedRadarTickLabel[] = []
-  if (visual.tickLabels && n > 0) {
+  if (visual.tickLabels !== false && n > 0) {
     const gapAngle = axisAngle(0, n) + Math.PI / n
     // Admit outside-in so the scale endpoint survives when dense tick counts
     // cannot fit. Each accepted knockout box is disjoint from every other.

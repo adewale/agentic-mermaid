@@ -118,7 +118,9 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
           if (participant.createMessageIndex !== undefined) throw Error(`Repeated creation of ZenUML object ${target} cannot share one sequence lifeline`)
           participant.createMessageIndex = sequence.messages.length
           const explicitReturn = s.assignment && directReturns(s.children, target, context.owner)
-          const label = `«${s.arguments || 'create'}»`
+          // A constructor call names its arguments after the creation, never
+          // in guillemets of their own, which read as a stereotype.
+          const label = s.arguments?.trim() ? `«create»(${s.arguments.trim()})` : '«create»'
           addMessage(s.id, context.owner, target, s.assignment && explicitReturn ? `${assignmentLabel(s.assignment)} = ${label}` : label, context, 'creation', true)
           const childContext = { ...context, owner: target, returnTo: context.owner, callAncestors: observe ? [...context.callAncestors, s.id] : context.callAncestors }
           visit(s.children, childContext)
@@ -138,8 +140,8 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
         case 'fragment': {
           if (pending.length) comments([actor(context.owner)])
           const index = sequence.blocks.length
-          const type: Block['type'] = s.type === 'if' ? 'alt' : s.type === 'par' ? 'par' : s.type === 'opt' ? 'opt' : s.type === 'try' ? 'break' : s.type === 'critical' ? 'critical' : 'loop'
-          const label = ['if', 'opt', 'par', 'critical'].includes(s.type) ? s.condition ?? '' : `${s.type}${s.condition === undefined ? '' : ` (${s.condition})`}`
+          const type: Block['type'] = s.type === 'if' ? 'alt' : s.type === 'par' ? 'par' : s.type === 'opt' ? 'opt' : s.type === 'try' ? 'try' : s.type === 'critical' ? 'critical' : 'loop'
+          const label = ['if', 'opt', 'par', 'critical', 'try'].includes(s.type) ? s.condition ?? '' : `${s.type}${s.condition === undefined ? '' : ` (${s.condition})`}`
           const block: Block = { id: s.id, ...(context.parentId ? { parentId: context.parentId } : {}), type, label, labelContent: literal(label), startIndex: sequence.messages.length, endIndex: sequence.messages.length - 1, dividers: [] }
           sequence.blocks.push(block)
           const scope: SequenceBlockScope = { endMessageExclusive: 0, endNoteExclusive: 0, dividerNoteIndices: [], noteIndices: [], childBlockIndices: [], childSectionIndices: [] }
@@ -173,6 +175,11 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
     if (pending.length) comments([actor(context.owner)])
   }
   visit(body.statements, { owner: starter, section: 0, callAncestors: [], scopes: [] })
+  // The outside caller is first met only at its first message, after any
+  // declared participants; it always stands at the left, so calls from
+  // outside arrive from the same side in every diagram.
+  const outside = sequence.actors.findIndex(value => value.external)
+  if (outside > 0) sequence.actors.unshift(...sequence.actors.splice(outside, 1))
   // Fragment-only and note-only diagrams still need a layout anchor. It is
   // explicitly external and has no participant header or lifeline.
   if (!sequence.actors.length && (sequence.blocks.length || sequence.notes.length)) actor(undefined)

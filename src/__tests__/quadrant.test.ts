@@ -25,6 +25,10 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { asJourney, asArchitecture } from '../agent/types.ts'
 import { measureTextWidth } from '../text-metrics.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import type { PositionedQuadrantChart } from '../quadrant/types.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function parse(src: string) {
   return parseQuadrantChart(toMermaidLines(src))
@@ -306,6 +310,35 @@ describe('quadrant SVG integration', () => {
     expect(svg).toContain('Campaign A')
     expect(svg).toContain('Campaign B')
     expect(renderMermaidASCII(styled)).toContain('Campaign C')
+  })
+
+  // Layout centres each region label and the title on its placed point; the
+  // SVG must draw it there. The drawn block's centre is read from the written
+  // baselines: an alphabetic line's glyphs centre 0.35em above its baseline, a
+  // middle dominant baseline's on it. A block offset by its own dy that also
+  // takes a middle dominant baseline draws 0.35em low.
+  for (const look of [undefined, 'accessible-high-contrast']) it(`draws region labels and the title in their placed boxes (${look ?? 'default'} look)`, () => {
+    const source = officialDiagrams().find(d => d.id === 'official/quadrant:quadrantChart.md#0')!.source
+      .replace('quadrant-1 We should expand', 'quadrant-1 We should<br>expand')
+    const request = resolveRenderRequestForExecution(source, look ? { style: look } : {}, 'svg')
+    const positioned = positionResolvedFamily('quadrant', request).positioned as PositionedQuadrantChart
+    const svg = renderMermaidSVG(source, look ? { style: look } : {})
+    const attr = (element: string, name: string) => new RegExp(` ${name}="([^"]+)"`).exec(element)?.[1]
+    const drawnCentre = (className: string, x: number, y: number): number => {
+      const text = [...svg.matchAll(new RegExp(`<text [^>]*class="${className}"[^>]*>.*?</text>`, 'g'))]
+        .map(match => match[0]).find(element => Number(attr(element, 'x')) === x && Number(attr(element, 'y')) === y)!
+      const open = /^<text [^>]*>/.exec(text)![0]
+      const glyphCentre = /^(middle|central)$/.test(attr(open, 'dominant-baseline') ?? '') ? 0 : -0.35 * Number(attr(open, 'font-size'))
+      let baseline = y + Number(attr(open, 'dy') ?? 0)
+      const baselines = [baseline, ...[...text.matchAll(/<tspan [^>]*>/g)].map(span => baseline += Number(attr(span[0], 'dy') ?? 0))]
+      // A multi-line block's first line carries its own dy instead of the text.
+      const lines = attr(open, 'dy') === undefined ? baselines.slice(1) : baselines
+      return (lines[0]! + lines.at(-1)!) / 2 + glyphCentre
+    }
+    for (const region of positioned.regions) {
+      expect({ region: region.number, centre: drawnCentre('quadrant-label', region.labelX, region.labelY) }).toEqual({ region: region.number, centre: expect.closeTo(region.labelY, 1) })
+    }
+    expect(drawnCentre('quadrant-title', positioned.title!.x, positioned.title!.y)).toBeCloseTo(positioned.title!.y, 1)
   })
 
   it('has no nondeterminism across many renders', () => {

@@ -15,6 +15,16 @@ export function c4LabelRect(edge: PositionedEdge): C4LabelRect | undefined {
 const overlap = (a: C4LabelRect, b: C4LabelRect): number => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
 const inflate = (box: C4LabelRect, padding: number): C4LabelRect => ({ x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2 })
 const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
+/** A halo this close to one of its route's runs sits on the route: the
+ * rubric's on-route bound. */
+const ON_ROUTE = 4
+/** The gap between an axis-aligned box and an orthogonal run; zero where the
+ * run meets the box. */
+function rectGap(box: C4LabelRect, a: Point, b: Point): number {
+  const dx = Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - (box.x + box.width))
+  const dy = Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - (box.y + box.height))
+  return Math.hypot(dx, dy)
+}
 function segmentHits(a: Point, b: Point, box: C4LabelRect): boolean {
   // Clip the segment to the open rectangle. This also handles a diagonal
   // segment supplied by a shared route repair, without a pixel sampling grid.
@@ -97,7 +107,14 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     const finiteOffset = (value: string | undefined) => Number.isFinite(Number(value)) ? Number(value) : 0
     const dx = finiteOffset(authored?.offsetX), dy = finiteOffset(authored?.offsetY)
     const shifted = (point: Point): Point => ({ x: point.x + dx, y: point.y + dy })
-    const original = shifted(edge.labelPosition!), candidates: Point[] = [original], width = rect!.width, height = rect!.height
+    // A caption sits on its own route (label-seat.ts): its halo meets one of
+    // the route's runs. An authored offset moves it toward the point it
+    // names, as far as the halo stays on the route; an offset written for
+    // another drawing's straight line must not leave it beside an unrelated
+    // route.
+    const preferred = shifted(edge.labelPosition!), width = rect!.width, height = rect!.height
+    const own = routes.filter(route => route.edge === edge)
+    const onRoute = (candidate: Point) => { const box = { x: candidate.x - width / 2, y: candidate.y - height / 2, width, height }; return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
     const penalty = (candidate: Point): number[] => {
       const box = { x: candidate.x - width / 2, y: candidate.y - height / 2, width, height }, clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
       return [
@@ -107,16 +124,24 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
         nearRoutes(labelClearance).reduce((sum, route) => sum + (route.edge !== edge && segmentHits(route.start, route.end, routeClearance) ? 1 : 0), 0),
       ]
     }
-    // A clear unchanged position is already the nearest possible candidate.
-    if (penalty(original).every(value => value === 0)) { edge.labelPosition = original; accepted.push(c4LabelRect(edge)!); continue }
-    const segments = routes.filter(route => route.edge === edge).sort((a, b) => Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y) - Math.hypot(a.end.x - a.start.x, a.end.y - a.start.y))
+    // A clear position on the route is already the nearest possible candidate.
+    if (onRoute(preferred) && penalty(preferred).every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(c4LabelRect(edge)!); continue }
+    const candidates: Point[] = onRoute(preferred) ? [preferred] : [], beside: Point[] = []
+    const segments = [...own].sort((a, b) => Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y) - Math.hypot(a.end.x - a.start.x, a.end.y - a.start.y))
     for (const { start, end } of segments) {
       const length = Math.hypot(end.x - start.x, end.y - start.y)
       if (length < .01) continue
-      const nx = -(end.y - start.y) / length, ny = (end.x - start.x) / length
+      const ux = (end.x - start.x) / length, uy = (end.y - start.y) / length, nx = -uy, ny = ux
+      // Half the halo across the run: an offset this far puts its edge on the
+      // run, and the on-route bound further keeps it beside the run.
       const normalSize = Math.abs(nx) * width / 2 + Math.abs(ny) * height / 2
-      for (const fraction of [.5, .25, .75, .1, .9]) for (const offset of [0, normalSize + 6, -normalSize - 6, normalSize + 20, -normalSize - 20]) {
-        candidates.push(shifted({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset }))
+      const along = Math.max(0, Math.min(1, ((preferred.x - start.x) * ux + (preferred.y - start.y) * uy) / length))
+      const across = Math.max(-normalSize, Math.min(normalSize, (preferred.x - start.x) * nx + (preferred.y - start.y) * ny))
+      for (const fraction of [along, .5, .25, .75, .1, .9]) for (const offset of [across, 0, normalSize, -normalSize, normalSize + ON_ROUTE - 1, 1 - normalSize - ON_ROUTE]) {
+        candidates.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
+      }
+      for (const fraction of [.5, .25, .75, .1, .9]) for (const offset of [normalSize + 6, -normalSize - 6, normalSize + 20, -normalSize - 20]) {
+        beside.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
       }
     }
     // The shared seat choice (label-seat.ts), nearest first, on C4's own
@@ -126,8 +151,17 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     // rule's conflict counts: an area tells a halo grazing a peer's margin
     // from one covering its text, and dense tables need that distinction to
     // keep every label's text visible.
-    candidates.sort((a, b) => Math.hypot(a.x - original.x, a.y - original.y) - Math.hypot(b.x - original.x, b.y - original.y))
-    edge.labelPosition = leastCostSeat(candidates, () => true, penalty)!
+    const nearest = (seats: Point[]) => seats.sort((a, b) => Math.hypot(a.x - preferred.x, a.y - preferred.y) - Math.hypot(b.x - preferred.x, b.y - preferred.y))
+    let seat = leastCostSeat(nearest(candidates), () => true, penalty) ?? edge.labelPosition!
+    // Hidden paint is worse than a caption a little way off its route: where
+    // every seat on the route covers an arrowhead, a card, a header or
+    // another caption, a seat just beside a run that covers less is taken.
+    const covers = (point: Point) => penalty(point).slice(0, 3)
+    if (covers(seat).some(term => term > 0)) {
+      const off = leastCostSeat(nearest(beside), () => true, covers)
+      if (off) { const [a, b] = [covers(off), covers(seat)], index = a.findIndex((term, i) => term !== b[i]); if (index >= 0 && a[index]! < b[index]!) seat = off }
+    }
+    edge.labelPosition = seat
     accepted.push(c4LabelRect(edge)!)
   }
 }

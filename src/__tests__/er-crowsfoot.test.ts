@@ -15,11 +15,16 @@
  * (2L0C, 1L1C, 4L0C, 3L1C) are pairwise distinct by construction.
  */
 import { describe, it, expect } from 'bun:test'
+import { createRequire } from 'node:module'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
+import { visitSceneNodes } from '../scene/walk.ts'
+import type { SceneNode } from '../scene/ir.ts'
 import { parseRegisteredMermaid, serializeMermaid, mutate, renderMermaidSVG, renderMermaidASCII } from '../agent/core.ts'
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom')
 
 /** Lower `A <glyphs> B : x` and return the marker geometry at entity1's end. */
 function markerFor(glyphs: string): { lines: number; circles: number; category: string } {
@@ -29,7 +34,8 @@ function markerFor(glyphs: string): { lines: number; circles: number; category: 
     colors: { bg: '#ffffff', fg: '#27272A' },
     resolved: { renderOptions: {} },
   })
-  const mark = scene.parts.find(p => p.kind === 'shape' && p.role === 'cardinality' && p.id.endsWith(':1'))
+  let mark: SceneNode | undefined
+  visitSceneNodes(scene.parts, node => { if (!mark && node.kind === 'shape' && node.role === 'cardinality' && node.id.endsWith(':1')) mark = node })
   if (!mark || mark.kind !== 'shape' || mark.geometry.kind !== 'compound') throw new Error('marker not found')
   const kinds = mark.geometry.children.map(g => g.kind)
   return {
@@ -40,6 +46,60 @@ function markerFor(glyphs: string): { lines: number; circles: number; category: 
 }
 
 describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
+  it('keeps delimiter-bearing endpoint tuples independent of unrelated relationship insertion', () => {
+    const first = '"A-B" ||--o{ C : first', other = 'A }|--o| "B-C" : other', second = '"A-B" ||--|| C : second'
+    const observe = (relations: string[]) => {
+      const dom = new JSDOM(renderMermaidSVG('erDiagram\n' + relations.join('\n')), { contentType: 'image/svg+xml' })
+      try {
+        return [...(dom.window.document as Document).querySelectorAll('[data-role="relationship"]')].map(carrier => [carrier.getAttribute('data-label'), carrier.getAttribute('data-id')])
+      } finally { dom.window.close() }
+    }
+    const original = observe([first, second])
+    const inserted = observe([first, other, second])
+    expect(inserted.filter(([label]) => label !== 'other')).toEqual(original)
+    expect(new Set(inserted.map(([, id]) => id)).size).toBe(3)
+  })
+
+  it('escapes only delimiters inside endpoint names, keeping ids readable and distinct', () => {
+    const cases = [
+      ['CUSTOMER ||--o{ ORDER : places', 'rel:CUSTOMER-ORDER#0'],
+      ['ORDER ||--|{ LINE-ITEM : contains', 'rel:ORDER-LINE%2DITEM#0'],
+      ['ORDER ||--|{ "LINE%2DITEM" : escaped', 'rel:ORDER-LINE%252DITEM#0'],
+    ] as const
+    const ids = (relations: readonly string[]) => {
+      const dom = new JSDOM(renderMermaidSVG('erDiagram\n' + relations.join('\n')), { contentType: 'image/svg+xml' })
+      try {
+        return [...(dom.window.document as Document).querySelectorAll('[data-role="relationship"]')].map(carrier => carrier.getAttribute('data-id'))
+      } finally { dom.window.close() }
+    }
+    expect(ids(cases.map(([relation]) => relation))).toEqual(cases.map(([, id]) => id))
+    for (const [relation, id] of cases) expect(ids([relation])).toEqual([id])
+  })
+
+  it.each([{}, { style: 'hand-drawn' }])('every relationship label element resolves to its relationship (%j)', options => {
+    // Parallel labels between one pair and a delimiter-bearing endpoint name.
+    const source = 'erDiagram\nCUSTOMER ||--o{ ORDER : places\nCUSTOMER ||--o{ ORDER : returns\nORDER ||--|{ "LINE-ITEM" : contains'
+    const dom = new JSDOM(renderMermaidSVG(source, options), { contentType: 'image/svg+xml' })
+    try {
+      const document = dom.window.document as Document
+      const relationships = new Map([...document.querySelectorAll('[data-role="relationship"]')].map(carrier => [carrier.getAttribute('data-id'), carrier.getAttribute('data-label')]))
+      expect([...relationships.values()].sort()).toEqual(['contains', 'places', 'returns'])
+      const owners = [...document.querySelectorAll('text')].filter(text => relationships.size && [...relationships.values()].includes(text.textContent))
+      expect(owners).toHaveLength(3)
+      for (const text of owners) {
+        const group = text.parentElement!.closest('[data-id]')!
+        expect(group.getAttribute('data-id')).toMatch(/^rel-label:/)
+        expect(group.getAttribute('data-owner-role')).toBe('relationship')
+        expect(relationships.get(group.getAttribute('data-owner-id'))).toBe(text.textContent)
+        // Every element drawn for the label (its pill and its text) is inside that group.
+        const drawn = [...group.querySelectorAll('*')].filter(element => !['tspan', 'g'].includes(element.tagName))
+        expect(drawn.map(element => element.tagName).sort()).toEqual(['rect', 'text'])
+        for (const element of drawn) expect(element.parentElement!.closest('[data-id]')).toBe(group)
+      }
+      expect(new Set(owners.map(text => text.parentElement!.closest('[data-id]')!.getAttribute('data-id'))).size).toBe(3)
+    } finally { dom.window.close() }
+  })
+
   it('the parent endpoint remains distinct through parsing, editing, writing and both renderers', () => {
     const source = 'erDiagram\nPROJECT u--o{ TEAM_MEMBER : "parent"'
     const parsed = parseRegisteredMermaid(source)
@@ -51,7 +111,8 @@ describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
     const native = parseErDiagram(toMermaidLines(written))
     expect(native.relationships[0]).toMatchObject({ entity1: 'RELEASE', cardinality1: 'parent', cardinality2: 'zero-many' })
     const scene = lowerErScene({ positioned: layoutErDiagram(native), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
-    const marker = scene.parts.find(part => part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1'))
+    let marker: SceneNode | undefined
+    visitSceneNodes(scene.parts, part => { if (!marker && part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1')) marker = part })
     if (!marker || marker.kind !== 'shape' || marker.geometry.kind !== 'compound') throw new Error('Expected parent geometry')
     expect(marker.channels?.category).toBe('parent')
     expect(marker.geometry.children.map(piece => piece.kind)).toEqual(['polygon'])

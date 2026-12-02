@@ -285,7 +285,8 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const layererNodes = nodes.slice()
   const hiddenLayers = hideSeparateLayers(layererNodes)
   const partitions = partitioning ? addPartitionConstraints(layererNodes) : undefined
-  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7))
+  const besideParent = booleanOption(state.options, 'agentic.layered.layering.freeChildBesideParent', false) ? (node: LayoutNode) => node.type === 'NORMAL' : undefined
+  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent)
   if (booleanOption(state.options, 'layered.highDegreeNodes.treatment', false)) applyHighDegreeLayers(layers, state.options)
   restoreSeparateLayers(layers, hiddenLayers)
   if (partitions !== undefined) removePartitionConstraints(layers, partitions)
@@ -293,12 +294,64 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   splitLongEdges(layers)
   if (!feedback) assignPortSides(layers.flat())
   insertInvertedPortDummies(layers, graph)
+  if (booleanOption(state.options, 'agentic.layered.placement.feedbackBelowContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatFeedbackBelowContent(layers)
   sortPortLists(layers.flat(), state.options)
   graph.layers = layers; graph.phaseOptions = state.options; graph.random = random
   prepareCrossingModelOrder(graph)
   const northSouthPorts = preprocessNorthSouthPorts(layers, state.options)
   const phaseNodes = layers.flat()
   return { compound, hierarchyPorts, northSouthPorts, nodes, graph, random, direction, state, loops, centerLabels, layers, phaseNodes }
+}
+/** Agentic Mermaid: in a left-to-right compound whose top padding holds a
+ * title band, a feedback edge between two of its nodes takes the channel
+ * below them. Crossing minimisation leaves its dummies wherever the sweep
+ * put them, and in a compound that was the top of each layer (mermaid#660:
+ * earn's link back from `receive wage` to `work` ran along under the title).
+ * Each dummy of such an edge, its label's included, goes to the bottom of
+ * its layer (ELK's in-layer constraint, enforced after crossing
+ * minimisation). A feedback edge to an external port keeps its place: it
+ * leaves through a side the compound's ports decide. */
+function seatFeedbackBelowContent(layers: LayoutNode[][]): void {
+  const dummy = (node: LayoutNode): boolean => node.type === 'LONG_EDGE' || node.type === 'LABEL'
+  const end = (node: LayoutNode, forward: boolean): LayoutNode => {
+    const seen = new Set<LayoutNode>()
+    while (dummy(node) && !seen.has(node)) {
+      seen.add(node)
+      const next = node.ports.flatMap(port => forward ? port.outgoing.map(edge => edge.target.node) : port.incoming.map(edge => edge.source.node))[0]
+      if (next === undefined) break
+      node = next
+    }
+    return node
+  }
+  for (const node of layers.flat()) {
+    if (!dummy(node) || (node.inLayerConstraint ?? 'NONE') !== 'NONE') continue
+    if (!node.ports.some(port => [...port.incoming, ...port.outgoing].some(edge => edge.reversed))) continue
+    if (end(node, false).type === 'NORMAL' && end(node, true).type === 'NORMAL') node.inLayerConstraint = 'BOTTOM'
+  }
+}
+/** Agentic Mermaid: in a compound whose top padding holds a title band, the
+ * strip between the band and the first node is padding, not a lane. Node
+ * placement may seat the external ports of a side face above every node
+ * (obsidianmd/pele#100: eight arrivals into Wave 5's t20 need a taller
+ * column of ports than t20, and the topmost entered the group under its
+ * title), so a route entering there runs along under the title. Each side's
+ * column of external ports, when it holds a layer of its own, moves down as
+ * a block until its first port is level with the topmost node. */
+function seatSidePortsBesideContent(layers: LayoutNode[][]): void {
+  const nodes = layers.flat().filter(node => node.type !== 'EXTERNAL_PORT')
+  if (nodes.length === 0) return
+  const top = Math.min(...nodes.map(node => node.y))
+  for (const layer of layers) {
+    if (layer.length === 0 || !layer.every(node => node.type === 'EXTERNAL_PORT' && (node.externalPortSide === 'WEST' || node.externalPortSide === 'EAST'))) continue
+    for (const side of ['WEST', 'EAST'] as const) {
+      const ports = layer.filter(node => node.externalPortSide === side).sort((a, b) => a.y - b.y)
+      if (ports.length === 0 || ports[0]!.y >= top) continue
+      // Keep the column's tightest spacing; a port below with room stays.
+      const gap = Math.min(...ports.slice(1).map((port, i) => port.y - ports[i]!.y), Infinity)
+      let floor = top
+      for (const port of ports) { if (port.y >= floor) break; port.y = floor; floor += gap }
+    }
+  }
 }
 function finishLayout(prepared: PreparedLayout): Component<LayoutNode> {
   const { nodes, random, direction, state, loops, centerLabels, layers, phaseNodes } = prepared
@@ -313,6 +366,7 @@ function finishLayout(prepared: PreparedLayout): Component<LayoutNode> {
   if (prepared.graph.hasHyperedges) mergeHyperedgeDummies(layers, state.options)
   sizeHierarchyPortDummies(layers, state.options, prepared.hierarchyPorts)
   placeNodes(layers, state.options)
+  if (booleanOption(state.options, 'agentic.layered.placement.sidePortsBesideContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatSidePortsBesideContent(layers)
   const measurement = measureLayers(layers, state.options)
   state.height = measurement.height; state.offsetY += measurement.offsetY
   positionHierarchyPorts(layers, state.options, state, prepared.hierarchyPorts)

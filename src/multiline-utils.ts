@@ -42,21 +42,38 @@ export function normalizePlainLabel(label: string, escapedLineBreaks = true): st
   // Strip surrounding double quotes (Mermaid uses them for special chars in labels)
   const unquoted = label.startsWith('"') && label.endsWith('"') ? label.slice(1, -1) : label
   const broken = breakLineTags(unquoted)
-  return (escapedLineBreaks ? broken.replace(/\\n/g, '\n') : broken)
+  // An escaped `\n` is a break spelling too, so its blanks go as `<br>`'s do.
+  return (escapedLineBreaks ? broken.replace(/ *\\n */g, '\n') : broken)
     .replace(/<\/?(?:sub|sup|small|mark)\s*>/gi, '')
 }
 
 /** Upstream's line-break spellings (`common.lineBreakRegex`): `<br>`, `<br/>`,
- * `<br />`, in any case. */
-const LINE_BREAK_TAG = /<br\s*\/?>/gi
+ * `<br />`, in any case, with the spaces written around them. */
+const LINE_BREAK_TAG = / *<br\s*\/?> */gi
 
 /**
  * Turn every `<br>` spelling into a newline and leave all other text as
  * written. The one line-break rule: the label normalizers use it, and so do
- * contexts that are otherwise literal (Gantt section titles).
+ * contexts that are otherwise literal (Gantt section titles). A break ends
+ * one line and starts the next, so the blanks an author leaves around it
+ * (`bank, <br/> with`) are source spacing, not text that ends or starts a
+ * line: a centred line would sit half a space off centre and a left-aligned
+ * one start a space in. Entity-coded spaces (`#32;`) are decoded later and
+ * survive, so writers spell a model's space beside a break that way. (A tab
+ * stays: no entity can spell one back.) Display preparation
+ * (prepareDisplayText) still trims nothing.
  */
 export function breakLineTags(text: string): string {
   return text.replace(LINE_BREAK_TAG, '\n')
+}
+
+/**
+ * breakLineTags' inverse for a writer whose reader decodes entity codes: each
+ * line break is written as `br`, and a space beside it as `#32;`, so the
+ * reader keeps the space instead of dropping it as source spacing.
+ */
+export function writeLineBreaks(text: string, br: string): string {
+  return text.replace(/( *)(?:\r\n?|\n)( *)/g, (_, before: string, after: string) => '#32;'.repeat(before.length) + br + '#32;'.repeat(after.length))
 }
 
 /**
@@ -214,16 +231,22 @@ export function renderMultilineText(
   const value = block ? block.text : text as string
   const lines = block ? block.lines : value.split('\n')
   const display = block?.prepared.display ?? (literalText ? 'literal' : 'formatted')
-  const anchor = attrs.match(/\btext-anchor="([^"]*)"/)?.[1] ?? 'start'
+  // Attribute names are matched whole: `\b` would also match the tail of
+  // `data-text-anchor`, which is not the anchor.
+  const anchor = attrs.match(/(?:^|\s)text-anchor="([^"]*)"/)?.[1] ?? 'start'
+  const hasAttribute = (name: string): boolean => new RegExp(`(?:^|\\s)${name}=`).test(attrs)
   const nativeShaping = block && /[^\x20-\x7e]/u.test(block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join(''))
   const fragmented = block && (block.letterSpacing !== 0 || nativeShaping)
+  // Formatting tags are read across the whole label, so a style opened on one
+  // line stays open on the next until its closing tag.
+  const formattedLines = !block && display !== 'literal' && HAS_FORMAT_TAGS.test(value) ? prepareDisplayText(value, display).lines : undefined
   const renderLine = (line: string, index: number) => block
     ? renderPreparedLine(block, index, cx, anchor)
-    : renderDisplayLine(line, display)
-  const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !attrs.includes('data-literal-text=')
+    : formattedLines ? renderDisplayRuns(formattedLines[index]!) : renderDisplayLine(line, display)
+  const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !hasAttribute('data-literal-text')
   if (literal) attrs += ' data-literal-text="true"'
   const visible = block ? block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join('\n') : displayText(value, display)
-  const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !attrs.includes('xml:space=')
+  const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !hasAttribute('xml:space')
   if (preserve) attrs += ' xml:space="preserve"'
   if (block) attrs += ' data-prepared-text="true"'
   const advanceAttrs = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? ` textLength="${formatSvgNumber(block.lineBlocks[i]!.width)}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"` : ''

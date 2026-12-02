@@ -8,6 +8,7 @@ import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import type { RenderOptions } from '../types.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
 const source = `wardley-beta
 title Platform evolution
@@ -150,6 +151,17 @@ describe('Wardley native source and geometry', () => {
   })
 })
 
+// wardley.md#18 printed "evolution 55.00000000000001%": the map stores
+// fractions times 100, and terminal output printed the float noise.
+test('Wardley terminal percentages print the authored values', () => {
+  const source = 'wardley-beta\nevolution Genesis@0.25 -> Custom@0.55 -> Product@0.75 -> Commodity@1.0\ncomponent "Auth Service" [0.55, 0.55] (outsource)\ncomponent Db [0.125, 0.07]\nevolve "Auth Service" 0.85\nnote "Pivot" [0.55, 0.3]\naccelerator "Cloud" [0.55, 0.85]'
+  for (const useAscii of [true, false]) {
+    const text = renderMermaidASCII(source, { useAscii })
+    for (const shown of ['Custom <= 55%', 'Auth Service [visibility 55%, evolution 55%]', 'Db [visibility 12.5%, evolution 7%]', '-> 85% evolution', 'Note [55%, 30%]', 'Accelerator Cloud [55%, 85%]']) expect(text).toContain(shown)
+    expect(text).not.toMatch(/\d\.\d{6,}/)
+  }
+})
+
 // Text placement may adapt; authored map coordinates may not.
 test('Wardley separates ordinary dense component captions without changing map coordinates', () => {
   const body = parseWardleyBody(['wardley-beta', ...Array.from({ length: 30 }, (_, i) => `component Component${i} [${0.1 + Math.floor(i / 10) * 0.35}, ${0.05 + i % 10 * 0.1}]`)].join('\n')), chart = layoutWardley(body)
@@ -166,6 +178,91 @@ test('Wardley separates ordinary dense component captions without changing map c
   const svg = renderMermaidSVG(renderWardley(body))
   expect(svg).toContain('data-id="Component29"')
   expect(svg).not.toContain('NaN')
+})
+
+// Every Wardley label (axis and stage labels, component captions, sourcing
+// tags, notes, annotation numbers and legend, forces, dependency labels) is
+// clear of every other label, of other components' marks, and of every line
+// that does not belong to it: dependencies and evolution arrows belong to
+// their components (and a dependency label to its own route), a leader to its
+// component, pipeline frames, the axes and the dashed stage boundaries to
+// none. A stage boundary is the map's grid: it breaks behind text, and only
+// there (#6's "New Platform", #15's "[2]" and #18's captions, legend and
+// "[outsource]" tag were struck through). Official wardley.md #15 hid "Commodity" under the annotation
+// legend; #18 ran leaders through notes and a "[buy]" tag and "Mobile App" ->
+// "API Gateway" through the authored "Web App" caption; the pipeline frame
+// ran through the authored "Service" caption. Authored offsets and component
+// coordinates stay exact; dependencies turn around authored captions. The
+// high-contrast look's larger labels claim more of the map.
+test('Wardley labels are clear of other labels, marks and lines that do not belong to them', () => {
+  for (const [example, text] of [
+    ...extractOfficialCorpus().filter(fence => fence.family === 'wardley').map(fence => [fence.id, fence.source] as const),
+    ['authored offset on a passing dependency', 'wardley-beta\ncomponent A [0.80, 0.85]\ncomponent B [0.75, 0.80] label [-60, 10]\ncomponent C [0.70, 0.65]\nA -> C\nA -> B'],
+    ['authored caption across its pipeline frame', source],
+  ] as const) for (const style of [undefined, 'accessible-high-contrast']) {
+    const name = style ? `${example} (${style})` : example, options: RenderOptions = style ? { style: [style] } : {}
+    const body = parseWardleyBody(text), chart = layoutWardley(body, options, resolveStyleStackWithFace(options.style).face)
+    const byId = new Map(chart.nodes.map(node => [node.id, node]))
+    const p = chart.plot
+    const lines = [
+      ...chart.edges.map(edge => ({ id: edge.id, points: edge.points, owners: [edge.from, edge.to, edge.id] })),
+      ...chart.nodes.flatMap(node => node.leader ? [{ id: `${node.id}:leader`, points: node.leader, owners: [node.id] }] : []),
+      ...chart.pipelines.map(({ id, x, y, width, height }) => ({ id, points: [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }, { x, y }], owners: [] as string[] })),
+      { id: 'axes', points: [{ x: p.x, y: p.y }, { x: p.x, y: p.y + p.height }, { x: p.x + p.width, y: p.y + p.height }], owners: [] as string[] },
+      ...chart.boundaries.flatMap(boundary => boundary.runs.map(([y0, y1], k) => ({ id: `${boundary.id}#${k}`, points: [{ x: boundary.x, y: y0 }, { x: boundary.x, y: y1 }], owners: [] as string[] }))),
+    ]
+    const texts = [
+      ...chart.labels.map(label => ({ label, owner: undefined as string | undefined })),
+      ...chart.nodes.map(node => ({ label: node.label!, owner: node.id })),
+      ...chart.edges.flatMap(edge => edge.label ? [{ label: edge.label, owner: edge.id }] : []),
+    ].map(({ label, owner }) => ({ text: label.text, owner, x0: label.x - label.block.width / 2, y0: label.y - label.block.height / 2, x1: label.x + label.block.width / 2, y1: label.y + label.block.height / 2 }))
+    // One boundary between each pair of stages, across the plot; every break
+    // in it is behind a label's clearance box.
+    expect(chart.boundaries.length, name).toBe((body.axes.stages ?? [0, 1, 2, 3]).length - 1)
+    for (const boundary of chart.boundaries) {
+      const ends = [p.y, ...boundary.runs.flat(), p.y + p.height]
+      for (let k = 0; k < ends.length; k += 2) if (ends[k + 1]! - ends[k]! > 1e-6) {
+        const mid = (ends[k]! + ends[k + 1]!) / 2
+        expect(texts.some(t => t.x0 - 4 < boundary.x && boundary.x < t.x1 + 4 && t.y0 - 4 <= mid && mid <= t.y1 + 4), `${name}: ${boundary.id} breaks at ${mid} without text`).toBe(true)
+      }
+    }
+    for (const [i, t] of texts.entries()) {
+      for (const other of texts.slice(i + 1)) expect(t.x0 < other.x1 && other.x0 < t.x1 && t.y0 < other.y1 && other.y0 < t.y1, `${name}: "${t.text}" overlaps "${other.text}"`).toBe(false)
+      for (const node of chart.nodes) if (node.id !== t.owner) expect(t.x0 < node.x + 7 && node.x - 7 < t.x1 && t.y0 < node.y + 7 && node.y - 7 < t.y1, `${name}: "${t.text}" covers ${node.id}`).toBe(false)
+      for (const line of lines) {
+        // A caption's own leader reaches it, and a dependency label sits on
+        // its own route; a component's own dependencies attach at its mark
+        // and do not strike through its caption (#6, #7, #18), unless the
+        // author placed the caption over the mark itself.
+        if (t.owner && (line.id === `${t.owner}:leader` || line.id === t.owner)) continue
+        const mark = t.owner ? byId.get(t.owner) : undefined
+        if (mark && line.owners.includes(mark.id) && mark.x > t.x0 && mark.x < t.x1 && mark.y > t.y0 && mark.y < t.y1) continue
+        for (let k = 1; k < line.points.length; k++) {
+          const a = line.points[k - 1]!, b = line.points[k]!, steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
+          const inside = Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }))
+            .some(point => point.x > t.x0 && point.x < t.x1 && point.y > t.y0 && point.y < t.y1)
+          expect(inside, `${name}: ${line.id} crosses "${t.text}"`).toBe(false)
+        }
+      }
+    }
+    for (const node of chart.nodes) {
+      expect(node.x).toBeCloseTo(chart.plot.x + node.node.x! / 100 * chart.plot.width)
+      expect(node.y).toBeCloseTo(chart.plot.y + (1 - node.node.y! / 100) * chart.plot.height)
+      if (node.node.labelOffsetX !== undefined) expect([node.label!.x - node.x, node.label!.y - node.y]).toEqual([node.node.labelOffsetX, node.node.labelOffsetY ?? -14])
+    }
+    // A sourcing tag stays against its mark (#18 left "[build]" under an
+    // evolution arrow well below "Web App").
+    for (const tag of chart.labels.filter(label => label.id.startsWith('strategy:'))) {
+      const node = byId.get(tag.id.slice('strategy:'.length))!
+      expect(Math.hypot(tag.x - node.x, tag.y - node.y), `${name}: ${tag.id} distance`).toBeLessThan(tag.block.width / 2 + 40)
+    }
+    // A turned dependency still leaves and reaches its own component marks.
+    for (const edge of chart.edges.filter(edge => !edge.trend)) {
+      const from = byId.get(edge.from)!, to = byId.get(edge.to)!, first = edge.points[0]!, last = edge.points.at(-1)!
+      expect(Math.hypot(first.x - from.x, first.y - from.y), `${name}: ${edge.id} start`).toBeLessThan(12)
+      expect(Math.hypot(last.x - to.x, last.y - to.y), `${name}: ${edge.id} end`).toBeLessThan(12)
+    }
+  }
 })
 
 test('Wardley dashed dependencies and evolution retain visible dash paint', () => {

@@ -7,6 +7,7 @@ import type { RenderedLayoutLabel } from '../agent/types.ts'
 import { retainedLabelBounds, retainedLabelGeometry, canvasOf, labelRect } from './geometry.ts'
 import { c4ElementText, c4BoundaryText, c4RelationshipText } from '../c4/projection.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
+import { c4BoundaryTitleAnchor } from '../c4/routing.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 
 /** Identity and membership come from authored C4 semantics, never from text
@@ -55,8 +56,7 @@ export function projectC4Positioned({ positioned, options }: FamilyPositionedPro
     const source = c4BoundaryText(boundary)
     if (frame.label !== source) throw new Error('C4 boundary ' + boundary.id + ' changed its authored text')
     retainedText(boundary.id, source, frame.labelBlock, textContext.group)
-    const anchor = boundary.alignment === 'left' ? 'start' : boundary.alignment === 'right' ? 'end' : 'middle'
-    const x = boundary.alignment === 'left' ? frame.x + positioned.config.padding : boundary.alignment === 'right' ? frame.x + frame.width - positioned.config.padding : frame.x + frame.width / 2
+    const { x, anchor } = c4BoundaryTitleAnchor(frame, boundary.alignment, positioned.config.padding)
     const height = frame.headerHeight ?? 36
     labels.push({ id: `boundary-label:${boundary.id}`, text: frame.labelBlock?.text ?? frame.label,
       bounds: retainedLabelBounds(frame.labelBlock, x, frame.y + height / 2, anchor),

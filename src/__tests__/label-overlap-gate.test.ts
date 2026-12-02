@@ -27,6 +27,21 @@ describe('label overlap gate', () => {
     expect(audit(svg)).toContainEqual(expect.objectContaining({ kind: 'TEXT-TEXT' }))
   })
 
+  // A label on a ring behind a knockout box (radar value labels): the ring
+  // shows through the label only when no opaque box is painted between them.
+  const ring = '<circle cx="100" cy="100" r="40" fill="none" stroke="#999" />'
+  const knockout = (fill: string) => `<rect x="90" y="50" width="20" height="20" fill="${fill}" />`
+  const label = '<text x="100" y="60" font-size="12" text-anchor="middle">3</text>'
+  test.each([
+    ['opaque box painted over the ring', false, ring + knockout('#FFFFFF') + label],
+    ['opaque box painted under the ring', true, knockout('#FFFFFF') + ring + label],
+    ['transparent box over the ring', true, ring + knockout('none') + label],
+    ['box with zero fill opacity over the ring', true, ring + knockout('#FFFFFF" fill-opacity="0') + label],
+  ])('%s: the label straddles the ring = %p', (_name, straddles, body) => {
+    const findings = audit(`<svg viewBox="0 0 400 400">${body}</svg>`).filter(f => f.kind === 'TEXT-STRADDLE')
+    expect(findings.some(f => f.b.startsWith('circle'))).toBe(straddles)
+  })
+
   // Deterministic fuzz smoke (hash-seeded, 40 cases per family — the deep
   // sweep is eval/overlap-audit/fuzz.ts). Ceilings are the measured level at
   // the time the gate landed; lowering them requires a fix, raising them

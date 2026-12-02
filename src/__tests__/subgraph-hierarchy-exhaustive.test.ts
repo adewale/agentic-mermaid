@@ -2,6 +2,9 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { knownStyles, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
+import { verifyMermaid } from '../agent/verify.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import type { ElkNode, ElkExtendedEdge } from 'elkjs'
@@ -10,6 +13,7 @@ import { parseMermaid } from '../parser.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { routeBreaksHeader } from '../graph-group-header.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
 import { extractEdgesRecursively, type ElkHierarchySegment } from '../layout/passes/elk-edges.ts'
@@ -239,18 +243,19 @@ describe('public hierarchy endpoints', () => {
       }
       const header = measureRenderedText(svg).texts.find(text => text.content === 'Box')!
       expect(header.box, `${backend} Box has visible title glyphs`).toBeDefined()
-      const group = layout.groups.find(group => group.id === 'Box')!
-      const headerHeight = positioned.groups.find(group => group.id === 'Box')!.headerHeight!
+      const group = positioned.groups.find(group => group.id === 'Box')!
+      const headerHeight = group.headerHeight!
       expect(headerHeight).toBeGreaterThan(0)
       for (let i = 1; i < points.length; i++) {
         const [x1, y1] = points[i - 1]!, [x2, y2] = points[i]!, box = header.box!
         const clear = Math.max(x1, x2) <= box.x || Math.min(x1, x2) >= box.x + box.width
           || Math.max(y1, y2) <= box.y || Math.min(y1, y2) >= box.y + box.height
         expect(clear, `${backend} emitted shaft crosses Box title glyphs`).toBe(true)
-        const headerClear = Math.max(x1, x2) <= group.x || Math.min(x1, x2) >= group.x + group.w
-          || Math.max(y1, y2) <= group.y || Math.min(y1, y2) >= group.y + headerHeight
-        expect(headerClear, `${backend} emitted shaft crosses Box header band`).toBe(true)
       }
+      // The header rule (graph-group-header.ts): a route may cross the band
+      // only edge to edge beside the title, and only when it enters or
+      // leaves the group; it never ends or travels inside the band.
+      expect(routeBreaksHeader(points.map(([x, y]) => ({ x, y })), group, headerHeight, resolveRenderStyle()), `${backend} emitted route breaks Box header`).toBe(false)
       for (const [id, start] of [[from, true], [to, false]] as const) {
         const node = layout.nodes.find(node => node.id === id)!
         const path = start ? points : points.toReversed()
@@ -628,9 +633,30 @@ describe('protected UP synthetic boundary ports', () => {
     expect(elk.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   })
 
-  test.each([['TD', 'WEST'], ['LR', undefined], ['RL', undefined]] as const)('the existing %s protected input policy is unchanged', (direction, incoming) => {
-    const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\nA --> B\nend\nX --> A`), {separateHierarchy: true})
-    expect(hierarchyScope(elk, 'G').ports![0]!.layoutOptions?.['elk.port.side']).toBe(incoming)
+  // A titled group that flows with its graph declares the flow side of each
+  // port; one that turns its own direction leaves the side to ELK.
+  test.each([
+    ['TD', '', 'WEST', 'SOUTH'], ['LR', '', 'WEST', 'EAST'], ['RL', '', 'EAST', 'WEST'],
+    ['LR', 'direction TB\n', undefined, undefined], ['TD', 'direction LR\n', 'WEST', undefined],
+  ] as const)('a %s scope %sdeclares its protected port sides', (direction, turn, incoming, outgoing) => {
+    const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\n${turn}A --> B\nend\nX --> A\nB --> Y`), {separateHierarchy: true})
+    expect(hierarchyScope(elk, 'G').ports!.map(port => port.layoutOptions?.['elk.port.side'])).toEqual([incoming, outgoing])
+  })
+
+  // xmiksay#397 (LR, laid out with separate hierarchy): with sides left to
+  // ELK, zone-2's ports sat on its right frame, so Monitor's and Secrets'
+  // arrivals from the left passed the group, came back in through that frame
+  // and ran along the strip under its title into Workflow's right face.
+  test('arrivals from the left enter an LR group through its left frame', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/xmiksay-mermaid-397.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const flow = positioned.nodes.find(node => node.id === 'flow')!
+    for (const from of ['monitor', 'secrets']) {
+      const points = positioned.edges.find(edge => edge.source === from && edge.target === 'flow')!.points
+      expect(points.at(-1)!.x).toBeCloseTo(flow.x, 6)
+      expect(points.every(point => point.x <= flow.x + 1e-6)).toBe(true)
+    }
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
 
   test('a headerless UP scope and authored external group contact receive no synthetic-side override', () => {

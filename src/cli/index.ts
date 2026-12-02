@@ -344,7 +344,12 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
       ?.split(',')
       .map(s => s.trim())
       .filter(Boolean)
-    const loadSystemFonts = flagEnabled(args, 'system-fonts')
+    if (flagEnabled(args, 'system-fonts') && flagEnabled(args, 'no-system-fonts')) {
+      throw new CliArgumentError('am render accepts --system-fonts or --no-system-fonts, not both')
+    }
+    // Omitted means the library default: system fonts draw only glyphs no
+    // bundled or --font-dirs face covers.
+    const loadSystemFonts = flagEnabled(args, 'no-system-fonts') ? false : flagEnabled(args, 'system-fonts') ? true : undefined
     // PNG render is native-sync via resvg; keep bytes off stdout and write the
     // raster artifact explicitly to the requested output path.
     const { certificates: _certificates, targetWidth: _targetWidth, ...sharedOptions } = reportingConfigDiagnosticsOnce(formatOptions, configWarnings)

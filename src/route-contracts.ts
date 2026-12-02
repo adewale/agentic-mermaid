@@ -5,7 +5,7 @@ import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import type { LabelSeatSearch } from './layout/label-seat-search.ts'
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { clearanceBoxes, routeClearanceFindings } from './layout-rubric.ts'
-import { labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute, type LabelPaintRect } from './layout/label-seat.ts'
+import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute, type LabelPaintRect } from './layout/label-seat.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
 import type { AxisAlignedBox } from './shared/transformed-bounds.ts'
@@ -17,8 +17,9 @@ import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearan
 import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
+import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
 import {
   withinLayoutPreferenceBudget,
@@ -1207,10 +1208,11 @@ export function centerOutLabelSamples(tMargin: number, work?: () => void): numbe
 
 /** Reuse the fitting interval and interpolation without changing each pass's
  * candidate order, offsets, overhang policy or rescue work charge. */
-function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>, width: number, height: number, offset = 0, overhang = false, fixedOrder = false, pay?: (units: number) => boolean): Generator<Point> {
+function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>, width: number, height: number, across: number | ((vertical: boolean) => number) = 0, overhang = false, fixedOrder = false, pay?: (units: number) => boolean): Generator<Point> {
   if (!segments) return
   for (const segment of segments) {
     const half = (segment.vertical ? height : width) / 2
+    const offset = typeof across === 'number' ? across : across(segment.vertical)
     if (!overhang && segment.len <= 2 * half) continue
     const margin = overhang ? 0 : half / segment.len
     if (pay && !pay(160)) return
@@ -1257,7 +1259,8 @@ export function repairLabelsOnSharedTrunks(
     // slot. Keep the shaft inside its pill while trying either side, then
     // every dense seat of the run; the route itself remains frozen. The one
     // seat rule ranks them, a seat on its own run first: beside it, the
-    // caption could name the trunk it is leaving.
+    // caption could name the trunk it is leaving. (seatClippedGraphCaptions
+    // moves a seat whose halo then cuts its own shaft once routes are final.)
     const shift = Math.min(pw, ph) / 2 - 1
     const candidates = function* (): Generator<Point> {
       for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
@@ -1522,7 +1525,17 @@ export function settleGraphEdgeLabels(positioned: { nodes: PositionedNode[]; edg
   settleEdgeLabelPills(positioned, graph, style, undefined, repairSharedLabelChannel)
 }
 
-function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, options?: { preserveRouteClearance?: boolean; seats?: LabelSeatSearch }, privateChannel?: typeof repairSharedLabelChannel): void {
+/** After the final route closure, a graph caption whose halo cuts its own
+ * line beside the text, or that sits beside its run knocking out another
+ * line, takes the rule's clear seat on its run or beside it. It runs once
+ * the closer has folded what it can: a caption moved earlier
+ * could block a fold the old seat left room for (cyclic-labelled-9-chains'
+ * n1 --> n8 keeps its three-leg route to the allocated NE contact). */
+export function seatClippedGraphCaptions(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): void {
+  settleEdgeLabelPills(positioned, graph, style, { clippedOnly: true }, repairSharedLabelChannel)
+}
+
+function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, options?: { preserveRouteClearance?: boolean; seats?: LabelSeatSearch; clippedOnly?: boolean }, privateChannel?: typeof repairSharedLabelChannel): void {
   let routeWork = LABEL_ROUTE_WORK
   const labeled = positioned.edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
   if (labeled.length === 0) return
@@ -1545,7 +1558,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
     const halo = labelHaloPadding(edge, style)
     const clearAt = (x: number, y: number, maskFree: boolean): boolean => {
-      if (rescue) return rescue.pay(3) && rescue.clear({ x, y })
+      if (options?.clippedOnly && besideSeatMasks(edge, { x, y }, positioned.edges, style)) return false
+      if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
       if (seats) return seats.clear(edge, x, y, maskFree, others)
       if (options?.preserveRouteClearance && routeWork <= 0) return false
       const pill = clearPaintRect(pillRect(x, y, m), halo, edge)
@@ -1576,10 +1590,23 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     // the shared seat rule uses) — a labeled reciprocal pair whose
     // lanes sit closer than two pill widths has NO on-route solution, but
     // ±(allow-1) of lateral headroom per label is enough to part them while
-    // labelOffRoute stays satisfied by construction.
-    const allow = ph / 2 + 4
-    const offsets = [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
-    for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number, boolean]>) {
+    // labelOffRoute stays satisfied by construction. A graph caption pushed
+    // that far floats clear of its run and no longer says which route it
+    // names (merman#183's "No" sat 3px beside its back edge), so the settled
+    // graph first tries offsets that keep the run inside the pill, 1px short
+    // of its edge. Those seats leave room for the closer's folds; once routes
+    // are final, seatClippedGraphCaptions moves a caption whose halo then
+    // cuts its own line beside the text onto its run or beside it, its halo
+    // against the line (captionBesideOffset), knocking out no other line.
+    // The label-only entry (C4) keeps its own ladder.
+    const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
+    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
+    const offsets: Array<number | ((vertical: boolean) => number)> = options?.clippedOnly
+      ? [beside, vertical => -beside(vertical)]
+      : privateChannel
+        ? [shift, -shift, shift / 2, -shift / 2, allow - 1, -(allow - 1)]
+        : [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
+    for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number | ((vertical: boolean) => number), boolean]>) {
       for (const point of labelSegmentSamples(segs, pw, ph, d, overhang, false, rescue?.pay)) {
         if (options?.preserveRouteClearance && routeWork <= 0) return
         if (clearAt(point.x, point.y, maskFree)) yield point
@@ -1591,11 +1618,34 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (dense) for (const point of routeSeats(edge.points)) {
       if (clearPaintRect(pillRect(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)) yield point
     }
+    // On its run is anywhere the run passes under the middle half of the
+    // text (captionCentredOnRun), not only its centre: a caption whose
+    // centred halo knocks out a line just beside its run, the seats beside
+    // it taken, sits as far from that line as the run still passes under its
+    // text (mermaid#4790's "Get Events from", 18px from "Store Events in").
+    // Both ends of that reach are offered last, at the ladder's points along
+    // each run that holds the pill: where what the halo must clear lies on
+    // one side of the run, the end away from it is clear at every point
+    // where any seat on the run is. Not searched: a gap open only between
+    // things on both sides, and a run shorter than the pill (its dense seats
+    // stay centred).
+    if (options?.clippedOnly) for (const sign of [1, -1]) {
+      for (const point of labelSegmentSamples(segs, pw, ph, vertical => sign * captionOnRunOffset(vertical ? m.width : m.height))) if (clearAt(point.x, point.y, true)) yield point
+    }
   }
   const slide = (edge: PositionedEdge, masking = true): boolean => {
     // A settled graph caption takes the least-conflicted seat by the one seat
     // rule; a clear first slot is kept as it is.
-    if (privateChannel) return !!seatLabel(edge, positioned, style, slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true), () => true)
+    if (privateChannel) {
+      // The incumbent seat is offered last, so the caption moves only to a
+      // seat that costs strictly less than staying: nullean/mermaider#49's
+      // nested self-loop caption, clear of every other caption but crossed
+      // by the outer loops, otherwise moved onto the innermost loop's.
+      const incumbent = edge.labelPosition!
+      const candidates = function* (): Generator<Point> { yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true); yield incumbent }
+      const seat = seatLabel(edge, positioned, style, candidates(), () => true)
+      return !!seat && seat !== incumbent
+    }
     for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, masking)) {
       edge.labelPosition = point
       return true
@@ -1819,7 +1869,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   // Up to three sweeps: resolving one pair can expose (or clear) another; the
   // slide target is always a fully-clear slot, so sweeps strictly reduce the
   // conflict set and the cap is a defensive bound, not an expected exit.
-  for (let sweep = 0; sweep < 3; sweep++) {
+  for (let sweep = 0; !options?.clippedOnly && sweep < 3; sweep++) {
     if (options?.preserveRouteClearance && routeWork <= 0) return
     let conflicts = 0
     // Initial ELK labels can hide terminal symbols without touching another
@@ -1845,7 +1895,45 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (conflicts === 0) { rescuePaintSeats(); break }
     if (sweep === 2) rescuePaintSeats()
   }
-  if (privateChannel) returnToOwnRuns()
+  // A caption's halo knocks out whatever line passes under it, stroke and all.
+  // `clips`: it cuts its own line beside the text, the line not passing under
+  // the middle half of the text (captionCentredOnRun). `masks`: it cuts
+  // another edge's line.
+  const blockOf = (edge: PositionedEdge) => edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
+  const knockout = (edge: PositionedEdge, point: Point, line: PositionedEdge) => labelHaloRect(pillRect(point.x, point.y, blockOf(edge)), labelHaloPadding(edge, style) + edgeStrokeWidth(line, style.lineWidth ?? 1) / 2)
+  const meets = (rect: ReturnType<typeof pillRect>, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRect(route[i - 1]!, p, rect))
+  const clips = (edge: PositionedEdge, point: Point): boolean => !captionCentredOnRun(point, blockOf(edge), edge.points) && meets(knockout(edge, point, edge), edge.points)
+  const masks = (edge: PositionedEdge, point: Point): boolean => captionMasksLine(edge, point, positioned.edges, style)
+  if (privateChannel) {
+    if (options?.clippedOnly) seatClippedCaptions()
+    else returnToOwnRuns()
+  }
+
+  // A caption whose halo reaches over its own line without the line passing
+  // under the middle half of its text knocks a strip out of the line beside
+  // the text, which reads as a gap in the route; one beside its run that
+  // knocks out another line reads as naming that one too. Either moves to
+  // the rule's seat on one of its runs or beside one (captionBesideOffset),
+  // whichever slot is clear, knocks out no other line and leaves no route a
+  // hitch; a caption with no such seat stays where it is.
+  function seatClippedCaptions(): void {
+    // The closer has run: a seat that frees the lane a jog was kept off
+    // would leave that jog a hitch (Queue --> Choice beside a moved "No").
+    let hitches: number | undefined
+    const keepsHitches = (edge: PositionedEdge, point: Point): boolean => {
+      hitches ??= findRouteHitches(positioned, graph, style).length
+      const incumbent = edge.labelPosition
+      edge.labelPosition = point
+      const after = findRouteHitches(positioned, graph, style).length
+      edge.labelPosition = incumbent
+      return after <= hitches
+    }
+    for (const edge of labeled) {
+      if (edge.source === edge.target || !clips(edge, edge.labelPosition!) && !besideSeatMasks(edge, edge.labelPosition!, positioned.edges, style)) continue
+      const others = labeled.filter(other => other !== edge)
+      seatLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => keepsHitches(edge, point))
+    }
+  }
 
   // A caption the sweeps left clear of its own line returns onto one of its
   // runs where a seat is now clear: the neighbour that pushed it aside may
@@ -1903,15 +1991,48 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
     const source = ctx.nodes.find(node => node.id === edge.source), target = ctx.nodes.find(node => node.id === edge.target)
     const candidate = { ...edge, points }
     if (invalidEndpointApproaches(candidate, source, target) || routeAddsCrossings(points, edge, ctx) || !routeCandidateMarkersClear(edge, points, positioned.edges, style)) continue
+    // The caption is not a lane property of each run: label seating runs
+    // next and settles it on the repaired route. Asking every run to carry
+    // it refused every labelled route, whose terminal run is always shorter.
     let clear = true
     for (let i = 1; i < points.length && clear; i++) {
       const a = points[i - 1]!, b = points[i]!, axis = axisFor(a.x === b.x ? 'TB' : 'LR')
-      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis)
+      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false)
     }
     if (!clear) continue
+    const caption = captionKeptOffMovedTurn(edge, points, positioned, style)
     edge.points = points
+    if (caption) edge.labelPosition = caption
     recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
   }
+}
+
+/** A terminal repair slides a turn along its neighbouring run. When that
+ * brings the turn under the route's own caption halo, the caption slides with
+ * it, so the repair does not hide the bend it drew; a caption that cannot
+ * move clear stays where it was. */
+function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[], positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle): Point | undefined {
+  const rect = labelRect(edge, style), seat = edge.labelPosition
+  if (!rect || !seat) return undefined
+  const padding = labelHaloPadding(edge, style)
+  const masks = (halo: ReturnType<typeof labelHaloRect>, p: Point) => p.x > halo.x && p.x < halo.x + halo.w && p.y > halo.y && p.y < halo.y + halo.h
+  const halo = labelHaloRect(rect, padding)
+  for (let i = 1; i < points.length - 1; i++) {
+    const before = edge.points[i]!, after = points[i]!
+    if (before.x === after.x && before.y === after.y || !masks(halo, after) || masks(halo, before)) continue
+    const dx = after.x - before.x, dy = after.y - before.y, moved = { x: seat.x + dx, y: seat.y + dy }
+    if (seatOnRoute(seat, edge.points) && !seatOnRoute(moved, points)) return undefined
+    const pill = { ...rect, x: rect.x + dx, y: rect.y + dy }, next = labelHaloRect(pill, padding)
+    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRect(pill, padding, edge)) return undefined
+    if (positioned.edges.some(other => {
+      const r = other !== edge && labelRect(other, style)
+      if (!r) return false
+      const o = labelHaloRect(r, labelHaloPadding(other, style))
+      return Math.min(next.x + next.w, o.x + o.w) > Math.max(next.x, o.x) && Math.min(next.y + next.h, o.y + o.h) > Math.max(next.y, o.y)
+    })) return undefined
+    return moved
+  }
+  return undefined
 }
 
 /** Each group frame the route crosses, with its crossing count. A shortcut
@@ -2014,29 +2135,81 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     }
     return 'adopted'
   }
-  for (const edge of positioned.edges) {
+  // A sliding end stays on its node's outline: on a slanted or curved side
+  // (mermaid-v13#674's Act --> LLM API leaves a hexagon's slanted side beside
+  // its point) the face moves along the run as it slides. `toward` is the
+  // route's next point from `at`, so the run leaves or enters the side facing it.
+  const slid = (node: PositionedNode | undefined, at: Point, toward: Point, lane: number, vertical: boolean): Point => {
+    const side: PortSide = vertical ? (toward.y > at.y ? 'S' : 'N') : (toward.x > at.x ? 'E' : 'W')
+    const onFace = node && pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, lane)
+    return onFace ?? (vertical ? { x: lane, y: at.y } : { x: at.x, y: lane })
+  }
+  // The last jog of a longer route, between two runs heading the same way,
+  // shorter than a hitch (xmiksay/mermaid#397 in look:tufte: Case manager
+  // --> Intel store comes back along zone-2 and steps 5.3px into its arrival
+  // slot). The arrival slides along its face onto the run before, or else
+  // that run moves onto the arrival's lane; a caption on the moved run moves
+  // with it. The route before those runs is kept as drawn.
+  const foldFinalHitch = (edge: PositionedEdge, saved: RouteCertificate, points: readonly Point[]): ReturnType<typeof adopt> => {
+    if (points.length < 5 || !simpleOrthogonal(points)) return 'rejected'
+    const [a, b, c, d, end] = points.slice(-5) as [Point, Point, Point, Point, Point]
+    const vertical = b.x === c.x && d.x === end.x && c.y === d.y, horizontal = b.y === c.y && d.y === end.y && c.x === d.x
+    if (!vertical && !horizontal) return 'rejected'
+    const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y'
+    const jog = Math.abs(d[cross] - c[cross])
+    if (!(jog > 0 && jog < HITCH_JOG) || Math.sign(c[main] - b[main]) !== Math.sign(end[main] - d[main])
+      || !orthogonalShaftInk(envelope(edge), style)?.length) return 'rejected'
+    const head = points.slice(0, -4).map(point => ({ ...point }))
+    const label = edge.label ? edge.labelPosition : undefined
+    if (edge.label && !label) return 'rejected'
+    const rides = (from: Point, to: Point): boolean => !!label && Math.abs(label[cross] - from[cross]) < 1
+      && label[main] >= Math.min(from[main], to[main]) && label[main] <= Math.max(from[main], to[main])
+    nodes ??= indexRouteNodes(positioned.nodes)
+    const arrival = slid(nodes.get(edge.target), end, d, b[cross], vertical)
+    const outcome = adopt(edge, saved, points, [...head, { ...b }, arrival], label && rides(d, end) ? { ...label, [cross]: b[cross] } : label)
+    if (outcome !== 'rejected' || (end[cross] - a[cross]) * (b[cross] - a[cross]) <= 0) return outcome
+    return adopt(edge, saved, points, [...head, { ...b, [cross]: end[cross] }, { ...end }], label && rides(b, c) ? { ...label, [cross]: end[cross] } : label)
+  }
+  const close = (edge: PositionedEdge): ReturnType<typeof adopt> => {
     const saved = edge.routeCertificate, points = edge.points
-    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') continue
+    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') return 'rejected'
     // A three-run route whose middle run is a hitch: one endpoint slides along
     // its face onto the other's lane and the route runs straight. The source
-    // slide is tried first; each candidate passes every check above.
-    if (points.length === 4 && !edge.label && simpleOrthogonal(points)) {
+    // slide is tried first, then the target's, then both ends meeting midway
+    // (mermaid-v13#674 in look:tufte: Act --> LLM API's source lane is too
+    // close to a neighbouring arrowhead, its target lane to Act --> Task's
+    // run); each candidate passes every check above. A caption on either
+    // outer run moves across with that run onto the straight lane
+    // (xmiksay/mermaid#397 in look:tufte: "Findings → cases" rode Probe -->
+    // Case manager's first run before a 3.3px step).
+    if (points.length === 4 && simpleOrthogonal(points)) {
       const [start, b, c, end] = points as [Point, Point, Point, Point]
       const vertical = start.x === b.x && c.x === end.x && b.y === c.y, horizontal = start.y === b.y && c.y === end.y && b.x === c.x
       const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
       if (jog > 0 && jog < HITCH_JOG && orthogonalShaftInk(envelope(edge), style)?.length) {
+        nodes ??= indexRouteNodes(positioned.nodes)
+        const source = nodes.get(edge.source), target = nodes.get(edge.target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
-        for (const route of vertical
-          ? [[{ x: end.x, y: start.y }, { ...end }], [{ ...start }, { x: start.x, y: end.y }]]
-          : [[{ x: start.x, y: end.y }, { ...end }], [{ ...start }, { x: end.x, y: start.y }]]) {
-          outcome = adopt(edge, saved, points, route, undefined)
+        const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
+        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = edge.label ? edge.labelPosition : undefined, rect = label && labelRect(edge, style)
+        const rides = (p: Point, q: Point): boolean => !!label && !!rect && rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
+          && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+          && Math.abs(label[cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+        const runCross = !edge.label ? undefined : rides(start, b) ? from : rides(c, end) ? to : undefined
+        if (edge.label && runCross === undefined) return 'rejected'
+        for (const [lane, route] of [
+          [to, [slid(source, start, b, to, vertical), { ...end }]],
+          [from, [{ ...start }, slid(target, end, c, from, vertical)]],
+          [midway, [slid(source, start, b, midway, vertical), slid(target, end, c, midway, vertical)]],
+        ] as const) {
+          outcome = adopt(edge, saved, points, [...route], label && { ...label, [cross]: label[cross] + lane - runCross! })
           if (outcome !== 'rejected') break
         }
-        if (outcome === 'stop') return
+        return outcome
       }
-      continue
+      return 'rejected'
     }
-    if (points.length < 6) continue
+    if (points.length < 6) return foldFinalHitch(edge, saved, points)
     // The last six points: an excursion, or a staircase whose final jog is
     // a hitch. Before them the route is kept as drawn.
     const head = points.slice(0, -6)
@@ -2049,22 +2222,34 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     if (start[cross] !== a[cross] || a[main] !== b[main] || b[cross] !== c[cross]
       || c[main] !== d[main] || d[cross] !== end[cross] || lane === b[cross] || head.length > 0 && lane !== end[cross]
       || !simpleOrthogonal(points) || (a[main] - start[main]) * axis.sign <= 0
-      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) continue
+      || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) return foldFinalHitch(edge, saved, points)
     const oldInk = orthogonalShaftInk(envelope(edge), style)
-    if (!oldInk?.length) continue
+    if (!oldInk?.length) return 'rejected'
     const jog = lane === end[cross] ? a[main] : d[main]
     const route = [...head.map(point => ({ ...point })), { ...start }, axisPoint(axis, jog, start[cross]), axisPoint(axis, jog, end[cross]), { ...end }]
     let label = edge.labelPosition
     if (edge.label) {
       // The caption stays on the run it moves with; a sub-pixel overhang of a
-      // corner enters no pill interior.
+      // corner enters no pill interior. A caption on the first or last run
+      // stays put: the new route draws those runs whole (xmiksay/mermaid#397:
+      // "Notify / page" sat on Workflow --> Chat channel's last run while its
+      // final 4.2px jog stayed a hitch).
       const rect = labelRect(edge, style)
-      if (!label || !rect || rect[main] < Math.min(b[main], c[main]) - LABEL_INTERIOR_TOLERANCE
-        || rect[main] + (main === 'x' ? rect.w : rect.h) > Math.max(b[main], c[main]) + LABEL_INTERIOR_TOLERANCE
-        || Math.abs(label[cross] - b[cross]) > (cross === 'x' ? rect.w : rect.h) / 2) continue
-      label = { ...label, [cross]: label[cross] + lane - b[cross] }
+      if (!label || !rect) return 'rejected'
+      const rides = (p: Point, q: Point): boolean => rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
+        && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+        && Math.abs(label![cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+      if (rides(b, c)) label = { ...label, [cross]: label[cross] + lane - b[cross] }
+      else if (!rides(start, a) && !rides(d, end)) return 'rejected'
     }
-    if (adopt(edge, saved, points, route, label) === 'stop') return
+    return adopt(edge, saved, points, route, label)
+  }
+  // A fold can leave the route's new last jog a hitch (xmiksay/mermaid#397:
+  // Probe --> Case manager stepped 3.3px and then 1.5px into its slot), so
+  // an edge is closed again after each adopted route. Every adopted route
+  // has fewer points, so this ends.
+  for (const edge of positioned.edges) {
+    for (let outcome = close(edge); outcome !== 'rejected'; outcome = close(edge)) if (outcome === 'stop') return
   }
 }
 

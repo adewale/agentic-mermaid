@@ -170,6 +170,15 @@ function validLabel(value: unknown, field: string): Result<string, MutationError
   return ok(text)
 }
 
+/** The title is written unquoted with `<br/>` breaks, and drawn as written:
+ * no code spells a space beside a break there, so the edit drops it as
+ * reading the written source would. Axis and curve labels are quoted
+ * strings whose `\n` escape keeps the spaces beside it. */
+function validTitle(value: unknown): Result<string, MutationError> {
+  const label = validLabel(value, 'title')
+  return label.ok ? ok(label.value.replace(/ *(?:\r\n?|\n) */g, '\n')) : label
+}
+
 function validValue(value: unknown, field: string): Result<number, MutationError> {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     return err({ code: 'INVALID_OP', message: `Radar ${field} must be a non-negative number, got ${JSON.stringify(value)}` })
@@ -193,7 +202,7 @@ export function mutateRadar(body: RadarBody, op: RadarMutationOp): Result<RadarB
 
   switch (op.kind) {
     case 'set_title': {
-      const title = setOptionalField(next, 'title', op.title, value => validLabel(value, 'title'))
+      const title = setOptionalField(next, 'title', op.title, validTitle)
       if (!title.ok) return title
       break
     }

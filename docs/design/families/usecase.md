@@ -27,7 +27,16 @@ The serializer's independent portability check remains in place.
 ## Placement and limitations
 
 Actors retain their person silhouette and use cases their ellipses, with labels
-measured as part of their envelopes. System boundaries retain owned members.
+measured as part of their envelopes. A route meets an actor's side across the
+head, at the hand (continuing the arm) or beside a leg, never in the space the
+arms and legs enclose; routes sharing a side take those slots top to bottom
+in the order they arrive. A route placement sends out of an actor's top or
+bottom beside the figure and its caption keeps its own vertical leg: the
+figure meets that leg from the side instead of the route running along the
+actor's envelope to reach it. A markdown string ("`…`") label, on a
+node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
+`~~strike~~` in SVG and terminal output; the body keeps the text as authored
+and the writer emits it back unchanged. System boundaries retain owned members.
 Include/extend dependencies keep their stereotype and dashed shaft; graph
 projection preserves typed endpoints. A qualified unconstrained forest can use
 the native producer; compounds, cycles and explicit choices keep their existing

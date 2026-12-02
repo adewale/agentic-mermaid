@@ -147,26 +147,46 @@ export function layoutXYChart(
   }
   for (const item of positioned.legend) item.block = measure.block('legend', item.label, positioned.config.legendFontSize)
   for (const label of positioned.dataLabels) label.block = measure.block('data', label.text, label.fontSize)
+  // Labels keep off every line series' stroke, their own and the others':
+  // a line through a label reads as striking it out.
+  const reach = lineReach + LABEL_LINE_CLEARANCE
+  const segments = positioned.lines.flatMap(line => line.points.slice(1).map((end, index) => [line.points[index]!, end] as const))
+  const meetsLine = (box: Box) => segments.some(([a, b]) => segmentMeetsBox(a, b, { x0: box.x0 - reach, y0: box.y0 - reach, x1: box.x1 + reach, y1: box.y1 + reach }))
+  for (const label of positioned.dataLabels) keepDataLabelOffLines(label, positioned.horizontal === true, positioned.plotArea, meetsLine)
+  const placed: Box[] = positioned.dataLabels.map(dataLabelBox)
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
   for (const line of positioned.lines) for (const point of line.points) {
     if (point.textLabel !== undefined) {
       const block = point.textBlock = measure.block('data', point.textLabel, 12, Math.max(1, positioned.width - 8))
-      const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-      if (positioned.horizontal) {
-        const right = point.x + 8 + block.width <= positioned.width - 4
-        const anchor = right ? 'start' : 'end'
-        point.textPosition = {
-          x: right ? clamp(point.x + 8, 4, positioned.width - 4 - block.width) : clamp(point.x - 8, block.width + 4, positioned.width - 4),
-          y: clamp(point.y, block.height / 2, positioned.height - block.height / 2),
-          anchor, placement: right ? 'right' : 'left',
-        }
-      } else {
-        const above = point.y - 8 - block.height >= positioned.plotArea.y
-        point.textPosition = {
-          x: clamp(point.x, block.width / 2, positioned.width - block.width / 2),
-          y: clamp(point.y + (above ? -1 : 1) * (8 + block.height / 2), block.height / 2, positioned.height - block.height / 2),
-          anchor: 'middle', placement: above ? 'above' : 'below',
+      const at = (dx: number, dy: number, anchor: 'start' | 'middle' | 'end', placement: 'above' | 'below' | 'left' | 'right') => {
+        const left = anchor === 'start' ? 0 : anchor === 'end' ? block.width : block.width / 2
+        return {
+          x: clamp(point.x + dx, left + 4, positioned.width - 4 - block.width + left),
+          y: clamp(point.y + dy, block.height / 2, positioned.height - block.height / 2),
+          anchor, placement,
         }
       }
+      const side = 8, rise = side + block.height / 2
+      // The first candidates are the plain placements; the rest try the
+      // corners and the other sides, where a line leaving the point is not.
+      // A moved label stays in the plot, off the axis labels.
+      const candidates = positioned.horizontal
+        ? [at(side, 0, 'start', 'right'), at(-side, 0, 'end', 'left'), at(0, -rise, 'middle', 'above'), at(0, rise, 'middle', 'below'), at(side, -rise, 'start', 'right'), at(side, rise, 'start', 'right'), at(-side, -rise, 'end', 'left'), at(-side, rise, 'end', 'left')]
+        : [at(0, -rise, 'middle', 'above'), at(0, rise, 'middle', 'below'), at(side, -rise, 'start', 'above'), at(-side, -rise, 'end', 'above'), at(side, rise, 'start', 'below'), at(-side, rise, 'end', 'below'), at(side + 2, 0, 'start', 'right'), at(-side - 2, 0, 'end', 'left')]
+      const boxOf = (position: (typeof candidates)[number]): Box => {
+        const x0 = position.anchor === 'start' ? position.x : position.anchor === 'end' ? position.x - block.width : position.x - block.width / 2
+        return { x0, y0: position.y - block.height / 2, x1: x0 + block.width, y1: position.y + block.height / 2 }
+      }
+      const plain = positioned.horizontal
+        ? candidates[point.x + side + block.width <= positioned.width - 4 ? 0 : 1]!
+        : candidates[point.y - rise - block.height / 2 >= positioned.plotArea.y ? 0 : 1]!
+      const clear = candidates.find(position => {
+        const box = boxOf(position)
+        const plot = positioned.plotArea
+        return box.x0 >= plot.x && box.x1 <= plot.x + plot.width && box.y0 >= plot.y && box.y1 <= plot.y + plot.height && !meetsLine(box) && !placed.some(other => boxesOverlap(box, other))
+      })
+      point.textPosition = clear ?? plain
+      placed.push(boxOf(point.textPosition))
     }
   }
   {
@@ -175,6 +195,11 @@ export function layoutXYChart(
   }
   return positioned
 }
+
+/** Room between the plot's far category end (right in a vertical chart,
+ * bottom in a horizontal one) and the canvas edge, where no legend or axis
+ * already holds it: the last bar or point never meets the edge. */
+const PLOT_EDGE_MARGIN = 16
 
 /** Width of the grid lines the renderer draws at each value tick. */
 const GRID_LINE_WIDTH = 1
@@ -245,7 +270,7 @@ function layoutVertical(chart: XYChart, config: ResolvedXYChartConfig, measure: 
   const plotArea: PlotArea = {
     x: plotX,
     y: plotTop,
-    width: Math.max(0, totalW - plotX - Math.max(legend.size, ink.position)),
+    width: Math.max(0, totalW - plotX - Math.max(legend.size, ink.position, PLOT_EDGE_MARGIN)),
     height: plotHeight,
   }
 
@@ -360,7 +385,7 @@ function layoutHorizontal(chart: XYChart, config: ResolvedXYChartConfig, measure
   const rows = Math.max(1, dataCount)
   const categoryDescent = leftAxisConfig.config.showLabel ? config.xAxis.labelFontSize * LABEL_BELOW_MIDDLE_EM : 0
   const bottomReserve = Math.min(available, Math.max(0, (categoryDescent - available / (2 * rows)) / (1 - 1 / (2 * rows))))
-  const plotHeight = Math.max(0, available - bottomReserve)
+  const plotHeight = Math.max(0, available - Math.max(bottomReserve, PLOT_EDGE_MARGIN))
   const legend = fitLegend(chart, config, remainingLeftBudget, totalW, plotTop, plotHeight, measure)
 
   // Value-axis labels are centered on their ticks, so the end ticks' labels
@@ -758,6 +783,59 @@ const DATA_LABEL_MIN_FONT = 8
 const DATA_LABEL_MAX_FONT = 16
 const DATA_LABEL_INSET = 8
 const DATA_LABEL_GAP = 4
+/** Room a label keeps from a line series' stroke, past the stroke's reach. */
+const LABEL_LINE_CLEARANCE = 2
+
+interface Box { x0: number; y0: number; x1: number; y1: number }
+const boxesOverlap = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+
+/** Whether the segment a→b passes through the box (Liang–Barsky clipping). */
+function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Box): boolean {
+  let t0 = 0, t1 = 1
+  const dx = b.x - a.x, dy = b.y - a.y
+  for (const [p, q] of [[-dx, a.x - box.x0], [dx, box.x1 - a.x], [-dy, a.y - box.y0], [dy, box.y1 - a.y]] as const) {
+    if (p === 0) { if (q < 0) return false; continue }
+    const t = q / p
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t }
+    else { if (t < t0) return false; if (t < t1) t1 = t }
+  }
+  return true
+}
+
+/** The painted box of a value label, from its anchor and baseline. */
+function dataLabelBox(label: PositionedDataLabel): Box {
+  const width = label.block?.width ?? 0, height = label.block?.height ?? label.fontSize * LINE_HEIGHT_RATIO
+  const x0 = label.anchor === 'start' ? label.x : label.anchor === 'end' ? label.x - width : label.x - width / 2
+  const y0 = label.dominantBaseline === 'hanging' ? label.y : label.dominantBaseline === 'middle' ? label.y - height / 2 : label.y - height
+  return { x0, y0, x1: x0 + width, y1: y0 + height }
+}
+
+/**
+ * A value label that a line series crosses slides along its bar's value
+ * axis, away from the value end: inside, deeper into the bar while it stays
+ * within it; outside, farther from the bar while it stays in the plot. It
+ * keeps its place where no position along that run is clear.
+ */
+function keepDataLabelOffLines(label: PositionedDataLabel, horizontal: boolean, plotArea: PlotArea, meetsLine: (box: Box) => boolean): void {
+  if (!meetsLine(dataLabelBox(label))) return
+  const box = dataLabelBox(label), bar = label.bar
+  // The direction the label moves: from the value end into the bar when
+  // inside, out of it when outside.
+  const valueAtMax = horizontal ? box.x0 + box.x1 > 2 * bar.x + bar.width : box.y0 + box.y1 < 2 * bar.y + bar.height
+  const sign = (label.placement === 'inside') === valueAtMax ? (horizontal ? -1 : 1) : (horizontal ? 1 : -1)
+  const [low, high] = label.placement === 'inside'
+    ? (horizontal ? [bar.x + DATA_LABEL_GAP, bar.x + bar.width - DATA_LABEL_GAP] : [bar.y + DATA_LABEL_GAP, bar.y + bar.height - DATA_LABEL_GAP])
+    : (horizontal ? [plotArea.x, plotArea.x + plotArea.width] : [plotArea.y, plotArea.y + plotArea.height])
+  for (let shift = 2; ; shift += 2) {
+    const moved = horizontal ? { ...box, x0: box.x0 + sign * shift, x1: box.x1 + sign * shift } : { ...box, y0: box.y0 + sign * shift, y1: box.y1 + sign * shift }
+    const [start, end] = horizontal ? [moved.x0, moved.x1] : [moved.y0, moved.y1]
+    if (start < low || end > high) return
+    if (meetsLine(moved)) continue
+    if (horizontal) label.x += sign * shift
+    else label.y += sign * shift
+    return
+  }
+}
 
 /**
  * Value labels share one font size, fitted across the bars only (a vertical

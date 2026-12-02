@@ -283,6 +283,15 @@ inner ||--|| ext : links`,
       expect(positioned.groups.map(group => [group.id, group.parentId])).toEqual(model.groups.map(group => [group.id, group.parentId]))
       expect(positioned.relationships.map(relation => [relation.entity1, relation.entity2, relation.label])).toEqual(model.relationships.map(relation => [relation.entity1, relation.entity2, relation.label]))
       const byId = new Map([...positioned.entities, ...positioned.groups].map(box => [box.id, box]))
+      // A frame ELK never saw keeps each non-member card or frame a sibling
+      // gap away, so nothing outside a group reads as attached to it.
+      const parentOf = new Map<string, string | undefined>([...positioned.entities.map(entity => [entity.id, entity.groupId] as const), ...positioned.groups.map(group => [group.id, group.parentId] as const)])
+      const within = (group: string, id: string): boolean => { for (let at = parentOf.get(id); at !== undefined; at = parentOf.get(at)) if (at === group) return true; return false }
+      for (const frame of positioned.groups) for (const other of [...positioned.entities, ...positioned.groups]) {
+        if (other.id === frame.id || within(frame.id, other.id) || within(other.id, frame.id)) continue
+        const gap = Math.max(other.x - frame.x - frame.width, frame.x - other.x - other.width, other.y - frame.y - frame.height, frame.y - other.y - other.height)
+        expect({ frame: frame.id, other: other.id, clear: gap >= 20 - 0.01 }).toEqual({ frame: frame.id, other: other.id, clear: true })
+      }
       const routeObstacles = [...positioned.entities.map(box => ({ box, header: false })), ...positioned.groups.map(group => ({ box: { ...group, height: group.headerHeight }, header: true }))]
       const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
       const labelBoxes: { x: number; y: number; width: number; height: number }[] = []
@@ -334,6 +343,31 @@ inner ||--|| ext : links`,
       if (model.groups.some(group => group.id === 'B1')) {
         expect(byId.get('I1')!.x).toBeGreaterThan(byId.get('F1')!.x)
         expect(byId.get('I2')!.y).toBeGreaterThan(byId.get('F2')!.y)
+      }
+      // Facing frames meet with one straight segment; a frame's relationship
+      // to a card in another group enters that group rather than skirting
+      // its frame, and no relationship crosses another (official ER #18).
+      for (const relationship of positioned.relationships) {
+        const a = positioned.groups.find(group => group.id === relationship.entity1), b = positioned.groups.find(group => group.id === relationship.entity2)
+        if (!a || !b || within(a.id, b.id) || within(b.id, a.id)) continue
+        const shared = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+        if (shared >= 24 && (a.x + a.width <= b.x || b.x + b.width <= a.x)) expect({ relationship: relationship.label, points: relationship.points.length }).toEqual({ relationship: relationship.label, points: 2 })
+      }
+      const segments = positioned.relationships.map(relationship => relationship.points.slice(1).map((point, i) => [relationship.points[i]!, point] as const))
+      const crossings = segments.flatMap((own, i) => segments.slice(i + 1).flatMap(other => own.flatMap(([p, q]) => other.filter(([r, t]) => {
+        const vertical = p.x === q.x, otherVertical = r.x === t.x
+        if (vertical === otherVertical) return false
+        const [v0, v1, h0, h1] = vertical ? [p, q, r, t] : [r, t, p, q]
+        return v0.x > Math.min(h0.x, h1.x) + 0.5 && v0.x < Math.max(h0.x, h1.x) - 0.5 && h0.y > Math.min(v0.y, v1.y) + 0.5 && h0.y < Math.max(v0.y, v1.y) - 0.5
+      }))))
+      if (name === 'relationships between neighboring group frames') {
+        expect(crossings).toEqual([])
+        const entry = positioned.relationships.find(relationship => relationship.entity2 === 'C2' && relationship.entity1 === 'title2')!, home = byId.get('title3')!
+        for (const [p, q] of entry.points.slice(1).map((point, i) => [entry.points[i]!, point] as const)) {
+          const outside = Math.max(p.x, q.x) < home.x || Math.min(p.x, q.x) > home.x + home.width || Math.max(p.y, q.y) < home.y || Math.min(p.y, q.y) > home.y + home.height
+          const skirting = outside && (p.y === q.y ? Math.min(Math.abs(p.y - home.y), Math.abs(p.y - home.y - home.height)) < 20 : Math.min(Math.abs(p.x - home.x), Math.abs(p.x - home.x - home.width)) < 20)
+          expect(skirting).toBe(false)
+        }
       }
       if (name === 'different descendant frame lanes') {
         expect(new Set(positioned.relationships.map(relation => JSON.stringify(relation.points[0]))).size).toBe(2)

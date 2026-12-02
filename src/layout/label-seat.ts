@@ -8,7 +8,7 @@
 // leaving a shared trunk ranks a seat on its own run before one beside it.
 
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { labelEndpointClearance, labelHaloExtension, pillRect } from '../shared/edge-label-geometry.ts'
+import { captionCentredOnRun, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloRect, pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -24,6 +24,24 @@ export type LabelPaintRect = { x: number; y: number; w: number; h: number }
 /** Match renderEdgeLabel's opaque halo, including thick-edge paint. */
 export function labelHaloPadding(edge: PositionedEdge, style: LabelMetricsStyle): number {
   return labelHaloExtension(edge, style.lineWidth ?? 1)
+}
+
+/** Whether `edge`'s caption at `point` would knock out part of another
+ * visible edge's line: its halo reaches that line's stroke. */
+export function captionMasksLine(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
+  const pill = pillRect(point.x, point.y, edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)), halo = labelHaloPadding(edge, style)
+  return edges.some(other => {
+    if (other === edge || other.style === 'invisible') return false
+    const knockout = labelHaloRect(pill, halo + edgeStrokeWidth(other, style.lineWidth ?? 1) / 2)
+    return other.points.some((p, i) => i > 0 && segmentEntersLabelRect(other.points[i - 1]!, p, knockout))
+  })
+}
+
+/** A caption seated beside its run (not on it) may not knock out another
+ * line: beside its own line, it would read as naming that one too. */
+export function besideSeatMasks(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
+  const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
+  return !captionCentredOnRun(point, block, edge.points) && captionMasksLine(edge, point, edges, style)
 }
 
 /** Owned label-only passes leave routes fixed. Reentrant host measurement

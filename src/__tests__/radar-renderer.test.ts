@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../agent/index.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import { knownStyles } from '../scene/style-registry.ts'
+import { hexToOklch } from '../shared/perceptual-color.ts'
 
 const BASIC = 'radar-beta\n  title Skills\n  axis speed["Speed"], power["Power"], range["Range"]\n  curve now["Current"]{4, 3, 5}\n  curve goal["Target"]{5, 5, 4}\n  max 5'
 
@@ -101,5 +104,40 @@ describe('radar SVG renderer', () => {
     expect(svg).toContain('--bg:#282a36') // dracula's page
     expect((svg.match(/data-id="curve:/g) ?? []).length).toBe(2)
     expect(svg).not.toMatch(/NaN|Infinity/)
+  })
+})
+
+// The official radar examples drew no value scale (only axis names, legend and
+// title), and #1's four series were near-identical blues (black beside a
+// near-black navy in hand-drawn): the small categorical ladder varies shade,
+// not hue, and overlapping translucent areas need hue.
+describe('radar official examples', () => {
+  const examples = extractOfficialCorpus().filter(fence => fence.family === 'radar')
+  test('every official example labels its graticule values unless tickLabels is false', () => {
+    expect(examples.length).toBeGreaterThanOrEqual(3)
+    for (const { id, source } of examples) {
+      const svg = renderMermaidSVG(source)
+      const rings = (svg.match(/class="radar-ring/g) ?? []).length
+      const labels = [...svg.matchAll(/class="radar-tick-label"[^>]*>([^<]+)</g)].map(match => match[1]!)
+      expect({ id, labelled: labels.length > 0 && labels.length <= rings && labels.every(text => /^-?[\d.,]+$/.test(text)) }).toEqual({ id, labelled: true })
+    }
+    const off = renderMermaidSVG(`---\nconfig:\n  radar:\n    tickLabels: false\n---\n${examples.find(example => !example.source.trimStart().startsWith('---'))!.source}`)
+    expect(off).not.toContain('radar-tick-label')
+  })
+
+  test('peer series differ in hue, or in lightness beside a neutral, in every look; authored colors stay exact', () => {
+    for (const { id, source } of examples) for (const style of [undefined, ...knownStyles()]) {
+      const svg = renderMermaidSVG(source, style ? { style: [style] } : {})
+      const fills = [...svg.matchAll(/class="radar-area"[^>]*fill="(#[0-9a-fA-F]{6})"/g)].map(match => match[1]!)
+      for (const [i, a] of fills.entries()) for (const b of fills.slice(i + 1)) {
+        const p = hexToOklch(a)!, q = hexToOklch(b)!
+        const hue = Math.min(Math.abs(p.h - q.h), 360 - Math.abs(p.h - q.h))
+        const distinct = p.C >= 0.05 && q.C >= 0.05 ? hue >= 40 : Math.abs(p.L - q.L) >= 0.2
+        expect({ id, style, pair: [a, b], distinct }).toEqual({ id, style, pair: [a, b], distinct: true })
+      }
+    }
+    const authored = renderMermaidSVG(`---\nconfig:\n  themeVariables:\n    cScale0: "#123456"\n    cScale2: "#abcdef"\n---\n${examples.find(example => (example.source.match(/curve /g) ?? []).length >= 3)!.source}`)
+    const fills = [...authored.matchAll(/class="radar-area"[^>]*fill="([^"]+)"/g)].map(match => match[1]!.toLowerCase())
+    expect([fills[0], fills[2]]).toEqual(['#123456', '#abcdef'])
   })
 })

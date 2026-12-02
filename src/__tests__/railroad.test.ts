@@ -4,7 +4,7 @@ import { parseRailroad } from '../railroad/parser.ts'
 import { renderRailroad } from '../railroad/source.ts'
 import { layoutRailroad } from '../railroad/layout.ts'
 import { mutateRailroad, parseRailroadBody } from '../agent/railroad-body.ts'
-import { knownStyles, renderMermaidSVG } from '../index.ts'
+import { knownStyles, renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -145,6 +145,70 @@ test.each(grammars)('Railroad %s batches rails without losing contours or joinin
     expect(rail.owner).toEqual({ id: part.id, role: 'group' })
     expect(rail.identity).toBeUndefined()
   }
+})
+
+// railroad.md#12 drew `!Keyword` as two boxes on the track, "lookahead !" then
+// "Keyword", which reads as Keyword being consumed. A predicate consumes
+// nothing: the track runs straight past, and the tested expression hangs
+// below it in a dashed frame named by what it asserts.
+test.each([
+  ['!', 'railroad-peg-beta\ntitle "Identifiers (keywords excluded)"\n\nIdentifier <- !Keyword Letter Letter* ;\nKeyword <- "if" / "else" / "while" ;\nLetter <- "a" / "b" / "c" / "_" ;', 'not followed by'],
+  ['&', 'railroad-peg-beta\nIdentifier <- &Keyword Letter Letter* ;', 'followed by'],
+] as const)('a PEG %s predicate tests its expression off the consuming track', (_operator, source, assertion) => {
+  const chart = layoutRailroad(parseRailroad(source)), rule = chart.rules[0]!
+  const leaves = chart.labels.filter(label => label.ruleId === rule.id && label.kind !== 'annotation')
+  expect(leaves.map(label => label.block.text)).toEqual(['Keyword', 'Letter', 'Letter'])
+  const [tested, consumed] = leaves as [typeof leaves[number], typeof leaves[number]], trackY = consumed.y + consumed.height / 2
+  expect(tested.y, 'the tested expression sits below the track').toBeGreaterThan(trackY)
+  expect(chart.tracks.some(track => track.ruleId === rule.id && track.points.every(point => point.y === trackY)
+    && Math.min(...track.points.map(point => point.x)) <= tested.x && Math.max(...track.points.map(point => point.x)) >= tested.x + tested.width), 'the track runs straight past it').toBe(true)
+  const frames = chart.frames.filter(frame => frame.ruleId === rule.id)
+  expect(frames).toHaveLength(1)
+  const frame = frames[0]!, annotation = chart.labels.find(label => label.ruleId === rule.id && label.kind === 'annotation' && label.block.text === assertion)!
+  for (const box of [tested, annotation]) {
+    expect(box.x >= frame.x && box.x + box.width <= frame.x + frame.width && box.y >= frame.y && box.y + box.height <= frame.y + frame.height, `${box.block.text} inside the frame`).toBe(true)
+  }
+  expect([frame.tap.y, frame.tap.x > frame.x && frame.tap.x < frame.x + frame.width]).toEqual([trackY, true])
+  const svg = renderMermaidSVG(source)
+  expect(scanSvgStartTags(svg).some(tag => tag.attributes.some(a => a.name === 'stroke-dasharray') && tag.attributes.some(a => a.name === 'd'))).toBe(true)
+  expect(svg).not.toContain('lookahead')
+  const terminal = renderMermaidASCII(source, { colorMode: 'none' })
+  expect(terminal).toContain(`${assertion} (lookahead, consumes nothing)`)
+  expect(terminal).not.toMatch(/lookahead [!&]/)
+})
+
+// An EBNF exception `name - keyword` drew three boxes on the track, "name",
+// "except", "keyword", which reads as all three being consumed in turn. The
+// base stays on the track; the excluded expression hangs below it in the
+// predicate's dashed frame, annotated "except", and is never travelled.
+test('an EBNF exception tests its excluded expression off the consuming track', () => {
+  const chart = layoutRailroad(parseRailroad(grammars[1][1])), rule = chart.rules[1]!
+  const leaves = chart.labels.filter(label => label.ruleId === rule.id && label.kind !== 'annotation')
+  expect(leaves.map(label => label.block.text)).toEqual(['name', 'keyword'])
+  const [base, excluded] = leaves as [typeof leaves[number], typeof leaves[number]], trackY = base.y + base.height / 2
+  expect(excluded.y, 'the excluded expression sits below the base').toBeGreaterThanOrEqual(base.y + base.height)
+  expect(chart.tracks.filter(track => track.ruleId === rule.id && track.points.some(point => point.y === trackY)).every(track => track.points.every(point => point.y === trackY)), 'the track only runs along the base').toBe(true)
+  const frames = chart.frames.filter(frame => frame.ruleId === rule.id)
+  expect(frames).toHaveLength(1)
+  const frame = frames[0]!, annotation = chart.labels.find(label => label.ruleId === rule.id && label.kind === 'annotation')!
+  expect(annotation.block.text).toBe('except')
+  for (const box of [excluded, annotation]) {
+    expect(box.x >= frame.x && box.x + box.width <= frame.x + frame.width && box.y >= frame.y && box.y + box.height <= frame.y + frame.height, `${box.block.text} inside the frame`).toBe(true)
+  }
+  expect([frame.tap.y, frame.tap.x > base.x && frame.tap.x < base.x + base.width]).toEqual([base.y + base.height, true])
+  expect(renderMermaidASCII(grammars[1][1], { colorMode: 'none' })).toContain('exception (base, excluded expression)')
+})
+
+// railroad.md#2 (`"Hello" " " "World"`) and #10 drew the space terminal as an
+// empty pill. Blanks show visibly; the authored value is unchanged.
+test.each([
+  ['railroad-ebnf-beta\ngreeting = "Hello" " " "World" ;', '␣'],
+  ['railroad-ebnf-beta\nindent = "  " | "x" ;', '␣␣'],
+] as const)('a terminal of blanks shows them visibly: %s', (source, shown) => {
+  const body = parseRailroad(source), texts = layoutRailroad(body).labels.filter(label => label.kind === 'terminal').map(label => label.block.text)
+  expect(texts).toContain(shown)
+  expect(texts.every(text => text.trim() !== '')).toBe(true)
+  expect(parseRailroad(renderRailroad(body))).toEqual(body)
 })
 
 test('Railroad structural edits reject cycles, malformed input is preserved, and repeated rule names remain distinct', () => {

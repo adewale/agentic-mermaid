@@ -5,7 +5,7 @@ import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as
 import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
-import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
+import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
 import { layoutMindmap } from '../mindmap/layout.ts'
 import { lowerMindmapScene } from '../mindmap/renderer.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
@@ -18,6 +18,7 @@ import { connectorUnitTangent } from '../scene/connector-geometry.ts'
 import { expectNearLinearGrowth } from './helpers/complexity.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 const MINDMAP = `mindmap
   accTitle: Product map
@@ -534,6 +535,97 @@ describe('GitGraph full-family citizenship', () => {
       }
       expect({ direction, rotated: angle !== 0, inside: box.minX >= 0 && box.minY >= 0 && box.maxX <= canvasW! && box.maxY <= canvasH! }).toEqual({ direction, rotated: direction === 'LR', inside: true })
     }
+  })
+
+  // A turned commit label's pill was centred under its commit, so a long one
+  // (official gitgraph.md#9's "cherry-picked MERGE into release") ran back
+  // across its rail and over its commit. Measured on the rendered SVG of
+  // every official LR example: no turned pill reaches a branch rail or a
+  // commit mark.
+  test('turned commit labels start beside their commit, clear of every rail and commit mark', () => {
+    const findings: string[] = []
+    for (const diagram of officialDiagrams().filter(d => d.id.startsWith('official/gitgraph:'))) {
+      const svg = renderMermaidSVG(diagram.source)
+      const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+      const rails = [...svg.matchAll(/<line class="git-branch-line"[^>]*>/g)].map(([tag]) => ({ x1: num(tag, 'x1'), y1: num(tag, 'y1'), x2: num(tag, 'x2'), y2: num(tag, 'y2'), reach: num(tag, 'stroke-width') / 2 }))
+      // Each commit mark as its centre and reach: the farthest point of its
+      // first shape (circle radius, rect corner or polygon vertex) plus half its outline.
+      const marks = [...svg.matchAll(/<g class="git-commit[^"]*" data-id="([^"]+)"[^>]*>\s*(<[^>]+>)/g)].map(([, id, tag]) => {
+        const outline = num(tag!, 'stroke-width') / 2
+        if (tag!.startsWith('<circle')) return { id: id!, x: num(tag!, 'cx'), y: num(tag!, 'cy'), reach: num(tag!, 'r') + outline }
+        const points = tag!.startsWith('<rect')
+          ? [[num(tag!, 'x'), num(tag!, 'y')], [num(tag!, 'x') + num(tag!, 'width'), num(tag!, 'y') + num(tag!, 'height')]]
+          : tag!.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => pair.split(',').map(Number))
+        const x = points.reduce((sum, [px]) => sum + px!, 0) / points.length, y = points.reduce((sum, [, py]) => sum + py!, 0) / points.length
+        return { id: id!, x, y, reach: Math.max(...points.map(([px, py]) => Math.hypot(px! - x, py! - y))) + outline }
+      })
+      for (const [tag] of svg.matchAll(/<rect class="git-commit-label-background"[^>]*transform="rotate\([^"]+\)"[^>]*>/g)) {
+        const [angle, cx, cy] = tag.match(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/)!.slice(1).map(Number)
+        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(name => num(tag, name))
+        const t = (angle! * Math.PI) / 180
+        // Sample the pill's area, turned about its anchor.
+        const samples = Array.from({ length: 41 * 9 }, (_, k) => {
+          const u = x! + (w! * (k % 41)) / 40 - cx!, v = y! + (h! * Math.floor(k / 41)) / 8 - cy!
+          return { px: cx! + u * Math.cos(t) - v * Math.sin(t), py: cy! + u * Math.sin(t) + v * Math.cos(t) }
+        })
+        const label = `${diagram.id.replace(/.*#/, '#')} pill at ${cx},${cy}`
+        for (const rail of rails) {
+          const onRail = samples.some(({ px, py }) => px >= rail.x1 && px <= rail.x2 && Math.abs(py - rail.y1) <= rail.reach)
+          if (onRail) findings.push(`${label} over the rail at y=${rail.y1}`)
+        }
+        for (const mark of marks) if (samples.some(({ px, py }) => Math.hypot(px - mark.x, py - mark.y) <= mark.reach)) findings.push(`${label} over commit ${mark.id}`)
+      }
+    }
+    expect(findings).toEqual([])
+  })
+
+  // A connector leaving a commit bends 14-36px beside it, where the turned
+  // label runs down and away; such a label runs down and back instead when
+  // that side is free. In these official examples every turned pill crossed
+  // by its usual side's connector has a free side: no pill touches a
+  // connector or another pill.
+  test.each(['#0', '#8', '#17', '#20'])('official gitgraph.md%s: turned commit labels keep clear of connectors and each other', id => {
+    const svg = renderMermaidSVG(officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source)
+    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+    const segments = [...svg.matchAll(/<polyline class="git-edge[^"]*" points="([^"]+)"[^>]*stroke-width="([\d.]+)"/g)].flatMap(([, points, width]) => {
+      const p = points!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+      return p.slice(1).map((b, i) => ({ a: p[i]!, b, reach: Number(width) / 2 }))
+    })
+    const pills = [...svg.matchAll(/<rect class="git-commit-label-background"[^>]*transform="rotate\([^"]+\)"[^>]*>/g)].map(([tag]) => {
+      const [angle, cx, cy] = tag.match(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/)!.slice(1).map(Number)
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(name => num(tag, name))
+      const t = (angle! * Math.PI) / 180, turn = (u: number, v: number) => [cx! + u * Math.cos(t) - v * Math.sin(t), cy! + u * Math.sin(t) + v * Math.cos(t)] as const
+      // Sampled area, and the corners in the pill's own frame for containment.
+      const samples = Array.from({ length: 41 * 9 }, (_, k) => turn(x! + (w! * (k % 41)) / 40 - cx!, y! + (h! * Math.floor(k / 41)) / 8 - cy!))
+      const contains = ([px, py]: readonly [number, number]) => {
+        const u = (px - cx!) * Math.cos(t) + (py - cy!) * Math.sin(t) + cx!, v = -(px - cx!) * Math.sin(t) + (py - cy!) * Math.cos(t) + cy!
+        return u > x! && u < x! + w! && v > y! && v < y! + h!
+      }
+      return { at: `${cx},${cy}`, samples, contains }
+    })
+    expect(pills.length).toBeGreaterThan(0)
+    const near = ({ a, b, reach }: (typeof segments)[number], [px, py]: readonly [number, number]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], length = dx * dx + dy * dy, s = length ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / length)) : 0
+      return Math.hypot(px - a[0] - s * dx, py - a[1] - s * dy) <= reach
+    }
+    const findings = pills.flatMap((pill, i) => [
+      ...(segments.some(segment => pill.samples.some(point => near(segment, point))) ? [`pill at ${pill.at} over a connector`] : []),
+      ...pills.slice(i + 1).filter(other => other.samples.some(pill.contains)).map(other => `pill at ${pill.at} over pill at ${other.at}`),
+    ])
+    expect(findings).toEqual([])
+  })
+
+  // Paint certification proves turned text and pills clear of later artwork
+  // by their exact outlines. A label turned back keeps its outline clear: of
+  // the branch label beside the first commit (#9), of a long label's text on
+  // a lower lane (#11), and of the previous commit's turned label (#27). The
+  // second turned-back label of #11, #27 and #28 was kept on its connector's
+  // side while proof used axis-aligned boxes, which overlapped a neighbour.
+  test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
+    const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
+    const rendered = renderMermaidSVGWithReceipt(source)
+    expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 
   test('supports typed replay mutations and property edits without exposing mutable history', () => {

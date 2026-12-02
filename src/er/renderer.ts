@@ -13,6 +13,7 @@ import { ER_STYLE_DEFAULTS, erCommentColumnWidth, erCommentText } from './layout
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { breakLineTags, escapeAttr, escapeDisplayAttr, escapeXml as escapeXmlUtil } from '../multiline-utils.ts'
 import { sanitizeDisplayLines } from '../shared/text-controls.ts'
+import { escapeRelationshipKeyPart } from '../shared/relationship-key.ts'
 import { topRoundedRectPath } from '../scene/svg-writer.ts'
 import type { MarkAttributes, MarkPaint, SceneOwner } from '../scene/ir.ts'
 import { hashId } from '../scene/seed.ts'
@@ -117,7 +118,7 @@ export function lowerErDrawing<T>(
   const groupIds = new Set(diagram.groups.map(group => group.id))
   const endpointOwner = (id: string): SceneOwner => ({ id, role: groupIds.has(id) ? 'group' : 'entity' })
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = lineOccurrence.get(pairKey) ?? 0
     lineOccurrence.set(pairKey, k + 1)
     parts.push(renderRelationshipLine(marks, rel, style, resolved.styleFace, `rel:${pairKey}#${k}`, endpointOwner))
@@ -131,10 +132,10 @@ export function lowerErDrawing<T>(
   // 3. Cardinality markers at relationship endpoints
   const cardOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = cardOccurrence.get(pairKey) ?? 0
     cardOccurrence.set(pairKey, k + 1)
-    parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`))
+    parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`, `rel:${pairKey}#${k}`))
   }
 
   // 4. Relationship labels — positions are collision-separated first: two
@@ -144,15 +145,21 @@ export function lowerErDrawing<T>(
   const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, resolved.styleFace)
   const labelOccurrence = new Map<string, number>()
   for (const rel of diagram.relationships) {
-    const pairKey = `${rel.entity1}-${rel.entity2}`
+    const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, labelPos.get(rel)))
+    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(rel)))
   }
 
   parts.push(marks.documentClose())
 
   return { family: 'er', width: diagram.width, height: diagram.height, colors, transparent, parts }
+}
+
+/** `A-B`, with each name's own delimiters percent-escaped (`%` too), so
+ * `"A-B"`/`C` and `A`/`"B-C"` never share a key and plain names keep theirs. */
+function relationshipPairKey(rel: PositionedErRelationship): string {
+  return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
 function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle): T {
@@ -510,6 +517,7 @@ function renderRelationshipLabel<T>(
   style: ResolvedRenderStyle,
   styleFace: Readonly<InternalStyleFace> | undefined,
   sceneId: string,
+  relationshipId: string,
   at?: { x: number; y: number },
 ): T[] {
   if (!rel.label || rel.points.length < 2) {
@@ -523,10 +531,14 @@ function renderRelationshipLabel<T>(
   const metrics = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
   const displayLabel = metrics.text
 
+  // The pill and its text sit in one group that names the relationship they
+  // label, so each resolves to it through its nearest `data-id`.
+  const owner: SceneOwner = { id: sceneId, role: 'label' }
   // Background pill for readability
   const pill = marks.shape({
     id: `${sceneId}:bg`,
     role: 'chrome',
+    owner,
     geometry: erLabelPillGeometry(metrics, mid),
     paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '0.5' },
     channels,
@@ -536,6 +548,7 @@ function renderRelationshipLabel<T>(
   const label = marks.text({
     id: sceneId,
     role: 'label',
+    owner,
     text: displayLabel, block: metrics,
     x: mid.x,
     y: mid.y,
@@ -545,7 +558,15 @@ function renderRelationshipLabel<T>(
     channels,
   })
 
-  return [pill, label]
+  return [marks.group({
+    id: `${sceneId}:group`,
+    role: 'label',
+    owner: { id: relationshipId, role: 'relationship' },
+    open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-role="label">`,
+    close: '</g>',
+    channels,
+    children: [{ indent: 2, node: pill }, { indent: 2, node: label }],
+  })]
 }
 
 /**
@@ -558,7 +579,7 @@ function renderRelationshipLabel<T>(
  *   'many':      ─│<─  (one tick + crow's foot: one or more)
  *   'zero-many': ─o<─  (circle + crow's foot)
  */
-function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string): T[] {
+function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string, relationshipId: string): T[] {
   if (rel.points.length < 2) {
     // Old renderer pushed '' for degenerate relationships — keep the empty
     // slot (a compound shape with no children writes '').
@@ -579,14 +600,16 @@ function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelatio
   const pN1 = rel.points[rel.points.length - 2]!
 
   return [
-    crowsFootMark(marks, p1, p2, rel.cardinality1, style, `${sceneId}:1`),
-    crowsFootMark(marks, pN, pN1, rel.cardinality2, style, `${sceneId}:2`),
+    crowsFootMark(marks, p1, p2, rel.cardinality1, style, `${sceneId}:1`, relationshipId, 'start', rel.entity1),
+    crowsFootMark(marks, pN, pN1, rel.cardinality2, style, `${sceneId}:2`, relationshipId, 'end', rel.entity2),
   ]
 }
 
-/** Build the shape mark for one crow's foot glyph from its pieces. The glyph
- * is stroked; a zero-minimum circle also fills with the page background, so
- * then each piece carries its own paint. */
+/** Build one crow's foot glyph from its pieces. The glyph is stroked; a
+ * zero-minimum circle also fills with the page background, so then each piece
+ * carries its own paint. The glyph's identity goes on a group around all of
+ * its pieces, which names the relationship and endpoint it belongs to: every
+ * line and circle resolves to this glyph through its nearest `data-id`. */
 function crowsFootMark<T>(
   marks: DrawingFactory<T>,
   point: { x: number; y: number },
@@ -594,19 +617,33 @@ function crowsFootMark<T>(
   cardinality: Cardinality,
   style: ResolvedRenderStyle,
   sceneId: string,
+  relationshipId: string,
+  end: 'start' | 'end',
+  endpoint: string,
 ): T {
   const paint: MarkPaint = {
     stroke: style.edgeStrokeColor ?? 'var(--_line)',
     strokeWidth: String(style.lineWidth + 0.25),
   }
   const pieces = erCardinalityPieces(point, toward, cardinality, paint)
-  return marks.shape({
-    id: sceneId,
+  const glyph: SceneOwner = { id: sceneId, role: 'cardinality' }
+  return marks.group({
+    id: `${sceneId}:glyph`,
     role: 'cardinality',
-    geometry: { kind: 'compound', children: pieces.map(p => p.geometry) },
-    paint,
-    ...(pieces.some(p => p.paint !== paint) ? { childPaints: pieces.map(p => p.paint) } : {}),
+    owner: { id: relationshipId, role: 'relationship' },
+    open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-end="${end}" data-endpoint="${escapeAttr(endpoint)}">`,
+    close: '</g>',
     channels: { category: cardinality },
+    children: [{ indent: 2, node: marks.shape({
+      id: sceneId,
+      role: 'cardinality',
+      identity: false,
+      owner: glyph,
+      geometry: { kind: 'compound', children: pieces.map(p => p.geometry) },
+      paint,
+      ...(pieces.some(p => p.paint !== paint) ? { childPaints: pieces.map(p => p.paint) } : {}),
+      channels: { category: cardinality },
+    }) }],
   })
 }
 

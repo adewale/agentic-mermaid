@@ -13,7 +13,9 @@ import { layoutGantt, resolveTicks, GANTT_MAX_TICKS, packCompactLanes } from '..
 import type { EpochMs } from '../gantt/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../render-contract.ts'
+import { knownStyles } from '../scene/style-registry.ts'
 
 function layoutOf(src: string, options: Parameters<typeof layoutGantt>[2] = {}) {
   const n = normalizeMermaidSource(src)
@@ -152,6 +154,79 @@ gantt
         expect(bars[i]!.x).toBeGreaterThanOrEqual(bars[i - 1]!.x + bars[i - 1]!.w - 0.01)
       }
     }
+  })
+
+  // What each task draws, read from the SVG: bar rects and milestone diamonds.
+  function drawnTaskMarks(svg: string) {
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
+    return [
+      ...[...svg.matchAll(/<rect class="gantt-bar[^>]*>/g)].map(([tag]) => ({ x: number(tag, 'x'), y: number(tag, 'y'), w: number(tag, 'width'), h: number(tag, 'height') })),
+      ...[...svg.matchAll(/<path class="gantt-milestone[^"]*"[^>]* d="M ([\d.]+) ([\d.]+) L ([\d.]+) [\d.]+ L [\d.]+ ([\d.]+) L ([\d.]+)/g)].map(m => {
+        const [top, right, bottom, left] = [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])]
+        return { x: left, y: top, w: right - left, h: bottom - top }
+      }),
+    ]
+  }
+
+  // Lanes share a row only when what their tasks draw is disjoint: a
+  // milestone's diamond overhangs its instant by barHeight/2, so a milestone
+  // that touches a bar in time still collides with it on the page (probe).
+  test('compact lanes keep milestone diamonds off the bars they touch in time', () => {
+    const svg = renderMermaidSVG(`---
+displayMode: compact
+---
+gantt
+  dateFormat YYYY-MM-DD
+  section Release
+    Build :a, 2024-01-01, 5d
+    Ship :milestone, m1, 2024-01-06, 0d
+    Run :b, 2024-01-06, 5d
+`)
+    const marks = drawnTaskMarks(svg)
+    expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
+    const overlapping = marks.flatMap((a, i) => marks.slice(i + 1).filter(b => a.y < b.y + b.h && b.y < a.y + a.h && a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01).map(b => [a, b]))
+    expect(overlapping).toEqual([])
+  })
+
+  // A compact label sits beside its task, so it must clear what the task
+  // draws (a milestone's diamond overhangs its instant), what its row
+  // neighbours draw and their labels, in every look (looks with larger or
+  // uppercased text leave less room beside a bar). Measured on the rendered
+  // marks, not the layout records.
+  const officialCompact = extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#7')!.source
+  test.each([
+    ['the official compact sampler', extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#10')!.source, undefined],
+    ...['default', ...knownStyles()].map(style => [`the official compact example, ${style} look`, officialCompact, style === 'default' ? undefined : style] as const),
+    ['milestones between bars', `---
+displayMode: compact
+---
+gantt
+  dateFormat YYYY-MM-DD
+  section S
+    Build :a, 2024-01-01, 5d
+    Ship :milestone, m1, 2024-01-11, 0d
+    Run :b, 2024-01-16, 5d
+    Gate :milestone, m2, 2024-01-26, 0d
+    Last :c, 2024-01-31, 3d
+`, undefined],
+  ])('compact task labels keep clear of every mark and label in their row: %s', (_case, source, style) => {
+    const svg = renderMermaidSVG(source, style ? { style } : {})
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
+    const marks = drawnTaskMarks(svg)
+    const labels = [...svg.matchAll(/<text[^>]* class="gantt-task-label"[^>]*>([^<]*)/g)].map(([tag, text]) => {
+      const x = number(tag, 'x')
+      const w = number(tag, 'textLength')
+      return { text, y: number(tag, 'y'), left: tag.includes('text-anchor="end"') ? x - w : x, right: tag.includes('text-anchor="end"') ? x : x + w }
+    })
+    expect(labels.length).toBeGreaterThan(2)
+    if (source.includes('milestone,')) expect(marks.some(mark => mark.w === mark.h)).toBe(true) // a diamond was read
+    const crowded = labels.flatMap(label => marks
+      .filter(mark => label.y > mark.y && label.y < mark.y + mark.h)
+      .filter(mark => label.right > mark.x - 4 && label.left < mark.x + mark.w + 4)
+      .map(mark => ({ label: label.text, mark })))
+    expect(crowded).toEqual([])
+    const piled = labels.flatMap((a, i) => labels.slice(i + 1).filter(b => a.y === b.y && a.left < b.right && b.left < a.right).map(b => [a.text, b.text]))
+    expect(piled).toEqual([])
   })
 
   test('standard mode keeps one row per task for the same source', () => {

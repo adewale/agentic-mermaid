@@ -272,3 +272,80 @@ describe('class namespaces — agent layout + verify integration', () => {
     expect(v.ok).toBe(true)
   })
 })
+
+// Official classDiagram #20: a relation from Gateway into a nested namespace
+// hooked round the corner of the namespace's title band and ran along the
+// strip under its title. A route entering a namespace crosses its band edge to
+// edge, vertically, beside the title (graph-group-header.ts), so each
+// `delegates` relation reaches its class without passing under a title.
+describe('class namespaces — routes into a nested namespace', () => {
+  const NESTED = `classDiagram
+    namespace Platform {
+        namespace Auth {
+            class UserService {
+                +login()
+                +logout()
+            }
+        }
+        namespace Data {
+            class Repository {
+                +find()
+                +save()
+            }
+        }
+        class Gateway {
+            +route()
+        }
+    }
+    Gateway --> UserService : delegates
+    Gateway --> Repository : delegates`
+
+  // Official Class #21: flat dotted namespaces whose titles span most of
+  // their member's top face. Each title breaks at its dots, leaving the band
+  // beside it for the route from outside.
+  const DOTTED = `---
+config:
+  class:
+    hierarchicalNamespaces: false
+---
+classDiagram
+    namespace Company.Engineering.Backend {
+        class Developer {
+            +writeCode()
+        }
+    }
+    namespace Company.Engineering.Frontend {
+        class Designer {
+            +createMockup()
+        }
+    }
+    namespace Company {
+        class CEO {
+            +makeDecisions()
+        }
+    }
+    CEO --> Developer : oversees
+    CEO --> Designer : oversees`
+
+  it.each([
+    { name: 'nested namespaces', source: NESTED, groups: ['Platform.Auth', 'Platform.Data'], titles: [] },
+    { name: 'dotted namespace titles', source: DOTTED, groups: ['Company.Engineering.Backend', 'Company.Engineering.Frontend'], titles: [['Company.', 'Engineering.', 'Backend'], ['Company.', 'Engineering.', 'Frontend']] },
+  ])('crosses each entered header band beside its title, never under it ($name)', ({ source, groups, titles }) => {
+    const r = parseMermaid(source)
+    if (!r.ok) throw new Error('parse failed')
+    const layout = layoutMermaid(r.value)
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+    // The drawn header lines, in order.
+    const svg = renderMermaidSVG(source)
+    for (const lines of titles) expect(svg).toMatch(new RegExp(lines.map(line => `>${line.replaceAll('.', '\\.')}</tspan>`).join('<tspan[^>]*')))
+    for (const id of groups) {
+      const group = layout.groups.find(g => g.id === id)!
+      const into = layout.edges.find(edge => group.members.includes(edge.to))!
+      // One vertical run crosses the group's frame top; no run lies level
+      // inside the group above the class it enters.
+      const target = layout.nodes.find(node => node.id === into.to)!
+      const level = into.path.slice(1).filter(([x, y], i) => y === into.path[i]![1] && x !== into.path[i]![0] && y > group.y && y < target.y)
+      expect(level).toEqual([])
+    }
+  })
+})

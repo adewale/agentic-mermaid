@@ -27,6 +27,20 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Added
 
+- PNG output (library, CLI, standalone binary, local and hosted MCP
+  `render_png`) bundles Noto Emoji, a monochrome outline face, as its last
+  fallback, so emoji draw without host fonts instead of as empty boxes. It
+  loads after every other bundled face, so text those faces cover renders
+  unchanged, and the face is subset to map no digit or other text character
+  another bundled face covers, so "12 🎉" keeps Inter's digits. The npm
+  package and the hosted Worker grow by the font's 885,032 bytes (about
+  0.58 MB gzip); the website and browser bundles do not carry it. Emoji
+  sequences the face draws as one glyph (ZWJ sequences such as 👨‍👩‍👧‍👦,
+  keycaps such as 1️⃣ and #️⃣, flags, skin-tone variants) draw whole beside
+  other text, through a private-use alias only the face maps, and no longer
+  warn.
+  PNG receipts' `bundledResources` list the new face.
+
 - The hosted MCP server has a new `preview` tool and its first MCP Apps view.
   `preview` renders and verifies a diagram in one call. Its text result is
   verify's facts `{ ok, family, summary, warnings, checks }` without the
@@ -250,6 +264,26 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Changed
 
+- Native PNG output falls back to installed system fonts automatically, so
+  CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
+  YaHei) instead of as empty boxes. Bundled faces are tried first and decide
+  every character they cover; the renderer loads only the installed files
+  that cover characters no bundled or `fontDirs` face covers, after them, and
+  never resvg's whole system set. A diagram whose text the bundled faces
+  cover therefore loads no system font and keeps identical bytes on every
+  host, and generic families still resolve to bundled Inter.
+  `loadSystemFonts: false` (CLI `--no-system-fonts`, new) keeps the previous
+  bundled-only output and is the setting for golden tests. An explicit
+  `loadSystemFonts: true` (`--system-fonts`) still loads every installed
+  font, so a diagram can name an installed family, with host-dependent output.
+  Runtime provenance lists `'system-fonts'` and `host-dependent` only when a
+  system file was loaded. `PNG_FONT_COVERAGE` warns only for characters that
+  neither the bundled, caller nor installed fonts draw. PNG receipts gain
+  `fonts.systemFonts` (`'fallback'`, `'all'` or `'none'`, from an omitted,
+  `true` or `false` `loadSystemFonts`); `fonts.loadSystemFonts` is now `true`
+  unless it is `'none'`. Portable substrates record `'fallback'`, so native,
+  browser and hosted renders keep sharing one receipt per request.
+
 - The local stdio MCP `execute` tool now reports failures in the same envelope
   as the hosted server: `{ ok: false, error: { code, message }, logs }` instead
   of `{ ok: false, error: "<message>", logs }`. `code` is `EXECUTE_TIMEOUT` when
@@ -286,6 +320,52 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   are unchanged.
 
 ### Fixed
+
+- Text measurement gives an emoji sequence (a keycap such as 1️⃣ or #️⃣, a
+  flag, a ZWJ sequence such as 👨‍👩‍👧‍👦, a skin-tone or tag sequence) the
+  width of one emoji, as the PNG output and colour emoji fonts draw it. A
+  keycap measured as its digit, so a label holding several overflowed its box
+  in SVG and PNG; a family, flag or toned emoji measured as the sum of its
+  components and left a wide empty margin. Monospace text gives a keycap two
+  cells, as the terminal already did. `TEXT_MEASUREMENT_CONTRACT` is now
+  version 5 and records the rule as `emojiSequences`. Text without an emoji
+  sequence measures exactly as before.
+
+- Terminal output gives a tag-sequence emoji such as the flag of Scotland
+  (🏴󠁧󠁢󠁳󠁣󠁴󠁿) two cells. It took one more cell per tag character, eight in
+  all, so the box around it was drawn six cells too wide.
+
+- Text measurement, terminal output and the PNG output share one rule for
+  which grapheme clusters are one emoji (Unicode emoji keycap, flag,
+  modifier, tag and ZWJ sequences), so a cluster is one emoji in all of them
+  or in none. A keycap needs U+FE0F: `#` followed only by the keycap mark
+  (U+20E3) measured and drew as an emoji keycap in SVG and PNG but took one
+  terminal cell; it is now `#` with an enclosing mark everywhere. A joiner
+  after a digit or symbol (`1` U+200D) no longer makes it measure as an
+  emoji, a toned text-style emoji such as ☝🏽 takes two terminal cells (it
+  took three), and a skin-tone modifier after an emoji that takes none (🎉🏽)
+  measures as the two glyphs it draws as.
+
+- `idPrefix` keeps every SVG resource and reference pointing at the same
+  thing. A document that already held both `arrowhead` and `p-arrowhead`
+  came out with two markers named `p-arrowhead` (and `p-p-arrowhead` for an
+  encoded ID), so edges drew the wrong marker; now an ID that already has the
+  prefix keeps its name and a collision gets the next free `-N` suffix that
+  no existing or unresolved reference uses. References written with XML
+  character references, such as `u&#114;l(#a)`, are rewritten, while
+  tag-like text inside CDATA, attribute text and `<style>` comments is left
+  alone.
+
+- Final SVG admission (`applyOutputSecurityPolicy`, `verifySvgDocumentEnvelope`)
+  now rejects documents an XML parser rejects that it used to accept: a
+  non-breaking space, byte-order mark or other non-XML space after the root
+  (a leading byte-order mark is still accepted), `&#X41;`-style references
+  (XML requires a lowercase `x`), qualified attribute names whose local part
+  starts with a digit (`p:1`, `xmlns:1`), and two namespace prefixes that
+  name the same URI once XML decodes it (literal tabs and newlines become
+  spaces, and references are expanded exactly once). An inherited
+  `Object.prototype.styleStart` can no longer make admission accept elements
+  inside `<style>`.
 
 - A typed sequence edit could write source Mermaid 12.2.0 rejects for
   activation balance ("Trying to inactivate an inactive participant"):

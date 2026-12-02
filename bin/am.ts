@@ -9,6 +9,7 @@ import interBold from '../assets/fonts/Inter-Bold.ttf' with { type: 'file' }
 import interMedium from '../assets/fonts/Inter-Medium.ttf' with { type: 'file' }
 import interRegular from '../assets/fonts/Inter-Regular.ttf' with { type: 'file' }
 import interSemiBold from '../assets/fonts/Inter-SemiBold.ttf' with { type: 'file' }
+import notoEmoji from '../assets/fonts/NotoEmoji-Regular.ttf' with { type: 'file' }
 import shareTechMono from '../assets/fonts/ShareTechMono.ttf' with { type: 'file' }
 import { registerEmbeddedFontResourceFiles } from '../src/agent/embedded-font-resources.ts'
 import { dependencyStartupMessage } from './dependency-error.ts'
@@ -33,6 +34,7 @@ registerEmbeddedFontResourceFiles([
   { manifestPath: 'assets/fonts/ShareTechMono.ttf', embeddedPath: bundledFilePath(shareTechMono) },
   { manifestPath: 'assets/fonts/DejaVuSans.ttf', embeddedPath: bundledFilePath(dejaVuSans) },
   { manifestPath: 'assets/fonts/DejaVuSans-Bold.ttf', embeddedPath: bundledFilePath(dejaVuSansBold) },
+  { manifestPath: 'assets/fonts/NotoEmoji-Regular.ttf', embeddedPath: bundledFilePath(notoEmoji) },
   { manifestPath: 'assets/fonts/FONT-LICENSES.md', embeddedPath: bundledFilePath(fontLicenses) },
 ])
 

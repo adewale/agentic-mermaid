@@ -4,12 +4,15 @@ import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { resolveFlowchartRenderOptions, applyFlowchartLabelWrapping } from '../flowchart-config.ts'
 import { flowchartStatementEnds } from '../flowchart-lexer.ts'
+import { flowchartLayoutGraph } from '../flowchart/subgraph-direction.ts'
 import { layoutFlowchartViewport } from '../layout/flowchart-viewport.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseFlowchartRenderSource } from '../parser.ts'
 import { lowerGraphScene } from '../renderer.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
+import { flowchartUsesSwimlaneLayout } from '../swimlane/config.ts'
+import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
 
 /** The flowchart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
@@ -25,10 +28,14 @@ export const FLOWCHART_SVG_HOOKS = {
     renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
   layout: ctx => {
-    const graph = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody))
-    checkAllGraphAuthoredStyles(graph)
-    applyFlowchartLabelWrapping(graph, ctx.renderOptions, ctx.styleFace)
+    const parsed = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody))
+    checkAllGraphAuthoredStyles(parsed)
+    applyFlowchartLabelWrapping(parsed, ctx.renderOptions, ctx.styleFace)
+    const graph = flowchartLayoutGraph(parsed)
     const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
+    // `layout: swimlane` draws the flowchart's top-level subgraphs as lanes,
+    // as Mermaid does; the source stays a flowchart.
+    if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutFlowchartLanes(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
     return layoutResult(ctx.renderOptions.graphLayout?.viewport
       ? layoutFlowchartViewport(graph, ctx.renderOptions, ctx.styleFace, diagramTitle)
       : layoutGraphSync(graph, { ...ctx.renderOptions, styleFace: ctx.styleFace, ...(diagramTitle ? { diagramTitle } : {}) }))

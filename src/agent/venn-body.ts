@@ -1,4 +1,5 @@
 import { ownExistingBodyTitle } from './body-title-meta.ts'
+import { VENN_QUOTED_TITLE } from '../venn/parser.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
 import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
@@ -20,8 +21,15 @@ export function renderVenn(body: VennBody): string {
   validateVenn(body)
   const lines = ['venn-beta']
   appendNativeAccessibilityLines(lines, body)
-  if (body.title !== undefined) lines.push(`title ${writeGrammarText(body.title, '%').replace(/\r/g, '#13;').replace(/\n/g, '#10;')}`)
-  for (const subset of body.subsets) lines.push(`${subset.sets.length === 1 ? 'set' : 'union'} ${subset.sets.map(quoted).join(',')}${subset.label === undefined ? '' : `[${quoted(subset.label)}]`}:${mermaidNumber(subset.size)}`)
+  // The reader takes one pair of wrapping quotes as delimiters, so a title
+  // it would unwrap is written inside one more pair and reads back whole.
+  if (body.title !== undefined) {
+    const title = writeGrammarText(body.title, '%').replace(/\r/g, '#13;').replace(/\n/g, '#10;')
+    lines.push(`title ${VENN_QUOTED_TITLE.test(title) ? `"${title}"` : title}`)
+  }
+  // A size the source did not write stays unwritten, so it reads back as the
+  // default it is; every written size is spelled exactly.
+  for (const subset of body.subsets) lines.push(`${subset.sets.length === 1 ? 'set' : 'union'} ${subset.sets.map(quoted).join(',')}${subset.label === undefined ? '' : `[${quoted(subset.label)}]`}${subset.defaultSize ? '' : `:${mermaidNumber(subset.size)}`}`)
   for (const node of body.textNodes) lines.push(`text ${node.sets.map(quoted).join(',')} ${quoted(node.id)}${node.label === undefined ? '' : `[${quoted(node.label)}]`}`)
   for (const style of body.styles) {
     const values = Object.entries(style.styles)

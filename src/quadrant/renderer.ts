@@ -180,7 +180,8 @@ export function lowerQuadrantDrawing<T>(
         letterSpacing: style.groupLetterSpacing,
         block: region.labelBlock,
         anchor: 'middle',
-        dominantBaseline: 'middle',
+        // The prepared block's own baseline offset centres it on labelY, as
+        // for point labels below; no middle dominant baseline on top of it.
         paint: { fill: style.groupTextColor ?? 'var(--_text-sec)' },
         channels: { category: region.label },
         attributes: { className: 'quadrant-label' },
@@ -240,7 +241,9 @@ export function lowerQuadrantDrawing<T>(
           letterSpacing: style.nodeLetterSpacing,
           block: point.labelBlock,
           anchor: point.labelAnchor,
-          dominantBaseline: 'middle',
+          // The prepared block's own baseline offset centres the line on
+          // labelY, in the box layout placed clear of dividers and points; a
+          // middle dominant baseline on top of it drew the line 0.35em low.
           paint: { fill: style.nodeTextColor ?? 'var(--_text)', stroke: halo, strokeWidth: String(POINT_LABEL_HALO_WIDTH), strokeLinejoin: 'round', paintOrder: 'stroke' },
           attributes: { className: 'quadrant-point-label' },
         },
@@ -308,7 +311,7 @@ export function lowerQuadrantDrawing<T>(
         letterSpacing: style.groupLetterSpacing,
         block: chart.title.block,
         anchor: 'middle',
-        dominantBaseline: 'middle',
+        // Centred on its band by the prepared block's baseline offset alone.
         paint: { fill: style.groupTextColor ?? style.nodeTextColor ?? 'var(--_text)' },
         attributes: { className: 'quadrant-title' },
       },

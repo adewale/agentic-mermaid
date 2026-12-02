@@ -419,8 +419,9 @@ export function measureSequenceMessageSpec(message: Message, style: ResolvedRend
 
 /** A self-message's loop leaves `x1` and returns to `x2` (its lifeline)
  * `loopHeight` below; one that creates its participant leaves the created
- * header's side and returns below the header. */
-export function positionSequenceMessage(message: Message, spec: SequenceMessageGeometrySpec, style: ResolvedRenderStyle, x1: number, x2: number, y: number, loopHeight: number = SEQUENCE_SELF_LOOP.height): PositionedMessage {
+ * header's side and returns below the header. Another message's label is
+ * centred over its shaft, or at `labelX` when the layout moves it. */
+export function positionSequenceMessage(message: Message, spec: SequenceMessageGeometrySpec, style: ResolvedRenderStyle, x1: number, x2: number, y: number, loopHeight: number = SEQUENCE_SELF_LOOP.height, labelX?: number): PositionedMessage {
   const isSelf = message.from === message.to
   // x1/x2 are the lifeline contacts, where a central circle is drawn; the
   // carrier's points stop short of a circle that has a head beside it.
@@ -477,7 +478,7 @@ export function positionSequenceMessage(message: Message, spec: SequenceMessageG
   const minClearanceAboveShaft = Math.max(2.85, style.lineWidth / 2 + 2)
   const labelOffsetAboveArrow = Math.max(10, spec.labelMetrics.height / 2 + minClearanceAboveShaft)
   const labelY = y - labelOffsetAboveArrow
-  const labelPosition = createSequenceLabelGeometry(spec.displayLabel, midX, labelY, 'middle', style.edgeLabelFontSize, style.edgeLabelFontWeight, style.edgeLetterSpacing, spec.block)
+  const labelPosition = createSequenceLabelGeometry(spec.displayLabel, labelX ?? midX, labelY, 'middle', style.edgeLabelFontSize, style.edgeLabelFontWeight, style.edgeLetterSpacing, spec.block)
   const leftPad = x1 <= x2 ? spec.startPad : spec.endPad
   const rightPad = x1 <= x2 ? spec.endPad : spec.startPad
   const minX = Math.min(x1, x2) - leftPad

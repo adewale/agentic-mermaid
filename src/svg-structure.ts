@@ -1,5 +1,5 @@
 import { decodeXML } from 'entities'
-import { inspectSvgOnce } from './svg-inspection-cache.ts'
+import { createSvgInspector } from './svg-inspection-cache.ts'
 import { asciiXmlNameEnd } from './shared/xml-name.ts'
 
 export interface SvgAttributeToken {
@@ -45,12 +45,26 @@ function scanTagEnd(source: string, start: number): number {
   return end + 1
 }
 
+function scanStyleClose(source: string, start: number): number {
+  for (let cursor = source.indexOf('<', start); cursor >= 0; cursor = source.indexOf('<', cursor + 1)) {
+    const comment = source.startsWith('<!--', cursor), cdata = source.startsWith('<![CDATA[', cursor)
+    if (comment || cdata) {
+      const end = source.indexOf(comment ? '-->' : ']]>', cursor + (comment ? 4 : 9))
+      if (end < 0) return -1
+      cursor = end + 2
+    } else if (source.startsWith('</style', cursor) && (source[cursor + 7] === '>' || isWhitespace(source[cursor + 7]))) return cursor
+  }
+  return -1
+}
+
 /** Quote-aware lexical start-tag scan shared by safe SVG post-processors.
  * Final XML admission remains the authority for well-formedness; this scanner
  * only supplies exact attribute/text ranges without ever interpreting text
  * nodes as markup or CSS. */
+const inspectStartTags = createSvgInspector('start-tags', source => scanStartTags(source)!)
+
 export function scanSvgStartTags(source: string): readonly SvgStartTagToken[] {
-  return inspectSvgOnce('start-tags', source, () => scanStartTags(source)!)
+  return inspectStartTags(source)
 }
 
 /** Constructor checks need the first tag's values, not retained token objects. */
@@ -66,6 +80,12 @@ function scanStartTags(source: string, cssRanges?: SvgRange[], styleContexts?: S
   for (let start = source.indexOf('<'); start >= 0; start = source.indexOf('<', start + 1)) {
     if (source.startsWith('<!--', start)) {
       const end = source.indexOf('-->', start + 4)
+      if (end < 0) break
+      start = end + 2
+      continue
+    }
+    if (source.startsWith('<![CDATA[', start)) {
+      const end = source.indexOf(']]>', start + 9)
       if (end < 0) break
       start = end + 2
       continue
@@ -116,7 +136,7 @@ function scanStartTags(source: string, cssRanges?: SvgRange[], styleContexts?: S
     if (tags) tags.push(Object.freeze({ name, start, end, attributes: Object.freeze(attributes!), selfClosing }))
     if (first) return undefined
     if (styleContexts && name === 'style' && !selfClosing) {
-      const close = source.indexOf('</style', end)
+      const close = scanStyleClose(source, end)
       if (close >= 0) {
         const range = { start: end, end: close }
         cssRanges?.push(range)
@@ -233,14 +253,14 @@ export function svgCssText(source: string): string {
 
 export function transformSvgCssValues(
   source: string,
-  transform: (css: string) => string,
+  transform: (css: string, range: SvgRange) => string,
   projection: SvgCssProjection = projectSvgCss(source),
 ): string {
   if (projection.source !== source) throw new Error('SVG CSS projection does not match its source')
   const changes: Replacement[] = []
   for (const range of projection.cssRanges) {
     const original = source.slice(range.start, range.end)
-    const value = transform(original)
+    const value = transform(original, range)
     if (value !== original) changes.push({ start: range.start, end: range.end, value })
   }
   return applyReplacements(source, changes)

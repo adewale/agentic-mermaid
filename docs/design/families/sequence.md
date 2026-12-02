@@ -16,6 +16,17 @@ spec — the layout/renderer live in `src/sequence/`, the agent body in
   `src/agent/op-schema.ts` sequence section and
   `src/__tests__/agent-sequence-ops.test.ts`.
 
+## Box frames
+
+A `box … end` frame spans its member actors and holds what they draw beside
+their lifelines: self-message labels and notes on or over its members (a note
+over actors of one box). No message label, self-message label or note is drawn
+across a frame edge: a message label slides along its message to a spot 4px
+clear of every edge, or the actor gap at the nearest frame boundary widens; a
+frame grown to hold its members' labels and notes keeps 4px clear of the next
+frame and of an unboxed neighbour's header and notes. A note over actors of
+two boxes still spans their boundary.
+
 ## Parallel overlays
 
 `par_over Label … and Other … end` retains a distinct block and typed fragment

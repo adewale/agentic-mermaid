@@ -30,14 +30,23 @@ export function renderErTerminal(text: string, config: AsciiConfig, colorMode?: 
   // cardinalities and line style) draws as a bus when routing relation by
   // relation cannot finish. Buses place each block's sides in facing ranks,
   // which grouped entities do not allow.
-  return renderWithBuses(choose => renderErCells(text, config, colorMode, theme, targetWidth, choose), 12)
+  // The layout margin leaves room for routes above the cards. Rows no route
+  // used are not part of the drawing: lay out again without them.
+  const unused = { top: 0 }
+  const drawn = renderWithBuses(choose => renderErCells(text, config, colorMode, theme, targetWidth, choose, unused), 12)
+  if (!unused.top) return drawn
+  const trim = unused.top
+  try { return renderWithBuses(choose => renderErCells(text, config, colorMode, theme, targetWidth, choose, unused, trim), 12) } catch { return drawn }
 }
 
-function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, targetWidth: number | undefined, choose: BusChoice): TerminalArtifact {
+function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, targetWidth: number | undefined, choose: BusChoice, unused: { top: number }, trim = 0): TerminalArtifact {
   targetWidth ??= config.targetWidth ?? config.maxWidth
   const diagram = parseErDiagram(text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%')))
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const finish = (doc: TerminalDocument): TerminalArtifact => {
+    let top = doc.height
+    doc.forEachCell((_x, y) => { top = Math.min(top, y) })
+    unused.top = top < doc.height ? top : 0
     if (!diagram.title) return terminalArtifact(doc, { colorMode, theme })
     const lines = wrapText(displayText(diagram.title), targetWidth)
     const titled = new TerminalDocument(Math.max(doc.width, ...lines.map(visualWidth)), doc.height ? doc.height + lines.length + 1 : lines.length)
@@ -83,17 +92,57 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
   // With buses, each component's entities take ranks along the flow: an
   // entity without a parent relationship first, each other after its parents.
   const rank = new Map<string, number>()
-  if (buses.length) {
-    const queue = diagram.entities.filter(entity => !relations.some(rel => rel.to === entity.id && rel.from !== entity.id)).map(entity => entity.id)
+  const ranked = !diagram.groups.length
+  if (ranked) {
+    // Longest-path ranks along the relationships, in authored order; one
+    // that would close a cycle is drawn back against the flow instead.
+    const kept = new Map(diagram.entities.map(entity => [entity.id, [] as string[]]))
+    const reaches = (from: string, goal: string): boolean => {
+      const pending = [from], seen = new Set<string>()
+      while (pending.length) {
+        const id = pending.pop()!
+        if (id === goal) return true
+        if (seen.has(id)) continue
+        seen.add(id)
+        pending.push(...kept.get(id) ?? [])
+      }
+      return false
+    }
+    for (const rel of relations) if (rel.from !== rel.to && kept.has(rel.from) && kept.has(rel.to) && !kept.get(rel.from)!.includes(rel.to) && !reaches(rel.to, rel.from)) kept.get(rel.from)!.push(rel.to)
+    const incoming = new Map(diagram.entities.map(entity => [entity.id, 0]))
+    for (const targets of kept.values()) for (const id of targets) incoming.set(id, incoming.get(id)! + 1)
+    const queue = diagram.entities.filter(entity => incoming.get(entity.id) === 0).map(entity => entity.id)
     queue.forEach(id => rank.set(id, 0))
     for (let index = 0; index < queue.length; index++)
-      for (const rel of relations) {
-        const next = rank.get(queue[index]!)! + 1
-        if (rel.from !== queue[index] || rel.to === rel.from || next >= diagram.entities.length || (rank.get(rel.to) ?? -1) >= next) continue
-        rank.set(rel.to, next)
-        queue.push(rel.to)
+      for (const id of kept.get(queue[index]!)!) {
+        rank.set(id, Math.max(rank.get(id) ?? 0, rank.get(queue[index]!)! + 1))
+        incoming.set(id, incoming.get(id)! - 1)
+        if (incoming.get(id) === 0) queue.push(id)
       }
-    for (const entity of diagram.entities) if (!rank.has(entity.id)) rank.set(entity.id, 0)
+  }
+  // Within a rank, cards follow the mean position of their neighbours in the
+  // adjacent rank (two sweeps each way), so related cards face each other and
+  // a relationship does not detour round an unrelated card. A card related to
+  // no card of that rank keeps its place after those that are; source order
+  // breaks ties.
+  const levels = new Map<string, number>()
+  if (ranked) {
+    const ordered = new Map<number, string[]>()
+    for (const entity of diagram.entities) ordered.set(rank.get(entity.id)!, [...(ordered.get(rank.get(entity.id)!) ?? []), entity.id])
+    const depth = Math.max(0, ...rank.values())
+    const sweep = (level: number, reference: number) => {
+      const peers = ordered.get(reference) ?? [], current = ordered.get(level) ?? []
+      const key = new Map(current.map(id => {
+        const positions = [...adjacency.get(id) ?? []].flatMap(other => { const at = peers.indexOf(other); return at < 0 ? [] : [at] })
+        return [id, positions.length ? positions.reduce((sum, at) => sum + at, 0) / positions.length : Infinity] as const
+      }))
+      ordered.set(level, [...current].sort((a, b) => key.get(a)! - key.get(b)!))
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let level = 1; level <= depth; level++) sweep(level, level - 1)
+      for (let level = depth - 1; level >= 0; level--) sweep(level, level + 1)
+    }
+    for (const ids of ordered.values()) ids.forEach((id, index) => levels.set(id, index))
   }
   const placed = new Map<string, PlacedEntity>(), byId = new Map(diagram.entities.map(entity => [entity.id, entity]))
   const labelWidth = Math.max(0, ...relations.flatMap(rel => rel.lines ?? []).map(visualWidth)), labelHeight = Math.max(0, ...relations.map(rel => rel.lines?.length ?? 0))
@@ -103,15 +152,16 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
   let groupFrames: GroupFrame[] = []
   const allocateEntities = () => {
   placed.clear()
-  const horizontalGap = Math.max(8, labelWidth + 4) + channel, verticalGap = Math.max(8, labelHeight + 6) + channel
-  const margin = 4 + channel
-  let componentCross = margin
+  const horizontalGap = Math.max(8, labelWidth + 6) + channel, verticalGap = Math.max(8, labelHeight + 6) + channel
+  const marginX = 4 + channel, marginY = Math.max(0, 4 + channel - trim)
+  const marginAxis = horizontal ? marginX : marginY, marginCross = horizontal ? marginY : marginX
+  let componentCross = marginCross
   for (const component of components) {
-    if (buses.length) {
-      let axis = margin, componentEnd = componentCross
+    if (ranked) {
+      let axis = marginAxis, componentEnd = componentCross
       for (let level = 0; component.some(id => rank.get(id)! >= level); level++) {
         let cross = componentCross, extent = 0
-        for (const id of component.filter(item => rank.get(item) === level)) {
+        for (const id of component.filter(item => rank.get(item) === level).sort((a, b) => levels.get(a)! - levels.get(b)!)) {
           const entity = byId.get(id)!, size = sizes.get(id)!
           placed.set(id, { id, entity, sections: sections.get(id)!, ...size, x: horizontal ? axis : cross, y: horizontal ? cross : axis })
           cross += (horizontal ? size.height + verticalGap : size.width + horizontalGap)
@@ -124,10 +174,10 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
       continue
     }
     const perRow = Math.max(2, Math.ceil(Math.sqrt(component.length)))
-    let axis = margin, cross = componentCross, rowCount = 0, rowExtent = 0, componentEnd = componentCross
+    let axis = marginAxis, cross = componentCross, rowCount = 0, rowExtent = 0, componentEnd = componentCross
     for (const id of component) {
       const entity = byId.get(id)!, size = sizes.get(id)!
-      if (rowCount >= perRow) { cross += rowExtent + (horizontal ? verticalGap : horizontalGap); axis = margin; rowCount = 0; rowExtent = 0 }
+      if (rowCount >= perRow) { cross += rowExtent + (horizontal ? verticalGap : horizontalGap); axis = marginAxis; rowCount = 0; rowExtent = 0 }
       placed.set(id, { id, entity, sections: sections.get(id)!, ...size, x: horizontal ? axis : cross, y: horizontal ? cross : axis })
       axis += (horizontal ? size.width : size.height) + (horizontal ? horizontalGap : verticalGap)
       rowExtent = Math.max(rowExtent, horizontal ? size.height : size.width)
@@ -135,7 +185,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     }
     componentCross = componentEnd + (horizontal ? verticalGap : horizontalGap)
   }
-  reverseBoxes(placed.values(), direction)
+  reverseBoxes(placed.values(), direction, Math.min(marginX, marginY))
   groupFrames = []
   if (diagram.groups.length) {
     const move = (box: PlacedEntity | GroupFrame, dx: number, dy: number): void => {
@@ -155,13 +205,15 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
       for (const child of ordered) {
         const x = alongX ? axis : frameClearance, y = alongX ? headerHeight + frameClearance : axis
         move(child, x - child.x, y - child.y)
-        axis += (alongX ? child.width : child.height) + 8 + channel
+        axis += alongX ? child.width + horizontalGap : child.height + verticalGap
       }
       const size = faceSizes.get(id)
       const frame: GroupFrame = {
         id, parentId: group.parentId, children, labelLines, members: [...group.entityIds, ...children.filter(child => 'children' in child).map(child => child.id)],
         container: true, headerHeight,
-        x: 0, y: 0, width: Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), ...children.map(child => child.x + child.width + frameClearance), size?.width ?? 0),
+        // A column of cards leaves room for a caption beside the line down
+        // its middle, a blank column off it and clear of the frame.
+        x: 0, y: 0, width: Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), ...children.map(child => child.x + child.width + frameClearance), ...(alongX || !labelWidth ? [] : children.map(child => child.x + Math.ceil(child.width / 2) + labelWidth + 4)), size?.width ?? 0),
         height: Math.max(labelLines.length + 4, ...children.map(child => child.y + child.height + frameClearance), size?.height ?? 0),
       }
       groupFrames.push(frame); return frame
@@ -171,15 +223,17 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
       ...diagram.entities.filter(entity => !entity.groupId).map(entity => placed.get(entity.id)!),
     ]
     const ordered = direction === 'RL' || direction === 'BT' ? [...roots].reverse() : roots
-    let axis = margin
+    let axis = marginAxis
     for (const item of ordered) {
-      const x = horizontal ? axis : margin, y = horizontal ? margin : axis
-      move(item, x - item.x, y - item.y); axis += (horizontal ? item.width : item.height) + 8 + channel
+      const x = horizontal ? axis : marginX, y = horizontal ? marginY : axis
+      move(item, x - item.x, y - item.y); axis += horizontal ? item.width + horizontalGap : item.height + verticalGap
     }
     // Routes cross a group's header band like its other borders, around its label.
     for (const frame of groupFrames) frame.headerLabel = { x: frame.x + 1, y: frame.y, width: Math.max(0, ...frame.labelLines.map(visualWidth)) + 2, height: frame.labelLines.length }
   }
   }
+  // A relationship keeps off the cards it does not join where it can (grouped
+  // official #18 ran "title2" -> C2 along C1's border and up its side).
   const routes = allocateChannelledBoxRoutes(next => {
   channel = next
   allocateEntities()
@@ -196,7 +250,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     allocateEntities()
   }
   return { boxes: [...placed.values(), ...groupFrames] }
-  }, relations, direction, { buses }), doc = new TerminalDocument()
+  }, relations, direction, { buses, clearOfCards: true }), doc = new TerminalDocument()
   for (const group of [...groupFrames].reverse()) {
     const owner = doc.element({ id: group.id, kind: 'cluster', parent: group.parentId === undefined ? undefined : { id: group.parentId, kind: 'cluster' }, members: group.members })
     paintTerminalFrame(doc, group, owner, config.useAscii)

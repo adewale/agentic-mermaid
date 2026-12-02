@@ -138,6 +138,22 @@ const intersects = (a: Box, b: Box): boolean =>
 
 type Anchor = 'start' | 'end' | 'middle'
 
+/** The box an axis label's text can paint, from its anchor point: the
+ * renderer draws the block's lines from 0.7 font size above `y` (one line
+ * height each, descenders included) and turns a y-axis label -90deg about
+ * (x, y), so it runs up from a start anchor and down from an end anchor. */
+function quadrantAxisLabelBox(axis: Pick<PositionedQuadrantAxisLabel, 'x' | 'y' | 'anchor' | 'block' | 'fontSize'>, turned: boolean): Box {
+  const lineHeight = axis.block?.lineHeight ?? axis.fontSize * LINE_HEIGHT_RATIO
+  const lines = Math.max(1, axis.block?.lines.length ?? 1)
+  const width = axis.block?.width ?? 0
+  const top = -lineHeight / 2 - axis.fontSize * 0.7
+  const bottom = (lines - 1) * lineHeight + axis.fontSize * 0.35
+  const start = axis.anchor === 'start' ? 0 : axis.anchor === 'end' ? -width : -width / 2
+  if (!turned) return { x0: axis.x + start, y0: axis.y + top, x1: axis.x + start + width, y1: axis.y + bottom }
+  // Turned -90deg: the label's own x runs up the page, its own y runs right.
+  return { x0: axis.x + top, y0: axis.y - start - width, x1: axis.x + bottom, y1: axis.y - start }
+}
+
 interface LabelCandidate {
   x: number
   y: number
@@ -166,13 +182,47 @@ const SPIRAL_DIRECTIONS = SPIRAL_ANGLES.map(angle => {
  * Candidate label slots for one point, in deterministic preference order.
  * Ring 0 is byte-identical to the historical right/left/below/above slots so
  * sparse charts do not move; the outward spiral only engages when a chart is
- * dense enough that no near slot clears.
+ * dense enough that no near slot clears. With `fit`, a near slot that sticks
+ * out of that box is offered again slid back inside it, still beside the
+ * point (a point on the plot border keeps its label next to it, inside).
  */
-function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number): Generator<LabelCandidate> {
-  yield { x: cx + gap, y: cy, anchor: 'start', far: false, box: { x0: cx + gap, y0: cy - h / 2, x1: cx + gap + w, y1: cy + h / 2 } }
-  yield { x: cx - gap, y: cy, anchor: 'end', far: false, box: { x0: cx - gap - w, y0: cy - h / 2, x1: cx - gap, y1: cy + h / 2 } }
-  yield { x: cx, y: cy + gap + h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy + gap, x1: cx + w / 2, y1: cy + gap + h } }
-  yield { x: cx, y: cy - gap - h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy - gap - h, x1: cx + w / 2, y1: cy - gap } }
+function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number, fit?: Box, rules: readonly Box[] = []): Generator<LabelCandidate> {
+  const near: LabelCandidate[] = [
+    { x: cx + gap, y: cy, anchor: 'start', far: false, box: { x0: cx + gap, y0: cy - h / 2, x1: cx + gap + w, y1: cy + h / 2 } },
+    { x: cx - gap, y: cy, anchor: 'end', far: false, box: { x0: cx - gap - w, y0: cy - h / 2, x1: cx - gap, y1: cy + h / 2 } },
+    { x: cx, y: cy + gap + h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy + gap, x1: cx + w / 2, y1: cy + gap + h } },
+    { x: cx, y: cy - gap - h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy - gap - h, x1: cx + w / 2, y1: cy - gap } },
+  ]
+  yield* near
+  if (fit) {
+    for (const slot of near) {
+      // Beside the point: slide across the side it sits on, by at most the
+      // label's own extent that way, so it still faces the point.
+      const sideways = slot.anchor !== 'middle'
+      const lo = sideways ? fit.y0 - slot.box.y0 : fit.x0 - slot.box.x0
+      const hi = sideways ? fit.y1 - slot.box.y1 : fit.x1 - slot.box.x1
+      const shift = lo > 0 ? lo : hi < 0 ? hi : 0
+      if (shift === 0 || lo > 0 && hi < 0 || Math.abs(shift) > (sideways ? h : w / 2)) continue
+      const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
+      yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
+    }
+  }
+  // A near slot across a rule (a quadrant divider) slides along its side
+  // just clear of it, by at most the label's own extent that way, so it
+  // still faces the point and reads unstruck.
+  for (const slot of near) {
+    const sideways = slot.anchor !== 'middle'
+    for (const rule of rules) {
+      const across = sideways ? rule.x1 - rule.x0 > rule.y1 - rule.y0 : rule.y1 - rule.y0 > rule.x1 - rule.x0
+      const [lo, hi] = sideways ? [slot.box.y0, slot.box.y1] : [slot.box.x0, slot.box.x1]
+      const [r0, r1] = sideways ? [rule.y0, rule.y1] : [rule.x0, rule.x1]
+      if (!across || hi <= r0 || lo >= r1) continue
+      const shift = hi - r0 <= r1 - lo ? r0 - hi : r1 - lo
+      if (Math.abs(shift) > (sideways ? h : w / 2)) continue
+      const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
+      yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
+    }
+  }
   for (let ring = 1; ring <= SPIRAL_RINGS; ring++) {
     const dist = gap + ring * (h + 6)
     for (const { cos, sin, anchor } of SPIRAL_DIRECTIONS) {
@@ -367,10 +417,65 @@ export function layoutQuadrantChart(
   const lineGap = visual.pointTextPadding ?? Q.pointTextPadding
   const defaultRadius = visual.pointRadius ?? Q.pointRadius
   const resolved = chart.points.map(p => resolvePointVisual(p, chart.classDefs, { radius: defaultRadius }))
+  // A point's ink reaches past its radius by half its outline; the 1px
+  // allowance around every point already covers a hairline outline.
+  const inkReach = resolved.map(vis => vis.radius + Math.max(0, (Number.parseFloat(vis.strokeWidth ?? '') || 0) / 2 - 1))
   const pointBoxes: Box[] = chart.points.map((p, i) => {
-    const cx = plotX + p.x * size, cy = plotY + (1 - p.y) * size, r = resolved[i]!.radius + 1
+    const cx = plotX + p.x * size, cy = plotY + (1 - p.y) * size, r = inkReach[i]! + 1
     return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r }
   })
+  // Axis labels, placed before point labels so those can keep clear of them.
+  const axisLabels: PositionedQuadrantAxisLabel[] = []
+  const axisBaseline = (block: PixelTextBlock): number => plotY + size + Math.max(axisFontX, block.lineHeight / 2) + axisPadX
+  if (budgetedX) {
+    // Left label under the left half; right label under the right half.
+    axisLabels.push({ text: budgetedX.near.text, block: budgetedX.near, x: round(plotX + 4), y: round(axisBaseline(budgetedX.near)), anchor: 'start', fontSize: axisFontX })
+    if (budgetedX.far) {
+      axisLabels.push({ text: budgetedX.far.text, block: budgetedX.far, x: round(plotX + size - 4), y: round(axisBaseline(budgetedX.far)), anchor: 'end', fontSize: axisFontX })
+    }
+  }
+  if (budgetedY) {
+    // Rotated labels along the left gutter: bottom label low, top label high.
+    const yAxisX = (block: PixelTextBlock): number => paddingX + Math.max(axisFontY, block.lineHeight / 2)
+    axisLabels.push({ text: budgetedY.near.text, block: budgetedY.near, x: round(yAxisX(budgetedY.near)), y: round(plotY + size - 4), anchor: 'start', fontSize: axisFontY })
+    if (budgetedY.far) {
+      axisLabels.push({ text: budgetedY.far.text, block: budgetedY.far, x: round(yAxisX(budgetedY.far)), y: round(plotY + 4), anchor: 'end', fontSize: axisFontY })
+    }
+  }
+
+  // A point near the plot edge can reach into an axis gutter (a large radius
+  // at x or y = 0). Data stays put; an axis label it would sit under slides
+  // along its half toward the plot centre, past the point, or, when its half
+  // has no room, moves outward past the point while it stays on the canvas.
+  const axisCanvas: Box = { x0: 2, y0: 2, x1: width - 2, y1: height - 2 }
+  for (const axis of axisLabels) {
+    const turned = axis.x < plotX
+    const hits = (box: Box) => pointBoxes.filter(point => intersects(box, point))
+    const original = quadrantAxisLabelBox(axis, turned)
+    const blocking = hits(original)
+    if (!blocking.length) continue
+    // Slide past each blocking point. An x label runs right from a start
+    // anchor and left from an end anchor; a turned y label runs up from a
+    // start anchor and down from an end anchor.
+    const slid = { ...axis }
+    for (let step = 0, blockers = blocking; step < pointBoxes.length && blockers.length; step++, blockers = hits(quadrantAxisLabelBox(slid, turned))) {
+      if (turned) slid.y = axis.anchor === 'start' ? Math.min(...blockers.map(b => b.y0)) - 2 : Math.max(...blockers.map(b => b.y1)) + 2
+      else slid.x = axis.anchor === 'start' ? Math.max(...blockers.map(b => b.x1)) + 2 : Math.min(...blockers.map(b => b.x0)) - 2
+    }
+    const box = quadrantAxisLabelBox(slid, turned)
+    const middle = turned ? plotY + half : plotX + half
+    const inHalf = turned
+      ? (axis.anchor === 'start' ? box.y0 >= middle : box.y1 <= middle)
+      : (axis.anchor === 'start' ? box.x1 <= middle : box.x0 >= middle)
+    if (!hits(box).length && inHalf) { axis.x = round(slid.x); axis.y = round(slid.y); continue }
+    const shift = turned
+      ? Math.min(...blocking.map(b => b.x0)) - 2 - original.x1
+      : Math.max(...blocking.map(b => b.y1)) + 2 - original.y0
+    const pushed = turned ? { ...axis, x: axis.x + shift } : { ...axis, y: axis.y + shift }
+    const pushedBox = quadrantAxisLabelBox(pushed, turned)
+    if (pushedBox.x0 >= axisCanvas.x0 && pushedBox.y1 <= axisCanvas.y1) { axis.x = round(pushed.x); axis.y = round(pushed.y) }
+  }
+
   // Data coordinates are fixed. A section caption at its geometric center
   // must yield when a data point occupies that center; moving point labels
   // alone cannot stop the marker from covering the caption. Keep a safe
@@ -393,7 +498,27 @@ export function layoutQuadrantChart(
     // Reserve a small text-ink allowance, also used by subsequent point labels.
     placedBoxes.push({ x0: chosen.x0 - 2, y0: chosen.y0 - 2, x1: chosen.x1 + 2, y1: chosen.y1 + 2 })
   }
+  // Axis labels and the title are obstacles too; the title keeps the band
+  // above the plot across its width.
+  for (const axis of axisLabels) placedBoxes.push(quadrantAxisLabelBox(axis, axis.x < plotX))
+  if (titleBlock) placedBoxes.push({ x0: plotX + half - titleBlock.width / 2, y0: 0, x1: plotX + half + titleBlock.width / 2, y1: plotY })
   const canvas: Box = { x0: 2, y0: 2, x1: width - 2, y1: height - 2 }
+  // A point label never straddles the plot border: it lies inside the plot,
+  // clear of the border's stroke, or wholly outside it. Inside is preferred.
+  const borderReach = (visual.quadrantExternalBorderStrokeWidth ?? style.groupLineWidth) / 2 + 1
+  const plotBox: Box = { x0: plotX, y0: plotY, x1: plotX + size, y1: plotY + size }
+  const insetPlot: Box = { x0: plotBox.x0 + borderReach, y0: plotBox.y0 + borderReach, x1: plotBox.x1 - borderReach, y1: plotBox.y1 - borderReach }
+  const insidePlot = (b: Box): boolean => b.x0 >= insetPlot.x0 && b.y0 >= insetPlot.y0 && b.x1 <= insetPlot.x1 && b.y1 <= insetPlot.y1
+  const outsidePlot = (b: Box): boolean => b.x1 <= plotBox.x0 - borderReach || b.y1 <= plotBox.y0 - borderReach || b.x0 >= plotBox.x1 + borderReach || b.y0 >= plotBox.y1 + borderReach
+  // The quadrant dividers are rules a label should not straddle: a label
+  // across one reads as struck through (official quadrantChart.md#0's
+  // "Campaign F"). Slots clear of them are preferred; a label no such slot
+  // inside the plot can take may still cross one rather than leave the plot.
+  const dividerReach = (visual.quadrantInternalBorderStrokeWidth ?? style.lineWidth) / 2 + 1
+  const dividers: Box[] = [
+    { x0: plotX + half - dividerReach, y0: plotY, x1: plotX + half + dividerReach, y1: plotY + size },
+    { x0: plotX, y0: plotY + half - dividerReach, x1: plotX + size, y1: plotY + half + dividerReach },
+  ]
   const routedLeaders: LeaderSegment[] = []
   const indexed = chart.points.length >= 128
   const labelIndex = indexed ? new CollisionIndex<Box>() : undefined
@@ -411,25 +536,33 @@ export function layoutQuadrantChart(
     const label = labelBlock.text
     const w = labelBlock.width
     const h = labelBlock.height
-    const gap = vis.radius + lineGap
-    const clear = (candidate: LabelCandidate): boolean => {
+    const gap = inkReach[i]! + lineGap
+    const clear = (candidate: LabelCandidate, inside: boolean, offDividers: boolean): boolean => {
       const b = candidate.box
       if (!(b.x0 >= canvas.x0 && b.y0 >= canvas.y0 && b.x1 <= canvas.x1 && b.y1 <= canvas.y1) ||
+          !(inside ? insidePlot(b) : outsidePlot(b)) ||
+          (offDividers && dividers.some(divider => intersects(b, divider))) ||
           (labelIndex ? labelIndex.some(b, o => intersects(b, o)) : placedBoxes.some(o => intersects(b, o))) ||
           (pointIndex ? pointIndex.some(b, o => intersects(b, o)) : pointBoxes.some(o => intersects(b, o)))) return false
       if (!candidate.far) return true
       const leader = leaderFor(cx, cy, vis.radius, candidate)
-      if (!labelIndex || !leaderIndex) return !placedBoxes.some(box => leaderCrossesBox(leader, box)) && !routedLeaders.some(existing => segmentsConflict(leader, existing))
+      // A leader drawn across another point would read as that point's (a
+      // point overlapping this one is where the leader starts, not crossed).
+      const own = pointBoxes[i]!
+      if (!labelIndex || !leaderIndex || !pointIndex) return !placedBoxes.some(box => leaderCrossesBox(leader, box)) && !routedLeaders.some(existing => segmentsConflict(leader, existing)) && !pointBoxes.some(box => !intersects(box, own) && leaderCrossesBox(leader, box))
       const bounds = { x0: Math.min(leader.x1, leader.x2), y0: Math.min(leader.y1, leader.y2), x1: Math.max(leader.x1, leader.x2), y1: Math.max(leader.y1, leader.y2) }
       const labelQuery = { x0: bounds.x0 - 2, y0: bounds.y0 - 2, x1: bounds.x1 + 2, y1: bounds.y1 + 2 }
       const leaderQuery = { x0: bounds.x0 - 3, y0: bounds.y0 - 3, x1: bounds.x1 + 3, y1: bounds.y1 + 3 }
-      return !labelIndex.some(labelQuery, box => leaderCrossesBox(leader, box)) && !leaderIndex.some(leaderQuery, existing => segmentsConflict(leader, existing))
+      return !labelIndex.some(labelQuery, box => leaderCrossesBox(leader, box)) && !leaderIndex.some(leaderQuery, existing => segmentsConflict(leader, existing)) && !pointIndex.some(labelQuery, box => !intersects(box, own) && leaderCrossesBox(leader, box))
     }
     let first: LabelCandidate | undefined
     let chosen: LabelCandidate | undefined
-    for (const candidate of labelCandidates(cx, cy, gap, w, h)) {
-      first ??= candidate
-      if (clear(candidate)) { chosen = candidate; break }
+    for (const [inside, offDividers] of [[true, true], [true, false], [false, false]] as const) {
+      for (const candidate of labelCandidates(cx, cy, gap, w, h, inside ? insetPlot : undefined, offDividers ? dividers : [])) {
+        first ??= candidate
+        if (clear(candidate, inside, offDividers)) { chosen = candidate; break }
+      }
+      if (chosen) break
     }
 
     const positioned: PositionedQuadrantPoint = {
@@ -471,25 +604,6 @@ export function layoutQuadrantChart(
     }
     return positioned
   })
-
-  // Axis labels.
-  const axisLabels: PositionedQuadrantAxisLabel[] = []
-  const axisBaseline = (block: PixelTextBlock): number => plotY + size + Math.max(axisFontX, block.lineHeight / 2) + axisPadX
-  if (budgetedX) {
-    // Left label under the left half; right label under the right half.
-    axisLabels.push({ text: budgetedX.near.text, block: budgetedX.near, x: round(plotX + 4), y: round(axisBaseline(budgetedX.near)), anchor: 'start', fontSize: axisFontX })
-    if (budgetedX.far) {
-      axisLabels.push({ text: budgetedX.far.text, block: budgetedX.far, x: round(plotX + size - 4), y: round(axisBaseline(budgetedX.far)), anchor: 'end', fontSize: axisFontX })
-    }
-  }
-  if (budgetedY) {
-    // Rotated labels along the left gutter: bottom label low, top label high.
-    const yAxisX = (block: PixelTextBlock): number => paddingX + Math.max(axisFontY, block.lineHeight / 2)
-    axisLabels.push({ text: budgetedY.near.text, block: budgetedY.near, x: round(yAxisX(budgetedY.near)), y: round(plotY + size - 4), anchor: 'start', fontSize: axisFontY })
-    if (budgetedY.far) {
-      axisLabels.push({ text: budgetedY.far.text, block: budgetedY.far, x: round(yAxisX(budgetedY.far)), y: round(plotY + 4), anchor: 'end', fontSize: axisFontY })
-    }
-  }
 
   return {
     width: round(width),

@@ -8,7 +8,7 @@
 // innerHTML.
 // ============================================================================
 
-import { inspectSvgOnce } from './svg-inspection-cache.ts'
+import { createSvgInspector } from './svg-inspection-cache.ts'
 import { asciiXmlNameEnd } from './shared/xml-name.ts'
 
 export const OUTPUT_SECURITY_POLICY_VERSION = 2 as const
@@ -102,6 +102,9 @@ interface XmlQualifiedName {
 function parsePrefixedXmlName(name: string): XmlQualifiedName | undefined {
   const colon = name.indexOf(':')
   if (colon <= 0 || colon === name.length - 1 || name.indexOf(':', colon + 1) >= 0) return undefined
+  // The prefix inherits the whole name's start rule; the local part needs its own.
+  const code = name.charCodeAt(colon + 1), lower = code | 32
+  if (!((lower >= 97 && lower <= 122) || code === 95)) return undefined
   return { prefix: name.slice(0, colon), local: name.slice(colon + 1) }
 }
 
@@ -112,7 +115,9 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 interface XmlElementFrame {
   readonly name: string
   readonly namespaces: ReadonlyMap<string, string>
-  readonly styleStart?: number
+  // Always an own field: an inherited Object.prototype value must not turn an
+  // ordinary element into a style frame.
+  readonly styleStart: number | undefined
 }
 
 function isAllowedXmlCodePoint(codePoint: number): boolean {
@@ -134,7 +139,8 @@ function hasWellFormedXmlReferences(source: string): boolean {
     const semicolon = source.indexOf(';', index + 1)
     if (semicolon < 0) return false
     const reference = source.slice(index + 1, semicolon)
-    if (reference.startsWith('#x') || reference.startsWith('#X')) {
+    // XML spells hexadecimal references with a lowercase `x` only.
+    if (reference.startsWith('#x')) {
       if (!/^[0-9a-f]+$/i.test(reference.slice(2))) return false
       if (!isAllowedXmlCodePoint(Number.parseInt(reference.slice(2), 16))) return false
     } else if (reference.startsWith('#')) {
@@ -148,13 +154,15 @@ function hasWellFormedXmlReferences(source: string): boolean {
   return true
 }
 
+const inspectDocumentEnvelope = createSvgInspector('xml-envelope', (svg: string) => verifyDocumentEnvelope(svg))
+
 /** Linear, dependency-free XML well-formedness gate shared by backend
  * admission and every final SVG result. It deliberately accepts only the
  * bounded XML subset an SVG serializer needs: one paired `<svg>` root,
  * quoted attributes, no DTD/processing instructions, balanced tags, valid
  * characters/references, and no duplicate attributes. */
 export function verifySvgDocumentEnvelope(svg: string): boolean {
-  return inspectSvgOnce('xml-envelope', svg, () => verifyDocumentEnvelope(svg))
+  return inspectDocumentEnvelope(svg)
 }
 
 /** Element kinds and style ranges recorded during one envelope walk, so the
@@ -169,14 +177,17 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
   let rootSeen = false
   let rootClosed = false
   let styleDepth = 0
-  let cursor = 0
+  // A leading byte-order mark is legal XML; elsewhere it is text.
+  let cursor = svg[0] === '\ufeff' ? 1 : 0
 
   while (cursor < svg.length) {
     if (svg[cursor] !== '<') {
       const boundary = svg.indexOf('<', cursor)
       const end = boundary < 0 ? svg.length : boundary
       const text = svg.slice(cursor, end)
-      if ((stack.length === 0 && text.trim() !== '')
+      // Outside the root only XML whitespace is allowed; JavaScript's trim()
+      // would also discard NBSP, BOM and other Unicode spaces.
+      if ((stack.length === 0 && !/^[ \t\n\r]*$/.test(text))
         || text.includes(']]>')
         || !hasWellFormedXmlReferences(text)) return false
       cursor = end
@@ -296,7 +307,7 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
       // and report its raw bytes to security in the original lexical order.
       if (attributeName || attribute === 'xmlns') {
         namespaceAttributes ??= []
-        namespaceAttributes.push({ name: attribute, ...attributeName, value: decodeXmlReferences(value) })
+        namespaceAttributes.push({ name: attribute, prefix: attributeName?.prefix, local: attributeName?.local, value: decodeXmlNamespaceValue(value) })
       }
       observeAttribute?.(attribute, value)
       end++
@@ -355,11 +366,31 @@ function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, r
       if (stack.length === 0) return false
     } else {
       if (isStyle) styleDepth++
-      stack.push({ name, namespaces, ...(isStyle ? { styleStart } : {}) })
+      stack.push({ name, namespaces, styleStart: isStyle ? styleStart : undefined })
     }
   }
 
   return rootSeen && rootClosed && stack.length === 0
+}
+
+/** Namespace identity uses XML's literal-whitespace normalization followed by
+ * exactly one reference expansion. Security's recursive decoding below cannot
+ * supply that identity: it can merge distinct names or split aliases. */
+function decodeXmlNamespaceValue(input: string): string {
+  const value = input.replace(/\r\n|[\t\r\n]/g, ' ')
+  if (!value.includes('&')) return value
+  return value.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(amp|lt|gt|quot|apos));/g, (match, hex: string | undefined, decimal: string | undefined, named: string | undefined) => {
+    if (hex !== undefined) return String.fromCodePoint(Number.parseInt(hex, 16))
+    if (decimal !== undefined) return String.fromCodePoint(Number.parseInt(decimal, 10))
+    switch (named) {
+      case 'amp': return '&'
+      case 'lt': return '<'
+      case 'gt': return '>'
+      case 'quot': return '"'
+      case 'apos': return "'"
+      default: return match
+    }
+  })
 }
 
 /** XML parsers resolve character references before interpreting attributes.
@@ -444,21 +475,12 @@ function unsafeActiveCssScan(scan: string): boolean {
   return false
 }
 
-/** Raw Mermaid themeCSS is compatibility input, not a safe extensibility API. */
-export function validateRawThemeCss(value: unknown, mode: OutputSecurityMode): string | undefined {
-  if (value === undefined || value === '') return undefined
-  if (typeof value !== 'string') return 'Mermaid themeCSS must be a string'
-  return `Raw Mermaid themeCSS is not allowed in ${mode} security mode because selectors can escape an imported SVG; use a declarative StyleSpec`
-}
-
 interface SecurityFindings {
   readonly active: readonly string[]
   readonly refs: readonly string[]
 }
 
-function securityFindings(svg: string): SecurityFindings {
-  return inspectSvgOnce('security', svg, () => inspectSecurity(svg))
-}
+const securityFindings = createSvgInspector('security', inspectSecurity)
 
 function inspectAttributeSecurity(qualified: string, value: string, refs: string[], active: string[]): void {
   const lower = qualified.toLowerCase()
@@ -544,46 +566,49 @@ export function verifyNoExternalRefs(svg: string): { ok: boolean; refs: string[]
   return { ok: refs.length === 0, refs: [...refs] }
 }
 
-function inspectFinalSvg(svg: string, useWritten = false): SecurityFindings | false {
-  return inspectSvgOnce('final-security', svg, () => {
-    const refs: string[] = []
-    const active: string[] = []
-    let failed = false
-    let failure: unknown
-    const document: WrittenDocumentInspection | undefined = useWritten ? { elements: 0, styleStarts: [], styleEnds: [] } : undefined
-    const valid = verifyDocumentEnvelope(svg, (name, rawValue) => {
-      if (failed) return
-      try {
-        inspectAttributeSecurity(name, rawValue, refs, active)
-      } catch (error) {
-        // Finish XML validation before surfacing security errors: malformed
-        // envelopes have always taken precedence, including invalid CSS escapes.
-        failed = true
-        failure = error
-      }
-    }, document)
-    if (!valid) return false
-    if (failed) throw failure
-    if (document) {
-      let end = -1, closing = 0
-      const styles: string[] = []
-      for (const start of document.styleStarts) {
-        if (start < end) continue
-        const open = svg.indexOf('>', start)
-        while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
-        const close = document.styleEnds[closing]
-        if (!close) break
-        end = close.end
-        styles.push(svg.slice(start, end))
-      }
-      return inspectSecurityTail(styles.join('').replace(/<!--[\s\S]*?-->/g, ''), refs, active, document.elements)
+function inspectFinalDocument(svg: string, useWritten = false): SecurityFindings | false {
+  const refs: string[] = []
+  const active: string[] = []
+  let failed = false
+  let failure: unknown
+  const document: WrittenDocumentInspection | undefined = useWritten ? { elements: 0, styleStarts: [], styleEnds: [] } : undefined
+  const valid = verifyDocumentEnvelope(svg, (name, rawValue) => {
+    if (failed) return
+    try {
+      inspectAttributeSecurity(name, rawValue, refs, active)
+    } catch (error) {
+      // Finish XML validation before surfacing security errors: malformed
+      // envelopes have always taken precedence, including invalid CSS escapes.
+      failed = true
+      failure = error
     }
-    return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
-  })
+  }, document)
+  if (!valid) return false
+  if (failed) throw failure
+  if (document) {
+    let end = -1, closing = 0
+    const styles: string[] = []
+    for (const start of document.styleStarts) {
+      if (start < end) continue
+      const open = svg.indexOf('>', start)
+      while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
+      const close = document.styleEnds[closing]
+      if (!close) break
+      end = close.end
+      styles.push(svg.slice(start, end))
+    }
+    return inspectSecurityTail(styles.join('').replace(/<!--[\s\S]*?-->/g, ''), refs, active, document.elements)
+  }
+  return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
 }
 
+// Private owners: public inspectSvgOnce probes cannot supply these decisions,
+// and the written walk never answers for the full public inspection.
+const inspectFinalSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg))
+const inspectFinalWrittenSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg, true))
+
 function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: boolean): OutputSecurityResult {
-  const inspection = inspectFinalSvg(svg, useWritten)
+  const inspection = useWritten ? inspectFinalWrittenSvg(svg) : inspectFinalSvg(svg)
   if (!inspection) {
     throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
   }

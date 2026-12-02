@@ -483,15 +483,17 @@ describe('bounded final layout certification', () => {
     expect(countEdgeCrossings(selected.edges)).toBeLessThan(countEdgeCrossings(separate.edges))
   })
 
-  // mermaid#7822 (a bare swimlane keyword lays out as a flowchart): the
-  // default placement detours around title bands with 44 crossings, but its
-  // routes share 11 runs with unrelated routes; the separate-hierarchy
-  // placement draws 76 crossings and none. A shared run hides which edge owns
-  // it, so the published drawing has none.
+  // mermaid#7822's ten-subgraph graph drawn as a flowchart (its authored bare
+  // swimlane header now draws lanes): the default placement detours around
+  // title bands with 44 crossings, but its routes share 11 runs with
+  // unrelated routes; the separate-hierarchy placement draws 76 crossings and
+  // none. A shared run hides which edge owns it, so the published drawing has
+  // none.
   test('a placement whose routes share runs loses to one whose routes do not', () => {
-    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-7822.mmd'), 'utf8')
-    const quality = measureQuality(layoutMermaidWithReceipt(source, {}).layout)
-    expect(quality.routeContacts).toEqual({ touches: 0, overlaps: 0 })
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-7822.mmd'), 'utf8').replace(/^swimlane TD$/m, 'flowchart TD')
+    const { layout } = layoutMermaidWithReceipt(source, {})
+    expect(layout.kind).toBe('flowchart')
+    expect(measureQuality(layout).routeContacts).toEqual({ touches: 0, overlaps: 0 })
   })
 
   test('no candidate succeeds on non-finite geometry, even when an outline checker could miss it', () => {

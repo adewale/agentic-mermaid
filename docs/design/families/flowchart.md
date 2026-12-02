@@ -146,6 +146,17 @@ Upstream schema verified 2026-07-10
   (undocumented shapes and unknown keys also get the `flowchart_node_metadata`
   lint — the #29 safety floor: label renders on a rectangle, metadata keys
   never become nodes).
+- Image nodes: the render parser reads `w`, `h`, `pos` and `constraint` into
+  `imageFrame` (`src/flowchart-image.ts`). Node sizing, label placement, the
+  public `labelBounds` and the drawn placeholder share that one geometry: a
+  `w`×`h` picture area stacked with the label (label above for `pos: t`,
+  below otherwise). No security mode emits `<image>`, so the area holds a
+  placeholder and verify reports `flowchart_image_placeholder`.
+- Icon nodes share that geometry: the icon area is a square of the larger of
+  `w` and `h` (each 48 when absent), stacked with the label on the `pos`
+  side. A bundled glyph fills the square; an unregistered icon's fallback
+  token sits at its centre. Like a picture, the icon and its label are one
+  stack inside the node's `form` shape, where Mermaid frames only the icon.
 - Ops: `set_shape` (and `add_node.shape`) accept both geometry names and any
   documented v11 name/alias; v11 names set `semanticShape`/`authoredShape`,
   geometry names clear them.
@@ -201,7 +212,10 @@ the family registry into the schema, mutation dispatcher, SDK declaration, and t
 
 - `set_shape(id, shape)` — geometry or v11 name/alias.
 - `set_direction(direction, subgraph?)` — diagram direction, or a subgraph's
-  `direction` override.
+  `direction` override. The body and the writer keep an override; layout
+  drops it for a subgraph that links cross and whose members are not linked
+  to each other, which follows its parent's direction
+  (`flowchart_subgraph_direction_inherited`, docs/project/divergences.md).
 - `add_subgraph(id, label?, parent?, members?)` — members are existing nodes
   MOVED into the new subgraph (the state `make_composite` precedent);
   duplicate ids and unknown members reject prescriptively.

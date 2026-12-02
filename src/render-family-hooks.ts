@@ -12,6 +12,7 @@ import { AGENTFLOW_SVG_HOOKS } from './svg-family-hooks/agentflow.ts'
 import { renderAgentflowTerminal } from './ascii/agentflow.ts'
 import { SWIMLANE_SVG_HOOKS } from './svg-family-hooks/swimlane.ts'
 import { renderSwimlaneTerminal } from './ascii/swimlane.ts'
+import { flowchartUsesSwimlaneLayout } from './swimlane/config.ts'
 import { TREEVIEW_SVG_HOOKS } from './svg-family-hooks/treeview.ts'
 import { renderTreeviewTerminal } from './ascii/treeview.ts'
 import { expandInlineNamespaceStatement } from './class/parser.ts'
@@ -45,6 +46,7 @@ import { flipCanvasVertically } from './ascii/canvas.ts'
 import { nativeTerminalRenderer, terminalArtifact, type TerminalArtifact } from './ascii/terminal-artifact.ts'
 import { renderClassTerminal } from './ascii/class-diagram.ts'
 import { convertToAsciiGraph } from './ascii/converter.ts'
+import { flowchartLayoutGraph } from './flowchart/subgraph-direction.ts'
 import { drawGraph } from './ascii/draw.ts'
 import { renderErTerminal } from './ascii/er-diagram.ts'
 import { renderGanttTerminal } from './ascii/gantt.ts'
@@ -100,6 +102,7 @@ export const EVENTMODELING_RENDER_HOOKS = { ...EVENTMODELING_SVG_HOOKS, renderAs
 type BuiltinRenderHooks = Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>
 
 function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(ctx.source.originalText, ctx.source.familyBody)): TerminalArtifact {
+  if (flowchartUsesSwimlaneLayout(ctx.source.config)) return renderSwimlaneTerminal(ctx)
   const parsed = model.graph()
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...ctx.config }
@@ -111,9 +114,22 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
     config.graphDirection = 'TD'
   }
 
-  const graph = convertToAsciiGraph(parsed, config)
+  const layoutGraph = flowchartLayoutGraph(parsed)
+  let graph = convertToAsciiGraph(layoutGraph, config)
   createMapping(graph)
   drawGraph(graph)
+  // The grid follows the flow, as the SVG does: a node a forward link enters
+  // is never a root. Where the bounded cell router cannot then draw every
+  // route (cyclic-labelled-9-chains lays out as one chain whose many skip
+  // links outnumber the lanes beside it), the declaration-order roots of
+  // the mermaid-ascii port are tried, and kept if they route every link.
+  const unrouted = (candidate: typeof graph) => candidate.canvas.diagnostics.some(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION')
+  if (unrouted(graph)) {
+    const fallback = convertToAsciiGraph(layoutGraph, config)
+    createMapping(fallback, { rootsInDeclarationOrder: true })
+    drawGraph(fallback)
+    if (!unrouted(fallback)) graph = fallback
+  }
 
   if (parsed.direction === 'BT') {
     flipCanvasVertically(graph.canvas)

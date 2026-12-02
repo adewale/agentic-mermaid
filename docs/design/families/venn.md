@@ -14,7 +14,10 @@ style references; collisions and dangling deletions are rejected atomically.
 Use `asVenn` after parsing and `describeOps('venn')` for the current operation
 schema. Source without a complete typed spelling stays opaque. Exact numerical
 values remain in the model and terminal output even when the circular drawing
-cannot realize them.
+cannot realize them. A region whose source writes no size carries Mermaid's
+default (10 for a set, 10 / n² for an overlap of n sets) and `defaultSize:
+true`; the writer leaves that size unwritten. Terminal output prints every
+written size exactly, one equal to the default included, and no default.
 
 ## Placement and limitations
 

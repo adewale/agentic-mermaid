@@ -6,7 +6,7 @@ import { mutateZenUML, serializeZenUML, validateZenUML, zenUMLMeaning } from '..
 import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
 import { getSequenceBlockBoundaries, getSequenceBlockScope } from '../sequence/parser.ts'
 import { preparedDisplayTextValue } from '../shared/display-text.ts'
-import { checkMermaid, describeMermaid, describeMermaidFacts, describeMermaidTree, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
+import { checkMermaid, describeMermaid, describeMermaidFacts, describeMermaidTree, layoutMermaidWithReceipt, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
 
 const rich = `zenuml
 title Checkout ownership
@@ -42,7 +42,7 @@ test('native Zen owns aliases, call stacks, branch returns, assignments, self ca
   expect(sequence.messages.map(m => [m.from, m.to, m.label, m.lineStyle])).toEqual([
     ['Buyer', 'API', 'checkout(order)', 'solid'], ['API', 'Stock', 'result = reserve(order)', 'solid'],
     ['Stock', 'API', 'accepted', 'dashed'], ['Stock', 'API', 'pending', 'dashed'], ['Stock', 'API', 'rejected', 'dashed'],
-    ['API', 'API', 'cached = cache(order)', 'solid'], ['API', 'ticket:Ticket', '«order»', 'solid'],
+    ['API', 'API', 'cached = cache(order)', 'solid'], ['API', 'ticket:Ticket', '«create»(order)', 'solid'],
     ['ticket:Ticket', 'ticket:Ticket', 'register()', 'solid'], ['ticket:Ticket', 'API', 'ticket', 'dashed'], ['API', 'Buyer', 'ready', 'solid'],
   ])
   expect(sequence.actors.find(a => a.id === 'ticket:Ticket')!.createMessageIndex).toBe(6)
@@ -84,7 +84,7 @@ Client->API.request() {
     { statement: 'result = Store.read() { if (ready) { return data } else { Store.wait() } }', messages: [['API', 'Store', 'result = read()'], ['Store', 'API', 'data'], ['Store', 'Store', 'wait()']] },
     { statement: 'outer = Store.read() { inner = Cache.load() { return cached } }', messages: [['API', 'Store', 'read()'], ['Store', 'Cache', 'inner = load()'], ['Cache', 'Store', 'cached'], ['Store', 'API', 'outer']] },
     { statement: 'T local = API.self() { return localData }', messages: [['API', 'API', 'local:T = self()'], ['API', 'API', 'localData']] },
-    { statement: 'Token ticket = new Ticket(order) { return issued }', messages: [['API', 'ticket:Ticket', 'ticket:Token = «order»'], ['ticket:Ticket', 'API', 'issued']] },
+    { statement: 'Token ticket = new Ticket(order) { return issued }', messages: [['API', 'ticket:Ticket', 'ticket:Token = «create»(order)'], ['ticket:Ticket', 'API', 'issued']] },
     { statement: 'T result = Store.read() { Store-->API: data\n }', messages: [['API', 'Store', 'result:T = read()'], ['Store', 'API', 'data']] },
     { statement: 'result = Store.read() { Other-->Callback: notice\n }', messages: [['API', 'Store', 'read()'], ['Other', 'Callback', 'notice'], ['Store', 'API', 'result']] },
   ]
@@ -135,7 +135,7 @@ try {
 }`)
   const sequence = projectZenUMLSequence(body)
   expect(sequence.blocks.map(b => [b.type, b.label, b.startIndex, b.endIndex])).toEqual([
-    ['loop', 'forEach (item in items)', 0, -1], ['alt', 'ok', 0, -1], ['opt', '', 0, -1], ['par', '', 0, 2], ['break', 'try', 3, 5],
+    ['loop', 'forEach (item in items)', 0, -1], ['alt', 'ok', 0, -1], ['opt', '', 0, -1], ['par', '', 0, 2], ['try', '', 3, 5],
   ])
   const outer = getSequenceBlockScope(sequence.blocks[0]!)!, conditional = getSequenceBlockScope(sequence.blocks[1]!)!
   expect(outer.childBlockIndices).toEqual([1])
@@ -383,4 +383,24 @@ API.request() {
   expect(firstTree.nodes.filter(node => node.zenuml?.kind === 'participant').map(node => node.id)).toEqual(['statement:1', 'Store', 'API'])
   expect(new Set(firstTree.nodes.map(node => node.id)).size).toBe(firstTree.nodes.length)
   expect(firstTree.edges.map(edge => [edge.from, edge.to])).toEqual([[firstTree.nodes.find(node => node.external)!.id, 'API'], ['API', 'Store']])
+})
+
+// zenuml.md#6: `new A2(with, parameters)` drew «with, parameters», which reads
+// as a stereotype. A constructor call is a creation with its arguments.
+test('a ZenUML creation names its constructor arguments after «create»', () => {
+  const model = projectZenUMLSequence(parseZenUML('zenuml\n    new A1\n    new A2(with, parameters)'))
+  expect(model.messages.map(message => [message.to, message.label])).toEqual([['A1', '«create»'], ['A2', '«create»(with, parameters)']])
+})
+
+// zenuml.md#10: with BookService declared first, the outside caller was met
+// later and stood at its right, so `BookService.getBook()` arrived from the
+// right where every other diagram's outside call arrives from the left.
+test.each([
+  ['declared participant first', 'zenuml\n    // a comment on a participant will not be rendered\n    BookService\n    // a comment on a message.\n    // **Markdown** is supported.\n    BookService.getBook()'],
+  ['no declaration', 'zenuml\n    BookService.getBook()'],
+])('an outside ZenUML call arrives from the left: %s', (_name, source) => {
+  const model = projectZenUMLSequence(parseZenUML(source))
+  expect(model.actors.map(actor => actor.external === true)).toEqual([true, false])
+  const edge = layoutMermaidWithReceipt(source).layout.edges.find(edge => edge.label?.text === 'getBook()')!
+  expect(edge.path[0]![0]).toBeLessThan(edge.path.at(-1)![0])
 })

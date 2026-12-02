@@ -109,6 +109,11 @@ Current SVG rendering decisions:
   is too short (`showDataLabelOutsideBar: true` prefers beyond). A bar with no
   room for either keeps its bar and loses only its own label, which
   `verify` reports (`LABELS_HIDDEN`, `target: "data-labels"`)
+- labels keep off every line series' stroke, their own and the others'. A
+  bar's value label that a line crosses slides along the bar, deeper inside
+  (or farther out) until it is clear, and keeps its place if no position is;
+  a line point's label takes the first clear place of above/below, the four
+  corners and the sides, staying in the plot and off the other labels
 - labels inside a bar use the black or white ink with the higher WCAG contrast
   against that bar's fill (at least 4.58:1 for any opaque fill); labels beyond
   a bar use the page text color. The sketch looks repaint bars as hatching or
@@ -116,6 +121,9 @@ Current SVG rendering decisions:
   page and every label uses the page text color (`TextMark.pageFill`, applied
   by the sketch backend). `themeVariables.xyChart.dataLabelColor` overrides
   all of these
+- the plot's far category end (right in a vertical chart, bottom in a
+  horizontal one) keeps 16px from the canvas edge where no legend or axis
+  already holds that room, so the last bar or point never meets the edge
 - value-axis labels are centered on their ticks, so layout reserves the half
   label that the end ticks reach beyond the plot (top of an untitled vertical
   chart, left and right ends of a horizontal chart's top axis). The same rule
@@ -131,9 +139,9 @@ Current SVG rendering decisions:
   values an authored range leaves outside it (bars stop at its edge; line
   points are drawn past the plot)
 - `useMaxWidth` / `useWidth` control responsive root SVG sizing
-- `themeCSS` remains accounted for by the parser but is diagnosed at the public
-  render boundary; raw selectors can escape an imported SVG, so authors use a
-  declarative `StyleSpec` instead
+- `themeCSS` is never applied: raw selectors can escape an imported SVG, so the
+  chart draws without it, verify names it (`INEFFECTIVE_CONFIG` `themeCSS`), and
+  authors use a declarative `StyleSpec` instead
 - series colors come from the shared theme accent unless Mermaid frontmatter provides `plotColorPalette`
 
 ## Compatibility Notes

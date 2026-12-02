@@ -5,7 +5,7 @@ import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from 
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
-import { measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalBus, paintTerminalRoute, type TerminalRoute } from './terminal-route.ts'
 import { drawMultiBox } from './draw.ts'
 import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
@@ -28,7 +28,14 @@ export interface TerminalBox extends TerminalBounds {
    * through, perpendicular to it and never at a corner, and only when one of
    * the route's endpoints lies inside; every other route keeps out of it. */
   encloses?: ReadonlySet<string>
+  /** A container whose border is a divider (a Swimlane lane): every route
+   * crosses it only straight through, perpendicular to it and never at a
+   * corner, so no route runs along it and reads as the border. */
+  crossedOnly?: boolean
 }
+/** The route cell a relation's caption is first sought beside, in place of
+ * its route's middle cell; undefined keeps the middle. */
+export type CaptionAnchor = (relation: BoxRelation, points: readonly Readonly<GridCoord>[]) => Readonly<GridCoord> | undefined
 export interface BoxRelation {
   id: string
   from: string
@@ -229,13 +236,38 @@ function sealRoute(route: Omit<BoxRoute, typeof allocatedRoute | 'path'>): BoxRo
   return allocated
 }
 
+/**
+ * The columns a gap needs along a route's horizontal run across it to seat
+ * the route's caption on that run (`seatedCaption`) beside the text at each
+ * end, each text with a blank cell either side, when the route turns once
+ * past one end's approach. Zero without a caption.
+ */
+export function boxCaptionSpan(relation: Pick<BoxRelation, 'lines' | 'fromLines' | 'toLines'>): number {
+  const span = (lines: readonly string[] | undefined) => lines?.some(line => line.length > 0) ? measuredText(lines).width + 2 : 0
+  const caption = span(relation.lines)
+  return caption && caption + span(relation.fromLines) + span(relation.toLines) + BOX_ROUTE_APPROACH_DISTANCE + 1
+}
+
+/**
+ * Whether every row of `text` at `bounds` touches a cell of `line` or stands
+ * one blank cell from it: a caption names its own line row by row, so no
+ * continuation row may drift off while another row stays beside the line.
+ */
+function rowsBeside(bounds: Readonly<GridCoord>, text: MeasuredTerminalText, line: readonly GridCoord[]): boolean {
+  return text.lines.every((row, index) => {
+    if (!row.length) return true
+    const y = bounds.y + index, from = bounds.x + row[0]!.x, to = bounds.x + row[row.length - 1]!.x + row[row.length - 1]!.width - 1
+    return line.some(cell => Math.abs(cell.y - y) <= 2 && cell.x >= from - 2 && cell.x <= to + 2)
+  })
+}
+
 /** Reflect model rectangles in cell space. Their text is laid out afterwards. */
-export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection): void {
+export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection, minimumMargin = 4): void {
   const items = [...boxes]
   if (direction !== 'RL' && direction !== 'BT') return
   const right = Math.max(0, ...items.map(box => box.x + box.width)), bottom = Math.max(0, ...items.map(box => box.y + box.height))
   const left = Math.min(Infinity, ...items.map(box => box.x)), top = Math.min(Infinity, ...items.map(box => box.y))
-  const marginX = Math.max(4, left), marginY = Math.max(4, top)
+  const marginX = Math.max(minimumMargin, left), marginY = Math.max(minimumMargin, top)
   for (const box of items) {
     if (direction === 'RL') box.x = right - box.x - box.width + marginX
     else box.y = bottom - box.y - box.height + marginY
@@ -249,7 +281,7 @@ const overlaps = (a: TerminalBounds, b: TerminalBounds): boolean => a.x < b.x + 
  * marker exits, all text rectangles and earlier routes are allocated here.
  * Family code supplies its own boxes, labels and endpoint marker semantics.
  */
-export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = []): BoxRoute[] {
+export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor, clearOfCards = false): BoxRoute[] {
   const byId = new Map(boxes.map(box => [box.id, box]))
   const member = busOf(buses)
   const counts = faceCounts(relations, direction, byId, buses), cursors = new Map<string, number>()
@@ -345,7 +377,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const acrossBands = bandCells.size ? (fromX: number, fromY: number, toX: number, toY: number): boolean => fromX === toX || (!bandCells.has(fromX * 0x4000000 + fromY) && !bandCells.has(toX * 0x4000000 + toY)) : undefined
   // Enclosing borders: the container's index and the step axis that may
   // cross each border cell (1 horizontal, 2 vertical, 0 none at a corner).
-  const enclosures = geometry.filter(box => box.container && box.encloses)
+  const enclosures = geometry.filter(box => box.container && (box.encloses || box.crossedOnly))
   const borderCells = new Map<number, { frame: number; axis: number }>()
   enclosures.forEach((box, frame) => {
     const right = box.x + box.width - 1, bottom = box.y + box.height - 1
@@ -354,7 +386,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   })
   const stepPolicy = (relation: BoxRelation): RouteStep | undefined => {
     if (!borderCells.size) return acrossBands
-    const entered = enclosures.map(box => box.encloses!.has(relation.from) || box.encloses!.has(relation.to))
+    const entered = enclosures.map(box => !box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to))
     const crosses = (key: number, axis: number): boolean => {
       const border = borderCells.get(key)
       return !border || (entered[border.frame]! && border.axis === axis)
@@ -373,7 +405,16 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       markerCells.set(key, step <= BOX_ROUTE_APPROACH_DISTANCE ? previous | 1 : previous + 2)
     }
   }
-  const text = (lines: readonly string[] | undefined, anchors: readonly GridCoord[]): BoxText | undefined => {
+  /** A port's approach: the cells its route takes first, fixed before routing. */
+  const fixedApproach = (port: BoxPort): GridCoord[] => Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => ({ x: port.x + delta[port.side].x * step, y: port.y + delta[port.side].y * step }))
+  /**
+   * Text beside `anchors`. Given `near`, cells of its own line, the nearest
+   * free rectangle whose every row touches one of them or stands one blank
+   * cell from it comes first, on either side of the line, its rows ending on
+   * its right edge when that is what brings them beside the line; only when
+   * there is none does the text take the nearest free rectangle.
+   */
+  const text = (lines: readonly string[] | undefined, anchors: readonly GridCoord[], near?: readonly GridCoord[]): BoxText | undefined => {
     if (!lines?.some(line => line.length > 0)) return undefined
     const measured = measuredText(lines), width = measured.width, height = measured.height
     const free = (bounds: TerminalBounds) => {
@@ -386,28 +427,41 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       for (let y = bounds.y; y < bounds.y + height; y++) for (let x = bounds.x; x < bounds.x + width; x++) if (routeCells.has(`${x},${y}`)) return false
       return true
     }
-    // Nearest meaningful anchors first; all candidates are complete rectangles.
-    for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) {
-      const candidates = [
-        { x: anchor.x + 2, y: anchor.y - height - radius },
-        { x: anchor.x + 2 + radius, y: anchor.y },
-        { x: anchor.x - width - 2 - radius, y: anchor.y },
-        { x: anchor.x + 2, y: anchor.y + 1 + radius },
-      ]
-      for (const candidate of candidates) {
+    const seat = (bounds: TerminalBounds, text = measured): BoxText => {
+      textBounds.push(bounds); occupy(bounds)
+      return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text })
+    }
+    const after = (anchor: GridCoord, radius: number) => [
+      { x: anchor.x + 2, y: anchor.y - height - radius },
+      { x: anchor.x + 2 + radius, y: anchor.y },
+      { x: anchor.x - width - 2 - radius, y: anchor.y },
+      { x: anchor.x + 2, y: anchor.y + 1 + radius },
+    ]
+    // The same seats above and below, mirrored to the anchor's other side:
+    // beside a line that leaves a card's left face they are outside the card.
+    const before = (anchor: GridCoord, radius: number) => [
+      { x: anchor.x - width - 1, y: anchor.y - height - radius },
+      { x: anchor.x - width - 1, y: anchor.y + 1 + radius },
+    ]
+    if (near) {
+      const ended = endAlignedText(measured)
+      for (const seats of [after, before]) for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) for (const candidate of seats(anchor, radius)) {
         const bounds = { ...candidate, width, height }
-        if (!free(bounds)) continue
-        textBounds.push(bounds); occupy(bounds)
-        return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+        const text = rowsBeside(bounds, measured, near) ? measured : rowsBeside(bounds, ended, near) ? ended : undefined
+        if (text && free(bounds)) return seat(bounds, text)
       }
+    }
+    // Nearest meaningful anchors first; all candidates are complete rectangles.
+    for (let radius = 0; radius < 24; radius++) for (const anchor of anchors) for (const candidate of after(anchor, radius)) {
+      const bounds = { ...candidate, width, height }
+      if (free(bounds)) return seat(bounds)
     }
     // A non-clipping feasible fallback is outside the occupied geometry. Hard
     // width policy can refuse this complete result with its existing error.
     let x = Math.max(2, ...geometry.map(box => box.x + box.width + 2), ...textBounds.map(bounds => bounds.x + bounds.width + 2))
     const y = Math.max(0, anchors[0]?.y ?? 0)
     while (!free({ x, y, width, height })) x++
-    const bounds = { x, y, width, height }; textBounds.push(bounds); occupy(bounds)
-    return Object.freeze({ ...bounds, lines: Object.freeze([...lines]), text: measured })
+    return seat({ x, y, width, height })
   }
   for (const [key, reservation] of markerCells) if (reservation & 1) { occupied.set(key, blocker); solid.set(key, blocker) }
   const routes: BoxRoute[] = []
@@ -436,6 +490,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const loopLabels: TerminalBounds[] = [], loopCells = new Set<string>()
   const ring = (bounds: TerminalBounds) => Array.from({ length: (bounds.width + 2) * (bounds.height + 2) }, (_, i) => ({ x: bounds.x - 1 + (i % (bounds.width + 2)), y: bounds.y - 1 + Math.floor(i / (bounds.width + 2)) }))
     .filter(cell => cell.x < bounds.x || cell.x >= bounds.x + bounds.width || cell.y < bounds.y || cell.y >= bounds.y + bounds.height)
+  /** The blank ring round each card (not a container frame). */
+  const cardRings = clearOfCards ? geometry.filter(box => !box.container).map(box => ({ id: box.id, ring: ring(box).filter(cell => cell.x >= 0 && cell.y >= 0).map(gridKey) })) : []
   /** The next free nested slot outside each card's right-bottom corner. */
   const loopSlot = new Map<string, { x: number; y: number }>()
   /**
@@ -504,6 +560,69 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       }
     }
     return undefined
+  }
+  /**
+   * A route's caption seated on its own line: the rectangle runs along one
+   * straight segment of the route, within the segment's extent, on the row
+   * just above or below a horizontal run, or a blank column right or left of
+   * a vertical one (text against a vertical stroke reads as one word). Its
+   * clearance (one blank cell round it) touches no card, other text, other
+   * route or unrelated endpoint approach; its own route and approaches may
+   * border it above and below, never beside a text row. Every row stands
+   * beside the line: left of a vertical run the rows end on its right edge,
+   * and a caption too tall to stay within one blank row of a horizontal run
+   * does not sit along it. Seats nearest `anchor` along the route come first.
+   * Undefined when no seat is free (a corridor too narrow for the caption).
+   */
+  const seatedCaption = (lines: readonly string[] | undefined, points: readonly GridCoord[], anchor: Readonly<GridCoord>, source: BoxPort, target: BoxPort): BoxText | undefined => {
+    if (!lines?.some(line => line.length > 0)) return undefined
+    const measured = measuredText(lines), { width, height } = measured
+    const own = new Set(points.map(gridKey)), approaches = new Set([...approachCells(source, BOX_ROUTE_APPROACH_DISTANCE + 1), ...approachCells(target, BOX_ROUTE_APPROACH_DISTANCE + 1)])
+    const at = Math.max(0, points.findIndex(point => point.x === anchor.x && point.y === anchor.y))
+    const free = (bounds: TerminalBounds) => {
+      const clearance = { x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 }
+      if (bounds.x < 0 || bounds.y < 0 || textObstacles.some(box => overlaps(clearance, box)) || textBounds.some(other => overlaps(clearance, other))) return false
+      for (let y = clearance.y; y < clearance.y + clearance.height; y++) for (let x = clearance.x; x < clearance.x + clearance.width; x++) {
+        // The cells either side of a text row stay blank: a glyph there,
+        // even its own line's, would read as part of the word.
+        const key = `${x},${y}`, inside = overlaps(bounds, { x, y, width: 1, height: 1 })
+        const beside = y >= bounds.y && y < bounds.y + bounds.height && (x < bounds.x || x >= bounds.x + bounds.width)
+        if (inside || beside ? routeCells.has(key) || markerCells.has(key) : (routeCells.has(key) && !own.has(key)) || (markerCells.has(key) && !approaches.has(key))) return false
+      }
+      return true
+    }
+    // Straight segments as index ranges; a corner ends one and starts the next.
+    const candidates: Array<{ bounds: TerminalBounds; distance: number; order: number }> = []
+    for (let start = 0; start < points.length - 1;) {
+      const horizontal = points[start]!.y === points[start + 1]!.y
+      let end = start + 1
+      while (end + 1 < points.length && (horizontal ? points[end + 1]!.y === points[start]!.y : points[end + 1]!.x === points[start]!.x)) end++
+      const a = points[start]!, b = points[end]!
+      if (horizontal) {
+        const low = Math.min(a.x, b.x), high = Math.max(a.x, b.x)
+        for (let x = low; x + width - 1 <= high; x++) {
+          const centre = x + (width - 1) / 2, distance = Math.abs(start + Math.abs(centre - a.x) - at)
+          candidates.push({ bounds: { x, y: a.y - height, width, height }, distance, order: 0 }, { bounds: { x, y: a.y + 1, width, height }, distance, order: 1 })
+        }
+      } else {
+        const low = Math.min(a.y, b.y), high = Math.max(a.y, b.y)
+        for (let y = low; y + height - 1 <= high; y++) {
+          const centre = y + (height - 1) / 2, distance = Math.abs(start + Math.abs(centre - a.y) - at)
+          candidates.push({ bounds: { x: a.x + 2, y, width, height }, distance, order: 2 }, { bounds: { x: a.x - width - 1, y, width, height }, distance, order: 3 })
+        }
+      }
+      start = end
+    }
+    candidates.sort((p, q) => p.distance - q.distance || p.order - q.order || p.bounds.y - q.bounds.y || p.bounds.x - q.bounds.x)
+    const ended = endAlignedText(measured), textOf = (order: number) => order === 3 ? ended : measured
+    const chosen = candidates.find(candidate => rowsBeside(candidate.bounds, textOf(candidate.order), points) && free(candidate.bounds))
+    if (!chosen) return undefined
+    const seat = chosen.bounds
+    textBounds.push(seat); occupy(seat)
+    // Later routes keep out of its clearance where they can: a line along it
+    // would read as the caption's own. A route with no other way crosses it.
+    for (let y = seat.y - 1; y <= seat.y + seat.height; y++) for (let x = seat.x - 1; x <= seat.x + seat.width; x++) if (x >= 0 && y >= 0 && !occupied.has(`${x},${y}`)) occupied.set(`${x},${y}`, blocker)
+    return Object.freeze({ ...seat, lines: Object.freeze([...lines]), text: textOf(chosen.order) })
   }
   /**
    * Every bus is drawn before any other route searches, at fixed cells: from
@@ -610,7 +729,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       const captions = new Map<string, BoxText | undefined>()
       const caption = (lines: readonly string[] | undefined, port: BoxPort, end: string) => {
         const key = `${end}\0${gridKey(port)}`
-        if (!captions.has(key)) captions.set(key, text(lines, [port]))
+        if (!captions.has(key)) captions.set(key, text(lines, [port], fixedApproach(port)))
         return captions.get(key)
       }
       members.forEach((plan, index) => {
@@ -656,7 +775,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   for (const plan of plans) {
     if (bussed.has(plan.index)) continue
     const { relation, source, target, index: relationIndex } = plan
-    const fromLabel = text(relation.fromLines, [source]), toLabel = text(relation.toLines, [target])
+    // An end's text sits beside that end's approach, the part of its route
+    // fixed before the route searches.
+    const fromLabel = text(relation.fromLines, [source], fixedApproach(source)), toLabel = text(relation.toLines, [target], fixedApproach(target))
     const loop = plan.loop === undefined ? undefined : constructLoop(plan)
     if (loop) {
       record(loop.points)
@@ -712,8 +833,12 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       return null
     }
     const path = () => clearAxis() ?? staircase() ?? getPath(occupied, sourceExit, targetExit, preferred[source.side], policy, work)
-    // A searched self-loop first keeps a blank cell from every loop label.
-    const halo = plan.loop === undefined ? [] : loopLabels.flatMap(ring).map(gridKey).filter(key => !occupied.has(key))
+    // With `clearOfCards` a route first keeps a blank cell from every card it
+    // does not join (a line along an unrelated card's border reads as
+    // circling it); a searched self-loop first keeps one from every loop
+    // label.
+    const exits = new Set([gridKey(sourceExit), gridKey(targetExit)])
+    const halo = (plan.loop !== undefined ? loopLabels.flatMap(ring).map(gridKey) : cardRings.filter(card => card.id !== relation.from && card.id !== relation.to).flatMap(card => card.ring)).filter(key => !occupied.has(key) && !exits.has(key))
     for (const key of halo) occupied.set(key, blocker)
     let middle = exitsClear ? path() : null
     for (const key of halo) occupied.delete(key)
@@ -740,7 +865,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     record(points)
     retireReservations(source, target)
     if (plan.loop !== undefined) for (const point of points) loopCells.add(gridKey(point))
-    const label = (plan.loop === undefined ? undefined : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [points[Math.floor(points.length / 2)]!, source, target])
+    const anchor = captionAnchor?.(relation, points) ?? points[Math.floor(points.length / 2)]!
+    const label = (plan.loop === undefined ? seatedCaption(relation.lines, points, anchor, source, target) : searchedLoopLabel(relation.lines, points)) ?? text(relation.lines, [anchor, source, target], points)
     routes[relationIndex] = sealRoute({ relation, source, target, points, ...(label ? { label } : {}), ...(fromLabel ? { fromLabel } : {}), ...(toLabel ? { toLabel } : {}) })
   }
   return routes
@@ -759,14 +885,14 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
  * routes with TerminalBoxRouteUnavailable, which widens them as a failed
  * search does; `fanning` names the relations whose faces may form fans.
  */
-export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[] } = {}): BoxRoute[] {
+export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[]; captionAnchor?: CaptionAnchor; clearOfCards?: boolean } = {}): BoxRoute[] {
   const work: RouteSearchWork = { pops: 0, limit: TERMINAL_ROUTE_SEARCH_LIMIT }
   const first: number[] = []
   for (let channel = 0; ; channel = channel ? channel * 2 : 4) {
     const { boxes, obstacles } = layout(channel)
     work.margin = channel
     try {
-      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses)
+      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses, options.captionAnchor, options.clearOfCards)
       options.accept?.(routes)
       return routes
     } catch (error) {

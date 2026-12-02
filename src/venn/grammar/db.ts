@@ -36,7 +36,7 @@ export class VennDb implements VennModel {
     const sets = normalizeIds(ids)
     this.current = sets
     if (sets.length === 1) this.known.add(sets[0]!)
-    this.subsets.push({ sets, size: size ?? 10 / ids.length ** 2, label: label ? normalizeText(label) : undefined })
+    this.subsets.push({ sets, size: size ?? 10 / ids.length ** 2, label: label ? normalizeText(label) : undefined, ...(size === undefined ? { defaultSize: true as const } : {}) })
     observeParserMutation('venn', 'add-subset', this.subsets[this.subsets.length - 1], this.statementSource)
   }
 

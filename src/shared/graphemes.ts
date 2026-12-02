@@ -12,3 +12,32 @@ export function graphemes(text: string): string[] {
   if (PRINTABLE_ASCII.test(text)) return text.split('')
   return Array.from(graphemeSegmenter.segment(text), segment => segment.segment)
 }
+
+/** Every emoji sequence that draws as one glyph holds one of these after its
+ * base: ZWJ, the combining keycap, a second regional indicator, a skin-tone
+ * modifier or a tag character. Text without one holds no sequence. */
+export const EMOJI_SEQUENCE_JOINER = /[\u200d\u20e3\u{1f1e6}-\u{1f1ff}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/u
+
+// UTS #51 (ED-14 to ED-17, ED-18/18a): the emoji sequences that draw as one
+// glyph. A ZWJ or tag sequence must start with a qualified emoji: one that
+// presents as emoji by default, an emoji with U+FE0F, or a modifier sequence.
+// An unqualified start (❤ U+200D 🔥, without U+FE0F) or a lone trailing
+// joiner (1 U+200D) is text, as is a keycap without U+FE0F (# U+20E3,
+// unqualified in emoji-test.txt and drawn by a terminal as `#` with an
+// enclosing mark).
+// Alternatives in order: a keycap, a flag, a modifier sequence, then a
+// qualified emoji (a modifier sequence, an Emoji_Presentation code point with
+// an optional U+FE0F, or any emoji with U+FE0F) followed by a tag run or by
+// ZWJ elements (each a modifier sequence or an emoji with an optional U+FE0F).
+// One literal: the rule is a constant, so it is not assembled at run time.
+const EMOJI_SEQUENCE = /^(?:[0-9#*]\ufe0f\u20e3|\p{Regional_Indicator}{2}|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|\p{Emoji_Presentation}\ufe0f?|\p{Emoji}\ufe0f)(?:[\u{e0020}-\u{e007e}]+\u{e007f}|(?:\u200d(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|\p{Emoji}\ufe0f?))+))$/u
+
+/** One extended grapheme cluster that draws as a single emoji: a keycap
+ * (1️⃣), a flag (🇳🇬), a modifier sequence (👍🏽), a tag sequence (🏴󠁧󠁢󠁳󠁣󠁴󠁿) or a ZWJ
+ * sequence (👨‍👩‍👧‍👦). The one rule for every output: text measurement gives it
+ * one emoji advance, the terminal two cells, and the PNG draws it as one
+ * Noto Emoji glyph. Any other cluster is its characters, each measured and
+ * drawn alone. */
+export function isEmojiSequenceCluster(cluster: string): boolean {
+  return EMOJI_SEQUENCE.test(cluster)
+}

@@ -1,10 +1,11 @@
 import { graphLabels } from './graph-labels.ts'
 import type { FamilyOperations } from './families.ts'
-import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, MutationError, ParseError, Result } from './types.ts'
+import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, mutateFlowchart, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
 import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { swimlaneFlowchartSource } from '../swimlane/parser.ts'
+import { swimlaneUnownedNodes } from '../swimlane/model.ts'
 import type { SwimlaneBody } from '../swimlane/types.ts'
 
 export function parseSwimlaneBody(source: string, opaqueSource = source): Result<SwimlaneBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
@@ -26,6 +27,34 @@ export function mutateSwimlane(body: SwimlaneBody, op: FlowchartMutationOp): Res
   return result.ok ? ok({ kind: 'swimlane', graph: result.value.graph }) : result
 }
 
+/** Bare `swimlane` was the header of Mermaid's unreleased Swimlane preview
+ * (mermaid#7791). Pinned Mermaid recognises only `swimlane-beta`, so the
+ * authored header is reported on its line; canonical source writes the beta
+ * header. */
+export function swimlaneUnsupportedSyntaxWarnings(canonicalSource: string, authoredLine?: (canonicalLine: number) => string | undefined): LayoutWarning[] {
+  const lines = canonicalSource.split(/\r?\n/)
+  const header = lines.findIndex(line => /^\s*swimlane(?:-beta)?(?=[\s;]|$)/i.test(line))
+  const bare = /^\s*swimlane(?=[\s;]|$)/i
+  if (header < 0 || !bare.test(authoredLine?.(header + 1) ?? lines[header]!)) return []
+  // Preserved (opaque) source keeps its authored header.
+  const written = bare.test(lines[header]!) ? 'the source is preserved as written; use swimlane-beta for upstream portability' : 'canonical serialization writes swimlane-beta'
+  return [{
+    code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_bare_header', line: header + 1,
+    message: `The bare swimlane header is read as a Swimlane diagram. Mermaid 12.2.0 recognises only swimlane-beta and rejects this source; ${written}.`,
+  }]
+}
+
+/** A node written outside every lane has no owner; it is drawn in an
+ * untitled lane. A diagram with no lanes at all draws that one lane and is
+ * not reported. */
+function swimlaneOwnershipWarnings(body: SwimlaneBody): LayoutWarning[] {
+  if (!body.graph.subgraphs.length) return []
+  return swimlaneUnownedNodes(body.graph).map(node => ({
+    code: 'NODE_OUTSIDE_LANE', node,
+    message: `Node "${node}" is outside every lane, so no participant owns it; it is drawn in an untitled lane. Declare it inside the subgraph of the lane that does it.`,
+  }))
+}
+
 export const SWIMLANE_SOURCE_HOOKS = {
   renderSource: () => 'canonical',
   extractLabels: source => { const parsed = parseSwimlaneBody(source); return parsed.ok && parsed.value.kind === 'swimlane' ? graphLabels(parsed.value.graph) : [] },
@@ -38,7 +67,7 @@ export const SWIMLANE_SOURCE_HOOKS = {
   buildSourceMap: (body, source) => body.kind === 'swimlane'
     ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source)
     : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() },
-  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : [],
+  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : body.kind === 'swimlane' ? swimlaneOwnershipWarnings(body) : [],
 } satisfies Pick<FamilyOperations, 'renderSource' | 'parse' | 'serialize' | 'buildSourceMap' | 'sourceMapGrammar' | 'verify' | 'mutate' | 'extractLabels'>
 
 export const SWIMLANE_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {

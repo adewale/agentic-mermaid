@@ -76,10 +76,10 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
   },
   LABEL_OVERFLOW: {
     summary:
-      "A label's longest rendered line exceeds the character cap (default 40, `labelCharCap`): `<br>` and `\\n` split lines, XML entities count as one character, and formatting tags are stripped. Families that draw text literally (Pie, Timeline, Gantt, XYChart, GitGraph, Radar) count `<br>` and tags as characters, as drawn. Payload includes `charCount` and `limit`. Character-based, no font-table dependency.",
+      "A label's longest rendered line exceeds the character cap (default 40, `labelCharCap`): `<br>` and `\\n` split lines, XML entities count as one character, and formatting tags are stripped. Families that draw text literally (Pie, Timeline, Gantt, XYChart, GitGraph, Radar) count `<br>` and tags as characters, as drawn. Families that wrap text to its box (Timeline, Kanban) count the longest word instead, since only an unbroken word can run past the box. Payload includes `charCount` and `limit`. Character-based, no font-table dependency.",
     guideNote:
       "a label's longest displayed line is over the char cap — `<br>`/`\\n` split lines, XML entities decode to one char, formatting tags strip (families that draw text literally count them); default cap 40, raise via `labelCharCap` / `am verify --label-cap N` when long labels are intentional instead of truncating the user's text",
-    what: 'a label\u2019s longest rendered line exceeds the character cap (default 40), which hurts layout and readability. The count measures what the renderer draws: <code>&lt;br&gt;</code> starts a new line, XML entities like <code>&amp;#160;</code> count as one character, and formatting tags are stripped, except in the families that draw text literally (Pie, Timeline, Gantt, XYChart, GitGraph, Radar), where <code>&lt;br&gt;</code> and tags count as characters.',
+    what: 'a label\u2019s longest rendered line exceeds the character cap (default 40), which hurts layout and readability. The count measures what the renderer draws: <code>&lt;br&gt;</code> starts a new line, XML entities like <code>&amp;#160;</code> count as one character, and formatting tags are stripped, except in the families that draw text literally (Pie, Timeline, Gantt, XYChart, GitGraph, Radar), where <code>&lt;br&gt;</code> and tags count as characters. Timeline and Kanban wrap text to its box, so there the count is the longest word.',
     triggers: 'Prose sentences pasted into node labels, edge labels, message text, or section/period titles — common when an agent copies requirement text verbatim into the diagram. Multi-line labels fire only when a single rendered line exceeds the cap.',
     fix: 'Shorten the text with <code>set_label</code>, <code>set_message_text</code>, or the matching family mutation; raise <code>labelCharCap</code> in <code>VerifyOptions</code> only when long labels are genuinely intended.',
     example: 'flowchart LR\n  A[This label is far longer than the forty character cap] --> B[Done]',
@@ -101,7 +101,7 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     guideNote: 'the parser, the strict render parser, layout, or theme colors reject the source or its configuration (any family; `origin` says which), so rendering would fail; `reason` carries the renderer error — a clean verify proves the diagram actually renders',
     what: 'the source or its configuration makes parsing or rendering throw, so <code>am render</code> would fail instead of producing an artifact.',
     triggers:
-      'With <code>origin: "source"</code>, source the parser or the render path rejects: malformed frontmatter or statements, an unrecognized diagram header, a construct the strict render parser cannot handle, an invalid authored style color, or a diagram over a host work limit. With <code>origin: "config"</code>, configuration the render path rejects: an invalid theme or family config color, malformed config, or an invalid render option. The warning’s <code>reason</code> carries the renderer’s message. A failure caused by a defect in Agentic Mermaid is reported as <code>INTERNAL_ERROR</code>, not as this code.',
+      'With <code>origin: "source"</code>, source the parser or the render path rejects: malformed frontmatter or statements, an unrecognized diagram header, a construct the strict render parser cannot handle, an invalid authored style color, or a diagram over a host work limit. With <code>origin: "config"</code>, configuration the render path rejects: an invalid theme or family config color, malformed config, or an invalid render option. A refused configuration value does not hide the body’s own findings: verify still reports the body’s source and structural checks (such as <code>LABEL_OVERFLOW</code>) beside it, though checks that measure the drawing have nothing to measure until the value is fixed. The warning’s <code>reason</code> carries the renderer’s message. A failure caused by a defect in Agentic Mermaid is reported as <code>INTERNAL_ERROR</code>, not as this code.',
     fix: 'Return the structured error and the source rather than a fabricated artifact; fix what <code>reason</code> names, in the source or the configuration as <code>origin</code> says (for example the invalid color), or simplify, split, or drop the construct it points at. A reproducible failure on well-formed source is still a renderer bug worth reporting.',
     origins: ['source', 'config'],
   },
@@ -362,6 +362,14 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
       'An edge entering or crossing a group is routed along the strip between the group’s title band and its first member, so the route reads as underlining the title and the group grows to make room for it.',
     fix: 'The source is not wrong: this reports a route the layout could tighten. Suppress it when the route is acceptable, or report the source as a layout-quality case; the warning never flips <code>verify.ok</code>.',
     origins: ['engine'],
+  },
+  NODE_OUTSIDE_LANE: {
+    summary: 'Swimlane: a node is written outside every lane (top-level subgraph), so no participant owns it. It is drawn in an untitled lane placed where its first such node is written among the lanes. Payload carries `node` and `message`.',
+    what: 'a Swimlane node belongs to no lane, so the drawing cannot say who does that step.',
+    triggers: 'A start or end event, or a task, written before, between or after the <code>subgraph</code> blocks instead of inside one, often a start event declared on its first edge.',
+    fix: 'Move the node into the lane of the participant who does it: declare it inside that <code>subgraph</code>, or use <code>move_node</code> to put it in the lane.',
+    example: 'swimlane-beta LR\n  start([Order placed])\n  subgraph Sales\n    quote[Prepare quote]\n  end\n  start --> quote',
+    origins: ['source'],
   },
   BRAND_CONSTRAINT_WARNING: {
     summary: 'A caller-selected inspect-only `contrast`, `accent-area`, or `mono-role` Brand constraint failed or could not be measured. Payload reports the constraint, `measurement`, applicable role/mark, and concrete evidence without repainting or relayout.',

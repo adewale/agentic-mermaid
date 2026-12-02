@@ -1,4 +1,4 @@
-import { estimateNodeSize, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
+import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 import { seatLabelsOnOwnRoutes } from './layout/label-seat.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
@@ -35,8 +35,9 @@ import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
+import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
-import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRect, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
+import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRect, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clipEdgeToShape } from './shape-clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
@@ -60,6 +61,7 @@ import {
   type LinkRankFallback,
   repairInwardEndpointApproaches,
   rerouteEdgesThroughNodes,
+  seatArrivalsOnSourceLanes,
   translateGeometryToNonNegativeOrigin,
 } from './layout/passes/index.ts'
 
@@ -599,6 +601,14 @@ function mermaidToElk(
       // Compaction must not merge two edges' verticals that meet end to end:
       // the shared corner reads as two edges that do not exist.
       'agentic.layered.compaction.separateMeetingSegments': 'true',
+      // Nor slide an edge's vertical up to a node it overlaps across the flow.
+      'agentic.layered.compaction.keepSegmentsOffNodes': 'true',
+      // The rightward compaction pass keeps a free child on its siblings' rank.
+      'agentic.layered.compaction.lockFreeChildren': 'true',
+      // A free child (every incoming edge from one parent) sits right after
+      // that parent, on its siblings' rank, where ELK's balancing would send
+      // it to the emptiest layer before its successors (mermaid#6138).
+      'agentic.layered.layering.freeChildBesideParent': 'true',
       // Mermaid source order is author intent for small flowcharts with feedback
       // loops. ELK's default greedy cycle breaker can rank a decision before the
       // login step in A->B->C plus C->B graphs; model-order cycle breaking keeps
@@ -636,11 +646,12 @@ function mermaidToElk(
   const useSourceAwareChildOrder = !opts.preserveSubgraphChildOrder
 
   const topLevelSubgraphs = new Map(graph.subgraphs.map(sg => [sg.id, sg]))
+  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpMembers(graph)
   const rootOrder = rootChildOrder(graph, subgraphNodeIds, subgraphIds, nodeToRootSubgraph, Boolean(opts.preserveSubgraphChildOrder))
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, graph.direction))
+      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp))
       continue
     }
     const node = graph.nodes.get(id)
@@ -910,7 +921,7 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
 }
 
 function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: { width: number; height: number }, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
-  const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock)
+  const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
   if (!placementSize && markerPortDemand) {
@@ -1042,15 +1053,17 @@ function subgraphToElk(
   useSourceAwareOrder: boolean,
   balancingLabels: Map<number, BalancingLabel>,
   separateHierarchy: boolean,
-  inheritedDirection: Direction = 'TB',
+  directions: ReadonlyMap<string, Direction>,
+  linedUp: ReadonlySet<string>,
 ): ElkGraphNode {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
-  const measuredHeaderHeight = groupHeaderHeight(sg, style)
+  const titleBlock = graphGroupTitleBlocks(graph, style).get(sg.id)
+  const measuredHeaderHeight = groupHeaderHeight(sg, style, titleBlock)
   const dividerMargin = sg.concurrencyRegion ? (opts.stateVisual?.dividerMargin ?? 0) : 0
-  // Effective direction of THIS scope — drives direction-dependent node
-  // sizing (fork/join bars) for direct children.
-  const effectiveDirection = sg.direction ?? inheritedDirection
+  // Effective direction of THIS scope (resolvedSubgraphDirections) — drives
+  // direction-dependent node sizing (fork/join bars) for direct children.
+  const effectiveDirection = directions.get(sg.id) ?? graph.direction
   const layoutOptions: LayoutOptions = {
     'elk.algorithm': 'layered',
     'elk.padding': `[top=${measuredHeaderHeight + style.groupPaddingY + dividerMargin},left=${style.groupPaddingX + dividerMargin},bottom=${style.groupPaddingY + dividerMargin},right=${style.groupPaddingX + dividerMargin}]`,
@@ -1063,11 +1076,38 @@ function subgraphToElk(
     'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
     'elk.layered.spacing.nodeNodeBetweenLayers': String(opts.layerSpacing),
     'elk.spacing.nodeNode': String(opts.nodeSpacing),
+    'agentic.layered.layering.freeChildBesideParent': 'true',
+    // A compound reads its own options, not the root's, so without this its
+    // cycles were broken by ELK's greedy default, which ranks by degree:
+    // mermaid#660's earn group put `receive wage`, which also links out of the
+    // group, before `work`, reversing work --> receive wage instead of the
+    // link back. Over the source-aware child order below, model-order cycle
+    // breaking reverses the link that closes the cycle, as at the root, and
+    // the reversed link takes the root's outer feedback channel (without it,
+    // official State #16's reciprocal captions overlapped in the larger-type
+    // looks). Parser-ordered children (architecture) keep the greedy
+    // breaker: their order is not derived from the links.
+    ...(useSourceAwareOrder ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER', 'elk.layered.feedbackEdges': 'true' } : {}),
+    // The strip under the title band is padding: a side face's ports start
+    // no higher than the group's first node (pele#100).
+    // and a link back between two members of a left-to-right group runs
+    // below them, not along under the title (mermaid#660's earn group).
+    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true', 'agentic.layered.placement.feedbackBelowContent': 'true' } : {}),
   }
 
   // SEPARATE scopes are independent ELK runs; direction is not inherited.
   if (sg.direction || separateHierarchy) {
     layoutOptions['elk.direction'] = directionToElk(effectiveDirection)
+  }
+  // Members no link touches line up along the direction in source order
+  // (subgraphsLiningUpMembers), not ELK's packing of separate components
+  // into rows by aspect ratio: one layer across the perpendicular flow,
+  // in model order.
+  const linesUp = linedUp.has(sg.id)
+  if (linesUp) {
+    layoutOptions['elk.direction'] = effectiveDirection === 'LR' || effectiveDirection === 'RL' ? 'DOWN' : 'RIGHT'
+    layoutOptions['elk.separateConnectedComponents'] = 'false'
+    layoutOptions['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'true'
   }
 
   // The header title is drawn from the group's left edge, so a group narrower
@@ -1076,7 +1116,7 @@ function subgraphToElk(
   // only SEPARATE hierarchy handling honors it (see layoutUntitledGraph).
   // INCLUDE_CHILDREN ignores the width and instead grows a small group by a
   // title line's height, so the constraint is set for SEPARATE layouts alone.
-  const titleWidth = groupTitleWidth(sg, style)
+  const titleWidth = groupTitleWidth(sg, style, titleBlock)
   if (titleWidth > 0 && separateHierarchy) {
     layoutOptions['elk.nodeSize.constraints'] = 'MINIMUM_SIZE'
     layoutOptions['elk.nodeSize.minimum'] = `(${titleWidth}, 0)`
@@ -1106,22 +1146,37 @@ function subgraphToElk(
     elkNode.ports = ports.map(port => {
       const preferred = port.direction === 'in' ? flow.targetSide : flow.sourceSide
       const side = preferred === 'N' ? (port.direction === 'in' ? 'W' : 'E') : preferred
-      // FIXED_SIDE with no side on an unsized UP compound falls back to
-      // NORTH in ELK's importer. Declare the already-safe preference there.
-      return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT') ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
+      // FIXED_SIDE with no side lets ELK's importer pick one: NORTH on an
+      // unsized UP compound, and on an LR group even the far face (xmiksay
+      // #397's arrivals from the left entered zone-2 through its right frame
+      // and ran back along the strip under its title). A group that flows
+      // with its graph declares the flow side for every port; one that turns
+      // its own direction keeps ELK's choice (frankenmermaid#14's LR channels
+      // in a TB chart cross twice as often with their ports pinned).
+      return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT' || effectiveDirection === graph.direction) ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
     })
     if (avoidHeader) elkNode.layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
   }
 
-  // Add direct child nodes using the same source-aware ordering within the group
-  // for flowchart-like graphs; architecture keeps parser order for stable
-  // group-boundary routing.
-  const childNodeOrder = useSourceAwareOrder ? sourceAwareNodeOrder(sg.nodeIds, graph.edges) : sg.nodeIds
-  for (const nodeId of childNodeOrder) {
-    const node = graph.nodes.get(nodeId)
+  // Add direct child nodes and nested subgraphs. Flowchart-like graphs use
+  // the same source-aware order as the root, over nodes and nested subgraphs
+  // together: model-order cycle breaking reverses every link against it, so
+  // a nested subgraph listed after the nodes would turn its forward links to
+  // them around. Architecture keeps parser order (nodes, then subgraphs) for
+  // stable group-boundary routing.
+  const sourceAware = useSourceAwareOrder && !linesUp
+  const childOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...sg.nodeIds].reverse() : sg.nodeIds)
+    : sourceAware ? scopeChildOrder(sg, graph) : sg.nodeIds
+  const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
+  const addNested = (child: MermaidSubgraph) => {
+    placed.add(child)
+    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp))
+  }
+  for (const id of childOrder) {
+    const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined
     if (node) {
-      elkNode.children!.push(nodeToElkLeaf(nodeId, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(nodeId), opts.markerPortExtents?.get(nodeId)))
-    }
+      elkNode.children!.push(nodeToElkLeaf(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)))
+    } else if (sourceAware && nested.has(id)) addNested(nested.get(id)!)
   }
 
   // An empty group would collapse to a 0x0 frame. An unpainted placement
@@ -1132,10 +1187,8 @@ function subgraphToElk(
     elkNode.children!.push({ id: `${EMPTY_GROUP_BODY_PREFIX}${sg.id}`, width: Math.max(title - 2 * style.groupPaddingX, EMPTY_GROUP_BODY.width), height: EMPTY_GROUP_BODY.height })
   }
 
-  // Add nested subgraphs recursively
-  for (const child of sg.children) {
-    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, effectiveDirection))
-  }
+  // Nested subgraphs the order above did not place follow the nodes.
+  for (const child of sg.children) if (!placed.has(child)) addNested(child)
 
   // Add internal edges (edges where both endpoints are in this subgraph)
   const internalEdges = edgesBySubgraph.get(sg.id) ?? []
@@ -1289,6 +1342,25 @@ function rootChildOrder(
   return sourceAwareNodeOrder(rootIds, rootEdges)
 }
 
+/** A subgraph's direct members and nested subgraphs in source-aware order,
+ * as rootChildOrder orders the root's: a link into or out of a nested
+ * subgraph stands for the nested subgraph. */
+function scopeChildOrder(sg: MermaidSubgraph, graph: MermaidGraph): string[] {
+  const owner = new Map<string, string>(sg.nodeIds.map(id => [id, id]))
+  const claim = (child: MermaidSubgraph, top: string): void => {
+    owner.set(child.id, top)
+    for (const id of child.nodeIds) owner.set(id, top)
+    for (const grandchild of child.children) claim(grandchild, top)
+  }
+  for (const child of sg.children) claim(child, child.id)
+  const ids = new Set<string>()
+  for (const id of graph.nodes.keys()) if (owner.has(id)) ids.add(owner.get(id)!)
+  for (const id of sg.nodeIds) ids.add(id)
+  for (const child of sg.children) ids.add(child.id)
+  const edges = graph.edges.map(edge => ({ source: owner.get(edge.source) ?? edge.source, target: owner.get(edge.target) ?? edge.target }))
+  return sourceAwareNodeOrder([...ids], edges)
+}
+
 // ============================================================================
 // Result conversion: ELK output → PositionedGraph
 // ============================================================================
@@ -1369,7 +1441,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
   },
   {
     id: 'equalizePeerNodeDimensions', doc: 'equalize peer box sizes + pack layers so symmetry is visible downstream',
-    after: ['alignLayerNodes'], mutates: ['positions', 'dimensions'],
+    after: ['alignLayerNodes'], mutates: ['positions', 'dimensions', 'edges'],
     // This preparation pass equalizes dimensions and may move peer centers.
     // The following alignment passes own the final barycenter contract.
     run: c => { equalizePeerNodeDimensions(c.nodes, c.edges, c.groups, c.graph, c.style) },
@@ -1445,8 +1517,20 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => { applyParallelDuplicateLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style, undefined) },
   },
   {
+    id: 'seatArrivalsOnSourceLanes', doc: 'seat a forward arrival that jogs within one slot of its own source lane on that lane, stepping the arrivals ahead of it aside to the least slot pitch, so it runs straight',
+    after: ['applyParallelDuplicateLanes'], mutates: ['edges'],
+    mayChangeMetrics: { bends: 'improve-only', crossings: 'improve-only' },
+    // A seat must survive the route contracts' own merges, so each candidate
+    // is judged by what those contracts make of it on private copies.
+    run: c => {
+      seatArrivalsOnSourceLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.bundled, c.style, (edges, bundled) => {
+        applyRouteContracts({ nodes: c.nodes.map(node => ({ ...node })), edges, groups: c.groups, terminals: terminalAssignment(edges) }, c.graph, bundled, c.style, undefined)
+      })
+    },
+  },
+  {
     id: 'applyRouteContracts', doc: 'classify -> simplify -> straighten (fixed-point) -> certify; FREEZES node geometry',
-    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes'], mutates: ['edges'], freezesNodes: true,
+    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'seatArrivalsOnSourceLanes'], mutates: ['edges'], freezesNodes: true,
     // An uncertified two-point route can still be diagonal or cross a node.
     // Hard/terminal repairs and fewer crossings may cost up to four bends
     // per removed defect. Mere preferred-port or symmetry changes may not.
@@ -1477,10 +1561,14 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     },
   },
   {
-    id: 'closeRouteContracts', doc: 're-prove settled final routes and re-certify only auditor-proven hitches; each scan monotonically removes bends (edge-only)',
+    id: 'closeRouteContracts', doc: 're-prove settled final routes and re-certify only auditor-proven hitches; each scan monotonically removes bends; then move any caption whose halo cuts its own line beside the text to a seat on or beside its run (edge-only)',
     after: ['settleEdgeLabels'], mutates: ['edges'],
     mayChangeMetrics: { straight: 'improve-only', bends: 'improve-only' },
-    run: c => { closeRouteContracts({ nodes: c.nodes, edges: c.edges, groups: c.groups }, c.graph, c.style) },
+    run: c => {
+      const positioned = { nodes: c.nodes, edges: c.edges, groups: c.groups }
+      closeRouteContracts(positioned, c.graph, c.style)
+      seatClippedGraphCaptions(positioned, c.graph, c.style)
+    },
   },
   {
     id: 'translateGeometryToNonNegativeOrigin', doc: 'shift whole graph to a non-negative origin (allowed after freeze)',
@@ -1633,7 +1721,7 @@ function elkToPositioned(
   }
 
   // Extract nodes and groups recursively
-  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines)
+  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style))
 
   return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
 }
@@ -1748,6 +1836,7 @@ function extractNodesAndGroups(
   offsetX: number,
   offsetY: number,
   stateOutlines: boolean,
+  titles?: ReadonlyMap<string, PixelTextBlock>,
 ): void {
   if (!elkNode.children) return
 
@@ -1762,13 +1851,14 @@ function extractNodesAndGroups(
       const childGroups: PositionedGroup[] = []
 
       // Recursively process children
-      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, stateOutlines)
+      extractNodesAndGroups(child, graph, subgraphIds, nodes, childGroups, x, y, stateOutlines, titles)
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
       const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : resolveNodeInlineStyle(child.id, graph)
       groups.push({
         id: child.id,
         label: mermaidSg?.label ?? '',
+        ...(titles?.get(child.id) ? { labelBlock: titles.get(child.id)! } : {}),
         ...(mermaidSg?.labelContent ? { labelContent: ownedLabelContent(mermaidSg.labelContent) } : {}),
         x,
         y,
@@ -1812,6 +1902,7 @@ function extractNodesAndGroups(
           classNames,
           ...(mNode.icon ? { icon: mNode.icon } : {}),
           ...(mNode.image ? { image: mNode.image } : {}),
+          ...(mNode.imageFrame ? { imageFrame: mNode.imageFrame } : {}),
           ...(mNode.iconForm ? { iconForm: mNode.iconForm } : {}),
           ...(mNode.href ? { href: mNode.href } : {}),
         })
@@ -1819,7 +1910,7 @@ function extractNodesAndGroups(
 
       // Also check for nested children (shouldn't happen for leaf nodes, but be safe)
       if (child.children && child.children.length > 0) {
-        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, stateOutlines)
+        extractNodesAndGroups(child, graph, subgraphIds, nodes, groups, x, y, stateOutlines, titles)
       }
     }
   }
@@ -2093,7 +2184,7 @@ function withLayoutCost(positioned: PositionedGraph, receipt: LayoutCostReceipt 
 function groupsNarrowerThanTitles(groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
   return groups.some(group => {
     const subgraph = findSubgraph(graph.subgraphs, group.id)
-    return (subgraph !== undefined && group.width + 0.5 < groupTitleWidth(subgraph, style))
+    return (subgraph !== undefined && group.width + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style).get(subgraph.id)))
       || groupsNarrowerThanTitles(group.children, graph, style)
   })
 }

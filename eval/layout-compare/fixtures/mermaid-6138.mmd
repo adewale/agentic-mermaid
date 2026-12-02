@@ -1,0 +1,28 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/6138
+%%{
+    init: {
+        'fontFamily': 'monospace',
+        'flowchart': {
+            'curve': 'stepAfter'
+        }
+    }
+}%%
+flowchart TD
+    D(DISH)
+    D1(DISH)
+    P(Preparation)
+    G(Good)
+    G1(Good)
+    I(Ingredient)
+    I1(Ingredient)
+    S(Store)
+    S ---> G
+    S ---> G1
+    S ---> I
+    S ---> I1
+    D --> D1
+    P --> D
+    G --> D
+    I --> D
+    G1 --> P
+    I1 --> P

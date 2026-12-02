@@ -48,12 +48,14 @@ import { requirementUnsupportedSyntaxWarnings } from './requirement-body.ts'
 import { classUnsupportedSyntaxWarnings } from './class-body.ts'
 import { ganttUnsupportedSyntaxWarnings } from './gantt-body.ts'
 import { journeyUnsupportedSyntaxWarnings } from './journey-body.ts'
+import { swimlaneUnsupportedSyntaxWarnings } from './swimlane-body.ts'
 import { erUnsupportedSyntaxWarnings } from './er-body.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from './family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
@@ -245,6 +247,11 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared)
   // Check the merged source/options theme and family config colors before all
   // geometry tiers, while retaining any source loss already known at parse time.
+  // A refused config value is reported first, but it is the configuration's
+  // fault, not the body's: the body's own tiers still run. The render request
+  // is refused before layout, so the tiers that measure the drawing have
+  // nothing to measure and report the same refusal, which dedupes into this.
+  let configRefusal: LayoutWarning | undefined
   try {
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
     const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
@@ -255,17 +262,22 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     else checkThemeVariableColors(source.config.themeVariables, parsed.value.kind, opts.renderOptions)
     checkFamilyConfigColors(source.frontmatter, parsed.value.kind)
   } catch (error) {
-    return finalize([positioned.failure(error)], emptyRenderedLayout(parsed.value.kind), opts, false)
+    // A fault in the source, or in the engine, leaves no body to check.
+    const failure = positioned.failure(error)
+    if (failure.code !== 'RENDER_FAILED' || failure.origin !== 'config') return finalize([failure], emptyRenderedLayout(parsed.value.kind), opts, false)
+    configRefusal = failure
   }
+  const refused = configRefusal ? [configRefusal] : []
   try {
     const structured = verifyStructure(parsed.value, opts, positioned, typeof input === 'string' ? input : undefined)
-    return withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    const result = withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    return configRefusal ? { ...result, ...finalize(dedupedConcat(refused, result.warnings), result.layout, opts, false), checks: result.checks } : result
   } catch (error) {
     // Family layouts, color admission and a work limit only a render-path
     // parser enforces (state nesting) are findings, not verify failures.
     if (!(error instanceof PaintLayoutCertificationError || error instanceof FamilyLayoutError || error instanceof RenderOptionColorError || error instanceof ThemeVariableColorError || error instanceof DiagramWorkLimitError)) throw error
     const certification = error instanceof PaintLayoutCertificationError ? { layoutCertification: error.certification } : {}
-    return { ...finalize([positioned.failure(error)], emptyRenderedLayout(parsed.value.kind), opts, false), ...certification }
+    return { ...finalize(dedupedConcat(refused, [positioned.failure(error)]), emptyRenderedLayout(parsed.value.kind), opts, false), ...certification }
   }
 }
 
@@ -471,6 +483,23 @@ function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   }
 }
 
+/** A subgraph direction the flowchart layouts drop (flowchart/subgraph-direction.ts):
+ * the subgraph follows its parent's direction. */
+function flowchartSubgraphDirectionWarnings(d: ValidDiagram): LayoutWarning[] {
+  if (d.kind !== 'flowchart' || d.body.kind !== 'flowchart') return []
+  return subgraphsFollowingParentDirection(d.body.graph).map(({ subgraph, direction }) => {
+    const label = subgraph.label && subgraph.label !== subgraph.id ? ` (${JSON.stringify(subgraph.label)})` : ''
+    // Unlinked members share one rank, which lies across the flow.
+    const rank = direction === 'LR' || direction === 'RL' ? 'one above another in a column' : 'side by side in a row'
+    return {
+      code: 'UNSUPPORTED_SYNTAX',
+      syntax: 'flowchart_subgraph_direction_inherited',
+      node: subgraph.id,
+      message: `Subgraph "${subgraph.id}"${label} follows its parent's direction ${direction}, not its own direction ${subgraph.direction}: links cross it and its members are not linked to each other, so they share one rank of the parent's flow, ${rank}, as Mermaid lays out a crossed subgraph. The source keeps the direction statement; link two members (an invisible a ~~~ b will do) to keep direction ${subgraph.direction}.`,
+    }
+  })
+}
+
 // v11 typed shapes (repo #44): documented names whose geometry mapping is
 // approximate render with the nearest existing geometry — announce each
 // substitution (Tier-3, never flips ok) so the approximation is honest.
@@ -548,6 +577,7 @@ const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalS
   sankey: sankeyUnsupportedSyntaxWarnings,
   sequence: sequenceUnsupportedSyntaxWarnings,
   state: stateUnsupportedSyntaxWarnings,
+  swimlane: swimlaneUnsupportedSyntaxWarnings,
   timeline: timelineUnsupportedSyntaxWarnings,
   xychart: xychartUnsupportedSyntaxWarnings,
 }
@@ -666,18 +696,28 @@ function compactnessWarnings(geometry: CompactnessGeometry, direction?: Directio
 
 /** Public layout groups with the title-band height their positioned group
  * reserved. A group without a measured band (or a state concurrency region,
- * which draws none) gets 0 and is not checked for a title strip. */
+ * which draws none) gets 0 and is not checked for a title strip. Swimlane
+ * lanes place their members on ranks shared across the pool, so a lane whose
+ * first member sits ranks down has lane body, not a title strip, above it:
+ * each lane's strip ends at the pool's first row. */
 function titledGroups(layout: RenderedLayout, positioned: unknown): CompactnessGroup[] {
-  type HeaderOwner = { id: string; headerHeight?: number; concurrencyRegion?: true; children?: readonly HeaderOwner[] }
-  const heights = new Map<string, number>()
+  type HeaderOwner = { id: string; headerHeight?: number; concurrencyRegion?: true; poolLane?: object; children?: readonly HeaderOwner[] }
+  const heights = new Map<string, number>(), lanes = new Set<string>()
   const visit = (group: HeaderOwner): void => {
     if (!group.concurrencyRegion && group.headerHeight !== undefined) heights.set(group.id, group.headerHeight)
+    if (group.poolLane) lanes.add(group.id)
     group.children?.forEach(visit)
   }
   const owners = positioned as { groups?: readonly HeaderOwner[]; namespaces?: readonly HeaderOwner[] }
   owners.groups?.forEach(visit)
   owners.namespaces?.forEach(visit)
-  return layout.groups.map(group => ({ ...group, headerHeight: heights.get(group.id) ?? 0 }))
+  const tops = new Map(layout.nodes.map(node => [node.id, node.y]))
+  const laneTops = layout.groups.filter(group => lanes.has(group.id)).flatMap(lane => [
+    ...lane.members.flatMap(id => tops.has(id) ? [tops.get(id)!] : []),
+    ...layout.groups.filter(child => child.parentId === lane.id).map(child => child.y),
+  ])
+  const poolTop = laneTops.length ? Math.min(...laneTops) : undefined
+  return layout.groups.map(group => ({ ...group, headerHeight: heights.get(group.id) ?? 0, ...(lanes.has(group.id) && poolTop !== undefined ? { contentTop: poolTop } : {}) }))
 }
 
 /** EDGE_RANK_SLACK and EDGE_UNDER_GROUP_TITLE over a positioned graph
@@ -875,7 +915,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
 
   const d = parsed as ValidDiagram
   const familySourceWarnings =
-    d.kind === 'flowchart' ? dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
+    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
   // Native comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.
@@ -1392,9 +1432,10 @@ function verifyTimeline(d: ValidDiagram & { body: import('./types.ts').TimelineB
   // renders as header/section furniture. Only a timeline with NOTHING is empty.
   const hasContent = body.sections.length > 0 || body.title !== undefined || body.accessibilityTitle !== undefined || body.accessibilityDescription !== undefined
   if (!hasContent) return finalize([{ code: 'EMPTY_DIAGRAM' }], layout, opts)
-  // Timeline draws its text as written (an exact `<br>` is already a newline).
+  // Timeline draws its text as written (an exact `<br>` is already a newline)
+  // and wraps its title, sections, periods and events to their boxes.
   const overflow = (target: string, text: string | undefined) => {
-    const w = text !== undefined ? labelOverflowWarning(target, text, cap, 'literal') : null
+    const w = text !== undefined ? labelOverflowWarning(target, text, cap, 'literal', true) : null
     if (w) warnings.push(w)
   }
   overflow('title', body.title)

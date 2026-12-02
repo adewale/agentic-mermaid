@@ -20,6 +20,8 @@ The family uses Agentic Mermaid typography, theme tokens, readable padding and d
 Mermaid is the syntax and semantic oracle; its pixels and layout are not rendering targets.
 Authored fill, stroke, text color, stroke width and dash arrays reach Scene paint. Font size and normal, bold or numeric font weight are measured before placement and retained by the rendered compartment text. Whitespace between dash lengths is preserved so `5 5` remains a two-length border pattern.
 
+Requirement and element names and field values display their markdown emphasis, as Mermaid's "Markdown formatting" section describes: `**bold**` and `__bold__`, `*italic*` and `_italic_`, `~~strike~~` (`src/requirement/display.ts`). An underscore inside a word (`test_entity`) stays literal, the body keeps the text as authored, and the terminal shows the emphasized text without its markers.
+
 ## Executable evidence
 
 The first official example is retained in requirement-demo.mmd. The pin-oracle bench runs original grammar/database assertions and all nine documentation inputs against independent Mermaid model snapshots. Generated relationship-ID spelling is an implementation-owned exclusion; unique native identities are tested.

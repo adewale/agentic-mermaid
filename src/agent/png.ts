@@ -6,9 +6,13 @@
 //
 // - napi-rs build (NOT WASM) — same prebuilt .node binary under Bun and
 //   Node via N-API compat, eliminates WASM-init differences.
-// - loadSystemFonts: false + bundled DejaVu Sans fonts in assets/fonts/ —
-//   without this, fontconfig differences between OSes and CI images would
-//   collapse cross-runtime parity.
+// - Bundled fonts in assets/fonts/ load first and decide every glyph they
+//   cover; resvg's own system-font scan stays off, so fontconfig differences
+//   between OSes and CI images cannot change that text. Only installed files
+//   chosen for glyphs no bundled or caller face covers load after them, and
+//   `loadSystemFonts: false` disables even that. An explicit
+//   `loadSystemFonts: true` restores resvg's full scan so a diagram can name
+//   an installed family.
 // - SVG input rendered with embedFontImport: false so resvg doesn't fetch
 //   from Google Fonts at rasterization time (offline / CSP / sandbox safe).
 // - PNG bytes returned as Uint8Array (runtime-neutral, Code Mode friendly).
@@ -24,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -33,7 +37,8 @@ import type { GraphicalLayoutConsumer } from '../graphical-render.ts'
 import type { RenderRequestReceipt } from '../render-contract.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
-import { findUncoveredScripts } from './font-coverage.ts'
+import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
+import { assessPngFontCoverage } from './font-coverage.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
 import { applyPngColorProfile, inspectPngDimensions } from '../output-color-profile.ts'
@@ -134,6 +139,68 @@ function resolveBundledFonts(): BundledFonts {
   return cachedBundledFonts
 }
 
+let systemFallbackRoot: string | undefined
+const systemFallbackDirectories = new Map<string, string>()
+
+/**
+ * resvg-js loads `fontFiles` before `fontDirs`, so a system file passed as a
+ * font file would precede caller directories. Each chosen system file instead
+ * gets its own private directory, holding a link to it, appended after the
+ * caller directories: one file per directory keeps the load order exact.
+ *
+ * Every directory gets a fresh mkdtemp name and enters the cache only once
+ * its file is in place, so an attempt that fails part-way is removed and can
+ * never collide with a later one. A file that cannot be linked or copied
+ * yields undefined: that render goes without it, and later renders try again.
+ */
+function systemFallbackDirectory(file: string): string | undefined {
+  const cached = systemFallbackDirectories.get(file)
+  if (cached) return cached
+  let directory: string | undefined
+  try {
+    if (!systemFallbackRoot) {
+      const root = mkdtempSync(join(tmpdir(), 'agentic-mermaid-system-fonts-'))
+      systemFallbackRoot = root
+      process.once('exit', () => {
+        try { rmSync(root, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
+      })
+    }
+    directory = mkdtempSync(join(systemFallbackRoot, 'font-'))
+    const link = join(directory, basename(file))
+    try {
+      symlinkSync(file, link)
+    } catch {
+      // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
+      copyFileSync(file, link)
+    }
+  } catch {
+    if (directory) {
+      try { rmSync(directory, { recursive: true, force: true }) } catch { /* the uncached name is never reused */ }
+    }
+    return undefined
+  }
+  systemFallbackDirectories.set(file, directory)
+  return directory
+}
+
+const NATIVE_PIXMAP_ACCOUNT = Symbol('agentic-mermaid.nativePixmapAccount')
+
+/**
+ * resvg-js's N-API `RenderedImage` owns a native RGBA pixmap (width × height ×
+ * 4 bytes) that it never reports to the JavaScript engine and cannot release
+ * explicitly. Bun and Node free it only after a collection finalizes the small
+ * JS wrapper and the event loop then runs the queued native finalizer. Seeing
+ * only the wrapper, the engine's heuristics collected late, so sustained
+ * renders held many pixmaps at once. A never-written ArrayBuffer of the same
+ * size, owned by the wrapper, is an engine-visible external allocation with
+ * exactly the pixmap's lifetime; its zero pages stay non-resident. Synchronous
+ * back-to-back renders still release their pixmaps only once the caller
+ * yields to the event loop.
+ */
+function reportNativePixmapToGc(image: { readonly width: number; readonly height: number }): void {
+  Object.defineProperty(image, NATIVE_PIXMAP_ACCOUNT, { value: new ArrayBuffer(image.width * image.height * 4) })
+}
+
 /**
  * Render a Mermaid diagram (source string or ParsedDiagram) to a PNG byte array.
  * Deterministic within one runtime; cross-runtime parity is guarded for
@@ -212,22 +279,28 @@ export function renderMermaidPNGWithReceiptForHost(
   )
   const outputPolicy = graphical.outputPolicy
   const svg = finalizePngRasterSvg(
-    prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg)),
+    prepareResvgEmojiSequences(prepareResvgMarkerOrientation(inlineFontVarForRaster(graphical.svg))),
     graphical.rasterDimensions,
   )
 
   const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
 
-  // Surface known coverage/shaping uncertainty before bytes ship. System
-  // fonts broaden the rasterizer's set but are machine-dependent, so they
-  // qualify the warning rather than turning an unknown outcome into silence.
+  // Choose the installed system files, if any, that draw what the bundled and
+  // caller faces leave uncovered, and surface the coverage that remains
+  // before bytes ship. With system fallback disabled, an installed font that
+  // would cover a script is named as a remedy; it never changes the bytes.
   const emit = onWarning ?? ((w: PngRasterWarning) => process.stderr.write(`agentic-mermaid renderMermaidPNG: warning ${w.code}: ${w.message}\n`))
-  for (const warning of buildPngFontWarnings(findUncoveredScripts(
+  const coverage = assessPngFontCoverage(
     svg,
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
-  ), { systemFontsMayCover: outputPolicy.fonts.loadSystemFonts })) emit(warning)
+    outputPolicy.fonts.systemFonts,
+    file => systemFallbackDirectory(file) !== undefined,
+  )
+  for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
+  // Every chosen file was prepared during the assessment, so each is cached.
+  const systemFontDirs = coverage.systemFontFiles.map(file => systemFallbackDirectories.get(file)!)
 
   const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
     background: graphical.rasterBackground,
@@ -235,16 +308,24 @@ export function renderMermaidPNGWithReceiptForHost(
     // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
     fitTo: { mode: 'zoom', value: 1 },
     font: {
-      loadSystemFonts: outputPolicy.fonts.loadSystemFonts,
+      // resvg's own system scan loads every installed face, each able to
+      // answer family queries, so it runs only for an explicit
+      // loadSystemFonts: true. By default only the chosen fallback files
+      // load, after the bundled files and caller directories.
+      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
       // These private files were materialized from the exact verified byte
       // snapshots. Explicit caller directories remain a host-controlled input.
       fontFiles: [...bundledFonts.files],
-      fontDirs: [...outputPolicy.fonts.callerDirectories],
+      fontDirs: [...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
       // Inter is the metrics font: src/text-metrics.ts is calibrated for it
       // and the SVG @import requests it, so rasterizing with anything else
       // (DejaVu is ~14% wider) pushes long labels outside their measured
       // boxes. resvg falls back per-glyph across every loaded font, so
       // DejaVu still covers glyphs Inter lacks (arrows, math, Armenian, …).
+      // resvg-js also maps every generic family (serif, sans-serif,
+      // monospace, cursive, fantasy) to this family, and family queries take
+      // the first loaded match, so generics resolve to bundled Inter whatever
+      // fallback files follow it.
       defaultFontFamily: outputPolicy.fonts.defaultFamily,
     },
   }
@@ -254,7 +335,9 @@ export function renderMermaidPNGWithReceiptForHost(
     ? require('@resvg/resvg-js')
     : createRequire(import.meta.url)('@resvg/resvg-js')) as typeof import('@resvg/resvg-js')
   const png = withPngRasterizer('rasterizing', () => {
-    const rasterized = applyPngColorProfile(new NativeResvg(svg, resvgOpts).render().asPng())
+    const image = new NativeResvg(svg, resvgOpts).render()
+    reportNativePixmapToGc(image)
+    const rasterized = applyPngColorProfile(image.asPng())
     const actualDimensions = inspectPngDimensions(rasterized)
     if (actualDimensions.width !== graphical.rasterDimensions.width
       || actualDimensions.height !== graphical.rasterDimensions.height) {
@@ -269,6 +352,9 @@ export function renderMermaidPNGWithReceiptForHost(
   return {
     png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
     receipt: graphical.receipt,
-    runtime: pngNapiRuntimeProvenance(outputPolicy.fonts),
+    runtime: pngNapiRuntimeProvenance({
+      callerDirectories: outputPolicy.fonts.callerDirectories,
+      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
+    }),
   }
 }

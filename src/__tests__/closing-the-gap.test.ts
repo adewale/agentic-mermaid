@@ -14,7 +14,7 @@ import { layoutQuadrantChart } from '../quadrant/layout.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { getFamily } from '../agent/families.ts'
 import { parseGitGraph } from '../gitgraph/parser.ts'
-import { layoutGitGraph } from '../gitgraph/layout.ts'
+import { gitCommitLabelPlacement, layoutGitGraph } from '../gitgraph/layout.ts'
 import { measureTextWidth } from '../text-metrics.ts'
 import { explicitFamilyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 
@@ -452,9 +452,12 @@ gitGraph
     for (const commit of positioned.commits) {
       const label = commit.message || commit.id
       const labelWidth = measureTextWidth(label, hugeFont, 500)
-      const origin = { x: commit.x, y: commit.y + 24 }
-      const radians = Math.PI / 4
-      const corners = [[-labelWidth / 2, -hugeFont], [labelWidth / 2, -hugeFont], [-labelWidth / 2, hugeFont * 0.28], [labelWidth / 2, hugeFont * 0.28]]
+      // The anchor and turn the renderer paints; the text box is measured here.
+      const place = gitCommitLabelPlacement(commit.labelBlock!, 'LR', true, commit.labelSide)
+      const origin = { x: commit.x + place.dx, y: commit.y + place.dy }
+      const radians = place.angle * Math.PI / 180
+      const [left, right] = place.anchor === 'end' ? [-labelWidth, 0] : place.anchor === 'start' ? [0, labelWidth] : [-labelWidth / 2, labelWidth / 2]
+      const corners = [[left, -hugeFont], [right, -hugeFont], [left, hugeFont * 0.28], [right, hugeFont * 0.28]]
         .map(([x, y]) => ({ x: origin.x + x! * Math.cos(radians) - y! * Math.sin(radians), y: origin.y + x! * Math.sin(radians) + y! * Math.cos(radians) }))
       expect(Math.min(...corners.map(point => point.x))).toBeGreaterThanOrEqual(0)
       expect(Math.min(...corners.map(point => point.y))).toBeGreaterThanOrEqual(0)

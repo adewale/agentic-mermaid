@@ -11,7 +11,7 @@ import { formatChartValue as fmt } from '../shared/chart-value-format.ts'
 import { parseRadarChart } from '../radar/parser.ts'
 import { resolveRadarVisualConfig } from '../radar/config.ts'
 import { radarValueRatio, resolveRadarScale } from '../radar/scale.ts'
-import { pieSliceColors } from '../pie/palette.ts'
+import { radarSeriesColors } from '../radar/colors.ts'
 import { getFrontmatterScalar, type MermaidFrontmatterMap } from '../mermaid-source.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { TerminalDocument, type TerminalRun } from './terminal-document.ts'
@@ -69,7 +69,7 @@ export function renderRadarTerminal(
   }
 
   const visual = resolveRadarVisualConfig(frontmatter)
-  const colors = pieSliceColors(chart.curves.length, {
+  const colors = radarSeriesColors(chart.curves.length, {
     accent: theme.accent,
     bg: theme.bg,
     overrides: visual.paletteOverrides,

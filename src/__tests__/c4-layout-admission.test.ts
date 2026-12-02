@@ -6,6 +6,7 @@ import * as pixelText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
 import type { C4Body } from '../c4/types.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import * as routing from '../c4/routing.ts'
 
 const SOURCE = 'C4Deployment\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nRel(api,parent,"Reports")'
 
@@ -73,6 +74,22 @@ describe('C4 authored work admission', () => {
       expect(() => layoutC4Diagram(counted(150))).toThrow('pixel sizing')
     } finally {
       pixel.mockRestore()
+    }
+  })
+
+  // Six boundaries of four containers with 60 relationships: the first
+  // drawing routed within C4_ROUTE_WORK (about 218,000 checks), and the
+  // redraws that fitted its gaps to its captions took up to 400,000 each,
+  // the last of which refused the layout. Nothing is redrawn: the routes are
+  // searched once, so C4_ROUTE_WORK bounds the whole layout.
+  test('a layout whose routes fit the route work is never refused by later work', () => {
+    const source = ['C4Container', ...Array.from({ length: 6 }, (_, b) => `System_Boundary(b${b},"B${b}") {\n${Array.from({ length: 4 }, (_, i) => `Container(c${b}_${i},"C ${b} ${i}","T")`).join('\n')}\n}`), ...Array.from({ length: 60 }, (_, j) => `Rel(c${j % 6}_${j % 4},c${(j * 7 + 1) % 6}_${(j + 1) % 4},"R${j}")`)].join('\n')
+    const drawings = spyOn(routing, 'routeC4Pixels')
+    try {
+      expect(() => layoutC4Diagram(parseC4Diagram(source))).not.toThrow()
+      expect(drawings).toHaveBeenCalledTimes(1)
+    } finally {
+      drawings.mockRestore()
     }
   })
 

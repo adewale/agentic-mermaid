@@ -73,6 +73,19 @@ describe('rendered edge label conflicts', () => {
     const after = paint.label(owner, owner.labelPosition!)!
     expect(after.x1 - after.x0).toBeCloseTo(before.x1 - before.x0 + 40, 9)
   })
+  // The paint proof the label rescue reads refuses a seat across a frame
+  // line, as the seat rule counts it (xmiksay#397's "Notify / page" was
+  // rescued off a route onto zone-2's right frame).
+  it.each([
+    ['clear of the frame', 100, true],
+    ['across the frame line', 150, false],
+    ['inside the frame, below its band', 200, true],
+  ] as const)('a rescue seat %s', (_case, x, clear) => {
+    const owner = labeled()
+    const group: PositionedGroup = { id: 'G', label: 'G', x: 150, y: 0, width: 200, height: 400, headerHeight: 28, children: [] }
+    const paint = labelSeatPaintContext([], [owner], [group], style, () => true)!
+    expect(paint.clear(owner, { x, y: 100 }, new Map())).toBe(clear)
+  })
   it('counts another collision even when an existing collision already has zero clearance', () => {
     const first = edge({ points: [{ x: 90, y: 0 }, { x: 90, y: 200 }] })
     const second = edge({ points: [{ x: 110, y: 0 }, { x: 110, y: 200 }] })

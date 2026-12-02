@@ -41,6 +41,11 @@ const GANTT_MAX_SHADED_DAYS = 10_000
 /** Clearance kept between the canvas edge and axis text that reaches it. */
 const GANTT_EDGE_GAP = 2
 
+/** Compact mode: space between a label and what its own task draws, and the
+ *  clearance it keeps from anything else in its lane. */
+const COMPACT_LABEL_GAP = 6
+const COMPACT_LABEL_CLEARANCE = 4
+
 export interface GanttLayoutOptions {
   /** Total drawing width; the plot shrinks to fit. */
   width?: number
@@ -247,39 +252,55 @@ export function resolveTicks(schedule: GanttSchedule, model: GanttModel, targetT
   return out
 }
 
+/** One way a task can occupy its lane: the horizontal extent it claims. */
+export interface CompactLaneExtent { start: number; end: number }
+
+/** Interval lane packing (one extent per task), as the terminal renderer
+ * packs time spans: each task's lane, by packCompactLaneExtents' rule. */
+export function packCompactLanes(tasks: readonly CompactLaneExtent[]): number[] {
+  return packCompactLaneExtents(tasks.map(task => [task])).map(placed => placed.lane)
+}
+
 /**
  * Compact-mode lane packing: within one section, tasks (source order) go to
- * the first lane whose latest end is <= the task's start. Deterministic and
- * overlap-free by construction.
+ * the first lane whose latest end is <= the start of one of the task's
+ * extents. A task offers its extents in preference order (layout offers its
+ * label left of what it draws, then right of it) and takes the first that
+ * fits the chosen lane. Deterministic and overlap-free by construction.
+ * Layout packs the extents tasks DRAW (pixels), not their time spans: a
+ * milestone's diamond reaches barHeight/2 past its instant on both sides, and
+ * a label beside a bar claims its width.
  */
-export function packCompactLanes(tasks: Array<{ start: EpochMs; end: EpochMs }>): number[] {
-  const laneEnds: EpochMs[] = []
-  const laneOf: number[] = []
+export function packCompactLaneExtents(tasks: ReadonlyArray<readonly CompactLaneExtent[]>): Array<{ lane: number; extent: number }> {
+  const laneEnds: number[] = []
+  const placed: Array<{ lane: number; extent: number }> = []
   let base = 0
   let minimumEnd: number[] | undefined
-  for (const t of tasks) {
-    let lane = -1
-    if (minimumEnd) {
-      if (minimumEnd[1]! <= t.start) {
-        // Descend left first: choosing the smallest end would change first-fit.
-        let node = 1
-        while (node < base) node = minimumEnd[node * 2]! <= t.start ? node * 2 : node * 2 + 1
-        lane = node - base
-      }
-    } else {
-      lane = laneEnds.findIndex(end => end <= t.start)
+  const firstLane = (start: number): number => {
+    if (!minimumEnd) return laneEnds.findIndex(end => end <= start)
+    if (!(minimumEnd[1]! <= start)) return -1
+    // Descend left first: choosing the smallest end would change first-fit.
+    let node = 1
+    while (node < base) node = minimumEnd[node * 2]! <= start ? node * 2 : node * 2 + 1
+    return node - base
+  }
+  for (const extents of tasks) {
+    let lane = laneEnds.length
+    for (const extent of extents) {
+      const fit = firstLane(extent.start)
+      if (fit !== -1 && fit < lane) lane = fit
     }
-    if (lane === -1) lane = laneEnds.length
     const addedLane = lane === laneEnds.length
-    laneEnds[lane] = t.end
-    laneOf.push(lane)
+    const extent = Math.max(0, extents.findIndex(e => addedLane || laneEnds[lane]! <= e.start))
+    laneEnds[lane] = extents[extent]!.end
+    placed.push({ lane, extent })
 
     if (minimumEnd && laneEnds.length <= base) {
       let node = base + lane
       minimumEnd[node] = laneEnds[lane]!
       while ((node >>= 1) > 0) minimumEnd[node] = Math.min(minimumEnd[node * 2]!, minimumEnd[node * 2 + 1]!)
-    } else if (minimumEnd || (addedLane && laneEnds.length === 33 && laneOf.length < tasks.length
-      && tasks.every(task => Number.isFinite(task.start) && Number.isFinite(task.end)))) {
+    } else if (minimumEnd || (addedLane && laneEnds.length === 33 && placed.length < tasks.length
+      && tasks.every(task => task.every(e => Number.isFinite(e.start) && Number.isFinite(e.end))))) {
       // Activate only above 32 lanes, after checking future tasks too.
       // Thereafter grow only when a newly assigned lane exceeds capacity.
       // Rebuilding from assigned ends includes this task's update.
@@ -291,7 +312,7 @@ export function packCompactLanes(tasks: Array<{ start: EpochMs; end: EpochMs }>)
       }
     }
   }
-  return laneOf
+  return placed
 }
 
 // ---- Dependency connector routing (family-elevation-plan §Gantt item 1) ------
@@ -333,7 +354,10 @@ interface DepAnchor {
   tipX?: number
 }
 
-function depBarRect(bar: GanttBarLayout): DepRect {
+/** What a bar draws: a milestone's diamond around its center, otherwise its
+ *  bar. Labels and dependency routes keep clear of this, not of the task's
+ *  time span, which a milestone's diamond can overhang. */
+function drawnBarRect(bar: GanttBarLayout): DepRect {
   if (bar.milestoneX !== undefined) return { x: bar.milestoneX - bar.h / 2, y: bar.y, w: bar.h, h: bar.h }
   return { x: bar.x, y: bar.y, w: bar.w, h: bar.h }
 }
@@ -401,7 +425,7 @@ function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars
   const edges = ganttDependencyEdges(model)
   if (edges.length === 0) return []
   const barByTask = new Map(bars.map(b => [b.taskIndex, b]))
-  const obstacles = bars.map(depBarRect)
+  const obstacles = bars.map(drawnBarRect)
   const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
   const out: GanttDependencyLayout[] = []
   for (const edge of edges) {
@@ -415,7 +439,7 @@ function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars
     // end (with several `after` refs only the latest end binds).
     const critical = edge.kind === 'after' && fromTask.id !== undefined && toTask.id !== undefined && critIds.has(fromTask.id) && critIds.has(toTask.id) && fromTask.end === toTask.start
     const stub = options.gantt?.dependencyArrows ? dependencyTerminalLead(dependencyStrokeWidth(style.lineWidth, options.gantt.criticalPath === true && critical)) : GANTT_DEP_STUB
-    const route = routeDependency({ rect: depBarRect(fb), tipX: fb.milestoneX }, { rect: depBarRect(tb), tipX: tb.milestoneX }, obstacles, depCorridors(rows, obstacles, plot, stub), stub)
+    const route = routeDependency({ rect: drawnBarRect(fb), tipX: fb.milestoneX }, { rect: drawnBarRect(tb), tipX: tb.milestoneX }, obstacles, depCorridors(rows, obstacles, plot, stub), stub)
     if (!route) continue
     out.push({
       fromTaskIndex: edge.from,
@@ -558,7 +582,50 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     const sectionLines = sectionWraps.get(si)?.lines
     if (section.label !== undefined) y += rowAdvance(sectionLines?.length ?? 1, sectionLineHeight)
 
-    const lanes = compact ? packCompactLanes(sectionTasks) : sectionTasks.map((_, i) => i)
+    // Horizontal geometry first: compact lanes pack what each task draws.
+    const placed = sectionTasks.map(t => {
+      const x = xOf(t.start)
+      // Bars draw to renderEnd (the upstream renderEndTime split): trailing
+      // excluded days belong to the chain, not the bar.
+      const w = Math.max(t.renderEnd > t.start ? 2 : 0, xOf(t.renderEnd) - x)
+      // Milestone diamonds extend ±barHeight/2 around their center; clamp the
+      // center so a milestone at the range edge stays inside the plot band
+      // (the ASCII renderer clamps its grid column the same way — issue #26:
+      // shared geometry, not per-renderer patch-ups).
+      let milestoneX: number | undefined
+      if (t.tags.includes('milestone')) {
+        const r = barHeight / 2
+        const lo = plotX + r
+        const hi = Math.max(lo, plotX + plotW - r)
+        milestoneX = Math.min(hi, Math.max(lo, x + w / 2))
+      }
+      // [x0, x1]: the drawn horizontal extent (bar, or diamond box).
+      const [x0, x1] = milestoneX === undefined ? [x, x + w] : [milestoneX - barHeight / 2, milestoneX + barHeight / 2]
+      return { x, w, milestoneX, x0, x1 }
+    })
+    // A compact label sits beside what its task draws, so it claims lane room
+    // too: left of the task (kept clear of the previous occupant), else right
+    // of it when that stays on the canvas. The label column is as wide as the
+    // widest label, so the left slot always fits a lane of its own; labels
+    // therefore never overlap each other or another task's bar or diamond.
+    const labelSlots: Array<{ x: number; anchor: 'start' | 'end' }> = []
+    let lanes: number[]
+    if (compact) {
+      const packed = packCompactLaneExtents(sectionTasks.map((t, i) => {
+        const { x0, x1 } = placed[i]!
+        const labelW = taskWraps.get(t.index)?.block.width ?? 0
+        const left = { start: x0 - COMPACT_LABEL_GAP - labelW - COMPACT_LABEL_CLEARANCE, end: x1 }
+        const right = { start: x0, end: x1 + COMPACT_LABEL_GAP + labelW + COMPACT_LABEL_CLEARANCE }
+        return x1 + COMPACT_LABEL_GAP + labelW <= width - GANTT_EDGE_GAP ? [left, right] : [left]
+      }))
+      lanes = packed.map(p => p.lane)
+      packed.forEach((p, i) => {
+        const { x0, x1 } = placed[i]!
+        labelSlots.push(p.extent === 0 ? { x: x0 - COMPACT_LABEL_GAP, anchor: 'end' } : { x: x1 + COMPACT_LABEL_GAP, anchor: 'start' })
+      })
+    } else {
+      lanes = sectionTasks.map((_, i) => i)
+    }
     const laneCount = sectionTasks.length === 0 ? 0 : Math.max(...lanes) + 1
     const laneRows: GanttRowLayout[] = []
     if (compact) {
@@ -576,22 +643,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     sectionTasks.forEach((t, i) => {
       const lane = lanes[i]!
       const row = laneRows[lane]!
-      const x = xOf(t.start)
-      // Bars draw to renderEnd (the upstream renderEndTime split): trailing
-      // excluded days belong to the chain, not the bar.
-      const w = Math.max(t.renderEnd > t.start ? 2 : 0, xOf(t.renderEnd) - x)
-      const isMilestone = t.tags.includes('milestone')
-      // Milestone diamonds extend ±barHeight/2 around their center; clamp the
-      // center so a milestone at the range edge stays inside the plot band
-      // (the ASCII renderer clamps its grid column the same way — issue #26:
-      // shared geometry, not per-renderer patch-ups).
-      let milestoneX: number | undefined
-      if (isMilestone) {
-        const r = barHeight / 2
-        const lo = plotX + r
-        const hi = Math.max(lo, plotX + plotW - r)
-        milestoneX = Math.min(hi, Math.max(lo, x + w / 2))
-      }
+      const { x, w, milestoneX } = placed[i]!
       const taskLines = taskWraps.get(t.index)?.lines
       bars.push({
         taskIndex: t.index,
@@ -609,6 +661,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
         start: t.start,
         end: t.renderEnd,
         ...(taskLines && taskLines.length > 1 ? { labelLines: taskLines } : {}),
+        ...(taskWraps.has(t.index) ? { labelPosition: compact ? { ...labelSlots[i]!, y: row.y + barHeight / 2 } : { x: 16, y: row.y + barHeight / 2, anchor: 'start' as const } } : {}),
       })
       row.barIndexes.push(bars.length - 1)
     })
@@ -691,23 +744,6 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     return [{ taskIndex, href: token.replace(/\\(["\\])/g, '$1') }]
   })
 
-  const labelRows = new Map<number, typeof bars>()
-  for (const bar of bars) {
-    const row = labelRows.get(bar.y) ?? []
-    row.push(bar)
-    labelRows.set(bar.y, row)
-  }
-  for (const row of labelRows.values()) {
-    row.sort((a, b) => a.x - b.x)
-    row.forEach((bar, index) => {
-      const block = bar.labelBlock
-      if (!block) return
-      const y = bar.y + bar.h / 2
-      const leftLimit = index > 0 ? row[index - 1]!.x + row[index - 1]!.w + 4 : 2
-      const rightLimit = index + 1 < row.length ? row[index + 1]!.x - 4 : width - 2
-      bar.labelPosition = !compact ? { x: 16, y, anchor: 'start' } : bar.x - 6 - block.width >= leftLimit ? { x: bar.x - 6, y, anchor: 'end' } : bar.x + bar.w + 6 + block.width <= rightLimit ? { x: bar.x + bar.w + 6, y, anchor: 'start' } : { x: 16, y, anchor: 'start' }
-    })
-  }
   return {
     ...(emptyLabel ? { emptyLabel } : {}),
     title: titleBlock?.text,

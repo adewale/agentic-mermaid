@@ -87,7 +87,7 @@ describe('MCP HTTP/SSE transport and managed artifacts', () => {
     const store = createArtifactStore({ dir: tempDir() })
     const r = await handleRequest({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A[東京] --> B', output: 'file' } },
+      params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A[東京] --> B', output: 'file', loadSystemFonts: false } },
     }, { artifactStore: store })
     const payload = parseToolPayload(r)
     expect(payload.ok).toBe(true)
@@ -107,7 +107,7 @@ describe('MCP HTTP/SSE transport and managed artifacts', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         jsonrpc: '2.0', id: 2, method: 'tools/call',
-        params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A[東京] --> B', output: 'url' } },
+        params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A[東京] --> B', output: 'url', loadSystemFonts: false } },
       }),
     })
     expect(rpc.status).toBe(200)

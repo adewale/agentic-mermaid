@@ -7,7 +7,7 @@ import { bendCount } from '../layout/route-geometry.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
 import { seatLabelsOnOwnRoutes } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline, segmentThroughShape } from '../layout-rubric.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -19,7 +19,9 @@ import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { labelRect } from '../route-contracts.ts'
+import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { measureLabelConflicts } from '../layout/label-conflicts.ts'
@@ -312,8 +314,10 @@ describe('route proposal crossing consistency', () => {
     const blocked = () => directLaneBlockers(edge, lane, 20, high, ctx, axis)
     expect(blocked()).toContainEqual({ kind: 'group-header', id: 'G' })
     expect(straightLaneFor(edge, source, target, ctx, axis)).toBeNull()
-    // Exact exterior contact and a lane on the header boundary stay legal.
-    expect(directLaneBlockers(edge, horizontal ? group.y : group.x, 20, high, ctx, axis)).toEqual([])
+    // Exact exterior contact and a lane on the header boundary stay legal for
+    // the header; a lane along the frame of a group holding neither end is
+    // too close to that frame (mermaid#4790 in chalkboard).
+    expect(directLaneBlockers(edge, horizontal ? group.y : group.x, 20, high, ctx, axis)).toEqual(ancestor ? [] : [{ kind: 'node', id: 'G' }])
     expect(directLaneBlockers(edge, lane, 80, 100, ctx, axis)).toEqual([])
     if (!ancestor) {
       const dx = horizontal ? 0 : 300, dy = horizontal ? 100 : 0
@@ -323,7 +327,8 @@ describe('route proposal crossing consistency', () => {
       expect(straightLaneFor(edge, source, target, ctx, axis)).toBeNull()
     }
     group.headerHeight = 0
-    expect(blocked()).toEqual([])
+    // Without a band the lane still runs through G, which holds neither end.
+    expect(blocked()).toEqual(ancestor ? [] : [{ kind: 'node', id: 'G' }])
     group.headerHeight = 28; group.concurrencyRegion = true
     expect(blocked()).toEqual([])
     delete group.concurrencyRegion
@@ -345,6 +350,103 @@ describe('route proposal crossing consistency', () => {
         && Math.max(a.y, b.y) > 100 && Math.min(a.y, b.y) < 128
       expect(enters).toBe(false)
     }
+  })
+
+  // Arrivals from outside a group cross its band beside the title, each with
+  // one straight drop from above the frame onto its member's top face, in
+  // their order, crossing nothing. mermaid#6131: a title as wide as its one
+  // member's face, wrapped to leave the arrivals a span beside it. pele#3:
+  // ten fan-in routes into a cylinder that ELK jogged in the strip under C's
+  // title.
+  const title = 'Lorem Ipsum is simply dummy text of the printing and typesetting industry.'
+  const wide = (arrow: string, count: number) => [
+    'flowchart TD',
+    `  X["${title}"]`, `  Z["${title}"]`,
+    `  subgraph A ["${title}"]`, '    X', '  end',
+    `  subgraph B ["${title}"]`, '    Z', '  end',
+    ...Array.from({ length: count }, () => `  X ${arrow} Z`),
+  ].join('\n')
+  it.each([
+    { name: 'labelled arrivals under a long title', source: wide(`-->|"${title}"|`, 6), group: 'B', target: 'Z', count: 6, lines: 2 },
+    { name: 'plain arrivals under a long title', source: wide('-->', 5), group: 'B', target: 'Z', count: 5, lines: 2 },
+    { name: 'grouped fan-in into a cylinder', source: readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd'), 'utf8'), group: 'C', target: 'store', count: 10, lines: 1 },
+  ])('seats a member\'s outside arrivals beside its group title ($name)', ({ source, group: id, target, count, lines }) => {
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const group = positioned.groups.find(g => g.id === id)!, node = positioned.nodes.find(n => n.id === target)!
+    const style = resolveRenderStyle({})
+    const titleRight = group.x + style.groupLabelPaddingX + group.labelBlock!.width
+    expect(group.labelBlock!.lineBlocks.length).toBe(lines)
+    const arrivals = positioned.edges.filter(edge => edge.target === target)
+    expect(arrivals).toHaveLength(count)
+    for (const edge of arrivals) {
+      const end = edge.points.at(-1)!, prior = edge.points.at(-2)!
+      expect([onShapeOutline(node, end), end.y < node.y + node.height / 2, prior.x === end.x, prior.y < group.y, end.x > titleRight, end.x < node.x + node.width]).toEqual([true, true, true, true, true, true])
+    }
+    expect(countEdgeCrossings(positioned.edges)).toBe(0)
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
+  })
+
+  // A drop beside a group title keeps the arrival gap from it and stays
+  // straight when its source's face spans the seat. zombie-mermaid#2110:
+  // Request --> A dropped 1.9px after "Cluster" and read as a bar after it.
+  it('keeps a straight drop beside a group title clear of it (zombie-mermaid#2110)', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zombie-mermaid-2110.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const style = resolveRenderStyle({})
+    const group = positioned.groups.find(g => g.id === 'Cluster')!
+    const titleLo = group.x + style.groupLabelPaddingX, titleHi = titleLo + group.labelBlock!.width
+    const drop = positioned.edges.find(edge => edge.source === 'In' && edge.target === 'A')!
+    expect(drop.points).toHaveLength(2)
+    expect(drop.points[0]!.x).toBe(drop.points[1]!.x)
+    const x = drop.points[0]!.x
+    expect(x <= titleLo - TITLE_ARRIVAL_GAP || x >= titleHi + TITLE_ARRIVAL_GAP).toBe(true)
+  })
+
+  // The LR counterpart: a route entering a titled group through its side
+  // face enters level with where it goes, rather than running in beneath
+  // the title over the first row and turning inside the frame. pele#100:
+  // t17's two arrivals into Wave 3 ran 16px and 26px under "Wave 3" before
+  // dropping to t19 and t18; t03 --> t20 ran under "Wave 5".
+  it('turns a side entry under a group title before the frame (pele#100)', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-100.mmd'), 'utf8')
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const style = resolveRenderStyle({})
+    const underTitle: string[] = []
+    for (const group of positioned.groups) {
+      const band = group.y + group.headerHeight!, titleLo = group.x + style.groupLabelPaddingX, titleHi = titleLo + group.labelBlock!.width
+      const members = positioned.nodes.filter(node => node.x > group.x && node.x + node.width < group.x + group.width && node.y > band && node.y < group.y + group.height)
+      const firstMiddle = Math.min(...members.map(node => node.y + node.height / 2))
+      for (const edge of positioned.edges) {
+        const pts = edge.points, inside = (p: Point) => p.x > group.x && p.x < group.x + group.width
+        if (!members.some(node => node.id === edge.target) || inside(pts[0]!)) continue
+        const k = pts.findIndex(p => inside(p)), entry = pts[k - 1]!, turn = pts[k]!
+        // The run in from the frame to its first point inside: under the title
+        // when it lies above the first row's middle and reaches under the text.
+        const lo = Math.max(group.x, titleLo), hi = Math.min(turn.x, titleHi)
+        if (k < pts.length - 1 && entry.y === turn.y && turn.y < firstMiddle && hi - lo >= 8) underTitle.push(`${edge.source}->${edge.target} under ${group.label}`)
+      }
+    }
+    expect(underTitle).toEqual([])
+  })
+
+  // A link back between two members of a titled left-to-right group runs
+  // below them, not along the strip under the title. mermaid#660: earn's
+  // link back from `receive wage` to `work` ran 16px under "earn".
+  const loopGroup = (direction: string, back: string) => [
+    `graph ${direction}`, '  X --> A', '  subgraph G[group]', '    A --> B --> C', `    C ${back} A`, '  end', '  C --> Y',
+  ].join('\n')
+  it.each([
+    { name: 'mermaid#660', source: readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-660.mmd'), 'utf8'), group: 'earn', from: 'Sa2', to: 'Sa1' },
+    { name: 'LR group', source: loopGroup('LR', '-->'), group: 'G', from: 'C', to: 'A' },
+    { name: 'RL group, labelled', source: loopGroup('RL', '-->|again|'), group: 'G', from: 'C', to: 'A' },
+  ])('runs a link back inside a titled group below its members ($name)', ({ source, group: id, from, to }) => {
+    const positioned = layoutGraphSync(parseMermaid(source))
+    const group = positioned.groups.flatMap(function all(g): PositionedGroup[] { return [g, ...g.children.flatMap(all)] }).find(g => g.id === id)!
+    const members = positioned.nodes.filter(node => node.x > group.x && node.x + node.width < group.x + group.width && node.y > group.y && node.y + node.height < group.y + group.height)
+    const firstTop = Math.min(...members.map(node => node.y))
+    const back = positioned.edges.find(edge => edge.source === from && edge.target === to)!
+    expect(back.points.filter(p => p.y < firstTop)).toEqual([])
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'EDGE_UNDER_GROUP_TITLE')).toEqual([])
   })
 
   // Port-lane admission (alignPortLanes) and label-seat paint admission read
@@ -464,6 +566,35 @@ describe('label candidate endpoint clearance', () => {
       && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.h + halo > header.y).toBe(false)
     expect(edge.points).toEqual(before.points)
     expect([edge.source, edge.target, edge.label]).toEqual(['A', 'B', 'handoff'])
+  })
+
+  // mermaid#4790's "Get Events from": its run lies nearer a parallel line
+  // than half its halo, and the seat beside it on the other side knocks out
+  // a line there. The run still passes under the middle half of the text
+  // with the caption a few pixels off-centre, away from the near line: that
+  // seat is on its run and knocks out no other line. In run coordinates (u
+  // along, v across) the near line lies a quarter of that reach inside the
+  // centred seat's knockout, the far one a pixel outside the off-centre
+  // seat's, both along the whole run.
+  it.each(['LR', 'TD'] as const)('seats a clipped caption on its run off-centre, clear of a parallel line too near its centre (%s)', direction => {
+    const graph = parseMermaid(`flowchart ${direction}\nA -->|Get Events from| B\nC --> D\nE --> F`), style = resolveRenderStyle()
+    const block = graphEdgeTextBlock('Get Events from', style), text = direction === 'LR' ? block.height : block.width
+    const halfKnockout = (text + 2 * LABEL_PILL_PADDING) / 2 + 4 + 0.5, reach = Math.max(1, text / 4), near = halfKnockout - reach / 2, far = -(halfKnockout + reach + 1)
+    const turn = (u: number, v: number): Point => direction === 'LR' ? { x: u, y: v } : { x: v, y: u }
+    const node = (id: string, u: number, v: number, length: number, depth: number): PositionedNode => {
+      const a = turn(u, v), b = turn(u + length, v + depth)
+      return { ...graph.nodes.get(id)!, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
+    }
+    const nodes = [node('A', -60, -15, 60, 30), node('B', 400, -15, 60, 30), node('C', -20, near + 80, 60, 30), node('D', 360, near + 80, 60, 30), node('E', -20, far - 110, 60, 30), node('F', 360, far - 110, 60, 30)]
+    const routes = [[[0, 0], [400, 0]], [[10, near + 80], [10, near], [390, near], [390, near + 80]], [[10, far - 80], [10, far], [390, far], [390, far - 80]]]
+    const edges: PositionedEdge[] = graph.edges.map((edge, edgeIndex) => ({ ...edge, edgeIndex, points: routes[edgeIndex]!.map(([u, v]) => turn(u!, v!)), ...(edgeIndex === 0 ? { labelPosition: turn(200, -(reach + halfKnockout) / 2) } : {}) }))
+    seatClippedGraphCaptions({ nodes, edges, groups: [] }, graph, style)
+    const seat = edges[0]!.labelPosition!, v = direction === 'LR' ? seat.y : seat.x
+    // On its run: within the middle half of the text across it.
+    expect(Math.abs(v)).toBeLessThanOrEqual(reach)
+    // Its knockout clears both parallel lines.
+    expect(near - v).toBeGreaterThanOrEqual(halfKnockout)
+    expect(v - far).toBeGreaterThanOrEqual(halfKnockout)
   })
 
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
@@ -3014,7 +3145,7 @@ it('new terminal detour never changes a simple route into selfcontact',()=>{
  expect(edge.points).not.toEqual(old);expect(edge.points[0]).toEqual(old[0]);expect(edge.hasArrowEnd).toBe(true)
  for(const box of[...nodes,...groups])expect(clear(edge.points,box)).toBe(true)
 })
-it('website Cloud source retains all authored nodes, groups, markers and clear literal bands',async()=>{
+it('website Cloud source retains all authored nodes, groups, markers and literal bands crossed only beside their titles',async()=>{
  const source="graph TD\n  subgraph Cloud\n    subgraph us-east [US East Region]\n      A[Web Server] --> B[App Server]\n    end\n    subgraph us-west [US West Region]\n      C[Web Server] --> D[App Server]\n    end\n  end\n  E[Load Balancer] --> A\n  E --> C"
  const result=renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'})
  expect(result.receipt.layoutCertification?.status).toBe('passed')
@@ -3022,13 +3153,52 @@ it('website Cloud source retains all authored nodes, groups, markers and clear l
  expect(tags.map(m=>`${m[1]}->${m[2]}`).sort()).toEqual(['A->B','C->D','E->A','E->C']);expect(tags.every(m=>m[0].includes('marker-end='))).toBe(true)
  for(const id of['A','B','C','D','E'])expect(result.svg).toContain(`data-id="${id}"`)
  expect(result.svg).toContain('data-id="us-east" data-region="subgraph" data-label="US East Region" data-parent-id="Cloud"');expect(result.svg).toContain('data-id="us-west" data-region="subgraph" data-label="US West Region" data-parent-id="Cloud"')
- // Literal measured default headers: independent coordinate oracle, not routing helper.
- const headers=[...result.svg.matchAll(/<g\b[^>]*data-region="subgraph"[^>]*>\s*<rect\b[^>]*>\s*<path\b[^>]*d="([^"]+)"/g)]
+ // Literal measured default headers and drawn titles: independent coordinate oracle, not routing helper.
+ const headers=[...result.svg.matchAll(/<g\b[^>]*data-region="subgraph"[^>]*>\s*<rect\b[^>]*>\s*<path\b[^>]*d="([^"]+)"[^>]*>\s*<text\b[^>]*\bx="([^"]+)"[^>]*textLength="([^"]+)"/g)]
  expect(headers).toHaveLength(3)
- const bands=headers.map(m=>{const n=m[1]!.match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g)!.map(Number);expect(n).toHaveLength(5);expect(n[3]!-n[1]!).toBe(28);return{x:n[0]!,y:n[1]!,width:n[2]!-n[0]!,height:n[3]!-n[1]!}})
- for(const m of tags){const pts=/points="([^"]+)"/.exec(m[0])![1]!.split(/\s+/).map(s=>{const[x,y]=s.split(',').map(Number);return{x,y}});for(const b of bands)expect(clear(pts,b)).toBe(true)}
+ const bands=headers.map(m=>{const n=m[1]!.match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g)!.map(Number);expect(n).toHaveLength(5);expect(n[3]!-n[1]!).toBe(28);return{x:n[0]!,y:n[1]!,width:n[2]!-n[0]!,height:n[3]!-n[1]!,titleLo:Number(m[2]),titleHi:Number(m[2])+Number(m[3])}})
+ // The header rule: a route meets a band only by a vertical run across it,
+ // edge to edge, beside the title's ink.
+ const beside=(a:any,b:any,band:any)=>a.x===b.x&&Math.min(a.y,b.y)<=band.y&&Math.max(a.y,b.y)>=band.y+band.height&&(a.x<band.titleLo||a.x>band.titleHi)
+ for(const m of tags){const pts=/points="([^"]+)"/.exec(m[0])![1]!.split(/\s+/).map(s=>{const[x,y]=s.split(',').map(Number);return{x,y}});for(const b of bands)expect(pts.slice(1).every((p,i)=>!cross(pts[i],p,b)||beside(pts[i],p,b))).toBe(true)}
 })
 
+})
+
+describe('port-lane caption room', () => {
+  // mermaid-js/mermaid#4813: eight labelled C->B edges, each caption on its
+  // own lane 33px apart. Sliding B to put C->B#4 on C's port lane dragged
+  // that edge's captioned run to 17px from C->B#3's, under its caption.
+  it('issue fixture mermaid-4813 keeps every caption clear of every other caption', () => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-4813.mmd'), 'utf8')
+    const parsed = agentParse(source)
+    if (!parsed.ok) throw new Error('parse failed')
+    const { edges } = layoutMermaid(parsed.value)
+    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ text: edge.label.text, box: edge.label.bounds }] : [])
+    expect(captions.map(caption => caption.text)).toEqual(['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee'])
+    const pad = LABEL_PILL_PADDING
+    for (const a of captions) for (const b of captions) {
+      if (a === b) continue
+      // b's painted pill against a's text.
+      const width = Math.min(a.box.x + a.box.w, b.box.x + b.box.w + pad) - Math.max(a.box.x, b.box.x - pad)
+      const height = Math.min(a.box.y + a.box.h, b.box.y + b.box.h + pad) - Math.max(a.box.y, b.box.y - pad)
+      expect(width > 0 && height > 0, `${b.text} over ${a.text}`).toBe(false)
+    }
+  })
+})
+
+// frankenmermaid#16: ELK kept [*] -> Idle 11px beside Settling -> Idle's drop
+// onto Idle's top; centring the start's straight edge on Idle laid its whole
+// drop along that arrival, so the shared line read as [*]'s exit.
+it('port-lane alignment keeps a straight arrival off another arrival into its node', () => {
+  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/frankenmermaid-16.mmd'), 'utf8')))
+  const into = positioned.edges.filter(edge => edge.target === 'Idle')
+  const start = into.find(edge => edge.source.startsWith('_start'))!, quiet = into.find(edge => edge.source === 'Settling')!
+  const drop = (points: readonly Point[]) => ({ x: points.at(-1)!.x, from: points.at(-2)!.y, to: points.at(-1)!.y })
+  const [a, b] = [drop(start.points), drop(quiet.points)]
+  // Both drop onto Idle's top; they may not share a column.
+  expect([a.to, b.to]).toEqual([positioned.nodes.find(node => node.id === 'Idle')!.y, a.to])
+  expect(Math.abs(a.x - b.x)).toBeGreaterThan(1)
 })
 
 describe('port-lane reserved-header admission', () => {
@@ -3497,11 +3667,13 @@ describe('settled orthogonal excursions', () => {
 
   // pele-100's t16->t20 kept a 1.6px final jog after a longer staircase.
   // frankenmermaid#14 drew such staircases across a TD flow (S->H), and on a
-  // dotted link whose run crosses another link (P->V2).
+  // dotted link whose run crosses another link (P->V2). On a longer route
+  // the fold brings the excursion before it into the last six points, which
+  // is then shortened in turn.
   const sixPoints = [[0, 0], [40, 0], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], folded = [[0, 0], [40, 0], [40, 51.6], [160, 51.6]]
   it.each([
     ['six points', 'flowchart LR\nA --> B', sixPoints, folded],
-    ['a longer route', 'flowchart LR\nA --> B', [[0, 0], [20, 0], [20, -30], [40, -30], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], [[0, 0], [20, 0], [20, -30], [40, -30], [40, 51.6], [160, 51.6]]],
+    ['a longer route', 'flowchart LR\nA --> B', [[0, 0], [20, 0], [20, -30], [40, -30], [40, 50], [120, 50], [120, 51.6], [160, 51.6]], folded],
     ['a route across the flow', 'flowchart TD\nA --> B', sixPoints, folded],
     ['a dotted route through a crossing it keeps', 'flowchart LR\nA -.-> B\nC --> D', sixPoints, folded],
   ])('folds a staircase\'s final hitch into the run before it: %s', (_name, source, before, after) => {
@@ -3520,6 +3692,94 @@ describe('settled orthogonal excursions', () => {
         routeCertificate: { edgeIndex: 1, routeClass: 'primary-forward', invariant: 'straight', bendCount: 0 } })
       closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
       expect(edges[0]!.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+    })
+  })
+
+  // mermaid-v13#674 in look:tufte: Act --> LLM API left the hexagon's slanted
+  // side beside its point and jogged 2.7px into its arrival slot. The hexagon
+  // A (0,0)-(80,40) has its point at (80,20); its lower slant runs back half
+  // a pixel per pixel down, so it meets y=24 at x=78 and y=24.5 at x=77.75.
+  // E holds the point's own lane. With A --> C leaving along y=20 the source
+  // lane is too close to its run, and with D --> B arriving at y=31.5 the
+  // target lane is too close to that head, so both ends meet midway.
+  it.each([
+    ['the source slides along the slanted side', 'flowchart LR\nA{{Act}} --> B\nE', [[77, 26], [120, 26], [120, 24], [160, 24]], [[78, 24], [160, 24]]],
+    ['both ends meet midway', 'flowchart LR\nA{{Act}} --> B\nE\nA --> C\nD --> B', [[77, 26], [120, 26], [120, 23], [160, 23]], [[77.75, 24.5], [160, 24.5]]],
+  ])('straightens a three-run hitch off a slanted side: %s', (_name, source, before, after) => {
+    const graph = parseMermaid(source), style = resolveRenderStyle()
+    const boxes: Record<string, [number, number, number, number]> = { A: [0, 0, 80, 40], B: [160, 4, 40, 40], C: [75, -80, 30, 20], D: [60, 90, 40, 30], E: [100, 0, 30, 17] }
+    const nodes: PositionedNode[] = [...graph.nodes.values()].map(node => {
+      const [x, y, width, height] = boxes[node.id]!
+      return { ...node, x, y, width, height }
+    })
+    const paths = [before, [[80, 20], [90, 20], [90, -60]], [[100, 105], [140, 105], [140, 31.5], [160, 31.5]]]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      edges.push(...graph.edges.map((edge, edgeIndex): PositionedEdge => ({ ...edge, edgeIndex,
+        points: paths[edgeIndex]!.map(([x, y]) => ({ x: x!, y: y! })),
+        routeCertificate: { edgeIndex, routeClass: 'primary-forward', invariant: 'explained-detour', bendCount: paths[edgeIndex]!.length - 2 } })))
+      const peers = structuredClone(edges.slice(1).map(edge => edge.points))
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edges[0]!.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edges.slice(1).map(edge => edge.points)).toEqual(peers)
+    })
+  })
+
+  // xmiksay/mermaid#397 in look:tufte: Case manager --> Intel store came back
+  // along zone-2 and stepped 5.3px into its arrival slot. The arrival slides
+  // onto the run before it; where its face does not reach that lane (B ends
+  // at y=104), the run before moves onto the arrival's lane, caption and all.
+  it.each([
+    ['the arrival slides onto the run before', 120, [[40, 10], [300, 10], [300, 105], [100, 105]], { x: 250, y: 105 }],
+    ['the run before moves onto the arrival', 104, [[40, 10], [300, 10], [300, 100], [100, 100]], { x: 250, y: 100 }],
+  ])('folds the final hitch of a route that doubles back: %s', (_name, bottom, after, caption) => {
+    const graph = parseMermaid('flowchart LR\nA -->|caption| B'), style = resolveRenderStyle()
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: 0, y: 0, width: 40, height: 20 },
+      { ...graph.nodes.get('B')!, x: 60, y: 80, width: 40, height: bottom - 80 },
+    ]
+    const before = [[40, 10], [300, 10], [300, 105], [200, 105], [200, 100], [100, 100]]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: before.map(([x, y]) => ({ x: x!, y: y! })), labelPosition: { x: 250, y: 105 },
+        routeCertificate: { edgeIndex: 0, routeClass: 'cross-hierarchy', invariant: 'explained-detour', bendCount: 4 } }
+      edges.push(edge)
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edge.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edge.labelPosition).toEqual(caption)
+    })
+  })
+
+  // xmiksay/mermaid#397: Workflow --> Chat channel kept a 4.2px final jog
+  // because its caption sat on the last run, and Probe --> Case manager
+  // stepped twice (3.3px, then 1.5px) into its slot, the second fold left
+  // to a later scan, or stepped once with its caption on the first run. A
+  // caption on an outer run stays on that run; an edge is closed again
+  // after each fold.
+  it.each([
+    ['a caption on the last run', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 54.2], [300, 54.2]], { x: 230, y: 54.2 },
+      [[0, 0], [40, 0], [40, 54.2], [300, 54.2]], { x: 230, y: 54.2 }],
+    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 260, y: 54.8 },
+      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 260, y: 54.8 }],
+    ['one jog, caption on the first run', [[0, 0], [120, 0], [120, 3.3], [300, 3.3]], { x: 60, y: 0 },
+      [[0, 3.3], [300, 3.3]], { x: 60, y: 3.3 }],
+  ])('folds a captioned route\'s final hitches: %s', (_name, before, caption, after, moved) => {
+    const graph = parseMermaid('flowchart LR\nA -->|caption| B'), style = resolveRenderStyle()
+    // Both routes leave a group in xmiksay#397, so no whole-route hitch
+    // repair applies; B's face reaches the last lane but not the first.
+    const top = after.length === 2 ? 2 : 40
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: -40, y: -10, width: 40, height: 20 },
+      { ...graph.nodes.get('B')!, x: 300, y: top, width: 40, height: 40 },
+    ]
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: before.map(([x, y]) => ({ x: x!, y: y! })), labelPosition: caption,
+        routeCertificate: { edgeIndex: 0, routeClass: 'cross-hierarchy', invariant: 'explained-detour', bendCount: before.length - 2 } }
+      edges.push(edge)
+      closeRouteContracts({ nodes, edges, groups: [] }, graph, style)
+      expect(edge.points).toEqual(after.map(([x, y]) => ({ x: x!, y: y! })))
+      expect(edge.labelPosition).toEqual(moved)
     })
   })
 
@@ -3737,4 +3997,33 @@ it.each(['beautiful-mermaid-25', 'beautiful-mermaid-25-overflow'])('%s: no end l
   }
   expect(cornered).toEqual([])
   expect(alongBorder).toEqual([])
+})
+
+describe('marker terminal repair', () => {
+  // A node mover can leave a turn closer to an arrowhead than the head is
+  // deep (cyclic-labelled-19 after rank alignment). The repair slides that
+  // turn back for labelled routes too: a caption belongs to the route, not
+  // to each of its runs, and the terminal run is always shorter than it.
+  it('restores a labelled route\'s terminal run without hiding the moved turn under its caption', () => {
+    const graph = parseMermaid('flowchart TD\nA -->|a caption| B')
+    const nodes: PositionedNode[] = [
+      { ...graph.nodes.get('A')!, x: 0, y: 0, width: 100, height: 40 },
+      { ...graph.nodes.get('B')!, x: 200, y: 200, width: 100, height: 40 },
+    ]
+    const style = resolveRenderStyle()
+    const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 50, y: 40 }, { x: 50, y: 194 }, { x: 250, y: 194 }, { x: 250, y: 200 }] }
+    // Seat the caption on the long run with its halo ending just above the
+    // drawn turn, where a repaired turn would fall beneath it.
+    const pill = labelRect({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
+    edge.labelPosition = { x: 50, y: 193 - pill.h / 2 - 4 }
+    repairMarkerTerminals({ nodes, edges: [edge], groups: [] }, graph, style)
+    const [end, turn] = [edge.points.at(-1)!, edge.points.at(-2)!]
+    expect(end).toEqual({ x: 250, y: 200 })
+    expect(turn.x).toBe(250)
+    expect(end.y - turn.y).toBeGreaterThanOrEqual(12) // an 8px head with visible shaft before the turn
+    const rect = labelRect(edge, style)!
+    const halo = { x0: rect.x - 4, x1: rect.x + rect.w + 4, y0: rect.y - 4, y1: rect.y + rect.h + 4 }
+    expect(edge.points.slice(1, -1).filter(p => p.x > halo.x0 && p.x < halo.x1 && p.y > halo.y0 && p.y < halo.y1)).toEqual([])
+    expect(Math.abs(edge.labelPosition!.x - 50)).toBeLessThan(0.5) // still on its own run
+  })
 })

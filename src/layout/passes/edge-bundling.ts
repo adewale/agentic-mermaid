@@ -11,7 +11,7 @@ import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, paintsAlike, terminalAssign
 import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
-import { bendCount, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
+import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
 import { joinTerminal } from './arrival-slots.ts'
@@ -133,6 +133,24 @@ function adjustJunctionForGroups(
 }
 
 /**
+ * Whether ink two routes share misleads. Routes whose ink meets read as each
+ * reaching the other's target. That reading is true only when the two paint
+ * alike and both crossed readings are real edges painted alike, with the same
+ * markers: a complete bipartite join, which the bundler draws as one bus on
+ * purpose (official flowchart.md#83's `A & B --> C & D`). The bundler admits
+ * contact only where this is false, and the quality scorer
+ * (eval/quality/score.ts) exempts the same contact, so a bus is judged by one
+ * definition.
+ */
+export function sharedInkMisleads(a: PositionedEdge, b: PositionedEdge, edges: readonly PositionedEdge[]): boolean {
+  const realEdge = (source: string, target: string, paint: PositionedEdge) => edges.some(edge => edge.source === source && edge.target === target
+    && edge.style !== 'invisible' && paintsAlike(paint, edge)
+    && edge.hasArrowStart === paint.hasArrowStart && edge.hasArrowEnd === paint.hasArrowEnd
+    && (edge.startMarker ?? 'arrow') === (paint.startMarker ?? 'arrow') && (edge.endMarker ?? 'arrow') === (paint.endMarker ?? 'arrow'))
+  return !paintsAlike(a, b) || !realEdge(a.source, b.target, a) || !realEdge(b.source, a.target, b)
+}
+
+/**
  * Bundle fan-out and fan-in edge paths so they share a common trunk segment.
  *
  * For fan-out (one source → N targets), all edges exit the source at the same
@@ -164,15 +182,7 @@ export function bundleEdgePaths(
     const members = group.filter(edge => !duplicates.has(edge))
     return group.some(edge => edge.label) || members.some((a, i) => members.some((b, j) => j > i && !terminals.shares(a, b, end)))
   }
-  // Two routes whose ink meets read as reaching each other's targets. That
-  // reading misleads unless both crossed readings are real edges painted
-  // alike (a complete bipartite join).
-  const realEdge = (source: string, target: string, paint: PositionedEdge) => edges.some(edge => edge.source === source && edge.target === target
-    && edge.style !== 'invisible' && paintsAlike(paint, edge)
-    && edge.hasArrowStart === paint.hasArrowStart && edge.hasArrowEnd === paint.hasArrowEnd
-    && (edge.startMarker ?? 'arrow') === (paint.startMarker ?? 'arrow') && (edge.endMarker ?? 'arrow') === (paint.endMarker ?? 'arrow'))
-  const misleads = (member: PositionedEdge, other: PositionedEdge) => !paintsAlike(member, other)
-    || !realEdge(member.source, other.target, member) || !realEdge(other.source, member.target, other)
+  const misleads = (member: PositionedEdge, other: PositionedEdge) => sharedInkMisleads(member, other, edges)
   const admittedMembers = <T extends { edge: PositionedEdge }>(members: T[], candidates: Map<PositionedEdge, Point[]>): T[] => {
     for (const [edge, points] of candidates) {
       const source = nodeMap.get(edge.source)!, target = nodeMap.get(edge.target)!
@@ -288,6 +298,50 @@ export function bundleEdgePaths(
     }
     return near
   }
+  /** Routes whose ink joins (a shared run or one within the route clearance,
+   * or an end or corner on the other's line; a proper crossing is not a join)
+   * read as one network: any of its
+   * sources seems to reach any of its targets. Counts the readings the joined
+   * networks around `seeds` offer that no visible edge draws (beautiful-mermaid#52:
+   * TUaY's fan-out trunk met the fan-in to TL8, so TQBb's line led on to TUaZ). */
+  const falseReadings = (seeds: readonly PositionedEdge[], placed: (edge: PositionedEdge) => readonly Point[]): number => {
+    const live = edges.filter(edge => edge.style !== 'invisible' && placed(edge).length >= 2)
+    const onSegment = (p: Point, a: Point, b: Point): boolean => {
+      const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+      const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
+      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) <= 0.5
+    }
+    // Parallel runs closer than the route clearance read as one line too.
+    const alongside = (p: Point, q: Point, r: Point, t: Point): boolean => {
+      const axis = p.x === q.x && r.x === t.x ? 'y' : p.y === q.y && r.y === t.y ? 'x' : undefined
+      if (!axis) return false
+      const across = axis === 'y' ? 'x' : 'y'
+      const overlap = Math.min(Math.max(p[axis], q[axis]), Math.max(r[axis], t[axis])) - Math.max(Math.min(p[axis], q[axis]), Math.min(r[axis], t[axis]))
+      return Math.abs(p[across] - r[across]) < CLEARANCE && overlap > 0.5
+    }
+    const meet = (a: readonly Point[], b: readonly Point[]): boolean => {
+      for (let i = 1; i < a.length; i++) for (let j = 1; j < b.length; j++) {
+        const p = a[i - 1]!, q = a[i]!, r = b[j - 1]!, t = b[j]!
+        if (onSegment(p, r, t) || onSegment(q, r, t) || onSegment(r, p, q) || onSegment(t, p, q) || alongside(p, q, r, t)) return true
+      }
+      return false
+    }
+    const seen = new Set<PositionedEdge>()
+    let missing = 0
+    for (const seed of seeds) {
+      if (seen.has(seed) || !live.includes(seed)) continue
+      const network = [seed]
+      seen.add(seed)
+      for (let k = 0; k < network.length; k++) for (const other of live) {
+        if (!seen.has(other) && meet(placed(network[k]!), placed(other))) { seen.add(other); network.push(other) }
+      }
+      const sources = new Set(network.map(edge => edge.source)), targets = new Set(network.map(edge => edge.target))
+      for (const source of sources) for (const target of targets) {
+        if (source !== target && !live.some(edge => edge.source === source && edge.target === target)) missing++
+      }
+    }
+    return missing
+  }
   /** The joins a bundle's trade needs, or undefined when it worsens the drawing. */
   const tradeJoins = (members: ReadonlyArray<{ edge: PositionedEdge }>, candidates: ReadonlyMap<PositionedEdge, Point[]>): Map<PositionedEdge, Join> | undefined => {
     const own = new Set(members.map(member => member.edge))
@@ -311,7 +365,9 @@ export function bundleEdgePaths(
       if (other === edge || other.style === 'invisible' || other.points.length < 2 || related(edge, other)) continue
       if (inkContact(edge, join.points, other, placed(other)) > inkContact(edge, edge.points, other, placed(other))) return undefined
     }
-    return crossings > 0 || bends > 0 ? undefined : joins
+    if (crossings > 0 || bends > 0) return undefined
+    const seeds = members.map(member => member.edge)
+    return falseReadings(seeds, placed) > falseReadings(seeds, edge => edge.points) ? undefined : joins
   }
 
   // --- Fan-out: group edges by shared source ---
@@ -335,6 +391,33 @@ export function bundleEdgePaths(
     }
   }
 
+  // Fans whose hubs reach one set of nodes at their far ends, every crossed
+  // reading a real edge painted alike (sharedInkMisleads), draw one bus: each
+  // fan's trunk crosses the others' branches on purpose. The bus takes one
+  // junction lane, halfway across the gap between its hubs' farthest face and
+  // its far nodes' nearest, so its crossed runs coincide. Each fan's own lane,
+  // halfway across its own gap, drew official flowchart.md#83's crossed
+  // trunks 0.375px apart and mermaid#8636's 3.7px apart. Maps each hub of a
+  // bus to the bus's edges.
+  const buses = (fans: ReadonlyMap<string, readonly PositionedEdge[]>, hub: 'source' | 'target'): Map<string, readonly PositionedEdge[]> => {
+    const far = hub === 'source' ? 'target' : 'source'
+    const byFar = new Map<string, string[]>()
+    for (const [id, fan] of fans) {
+      const key = [...new Set(fan.map(edge => edge[far]))].sort().join('\n')
+      byFar.set(key, [...byFar.get(key) ?? [], id])
+    }
+    const out = new Map<string, readonly PositionedEdge[]>()
+    for (const hubs of byFar.values()) {
+      if (hubs.length < 2) continue
+      const bus = hubs.flatMap(id => fans.get(id)!)
+      if (bus.some((a, i) => bus.some((b, j) => j > i && a[hub] !== b[hub] && sharedInkMisleads(a, b, edges)))) continue
+      for (const id of hubs) out.set(id, bus)
+    }
+    return out
+  }
+
+  // Only bundle edges going in the forward direction
+  const fanOuts = new Map<string, PositionedEdge[]>()
   for (const [sourceId, group] of fanOutGroups) {
     if (group.length < 2) continue
 
@@ -343,7 +426,6 @@ export function bundleEdgePaths(
     const source = nodeMap.get(sourceId)
     if (!source) continue
 
-    // Only bundle edges going in the forward direction
     const forward = group.filter(e => {
       if (duplicateEdges.has(e)) return false
       const t = nodeMap.get(e.target)
@@ -353,7 +435,14 @@ export function bundleEdgePaths(
       if (isBT) return t.y + t.height < source.y
       return t.y > source.y + source.height // TD/TB
     })
-    if (forward.length < 2) continue
+    if (forward.length >= 2) fanOuts.set(sourceId, forward)
+  }
+  const fanOutBuses = buses(fanOuts, 'source')
+
+  for (const [sourceId, forward] of fanOuts) {
+    const source = nodeMap.get(sourceId)!
+    const bus = fanOutBuses.get(sourceId)
+    const hubs = bus ? [...new Set(bus.map(edge => nodeMap.get(edge.source)!))] : [source]
 
     const srcCX = source.x + source.width / 2
     const srcCY = source.y + source.height / 2
@@ -365,14 +454,16 @@ export function bundleEdgePaths(
     let members = forward.map(e => ({ edge: e, node: nodeMap.get(e.target)! }))
     while (members.length >= 2) {
       const candidates = new Map<PositionedEdge, Point[]>()
+      const lane = bus ? bus.map(edge => ({ edge, node: nodeMap.get(edge.target)! })) : members
       if (isHorizontal) {
         const exitX = isLR ? source.x + source.width : source.x
         const exitY = srcCY
 
+        const laneExitX = isLR ? Math.max(...hubs.map(s => s.x + s.width)) : Math.min(...hubs.map(s => s.x))
         const nearestX = isLR
-          ? Math.min(...members.map(t => t.node.x))
-          : Math.max(...members.map(t => t.node.x + t.node.width))
-        let junctionX = hookedElbow(exitX, nearestX, memberHook(members, 'start'), memberHook(members, 'end'))
+          ? Math.min(...lane.map(t => t.node.x))
+          : Math.max(...lane.map(t => t.node.x + t.node.width))
+        let junctionX = hookedElbow(laneExitX, nearestX, memberHook(lane, 'start'), memberHook(lane, 'end'))
         junctionX = adjustJunctionForGroups(junctionX, srcCX, srcCY, groups, direction)
 
         for (const { edge, node: target } of members) {
@@ -389,10 +480,11 @@ export function bundleEdgePaths(
         const exitX = srcCX
         const exitY = isBT ? source.y : source.y + source.height
 
+        const laneExitY = isBT ? Math.min(...hubs.map(s => s.y)) : Math.max(...hubs.map(s => s.y + s.height))
         const nearestY = isBT
-          ? Math.max(...members.map(t => t.node.y + t.node.height))
-          : Math.min(...members.map(t => t.node.y))
-        let junctionY = hookedElbow(exitY, nearestY, memberHook(members, 'start'), memberHook(members, 'end'))
+          ? Math.max(...lane.map(t => t.node.y + t.node.height))
+          : Math.min(...lane.map(t => t.node.y))
+        let junctionY = hookedElbow(laneExitY, nearestY, memberHook(lane, 'start'), memberHook(lane, 'end'))
         junctionY = adjustJunctionForGroups(junctionY, srcCX, srcCY, groups, direction)
 
         for (const { edge, node: target } of members) {
@@ -437,6 +529,7 @@ export function bundleEdgePaths(
     fanInGroups.get(edge.target)!.push(edge)
   }
 
+  const fanIns = new Map<string, PositionedEdge[]>()
   for (const [targetId, group] of fanInGroups) {
     if (group.length < 2) continue
 
@@ -454,7 +547,14 @@ export function bundleEdgePaths(
       if (isBT) return s.y > target.y + target.height
       return s.y + s.height < target.y // TD/TB
     })
-    if (forward.length < 2) continue
+    if (forward.length >= 2) fanIns.set(targetId, forward)
+  }
+  const fanInBuses = buses(fanIns, 'target')
+
+  for (const [targetId, forward] of fanIns) {
+    const target = nodeMap.get(targetId)!
+    const bus = fanInBuses.get(targetId)
+    const hubs = bus ? [...new Set(bus.map(edge => nodeMap.get(edge.target)!))] : [target]
 
     const tgtCX = target.x + target.width / 2
     const tgtCY = target.y + target.height / 2
@@ -464,14 +564,16 @@ export function bundleEdgePaths(
     let members = forward.map(e => ({ edge: e, node: nodeMap.get(e.source)! }))
     while (members.length >= 2) {
       const candidates = new Map<PositionedEdge, Point[]>()
+      const lane = bus ? bus.map(edge => ({ edge, node: nodeMap.get(edge.source)! })) : members
       if (isHorizontal) {
         const entryX = isLR ? target.x : target.x + target.width
         const entryY = tgtCY
 
+        const laneEntryX = isLR ? Math.min(...hubs.map(t => t.x)) : Math.max(...hubs.map(t => t.x + t.width))
         const farthestX = isLR
-          ? Math.max(...members.map(s => s.node.x + s.node.width))
-          : Math.min(...members.map(s => s.node.x))
-        let junctionX = hookedElbow(farthestX, entryX, memberHook(members, 'start'), memberHook(members, 'end'))
+          ? Math.max(...lane.map(s => s.node.x + s.node.width))
+          : Math.min(...lane.map(s => s.node.x))
+        let junctionX = hookedElbow(farthestX, laneEntryX, memberHook(lane, 'start'), memberHook(lane, 'end'))
         junctionX = adjustJunctionForGroups(junctionX, tgtCX, tgtCY, groups, direction)
 
         for (const { edge, node: src } of members) {
@@ -488,10 +590,11 @@ export function bundleEdgePaths(
         const entryX = tgtCX
         const entryY = isBT ? target.y + target.height : target.y
 
+        const laneEntryY = isBT ? Math.max(...hubs.map(t => t.y + t.height)) : Math.min(...hubs.map(t => t.y))
         const farthestY = isBT
-          ? Math.min(...members.map(s => s.node.y))
-          : Math.max(...members.map(s => s.node.y + s.node.height))
-        let junctionY = hookedElbow(farthestY, entryY, memberHook(members, 'start'), memberHook(members, 'end'))
+          ? Math.min(...lane.map(s => s.node.y))
+          : Math.max(...lane.map(s => s.node.y + s.node.height))
+        let junctionY = hookedElbow(farthestY, laneEntryY, memberHook(lane, 'start'), memberHook(lane, 'end'))
         junctionY = adjustJunctionForGroups(junctionY, tgtCX, tgtCY, groups, direction)
 
         for (const { edge, node: src } of members) {

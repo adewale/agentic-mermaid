@@ -15,7 +15,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { GroupMark } from '../scene/ir.ts'
 import { wcagContrastRatio } from '../shared/color-math.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { knownStyles, renderMermaidSVGWithReceipt } from '../index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
 const cases = JSON.parse(readFileSync(new URL('../../eval/mermaid-block-bench/cases.json', import.meta.url), 'utf8')) as { id: string; source: string; expect: unknown }[]
@@ -499,6 +499,27 @@ describe('native block', () => {
       }
     }
   })
+  // block.md#0: the accessible-high-contrast look's larger cells made C's
+  // centre lie farther across than down from D's, so C → D left C's west face
+  // for D's east face, which points away from it: the route ran along D's top
+  // border and entered at its corner. A cell below another links through
+  // the facing faces in every look.
+  test('a cell above another links through facing faces in every look', () => {
+    const source = 'block\ncolumns 1\n  db(("DB"))\n  blockArrowId6<["&nbsp;&nbsp;&nbsp;"]>(down)\n  block:ID\n    A\n    B["A wide one in the middle"]\n    C\n  end\n  space\n  D\n  ID --> D\n  C --> D\n  style B fill:#969,stroke:#333,stroke-width:4px'
+    for (const style of ['', ...knownStyles()]) {
+      const p = positionResolvedFamily('block', resolveRenderRequestForExecution(source, style ? { style } : {}, 'svg')).positioned as PositionedBlockDiagram
+      const c = p.nodes.find(node => node.id === 'C')!, d = p.nodes.find(node => node.id === 'D')!
+      const points = p.edges.find(edge => edge.start === 'C' && edge.end === 'D')!.points
+      expect([points[0]!.y, points[1]!.x, points[1]!.y > points[0]!.y], `${style}: leaves C's bottom face downward`).toEqual([c.y + c.height, points[0]!.x, true])
+      expect([points.at(-1)!.y, points.at(-2)!.x, points.at(-2)!.y < d.y], `${style}: enters D's top face downward`).toEqual([d.y, points.at(-1)!.x, true])
+      expect(points.at(-1)!.x > d.x + 8 && points.at(-1)!.x < d.x + d.width - 8, `${style}: clear of D's corners`).toBe(true)
+      for (let index = 1; index < points.length; index++) {
+        const a = points[index - 1]!, b = points[index]!
+        if (a.y !== b.y) continue
+        expect(Math.abs(a.y - d.y) < 4 || Math.abs(a.y - c.y - c.height) < 4, `${style}: segment ${index} runs along a border`).toBe(false)
+      }
+    }
+  })
   // mermaid-5313: a→l jogged 14px between the two cells' centre ports,
   // although their facing faces overlap. Ends on faces that carry no other
   // end move along them, within the middle half of each, to one straight run.
@@ -519,6 +540,22 @@ describe('native block', () => {
       expect(along).toBeLessThanOrEqual(face * 3 / 4 + 1)
       expect(vertical ? [node.y, node.y + node.h] : [node.x, node.x + node.w], `${id}: end on its face`).toContain(vertical ? y : x)
     }
+  })
+  // block.md#0: C → D bent over to join ID → D's arrowhead, so the shared
+  // stretch read as ID's route leaving C. A connector alone on its source
+  // face runs straight into a target face other ends share, its own
+  // arrowhead a slot pitch (14px) from theirs.
+  test('a connector alone on its source face runs straight into a shared target face', () => {
+    const source = 'block\ncolumns 1\n  db(("DB"))\n  blockArrowId6<["&nbsp;&nbsp;&nbsp;"]>(down)\n  block:ID\n    A\n    B["A wide one in the middle"]\n    C\n  end\n  space\n  D\n  ID --> D\n  C --> D\n  style B fill:#969,stroke:#333,stroke-width:4px'
+    const layout = layoutMermaid(structured(source))
+    const c = layout.nodes.find(node => node.id === 'C')!, d = layout.nodes.find(node => node.id === 'D')!
+    const route = layout.edges.find(edge => edge.from === 'C' && edge.to === 'D')!.path, peer = layout.edges.find(edge => edge.from === 'ID' && edge.to === 'D')!.path
+    expect(route).toHaveLength(2)
+    const [sx, sy] = route[0]!, [tx, ty] = route[1]!
+    expect([Number(sx) === Number(tx), Number(sy), Number(ty)]).toEqual([true, c.y + c.h, d.y])
+    expect(sx).toBeGreaterThanOrEqual(c.x + c.w / 4 - 1)
+    expect(sx).toBeLessThanOrEqual(c.x + c.w * 3 / 4 + 1)
+    expect(Math.abs(tx - peer.at(-1)![0]!)).toBeGreaterThanOrEqual(14)
   })
   test('nested composites retain actual Scene containment and independent semantic Style roles', () => {
     const source = 'block\nblock:outer["Outer"]\nblock:inner["Inner"]\nA["API"]\nend\nend',

@@ -1,0 +1,6 @@
+%% Real diagram from a user issue: https://github.com/anomalyco/opencode/issues/62893
+flowchart TB
+  a["start"]
+  b@{ img: "assets/image.png", label: "image node", pos: "b", w: 90, h: 53, constraint: "on" }
+  c@{ img: "https://mermaid.js.org/favicon.svg", label: "remote image", pos: "b", w: 60, h: 60 }
+  a --> b --> c

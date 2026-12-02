@@ -10,6 +10,12 @@ import type { VennBody } from './types.ts'
 
 export const isVennHeader = (line: string): boolean => /^venn-beta\s*(?:%%.*)?$/i.test(line.trim())
 export const vennRegionId = (sets: readonly string[]): string => JSON.stringify([...sets].sort())
+/** Mermaid's size for a region whose source writes none. */
+export const vennDefaultSize = (sets: number): number => 10 / sets ** 2
+
+/** A title in one pair of double quotes: the text inside holds no quote, or
+ * is itself quoted (a written title that keeps its own quotes). */
+export const VENN_QUOTED_TITLE = /^"("[^]*"|[^"]*)"$/
 
 /** Accessibility-looking lines inside the lexer's spanning text tokens are label data. */
 export function vennStatementEnds(lines: readonly string[]): number[] {
@@ -90,10 +96,12 @@ export function parseVennDiagram(input: string | readonly string[]): VennBody {
   assertDiagramWorkLimit('nodes', db.subsets.length + db.textNodes.length)
   const body: VennBody = {
     kind: 'venn',
-    subsets: db.subsets.map(subset => ({ sets: subset.sets.map(text => readGrammarText(text, '[]\r\n')).sort(), size: subset.size, ...(subset.label !== undefined ? { label: readGrammarText(subset.label, '[]\r\n') } : {}) })),
+    subsets: db.subsets.map(subset => ({ sets: subset.sets.map(text => readGrammarText(text, '[]\r\n')).sort(), size: subset.size, ...(subset.label !== undefined ? { label: readGrammarText(subset.label, '[]\r\n') } : {}), ...(subset.defaultSize ? { defaultSize: true as const } : {}) })),
     textNodes: db.textNodes.map(node => ({ sets: node.sets.map(text => readGrammarText(text, '[]\r\n')).sort(), id: readGrammarText(node.id, '[]\r\n'), ...(node.label !== undefined ? { label: readGrammarText(node.label, '[]\r\n') } : {}) })),
     styles: db.styles.map(style => ({ targets: style.targets.map(text => readGrammarText(text, '[]\r\n')), styles: Object.fromEntries([...style.styles].map(([key, value]) => [key, readGrammarText(value, '[]\r\n')])) })),
-    ...(db.title !== undefined ? { title: readGrammarText(db.title) } : {}),
+    // A title wrapped in one pair of double quotes is the text inside them
+    // (docs/project/divergences.md): the quotes delimit, they are not shown.
+    ...(db.title !== undefined ? { title: readGrammarText(db.title.replace(VENN_QUOTED_TITLE, '$1')) } : {}),
     ...accessibilityFields(readAuthoredGrammarAccessibility(scanned.accessibility)),
   }
   validateVenn(body)
@@ -112,6 +120,7 @@ export function validateVenn(body: VennBody): void {
   for (const subset of body.subsets) {
     if (!Array.isArray(subset.sets) || !subset.sets.length || subset.sets.some(id => typeof id !== 'string' || !id || /[\r\n]/.test(id)) || new Set(subset.sets).size !== subset.sets.length) throw Error('Venn regions require distinct nonempty single-line set identifiers')
     if (!Number.isFinite(subset.size) || subset.size < 0) throw Error('Venn sizes must be finite and nonnegative')
+    if (subset.defaultSize !== undefined && (subset.defaultSize !== true || subset.size !== vennDefaultSize(subset.sets.length))) throw Error('A Venn region without a written size has the default size')
     const id = vennRegionId(subset.sets)
     if (regions.has(id)) throw Error(`Venn region ${id} is declared twice`)
     regions.add(id)

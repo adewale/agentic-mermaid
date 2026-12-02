@@ -117,6 +117,22 @@ The former bench exclusion
 (`local-verify-gap`, tracked by #103) has been converted to an imported case
 per its `convert-to-case` target.
 
+Native group frames are derived after ELK places the entities, so ELK never
+spaces anything against them. Compound packing (`separateErCompounds`) keeps
+every non-member card or frame at least the sibling gap (20px) outside a
+frame on both axes; a card that merely touches a group it does not belong to
+read as one of its members (official ER example #14).
+
+Relationships with a frame end are rebuilt after packing, since ELK never
+routed them. Two boxes whose facing sides share at least 24px meet with one
+straight segment (below a frame's header strip when there is room), and
+packing leaves a labelled frame gap room for the caption between both 18px
+endpoint zones. A frame's relationship to a card inside another group meets
+the card on a face whose way out passes no sibling, leaves the frame toward
+that face, and runs in a lane the receiving group reserves below its members,
+so it neither skirts the group outside its frame nor crosses the members'
+own relationships (official ER example #18).
+
 ## Styling, ordered preservation, and terminal clearance
 
 Entity `:::class` suffixes no longer alter semantic identity or create phantom
@@ -130,6 +146,12 @@ Aliases and comma-separated composite keys remain fully structured;
 
 `src/ascii/er-diagram.ts` reserves entity frames and attribute rows before
 routing. Deterministic detours cannot cross a foreign entity box, and Unicode
-labels are measured in display cells. `er-typed-segments.test.ts` pins ordered
+labels are measured in display cells. Without groups, cards take longest-path
+ranks along the flow (a relationship that would close a cycle runs back
+against it), and each rank orders its cards by their neighbours in the
+adjacent rank, so related cards face each other instead of sitting
+diagonally apart with an unrelated card between them (official ER #0, #11).
+Rows of the layout margin that no route uses are not drawn.
+`er-typed-segments.test.ts` pins ordered
 mixed typed/opaque preservation and identity-edit refusal;
 `er-ascii-clearance.test.ts` pins terminal box and attribute-row clearance.

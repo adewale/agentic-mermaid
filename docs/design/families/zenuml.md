@@ -12,6 +12,12 @@ that give each message its meaning.
 The native body retains participant aliases and annotations, calls, messages,
 assignments, returns, object creation, notes and nested control branches. Calls
 and returns are projected together rather than reconstructed from message text.
+A creation draws `«create»`, followed by its constructor arguments when it has
+any (`new A(x, y)` reads `«create»(x, y)`), so arguments never look like a
+stereotype.
+An outside caller (a root call with no authored starter) always stands at
+the left, before the declared participants, so outside calls arrive from the
+same side in every diagram.
 Narrow with `asZenUML` and use `describeOps('zenuml')` for the current operation
 schema. Returned statement identities should be read before a later edit.
 

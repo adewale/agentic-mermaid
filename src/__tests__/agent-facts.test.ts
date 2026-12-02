@@ -116,11 +116,13 @@ describe('deterministic Mermaid facts', () => {
 
   test('Sequence text reads as drawn: alias quotes and line breaks are interpreted, as in the SVG', () => {
     // Visible lines, joined by an authored break spelling; the alias may be quoted.
+    // The blanks written beside a break are source spacing: each line is drawn
+    // without them (breakLineTags).
     const lineArb = fc.stringMatching(/^[A-Z][a-z]{0,5}(?: [a-z]{1,4})?$/)
     fc.assert(fc.property(fc.array(lineArb, { minLength: 1, maxLength: 3 }), fc.constantFrom('<br/>', '<br>', '<br />'), fc.constantFrom('', ' '), fc.boolean(),
       (lines, br, pad, quoted) => {
         const authored = lines.join(`${pad}${br}${pad}`)
-        const drawn = lines.join(`${pad}\n${pad}`)
+        const drawn = lines.join('\n')
         const source = `sequenceDiagram\n  participant A as ${quoted ? `"${authored}"` : authored}\n  A->>A: ${authored}\n  alt ${authored}\n    A->>A: x\n  end`
         const parsed = parseMermaid(source)
         if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))

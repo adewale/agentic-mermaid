@@ -1,0 +1,12 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/1712
+flowchart TD
+  start --> id1
+  start --> id2
+  id1 -- Fail --> err1
+  id1 --> id2
+  id2 --> id3
+  id3 --> id4
+  id1 -- OK --> ending
+  id2 -- OK --> ending
+  id3 -- OK --> ending
+  id4 -- OK --> ending

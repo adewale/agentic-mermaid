@@ -104,6 +104,21 @@ function mermaidLookConfigDiagnostics(root: unknown): ConfigDiagnostic[] {
   ].map(diagnostic => ({ code: 'INEFFECTIVE_CONFIG' as const, ...diagnostic }))
 }
 
+// Mermaid's raw `themeCSS` is never applied: its selectors can reach outside
+// an SVG imported into a host page, which declarative style cannot. The
+// diagram is drawn without it, so name the field instead of refusing the
+// whole render (SECURITY.md, "Raw Mermaid themeCSS").
+function mermaidThemeCssConfigDiagnostics(root: unknown): ConfigDiagnostic[] {
+  if (!root || typeof root !== 'object' || Array.isArray(root) || !Object.hasOwn(root, 'themeCSS')) return []
+  const value = (root as { themeCSS?: unknown }).themeCSS
+  if (value === undefined || value === null || value === '') return []
+  return [{
+    code: 'INEFFECTIVE_CONFIG',
+    field: 'themeCSS',
+    message: 'Mermaid themeCSS is ignored: raw CSS selectors can escape an imported SVG, so the diagram is drawn without it. Use a declarative StyleSpec (the style option) for supported appearance changes.',
+  }]
+}
+
 /** Descriptor-owned diagnostics for source wrappers or explicit config roots. */
 export function familyConfigDiagnostics(
   kind: FamilyId,
@@ -111,8 +126,8 @@ export function familyConfigDiagnostics(
   spec?: FamilyConfigContract,
   hook?: FamilyOperations['configDiagnostics'],
 ): ConfigDiagnostic[] {
-  // `theme` and `look` are shared by every family, so a family descriptor cannot own them.
-  const theme = roots.flatMap(root => [...mermaidThemeConfigDiagnostics(root), ...mermaidLookConfigDiagnostics(root)])
+  // `theme`, `themeCSS` and `look` are shared by every family, so a family descriptor cannot own them.
+  const theme = roots.flatMap(root => [...mermaidThemeConfigDiagnostics(root), ...mermaidThemeCssConfigDiagnostics(root), ...mermaidLookConfigDiagnostics(root)])
   if (!spec) return stableDiagnostics(theme)
   const diagnose = hook ?? getInstalledFamilyDescriptor(kind)?.configDiagnostics
   return stableDiagnostics([...theme, ...roots.flatMap(root => diagnose

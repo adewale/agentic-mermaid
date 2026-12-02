@@ -380,7 +380,7 @@ test('connector receipts retain exact references while projecting inert display 
     const projection = rendered.terminalStyle.connectorProjection
     expect(projection.evidence).toBe('scene')
     expect(projection.connectors.map(connector => ({ id: connector.id, from: connector.endpoints.from, to: connector.endpoints.to }))).toEqual([
-      { id: 'rel:A\tB->X#0', from: 'A\tB', to: 'X' },
+      { id: 'rel:A%09B->X#0', from: 'A\tB', to: 'X' },
       { id: 'rel:A B->Y#0', from: 'A B', to: 'Y' },
     ])
     expect(projection.connectors[0]!.labels.map(label => label.text)).toEqual(['first?\n\nlast'])

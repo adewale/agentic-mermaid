@@ -1,5 +1,5 @@
 import type { ClassMember } from './types.ts'
-import { normalizeBrTags } from '../multiline-utils.ts'
+import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
@@ -32,8 +32,7 @@ export function classTextLabel(authored: string, normalize = true, normalizeDisp
  * public string still matches their snapshot. */
 export function writeClassText(text: string, content?: LabelContent, reserved = '"'): string {
   const authored = content?.value === text ? content.authored : undefined
-  return (authored === undefined ? encodeMermaidEntities(text, reserved) : encodeMermaidAuthoredEntities(authored, reserved))
-    .replace(/\r\n?|\n/g, '<br/>')
+  return writeLineBreaks(authored === undefined ? encodeMermaidEntities(text, reserved) : encodeMermaidAuthoredEntities(authored, reserved), '<br/>')
     // Mermaid removes a `%%{…}%%` directive from the source before it reads
     // text; `#123;` reads as the brace.
     .replace(/%%\{/g, '%%#123;')
