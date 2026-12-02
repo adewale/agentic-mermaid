@@ -1,5 +1,4 @@
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
-import { seatLabelsOnOwnRoutes } from './layout/label-seat.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -1424,13 +1423,12 @@ function checkpointCentering(context: LayoutPassContext): () => void {
 // lanes depend on symmetric parallel lanes, and fanout commutativity is unproved.
 export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
   {
-    id: 'extractEdgesRecursively', doc: 'flatten ELK edges to absolute coords (+orthogonalize cross-hierarchy); seat captions on their own produced routes',
+    id: 'extractEdgesRecursively', doc: 'flatten ELK edges to absolute coords (+orthogonalize cross-hierarchy)',
     after: [], mutates: ['extract'],
     run: c => {
       extractEdgesRecursively(c.elkResult, c.graph, c.edges, 0, 0, c.margins)
       keepGroupEndsOffCorners(c.edges, c.groups, c.nodes)
       retainGraphText(c, c.style)
-      seatLabelsOnOwnRoutes(c, c.style)
     },
   },
   {

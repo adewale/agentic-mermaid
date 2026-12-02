@@ -8,7 +8,7 @@ import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCac
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
-import { seatLabelsOnOwnRoutes } from '../layout/label-seat.ts'
+import { seatCaption } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline, segmentThroughShape } from '../layout-rubric.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -557,7 +557,7 @@ describe('label candidate endpoint clearance', () => {
       groups: [{ id: 'Outer', label: '', x: -50, y: -50, width: 340, height: 300, headerHeight: 0, children: [header] }] }
     const graph = parseMermaid('flowchart TD\nA -->|handoff| B\nC --> D'), style = resolveRenderStyle()
     const before = structuredClone(edge)
-    if (operation === 'off-route') seatLabelsOnOwnRoutes(positioned, style)
+    if (operation === 'off-route') seatCaption(edge, positioned, style, edge.labelPosition)
     else if (operation === 'shared-trunk') repairLabelsOnSharedTrunks(positioned, graph, style)
     else separateEdgeLabelPills(positioned, graph, style, { preserveRouteClearance: true })
     expect(edge.labelPosition).not.toEqual(before.labelPosition)
@@ -673,7 +673,7 @@ describe('label candidate endpoint clearance', () => {
       }
       const offRoute: PositionedEdge = { ...labeled[1]!, labelPosition: { x: 75, y: -100 },
         points: [{ x: -25, y: 110 }, { x: 175, y: 110 }] }
-      seatLabelsOnOwnRoutes({ nodes: [], groups: [], edges: [offRoute, protectedEdge] }, style)
+      seatCaption(offRoute, { nodes: [], groups: [], edges: [offRoute, protectedEdge] }, style, offRoute.labelPosition)
       const pill = labelRect(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
       expect(pill.x - halo < protectedInk.x1 && pill.x + pill.w + halo > protectedInk.x0 && pill.y - halo < protectedInk.y1 && pill.y + pill.h + halo > protectedInk.y0).toBe(false)
       expect(offRoute.labelPosition!.y).toBe(110)
