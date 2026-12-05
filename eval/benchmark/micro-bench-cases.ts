@@ -108,7 +108,7 @@ const src = {
   paintCertification: () => import('../../src/scene/paint-certification.ts'),
   builtinBackends: () => import('../../src/scene/builtin-backends.ts'),
   inspection: () => import('../../src/svg-inspection-cache.ts'),
-  emission: () => import('../../src/scene/native-paint-emission.ts'),
+  emission: () => import('../../src/scene/direct-paint-emission.ts'),
 }
 
 // Literal authored labels, independent of the parser/lowering being measured.
@@ -618,9 +618,9 @@ export function microCases(): readonly MicroCase[] {
       id: 'scene:native-snapshot-points300',
       description: 'Native emission capture of 300 mutable numeric point records, without result reuse',
       async setup() {
-        const { createNativePaintEmission } = await src.emission()
+        const { createDirectPaintEmission } = await src.emission()
         const geometry = { kind: 'polygon', points: Array.from({ length: 300 }, (_, index) => ({ x: index * 0.1, y: index % 17 })) }
-        return { call: () => createNativePaintEmission(400_000).snapshot(geometry), input: inputText(geometry) }
+        return { call: () => createDirectPaintEmission(400_000).snapshot(geometry), input: inputText(geometry) }
       },
       check: result => {
         const value = result as { points?: readonly { x: number; y: number }[] } | undefined

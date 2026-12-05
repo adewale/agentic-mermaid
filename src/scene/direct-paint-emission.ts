@@ -13,17 +13,17 @@ import { retainedGroupEmission } from './marks.ts'
 export const MAX_OCCLUSION_OPERATIONS = 400_000
 
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
-export interface NativeEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
+export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
-export function hasNativeEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
-const emissionWork = new WeakMap<ScenePaintGeometryInspection, NativeEmissionWork>()
-export function nativeEmissionWorkOf(inspection: ScenePaintGeometryInspection): NativeEmissionWork | undefined { return emissionWork.get(inspection) }
+export function hasDirectEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
+const emissionWork = new WeakMap<ScenePaintGeometryInspection, DirectEmissionWork>()
+export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): DirectEmissionWork | undefined { return emissionWork.get(inspection) }
 
 /** Capture lifetime only: this does not round geometry, decode SVG, or grant a
  * new contact exemption. Every occurrence retains its own immutable fields and
  * are captured BEFORE the single existing writer call, which emits that copy.
  * Accessors/unsupported data or an exhausted capture keep paint conditional. */
-export function createNativePaintEmission(maxOperations: number, owned = false) {
+export function createDirectPaintEmission(maxOperations: number, owned = false) {
   let operations = 0, exhausted = false, uncertain = false
   const resources = new Map<string, string | undefined>()
   const references: NonNullable<Extract<Leaf, { kind: 'connector' }>['markers']['start']>[] = []
@@ -51,7 +51,7 @@ export function createNativePaintEmission(maxOperations: number, owned = false) 
     // constructor declines, so fallback cannot repeat uncharged proxy work.
     let inspected = 0
     let x: PropertyDescriptor | undefined, y: PropertyDescriptor | undefined
-    // Coordinate buffers dominate native geometry. Capture their fixed scalar
+    // Coordinate buffers dominate direct geometry. Capture their fixed scalar
     // records directly; descriptors still prove that no accessor or hidden
     // field can acquire immutable authority through this constructor.
     if (!deferredProjection && depth < 64 && keys.length === 2 && keys[0] === 'x' && keys[1] === 'y') {
@@ -166,7 +166,7 @@ export function createNativePaintEmission(maxOperations: number, owned = false) 
       if (!pay()) { uncertain = true; return items }
       if (!Array.isArray(items)) { uncertain = true; return items }
       const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
-      if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Native drawing contains too many emitted nodes')
+      if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
       if (!pay(length * 4)) { uncertain = true; return items }
       const retained: T[] = []
       for (let index = 0; index < length; index++) {

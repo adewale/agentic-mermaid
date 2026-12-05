@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
-import { inspectScenePrimitives, inspectScenePaintGeometry, inspectNativePaintGeometry, createOwnedNativePaintRecorder, nativePaintAncestors, scenePrimitiveMatrix } from '../scene/inspection.ts'
-import { drawNative } from '../scene/native-drawing.ts'
+import { inspectScenePrimitives, inspectScenePaintGeometry, inspectDirectPaintGeometry, createOwnedDirectPaintRecorder, directPaintAncestors, scenePrimitiveMatrix } from '../scene/inspection.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 import { nodePaintBounds } from '../scene/bounds.ts'
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
@@ -17,15 +17,15 @@ test.each(['ordinary', 'overridden-map'])('native occurrence snapshots %s caller
   const parent = { id: 'parent', role: 'group' as const }
   const parents = [parent]
   if (variant === 'overridden-map') Object.defineProperty(parents, 'map', { value: () => parents })
-  const ancestors = nativePaintAncestors(parents, { id: 'child', role: 'group' })
+  const ancestors = directPaintAncestors(parents, { id: 'child', role: 'group' })
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 1, y: 2, width: 3, height: 4 }, paint: { fill: '#111' } })
-  const inspect = () => inspectNativePaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent }, { node }])
+  const inspect = () => inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent }, { node }])
   const first = inspect()
-  const recorder = createOwnedNativePaintRecorder({ family: 'flowchart', width: 20, height: 20 })
+  const recorder = createOwnedDirectPaintRecorder({ family: 'flowchart', width: 20, height: 20 })
   const forged = Object.freeze([Object.freeze({ ...parent })])
   expect(() => recorder.leaf(node, 'forged', undefined, forged)).toThrow(/owned snapshots/)
   recorder.leaf(node, 'native.0', undefined, ancestors, false, 1, parent)
-  recorder.leaf(node, 'native.1', undefined, nativePaintAncestors(undefined, parent), false, 1, parent)
+  recorder.leaf(node, 'native.1', undefined, directPaintAncestors(undefined, parent), false, 1, parent)
   recorder.leaf(node, 'native.2')
   expect(recorder.finish()).toEqual(first)
   parent.id = 'changed'
@@ -65,7 +65,7 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
     ] }
   }
   // Directly exercise the native path even when the suite requests full Scene assertions.
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const [surface, label, repeatedSurface, repeatedLabel] = drawing.paint.primitives.filter(value => value.kind !== 'document')
   expect([surface!.key, label!.key, repeatedSurface!.key, repeatedLabel!.key]).toEqual(['scene.1.0.0.0', 'scene.1.0.0.1', 'scene.2.0', 'scene.2.1'])
   expect([surface!.owner.id, label!.owner.id, repeatedSurface!.owner.id, repeatedLabel!.owner.id]).toEqual(['sibling', 'inner', 'sibling', 'sibling'])
@@ -86,7 +86,7 @@ test('native composition rejects conflicting artwork enclosures even on unused g
     for (const id of ['A', 'B']) factory.group({ id, role: 'node', open: '<g>', close: '</g>', children: [{ node: artwork, indent: 0 }] })
     return { family: 'flowchart', width: 100, height: 100, colors, transparent: false, parts: [] }
   }
-  expect(() => drawNative(producer, { positioned: { width: 100, height: 100 }, colors, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('conflicting semantic enclosures')
+  expect(() => drawDirect(producer, { positioned: { width: 100, height: 100 }, colors, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('conflicting semantic enclosures')
 })
 
 test('owned surface artwork suppresses only its enclosing semantic identity, never a primary or unrelated subject', () => {

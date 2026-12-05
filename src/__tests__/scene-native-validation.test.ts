@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
-import { createNativeSceneValidator, SCENE_VALIDATION_LIMITS, SceneValidationError } from '../scene/scene-validation.ts'
+import { createDirectSceneValidator, SCENE_VALIDATION_LIMITS, SceneValidationError } from '../scene/scene-validation.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { deferredTerminalProjectionInput, withDeferredTerminalProjections } from '../scene/deferred-terminal-projection.ts'
 import { serializeLinearGradientResources } from '../scene/gradient-resources.ts'
 import type { LinearGradientDescriptor, SceneDoc } from '../scene/ir.ts'
-import { drawNative } from '../scene/native-drawing.ts'
-import { certifyNativePaint } from '../scene/paint-certification.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -17,7 +17,7 @@ const label = (text: string, id = 'label') => marks.text({ id, role: 'label', te
 
 test('native subject references retain exact roles, forward declarations and many roles per identity', () => {
   for (const missing of [false, true]) {
-    const validator = createNativeSceneValidator(header)
+    const validator = createDirectSceneValidator(header)
     for (let index = 0; index < 12; index++) {
       validator.node(marks.text({ id: `label:${index}`, role: 'label', owner: { id: 'shared', role: `vendor:role${index}` },
         text: 'owned', x: 10, y: 20, fontSize: 10, anchor: 'start', paint: { fill: '#111' } }))
@@ -56,7 +56,7 @@ test.each(['clear', 'covered', 'non-enumerable-paint', 'mutate-after-emission', 
     parts.push(factory.documentClose())
     return { ...header, parts }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const rectangles = scanSvgStartTags(drawing.svg).filter(tag => tag.name === 'rect').map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
   const first = rectangles.find(rectangle => rectangle['data-id'] === 'cover')!
   expect(first).toMatchObject({ x: mode === 'clear' ? '90' : '40', y: '10', width: '35', height: '70', fill: '#fff' })
@@ -64,7 +64,7 @@ test.each(['clear', 'covered', 'non-enumerable-paint', 'mutate-after-emission', 
   // The literal user-space arrow fill occupies x42..50, y37.5..42.5.
   // It is entirely inside the EMITTED x40..75 opaque first rectangle in
   // every non-clear case. Later aliases cannot make those pixels visible.
-  const proof = certifyNativePaint(drawing.header, drawing.paint)
+  const proof = certifyDirectPaint(drawing.header, drawing.paint)
   if (mode === 'clear') expect(proof.status).toBe('passed')
   else expect(proof.status).not.toBe('passed')
 })
@@ -83,14 +83,14 @@ test.each(['after-connector', 'before-connector'] as const)('native marker paint
       factory.documentClose(),
     ] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const tags = scanSvgStartTags(drawing.svg)
   const polygon = tags.find(tag => tag.name === 'polygon')!
   expect(Object.fromEntries(polygon.attributes.map(attribute => [attribute.name, attribute.value]))).toMatchObject({ points: '0 0, 8 2.5, 0 5', fill: '#000' })
   expect(drawing.svg).toContain('marker-end="url(#resource-arrow)"')
   // The emitted resource remains opaque. Its later descriptor cannot make
   // the fully covered actual arrow disappear from the proof obligation.
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).not.toBe('passed')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
 test('native emitted group ownership is retained or refused after owner mutation', () => {
@@ -103,9 +103,9 @@ test('native emitted group ownership is retained or refused after owner mutation
     owner.id = 'different'
     return { ...header, parts: [open, group, factory.documentClose()] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(scanSvgStartTags(drawing.svg).some(tag => tag.name === 'g' && tag.attributes.some(attribute => attribute.name === 'data-id' && attribute.value === 'cover'))).toBe(true)
-  const proof = certifyNativePaint(drawing.header, drawing.paint)
+  const proof = certifyDirectPaint(drawing.header, drawing.paint)
   if (proof.status === 'passed') {
     const artwork = drawing.paint.primitives.find(primitive => primitive.id === 'cover-artwork')!
     expect(artwork.owner).toEqual({ id: 'cover', role: 'node' })
@@ -126,7 +126,7 @@ test.each(['after-drawing', 'after-document-open'] as const)('native actual styl
       factory.documentClose(),
     ] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   if (when === 'after-drawing') colors.surface = '#ffffff00'
   const tags = scanSvgStartTags(drawing.svg)
   const root = tags.find(tag => tag.name === 'svg')!
@@ -134,7 +134,7 @@ test.each(['after-drawing', 'after-document-open'] as const)('native actual styl
   const body = tags.find(tag => tag.name === 'rect' && tag.attributes.some(attribute => attribute.name === 'data-id' && attribute.value === 'cover'))!
   expect(Object.fromEntries(body.attributes.map(attribute => [attribute.name, attribute.value]))).toMatchObject({ x: '40', width: '35', fill: 'var(--surface)' })
   // The SAME emitted stylesheet still makes the covering body opaque white.
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).not.toBe('passed')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
 test.each([4_000, 50_000])('a clear admitted immutable native polyline retains final paint certification with %i points', pointCount => {
@@ -150,13 +150,13 @@ test.each([4_000, 50_000])('a clear admitted immutable native polyline retains f
     factory.shape(fields),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const polyline = scanSvgStartTags(drawing.svg).find(tag => tag.name === 'polyline')!
   const attributes = Object.fromEntries(polyline.attributes.map(attribute => [attribute.name, attribute.value]))
   expect(attributes).toMatchObject({ fill: 'none', stroke: '#111', 'stroke-width': '1' })
   expect(attributes.points!.trim().split(/\s+/)).toHaveLength(pointCount)
   expect(Object.isFrozen(points) && points.every(point => Object.isFrozen(point))).toBe(true)
-  const proof = certifyNativePaint(drawing.header, drawing.paint)
+  const proof = certifyDirectPaint(drawing.header, drawing.paint)
   expect(proof.status, JSON.stringify(proof.issues)).toBe('passed')
 })
 
@@ -172,14 +172,14 @@ test.each(['different-viewport', 'transparent-root'] as const)('native paint can
     factory.shape({ id: 'cover', role: 'node', geometry: { kind: 'rect', x: 90, y: 10, width: 35, height: 70 }, paint: { fill: '#fff' } }),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const root = scanSvgStartTags(drawing.svg).find(tag => tag.name === 'svg')!
   expect(Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))).toMatchObject(mode === 'different-viewport' ? { width: '30', height: '100' } : { width: '200', height: '100', opacity: '0' })
   expect(root.attributes.some(attribute => attribute.name === 'viewBox')).toBe(false)
   // The narrow standalone viewport clips the marker's x42..50 fill; opacity0
   // instead hides it inside a matching viewport. Neither emitted root is
   // described by the typed 200px opaque canvas used for paint checking.
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).not.toBe('passed')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
 test('native paint inspects the same document occurrence roster that it emits', () => {
@@ -197,17 +197,17 @@ test('native paint inspects the same document occurrence roster that it emits', 
     let reads = 0
     return { ...header, get parts() { return ++reads <= 2 ? coveredParts : clearParts } }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   const cover = scanSvgStartTags(drawing.svg).find(tag => tag.name === 'rect' && tag.attributes.some(attribute => attribute.name === 'data-id' && attribute.value === 'cover'))!
   expect(cover).toBeDefined()
   expect(Object.fromEntries(cover.attributes.map(attribute => [attribute.name, attribute.value]))).toMatchObject({ x: '40', width: '35', fill: '#fff' })
   // This emitted occurrence covers the complete black marker. Inspecting a
   // different fragment returned by a later roster read cannot certify it.
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).not.toBe('passed')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
 test('native admission resolves companion labels and owners submitted after connectors', () => {
-  const validator = createNativeSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   validator.node(marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' }, owner: { id: 'A', role: 'node' }, labels: [{ text: 'Hello', visual: { kind: 'companion', markId: 'label' } }] }))
   validator.node(label('Hello'))
   expect(validator.node(shape())).toContain('<rect ')
@@ -216,7 +216,7 @@ test('native admission resolves companion labels and owners submitted after conn
   expect(validator.finish()).toBe(result)
   expect(() => validator.node(shape('late'))).toThrow(/already finished/)
 
-  const missing = createNativeSceneValidator(header)
+  const missing = createDirectSceneValidator(header)
   missing.node(marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' }, owner: { id: 'missing-owner', role: 'node' }, labels: [{ text: 'Hello', visual: { kind: 'companion', markId: 'missing-label' } }] }))
   expect(missing.finish().diagnostics).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'SCENE_REFERENCE', path: expect.stringContaining('.owner') }),
@@ -226,7 +226,7 @@ test('native admission resolves companion labels and owners submitted after conn
 
 test('native owned artwork requires its reported matching semantic enclosure', () => {
   for (const enclosing of [undefined, 'A', 'B']) {
-    const validator = createNativeSceneValidator(header)
+    const validator = createDirectSceneValidator(header)
     validator.node(marks.shape({ id: 'frame:A', role: 'node', identity: false, owner: { id: 'A', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#111' } }))
     validator.node(marks.group({ id: 'wrapper:A', role: 'node', open: '<g data-id="A">', close: '</g>', children: [] }))
     if (enclosing) validator.enclosure('frame:A', { id: enclosing, role: 'node' })
@@ -237,21 +237,21 @@ test('native owned artwork requires its reported matching semantic enclosure', (
 })
 
 test('native admission refuses invalid geometry, headers, depth and retained group trees immediately', () => {
-  expect(() => createNativeSceneValidator({ ...header, width: Number.NaN })).toThrow(SceneValidationError)
-  expect(() => createNativeSceneValidator({ ...header, colors: { ...header.colors, font: 'url(https://example.com/font)' } })).toThrow(SceneValidationError)
-  const validator = createNativeSceneValidator(header)
+  expect(() => createDirectSceneValidator({ ...header, width: Number.NaN })).toThrow(SceneValidationError)
+  expect(() => createDirectSceneValidator({ ...header, colors: { ...header.colors, font: 'url(https://example.com/font)' } })).toThrow(SceneValidationError)
+  const validator = createDirectSceneValidator(header)
   const invalid = shape()
   if (invalid.geometry.kind !== 'rect') throw new Error('Expected rect')
   invalid.geometry.width = Number.NaN
   expect(() => validator.node(invalid)).toThrow(SceneValidationError)
   expect(validator.finish().diagnostics).toContainEqual(expect.objectContaining({ code: 'SCENE_FINITE', path: 'scene.parts[0].geometry.width' }))
-  expect(() => createNativeSceneValidator(header).depth(SCENE_VALIDATION_LIMITS.maxDepth + 1)).toThrow(SceneValidationError)
-  expect(() => createNativeSceneValidator(header).node(shape(), -1)).toThrow(SceneValidationError)
-  expect(() => createNativeSceneValidator(header).node(marks.group({ id: 'tree', role: 'group', open: '<g>', close: '</g>', children: [{ node: shape(), indent: 2 }] }))).toThrow(/shallow/)
+  expect(() => createDirectSceneValidator(header).depth(SCENE_VALIDATION_LIMITS.maxDepth + 1)).toThrow(SceneValidationError)
+  expect(() => createDirectSceneValidator(header).node(shape(), -1)).toThrow(SceneValidationError)
+  expect(() => createDirectSceneValidator(header).node(marks.group({ id: 'tree', role: 'group', open: '<g>', close: '</g>', children: [{ node: shape(), indent: 2 }] }))).toThrow(/shallow/)
 })
 
 test('native numeric admission retains field reads and ordered diagnostics at finite and extent boundaries', () => {
-  const validator = createNativeSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   const node = shape()
   const reads: string[] = []
   const values = { x: Number.NaN, y: Infinity, width: -SCENE_VALIDATION_LIMITS.maxExtent - 1, height: SCENE_VALIDATION_LIMITS.maxExtent + 1, rx: -0, ry: 0 }
@@ -272,7 +272,7 @@ test('native numeric admission retains field reads and ordered diagnostics at fi
   boundary.geometry.x = -SCENE_VALIDATION_LIMITS.maxExtent
   boundary.geometry.width = -0
   boundary.geometry.height = SCENE_VALIDATION_LIMITS.maxExtent
-  const accepted = createNativeSceneValidator(header)
+  const accepted = createDirectSceneValidator(header)
   accepted.node(boundary)
   expect(accepted.finish()).toEqual({ valid: true, diagnostics: [] })
   expect(Object.is(boundary.geometry.width, -0)).toBe(true)
@@ -281,7 +281,7 @@ test('native numeric admission retains field reads and ordered diagnostics at fi
 test('native admission resolves local paint resources and refuses undeclared resources', () => {
   const gradient: LinearGradientDescriptor = { id: 'paint', units: 'userSpaceOnUse', x1: 0, y1: 0, x2: 20, y2: 0, stops: [{ offset: 0, color: '#111' }, { offset: 1, color: '#fff' }] }
   for (const declared of [false, true]) {
-    const validator = createNativeSceneValidator(header)
+    const validator = createDirectSceneValidator(header)
     validator.node(marks.shape({ id: 'gradient', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: 'url(#paint)' } }))
     if (declared) validator.node(marks.definitions({ id: 'definitions', gradientResources: [gradient] }, `<defs>\n${serializeLinearGradientResources([gradient])}\n</defs>`))
     const result = validator.finish()
@@ -300,12 +300,12 @@ function expectDrawnSceneLimit(draw: () => unknown, resource: string, limit: num
 }
 
 test('native text and point budgets accumulate across transient leaves', () => {
-  const text = createNativeSceneValidator(header)
+  const text = createDirectSceneValidator(header)
   const textMark = Object.freeze(label('x'.repeat(40_000)))
   for (let index = 0; index < 50; index++) text.node(textMark)
   expectDrawnSceneLimit(() => text.node(textMark), 'sceneTextBytes', SCENE_VALIDATION_LIMITS.maxTextBytes)
 
-  const points = createNativeSceneValidator(header)
+  const points = createDirectSceneValidator(header)
   const line = (id: string, count: number) => marks.shape({ id, role: 'chrome', geometry: { kind: 'polyline', points: Array.from({ length: count }, (_, index) => ({ x: index % 100, y: 10 })) }, paint: { stroke: '#111' } })
   points.node(line('first', 25_000))
   points.node(line('second', 25_000))
@@ -313,15 +313,15 @@ test('native text and point budgets accumulate across transient leaves', () => {
 })
 
 test('native admission enforces per-fragment and aggregate serialization limits', () => {
-  expect(() => createNativeSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
-  const validator = createNativeSceneValidator(header)
+  expect(() => createDirectSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
+  const validator = createDirectSceneValidator(header)
   const chunk = `<metadata>${'x'.repeat(4_100_000)}</metadata>`
   for (let index = 0; index < 3; index++) validator.node(marks.documentContent({ id: `metadata:${index}`, role: 'chrome' }, chunk))
   expectDrawnSceneLimit(() => validator.node(marks.documentContent({ id: 'metadata:over', role: 'chrome' }, chunk)), 'sceneSerializationBytes', SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes)
 })
 
 test('native admission bounds total node count even when each leaf is tiny', () => {
-  const validator = createNativeSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   const node = marks.documentClose()
   for (let index = 0; index < SCENE_VALIDATION_LIMITS.maxNodes; index++) validator.node(node)
   expectDrawnSceneLimit(() => validator.node(node), 'sceneNodes', SCENE_VALIDATION_LIMITS.maxNodes)
@@ -333,20 +333,20 @@ test('native transient connector validation leaves its registered derived projec
   for (const crossChecks of [false, true]) {
     const node = edge()
     expect(deferredTerminalProjectionInput(node)).toBeDefined()
-    const validator = createNativeSceneValidator(header, { crossChecks })
+    const validator = createDirectSceneValidator(header, { crossChecks })
     validator.node(node)
     expect(validator.finish().valid).toBe(true)
     expect(deferredTerminalProjectionInput(node) !== undefined).toBe(!crossChecks)
   }
   const invalid = edge()
   invalid.route.bendRadius = Number.NaN
-  expect(() => createNativeSceneValidator(header).node(invalid)).toThrow(SceneValidationError)
+  expect(() => createDirectSceneValidator(header).node(invalid)).toThrow(SceneValidationError)
   expect(deferredTerminalProjectionInput(invalid)).toBeDefined()
 })
 
 
 test('native resource limits accumulate across otherwise admissible definitions', () => {
-  const validator = createNativeSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   const definition = (start: number, count: number) => {
     const gradientResources: LinearGradientDescriptor[] = Array.from({ length: count }, (_, index) => ({ id: `g${start + index}`, units: 'userSpaceOnUse', x1: 0, y1: 0, x2: 20, y2: 0, stops: [{ offset: 0, color: '#111' }, { offset: 1, color: '#fff' }] }))
     return marks.definitions({ id: `definitions:${start}`, gradientResources }, `<defs>\n${serializeLinearGradientResources(gradientResources)}\n</defs>`)

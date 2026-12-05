@@ -769,7 +769,7 @@ jobs:
           BASE_SHA: ${{ steps.pr-revisions.outputs.base }}
           HEAD_SHA: ${{ steps.pr-revisions.outputs.head }}
         run: |
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- src/scene/native-paint-emission.ts src/scene/bounds.ts src/shared/immutable-parts.ts src/shared/display-text.ts src/shared/prepared-text.ts src/graph-connectors.ts; then
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- src/scene/direct-paint-emission.ts src/scene/bounds.ts src/shared/immutable-parts.ts src/shared/display-text.ts src/shared/prepared-text.ts src/graph-connectors.ts; then
             exit 0
           fi
           bun -e 'import { knownBuiltinFamilies } from "./src/agent/families.ts"; process.stdout.write(knownBuiltinFamilies().map(id => "endpoint-control-" + id).join("\n") + "\n")' > "$RUNNER_TEMP/capture-controls.txt"

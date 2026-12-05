@@ -256,7 +256,7 @@ test('the installed-compatible symbol observes actual ELK and native cache hits 
     import { clearElkLayoutCache, elkLayoutSync } from './src/elk-instance.ts'
     import { resolveRenderRequestForExecution } from './src/render-contract.ts'
     import { positionResolvedFamily } from './src/positioning.ts'
-    import { retainedNativeDrawing, retainedPositionedScene } from './src/scene/positioned.ts'
+    import { retainedDirectDrawing, retainedPositionedScene } from './src/scene/positioned.ts'
     const events = []
     const symbol = Symbol.for('agentic-mermaid.performance-observer.v1')
     globalThis[symbol] = event => events.push(event)
@@ -268,10 +268,10 @@ test('the installed-compatible symbol observes actual ELK and native cache hits 
     const source = 'sequenceDiagram\\n TelemetryAlice->>TelemetryBob: Hello'
     const request = resolveRenderRequestForExecution(source, {}, 'svg')
     const layout = positionResolvedFamily('sequence', request)
-    retainedNativeDrawing(request, layout); retainedNativeDrawing(request, layout)
+    retainedDirectDrawing(request, layout); retainedDirectDrawing(request, layout)
     retainedPositionedScene(request, layout); retainedPositionedScene(request, layout)
     const strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
-    retainedNativeDrawing(strict, layout)
+    retainedDirectDrawing(strict, layout)
     renderMermaidSVG(source)
     const lookups = []
     const captureLookup = callback => {

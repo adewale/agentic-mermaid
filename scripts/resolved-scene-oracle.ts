@@ -18,7 +18,7 @@ import * as am from '../src/index.ts'
 import type { SceneDoc, SceneNode } from '../src/index.ts'
 import { createScenePartCapture } from '../src/scene/part-capture.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../src/render-contract.ts'
-import { positionFamilyForNativeRender } from '../src/positioning.ts'
+import { positionFamilyForDirectRender } from '../src/positioning.ts'
 import { renderPositionedMermaidSVG } from '../src/graphical-render.ts'
 import { scanSvgStartTags } from '../src/svg-structure.ts'
 
@@ -51,7 +51,7 @@ function marked(spec: Spec): { svg: string; marked: string; family: string; doc:
   const request = resolveRenderRequestForExecution(spec.source, options, 'svg')
   const plan = resolvedRenderExecutionPlanOf(request)
   const capture = createScenePartCapture()
-  const { svg, layoutCertification } = renderPositionedMermaidSVG(request, positionFamilyForNativeRender(request), [], capture)
+  const { svg, layoutCertification } = renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), [], capture)
   if (svg !== am.renderMermaidSVG(spec.source, options)) throw new Error('Part capture changed the output')
   const viewport = plan.backend?.inputName === 'default' && layoutCertification?.repairs.length
     ? layoutCertification.viewport : undefined

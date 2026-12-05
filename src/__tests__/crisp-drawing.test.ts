@@ -82,9 +82,9 @@ test('ordinary native crisp rendering constructs no populated Scene groups and r
 }, 30_000)
 
 test('native fragment reuse cannot exceed the emitted node budget', async () => {
-  const { drawNative } = await import('../scene/native-drawing.ts')
+  const { drawDirect } = await import('../scene/direct-drawing.ts')
   const { SCENE_VALIDATION_LIMITS } = await import('../scene/scene-validation.ts')
-  expect(() => drawNative(factory => {
+  expect(() => drawDirect(factory => {
     const fragment = factory.shape({ id: 'reused', role: 'icon', geometry: { kind: 'rect', x: 0, y: 0, width: 1, height: 1 }, paint: {} })
     return { family: 'flowchart', width: 10, height: 10, transparent: false, colors: { bg: '#fff', fg: '#111' }, parts: Array(SCENE_VALIDATION_LIMITS.maxNodes + 1).fill(fragment) }
   }, { positioned: { width: 10, height: 10 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('too many emitted nodes')

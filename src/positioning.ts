@@ -1,9 +1,9 @@
 import { isOwnedFamily } from './experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
-import { nativeDrawingOf, originalNativeDrawingOf, type DrawingProducer } from './scene/drawing.ts'
+import { directDrawingOf, originalDirectDrawingOf, type DrawingProducer } from './scene/drawing.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from './experimental-performance.ts'
-import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainOwnedNativeSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
+import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
 import { observeCache } from './performance-observations.ts'
 import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 // Canonical resolved-request -> positioned-artifact seam.
@@ -30,7 +30,7 @@ import { reservePaintMargin } from './scene/paint-margin.ts'
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
 const retainedProjections = new WeakMap<FamilyLayoutResult, FamilyPositionedView>()
-const borrowedNativeProducers = new WeakMap<FamilyLayoutResult, DrawingProducer>()
+const borrowedDirectProducers = new WeakMap<FamilyLayoutResult, DrawingProducer>()
 
 /** Final family checks a drawing can fail while still showing every authored
  * element with its meaning. Non-finite or off-canvas geometry loses content
@@ -61,33 +61,33 @@ export function positionResolvedFamily(familyId: FamilyId, request: ResolvedRend
 }
 
 /** Private render adapter: borrowed geometry never crosses a public boundary. */
-export function positionFamilyForNativeRender(request: ResolvedRenderRequest): FamilyLayoutResult {
+export function positionFamilyForDirectRender(request: ResolvedRenderRequest): FamilyLayoutResult {
   const plan = resolvedRenderExecutionPlanOf(request)
-  // A modified native producer may retain its context. Give it the ordinary
+  // A modified direct producer may retain its context. Give it the ordinary
   // independent copy, including on the call that first fills the cache, so a
   // later restored original producer never borrows caller-retained geometry.
-  const producer = nativeDrawingOf(plan.family.lowerScene)
+  const producer = directDrawingOf(plan.family.lowerScene)
   const reusableMetrics = !plan.textMeasurement || textMeasurementCacheIdentity(plan.textMeasurement) !== undefined
   const borrow = plan.mode === 'scene' && isOriginalEnrolledDefaultBackend(plan.backend?.backend)
     && isOwnedFamily(plan.family) && reusableMetrics
-    && !!producer && producer === originalNativeDrawingOf(plan.family.lowerScene) && !sceneAssertionsEnabled(request)
+    && !!producer && producer === originalDirectDrawingOf(plan.family.lowerScene) && !sceneAssertionsEnabled(request)
   const result = positionFamily(plan.family.id, request, request.source, {}, borrow, true)
-  if (borrow && isRetainedPositionedSnapshot(result)) borrowedNativeProducers.set(result, producer!)
+  if (borrow && isRetainedPositionedSnapshot(result)) borrowedDirectProducers.set(result, producer!)
   return result
 }
 
-/** A stage/cache observer can replace the native capability after positioning.
+/** A stage/cache observer can replace the direct capability after positioning.
  * Detach borrowed geometry before replacement producers, and captured copies
  * before any producer. Public inputs keep their original getter observations. */
-export function positionedForNativeProducer(layout: FamilyLayoutResult, producer: DrawingProducer): PositionedDiagram {
-  const original = borrowedNativeProducers.get(layout)
+export function positionedForDirectProducer(layout: FamilyLayoutResult, producer: DrawingProducer): PositionedDiagram {
+  const original = borrowedDirectProducers.get(layout)
   return original && !sharesPositioned(layout) && (original !== producer || positionedDrawingNeedsCopy(layout)) ? clonePositioned(layout.positioned, true, true) : layout.positioned
 }
 
 /** Scene lowering can retain aliases; never hand it borrowed mutable cache
  * geometry. A finished graph is immutable, so its aliases are harmless. */
 export function positionedForSceneLowering(layout: FamilyLayoutResult): PositionedDiagram {
-  return borrowedNativeProducers.has(layout) && !sharesPositioned(layout) ? clonePositioned(layout.positioned, true, true) : layout.positioned
+  return borrowedDirectProducers.has(layout) && !sharesPositioned(layout) ? clonePositioned(layout.positioned, true, true) : layout.positioned
 }
 
 /** The request values a family layouter's inputs are derived from. */
@@ -188,7 +188,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     if (hit) for (const decision of graphLayoutDecisionsOf(hit)) retainRequestGraphLayoutDecision(request, decision, role)
     else for (const decision of produced) retainGraphLayoutDecision(result, decision)
     if (certifyFinal) {
-      // Specialized native layouters have one deterministic candidate; do not
+      // Specialized direct-drawing layouters have one deterministic candidate; do not
       // rerun identical work as a pretend fallback. Graph families already ran
       // their bounded stronger route certification before reaching this seam.
       // Report layout safety draws drawable failures with an uncertified
@@ -210,13 +210,13 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       }
     }
     if (!hit && boundedKey !== undefined) {
-      // These original hooks parse fresh private diagrams. Native SVG consumes
+      // These original hooks parse fresh private diagrams. Direct-drawing SVG consumes
       // their geometry without exposing it; shared prepared text is frozen.
       const retain = borrow && request.output === 'svg'
         && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')
-        ? retainOwnedNativeSvgPositioned : retainPositioned
+        ? retainOwnedDirectSvgPositioned : retainPositioned
       // An owned family's layout hook is the original producer on every output
-      // path; borrowing additionally needs the native drawing conditions.
+      // path; borrowing additionally needs the direct-drawing conditions.
       retain(descriptor, boundedKey, result, retainedProjections.get(result), borrow || isOwnedFamily(descriptor))
     }
     return result

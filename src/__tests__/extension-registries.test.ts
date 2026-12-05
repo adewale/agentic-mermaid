@@ -51,7 +51,7 @@ test('geometry captured by a replaced native producer cannot poison later origin
     import assert from 'node:assert/strict'
     import { renderMermaidSVGWithReceipt } from './src/index.ts'
     import { getFamily, replaceFamilyForTest } from './src/agent/families.ts'
-    import { sceneLowering, nativeDrawingOf, inheritNativeDrawing } from './src/scene/drawing.ts'
+    import { sceneLowering, directDrawingOf, inheritDirectDrawing } from './src/scene/drawing.ts'
     import { withRenderStageObserver } from './src/render-stages.ts'
     const options = { embedFontImport: false }
     const cases = [
@@ -66,7 +66,7 @@ test('geometry captured by a replaced native producer cannot poison later origin
     ]
     for (const entry of cases) {
       const original = getFamily(entry.kind), lower = original.lowerScene
-      const producer = nativeDrawingOf(lower), originalSource = sceneLowering(producer)
+      const producer = directDrawingOf(lower), originalSource = sceneLowering(producer)
       for (const late of [false, true]) for (const warm of [0, 1, 3]) {
         const source = entry.source(late + String(warm))
         const restoreFamily = replaceFamilyForTest(entry.kind, { ...original })
@@ -79,16 +79,16 @@ test('geometry captured by a replaced native producer cannot poison later origin
           captured = context.positioned
           return producer(factory, context)
         })
-        if (!late) inheritNativeDrawing(custom, lower)
+        if (!late) inheritDirectDrawing(custom, lower)
         try {
           const actual = withRenderStageObserver(sample => {
-            if (late && sample.stage === 'layout') inheritNativeDrawing(custom, lower)
+            if (late && sample.stage === 'layout') inheritDirectDrawing(custom, lower)
           }, () => renderMermaidSVGWithReceipt(source, options))
           assert.deepEqual(actual, expected)
         }
-        finally { inheritNativeDrawing(originalSource, lower) }
+        finally { inheritDirectDrawing(originalSource, lower) }
         assert.equal(calls, 1)
-        assert.equal(nativeDrawingOf(lower), producer)
+        assert.equal(directDrawingOf(lower), producer)
         const reads = []
         Object.defineProperty(entry.coordinate(captured), 'x', { enumerable: true, get() {
           reads.push('escaped coordinate')

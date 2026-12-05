@@ -60,7 +60,7 @@ import { pieFamilyLines } from '../pie/source-title.ts'
 import { safePieTerminalText } from './pie.ts'
 import { retainTerminalDocument, TerminalDocument } from './terminal-document.ts'
 import { certifyTerminalLayout } from './terminal-certification.ts'
-import { nativeTerminalArtifact } from './terminal-artifact.ts'
+import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
 
 // Re-export types for external use
@@ -279,7 +279,7 @@ export function executeTerminalRender(
     },
   }
   const { artifact, legacyOutput } = withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => {
-    const artifact = nativeTerminalArtifact(family.renderAscii!, context, model)
+    const artifact = directTerminalArtifact(family.renderAscii!, context, model)
     return { artifact, legacyOutput: artifact ? undefined : family.renderAscii!(context) }
   })
   let drawing = artifact?.document

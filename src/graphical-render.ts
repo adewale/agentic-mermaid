@@ -15,7 +15,7 @@ import type { FamilyLayoutResult } from './agent/families.ts'
 import type { PositionedDiagram, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { inlineResolvedColors } from './theme.ts'
-import { positionFamilyForNativeRender } from './positioning.ts'
+import { positionFamilyForDirectRender } from './positioning.ts'
 import {
   receiptOf,
   canonicalTextDigest,
@@ -33,8 +33,8 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { retainedPositionedScene, retainedNativeDrawing, positionedPaintCertification } from './scene/positioned.ts'
-import { finishedNativeDrawing, retainFinishedNativeDrawing } from './experimental/position-cache.ts'
+import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification } from './scene/positioned.ts'
+import { finishedDirectDrawing, retainFinishedDirectDrawing } from './experimental/position-cache.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
@@ -187,9 +187,9 @@ function renderPositionedWithTextMeasurement(
   let rawSvg: string
   let preparedText = false
   let layoutCertification: PaintLayoutCertification | undefined
-  let drawing: ReturnType<typeof retainedNativeDrawing>
+  let drawing: ReturnType<typeof retainedDirectDrawing>
   if (executionPlan.mode === 'scene') {
-    drawing = capture ? undefined : measureRenderStage('drawing', () => retainedNativeDrawing(request, layout))
+    drawing = capture ? undefined : measureRenderStage('drawing', () => retainedDirectDrawing(request, layout))
     const scene = drawing ? undefined : measureRenderStage('scene', () => lowerPositionedFamilyScene(request, layout))
     layoutCertification = measureRenderStage('paint-certification', () => positionedPaintCertification(request, layout))
     if (paintCertificationRefuses(request, layoutCertification)) throw new PaintLayoutCertificationError(layoutCertification)
@@ -230,7 +230,7 @@ function renderPositionedWithTextMeasurement(
     preparedText ? null : request.appearance.font, idPrefix, accessibility.title ?? null, accessibility.descr ?? null, fallbackName ?? null,
     layout.injectAccessibility ?? true, effectiveOptions.compact ?? false, outputSecurity ?? null, securityPolicy === applyWrittenOutputSecurityPolicy,
   ]) : undefined
-  const finished = drawing && finishingIdentity !== undefined ? finishedNativeDrawing(drawing, finishingIdentity) : undefined
+  const finished = drawing && finishingIdentity !== undefined ? finishedDirectDrawing(drawing, finishingIdentity) : undefined
   if (finished) {
     securityDiagnostics.push(...finished.diagnostics)
     return Object.freeze({
@@ -274,7 +274,7 @@ function renderPositionedWithTextMeasurement(
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
   if (drawing && finishingIdentity !== undefined) {
-    retainFinishedNativeDrawing(drawing, { identity: finishingIdentity, svg, diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))) })
+    retainFinishedDirectDrawing(drawing, { identity: finishingIdentity, svg, diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))) })
   }
   return Object.freeze({
     svg,
@@ -289,7 +289,7 @@ export function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
-  const layout = measureRenderStage('layout', () => positionFamilyForNativeRender(request))
+  const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
   consumeLayout?.consume(request, layout)
   return renderPositionedMermaidSVG(request, layout, securityDiagnostics)
 }

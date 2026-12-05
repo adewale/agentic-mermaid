@@ -5,13 +5,13 @@ import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bound
 import { rectFromEdges, rectsOverlap, type Rect } from '../shared/rect.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
-import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type NativeConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
+import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
-import { nativeEmissionWorkOf, hasNativeEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './native-paint-emission.ts'
-export { MAX_OCCLUSION_OPERATIONS } from './native-paint-emission.ts'
+import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
+export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface PaintCertificationIssue {
@@ -103,7 +103,7 @@ function orderedPaintQuery<T extends { bounds: Rect; index: number }>(items: T[]
  * translation preserves these world-space widths without additional proof. */
 function separatedOrthogonalStroke(
   line: readonly [ScenePoint, ScenePoint], surface: Rect,
-  stroke: NativeConnectorPaintSource['stroke'], width: number, extent: number,
+  stroke: DirectConnectorPaintSource['stroke'], width: number, extent: number,
   matrix: readonly number[], work: () => boolean,
 ): boolean {
   if (!work() || !matrix.every(Number.isFinite) || matrix[0] !== 1 || matrix[1] !== 0 || matrix[2] !== 0 || matrix[3] !== 1
@@ -197,7 +197,7 @@ function outlineWidths() {
   }
 }
 
-function solidInteriors(scene: NativePaintHeader, primitives: readonly ScenePaintPrimitive[]): Surface[] {
+function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePaintPrimitive[]): Surface[] {
   const resolved = new Map<string, boolean>()
   const opaque = (fill: string): boolean => {
     if (resolved.has(fill)) return resolved.get(fill)!
@@ -489,7 +489,7 @@ function outsideFilledBody(surface: Surface, bounds: Rect, attached: boolean, hu
  * written routes must share the same nonzero cardinal direction and axial
  * anchor. The emitted region supplies witnesses AND broadphase bounds, not
  * just a clipping exemption downstream of a raw-coordinate spatial lookup. */
-function emittedEndpointMarker(node: NativeConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rect } | undefined {
+function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rect } | undefined {
   const { position, anchor } = raw
   for (let i = 0; i < 18; i++) if (!work()) return undefined
   if (!marker || position === 'mid' || node.transform || node.route.closed || node.stroke.nonScaling
@@ -637,7 +637,7 @@ export interface MarkerPolygonProof {
  * The canonical region authority supplies the normalized polygon's mapping.
  * Consumers may share their guarded color resolver; direct calls resolve live.
  */
-export function prepareMarkerPolygonInk(scene: Pick<NativePaintHeader, 'colors'>, node: NativeConnectorPaintSource, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
+export function prepareMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>, node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
   const pay = (count: number): boolean => { for (let i = 0; i < count; i++) if (!work()) return false; return true }
   if (!pay(3) || !marker || position === 'mid' || (marker.geometry?.kind !== 'polygon' && marker.geometry?.kind !== 'polyline') || marker.geometry.points.length < 3 || marker.geometry.points.length > 64
     || node.transform
@@ -1040,13 +1040,13 @@ const ENDPOINT_ROLES = new Set([...CARD_ROLES, 'group', 'note', 'actor', 'juncti
  * or arbitrary CSS/backend changes. It never treats path-hull overlap as proof.
  */
 export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
-  return certifyNativePaint(scene, inspectScenePaintGeometry(scene), projection, options)
+  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projection, options)
 }
 
-export type NativePaintHeader = Pick<SceneDoc, 'family' | 'width' | 'height' | 'colors'>
+export type DirectPaintHeader = Pick<SceneDoc, 'family' | 'width' | 'height' | 'colors'>
 
 /** Certify a native drawing's flat paint evidence without constructing a Scene. */
-export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
+export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
@@ -1057,14 +1057,14 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
   const potentialOcclusion = (id: string, by: string, message: string): void => issue({ code: 'POTENTIAL_OCCLUSION', id, by, message })
   const unmeasuredPaint = (id: string, message: string, failure = false): void => issue({ code: 'UNMEASURED_PAINT', id, message }, failure)
   const outputScope = (message: string): void => issue({ code: 'OUTPUT_SCOPE', message })
-  const emissionWork = nativeEmissionWorkOf(inspection)
+  const emissionWork = directEmissionWorkOf(inspection)
   if (emissionWork && scene !== emissionWork.header) {
     outputScope('Retained emission is paired with a different document header')
     scene = emissionWork.header
   }
   let x0 = 0, y0 = 0, x1 = scene.width, y1 = scene.height, conditional = 0
   for (const primitive of inspection.primitives) {
-    if (!emissionWork && hasNativeEmissionOccurrence(primitive)) outputScope('Native paint occurrences have no bound emission context')
+    if (!emissionWork && hasDirectEmissionOccurrence(primitive)) outputScope('Native paint occurrences have no bound emission context')
     if (primitive.visibility === 'conditional') { conditional++; continue }
     if (primitive.coverage === 'unmeasured') unmeasuredPaint(primitive.id, primitive.reason ?? 'Paint geometry is unavailable')
     if (primitive.text && primitive.coverage !== 'non-painting' && primitive.text.measurement !== 'prepared') issue({ code: 'UNPREPARED_TEXT', id: primitive.id, message: 'Text was not retained from layout preparation' })
@@ -1141,7 +1141,7 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
     }
     return exhausted || (endpointRoles.get(id)?.size ?? 0) > 1
   }
-  const endpointRelation = (connector: NativeConnectorPaintSource, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
+  const endpointRelation = (connector: DirectConnectorPaintSource, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
     let ambiguous = false
     for (const [id, anchor] of [[connector.endpoints.from, connector.endpoints.start], [connector.endpoints.to, connector.endpoints.end]] as const) {
       if (id !== owner.id) continue

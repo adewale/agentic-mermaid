@@ -7,10 +7,10 @@ import * as marks from './marks.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { indentLines } from './serialization.ts'
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix } from './transforms.ts'
-import { createOwnedNativePaintRecorder, multiplySceneOpacity, nativePaintAncestors, sceneGroupOpacity, type NativePaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
-import { createNativeSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
+import { createOwnedDirectPaintRecorder, multiplySceneOpacity, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
+import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
-import { createNativePaintEmission, MAX_OCCLUSION_OPERATIONS } from './native-paint-emission.ts'
+import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 interface FragmentData {
   readonly svg: string
@@ -23,13 +23,13 @@ interface GroupFragment extends FragmentData {
   readonly kind: 'group'
   readonly children: readonly Fragment[]
   readonly matrix: ReturnType<typeof transformMatrix> | undefined
-  readonly own: NonNullable<NativePaintEntry['ancestors']>[number]
-  readonly owner: NativePaintEntry['owner']
+  readonly own: NonNullable<DirectPaintEntry['ancestors']>[number]
+  readonly owner: DirectPaintEntry['owner']
   readonly conditional: boolean
   readonly opacity: number
 }
 type Fragment = (FragmentData & { readonly kind: 'leaf'; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
-export interface NativeDrawing {
+export interface DirectDrawing {
   readonly svg: string
   readonly paint: ScenePaintGeometryInspection
   readonly preparedText: boolean
@@ -39,9 +39,9 @@ export interface NativeDrawing {
 /** Feed each emitted occurrence to inspection without copying its descendants
  * every time a group wraps them. Reused fragments keep distinct occurrence keys. */
 function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean): ScenePaintGeometryInspection {
-  const recorder = createOwnedNativePaintRecorder(header)
+  const recorder = createOwnedDirectPaintRecorder(header)
   const groups: GroupFragment[] = []
-  type Occurrence = Omit<NativePaintEntry, 'node' | 'key'>
+  type Occurrence = Omit<DirectPaintEntry, 'node' | 'key'>
   function visit(children: readonly Fragment[], prefix: string, occurrence?: Occurrence): void {
     for (let index = 0; index < children.length; index++) {
       const fragment = children[index]!
@@ -61,7 +61,7 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
           groupOpacity = multiplySceneOpacity(group.opacity, groupOpacity)
           if (group.conditional) conditional = true
         }
-        const ancestors = nativePaintAncestors(occurrence?.ancestors, fragment.own)
+        const ancestors = directPaintAncestors(occurrence?.ancestors, fragment.own)
         const owner = fragment.owner?.id === fragment.own.id && fragment.owner.role === fragment.own.role ? ancestors.at(-1) : fragment.owner
         visit(fragment.children, key, { parentMatrix, ancestors, owner, conditional, groupOpacity })
         groups.pop()
@@ -79,18 +79,18 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
 }
 
 /** Compose SVG immediately and retain shallow group handles until inspection. */
-export function drawNative(
+export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
   family: string,
   style?: StyleSpec,
   owned = false,
-): NativeDrawing {
+): DirectDrawing {
   const header = { family, width: context.positioned.width, height: context.positioned.height, colors: context.colors, transparent: context.resolved.renderOptions.transparent ?? false }
-  const emission = createNativePaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
+  const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
   if (family.startsWith('family:')) emission.uncertain()
   let emittedHeader = emission.snapshot(header)
-  const validator = createNativeSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   const ownedFragments = new WeakSet<object>()
   const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return Object.freeze(fragment) }
   const leaf = (node: LeafNode): Fragment => {
@@ -139,8 +139,8 @@ export function drawNative(
         depth = Math.max(depth, 1 + entry.node.depth)
         prepared = prepared && entry.node.prepared
       }
-      if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Native drawing contains too many emitted nodes')
-      if (characters > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) throw new RangeError('Native group has an oversized SVG serialization')
+      if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes')
+      if (characters > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) throw new RangeError('Direct-drawing group has an oversized SVG serialization')
       const shell = marks.group({ ...shellFields, children: [] })
       validator.node(shell)
       validator.depth(depth)
@@ -178,11 +178,11 @@ export function drawNative(
     characters += part.svg.length + 1
     preparedText = preparedText && part.prepared
   }
-  if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Native drawing contains too many emitted nodes')
-  if (characters > SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) throw new RangeError('Native drawing exceeds the final SVG limit')
+  if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes')
+  if (characters > SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) throw new RangeError('Direct drawing exceeds the final SVG limit')
   const backdrop = pageRectFor(document, { seed: 0, ...(style ? { style } : {}) })
   const svg = parts.map((part, index) => index === 0 && backdrop ? `${part.svg}\n${backdrop}` : part.svg).join('\n')
-  assertFinalSvgByteBudget(svg, 'native drawing output')
+  assertFinalSvgByteBudget(svg, 'direct drawing output')
   // The document shell was already emitted. Late aliases cannot rewrite the
   // palette or viewport used by inspection and by later public certification.
   const capturedHeader = emittedHeader ?? Object.freeze({ ...header, colors: Object.freeze({ bg: 'none', fg: 'none' }) })

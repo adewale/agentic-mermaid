@@ -20,7 +20,7 @@ import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.
 import { Resvg } from '@resvg/resvg-js'
 import { join } from 'node:path'
 import { createTextMeasurementExecution, withTextMeasurementExecution, type ProfileTextMeasurementInput } from '../text-measurement-profile.ts'
-import { drawNative } from '../scene/native-drawing.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 
 beforeAll(() => renderedTextReady())
@@ -506,7 +506,7 @@ describe('certified text bounds enclose bundled glyph ink', () => {
       ...cases.map((ink, index) => factory.text({ id: ink.id, role: 'label', text: ink.text, block: ink.block, ...at(index), fontSize: ink.block.fontSize, anchor: 'start', ...(ink.fontStyle ? { fontStyle: ink.fontStyle } : {}), paint: { fill: '#111' } })),
       factory.documentClose(),
     ] })
-    const { svg, paint } = drawNative(producer, context as never, 'flowchart')
+    const { svg, paint } = drawDirect(producer, context as never, 'flowchart')
     const raster = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Inter' } }).render()
     const pixels = raster.pixels
     const outside: Record<string, number> = {}

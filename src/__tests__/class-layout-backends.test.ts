@@ -7,8 +7,8 @@ import { renderMermaidASCII } from '../ascii/index.ts'
 import * as classLayoutModule from '../class/layout.ts'
 import * as classSurfaces from '../class/owned-surfaces.ts'
 import { lowerClassDrawing } from '../class/renderer.ts'
-import { drawNative } from '../scene/native-drawing.ts'
-import { certifyNativePaint } from '../scene/paint-certification.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { CLASS_STYLE_DEFAULTS, classTextBlock, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
 import { parseClassDiagram } from '../class/parser.ts'
@@ -100,8 +100,8 @@ describe('Class layout backends', () => {
     // native emission ledger used by plain Node and browser entry points.
     const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
     const context = { positioned, colors: resolveDiagramColors(options, {}), resolved: { renderOptions: options } }
-    const drawing = drawNative(factory => lowerClassDrawing(factory, context), context, 'class')
-    expect(certifyNativePaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
+    const drawing = drawDirect(factory => lowerClassDrawing(factory, context), context, 'class')
+    expect(certifyDirectPaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
   })
 
   test.each([4, 5].flatMap(children => ['TB', 'BT', 'LR', 'RL'].map(direction => ({ children, direction }))))('reserves independent inheritance fan channels for $children siblings in $direction', ({ children, direction }) => {

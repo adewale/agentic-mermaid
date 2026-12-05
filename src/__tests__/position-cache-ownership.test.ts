@@ -7,13 +7,13 @@ test('copied native snapshots skip drawing and certification replay without expo
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
     import { spyOn } from 'bun:test'
-    import * as drawing from './src/scene/native-drawing.ts'
+    import * as drawing from './src/scene/direct-drawing.ts'
     import * as paint from './src/scene/paint-certification.ts'
     import { renderMermaidSVGWithReceipt as render } from './src/index.ts'
     import { layoutMermaidWithReceipt } from './src/agent/index.ts'
     import { resolveRenderRequestForExecution } from './src/render-contract.ts'
-    import { positionFamilyForNativeRender, positionedForSceneLowering } from './src/positioning.ts'
-    const draw = spyOn(drawing, 'drawNative'), certify = spyOn(paint, 'certifyNativePaint')
+    import { positionFamilyForDirectRender, positionedForSceneLowering } from './src/positioning.ts'
+    const draw = spyOn(drawing, 'drawDirect'), certify = spyOn(paint, 'certifyDirectPaint')
     const cases = [
       ['classDiagram', 'StageClassA --> StageClassB'],
       ['erDiagram', 'STAGE_OWNER ||--o{ STAGE_ITEM : owns'],
@@ -32,7 +32,7 @@ test('copied native snapshots skip drawing and certification replay without expo
       assert.equal(certify.mock.calls.length, certified, 'warm render repeated certification: ' + lines[0])
       const exposed = layoutMermaidWithReceipt(source, options)
       exposed.layout.nodes.length = 0
-      const layout = positionFamilyForNativeRender(resolveRenderRequestForExecution(source, options, 'svg'))
+      const layout = positionFamilyForDirectRender(resolveRenderRequestForExecution(source, options, 'svg'))
       const sceneInput = positionedForSceneLowering(layout)
       assert.notEqual(sceneInput, layout.positioned)
       for (const key of Object.keys(sceneInput)) delete sceneInput[key]
@@ -163,9 +163,9 @@ test('a pass-through native Pie producer observes the same text aliases cold and
     import assert from 'node:assert/strict'
     import { getFamily } from './src/agent/families.ts'
     import { renderMermaidSVGWithReceipt } from './src/index.ts'
-    import { inheritNativeDrawing, nativeDrawingOf, sceneLowering } from './src/scene/drawing.ts'
-    const family = getFamily('pie'), lower = family.lowerScene, producer = nativeDrawingOf(lower), observations = []
-    inheritNativeDrawing(sceneLowering((factory, context) => {
+    import { inheritDirectDrawing, directDrawingOf, sceneLowering } from './src/scene/drawing.ts'
+    const family = getFamily('pie'), lower = family.lowerScene, producer = directDrawingOf(lower), observations = []
+    inheritDirectDrawing(sceneLowering((factory, context) => {
       observations.push(context.positioned.legend.map(item => item.lines === item.block.lines))
       return producer(factory, context)
     }), lower)
@@ -175,7 +175,7 @@ test('a pass-through native Pie producer observes the same text aliases cold and
       assert.deepEqual(warm, cold)
       assert.equal(observations.length, 2)
       assert.ok(observations.every(values => values.length && values.every(Boolean)))
-    } finally { inheritNativeDrawing(sceneLowering(producer), lower) }
+    } finally { inheritDirectDrawing(sceneLowering(producer), lower) }
   `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -187,7 +187,7 @@ test('constructor text custody excludes mutable, accessor and function descendan
     import { preparePixelText } from './src/shared/prepared-text.ts'
     import { clonePositioned, retainPositioned, cachedPositioned } from './src/experimental/position-cache.ts'
     import { prepareDisplayText, preparedDisplayTextValue } from './src/shared/display-text.ts'
-    import { createNativePaintEmission } from './src/scene/native-paint-emission.ts'
+    import { createDirectPaintEmission } from './src/scene/direct-paint-emission.ts'
     for (const mode of ['mutable', 'shallow-frozen', 'accessor', 'function']) {
       const extra = mode === 'accessor' ? Object.freeze({ get value() { throw Error('uncaptured accessor') } })
         : mode === 'function' ? () => 'mutable function' : { nested: { value: 'before' } }
@@ -195,7 +195,7 @@ test('constructor text custody excludes mutable, accessor and function descendan
       const block = preparePixelText({ source: 'Read', display: 'literal', lineStarts: [0], lines: [[{
         text: 'Read', bold: false, italic: false, underline: false, strikethrough: false, sourceStart: 0, sourceEnd: 4, extra,
       }]] }, { fontSize: 12, fontWeight: 400 })
-      const captured = createNativePaintEmission(10000).snapshot(block)
+      const captured = createDirectPaintEmission(10000).snapshot(block)
       if (mode === 'function' || mode === 'accessor') {
         assert.equal(captured, undefined)
         for (const ownedSource of [false, true]) {
@@ -255,28 +255,28 @@ test('constructor text custody excludes mutable, accessor and function descendan
 test('a repeated drawing keeps its finished output when the drawing tier is full', async () => {
   const child = await runChild('node', ['--input-type=module', '-e', `
     import assert from 'node:assert/strict'
-    import { borrowedPositioned, cachedNativeDrawing, finishedNativeDrawing, retainFinishedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, finishedDirectDrawing, retainFinishedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from './src/experimental/position-cache.ts'
     const family = {}
     const use = (key, svg) => {
       const request = {}
       const layout = borrowedPositioned(family, key, request).result
-      const cached = cachedNativeDrawing(request, layout, true)
-      if (!cached) retainNativeDrawing(request, layout, { svg, preparedText: true, certification: { status: 'passed' } })
+      const cached = cachedDirectDrawing(request, layout, true)
+      if (!cached) retainDirectDrawing(request, layout, { svg, preparedText: true, certification: { status: 'passed' } })
       return cached
     }
     // Large drawings fill the tier's weight budget, leaving less room than
     // the repeated drawing's finished output needs.
     for (let index = 0; index < 12; index++) {
-      retainOwnedNativeSvgPositioned(family, 'fill-' + index, { positioned: { width: 1, height: 1 } })
+      retainOwnedDirectSvgPositioned(family, 'fill-' + index, { positioned: { width: 1, height: 1 } })
       use('fill-' + index, '<svg>' + 'x'.repeat(250000) + '</svg>')
     }
-    retainOwnedNativeSvgPositioned(family, 'target', { positioned: { width: 1, height: 1 } })
+    retainOwnedDirectSvgPositioned(family, 'target', { positioned: { width: 1, height: 1 } })
     use('target', '<svg/>')
     use('target', '<svg/>')
     const drawing = use('target', '<svg/>')
     assert.ok(drawing)
-    retainFinishedNativeDrawing(drawing, { identity: 'finish', svg: '<svg>' + 'y'.repeat(400000) + '</svg>', diagnostics: [] })
-    assert.ok(finishedNativeDrawing(drawing, 'finish'), 'a locally repeated drawing may evict to keep its finished output')
+    retainFinishedDirectDrawing(drawing, { identity: 'finish', svg: '<svg>' + 'y'.repeat(400000) + '</svg>', diagnostics: [] })
+    assert.ok(finishedDirectDrawing(drawing, 'finish'), 'a locally repeated drawing may evict to keep its finished output')
   `], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -286,15 +286,15 @@ test('a held render request cannot pin evicted private geometry through a drawin
   const child = await runChild('node', ['--expose-gc', '--input-type=module', '-e', `
     import assert from 'node:assert/strict'
     import { setImmediate } from 'node:timers/promises'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned, retainPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned, retainPositioned } from './src/experimental/position-cache.ts'
     const family = {}, heldRequest = { live: true }
     const tracked = (key, enroll) => {
       const value = { positioned: { width: 1, height: 1 } }
-      retainOwnedNativeSvgPositioned(family, key, value)
+      retainOwnedDirectSvgPositioned(family, key, value)
       if (enroll) {
         const borrowed = borrowedPositioned(family, key, heldRequest).result
-        cachedNativeDrawing(heldRequest, borrowed, true)
-        retainNativeDrawing(heldRequest, borrowed, { svg: '<svg/>', preparedText: true, certification: { status: 'passed' } })
+        cachedDirectDrawing(heldRequest, borrowed, true)
+        retainDirectDrawing(heldRequest, borrowed, { svg: '<svg/>', preparedText: true, certification: { status: 'passed' } })
       }
       return new WeakRef(value.positioned)
     }
@@ -315,35 +315,35 @@ test('a held render request cannot pin evicted private geometry through a drawin
 test('native drawing admission retains only certified artifacts without burdening fresh or public layouts', async () => {
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned, retainPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned, retainPositioned } from './src/experimental/position-cache.ts'
     const family = {}, layout = { positioned: { width: 1, height: 1 } }
     const inaccessible = new Proxy({}, { ownKeys() { throw Error('fresh/public requests must not walk drawing residency') } })
     const drawing = { svg: '<svg/>', preparedText: true, certification: { payload: 'x'.repeat(3 * 1024 * 1024) } }
     const fresh = {}, publicRequest = {}, repeated = {}, events = []
     const symbol = Symbol.for('agentic-mermaid.performance-observer.v1')
     globalThis[symbol] = event => events.push(event)
-    retainOwnedNativeSvgPositioned(family, 'private', layout)
-    retainNativeDrawing(fresh, layout, inaccessible)
+    retainOwnedDirectSvgPositioned(family, 'private', layout)
+    retainDirectDrawing(fresh, layout, inaccessible)
     retainPositioned(family, 'public', layout)
     const publicLayout = borrowedPositioned(family, 'public', publicRequest).result
-    retainNativeDrawing(publicRequest, publicLayout, inaccessible)
+    retainDirectDrawing(publicRequest, publicLayout, inaccessible)
     const optedIn = {}
     const captured = borrowedPositioned(family, 'public', optedIn, true).result
     const compact = { svg: '<svg/>', preparedText: true, certification: {} }
-    retainNativeDrawing(optedIn, captured, compact)
+    retainDirectDrawing(optedIn, captured, compact)
     const genericRequest = {}, genericLayout = borrowedPositioned(family, 'public', genericRequest).result
-    assert.equal(cachedNativeDrawing(genericRequest, genericLayout, true), undefined)
-    retainNativeDrawing(genericRequest, genericLayout, inaccessible)
+    assert.equal(cachedDirectDrawing(genericRequest, genericLayout, true), undefined)
+    retainDirectDrawing(genericRequest, genericLayout, inaccessible)
     const privateRequest = {}, privateLayout = borrowedPositioned(family, 'public', privateRequest, true).result
-    assert.equal(cachedNativeDrawing(privateRequest, privateLayout, true), compact)
+    assert.equal(cachedDirectDrawing(privateRequest, privateLayout, true), compact)
     const repeatedLayout = borrowedPositioned(family, 'private', repeated).result
     assert.equal(repeatedLayout.positioned, layout.positioned)
-    retainNativeDrawing(repeated, repeatedLayout, drawing)
+    retainDirectDrawing(repeated, repeatedLayout, drawing)
     assert.ok(events.some(event => event.owner === 'native-drawing' && event.outcome === 'store-skipped' && event.reason === 'weight-limit'))
     const next = {}
     const nextLayout = borrowedPositioned(family, 'private', next).result
     assert.equal(nextLayout.positioned, layout.positioned)
-    assert.equal(cachedNativeDrawing(next, nextLayout, true), undefined)
+    assert.equal(cachedDirectDrawing(next, nextLayout, true), undefined)
     delete globalThis[symbol]
   `], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
@@ -353,16 +353,16 @@ test('native drawing admission retains only certified artifacts without burdenin
 test('drawing pressure preserves geometry and cyclic admission avoids repeated artifact walks', async () => {
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from './src/experimental/position-cache.ts'
     const family = {}, sources = Array.from({ length: 10 }, (_, i) => 'pressure-' + i)
     let walks = 0
     const drawing = { svg: 'x'.repeat(600_000), preparedText: true, certification: { get proof() { walks++; return 'complete' } } }
-    for (const key of sources) retainOwnedNativeSvgPositioned(family, key, { positioned: { key } })
+    for (const key of sources) retainOwnedDirectSvgPositioned(family, key, { positioned: { key } })
     const visit = key => {
       const request = {}, borrowed = borrowedPositioned(family, key, request)
       assert.ok(borrowed, 'drawing admission must preserve every resident layout')
-      const hit = cachedNativeDrawing(request, borrowed.result, true)
-      if (!hit) retainNativeDrawing(request, borrowed.result, drawing)
+      const hit = cachedDirectDrawing(request, borrowed.result, true)
+      if (!hit) retainDirectDrawing(request, borrowed.result, drawing)
       return hit
     }
     for (const key of sources) visit(key)
@@ -382,22 +382,22 @@ test('drawing pressure preserves geometry and cyclic admission avoids repeated a
 test('the drawing tier retains compact certificates without construction geometry', async () => {
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from './src/experimental/position-cache.ts'
     const family = {}, sources = Array.from({ length: 32 }, (_, index) => 'shared-geometry-' + index)
     const identities = new Map(), drawings = new Map()
     for (const key of sources) {
       const positioned = { key, payload: 'g'.repeat(80_000) }
       identities.set(key, positioned)
       drawings.set(key, { svg: '<svg><path d="M0 0L1 1"/></svg>', preparedText: true, certification: { status: 'passed' } })
-      retainOwnedNativeSvgPositioned(family, key, { positioned })
+      retainOwnedDirectSvgPositioned(family, key, { positioned })
     }
     let admissions = 0
     const visit = key => {
       const request = {}, borrowed = borrowedPositioned(family, key, request)
       assert.ok(borrowed, 'the geometry owner must remain resident')
       assert.equal(borrowed.result.positioned, identities.get(key))
-      const hit = cachedNativeDrawing(request, borrowed.result, true)
-      if (!hit) { admissions++; retainNativeDrawing(request, borrowed.result, drawings.get(key)) }
+      const hit = cachedDirectDrawing(request, borrowed.result, true)
+      if (!hit) { admissions++; retainDirectDrawing(request, borrowed.result, drawings.get(key)) }
       return hit
     }
     for (const key of sources) assert.equal(visit(key), undefined)
@@ -416,7 +416,7 @@ test('the drawing tier retains compact certificates without construction geometr
 test('an interleaved drawing working set replaces stale drawings without adjacent repeats', async () => {
   const child = await runChild(process.execPath, ['-e', `
     import assert from 'node:assert/strict'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned } from './src/experimental/position-cache.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from './src/experimental/position-cache.ts'
     const family = {}, established = ['old-a', 'old-b', 'old-c'], replacements = ['new-a', 'new-b']
     const sources = [...established, ...replacements]
     let walks = 0
@@ -425,14 +425,14 @@ test('an interleaved drawing working set replaces stale drawings without adjacen
     for (const key of sources) {
       const positioned = { key }
       identities.set(key, positioned)
-      retainOwnedNativeSvgPositioned(family, key, { positioned })
+      retainOwnedDirectSvgPositioned(family, key, { positioned })
     }
     const visit = key => {
       const request = {}, borrowed = borrowedPositioned(family, key, request)
       assert.ok(borrowed, 'drawing replacement must preserve resident geometry')
       assert.equal(borrowed.result.positioned, identities.get(key), 'drawing pressure must not replace geometry')
-      const hit = cachedNativeDrawing(request, borrowed.result, true)
-      if (!hit) retainNativeDrawing(request, borrowed.result, drawing)
+      const hit = cachedDirectDrawing(request, borrowed.result, true)
+      if (!hit) retainDirectDrawing(request, borrowed.result, drawing)
       return hit
     }
     for (const key of established) visit(key)
@@ -510,14 +510,14 @@ test('a producer changed between drawing and certification cannot publish a reta
     import assert from 'node:assert/strict'
     import { renderMermaidSVGWithReceipt } from './src/index.ts'
     import { getFamily } from './src/agent/families.ts'
-    import { inheritNativeDrawing, nativeDrawingOf, sceneLowering } from './src/scene/drawing.ts'
+    import { inheritDirectDrawing, directDrawingOf, sceneLowering } from './src/scene/drawing.ts'
     import { withRenderStageObserver } from './src/render-stages.ts'
     import { resolveRenderRequestForExecution } from './src/render-contract.ts'
-    import { positionFamilyForNativeRender } from './src/positioning.ts'
-    import { retainedNativeDrawing } from './src/scene/positioned.ts'
-    import { borrowedPositioned, cachedNativeDrawing, retainNativeDrawing, retainOwnedNativeSvgPositioned } from './src/experimental/position-cache.ts'
+    import { positionFamilyForDirectRender } from './src/positioning.ts'
+    import { retainedDirectDrawing } from './src/scene/positioned.ts'
+    import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from './src/experimental/position-cache.ts'
     const lower = getFamily('sequence').lowerScene
-    const original = nativeDrawingOf(lower)
+    const original = directDrawingOf(lower)
     const originalSource = sceneLowering(original)
     let customCalls = 0
     const customSource = sceneLowering((factory, context) => { customCalls++; return original(factory, context) })
@@ -535,7 +535,7 @@ test('a producer changed between drawing and certification cannot publish a reta
     const raced = render(() => withRenderStageObserver(sample => {
       if (!changed && sample.stage === 'drawing') {
         changed = true
-        inheritNativeDrawing(customSource, lower)
+        inheritDirectDrawing(customSource, lower)
       }
     }, () => renderMermaidSVGWithReceipt(source)))
     assert.equal(changed, true)
@@ -544,7 +544,7 @@ test('a producer changed between drawing and certification cannot publish a reta
     const changedProducer = render(() => renderMermaidSVGWithReceipt(source))
     assert.equal(customCalls, 1, 'the installed replacement must construct its own drawing')
     assert.deepEqual(changedProducer.result, warm.result)
-    inheritNativeDrawing(originalSource, lower)
+    inheritDirectDrawing(originalSource, lower)
     const restoredMiss = render(() => renderMermaidSVGWithReceipt(source))
     assert.equal(restoredMiss.events.filter(event => event.owner === 'native-drawing' && event.detail === 'positioned-owner').length, 0,
       'the interval render must not publish after its producer changes')
@@ -555,7 +555,7 @@ test('a producer changed between drawing and certification cannot publish a reta
       events.push(event)
       if (!switchedOnHit && event.owner === 'native-drawing' && event.detail === 'positioned-owner') {
         switchedOnHit = true
-        inheritNativeDrawing(customSource, lower)
+        inheritDirectDrawing(customSource, lower)
       }
     }
     const callsBeforeHitRace = customCalls
@@ -563,7 +563,7 @@ test('a producer changed between drawing and certification cannot publish a reta
     assert.equal(switchedOnHit, true)
     assert.equal(customCalls, callsBeforeHitRace + 1, 'a producer changed by the hit observer must construct its own drawing')
     assert.ok(hitRace.events.some(event => event.owner === 'native-drawing' && event.outcome === 'bypass' && event.reason === 'changed-producer'))
-    inheritNativeDrawing(originalSource, lower)
+    inheritDirectDrawing(originalSource, lower)
     assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
     for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
       assert.deepEqual(sample.result, warm.result)
@@ -575,20 +575,20 @@ test('a producer changed between drawing and certification cannot publish a reta
     // The subsequent observer switches must not age unrelated retained drawings.
     const pending = Array.from({ length: 128 }, () => {
       const request = resolveRenderRequestForExecution(source, {}, 'svg')
-      const layout = positionFamilyForNativeRender(request)
-      assert.ok(retainedNativeDrawing(request, layout))
+      const layout = positionFamilyForDirectRender(request)
+      assert.ok(retainedDirectDrawing(request, layout))
       return { request, layout }
     })
     const pressureFamily = {}, pressureKeys = ['old-a', 'old-b', 'old-c', 'new-a', 'new-b']
     const pressureDrawing = { svg: 'x'.repeat(600_000), preparedText: true, certification: { status: 'passed' } }
-    for (const key of pressureKeys) retainOwnedNativeSvgPositioned(pressureFamily, key, { positioned: { key } })
+    for (const key of pressureKeys) retainOwnedDirectSvgPositioned(pressureFamily, key, { positioned: { key } })
     const pressureProbe = key => {
       const request = {}, layout = borrowedPositioned(pressureFamily, key, request).result
-      return { request, layout, hit: cachedNativeDrawing(request, layout, true) }
+      return { request, layout, hit: cachedDirectDrawing(request, layout, true) }
     }
     const pressureVisit = key => {
       const probe = pressureProbe(key)
-      if (!probe.hit) retainNativeDrawing(probe.request, probe.layout, pressureDrawing)
+      if (!probe.hit) retainDirectDrawing(probe.request, probe.layout, pressureDrawing)
       return probe.hit
     }
     for (const key of pressureKeys.slice(0, 3)) pressureVisit(key)
@@ -597,15 +597,15 @@ test('a producer changed between drawing and certification cannot publish a reta
     globalThis[symbol] = event => {
       if (event.owner === 'native-drawing' && event.outcome === 'hit' && event.detail === undefined) {
         invalidHitProbes++
-        inheritNativeDrawing(customSource, lower)
+        inheritDirectDrawing(customSource, lower)
       }
     }
     for (const { request, layout } of pending) {
-      inheritNativeDrawing(originalSource, lower)
-      assert.ok(retainedNativeDrawing(request, layout))
+      inheritDirectDrawing(originalSource, lower)
+      assert.ok(retainedDirectDrawing(request, layout))
     }
     delete globalThis[symbol]
-    inheritNativeDrawing(originalSource, lower)
+    inheritDirectDrawing(originalSource, lower)
     assert.equal(invalidHitProbes, pending.length)
     assert.equal(customCalls - beforeInvalidCalls, pending.length)
     for (const key of pressureKeys.slice(3)) assert.equal(pressureVisit(key), undefined)
@@ -1157,7 +1157,7 @@ test('private Pie ownership survives public mutation, replacement producers and 
     import { resolveRenderRequestForExecution } from './src/render-contract.ts'
     import { positionResolvedFamily } from './src/positioning.ts'
     import { getFamily } from './src/agent/families.ts'
-    import { inheritNativeDrawing, nativeDrawingOf, sceneLowering } from './src/scene/drawing.ts'
+    import { inheritDirectDrawing, directDrawingOf, sceneLowering } from './src/scene/drawing.ts'
     import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from './src/experimental-performance.ts'
     const source = 'pie showData\\n title Owned chart\\n "Read" : 40\\n "Write" : 60'
     for (const metrics of [undefined, 'bundled-inter']) {
@@ -1171,14 +1171,14 @@ test('private Pie ownership survives public mutation, replacement producers and 
       publicCopy.legend[0].block.lines.push('poisoned public text')
       publicCopy.width = NaN
       assert.deepEqual(renderMermaidSVGWithReceipt(source, options), reference)
-      const lower = getFamily('pie').lowerScene, original = nativeDrawingOf(lower)
+      const lower = getFamily('pie').lowerScene, original = directDrawingOf(lower)
       let held
-      inheritNativeDrawing(sceneLowering((factory, context) => {
+      inheritDirectDrawing(sceneLowering((factory, context) => {
         held = context.positioned
         return original(factory, context)
       }), lower)
       try { assert.deepEqual(renderMermaidSVGWithReceipt(source, options), reference) }
-      finally { inheritNativeDrawing(sceneLowering(original), lower) }
+      finally { inheritDirectDrawing(sceneLowering(original), lower) }
       held.legend[0].label = 'poisoned replacement text'
       held.slices.length = 0
       assert.deepEqual(renderMermaidSVGWithReceipt(source, options), reference)

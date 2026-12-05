@@ -54,12 +54,12 @@ export type ScenePaintGeometryInspection = Omit<ScenePaintInspection, 'primitive
 
 const sources = new WeakMap<ScenePaintGeometry, Exclude<SceneNode, { kind: 'group' }>>()
 /** Only fields consumed by final paint certification, never a retained Scene tree. */
-export type NativeConnectorPaintSource = Pick<ConnectorMark, 'kind' | 'lineStyle' | 'endpoints' | 'route' | 'stroke' | 'markers' | 'transform'>
-export type NativePaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform'>
-  | NativeConnectorPaintSource | Pick<TextMark, 'kind' | 'paint'> | { readonly kind: 'document' }
-const nativeSources = new WeakMap<ScenePaintGeometry, NativePaintSource>()
-export function paintPrimitiveSource(primitive: ScenePaintGeometry): NativePaintSource | undefined {
-  return nativeSources.get(primitive) ?? sources.get(primitive)
+export type DirectConnectorPaintSource = Pick<ConnectorMark, 'kind' | 'lineStyle' | 'endpoints' | 'route' | 'stroke' | 'markers' | 'transform'>
+export type DirectPaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform'>
+  | DirectConnectorPaintSource | Pick<TextMark, 'kind' | 'paint'> | { readonly kind: 'document' }
+const directSources = new WeakMap<ScenePaintGeometry, DirectPaintSource>()
+export function paintPrimitiveSource(primitive: ScenePaintGeometry): DirectPaintSource | undefined {
+  return directSources.get(primitive) ?? sources.get(primitive)
 }
 
 const worldMatrices = new WeakMap<ScenePaintGeometry, AffineMatrix>()
@@ -145,10 +145,10 @@ function hasDisplayedText(block: Extract<SceneNode, { kind: 'text' }>['block'], 
 
 type TextDetails = (text: string, block: Extract<SceneNode, { kind: 'text' }>['block'], includeFont?: true) => Omit<NonNullable<ScenePaintPrimitive['text']>, 'measurement'>
 
-/** A native drawing supplies leaves and the inherited group context explicitly.
+/** A direct drawing supplies leaves and the inherited group context explicitly.
  * Leaves must already pass the drawing factory's bounded admission. No group
  * or SceneDoc is built or retained by this API. */
-export interface NativePaintEntry {
+export interface DirectPaintEntry {
   readonly node: Exclude<SceneNode, { kind: 'group' }>
   readonly key?: string
   readonly parentMatrix?: AffineMatrix
@@ -169,7 +169,7 @@ function ownerSnapshot(owner: SceneOwner): SceneOwner {
 }
 
 /** An occurrence owns one inert ancestry snapshot, shared by its leaves. */
-export function nativePaintAncestors(parent: readonly SceneOwner[] | undefined, owner: SceneOwner): readonly SceneOwner[] {
+export function directPaintAncestors(parent: readonly SceneOwner[] | undefined, owner: SceneOwner): readonly SceneOwner[] {
   const snapshot = ownerSnapshot(owner)
   const prefix = parent === undefined ? emptyAncestors : ownedAncestors.has(parent) ? parent
     : Array.from(parent, ownerSnapshot)
@@ -178,19 +178,19 @@ export function nativePaintAncestors(parent: readonly SceneOwner[] | undefined, 
   return ancestors
 }
 
-/** Feed native occurrences directly without allocating intermediate entries. */
-export function createOwnedNativePaintRecorder(header: PaintInspectionHeader) {
+/** Feed direct occurrences directly without allocating intermediate entries. */
+export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
   const recorder = createPaintRecorder(header, undefined, true)
   return {
-    leaf(node: NativePaintEntry['node'], key: string, parentMatrix?: AffineMatrix, ancestors: readonly SceneOwner[] = emptyAncestors, conditional = false, groupOpacity = 1, owner?: SceneOwner) {
-      if (!ownedAncestors.has(ancestors)) throw new TypeError('Native paint ancestors must be owned snapshots')
+    leaf(node: DirectPaintEntry['node'], key: string, parentMatrix?: AffineMatrix, ancestors: readonly SceneOwner[] = emptyAncestors, conditional = false, groupOpacity = 1, owner?: SceneOwner) {
+      if (!ownedAncestors.has(ancestors)) throw new TypeError('Direct paint ancestors must be owned snapshots')
       recorder.leaf(node, key, parentMatrix, ancestors, conditional, groupOpacity, owner)
     },
     finish: recorder.finish,
   }
 }
 
-export function inspectNativePaintGeometry(header: PaintInspectionHeader, entries: Iterable<NativePaintEntry>): ScenePaintGeometryInspection {
+export function inspectDirectPaintGeometry(header: PaintInspectionHeader, entries: Iterable<DirectPaintEntry>): ScenePaintGeometryInspection {
   const recorder = createPaintRecorder(header, undefined, true)
   let index = 0
   for (const entry of entries) {
@@ -202,7 +202,7 @@ export function inspectNativePaintGeometry(header: PaintInspectionHeader, entrie
   return recorder.finish()
 }
 
-function nativePaintSource(node: Exclude<SceneNode, { kind: 'group' }>): NativePaintSource {
+function directPaintSource(node: Exclude<SceneNode, { kind: 'group' }>): DirectPaintSource {
   switch (node.kind) {
     case 'shape': return Object.freeze({ kind: node.kind, geometry: node.geometry, paint: node.paint, ...(node.childPaints ? { childPaints: node.childPaints } : {}), ...(node.transform ? { transform: node.transform } : {}) })
     case 'connector': return Object.freeze({ kind: node.kind, lineStyle: node.lineStyle, endpoints: node.endpoints, route: node.route, stroke: node.stroke, markers: node.markers, ...(node.transform ? { transform: node.transform } : {}) })
@@ -211,13 +211,13 @@ function nativePaintSource(node: Exclude<SceneNode, { kind: 'group' }>): NativeP
   }
 }
 
-function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, native = false) {
+function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
   const documentFont = header.colors?.font
   const primitives: ScenePaintGeometry[] = []
   const coverage = { measured: 0, unmeasured: 0, nonPainting: 0, preparedText: 0, fallbackText: 0 }
   const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): void => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
-    const source = native ? nativePaintSource(node) : undefined
+    const source = direct ? directPaintSource(node) : undefined
     const hidden = groupOpacity === 0 || nonPainting(node)
     const [a, b, c, d, e, f] = parent ?? IDENTITY_MATRIX
     const parentTransform: SceneTransform | undefined = parent || node.transform ? { kind: 'matrix', a, b, c, d, e, f } : undefined
@@ -227,9 +227,9 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     const status = hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured'
     const primitive: ScenePaintGeometry = Object.freeze({
       key, id: node.id, kind: node.kind, role: node.role,
-      // Native ancestry contains only our frozen snapshots, including when
+      // Direct-drawing ancestry contains only our frozen snapshots, including when
       // callers supplied mutable ancestor objects. Never share a raw owner.
-      owner: native && ancestors.includes(owner) ? owner : ownerSnapshot(owner),
+      owner: direct && ancestors.includes(owner) ? owner : ownerSnapshot(owner),
       ancestors,
       order: primitives.length, coverage: status,
       ...(conditional || node.visibility === 'conditional' || !Number.isFinite(groupOpacity) ? { visibility: 'conditional' as const } : {}),
@@ -238,7 +238,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       ...(!hidden && !measured ? { reason: node.kind === 'document' ? 'opaque-visible-content' : 'missing-paint-geometry' } : {}),
       ...(node.kind === 'text' ? { text: Object.freeze({ measurement: node.measurement ?? 'unavailable', ...retainText?.(node.text, node.block, true) }) } : {}),
     })
-    if (source) nativeSources.set(primitive, source)
+    if (source) directSources.set(primitive, source)
     else sources.set(primitive, node)
     worldMatrices.set(primitive, matrix)
     // A non-scaling stroke's width is fixed after the matrix; its own-frame
@@ -273,7 +273,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
         ...(measured ? { bounds: Object.freeze(bounds!) } : !hidden ? { reason: 'missing-inline-label-geometry' } : {}),
         text: Object.freeze({ measurement: label.block ? 'prepared' : 'fallback', ...retainText?.(label.text, label.block) }),
       })
-      if (source) nativeSources.set(inline, source)
+      if (source) directSources.set(inline, source)
       else sources.set(inline, node)
       worldMatrices.set(inline, matrix)
       primitives.push(inline)

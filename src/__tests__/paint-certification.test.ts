@@ -2,21 +2,21 @@ import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
 import { readFileSync } from 'node:fs'
 import { connectorMarkerPaintRegions, nodePaintBounds } from '../scene/bounds.ts'
-import { certifyNativePaint, certifyScenePaint, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, certifyScenePaint, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneNode, SceneTransform, MarkerDescriptor } from '../scene/ir.ts'
 import { preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
-import { createNativePaintEmission } from '../scene/native-paint-emission.ts'
+import { createDirectPaintEmission } from '../scene/direct-paint-emission.ts'
 import { getFamily, knownBuiltinFamilies } from '../agent/families.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { lowerPositionedFamilyScene, renderedSvgDigest } from '../graphical-render.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
-import { inspectScenePrimitives, scenePrimitiveSource, inspectNativePaintGeometry } from '../scene/inspection.ts'
+import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry } from '../scene/inspection.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
-import { drawNative } from '../scene/native-drawing.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
@@ -43,15 +43,15 @@ test.each(['close', 'join'] as const)('group %s cannot emit uninspected covering
     factory.group({ id: 'group', role: 'chrome', open: '<g>', close: field === 'close' ? `</g>${artwork}` : '</g>', join: field === 'join' ? artwork : '\n', children: [{ node: factory.text({ id: 'text', role: 'label', text: 'Read', block: preparePixelText('Read', { fontSize: 12, fontWeight: 400 }), x: 20, y: 30, fontSize: 12, anchor: 'start', paint: { fill: '#111' } }), indent: 0 }] }),
   ] })
   expect(() => producer(marks, context)).toThrow('close and join must not add artwork')
-  expect(() => drawNative(producer, context, 'flowchart')).toThrow('close and join must not add artwork')
+  expect(() => drawDirect(producer, context, 'flowchart')).toThrow('close and join must not add artwork')
 })
 
 test('leading group whitespace preserves actual typed opacity in both adapters', () => {
   const colors = { bg: '#fff', fg: '#111' }, context = { positioned: { width: 100, height: 80 }, colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => ({ ...scene([]), parts: [factory.group({ id: 'whitespace', role: 'chrome', open: '\n <g>', close: '</g>', paint: { opacity: '0' }, children: [{ node: factory.text({ id: 'text', role: 'label', text: 'Read', block: preparePixelText('Read', { fontSize: 12, fontWeight: 400 }), x: 20, y: 30, fontSize: 12, anchor: 'start', paint: { fill: '#111' } }), indent: 0 }] })] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('opacity="0"')
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) expect(proof).toMatchObject({ status: 'passed', issues: [] })
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })
 
 test.each(['close', 'join', 'open', 'transform', 'paint'] as const)('mutated Scene group %s cannot replace its typed emitted authority', field => {
@@ -69,7 +69,7 @@ test.each(['close', 'join', 'open', 'transform', 'paint'] as const)('mutated Sce
 test.each(['custom-property', 'inherited-fill'] as const)('scoped %s paint remains unverified in direct and emitted groups', mode => {
   const colors = { bg: '#fff', fg: '#111' }, context = { positioned: { width: 100, height: 80 }, colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => ({ ...scene([]), parts: [factory.group({ id: 'scoped', role: 'chrome', open: mode === 'custom-property' ? '<g style="--ink:transparent">' : '<g>', close: '</g>', ...(mode === 'inherited-fill' ? { paint: { fill: 'none' } } : {}), children: [{ node: factory.text({ id: 'text', role: 'label', text: 'Read', block: preparePixelText('Read', { fontSize: 12, fontWeight: 400 }), x: 20, y: 30, fontSize: 12, anchor: 'start', paint: mode === 'custom-property' ? { fill: 'var(--ink, #111)' } : {} }), indent: 0 }] })] })
-  const direct = certifyScenePaint(producer(marks, context)), drawing = drawNative(producer, context, 'flowchart'), emitted = certifyNativePaint(drawing.header, drawing.paint)
+  const direct = certifyScenePaint(producer(marks, context)), drawing = drawDirect(producer, context, 'flowchart'), emitted = certifyDirectPaint(drawing.header, drawing.paint)
   expect(drawing.svg).toContain(mode === 'custom-property' ? '--ink:transparent' : 'fill="none"')
   expect(direct).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'CONDITIONAL_PAINT' })] })
   expect(emitted.status).toBe('unverified')
@@ -85,8 +85,8 @@ test.each(['first-after', 'second-before', 'second-after', 'union-gap', 'partial
     const children = mode === 'second-after' ? [first, second, cover] : [first, cover, second]
     return { ...scene([]), parts: [factory.group({ id: 'siblings', role: 'chrome', open: '<g>', close: '</g>', children: children.map(node => ({ node, indent: 0 })) })] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  const drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     const ids = proof.issues.filter(issue => issue.code === 'TEXT_OCCLUDED' || issue.code === 'POTENTIAL_OCCLUSION').map(issue => issue.id)
     expect(ids).toEqual(mode === 'first-after' || mode === 'partial-first' ? ['first'] : mode === 'second-after' ? ['second'] : [])
     expect(proof.status).toBe(mode === 'partial-first' ? 'unverified' : ['first-after', 'second-after'].includes(mode) ? 'failed' : 'passed')
@@ -198,8 +198,8 @@ test.each([0, 32])('sparse decorative markers preserve completed direct and emit
     ...Array.from({ length: 1500 }, (_, index) => factory.text({ id: `text:${index}`, role: 'label', text: 'x', block, x: 20, y: 1000 + index * 20, fontSize: 12, anchor: 'start', paint: { fill: '#111' } })),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) expect(proof).toMatchObject({ status: 'passed', issues: [] })
+  const drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })
 
 test.each(['LR', 'RL', 'TB', 'BT'] as const)('rounded endpoint contacts retain strict paint proof in %s', direction => {
@@ -287,8 +287,8 @@ test.each(['plain', 'transformed', 'cancelled'] as const)('the added axial marke
         ...(mode !== 'plain' ? { transform: { kind: 'matrix' as const, a: 1, b: 0, c: 0, d: 1, e: translation, f: 0 } } : {}) }), indent: 0 }] }),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  const drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     if (mode === 'plain') expect(proof.status).toBe('passed')
     else {
       expect(proof.status).not.toBe('passed')
@@ -603,18 +603,18 @@ test('a zero-opacity group cannot repaint an earlier occluded endpoint marker', 
 test('private emission custody cannot be discarded while fresh generic Native inspection remains available', () => {
   const header = scene([])
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#fff' } })
-  const generic = inspectNativePaintGeometry(header, [{ node }])
-  expect(certifyNativePaint(header, generic).status).toBe('passed')
+  const generic = inspectDirectPaintGeometry(header, [{ node }])
+  expect(certifyDirectPaint(header, generic).status).toBe('passed')
   const producer: DrawingProducer = factory => ({ ...header, parts: [
     factory.documentOpen({ id: 'root', width: header.width, height: header.height, colors: header.colors, transparent: false, font: 'Inter', hasMonoFont: false }, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80">'),
     factory.shape({ id: node.id, role: node.role, geometry: node.geometry, paint: node.paint }),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, { positioned: { width: header.width, height: header.height }, colors: header.colors, resolved: { renderOptions: {} } }, 'flowchart')
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).toBe('passed')
-  expect(certifyNativePaint(drawing.header, { ...drawing.paint }).status).toBe('unverified')
-  expect(certifyNativePaint(drawing.header, { ...drawing.paint, primitives: [...drawing.paint.primitives] }).status).toBe('unverified')
-  expect(certifyNativePaint({ ...drawing.header }, drawing.paint).status).toBe('unverified')
+  const drawing = drawDirect(producer, { positioned: { width: header.width, height: header.height }, colors: header.colors, resolved: { renderOptions: {} } }, 'flowchart')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).toBe('passed')
+  expect(certifyDirectPaint(drawing.header, { ...drawing.paint }).status).toBe('unverified')
+  expect(certifyDirectPaint(drawing.header, { ...drawing.paint, primitives: [...drawing.paint.primitives] }).status).toBe('unverified')
+  expect(certifyDirectPaint({ ...drawing.header }, drawing.paint).status).toBe('unverified')
 })
 
 test.each(['mutable', 'shallow-frozen', 'accessor'] as const)('a transferred text measurement brand cannot bypass %s emission custody', mode => {
@@ -623,7 +623,7 @@ test.each(['mutable', 'shallow-frozen', 'accessor'] as const)('a transferred tex
   transferRetainedPixelText(block, alias)
   if (mode === 'accessor') Object.defineProperty(alias.lineBlocks[0], 'text', { get: () => 'Read' })
   if (mode !== 'mutable') Object.freeze(alias)
-  const captured = createNativePaintEmission(10000).snapshot({ block: alias })
+  const captured = createDirectPaintEmission(10000).snapshot({ block: alias })
   if (mode === 'accessor') expect(captured).toBeUndefined()
   else {
     expect(captured).toBeDefined()
@@ -639,7 +639,7 @@ test('native capture detaches sparse data and keeps prototype-like keys inert', 
   const input = Object.create(null)
   Object.defineProperty(input, '__proto__', { value: { points }, enumerable: true })
   Object.defineProperty(input, 'hidden', { value: { color: '#fff' }, enumerable: false })
-  const captured = createNativePaintEmission(10000).snapshot(input)!
+  const captured = createDirectPaintEmission(10000).snapshot(input)!
   points[2].x = 99
   input.hidden.color = '#000'
   expect(Object.hasOwn(captured, '__proto__')).toBe(true)
@@ -657,7 +657,7 @@ test.each([[63, true], [64, false], [65, false]] as const)('numeric point captur
   for (const point of [{ x: 1, y: 2 }, { y: 2, x: 1 }]) {
     let value: object = point
     for (let index = 0; index < depth; index++) value = { child: value }
-    expect(createNativePaintEmission(10000).snapshot(value) !== undefined).toBe(accepted)
+    expect(createDirectPaintEmission(10000).snapshot(value) !== undefined).toBe(accepted)
   }
 })
 
@@ -672,7 +672,7 @@ test.each([
   const input = kind === 'numeric' ? { x: 1, y: 2 } : kind === 'nested' ? { x: { a: 1 }, y: 2 }
     : { get x() { throw new Error('Accessors must not run') }, y: 2 }
   const value = new Proxy(input, { getOwnPropertyDescriptor(target, key) { descriptors++; return Reflect.getOwnPropertyDescriptor(target, key) } })
-  expect(createNativePaintEmission(budget).snapshot(value) !== undefined).toBe(accepted)
+  expect(createDirectPaintEmission(budget).snapshot(value) !== undefined).toBe(accepted)
   expect(descriptors).toBe(reads)
 })
 
@@ -684,7 +684,7 @@ test.each([false, true])('native capture keeps the final source validity check w
       return descriptor
     },
   })
-  expect(createNativePaintEmission(10000).snapshot(proxy) !== undefined).toBe(!revokeAtEnd)
+  expect(createDirectPaintEmission(10000).snapshot(proxy) !== undefined).toBe(!revokeAtEnd)
 })
 
 test.each(['full', 'compound', 'fill-opacity-zero', 'thin', 'partial', 'repaint', 'dashed', 'translucent', 'unknown-width', 'unknown-opacity', 'non-scaling', 'scaled', 'rotated', 'sheared', 'circle', 'ellipse', 'polygon', 'marker-none', 'marker-unknown'] as const)('%s endpoint stroke cannot hide a fully covered marker behind its contact exemption', mode => {
@@ -711,12 +711,12 @@ test.each(['full', 'compound', 'fill-opacity-zero', 'thin', 'partial', 'repaint'
       factory.documentClose(),
     ] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('stroke="#fff"')
   // Actual triangle bounds [32,40]×[37.5,42.5] lie entirely within the
   // opaque20px left stroke band [30,50]×[10,70], without being in the fill.
   const expected = mode === 'full' || mode === 'compound' || mode === 'fill-opacity-zero' ? 'failed' : mode === 'thin' || mode === 'partial' || mode === 'repaint' ? 'passed' : 'unverified'
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(expected)
     if (expected === 'failed') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'MARKER_OCCLUDED', id: 'edge', by: 'node' }))
   }
@@ -745,11 +745,11 @@ test.each([
     factory.shape({ id: 'node', role: 'node', geometry: { kind: 'rect', x: 40, y: 10, width: 50, height: 60 }, paint: { fill: '#fff', stroke: '#fff', strokeWidth: '20' } }),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain(`matrix(${a} 0 0 1 ${e} 0)`)
   // A singular ancestor collapses the triangle to x=35 in the stroke band,
   // or x=45 inside the fill. Neither has positive-area marker ink evidence.
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(singular || unsupportedInk ? 'unverified' : 'failed')
     if (singular) {
       expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'UNMEASURED_PAINT', id: 'edge' }))
@@ -794,9 +794,9 @@ test.each(['1', '0.5', 'var(--unknown,0)', 'conditional', 'conditional-unrelated
   // Out-of-range alpha is refused by native admission; the direct inspector
   // above still must follow the SVG clamp semantics for its typed input.
   if (opacity === '-1') return
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('marker-end="url(#arrow)"')
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).toBe(expected)
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).toBe(expected)
 })
 
 test.each(['1', 'var(--unknown,0.5)'])('native group opacity %s admits only certain opaque occluders', opacity => {
@@ -810,9 +810,9 @@ test.each(['1', 'var(--unknown,0.5)'])('native group opacity %s admits only cert
       factory.documentClose(),
     ] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain(`opacity="${opacity}"`)
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).toBe(opacity === '1' ? 'failed' : 'unverified')
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).toBe(opacity === '1' ? 'failed' : 'unverified')
 })
 
 test.each([
@@ -837,9 +837,9 @@ test.each([
     factory.documentClose(),
   ] })
   const lowered = producer(marks, context)
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('<rect x="10" y="10" width="60" height="60"')
-  for (const proof of [certifyScenePaint(lowered), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(lowered), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(status)
     // The entire actual triangle and prepared text are inside child1. A
     // translucent or absent sibling cannot erase this opaque child's ink.
@@ -864,14 +864,14 @@ test.each(['unfilled-rect', 'filled-rect', 'unfilled-polygon', 'stroke-only-comp
     factory.shape({ id: 'cover', role: 'node', geometry: standalone ? geometry : { kind: 'compound', children: [{ kind: 'rect', x: 80, y: 10, width: 10, height: 10 }, geometry] }, paint: standalone ? strokePaint : { fill: 'none' }, ...(!standalone ? { childPaints: [{ fill: mode === 'stroke-only-compound' ? 'none' : '#fff' }, strokePaint] } : {}) }),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('stroke-width="20"')
   // Marker x=31..39 lies wholly in the left stroke band x=30..50,
   // although it is outside the rectangle's fill beginning at x=40. Exact
   // continuous rectangle bands prove coverage; polygon/line bounds alone do not.
   const expected = clear ? 'passed' : mode === 'unfilled-polygon' || mode === 'standalone-line' ? 'unverified' : 'failed'
   expect(certifyScenePaint(producer(marks, context)).status).toBe(expected)
-  expect(certifyNativePaint(drawing.header, drawing.paint).status).toBe(expected)
+  expect(certifyDirectPaint(drawing.header, drawing.paint).status).toBe(expected)
 })
 
 test('the Ishikawa spine declares its actual effect-head contact', () => {
@@ -1408,8 +1408,8 @@ test.each(['clear-body', 'body-crossing', 'join-reach', 'square-cap', 'affine', 
     const parts = [edge, card]
     return { ...scene([]), width: 200, height: 160, parts }
   }
-  const doc = producer(marks, context), drawing = drawNative(producer, context, 'flowchart')
-  for (const proof of [certifyScenePaint(doc), certifyNativePaint(drawing.header, drawing.paint)]) {
+  const doc = producer(marks, context), drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(doc), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(mode === 'clear-body' ? 'passed' : mode === 'body-crossing' ? 'failed' : 'unverified')
     if (mode === 'clear-body') expect(proof.issues).toEqual([])
     else expect(proof.issues).toContainEqual(expect.objectContaining({ code: mode === 'body-crossing' ? 'CONNECTOR_CARD_CROSSING' : 'POTENTIAL_OCCLUSION', id: 'route', by: 'foreign' }))
@@ -1445,9 +1445,9 @@ test.each(['clear-contact', 'centroid-on-line-body', 'all-witnesses-on-stroke', 
       factory.documentClose(),
     ] }
   }
-  const doc = producer(marks, context), drawing = drawNative(producer, context, 'flowchart')
+  const doc = producer(marks, context), drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('<line')
-  for (const proof of [certifyScenePaint(doc), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(doc), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(mode === 'clear-contact' ? 'passed' : mode === 'opaque-child' ? 'failed' : 'unverified')
     if (mode === 'clear-contact') expect(proof.issues).toEqual([])
     else expect(proof.issues).toContainEqual(expect.objectContaining({ code: mode === 'opaque-child' ? 'MARKER_OCCLUDED' : 'POTENTIAL_OCCLUSION', id: 'edge', by: 'target' }))
@@ -1551,7 +1551,7 @@ test.each((['covered', 'separate', 'aabb-corner', 'coincident', 'rounded-tangent
       ...(mode === 'later-restoration' ? [factory.connector({ id: 'restorer', role: 'chrome', lineStyle: 'solid', geometry: { kind: 'polyline', points: [{ x: 64, y: 25 }, { x: 70, y: 30 }, { x: 64, y: 35 }, { x: 58, y: 30 }, { x: 64, y: 25 }] }, paint: { stroke: '#111', strokeWidth: '1' } })] : []), ...(mode === 'partial-restoration' ? [factory.connector({ id: 'partial-restorer', role: 'chrome', lineStyle: 'solid', geometry: { kind: 'polyline', points: [{ x: 60, y: 31.35 }, { x: 65.5, y: 31.35 }, { x: 65.5, y: 38.5 }, { x: 60, y: 38.5 }] }, paint: { stroke: '#111', strokeWidth: '0.1' } })] : []), ...(mode === 'unmeasured-restoration' ? [factory.shape({ id: 'unmeasured-restorer', role: 'chrome', geometry: { kind: 'rect', x: 58, y: 30, width: 10, height: 6 }, paint: { fill: 'none', stroke: '#111', strokeWidth: 'var(--host)' } })] : []), factory.documentClose(),
     ] }
   }
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain(mode === 'rounded-end' ? 'marker-end' : mode === 'rounded-mid' ? 'marker-mid' : 'marker-start')
   if (mode === 'string-marker-units') expect(drawing.svg).toContain('stroke-width=" 1.004000000000001px "')
   if (mode === 'transparent-fill' || mode === 'late-open') {
@@ -1562,7 +1562,7 @@ test.each((['covered', 'separate', 'aabb-corner', 'coincident', 'rounded-tangent
     expect(compareMarkerStrokeInk(prepareMarkerPolygonInk({ colors: context.colors }, connectors[0]!, first, 'start', () => true), prepareMarkerPolygonInk({ colors: context.colors }, connectors[1]!, later, 'start', () => true), () => true)).toBe('clear')
   }
   const expected = ['covered', 'different-coincident', 'same-owner-cover', 'unemitted-opacity', 'overlay-repaint', 'early-open-covered', 'string-marker-units', 'vertex-only-cover', 'partial-restoration'].includes(mode) ? 'failed' : ['unknown-fill', 'affine', 'clipped', 'later-restoration', 'same-color', 'thick-outline', 'unmeasured-restoration', 'no-closing-stroke', 'no-earlier-stroke', 'transparent-fill', 'late-open', 'written-tangent', 'written-anchor', 'rounded-transform', 'rounded-opacity', 'rounded-dash', 'rounded-width', 'rounded-fill', 'rounded-stroke', 'collapsed-terminal', 'rounded-mid'].includes(mode) ? 'unverified' : 'passed'
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(expected)
     if (expected === 'failed') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'MARKER_OCCLUDED', id: mode === 'overlay-repaint' ? 'overlay:earlier' : 'earlier', by: mode === 'overlay-repaint' ? 'overlay:later' : 'later' }))
     else if (expected === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'earlier', by: 'later' }))
@@ -1585,8 +1585,8 @@ test.each(['covered-white', 'covered-same-black', 'separate', 'unknown-fill'] as
     factory.connector({ id: 'white-relation', role: 'edge', lineStyle: 'solid', endpoints: { from: 'C', to: 'D' }, geometry: { kind: 'line', x1: 70, y1: mode === 'separate' ? 55 : 33.865217391, x2: 20, y2: mode === 'separate' ? 55 : 33.865217391 }, paint: { stroke: '#111', strokeWidth: '1' }, markers: { start: white } }),
     factory.documentClose(),
   ] })
-  const doc = producer(marks, context), drawing = drawNative(producer, context, 'flowchart')
-  const proofs = [certifyScenePaint(doc), certifyNativePaint(drawing.header, drawing.paint)]
+  const doc = producer(marks, context), drawing = drawDirect(producer, context, 'flowchart')
+  const proofs = [certifyScenePaint(doc), certifyDirectPaint(drawing.header, drawing.paint)]
   for (const proof of proofs) {
     expect(proof.status).toBe(mode === 'separate' ? 'passed' : 'unverified')
     if (mode !== 'separate') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'black-relation', by: 'white-relation' }))
@@ -1608,10 +1608,10 @@ test.each((['foreign', 'owned', 'separated', 'nonpainting', 'transparent', 'same
     parts.push(...distantMarkerTextPairs(factory, distant, marker), factory.documentClose())
     return { ...scene([]), width, parts }
   }
-  const drawing = drawNative(producer, context, 'class')
+  const drawing = drawDirect(producer, context, 'class')
   expect(drawing.svg).toContain('marker-start="url(#cls-inherit)"')
   const clear = ['separated', 'nonpainting', 'transparent', 'empty-marker'].includes(mode)
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(clear ? 'passed' : 'unverified')
     if (clear) expect(proof.issues).toEqual([])
     else {
@@ -1684,7 +1684,7 @@ test.each(['clear', 'later-stroke', 'round-join', 'affine', 'clipped', 'unknown-
       factory.documentClose(),
     ],
   })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg).toContain('marker-end="url(#open-resource)"')
   expect(drawing.svg).toContain('marker-start="url(#filled-resource)"')
   if (mode === 'clear') {
@@ -1701,7 +1701,7 @@ test.each(['clear', 'later-stroke', 'round-join', 'affine', 'clipped', 'unknown-
     })).toBe('unknown')
     expect(stopped).toBe(true)
   }
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(['clear', 'round-join'].includes(mode) ? 'passed' : 'unverified')
     if (['clear', 'round-join'].includes(mode)) expect(proof.issues).toEqual([])
     else expect(proof.issues.some(issue => issue.code === 'POTENTIAL_OCCLUSION' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
@@ -1730,9 +1730,9 @@ test.each(['overlap', 'separated', 'empty', 'sharing', 'unknown'] as const)('str
       factory.documentClose(),
     ],
   })
-  const drawing = drawNative(producer, context, 'class')
+  const drawing = drawDirect(producer, context, 'class')
   expect(drawing.svg).toContain(sharing ? 'marker-start="url(#earlier-resource)"' : 'marker-end="url(#later-resource)"')
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     const clear = mode === 'separated' || mode === 'empty' || sharing
     expect(proof.status).toBe(clear ? 'passed' : 'unverified')
     if (clear) expect(proof.issues).toEqual([])
@@ -1764,7 +1764,7 @@ test.each(['clear', 'hidden-overlap', 'unknown-view', 'aspect-mismatch', 'round-
     factory.documentClose(),
   ] })
   const originalResource = JSON.stringify(earlier)
-  const drawing = drawNative(producer, context, 'class')
+  const drawing = drawDirect(producer, context, 'class')
   expect(drawing.svg).toContain('overflow="hidden"')
   expect(drawing.svg).toContain('markerWidth="14"')
   if (mode === 'clear') {
@@ -1776,7 +1776,7 @@ test.each(['clear', 'hidden-overlap', 'unknown-view', 'aspect-mismatch', 'round-
     expect(calls).toBe(1)
     expect(JSON.stringify(earlier)).toBe(before)
   }
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     // Round-join padding already proves these particular envelopes separate;
     // unsupported extra stencil proof must not erase that earlier authority.
     const clear = mode === 'clear' || mode === 'round-join-separated'
@@ -1819,11 +1819,11 @@ test.each(['exact', 'rounded'].flatMap(pose => ['known', 'known-vars', 'known-tr
     ...['earlier', 'later'].map(id => factory.connector({ id, role: 'edge', owner: { id, role: 'edge' }, lineStyle: 'solid', endpoints: { from: 'shared-source', to: id }, geometry: { kind: 'line', x1: 70, y1: 30, x2: 20, y2: pose === 'rounded' && id === 'later' ? 30 + 1e-13 : 30 }, paint: { stroke: id === 'earlier' ? '#111' : '#fff', strokeWidth: '1' }, ...(mode === 'known-transform' ? { transform: { kind: 'matrix' as const, a: 1, b: 0, c: 0, d: 1, e: 1, f: 0 } } : {}), markers: { start: marker } })),
     factory.documentClose(),
   ] })
-  const drawing = drawNative(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart')
   expect(drawing.svg.match(/id="shared-resource"/g)).toHaveLength(1)
   expect(drawing.svg.match(/<line x1="70" y1="30" x2="20" y2="30"/g)).toHaveLength(2)
   const expected = ['known', 'known-vars'].includes(mode) || mode === 'known-transform' && pose === 'exact' ? 'passed' : 'unverified'
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyNativePaint(drawing.header, drawing.paint)]) {
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
     expect(proof.status).toBe(expected)
     if (expected === 'unverified') expect(proof.issues.some(issue => issue.code === 'POTENTIAL_OCCLUSION' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
     else expect(proof.issues).toEqual([])

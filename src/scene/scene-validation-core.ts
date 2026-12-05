@@ -1498,7 +1498,7 @@ export function sceneValidationMode(value: unknown, options: SceneValidationOpti
  * The caller reports final nesting depth and actual semantic enclosures while
  * composing fragments, then applies the final SVG security and byte gates.
  */
-export interface NativeSceneValidator {
+export interface DirectSceneValidator {
   /** Rejects invalid source fields before writing; groups must have children: []. */
   node(node: SceneNode, depth?: number): string
   depth(depth: number): void
@@ -1508,10 +1508,10 @@ export interface NativeSceneValidator {
   finish(): SceneValidationResult
 }
 
-export function createNativeSceneValidator(
+export function createDirectSceneValidator(
   header: Omit<SceneDoc, 'parts'>,
   options: { readonly crossChecks?: boolean } = {},
-): NativeSceneValidator {
+): DirectSceneValidator {
   const diagnostics: MutableDiagnostic[] = []
   validateSceneHeader(header, false, diagnostics)
   if (sceneValidationMode(header) === 'external') add(diagnostics, 'SCENE_DOCUMENT', 'scene.family', 'native admission requires a built-in family')

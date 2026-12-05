@@ -15,7 +15,7 @@ const childOptions = {
 const prelude = `
   import assert from 'node:assert/strict'
   import { renderMermaidSVGWithReceipt } from './src/index.ts'
-  import { positionFamilyForNativeRender, positionResolvedFamily, retainedFamilyProjection } from './src/positioning.ts'
+  import { positionFamilyForDirectRender, positionResolvedFamily, retainedFamilyProjection } from './src/positioning.ts'
   import { receiptOf, resolveRenderRequestForExecution } from './src/render-contract.ts'
   import { graphLayoutDecisionsOf } from './src/layout/backend.ts'
   import { withPerformanceExperiments } from './src/experimental-performance.ts'
@@ -47,17 +47,17 @@ for (const family of ['flowchart', 'state'] as const) test(`ELK ${family} snapsh
       const options = { graphLayout: { backend: 'elk' } }
       const request = output => resolveRenderRequestForExecution(source, options, output)
       const firstRequest = request('svg')
-      const first = observe(() => positionFamilyForNativeRender(firstRequest))
+      const first = observe(() => positionFamilyForDirectRender(firstRequest))
       assert.ok(first.stages.includes('elk'))
       decision(firstRequest, 'elk', 'primary')
 
       const hitRequest = request('svg')
-      const hit = observe(() => positionFamilyForNativeRender(hitRequest))
+      const hit = observe(() => positionFamilyForDirectRender(hitRequest))
       assert.deepEqual(hit.stages, [])
       assert.deepEqual(hit.value, first.value)
       assert.equal(graphLayoutDecisionsOf(hit.value).length, 1)
       decision(hitRequest, 'elk', 'primary')
-      const again = observe(() => positionFamilyForNativeRender(request('svg')))
+      const again = observe(() => positionFamilyForDirectRender(request('svg')))
       assert.deepEqual(again.stages, [])
       assert.notStrictEqual(again.value, hit.value)
       assert.strictEqual(again.value.positioned, hit.value.positioned)
@@ -162,15 +162,15 @@ test('Class cached producer admission remains bound to the actually selected pai
       const options = { graphLayout: { backend: 'elk', fallback: 'none' } }
       const host = () => resolveRenderRequestForExecution(source, options, 'svg', undefined,
         { backendPolicy: { selectBackend: () => { policyCalls++; return id } } })
-      const first = host(), firstResult = positionFamilyForNativeRender(first)
+      const first = host(), firstResult = positionFamilyForDirectRender(first)
       assert.equal(firstResult.positioned.relationships.length, 2)
       decision(first, 'elk', 'primary')
       assert.equal(elkCalls, 1)
       const normal = resolveRenderRequestForExecution(source, options, 'svg')
-      assert.throws(() => positionFamilyForNativeRender(normal), LayoutCertificationError)
+      assert.throws(() => positionFamilyForDirectRender(normal), LayoutCertificationError)
       assert.equal(elkCalls, 2)
       assert.equal(receiptOf(normal).layoutDecisions?.length ?? 0, 0)
-      const hit = host(), hitResult = positionFamilyForNativeRender(hit)
+      const hit = host(), hitResult = positionFamilyForDirectRender(hit)
       assert.deepEqual(hitResult.positioned, firstResult.positioned)
       assert.equal(elkCalls, 2)
       assert.equal(policyCalls, 2)

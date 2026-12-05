@@ -20,7 +20,7 @@ export {
   SceneValidationError,
   assertFinalSvgByteBudget,
   sceneValidationMode,
-  createNativeSceneValidator,
+  createDirectSceneValidator,
 } from './scene-validation-core.ts'
 export type {
   SceneValidationDiagnosticCode,
@@ -28,7 +28,7 @@ export type {
   SceneAggregateLimit,
   SceneValidationResult,
   SceneValidationOptions,
-  NativeSceneValidator,
+  DirectSceneValidator,
 } from './scene-validation-core.ts'
 
 type MutableDiagnostic = SceneValidationDiagnostic

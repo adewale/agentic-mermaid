@@ -5,7 +5,7 @@ import { serializeMermaid } from '../agent/serialize.ts'
 import { colorizeText } from '../ascii/ansi.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
-import { nativeTerminalRenderer, terminalArtifact } from '../ascii/terminal-artifact.ts'
+import { directTerminalRenderer, terminalArtifact } from '../ascii/terminal-artifact.ts'
 import { TerminalDocument, terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import { RENDER_OUTPUT_DESCRIPTORS, resolveRenderRequest } from '../render-contract.ts'
@@ -381,7 +381,7 @@ describe('canonical terminal output policy', () => {
     const descriptor = getFamily('flowchart')!
     const restore = replaceFamilyForTest('flowchart', {
       ...descriptor,
-      renderAscii: nativeTerminalRenderer(context => {
+      renderAscii: directTerminalRenderer(context => {
         const drawing = new TerminalDocument(4, 2)
         drawing.text(1, 1, 'X', { owner: { id: 'A', kind: 'node' } })
         drawing.put(1, 1, '─', { owner: { id: 'route', kind: 'edge' } })
