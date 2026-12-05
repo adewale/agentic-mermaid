@@ -76,7 +76,7 @@ A **family** is a Mermaid diagram type, such as Flowchart or Sequence. A **part*
 <!-- END GENERATED: diagram-terminology -->
 
 <!-- BEGIN GENERATED: family-narrowing -->
-Narrowing selects a structured, typed family with an as* helper. It does not select one element or freeze layout coordinates.
+Narrowing asks whether a parsed diagram has its family's structured, typed body. The family's narrower, an as* helper such as asFlowchart, returns that typed diagram, or null when the body is opaque; a null result does not mean the source is empty or invalid. A narrowed diagram can still keep unmodelled lines as opaque segments, which typed operations do not edit. Narrowing does not select one element or freeze layout coordinates.
 <!-- END GENERATED: family-narrowing -->
 
 The API names stay specific to their layer:
