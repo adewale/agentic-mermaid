@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test'
 import { createInkIndex } from '../shared/ink-index.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 test('ink queries preserve strict intersections through mixed axes, ties and reversed input', () => {
-  const rows = Array.from({ length: 97 }, (_, id) => ({ id, ...rectFromEdges(id % 11 * 7, Math.floor(id / 11) * 13, id % 11 * 7 + 5 + id % 3, Math.floor(id / 11) * 13 + 8) }))
-  const queries: Rect[] = rows.flatMap(row => [
-    rectFromEdges(row.x, row.y, row.right, row.bottom),
-    rectFromEdges(row.right, row.y, row.right, row.bottom),
-    rectFromEdges(row.x, row.bottom, row.right, row.bottom),
-    rectFromEdges(row.x - 30, row.y - 2, row.right + 30, row.bottom + 2),
+  const rows = Array.from({ length: 97 }, (_, id) => ({ id, ...rectangleFromEdges(id % 11 * 7, Math.floor(id / 11) * 13, id % 11 * 7 + 5 + id % 3, Math.floor(id / 11) * 13 + 8) }))
+  const queries: Rectangle[] = rows.flatMap(row => [
+    rectangleFromEdges(row.x, row.y, row.right, row.bottom),
+    rectangleFromEdges(row.right, row.y, row.right, row.bottom),
+    rectangleFromEdges(row.x, row.bottom, row.right, row.bottom),
+    rectangleFromEdges(row.x - 30, row.y - 2, row.right + 30, row.bottom + 2),
   ])
   const overlaps = (low: number, high: number, start: number, end: number) => low === high ? start < low && low < end : Math.max(low, start) < Math.min(high, end)
   for (const input of [rows, rows.toReversed()]) {

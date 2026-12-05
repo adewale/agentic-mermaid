@@ -3,35 +3,35 @@ import { ARROW_HEAD } from '../styles.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
 import { leastCostSeat } from '../layout/label-seat.ts'
 import type { C4Body, C4Diagnostic } from './types.ts'
-import { rect, rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
-interface C4MarkerRect extends Rect { endpoint: string; polygon: Point[]; strokePadding: number }
-function labelBox(edge: PositionedEdge): Rect | undefined {
+interface C4MarkerRectangle extends Rectangle { endpoint: string; polygon: Point[]; strokePadding: number }
+function labelBox(edge: PositionedEdge): Rectangle | undefined {
   if (!edge.label || !edge.labelPosition || !edge.labelBlock) return undefined
   const width = edge.labelBlock.width + 20, height = edge.labelBlock.height + 16
-  return rect(edge.labelPosition.x - width / 2, edge.labelPosition.y - height / 2, width, height)
+  return rectangleFromSize(edge.labelPosition.x - width / 2, edge.labelPosition.y - height / 2, width, height)
 }
 /** The exact opaque halo emitted by the C4 Scene adapter. The adapter spreads
  * it into Scene geometry, so it carries the size fields only. */
-export function c4LabelRect(edge: PositionedEdge): Pick<Rect, 'x' | 'y' | 'width' | 'height'> | undefined {
+export function c4LabelRect(edge: PositionedEdge): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> | undefined {
   const box = labelBox(edge)
   return box && { x: box.x, y: box.y, width: box.width, height: box.height }
 }
-const sized = (box: { x: number; y: number; width: number; height: number }): Rect => rect(box.x, box.y, box.width, box.height)
-const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y))
-const inflate = (box: Rect, padding: number): Rect => rect(box.x - padding, box.y - padding, box.width + padding * 2, box.height + padding * 2)
+const sized = (box: { x: number; y: number; width: number; height: number }): Rectangle => rectangleFromSize(box.x, box.y, box.width, box.height)
+const overlap = (a: Rectangle, b: Rectangle): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y))
+const inflate = (box: Rectangle, padding: number): Rectangle => rectangleFromSize(box.x - padding, box.y - padding, box.width + padding * 2, box.height + padding * 2)
 const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
 /** A halo this close to one of its route's runs sits on the route: the
  * rubric's on-route bound. */
 const ON_ROUTE = 4
 /** The gap between an axis-aligned box and an orthogonal run; zero where the
  * run meets the box. */
-function rectGap(box: Rect, a: Point, b: Point): number {
+function rectGap(box: Rectangle, a: Point, b: Point): number {
   const dx = Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - box.right)
   const dy = Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - box.bottom)
   return Math.hypot(dx, dy)
 }
-function segmentHits(a: Point, b: Point, box: Rect): boolean {
+function segmentHits(a: Point, b: Point, box: Rectangle): boolean {
   // Clip the segment to the open rectangle. This also handles a diagonal
   // segment supplied by a shared route repair, without a pixel sampling grid.
   // A segment whose extent stays on one side of the open box cannot enter it;
@@ -47,8 +47,8 @@ function segmentHits(a: Point, b: Point, box: Rect): boolean {
   }
   return lo < hi
 }
-export function c4MarkerRects(edge: PositionedEdge, lineWidth: number): C4MarkerRect[] {
-  const result: C4MarkerRect[] = []
+export function c4MarkerRectangles(edge: PositionedEdge, lineWidth: number): C4MarkerRectangle[] {
+  const result: C4MarkerRectangle[] = []
   const scale = edge.inlineStyle?.['stroke-width'] ? 1 : lineWidth * (edge.style === 'thick' ? 2 : 1)
   // Shared arrow resources use strokeWidth units unless an inline width
   // selects their fixed 8x8 variant. Their round 0.75px outline scales too.
@@ -61,11 +61,11 @@ export function c4MarkerRects(edge: PositionedEdge, lineWidth: number): C4Marker
     const magnitude = Math.hypot(tip.x - before.x, tip.y - before.y), ux = (tip.x - before.x) / magnitude, uy = (tip.y - before.y) / magnitude
     const points = [tip, { x: tip.x - ux * length - uy * half, y: tip.y - uy * length + ux * half }, { x: tip.x - ux * length + uy * half, y: tip.y - uy * length - ux * half }]
     const x = Math.min(...points.map(point => point.x)), y = Math.min(...points.map(point => point.y))
-    result.push({ ...inflate(rect(x, y, Math.max(...points.map(point => point.x)) - x, Math.max(...points.map(point => point.y)) - y), strokePadding), endpoint: start ? edge.source : edge.target, polygon: points, strokePadding })
+    result.push({ ...inflate(rectangleFromSize(x, y, Math.max(...points.map(point => point.x)) - x, Math.max(...points.map(point => point.y)) - y), strokePadding), endpoint: start ? edge.source : edge.target, polygon: points, strokePadding })
   }
   return result
 }
-function markerOverlap(a: C4MarkerRect, b: C4MarkerRect): boolean {
+function markerOverlap(a: C4MarkerRectangle, b: C4MarkerRectangle): boolean {
   if (overlap(a, b) <= .01) return false
   // Convex arrowheads can have intersecting bounding boxes while their ink
   // remains separate. Check their actual triangle projections, including the
@@ -73,18 +73,18 @@ function markerOverlap(a: C4MarkerRect, b: C4MarkerRect): boolean {
   for (const polygon of [a.polygon, b.polygon]) for (const [index, point] of polygon.entries()) {
     const next = polygon[(index + 1) % polygon.length]!, nx = -(next.y - point.y), ny = next.x - point.x, magnitude = Math.hypot(nx, ny)
     if (magnitude < .001) continue
-    const project = (marker: C4MarkerRect) => marker.polygon.map(vertex => (vertex.x * nx + vertex.y * ny) / magnitude)
+    const project = (marker: C4MarkerRectangle) => marker.polygon.map(vertex => (vertex.x * nx + vertex.y * ny) / magnitude)
     const left = project(a), right = project(b)
     if (Math.max(...left) + a.strokePadding <= Math.min(...right) - b.strokePadding + .01 || Math.max(...right) + b.strokePadding <= Math.min(...left) - a.strokePadding + .01) return false
   }
   return true
 }
-function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): Rect[] {
+function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): Rectangle[] {
   return [...nodes.map(sized), ...frames(groups).flatMap(group => [
-    rect(group.x, group.y, group.width, group.headerHeight ?? 0),
-    rect(group.x, group.y, 1, group.height),
-    rect(group.x + group.width - 1, group.y, 1, group.height),
-    rect(group.x, group.y + group.height - 1, group.width, 1),
+    rectangleFromSize(group.x, group.y, group.width, group.headerHeight ?? 0),
+    rectangleFromSize(group.x, group.y, 1, group.height),
+    rectangleFromSize(group.x + group.width - 1, group.y, 1, group.height),
+    rectangleFromSize(group.x, group.y + group.height - 1, group.width, 1),
   ])]
 }
 
@@ -95,18 +95,18 @@ function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): Rect[] {
  * Authored offsets displace each candidate before collision scoring, rather
  * than invalidating a clear slot after allocation. */
 export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, lineWidth: number, body: C4Body): void {
-  const { edges } = positioned, obstacles = blockers(positioned.nodes, positioned.groups), heads = edges.flatMap(edge => c4MarkerRects(edge, lineWidth)), accepted: Rect[] = []
+  const { edges } = positioned, obstacles = blockers(positioned.nodes, positioned.groups), heads = edges.flatMap(edge => c4MarkerRectangles(edge, lineWidth)), accepted: Rectangle[] = []
   const authoredStyles = new Map(body.relationships.map(relationship => [relationship.id, relationship.style]))
   const routes = edges.flatMap(edge => edge.points.slice(1).map((end, index) => ({ edge, start: edge.points[index]!, end })))
   // Broad phase only: an item outside a candidate's widest clearance box adds
   // exactly zero to every penalty term, so each term visits the indexed items
   // that can meet it, in their original order, and sums the same values.
-  const near = <T,>(items: T[], box: (item: T) => Rect) => {
+  const near = <T,>(items: T[], box: (item: T) => Rectangle) => {
     const query = createInkIndex(items.map((item, index) => ({ index, box: box(item) })), item => item.box, () => {}, Number.MAX_SAFE_INTEGER)
-    return (around: Rect): T[] => query(rectFromEdges(around.x - 1, around.y - 1, around.right + 1, around.bottom + 1)).sort((a, b) => a.index - b.index).map(item => items[item.index]!)
+    return (around: Rectangle): T[] => query(rectangleFromEdges(around.x - 1, around.y - 1, around.right + 1, around.bottom + 1)).sort((a, b) => a.index - b.index).map(item => items[item.index]!)
   }
   const nearHeads = near(heads, head => head), nearObstacles = near(obstacles, obstacle => obstacle)
-  const nearRoutes = near(routes, ({ start, end }) => rect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y)))
+  const nearRoutes = near(routes, ({ start, end }) => rectangleFromSize(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y)))
   const ordered = edges.map((edge, index) => ({ edge, index, halo: labelBox(edge) })).filter(item => item.halo).sort((a, b) => b.halo!.width * b.halo!.height - a.halo!.width * a.halo!.height || a.index - b.index)
   for (const { edge, halo } of ordered) {
     const authored = authoredStyles.get(edge.id!)
@@ -120,9 +120,9 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     // route.
     const preferred = shifted(edge.labelPosition!), width = halo!.width, height = halo!.height
     const own = routes.filter(route => route.edge === edge)
-    const onRoute = (candidate: Point) => { const box = rect(candidate.x - width / 2, candidate.y - height / 2, width, height); return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
+    const onRoute = (candidate: Point) => { const box = rectangleFromSize(candidate.x - width / 2, candidate.y - height / 2, width, height); return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
     const penalty = (candidate: Point): number[] => {
-      const box = rect(candidate.x - width / 2, candidate.y - height / 2, width, height), clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
+      const box = rectangleFromSize(candidate.x - width / 2, candidate.y - height / 2, width, height), clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
       return [
         nearHeads(labelClearance).reduce((sum, head) => sum + overlap(clearance, head), 0),
         nearObstacles(labelClearance).reduce((sum, obstacle) => sum + overlap(clearance, obstacle), 0),
@@ -181,8 +181,8 @@ export function c4PixelVisibilityDiagnostics(body: C4Body, positioned: { nodes: 
   for (const { edge, box } of labels) {
     if (obstacles.some(obstacle => overlap(box!, obstacle) > .01) || labels.some(other => other.edge !== edge && overlap(box!, other.box!) > .01) || edges.some(other => other !== edge && other.points.slice(1).some((point, index) => segmentHits(other.points[index]!, point, box!)))) diagnostics.push({ code: 'C4_LABEL_COLLISION', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has a label halo overlapping another label, card, boundary header/frame or relationship route; all authored text is retained.` })
   }
-  const cards = [...nodes.map(node => ({ id: node.id, box: sized(node) })), ...frames(groups).map(group => ({ id: group.id, box: rect(group.x, group.y, group.width, group.headerHeight ?? 0) }))]
-  const allHeads = edges.flatMap(edge => c4MarkerRects(edge, lineWidth).map(head => ({ edge, head })))
+  const cards = [...nodes.map(node => ({ id: node.id, box: sized(node) })), ...frames(groups).map(group => ({ id: group.id, box: rectangleFromSize(group.x, group.y, group.width, group.headerHeight ?? 0) }))]
+  const allHeads = edges.flatMap(edge => c4MarkerRectangles(edge, lineWidth).map(head => ({ edge, head })))
   for (const edge of edges) {
     const heads = allHeads.filter(item => item.edge === edge).map(item => item.head)
     if ((edge.hasArrowEnd || edge.hasArrowStart) && !heads.length || heads.some(head => labels.some(label => overlap(head, label.box!) > .01) || cards.some(node => node.id !== head.endpoint && overlap(head, node.box) > .01) || allHeads.some(other => other.head !== head && markerOverlap(head, other.head)) || canvas && (head.x < -.01 || head.y < -.01 || head.right > canvas.width + .01 || head.bottom > canvas.height + .01))) diagnostics.push({ code: 'C4_ARROW_OCCLUDED', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has an arrowhead overlapping a label, card, boundary header or another arrowhead, exceeds the final canvas, or lacks a nonzero terminal segment.` })

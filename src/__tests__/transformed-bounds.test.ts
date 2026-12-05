@@ -2,13 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { rotateBoxBounds, rotatePoint } from '../shared/transformed-bounds.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const close = (a: number, b: number): void => expect(Math.abs(a - b)).toBeLessThan(1e-9)
 
 describe('transformed bounds geometry kernel', () => {
   test('maps a non-square box through an arbitrary rotation', () => {
-    const box = rotateBoxBounds(rectFromEdges(0, 0, 4, 2), { x: 0, y: 0 }, 45)
+    const box = rotateBoxBounds(rectangleFromEdges(0, 0, 4, 2), { x: 0, y: 0 }, 45)
     close(box.x, -Math.SQRT2)
     close(box.y, 0)
     close(box.right, 2 * Math.SQRT2)
@@ -34,7 +34,7 @@ describe('transformed bounds geometry kernel', () => {
         angle: fc.double({ min: -1_440, max: 1_440, noNaN: true }),
       }),
       ({ x0, y0, width, height, cx, cy, angle }) => {
-        const source = rectFromEdges(x0, y0, x0 + width, y0 + height)
+        const source = rectangleFromEdges(x0, y0, x0 + width, y0 + height)
         const bounds = rotateBoxBounds(source, { x: cx, y: cy }, angle)
         const corners = [[source.x, source.y], [source.right, source.y], [source.x, source.bottom], [source.right, source.bottom]]
           .map(([x, y]) => rotated(x!, y!, cx, cy, angle))

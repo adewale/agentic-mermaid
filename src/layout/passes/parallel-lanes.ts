@@ -6,7 +6,7 @@ import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { countEdgeCrossings, countParallelRouteOverlaps, onShapeOutline } from '../../layout-rubric.ts'
 import { PORT_EXACT, simplifyPolyline, centerOutLabelSamples } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { calculatePathMidpoint, layoutFlow, nodeCrossSize, rectsOverlap } from '../geometry.ts'
+import { calculatePathMidpoint, layoutFlow, nodeCrossSize, boxesWithinGap } from '../geometry.ts'
 import { nodeInsideGroups, routeClearOfNodes } from './shared.ts'
 import { labelBoxAt, longestSegmentMidpoint, readableLabelGap, bundledLabelCandidates } from './bundled-labels.ts'
 import type { BundledLabelCandidate } from './bundled-labels.ts'
@@ -144,7 +144,7 @@ export function applySymmetricParallelEdgeLanes(
         })
         let labels: [BundledLabelCandidate, BundledLabelCandidate] | undefined
         for (const first of candidateSets[0]!) {
-          const second = candidateSets[1]!.find(candidate => !rectsOverlap(first.box, candidate.box, readableLabelGap(style)))
+          const second = candidateSets[1]!.find(candidate => !boxesWithinGap(first.box, candidate.box, readableLabelGap(style)))
           if (second) { labels = [first, second]; break }
         }
         if (!labels) continue
@@ -399,8 +399,8 @@ export function applyParallelDuplicateLanes(
         const neighbors = [...outside, ...proposed.filter(other => other !== p).map(other => ({ ...other.edge, points: other.points }))]
         const label = bundledLabelCandidates(p.edge, p.points, nodes, graph.direction, style).find(candidate => {
           const box = haloBoxAt(p.edge, candidate.point)
-          return !nodes.some(node => rectsOverlap(box, node, 2)) && !markers.some(marker => rectsOverlap(box, marker, 0)) &&
-            !labels.some(other => rectsOverlap(box, other, 2)) && !labelTouchesNeighborRoute(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, neighbors)
+          return !nodes.some(node => boxesWithinGap(box, node, 2)) && !markers.some(marker => boxesWithinGap(box, marker, 0)) &&
+            !labels.some(other => boxesWithinGap(box, other, 2)) && !labelTouchesNeighborRoute(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, neighbors)
         })
         if (!label) return false
         p.label = label.point

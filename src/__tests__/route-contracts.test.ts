@@ -38,7 +38,7 @@ import { denseLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
@@ -460,10 +460,10 @@ describe('route proposal crossing consistency', () => {
   ] as const)('port-lane header admission: a vertical shaft that %s', (_case, x, points, breaks) => {
     const style = resolveRenderStyle({})
     const group: PositionedGroup = { id: 'G', label: 'Title', x: 100, y: 100, width: 80, height: 120, headerHeight: 28, labelBlock: graphEdgeTextBlock('Title', style), children: [] }
-    const band = rectFromEdges(100, 100, 180, 128)
-    expect(shaftBreaksHeader(rectFromEdges(x - 0.5, 40, x + 0.5, 160), band, group, points, style)).toBe(breaks)
+    const band = rectangleFromEdges(100, 100, 180, 128)
+    expect(shaftBreaksHeader(rectangleFromEdges(x - 0.5, 40, x + 0.5, 160), band, group, points, style)).toBe(breaks)
     // A horizontal shaft inside the band never crosses it.
-    expect(shaftBreaksHeader(rectFromEdges(110, 113.5, 170, 114.5), band, group, points, style)).toBe(true)
+    expect(shaftBreaksHeader(rectangleFromEdges(110, 113.5, 170, 114.5), band, group, points, style)).toBe(true)
   })
 
   it('keeps settled reciprocal labels as obstacles in the final closure and its auditor', () => {

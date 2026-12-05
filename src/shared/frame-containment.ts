@@ -5,7 +5,7 @@
 // names its slack instead of carrying its own copy of the comparison, so the
 // layers cannot disagree about the same drawing.
 
-import { rect, type Rect } from './rect.ts'
+import { rectangleFromSize, type Rectangle } from './rectangle.ts'
 
 /** Floating-point roundoff of geometry a producer retains exactly. */
 export const PRODUCER_ROUNDOFF = 1e-6
@@ -16,7 +16,7 @@ export const RENDERED_ROUNDING = 0.5
  * whose height is not guaranteed), or the box's centre (plot marks). */
 export type ContainmentAxes = 'both' | 'x' | 'center'
 
-export function frameContains(frame: Rect, box: Rect, slack: number, axes: ContainmentAxes = 'both'): boolean {
+export function frameContains(frame: Rectangle, box: Rectangle, slack: number, axes: ContainmentAxes = 'both'): boolean {
   if (axes === 'center') {
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2
     return cx >= frame.x - slack && cx <= frame.right + slack && cy >= frame.y - slack && cy <= frame.bottom + slack
@@ -26,13 +26,13 @@ export function frameContains(frame: Rect, box: Rect, slack: number, axes: Conta
 }
 
 /** A positioned rect (width/height) as a frame box. */
-export const sizedBox = (box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Rect =>
-  rect(box.x, box.y, box.width, box.height)
+export const rectangleFromBox = (box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Rectangle =>
+  rectangleFromSize(box.x, box.y, box.width, box.height)
 
 /** Whether the run from (ax, ay) to (bx, by) passes through the open interior
  * of `box` shrunk by `inset` on every side. Touching or running along the
  * outline does not count. Liang-Barsky clipping, so diagonal runs are exact. */
-export function segmentEntersBox(ax: number, ay: number, bx: number, by: number, box: Rect, inset = 0): boolean {
+export function segmentEntersBox(ax: number, ay: number, bx: number, by: number, box: Rectangle, inset = 0): boolean {
   let low = 0, high = 1
   for (const [start, delta, min, max] of [[ax, bx - ax, box.x + inset, box.right - inset], [ay, by - ay, box.y + inset, box.bottom - inset]] as const) {
     if (delta === 0) { if (start <= min || start >= max) return false; continue }

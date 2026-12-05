@@ -1,5 +1,5 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type { PositionedXYChart } from '../xychart/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { RenderedLayoutGroup, RenderedLayoutLabel, RenderedLayoutNode } from '../agent/types.ts'
@@ -16,7 +16,7 @@ export function projectXyChartPositioned({ positioned, options }: FamilyPosition
     if (!value) return
     let bounds = retainedLabelBounds(block, x, y, anchor)
     if (bounds && rotate) {
-      const rotated = rotateBoxBounds(rectFromEdges(bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h), { x, y }, rotate)
+      const rotated = rotateBoxBounds(rectangleFromEdges(bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h), { x, y }, rotate)
       bounds = labelRect({ x: rotated.x, y: rotated.y, width: rotated.right - rotated.x, height: rotated.bottom - rotated.y })
     }
     labels.push({ id, text: value, ...(bounds ? { bounds } : {}), container })

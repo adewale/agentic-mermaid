@@ -159,7 +159,9 @@ export function orthogonalRunsCross(a: Point, b: Point, c: Point, d: Point): boo
   return Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)
 }
 
-export function rectsOverlap(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }, pad = 0): boolean {
+/** The boxes overlap or are less than `pad` apart. With no pad this is strict
+ * interior overlap, like `rectanglesOverlap`, for boxes that store a size. */
+export function boxesWithinGap(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }, pad = 0): boolean {
   return a.x < b.x + b.width + pad && a.x + a.width + pad > b.x && a.y < b.y + b.height + pad && a.y + a.height + pad > b.y
 }
 

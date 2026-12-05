@@ -8,7 +8,7 @@ import { clearanceBoxes, routeClearanceFindings } from './layout-rubric.ts'
 import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute, type LabelPaintRect } from './layout/label-seat.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
-import type { Rect } from './shared/rect.ts'
+import type { Rectangle } from './shared/rectangle.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import type { Direction, MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
 import { graphEdgeTextBlock } from './graph-text.ts'
@@ -1698,7 +1698,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
     const shafts = labelShafts(positioned.edges, style, pay)
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
-    const foreignRouteContacts = function* (subject: PositionedEdge, rect: LabelPaintRect): Generator<{ edge: PositionedEdge; box: Rect } | true, undefined> {
+    const foreignRouteContacts = function* (subject: PositionedEdge, rect: LabelPaintRect): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
       for (const other of positioned.edges) {
         if (!pay(1)) return
         if (other === subject || other.style === 'invisible') continue
@@ -1716,7 +1716,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     }
     // A short legal interval can fall between the regular center-out samples.
     // Try the nearest written shaft boundaries while staying on the same route.
-    const slideBeside = (edge: PositionedEdge, rect: LabelPaintRect, contact: Rect, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
+    const slideBeside = (edge: PositionedEdge, rect: LabelPaintRect, contact: Rectangle, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
       if (edge.source === edge.target) return false
       const center = edge.labelPosition!, positions = new Map<PositionedEdge, Point>()
       const segments = orderedLabelSegments(edge, pay)
@@ -1727,7 +1727,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         const low = Math.min(seg.a[main], seg.b[main]), high = Math.max(seg.a[main], seg.b[main])
         const tolerance = rect.h / 2 - labelHaloPadding(edge, style) + 4
         if (center[main] < low || center[main] > high || Math.abs(center[cross] - seg.a[cross]) > tolerance) continue
-        const beside = (shaft: Rect, axis: 'x' | 'y'): number[] => {
+        const beside = (shaft: Rectangle, axis: 'x' | 'y'): number[] => {
           const half = (axis === 'y' ? rect.h : rect.w) / 2
           const left = (axis === 'y' ? shaft.y : shaft.x) - half - EPS, right = (axis === 'y' ? shaft.bottom : shaft.right) + half + EPS
           return Math.abs(left - center[axis]) <= Math.abs(right - center[axis]) ? [left, right] : [right, left]

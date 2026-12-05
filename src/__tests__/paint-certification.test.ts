@@ -25,7 +25,7 @@ import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const paintTemp = useTempDirs('am-paint-')
 
@@ -1240,10 +1240,10 @@ test('closed, bent and path connectors retain conservative painted bounds and ca
   // Width 1 and miter limit 4 retain a 2 px envelope. The quadratic's control
   // hull reaches y=20; sampled endpoint count never replaces its curve bound.
   const cases = [
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: rectFromEdges(8, 0, 92, 10) },
-    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 22) },
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 10) },
-    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 22) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: rectangleFromEdges(8, 0, 92, 10) },
+    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 10) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22) },
   ]
   for (const { geometry, closed, bounds } of cases) {
     const edge = marks.connector({ id: 'conservative', role: 'relationship', lineStyle: 'dashed', geometry, route: { closed },

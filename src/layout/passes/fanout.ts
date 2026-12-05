@@ -1,6 +1,6 @@
 import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, rectsOverlap } from '../geometry.ts'
+import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
 import { positionedEdgeForwardish, sameFlowLayer, nodeInsideGroups, flattenPositionedGroups, rectInsideGroup, expandGroupsForMainShift, moveKeepsGroupContainment, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
 import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels } from './bundled-labels.ts'
 import { hasConstructedBundleRoute, retainConstructedBundleRoutes } from '../bundle-routes.ts'
@@ -168,13 +168,13 @@ export function applySymmetricFanoutEmissions(
         // axis expansion below may enlarge a group, but never evict a member.
         if (!targetGroups.get(target.id)!.every(group => rectInsideGroup(target, group))) return false
         for (let j = i + 1; j < targets.length; j++) {
-          if (rectsOverlap(target, targets[j]!, 8)) return false
+          if (boxesWithinGap(target, targets[j]!, 8)) return false
         }
       }
       for (const target of targets) {
         for (const other of nodes) {
           if (targetIds.has(other.id)) continue
-          if (rectsOverlap(target, other, 8)) return false
+          if (boxesWithinGap(target, other, 8)) return false
         }
       }
       return true

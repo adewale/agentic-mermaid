@@ -1,4 +1,4 @@
-import { frameContains, PRODUCER_ROUNDOFF, sizedBox } from '../shared/frame-containment.ts'
+import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { eventModelingUnsupportedSyntaxWarnings } from './eventmodeling-body.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
@@ -1243,7 +1243,7 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
         for (const n of positioned.nodes) {
           if (!sg.nodeIds.includes(n.id)) continue
           // Never stricter than certification's own member check.
-          if (!frameContains(sizedBox(group), sizedBox(n), PRODUCER_ROUNDOFF)) warnings.push({ code: 'GROUP_BREACH', group: group.id, member: n.id })
+          if (!frameContains(rectangleFromBox(group), rectangleFromBox(n), PRODUCER_ROUNDOFF)) warnings.push({ code: 'GROUP_BREACH', group: group.id, member: n.id })
         }
       for (const c of group.children) visit(c)
     }

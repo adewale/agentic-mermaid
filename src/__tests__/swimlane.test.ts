@@ -15,11 +15,11 @@ import { layoutSwimlane, swimlanePartitions } from '../swimlane/layout.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { labelBoxAt } from '../layout/passes/bundled-labels.ts'
-import { rectsOverlap } from '../layout/geometry.ts'
+import { boxesWithinGap } from '../layout/geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { countEdgeCrossings } from '../layout-rubric.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const source = `swimlane-beta LR
 subgraph Customer[Customer 👩‍💻]
@@ -229,7 +229,7 @@ test('tasks in groups nested in a lane take steps on the shared axis, framed by 
       expect(members, `${direction} ${group.id}`).toEqual(group.id === 'Req' ? ['need'] : ['po', 'pay'])
       expect(group.x >= buyer.x && group.y >= buyer.y && group.x + group.width <= buyer.x + buyer.width && group.y + group.height <= buyer.y + buyer.height).toBe(true)
     }
-    expect(rectsOverlap(buyer.children[0]!, buyer.children[1]!, 0)).toBe(false)
+    expect(boxesWithinGap(buyer.children[0]!, buyer.children[1]!, 0)).toBe(false)
   }
 })
 
@@ -293,7 +293,7 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => acyclicOffici
     expect(band).toMatchObject(expected)
     expect(horizontal ? band.width : band.height).toBeLessThan(horizontal ? lane.width / 2 : lane.height / 2)
     expect(title.x >= band.x && title.x + title.width <= band.x + band.width && title.y >= band.y && title.y + title.height <= band.y + band.height).toBe(true)
-    for (const node of chart.nodes) expect(rectsOverlap(node, band, 0), `${node.id} on ${lane.id}'s title band`).toBe(false)
+    for (const node of chart.nodes) expect(boxesWithinGap(node, band, 0), `${node.id} on ${lane.id}'s title band`).toBe(false)
   }
   for (const edge of chart.edges) {
     const name = `${edge.source}->${edge.target}`
@@ -339,7 +339,7 @@ test.each((['LR', 'RL'] as const).flatMap(direction => ['default', 'accessible-h
     if (label?.kind !== 'text' || !label.block) throw new Error(`${lane.id}: missing painted title`)
     expect(label.transform).toEqual({ kind: 'rotate', angle: -90, cx: label.x, cy: label.y })
     expect(label.anchor).toBe('middle')
-    const painted = transformedBounds(rectFromEdges(label.x - label.block.width / 2, label.y - label.block.height / 2, label.x + label.block.width / 2, label.y + label.block.height / 2), label.transform)!
+    const painted = transformedBounds(rectangleFromEdges(label.x - label.block.width / 2, label.y - label.block.height / 2, label.x + label.block.width / 2, label.y + label.block.height / 2), label.transform)!
     ;[painted.x, painted.y, painted.right, painted.bottom].forEach((value, index) => expect(value).toBeCloseTo([title.x, title.y, title.x + title.width, title.y + title.height][index]!, 6))
   }
   // The long title needed wrapping, and wrapped between whole words; the
@@ -528,7 +528,7 @@ test.each([
     expect(edge.points.every(inside), `${edge.label} route inside its lanes`).toBe(true)
     const box = labelBoxAt(edge, edge.labelPosition!, style), other = pair.find(item => item !== edge)!
     expect(inside({ x: box.x, y: box.y }) && inside({ x: box.x + box.width, y: box.y + box.height }), `${edge.label} caption inside its lanes`).toBe(true)
-    expect(rectsOverlap(box, labelBoxAt(other, other.labelPosition!, style), 0), 'captions apart').toBe(false)
+    expect(boxesWithinGap(box, labelBoxAt(other, other.labelPosition!, style), 0), 'captions apart').toBe(false)
     for (let index = 1; index < other.points.length; index++) {
       const a = other.points[index - 1]!, b = other.points[index]!
       expect(Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height, `${other.label} runs through ${edge.label}`).toBe(false)
@@ -1137,7 +1137,7 @@ invoice --> request`
       if (header?.kind !== 'shape' || header.geometry.kind !== 'path' || label?.kind !== 'text' || !label.block) throw new Error(`${group.id}: missing painted header`)
       // The title as painted: its advance box at its anchor, turned with it.
       const start = label.anchor === 'middle' ? label.x - label.block.width / 2 : label.x
-      const turned = transformedBounds(rectFromEdges(start, label.y - label.block.height / 2, start + label.block.width, label.y + label.block.height / 2), label.transform)!
+      const turned = transformedBounds(rectangleFromEdges(start, label.y - label.block.height / 2, start + label.block.width, label.y + label.block.height / 2), label.transform)!
       const band = box(header.geometry.d), title = { x: turned.x, y: turned.y, width: turned.right - turned.x, height: turned.bottom - turned.y }
       // The band certification reads (retained headerHeight, or the side band
       // of a lane across a horizontal flow) is the painted band.

@@ -25,7 +25,7 @@ export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRect, pillRect } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
-import type { Rect } from './shared/rect.ts'
+import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
 
 // ============================================================================
@@ -365,7 +365,7 @@ function bandCorners(group: PositionedGroup, c: Corners): Corners {
 }
 
 /** The look's group radius, no larger than the lane or its band allows. */
-function clampedPoolRadius(group: PositionedGroup, band: Rect, radius: number): number {
+function clampedPoolRadius(group: PositionedGroup, band: Rectangle, radius: number): number {
   const bandDepth = group.sideHeader ? band.width : band.height
   return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
 }
@@ -386,7 +386,7 @@ function cornerRoundedRectPath(x: number, y: number, width: number, height: numb
 /** A pool lane's outline: its leading edge and sides, its far edge only where
  *  no later lane draws it as their shared divider, and its title band's inner
  *  edge. The pool's outer corners it holds are rounded by `r`. */
-function poolLaneOutline(group: PositionedGroup, band: Rect, r: number, c: Corners): string {
+function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: Corners): string {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
   const open = group.poolLane?.openSide
   const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0

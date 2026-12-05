@@ -31,7 +31,7 @@ import { renderedPaintCertification } from '../scene/paint-certification.ts'
 import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode, RenderedLayoutEdge } from './types.ts'
 import { luminanceContrastRatio, srgbRelativeLuminance, tryParseCssColor } from '../shared/color-math.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
-import { rect, type Rect } from '../shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { countPolylineCrossings, measureRouteContacts, type RouteContacts } from '../shared/edge-crossings.ts'
 import { measureRenderedLabelConflicts, type LabelConflictCounts } from '../layout/label-conflicts.ts'
 import { countOpposingRouteOverlaps, countParallelRouteOverlaps, routeClearanceFindings } from '../layout-rubric.ts'
@@ -359,10 +359,10 @@ export function checkQuality(
 
 // ---- spacing / density / contrast ----------------------------------------
 
-interface SpacingItem { node: RenderedLayoutNode; box: Rect }
-interface SpacingTree { box: Rect; items?: SpacingItem[]; left?: SpacingTree; right?: SpacingTree }
+interface SpacingItem { node: RenderedLayoutNode; box: Rectangle }
+interface SpacingTree { box: Rectangle; items?: SpacingItem[]; left?: SpacingTree; right?: SpacingTree }
 
-function unionBoxes(items: readonly SpacingItem[]): Rect {
+function unionBoxes(items: readonly SpacingItem[]): Rectangle {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -373,7 +373,7 @@ function unionBoxes(items: readonly SpacingItem[]): Rect {
     maxX = Math.max(maxX, item.box.right)
     maxY = Math.max(maxY, item.box.bottom)
   }
-  return rect(minX, minY, maxX - minX, maxY - minY)
+  return rectangleFromSize(minX, minY, maxX - minX, maxY - minY)
 }
 
 function buildSpacingTree(items: SpacingItem[]): SpacingTree {
@@ -575,21 +575,21 @@ function measureWhitespaceBalance(layout: RenderedLayout): number {
 
 type Point = [number, number]
 
-function nodeBox(n: RenderedLayoutNode): Rect {
-  return rect(n.x, n.y, n.w, n.h)
+function nodeBox(n: RenderedLayoutNode): Rectangle {
+  return rectangleFromSize(n.x, n.y, n.w, n.h)
 }
 
-function rectDistance(a: Rect, b: Rect): number {
+function rectDistance(a: Rectangle, b: Rectangle): number {
   const dx = Math.max(0, Math.max(a.x - b.right, b.x - a.right))
   const dy = Math.max(0, Math.max(a.y - b.bottom, b.y - a.bottom))
   return Math.hypot(dx, dy)
 }
 
-function pointInRect(p: Point, r: Rect): boolean {
+function pointInRect(p: Point, r: Rectangle): boolean {
   return p[0] >= r.x && p[0] <= r.right && p[1] >= r.y && p[1] <= r.bottom
 }
 
-function pointToRectDistance(p: Point, r: Rect): number {
+function pointToRectDistance(p: Point, r: Rectangle): number {
   const dx = Math.max(0, Math.max(r.x - p[0], p[0] - r.right))
   const dy = Math.max(0, Math.max(r.y - p[1], p[1] - r.bottom))
   return Math.hypot(dx, dy)
@@ -625,7 +625,7 @@ function segmentsIntersectInclusive(a: Point, b: Point, c: Point, d: Point): boo
   return (o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0)
 }
 
-function segmentIntersectsRect(a: Point, b: Point, r: Rect): boolean {
+function segmentIntersectsRect(a: Point, b: Point, r: Rectangle): boolean {
   if (pointInRect(a, r) || pointInRect(b, r)) return true
 
   const topLeft: Point = [r.x, r.y]
@@ -638,7 +638,7 @@ function segmentIntersectsRect(a: Point, b: Point, r: Rect): boolean {
     segmentsIntersectInclusive(a, b, bottomLeft, topLeft)
 }
 
-function rectToSegmentDistance(r: Rect, a: Point, b: Point): number {
+function rectToSegmentDistance(r: Rectangle, a: Point, b: Point): number {
   if (segmentIntersectsRect(a, b, r)) return 0
 
   const corners: Point[] = [
@@ -658,7 +658,7 @@ function measureLabelEdgeProximity(layout: RenderedLayout): number {
   let min = Infinity
   const labels = layout.edges
     .filter((e): e is RenderedLayoutEdge & { label: NonNullable<RenderedLayoutEdge['label']> & { bounds: RenderedLabelBounds } } => e.label?.bounds !== undefined)
-    .map(e => ({ edge: e, box: rect(e.label.bounds.x, e.label.bounds.y, e.label.bounds.w, e.label.bounds.h) }))
+    .map(e => ({ edge: e, box: rectangleFromSize(e.label.bounds.x, e.label.bounds.y, e.label.bounds.w, e.label.bounds.h) }))
 
   for (const { edge, box } of labels) {
     for (const n of layout.nodes) {

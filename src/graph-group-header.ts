@@ -4,7 +4,7 @@ import { resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import type { Point, PositionedGroup } from './types.ts'
 import { segmentEntersBox } from './shared/frame-containment.ts'
-import { rect, type Rect } from './shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 
 /** Painted header geometry of a graph group: the band the renderer fills
  * across the top of the frame and the start-anchored, vertically centred
@@ -14,19 +14,19 @@ import { rect, type Rect } from './shared/rect.ts'
  * coordinates: for a turned title, the block's height wide and its width
  * tall. Renderer, certification and family routers read these rects, so the
  * reserved header is the header that is drawn. */
-export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: Rect; title: Rect; angle: 0 | -90 } {
+export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
   const block = group.labelBlock ?? graphTextBlock(resolveLabelContent(group.label, group.labelContent), style, 'group')
   const side = group.sideHeader
   if (side) {
-    const band = rect(side.side === 'right' ? group.x + group.width - side.width : group.x, group.y, side.width, group.height ?? 0)
-    return { block, band, angle: -90, title: rect(band.x + band.width / 2 - block.height / 2, band.y + band.height / 2 - block.width / 2, block.height, block.width) }
+    const band = rectangleFromSize(side.side === 'right' ? group.x + group.width - side.width : group.x, group.y, side.width, group.height ?? 0)
+    return { block, band, angle: -90, title: rectangleFromSize(band.x + band.width / 2 - block.height / 2, band.y + band.height / 2 - block.width / 2, block.height, block.width) }
   }
   const height = group.headerHeight ?? style.groupHeaderFontSize + 16 + block.height - block.lineHeight
   return {
     block,
     angle: 0,
-    band: rect(group.x, group.y, group.width, height),
-    title: rect(group.x + style.groupLabelPaddingX, group.y + height / 2 - block.height / 2, block.width, block.height),
+    band: rectangleFromSize(group.x, group.y, group.width, height),
+    title: rectangleFromSize(group.x + style.groupLabelPaddingX, group.y + height / 2 - block.height / 2, block.width, block.height),
   }
 }
 
@@ -73,6 +73,6 @@ export function routeBreaksHeader(points: readonly Point[], group: Pick<Position
  * reads this; routeBreaksHeader applies it to every run of a route. */
 export function runBreaksHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, height: number, start: Point, end: Point, a: Point, b: Point, style: object): boolean {
   if (!(height > 0) || !(group.width > 0)) return false
-  if (!segmentEntersBox(a.x, a.y, b.x, b.y, rect(group.x, group.y, group.width, height))) return false
+  if (!segmentEntersBox(a.x, a.y, b.x, b.y, rectangleFromSize(group.x, group.y, group.width, height))) return false
   return a.x !== b.x || !crossesHeaderBesideTitle({ ...group, headerHeight: height }, start, end, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)
 }

@@ -5,7 +5,7 @@ import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
 import type { Point2D } from '../shared/transformed-bounds.ts'
-import type { Rect } from '../shared/rect.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -16,7 +16,7 @@ export interface ScenePaintPrimitive {
   readonly ancestors: readonly SceneOwner[]
   readonly order: number
   readonly coverage: 'measured' | 'unmeasured' | 'non-painting'
-  readonly bounds?: Rect
+  readonly bounds?: Rectangle
   readonly reason?: string
   readonly visibility?: 'conditional'
   /** Opacity the enclosing groups composite this primitive with, when below 1. */
@@ -79,7 +79,7 @@ export function scenePrimitiveSource(primitive: ScenePaintGeometry): SceneNode |
   return sources.get(primitive)
 }
 
-function finite(box: Rect): boolean {
+function finite(box: Rectangle): boolean {
   return [box.x, box.right, box.y, box.bottom].every(Number.isFinite) && box.x <= box.right && box.y <= box.bottom
 }
 

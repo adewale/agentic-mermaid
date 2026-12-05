@@ -19,7 +19,7 @@ import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registr
 import { messageLabelOcclusion, type VisibleSpan } from './label-occlusion.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 
 // ============================================================================
@@ -244,7 +244,7 @@ export function lowerSequenceDrawing<T>(
  * box's edge (a fragment wider than the box starts its labels outside it). */
 interface SurfaceText { ink: string; halo?: string }
 /** The box a label's glyphs cover and the point (cx, cy) they center on. */
-interface TextArea { cx: number; cy: number; box: Rect }
+interface TextArea { cx: number; cy: number; box: Rectangle }
 type SurfaceInk = (area: TextArea, ink: string) => SurfaceText
 
 /** Paint for a SurfaceText halo, or nothing when the text needs none. */
@@ -257,7 +257,7 @@ function haloPaint(paint: SurfaceText): { stroke?: string; strokeWidth?: string;
 function areaFromBounds(bounds: SequenceBounds): TextArea {
   const cx = bounds.x + bounds.width / 2
   const cy = bounds.y + bounds.height / 2
-  return { cx, cy, box: rectFromEdges(cx - bounds.width / 2, cy - bounds.height / 2, cx + bounds.width / 2, cy + bounds.height / 2) }
+  return { cx, cy, box: rectangleFromEdges(cx - bounds.width / 2, cy - bounds.height / 2, cx + bounds.width / 2, cy + bounds.height / 2) }
 }
 
 function surfaceInk(
@@ -290,10 +290,10 @@ function surfaceInk(
     // A rect is a colored band whose edge a label can overhang, like a box.
     surfaces.push({ x: block.x, y: block.y, width: block.width, height: block.height, hex: toHex(...rgb), authored: block.type === 'rect' })
   }
-  const overlaps = (surface: Surface, area: Rect) =>
+  const overlaps = (surface: Surface, area: Rectangle) =>
     area.x < surface.x + surface.width && area.right > surface.x
     && area.y < surface.y + surface.height && area.bottom > surface.y
-  const within = (surface: Surface, area: Rect) =>
+  const within = (surface: Surface, area: Rectangle) =>
     contains(surface, area.x, area.y) && contains(surface, area.right, area.bottom)
   return (area, ink) => {
     const index = surfaces.findLastIndex(surface => contains(surface, area.cx, area.cy))

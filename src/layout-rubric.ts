@@ -30,7 +30,7 @@ import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
-import { rectFromEdges, type Rect } from './shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from './shared/rectangle.ts'
 
 /**
  * Evidence-based impact rank for a violation, mirroring the QualityBounds
@@ -187,16 +187,16 @@ function vertex(index: number, x: number, y: number): void { polygonXs[index] = 
 /** A route's bounds. segmentThroughShape is false whenever a segment's box
  * misses the node's box, and every segment lies inside its route's bounds, so
  * a scan may skip a node the whole route misses without changing any result. */
-export function routeBounds(points: readonly Point[]): Rect {
+export function routeBounds(points: readonly Point[]): Rectangle {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const point of points) {
     minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x)
     minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y)
   }
-  return rectFromEdges(minX, minY, maxX, maxY)
+  return rectangleFromEdges(minX, minY, maxX, maxY)
 }
 /** True only when no segment of the route can pass through the node (NaN never skips). */
-export function routeMissesShapeBox(bounds: Rect, node: PositionedNode): boolean {
+export function routeMissesShapeBox(bounds: Rectangle, node: PositionedNode): boolean {
   return bounds.right <= node.x || bounds.x >= node.x + node.width || bounds.bottom <= node.y || bounds.y >= node.y + node.height
 }
 

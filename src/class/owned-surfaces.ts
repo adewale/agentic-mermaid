@@ -15,9 +15,9 @@ import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { classTextBlock } from './layout.ts'
-import { rect, rectFromEdges, type Rect } from '../shared/rect.ts'
-/** A card, note, header or Rect, read by its size fields only. */
-type Sized = Pick<Rect, 'x' | 'y' | 'width' | 'height'>
+import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+/** A card, note, header or Rectangle, read by its size fields only. */
+type Sized = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
 const emitted = (v: number): number => {
   if (!Number.isFinite(v)) throw new LayoutCertificationError([{ strategy: 'class-owned-surfaces', violations: ['Nonfinite retained Class geometry'] }])
   return Number(formatSvgNumber(v))
@@ -68,9 +68,9 @@ export function addClassSvgNumbers(a: number, b: number): number | undefined {
   return Number.isFinite(value) && compareClassSvgSum(value, a, b) === 0 ? value : undefined
 }
 
-const emittedBox = (b: Sized): Rect => {
+const emittedBox = (b: Sized): Rectangle => {
   if (b.width < 0 || b.height < 0 || !Number.isFinite(b.x + b.width) || !Number.isFinite(b.y + b.height)) throw new LayoutCertificationError([{ strategy: 'class-owned-surfaces', violations: ['Invalid retained Class surface'] }])
-  return rect(emitted(b.x), emitted(b.y), emitted(b.width), emitted(b.height))
+  return rectangleFromSize(emitted(b.x), emitted(b.y), emitted(b.width), emitted(b.height))
 }
 const overlaps = (left: Sized, right: Sized) => {
   const a = emittedBox(left),
@@ -97,12 +97,12 @@ function routeBreaksNamespaceHeader(ns: PositionedClassNamespace, header: Sized,
 }
 const HEADER_DETOUR_GAP = 4
 const HEADER_ESCAPE_GAP = 8
-const expanded = (b: Sized, d: number): Rect => rect(b.x - d, b.y - d, b.width + 2 * d, b.height + 2 * d)
+const expanded = (b: Sized, d: number): Rectangle => rectangleFromSize(b.x - d, b.y - d, b.width + 2 * d, b.height + 2 * d)
 /** Exact open-rectangle clipping, including diagonal note connectors. */
 export function classSegmentEntersBox(a: Point, b: Point, r: Sized): boolean {
   return writtenSegmentEntersBox(emittedPoint(a), emittedPoint(b), emittedBox(r))
 }
-function writtenSegmentEntersBox(a: Point, b: Point, r: Rect, parts?: Map<number, WrittenDecimalParts>): boolean {
+function writtenSegmentEntersBox(a: Point, b: Point, r: Rectangle, parts?: Map<number, WrittenDecimalParts>): boolean {
   if (!(r.width > 0 && r.height > 0)) return false
   let low = 0,
     high = 1
@@ -150,12 +150,12 @@ interface WrittenClassRoundedBox {
   source: Sized
   inflation?: number
   radius: number
-  emitted?: Rect
+  emitted?: Rectangle
   rx?: number
   ry?: number
-  unrounded?: Rect
-  firstStrip?: Rect
-  secondStrip?: Rect
+  unrounded?: Rectangle
+  firstStrip?: Rectangle
+  secondStrip?: Rectangle
   left?: number
   right?: number
   top?: number
@@ -228,7 +228,7 @@ function convexOverlap(left: readonly Point[], right: readonly Point[], charge?:
   }
   return axes.length > 0
 }
-function polygonBox(points: readonly Point[], r: Rect, charge?: () => void): boolean {
+function polygonBox(points: readonly Point[], r: Rectangle, charge?: () => void): boolean {
   if (r.width <= 0 || r.height <= 0) return false
   return convexOverlap(
     points,
@@ -349,25 +349,25 @@ function classMarkerEntersNote(pieces: readonly ClassMarkerPiece[], note: Sized)
       }
   return false
 }
-function ellipseBox(cx: number, cy: number, radius: number, r: Rect): boolean {
+function ellipseBox(cx: number, cy: number, radius: number, r: Rectangle): boolean {
   if (radius <= 0 || r.width <= 0 || r.height <= 0) return false
   const dx = cx - Math.max(r.x, Math.min(r.x + r.width, cx)),
     dy = cy - Math.max(r.y, Math.min(r.y + r.height, cy))
   return dx * dx + dy * dy < radius * radius
 }
-export function classRelationshipPaintBoxes(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, includeMarkers = true, charge?: () => void, includeText = true): { box: Rect; edge: number; kind: 'label' | 'cardinality' | 'marker'; endpoint?: 'from' | 'to'; pieces?: ClassMarkerPiece[] }[] {
-  const result: { box: Rect; edge: number; kind: 'label' | 'cardinality' | 'marker'; endpoint?: 'from' | 'to'; pieces?: ClassMarkerPiece[] }[] = [],
+export function classRelationshipPaintBoxes(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, includeMarkers = true, charge?: () => void, includeText = true): { box: Rectangle; edge: number; kind: 'label' | 'cardinality' | 'marker'; endpoint?: 'from' | 'to'; pieces?: ClassMarkerPiece[] }[] {
+  const result: { box: Rectangle; edge: number; kind: 'label' | 'cardinality' | 'marker'; endpoint?: 'from' | 'to'; pieces?: ClassMarkerPiece[] }[] = [],
     resources = includeMarkers ? classMarkerResources(style) : [],
     halo = RELATION_LABEL_HALO_WIDTH / 2
   diagram.relationships.forEach((rel, edge) => {
     charge?.()
     const caption = classCaptionAnchor(rel)
-    if (includeText && rel.label && caption && rel.labelBlock?.text) result.push({ edge, kind: 'label', box: rect(caption.x - rel.labelBlock.width / 2 - halo, caption.y - RELATION_LABEL_OFFSET_Y - rel.labelBlock.height / 2 - halo, rel.labelBlock.width + 2 * halo, rel.labelBlock.height + 2 * halo) })
+    if (includeText && rel.label && caption && rel.labelBlock?.text) result.push({ edge, kind: 'label', box: rectangleFromSize(caption.x - rel.labelBlock.width / 2 - halo, caption.y - RELATION_LABEL_OFFSET_Y - rel.labelBlock.height / 2 - halo, rel.labelBlock.width + 2 * halo, rel.labelBlock.height + 2 * halo) })
     for (const side of ['from', 'to'] as const) {
       charge?.()
       const block = rel[`${side}CardinalityBlock`],
         p = classCardinalityAnchor(rel, side)
-      if (includeText && block?.text && p) result.push({ edge, kind: 'cardinality', box: rect(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo) })
+      if (includeText && block?.text && p) result.push({ edge, kind: 'cardinality', box: rectangleFromSize(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo) })
     }
     if (!includeMarkers) return
     const startId = rel.markerAt === 'from' || rel.markerAt === 'both' ? getMarkerDefId(rel.fromType ?? rel.type) : null,
@@ -432,7 +432,7 @@ export function classRelationshipPaintBoxes(diagram: PositionedClassDiagram, sty
             y1 = Math.max(y1, p.y)
           }
       }
-      result.push({ edge, kind: 'marker', endpoint: start ? 'from' : 'to', pieces, box: rect(x0, y0, x1 - x0, y1 - y0) })
+      result.push({ edge, kind: 'marker', endpoint: start ? 'from' : 'to', pieces, box: rectangleFromSize(x0, y0, x1 - x0, y1 - y0) })
     }
   })
   return result
@@ -466,7 +466,7 @@ function simpleClassRoute(route: readonly Point[]): boolean {
 }
 /** Candidate points are already canonical header coordinates. Full-width
  * expansion covers every butt strip; unknown arithmetic keeps exact checks. */
-function headerMarkerSupport(points: readonly Point[], width: number, pay: () => void): Rect | undefined {
+function headerMarkerSupport(points: readonly Point[], width: number, pay: () => void): Rectangle | undefined {
   pay()
   if (!(width > 0) || !Number.isFinite(width)) return undefined
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -479,9 +479,9 @@ function headerMarkerSupport(points: readonly Point[], width: number, pay: () =>
   x0 -= width; y0 -= width; x1 += width; y1 += width
   if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return undefined
   for (let i = 0; i < 5; i++) pay()
-  return rectFromEdges(x0, y0, x1, y1)
+  return rectangleFromEdges(x0, y0, x1, y1)
 }
-function headerMarkerMayMeet(support: Rect | undefined, box: Rect, pay: () => void): boolean {
+function headerMarkerMayMeet(support: Rectangle | undefined, box: Rectangle, pay: () => void): boolean {
   pay()
   if (!support || !(box.width >= 0 && box.height >= 0)) return true
   const x1 = box.x + box.width, y1 = box.y + box.height,
@@ -551,21 +551,21 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
   const headers = diagram.namespaces.map(ns => { pay(); return expanded({ x: ns.x, y: ns.y, width: ns.width, height: ns.headerHeight }, style.lineWidth / 2) }),
     paint = classRelationshipPaintBoxes(diagram, style, true, pay, false),
     cards = diagram.classes.filter(c => { pay(); return !c.isInterface }),
-    furniture: Rect[] = []
+    furniture: Rectangle[] = []
   // includeText=false above already supplies the stable marker-only roster.
   const markers = paint
   let titleFloor = 0
   for (const node of diagram.classes) {
     pay()
     if (!node.isInterface) continue
-    if (node.interfaceBox) furniture.push(rect(node.interfaceBox.x, node.interfaceBox.y, node.interfaceBox.width, node.interfaceBox.height))
+    if (node.interfaceBox) furniture.push(rectangleFromSize(node.interfaceBox.x, node.interfaceBox.y, node.interfaceBox.width, node.interfaceBox.height))
     const block = node.labelBlock
-    if (block) furniture.push(rect(node.x + (node.width - block.width) / 2, node.y + node.headerHeight / 2 - block.height / 2, block.width, block.height))
+    if (block) furniture.push(rectangleFromSize(node.x + (node.width - block.width) / 2, node.y + node.headerHeight / 2 - block.height / 2, block.width, block.height))
   }
   if (diagram.title) {
     pay()
     const title=diagram.title,block=title.block??diagramTitleBand(title.text,style)?.block
-    if(block){furniture.push(rect(title.x-block.width/2,title.y-block.height/2,block.width,block.height));titleFloor=title.y+block.height/2+style.lineWidth/2}
+    if(block){furniture.push(rectangleFromSize(title.x-block.width/2,title.y-block.height/2,block.width,block.height));titleFloor=title.y+block.height/2+style.lineWidth/2}
   }
   // Relationship annotations and unauthored notes are finalized AFTER routes.
   // They cannot veto immutable geometry using stale, initially unsafe seats.

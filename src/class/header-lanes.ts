@@ -5,10 +5,10 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import type { Point } from '../types.ts'
 import type { PositionedClassDiagram, PositionedClassRelationship } from './types.ts'
 import { classRelationshipLineStyle } from './parser.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 type Charge = () => boolean
-type Piece = { owner: number; kind: 'strip' | 'join' | 'curve'; segment: number; box: Rect; axis: 'x' | 'y' }
+type Piece = { owner: number; kind: 'strip' | 'join' | 'curve'; segment: number; box: Rectangle; axis: 'x' | 'y' }
 type Entry = { key: number; piece: Piece }
 type Route = { from: string; to: string; dashed: boolean; raw: Point[]; points: Point[] }
 export interface ClassHeaderPeerContext {
@@ -93,9 +93,9 @@ const written = (v: number): number => Number(formatSvgNumber(v))
 const tick = (charge: Charge): void => {
   if (!charge()) throw new LayoutCertificationError([{ strategy: 'class-header-lanes', violations: ['Class header carrier proof work limit'] }])
 }
-// Not rectsOverlap: join boxes can have zero width, and this form never
+// Not rectanglesOverlap: join boxes can have zero width, and this form never
 // counts a degenerate box as overlapping.
-const intersects = (a: Rect, b: Rect): boolean => Math.max(a.x, b.x) < Math.min(a.right, b.right) && Math.max(a.y, b.y) < Math.min(a.bottom, b.bottom)
+const intersects = (a: Rectangle, b: Rectangle): boolean => Math.max(a.x, b.x) < Math.min(a.right, b.right) && Math.max(a.y, b.y) < Math.min(a.bottom, b.bottom)
 const same = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y
 function primitives(points: readonly Point[], owner: number, half: number, radius: number, charge: Charge, raw: readonly Point[] = points): Piece[] | undefined {
   const pieces: Piece[] = []
@@ -103,7 +103,7 @@ function primitives(points: readonly Point[], owner: number, half: number, radiu
     tick(charge)
     const a = points[i - 1]!, b = points[i]!
     if (same(a, b) || a.x !== b.x && a.y !== b.y) return undefined
-    if (half > 0) pieces.push({ owner, kind: 'strip', segment: i - 1, axis: a.y === b.y ? 'x' : 'y', box: a.y === b.y ? rectFromEdges(Math.min(a.x, b.x), a.y - half, Math.max(a.x, b.x), a.y + half) : rectFromEdges(a.x - half, Math.min(a.y, b.y), a.x + half, Math.max(a.y, b.y)) })
+    if (half > 0) pieces.push({ owner, kind: 'strip', segment: i - 1, axis: a.y === b.y ? 'x' : 'y', box: a.y === b.y ? rectangleFromEdges(Math.min(a.x, b.x), a.y - half, Math.max(a.x, b.x), a.y + half) : rectangleFromEdges(a.x - half, Math.min(a.y, b.y), a.x + half, Math.max(a.y, b.y)) })
     if (i + 1 === points.length) continue
     const c = points[i + 1]!, ux = Math.sign(b.x - a.x), uy = Math.sign(b.y - a.y), vx = Math.sign(c.x - b.x), vy = Math.sign(c.y - b.y), turn = ux * vy - uy * vx
     if (!turn || half <= 0) continue
@@ -114,11 +114,11 @@ function primitives(points: readonly Point[], owner: number, half: number, radiu
       const before = { x: written(rb.x + (ra.x - rb.x) * (r / previousLength)), y: written(rb.y + (ra.y - rb.y) * (r / previousLength)) }, after = { x: written(rb.x + (rc.x - rb.x) * (r / nextLength)), y: written(rb.y + (rc.y - rb.y) * (r / nextLength)) }
       // The actual quadratic and its stroke stay in this expanded control hull.
       // An overlapping hull is unproved, not a claim of curved ink collision.
-      pieces.push({ owner, kind: 'curve', segment: i - 1, axis: 'x', box: rectFromEdges(Math.min(before.x, b.x, after.x) - half, Math.min(before.y, b.y, after.y) - half, Math.max(before.x, b.x, after.x) + half, Math.max(before.y, b.y, after.y) + half) })
+      pieces.push({ owner, kind: 'curve', segment: i - 1, axis: 'x', box: rectangleFromEdges(Math.min(before.x, b.x, after.x) - half, Math.min(before.y, b.y, after.y) - half, Math.max(before.x, b.x, after.x) + half, Math.max(before.y, b.y, after.y) + half) })
     } else {
       const side = turn > 0 ? -1 : 1, dx = (-uy * side + -vy * side) * half, dy = (ux * side + vx * side) * half
       // A cardinal default miter is exactly the outer quarter-square.
-      pieces.push({ owner, kind: 'join', segment: i - 1, axis: 'x', box: rectFromEdges(Math.min(b.x, b.x + dx), Math.min(b.y, b.y + dy), Math.max(b.x, b.x + dx), Math.max(b.y, b.y + dy)) })
+      pieces.push({ owner, kind: 'join', segment: i - 1, axis: 'x', box: rectangleFromEdges(Math.min(b.x, b.x + dx), Math.min(b.y, b.y + dy), Math.max(b.x, b.x + dx), Math.max(b.y, b.y + dy)) })
     }
   }
   return pieces
@@ -179,7 +179,7 @@ function proper(a: Point, b: Point, c: Point, d: Point): boolean {
 }
 /** The existing route-contact contract permits an authored common physical
  * endpoint, not a positive collinear shared stem or whole-path reuse. */
-function sharedTerminalContact(box: Rect, a: Route, b: Route, p: Piece, q: Piece, half: number, charge: Charge): boolean {
+function sharedTerminalContact(box: Rectangle, a: Route, b: Route, p: Piece, q: Piece, half: number, charge: Charge): boolean {
   if (p.kind !== 'strip' || q.kind !== 'strip' || p.axis === q.axis) return false
   for (const afrom of [true, false]) for (const bfrom of [true, false]) {
     tick(charge)
@@ -362,7 +362,7 @@ function peerClearInContext(own: Route, owner: number, c: ClassHeaderPeerContext
       tick(charge)
       if (proper(own.points[p.segment]!, own.points[p.segment + 1]!, peer.points[q.segment]!, peer.points[q.segment + 1]!)) continue
     }
-    const intersection = rectFromEdges(Math.max(p.box.x, q.box.x), Math.max(p.box.y, q.box.y), Math.min(p.box.right, q.box.right), Math.min(p.box.bottom, q.box.bottom))
+    const intersection = rectangleFromEdges(Math.max(p.box.x, q.box.x), Math.max(p.box.y, q.box.y), Math.min(p.box.right, q.box.right), Math.min(p.box.bottom, q.box.bottom))
     if (!sharedTerminalContact(intersection, own, peer, p, q, c.half, charge)) return false
   }
   return true

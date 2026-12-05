@@ -1,5 +1,5 @@
 import { layoutTooltip } from '../shared/tooltip-layout.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatChartValue } from '../shared/chart-value-format.ts'
 import { pieTotal } from './semantics.ts'
 import type {
@@ -381,12 +381,12 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
 
   // Slice labels on the placed disk: one outside it keeps clear of the
   // title and the legend rows too.
-  const legendBoxes = legend.map(item => rectFromEdges(
+  const legendBoxes = legend.map(item => rectangleFromEdges(
     item.x, Math.min(item.y, item.textY - (item.block?.height ?? legendLineHeight) / 2),
     item.textX + item.textWidth, Math.max(item.y + item.swatchSize, item.textY + (item.block?.height ?? legendLineHeight) / 2),
   ))
-  const titleBox = titleBlock ? [rectFromEdges(width / 2 - titleWidth / 2, PIE.paddingY, width / 2 + titleWidth / 2, PIE.paddingY + titleBlockHeight)] : []
-  placeSliceLabels(labelPlan, slices, cx, cy, [...titleBox, ...legendBoxes], rectFromEdges(2, 2, width - 2, height - 2))
+  const titleBox = titleBlock ? [rectangleFromEdges(width / 2 - titleWidth / 2, PIE.paddingY, width / 2 + titleWidth / 2, PIE.paddingY + titleBlockHeight)] : []
+  placeSliceLabels(labelPlan, slices, cx, cy, [...titleBox, ...legendBoxes], rectangleFromEdges(2, 2, width - 2, height - 2))
   for (const slice of slices) if (slice.pctLabel) slice.pctLabel.block = preparePixelText(slice.pctLabel.text, { display: 'literal', fontSize: slice.pctLabel.fontSize, fontWeight: PIE.sliceLabelFontWeight })
 
   return {
@@ -414,14 +414,14 @@ function placePieChart(chart: PieChart, options: RenderOptions, visual: PieVisua
 // Slice label placement (single home for the small-slice policy)
 // ---------------------------------------------------------------------------
 
-const overlaps = (a: Rect, b: Rect): boolean =>
+const overlaps = (a: Rectangle, b: Rectangle): boolean =>
   Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1
 
-const pointBoxDistance = (x: number, y: number, box: Rect): number =>
+const pointBoxDistance = (x: number, y: number, box: Rectangle): number =>
   Math.hypot(Math.max(box.x - x, 0, x - box.right), Math.max(box.y - y, 0, y - box.bottom))
 
 /** Distance from the segment (ax, ay)-(bx, by) to a box; 0 when it enters it. */
-function segmentBoxDistance(ax: number, ay: number, bx: number, by: number, box: Rect): number {
+function segmentBoxDistance(ax: number, ay: number, bx: number, by: number, box: Rectangle): number {
   // Liang-Barsky: does the segment enter the box?
   let t0 = 0, t1 = 1
   const dx = bx - ax, dy = by - ay
@@ -445,7 +445,7 @@ function segmentBoxDistance(ax: number, ay: number, bx: number, by: number, box:
 /** Whether a label box lies inside its own wedge, `pad` clear of the rim, the
  * hole and both straight edges. A connected box inside the disk that touches
  * neither edge and whose centre is in the wedge lies wholly in the wedge. */
-function fitsWedge(box: Rect, cx: number, cy: number, start: number, end: number, inner: number, outer: number, pad: number): boolean {
+function fitsWedge(box: Rectangle, cx: number, cy: number, start: number, end: number, inner: number, outer: number, pad: number): boolean {
   const corners = [[box.x, box.y], [box.right, box.y], [box.right, box.bottom], [box.x, box.bottom]] as const
   if (corners.some(([x, y]) => Math.hypot(x - cx, y - cy) > outer - pad)) return false
   if (inner > 0 && pointBoxDistance(cx, cy, box) < inner + pad) return false
@@ -517,7 +517,7 @@ function planSliceLabels(slices: readonly SliceAngles[], radius: number, innerRa
   }
   // Largest-first admission; source order breaks ties deterministically.
   candidates.sort((a, b) => (b.fraction - a.fraction) || (a.index - b.index))
-  const placed: Rect[] = []
+  const placed: Rectangle[] = []
   const inside: Candidate[] = []
   const outside: Candidate[] = []
   for (const candidate of candidates) {
@@ -536,7 +536,7 @@ function planSliceLabels(slices: readonly SliceAngles[], radius: number, innerRa
   return { fontSize, boxHeight, rim, labels: [...inside, ...outside], band }
 }
 
-const labelBox = (x: number, y: number, halfWidth: number, height: number): Rect => rectFromEdges(x - halfWidth, y - height / 2, x + halfWidth, y + height / 2)
+const labelBox = (x: number, y: number, halfWidth: number, height: number): Rectangle => rectangleFromEdges(x - halfWidth, y - height / 2, x + halfWidth, y + height / 2)
 
 /** An outside label's centre, from the disk's centre: its box's near side
  * meets the mid-angle ray a leader's length past the rim, or `step` half
@@ -551,9 +551,9 @@ function outsideCentre(mid: number, halfWidth: number, boxHeight: number, rim: n
 /** Put the planned labels on the placed disk. An outside label keeps clear of
  * the canvas edge, the disk, the title, the legend and other labels and
  * leaders, trying farther spots on its ray before it is suppressed. */
-function placeSliceLabels(plan: SliceLabelPlan, slices: PositionedPieSlice[], cx: number, cy: number, obstacles: readonly Rect[], canvas: Rect): void {
+function placeSliceLabels(plan: SliceLabelPlan, slices: PositionedPieSlice[], cx: number, cy: number, obstacles: readonly Rectangle[], canvas: Rectangle): void {
   const { fontSize, boxHeight, rim } = plan
-  const placed: Rect[] = []
+  const placed: Rectangle[] = []
   const leaders: Array<readonly [number, number, number, number]> = []
   for (const candidate of plan.labels) {
     if (candidate.inside) {

@@ -5,7 +5,7 @@ import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { createMapping } from '../ascii/grid.ts'
 import { drawGraph } from '../ascii/draw.ts'
 import { allocatedGraphPort } from '../ascii/graph-capacity.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { certifyTerminalLayout } from '../ascii/terminal-certification.ts'
 import { measuredText, terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 
@@ -428,7 +428,7 @@ test('a blocked allocated group lead retains exterior marker meaning in its fail
   })
   createMapping(graph)
   const edge = graph.edges[0]!, group = edge.attachToSubgraph ?? edge.toSubgraph!
-  const port = allocatedGraphPort(edge, false, rectFromEdges(group.minX, group.minY, group.maxX, group.maxY))!, direction = edge.endDir
+  const port = allocatedGraphPort(edge, false, rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY))!, direction = edge.endDir
   graph.canvas.fill(port.x + direction.x - 1, port.y + direction.y - 1, 1, 1, { owner: { id: 'blocked-group-lead', kind: 'label' } })
   const document = drawGraph(graph), region = document.regions().find(region => region.id === 'edge#0:A->G')!
   expect(region.ports!.find(port => port.end === 'end')).toMatchObject({ nodeId: 'G', markerOffset: 1, markerProjection: `graph.${region.id}.route` })

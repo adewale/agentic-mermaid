@@ -53,7 +53,7 @@ import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { diagramTitleBand, FONT_SIZES, FONT_WEIGHTS, positionDiagramTitle, resolveRenderStyle, STROKE_WIDTHS, titleOnlyCanvas } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import type { Point, RenderOptions } from '../types.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassRelationship } from './types.ts'
 
 /** Layout constants for class diagrams */
@@ -555,13 +555,13 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
 /** Deterministically allocate endpoint text around routes. The renderer only
  * consumes these positions; overlap freedom is a layout invariant rather than
  * an SVG-time best effort. */
-function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, width: number, height: number, extraObstacles: readonly Rect[] = [], preserveExisting = false): void {
+function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, width: number, height: number, extraObstacles: readonly Rectangle[] = [], preserveExisting = false): void {
   if (!relationships.some(relationship => relationship.fromCardinality || relationship.toCardinality)) return
-  // Not rectsOverlap: a namespace band can have zero height, and this form
+  // Not rectanglesOverlap: a namespace band can have zero height, and this form
   // never counts a degenerate box as overlapping.
-  const strictIntersects = (a: Rect, b: Rect): boolean => Math.min(a.right, b.right) > Math.max(a.x, b.x) && Math.min(a.bottom, b.bottom) > Math.max(a.y, b.y)
-  const intersects = (a: Rect, b: Rect): boolean => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
-  const obstacles: Rect[] = classes.map(item => rectFromEdges(
+  const strictIntersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) > Math.max(a.x, b.x) && Math.min(a.bottom, b.bottom) > Math.max(a.y, b.y)
+  const intersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
+  const obstacles: Rectangle[] = classes.map(item => rectangleFromEdges(
     item.x - 1,
     item.y - 1,
     item.x + item.width + 1,
@@ -570,7 +570,7 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
   for (const relationship of relationships) {
     if (!relationship.label || !relationship.labelPosition) continue
     const metrics = classTextBlock(resolveLabelContent(relationship.label, relationship.labelContent), style, 'edge')
-    obstacles.push(rectFromEdges(
+    obstacles.push(rectangleFromEdges(
       relationship.labelPosition.x - metrics.width / 2 - 2,
       relationship.labelPosition.y - 8 - metrics.height / 2 - 2,
       relationship.labelPosition.x + metrics.width / 2 + 2,
@@ -582,17 +582,17 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
     const metrics = preparePixelText(text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
     const halfW = metrics.width / 2 + 2
     const halfH = metrics.height / 2 + 2
-    const accepted = (box: Rect): boolean => box.x >= 0 && box.y >= 0 && box.right <= width && box.bottom <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
+    const accepted = (box: Rectangle): boolean => box.x >= 0 && box.y >= 0 && box.right <= width && box.bottom <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
     if (preserveExisting && preferred) {
-      const box = rectFromEdges(preferred.x - halfW, preferred.y - halfH, preferred.x + halfW, preferred.y + halfH)
+      const box = rectangleFromEdges(preferred.x - halfW, preferred.y - halfH, preferred.x + halfW, preferred.y + halfH)
       if (accepted(box)) {
         obstacles.push(box)
         return preferred
       }
     }
-    const candidates: Array<{ point: Point; box: Rect }> = []
+    const candidates: Array<{ point: Point; box: Rectangle }> = []
     for (const point of classEndpointTextCandidates(endpoint, toward)) {
-      const box = rectFromEdges(point.x - halfW, point.y - halfH, point.x + halfW, point.y + halfH)
+      const box = rectangleFromEdges(point.x - halfW, point.y - halfH, point.x + halfW, point.y + halfH)
       candidates.push({ point, box })
       if (accepted(box)) {
         obstacles.push(box)
@@ -605,7 +605,7 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
     if (preserveExisting) throw new LayoutCertificationError([{ strategy: 'class-owned-cardinality', violations: ['No collision-free endpoint text seat in the existing bounded candidates'] }])
     const fallback = candidates.map(candidate => ({ ...candidate, collisions: obstacles.filter(obstacle => intersects(candidate.box, obstacle)).length })).sort((a, b) => a.collisions - b.collisions || a.point.y - b.point.y || a.point.x - b.point.x)[0] ?? {
       point: endpoint,
-      box: rectFromEdges(endpoint.x, endpoint.y, endpoint.x, endpoint.y),
+      box: rectangleFromEdges(endpoint.x, endpoint.y, endpoint.x, endpoint.y),
     }
     obstacles.push(fallback.box)
     return fallback.point
@@ -815,7 +815,7 @@ function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRe
   const seated = seatClassArrivalsBesideTitles(result, style)
   const changed = repairClassHeaderRoutes(result, style, inkWork,numeric)
   for (const ri of seated) changed.add(ri)
-  const extra = [...result.namespaces.map(ns => rectFromEdges(ns.x, ns.y, ns.x + ns.width, ns.y + ns.headerHeight)), ...result.notes.map(n => rectFromEdges(n.x, n.y, n.x + n.width, n.y + n.height))]
+  const extra = [...result.namespaces.map(ns => rectangleFromEdges(ns.x, ns.y, ns.x + ns.width, ns.y + ns.headerHeight)), ...result.notes.map(n => rectangleFromEdges(n.x, n.y, n.x + n.width, n.y + n.height))]
   if (result.relationships.some(rel => rel.markerAt !== 'none')) {
     const oldLeft = result.classes[0]?.x, oldTop = result.classes[0]?.y
     repairClassNoteSeats(result, style, CLS.padding, inkWork)

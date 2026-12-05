@@ -3,7 +3,7 @@ import { connectorMarkerPaintRegions } from '../scene/bounds.ts'
 import { connector } from '../scene/marks.ts'
 import { compareMarkerStrokeInk, MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, type MarkerPolygonProof, prepareMarkerPolygonInk } from '../scene/paint-certification.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
-import { rectFromEdges, rectsOverlap, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../theme.ts'
 import type { Point } from '../types.ts'
@@ -32,11 +32,11 @@ export function chargeClassMarkerAdmissionWork(ledger: ClassMarkerAdmissionWork)
 
 interface MarkerInk {
   readonly owner: string
-  readonly bounds: Rect
+  readonly bounds: Rectangle
   readonly proof: MarkerPolygonProof | undefined
 }
-const contains = (bounds: Rect, point: Readonly<Point>): boolean => bounds.x <= point.x && point.x <= bounds.right && bounds.y <= point.y && point.y <= bounds.bottom
-const overlaps = rectsOverlap
+const contains = (bounds: Rectangle, point: Readonly<Point>): boolean => bounds.x <= point.x && point.x <= bounds.right && bounds.y <= point.y && point.y <= bounds.bottom
+const overlaps = rectanglesOverlap
 
 /** Reject only a final, actual contrasting stroke-cover witness. Unsupported
  * geometry or exhausted proof work is left to final consumer uncertainty. */
@@ -109,14 +109,14 @@ export function assertClassMarkerMeaning(diagram: PositionedClassDiagram, style:
   // Every note and endpoint/central label is painted after the marker overlays.
   // Their envelopes can prevent a hard conclusion, never establish painted ink.
   if (diagram.relationships.some(rel => !!rel.label && !rel.labelPosition)) return
-  const laterArtwork: Rect[] = classRelationshipPaintBoxes(diagram, style, false).map(item => rectFromEdges(item.box.x, item.box.y, item.box.x + item.box.width, item.box.y + item.box.height))
+  const laterArtwork: Rectangle[] = classRelationshipPaintBoxes(diagram, style, false).map(item => rectangleFromEdges(item.box.x, item.box.y, item.box.x + item.box.width, item.box.y + item.box.height))
   for (const note of diagram.notes) {
     if (!work()) return
-    laterArtwork.push(rectFromEdges(note.x - 1, note.y - 1, note.x + note.width + 1, note.y + note.height + 1))
+    laterArtwork.push(rectangleFromEdges(note.x - 1, note.y - 1, note.x + note.width + 1, note.y + note.height + 1))
     if (note.targetX !== undefined && note.targetY !== undefined) {
       const x = note.noteX ?? note.x,
         y = note.noteY ?? note.y + note.height / 2
-      laterArtwork.push(rectFromEdges(Math.min(note.targetX, x) - 1, Math.min(note.targetY, y) - 1, Math.max(note.targetX, x) + 1, Math.max(note.targetY, y) + 1))
+      laterArtwork.push(rectangleFromEdges(Math.min(note.targetX, x) - 1, Math.min(note.targetY, y) - 1, Math.max(note.targetX, x) + 1, Math.max(note.targetY, y) + 1))
     }
   }
   for (let earlier = 0; earlier < markers.length; earlier++)

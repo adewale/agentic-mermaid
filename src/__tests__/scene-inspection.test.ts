@@ -9,7 +9,7 @@ import { validateSceneDoc } from '../scene/scene-validation.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { SceneDoc, SceneNode } from '../scene/ir.ts'
 import { sceneDocument } from '../shared/scene-document.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const scene = (parts: SceneNode[]): SceneDoc => ({ family: 'flowchart', transparent: false, width: 200, height: 100, colors: { bg: '#fff', fg: '#111' }, parts })
 
@@ -75,7 +75,7 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
   expect(repeatedSurface!.groupOpacity).toBe(0.5)
   expect(repeatedSurface!.visibility).toBeUndefined()
   expect(scenePrimitiveMatrix(surface!)).toEqual([-0.572, 0.474, 0.44600000000000006, 0.7230000000000001, 99987.296, 84.793])
-  expect(surface!.bounds).toEqual(rectFromEdges(99981.0478, 89.9971, 99991.2636, 101.25460000000001))
+  expect(surface!.bounds).toEqual(rectangleFromEdges(99981.0478, 89.9971, 99991.2636, 101.25460000000001))
   expect(drawing.paint.coverage).toEqual({ measured: 4, unmeasured: 0, nonPainting: 2, preparedText: 0, fallbackText: 2 })
 })
 
@@ -204,7 +204,7 @@ test('inline connector labels expose their actual retained text, owner, order an
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s strokes cannot enlarge visible paint', stroke => {
   const node = marks.shape({ id: 'filled', role: 'node', geometry: { kind: 'rect', x: 0, y: 0, width: 10, height: 20 }, paint: { fill: '#fff', stroke, strokeWidth: '1000' } })
-  expect(nodePaintBounds(node)).toEqual(rectFromEdges(0, 0, 10, 20))
+  expect(nodePaintBounds(node)).toEqual(rectangleFromEdges(0, 0, 10, 20))
 })
 
 

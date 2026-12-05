@@ -14,7 +14,7 @@ import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
-import { c4LabelRect, c4MarkerRects, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
+import { c4LabelRect, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
 import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
 
@@ -150,7 +150,7 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   }
   const paintBoxes = (): PositionedNode[] => [
     ...edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
-    ...edges.flatMap(edge => c4MarkerRects(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
+    ...edges.flatMap(edge => c4MarkerRectangles(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
   ]
   // The canvas fits what is drawn, a margin from every side and below the
   // title: the placement's outer allowance for routes round the outside is

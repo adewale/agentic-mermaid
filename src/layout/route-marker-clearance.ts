@@ -1,6 +1,6 @@
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
-import { inflateRect, rectFromEdges, type Rect } from '../shared/rect.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
@@ -25,7 +25,7 @@ function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull 
     const box = region.bounds
     if (!box) return { ...region, anchor }
     const radius = Math.max(...[box.x, box.right].flatMap(x => [box.y, box.bottom].map(y => Math.hypot(x - region.anchor.x, y - region.anchor.y))))
-    return { ...region, anchor, bounds: rectFromEdges(anchor.x - radius, anchor.y - radius, anchor.x + radius, anchor.y + radius) }
+    return { ...region, anchor, bounds: rectangleFromEdges(anchor.x - radius, anchor.y - radius, anchor.x + radius, anchor.y + radius) }
   })
   return { regions, points, directional }
 }
@@ -145,7 +145,7 @@ export function misleadingSharedArrivals(edges: readonly PositionedEdge[]): numb
 type MarkerView = ReturnType<typeof markerView>
 interface PeerView { peer: PositionedEdge; view: MarkerView; known: boolean; order: number }
 interface RetainedPeer extends PeerView { revision: RecordRevision }
-interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: Rect) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
+interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: Rectangle) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
 let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
@@ -173,9 +173,9 @@ export function ownsLayoutRouteInputs(peers: readonly PositionedEdge[], style: L
 
 // The broad phase must include the arithmetic uncertainty used by separated().
 // Expanding both operands by their own coordinate contribution is conservative.
-function markerQueryBounds(bounds: Rect): Rect | undefined {
+function markerQueryBounds(bounds: Rectangle): Rectangle | undefined {
   const error = (Math.abs(bounds.x) + Math.abs(bounds.right) + Math.abs(bounds.y) + Math.abs(bounds.bottom)) * 4e-10 + 4e-9
-  const expanded = inflateRect(bounds, error)
+  const expanded = inflateRectangle(bounds, error)
   return [expanded.x, expanded.y, expanded.right, expanded.bottom].every(Number.isFinite) ? expanded : undefined
 }
 
@@ -201,7 +201,7 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
   }
   retained.entries.length = peers.length
   if (changed || !retained.query) {
-    const bounded: Array<{ entry: PeerView; bounds: Rect }> = []
+    const bounded: Array<{ entry: PeerView; bounds: Rectangle }> = []
     retained.uncertain = []
     for (const entry of retained.entries) {
       if (!entry.known) { retained.uncertain.push(entry); continue }

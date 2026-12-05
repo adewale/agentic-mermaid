@@ -3,7 +3,7 @@ import type { Direction, Point, PositionedEdge, PositionedNode } from '../../typ
 import { ARROW_HEAD, FLOWCHART_DOTTED_DASH } from '../../styles.ts'
 import { graphEdgeTextBlock } from '../../graph-text.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { calculatePathMidpoint, layoutFlow, polylineLength, rectsOverlap } from '../geometry.ts'
+import { calculatePathMidpoint, layoutFlow, polylineLength, boxesWithinGap } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
 
 export function labelBoxAt(edge: PositionedEdge, center: Point, style: LabelMetricsStyle): { x: number; y: number; width: number; height: number } {
@@ -194,7 +194,7 @@ export function bundledLabelCandidates(edge: PositionedEdge, points: Point[], no
       for (const offset of offsets) {
         const point = { x: a.x + (b.x - a.x) * t + (vertical ? offset : 0), y: a.y + (b.y - a.y) * t + (vertical ? 0 : offset) }
         const box = labelBoxAt(edge, point, style)
-        if (nodes.some(node => rectsOverlap(box, node, 2))) continue
+        if (nodes.some(node => boxesWithinGap(box, node, 2))) continue
         if (!clearsTerminalMarkers(edge, points, i, point, box, style)) continue
         const fitsInsideSegment = labelFitsInsideSegment(box, point, a, b, gaps)
         const contained = vertical ? box.y >= Math.min(a.y, b.y) && box.y + box.height <= Math.max(a.y, b.y)
@@ -320,7 +320,7 @@ export function assignBundledFanoutLabels(
           return
         }
         for (const candidate of candidateSets[index]!) {
-          if (chosen.some(other => rectsOverlap(candidate.box, other.box, gap))) continue
+          if (chosen.some(other => boxesWithinGap(candidate.box, other.box, gap))) continue
           chosen.push(candidate)
           search(index + 1)
           chosen.pop()

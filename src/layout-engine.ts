@@ -25,7 +25,7 @@ import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './l
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
 import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, LayoutCertificationError, positionedGeometryFindings, retainSelection, withinLayoutPreferenceBudget } from './layout/certification.ts'
 import type { MarginInfo } from './layout/geometry.ts'
-import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, rectsOverlap } from './layout/geometry.ts'
+import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
 import { runPipeline } from './layout/pass.ts'
 import { finishPositionedGraph, ownedLabelContent } from './layout/positioned-values.ts'
@@ -41,7 +41,7 @@ import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clipEdgeToShape } from './shape-clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
-import { rect, type Rect } from './shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
@@ -1632,23 +1632,23 @@ function placeStateNotes(
 
   // Fixed-order obstacle set: nodes, groups, edge segments (inflated), edge
   // label pills. Placed notes are appended as they land.
-  const obstacles: Rect[] = []
-  for (const n of nodes) obstacles.push(rect(n.x, n.y, n.width, n.height))
-  for (const g of flatGroups) obstacles.push(rect(g.x, g.y, g.width, g.height))
+  const obstacles: Rectangle[] = []
+  for (const n of nodes) obstacles.push(rectangleFromSize(n.x, n.y, n.width, n.height))
+  for (const g of flatGroups) obstacles.push(rectangleFromSize(g.x, g.y, g.width, g.height))
   for (const e of edges) {
     if (e.style === 'invisible') continue
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      obstacles.push(rect(
+      obstacles.push(rectangleFromSize(
         Math.min(a.x, b.x) - 2, Math.min(a.y, b.y) - 2,
         Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
       ))
     }
     const pill = e.label ? labelRect(e, style) : null
-    if (pill) obstacles.push(rect(pill.x, pill.y, pill.w, pill.h))
+    if (pill) obstacles.push(rectangleFromSize(pill.x, pill.y, pill.w, pill.h))
   }
 
-  const intersects = (a: Rect, b: Rect): boolean =>
+  const intersects = (a: Rectangle, b: Rectangle): boolean =>
     a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
 
   const placed: PositionedStateNote[] = []
@@ -1669,9 +1669,9 @@ function placeStateNotes(
     // own box lies behind the starting position by construction (noteGap >
     // NOTE_CLEARANCE), so it never registers as a hit.
     for (let guard = 0; guard < obstacles.length + placed.length + 4; guard++) {
-      const box = rect(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
+      const box = rectangleFromSize(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
       const hit = obstacles.find(o => intersects(box, o))
-        ?? placed.map(p => rect(p.x, p.y, p.width, p.height)).find(o => intersects(box, o))
+        ?? placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)).find(o => intersects(box, o))
       if (!hit) break
       x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
     }

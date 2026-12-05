@@ -2,7 +2,7 @@ import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, P
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { diamondFacetPorts, labelRect, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, rectsOverlap } from '../geometry.ts'
+import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
 export function positionedEdgeForwardish(edge: PositionedEdge, nodeMap: Map<string, PositionedNode>, direction: Direction): boolean {
   if (edge.source === edge.target) return false
@@ -233,11 +233,11 @@ export function crossShiftSafe(
   for (let i = 0; i < moved.length; i++) {
     const a = shifted.get(moved[i]!.id)!
     for (let j = i + 1; j < moved.length; j++) {
-      if (rectsOverlap(a, shifted.get(moved[j]!.id)!, 8)) return false
+      if (boxesWithinGap(a, shifted.get(moved[j]!.id)!, 8)) return false
     }
     for (const other of nodes) {
       if (movedIds.has(other.id)) continue
-      if (rectsOverlap(a, other, 8)) return false
+      if (boxesWithinGap(a, other, 8)) return false
     }
   }
   for (const node of moved) {
@@ -250,7 +250,7 @@ export function crossShiftSafe(
           Math.max(a.y, b.y) > box.y + 0.5 && Math.min(a.y, b.y) < box.y + box.height - 0.5) return false
       }
       const rect = labelRect(edge, style)
-      if (rect && rectsOverlap(box, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, 8)) return false
+      if (rect && boxesWithinGap(box, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, 8)) return false
     }
   }
   return true

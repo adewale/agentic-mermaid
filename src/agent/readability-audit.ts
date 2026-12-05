@@ -15,7 +15,7 @@
 // readability defect, an occluded glyph is.
 
 import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode } from './types.ts'
-import { rect, type Rect } from '../shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { resolveRenderStyle } from '../styles.ts'
 
@@ -35,29 +35,29 @@ const BOUNDS_TOL = 1
 // checks below still run for every family.
 const NODE_LINK_KINDS = new Set(['flowchart', 'state', 'class', 'er', 'architecture'])
 
-const overlaps = (a: Rect, b: Rect): boolean =>
+const overlaps = (a: Rectangle, b: Rectangle): boolean =>
   Math.min(a.right, b.right) - Math.max(a.x, b.x) > TOL &&
   Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > TOL
 
-const nodeBox = (n: RenderedLayoutNode): Rect => rect(n.x, n.y, n.w, n.h)
-const boundsBox = (b: RenderedLabelBounds): Rect => rect(b.x, b.y, b.w, b.h)
+const nodeBox = (n: RenderedLayoutNode): Rectangle => rectangleFromSize(n.x, n.y, n.w, n.h)
+const boundsBox = (b: RenderedLabelBounds): Rectangle => rectangleFromSize(b.x, b.y, b.w, b.h)
 const hasText = (label: string | undefined): boolean => !!label && label.trim().length > 0
 
 export function auditReadability(layout: RenderedLayout): ReadabilityFinding[] {
   const style = resolveRenderStyle({})
   const findings: ReadabilityFinding[] = []
-  const within = (b: Rect): boolean =>
+  const within = (b: Rectangle): boolean =>
     b.x >= -BOUNDS_TOL && b.y >= -BOUNDS_TOL &&
     b.right <= layout.bounds.w + BOUNDS_TOL && b.bottom <= layout.bounds.h + BOUNDS_TOL
 
   // Edge labels: pill must be in-bounds and clear of non-incident nodes and
   // other edge labels.
-  const labelBoxes: Array<{ id: string; box: Rect }> = []
+  const labelBoxes: Array<{ id: string; box: Rectangle }> = []
   for (const e of layout.edges) {
     if (!e.label) continue
     const retained = e.label.bounds
     const m = retained ? undefined : measureMultilineText(e.label.text, style.edgeLabelFontSize, style.edgeLabelFontWeight)
-    const box = retained ? boundsBox(retained) : rect(e.label.x - (m!.width + 2 * PILL_PAD) / 2, e.label.y - (m!.height + 2 * PILL_PAD) / 2, m!.width + 2 * PILL_PAD, m!.height + 2 * PILL_PAD)
+    const box = retained ? boundsBox(retained) : rectangleFromSize(e.label.x - (m!.width + 2 * PILL_PAD) / 2, e.label.y - (m!.height + 2 * PILL_PAD) / 2, m!.width + 2 * PILL_PAD, m!.height + 2 * PILL_PAD)
     if (!within(box)) findings.push({ code: 'LABEL_CLIPPED', element: e.id })
     for (const n of layout.nodes) {
       if (n.id === e.from || n.id === e.to) continue

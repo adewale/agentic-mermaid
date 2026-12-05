@@ -6,7 +6,7 @@ import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { labelHaloExtension, pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
-import { rectFromEdges, type Rect as Box } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle as Box } from '../shared/rectangle.ts'
 import { sharedTrunkConflict } from './route-lanes.ts'
 
 type Rect = LabelPaintRect | null
@@ -22,7 +22,7 @@ export type LabelSeatSearch = (
   memo: <A, B>(search: (a: A, b: B) => boolean) => (a: A, b: B) => boolean
 } | undefined
 
-const around = (rect: LabelPaintRect, margin = 0): Box => rectFromEdges(rect.x - margin, rect.y - margin, rect.x + rect.w + margin, rect.y + rect.h + margin)
+const around = (rect: LabelPaintRect, margin = 0): Box => rectangleFromEdges(rect.x - margin, rect.y - margin, rect.x + rect.w + margin, rect.y + rect.h + margin)
 
 /**
  * Seat search for dense labelled graphs in separateEdgeLabelPills, with the
@@ -43,7 +43,7 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
   const fixed = new Map<PositionedEdge, Map<number, Map<number, [Rect?, Rect?]>>>(), trunks = new Map<PositionedEdge, PositionedEdge[]>(), sets = new WeakMap<readonly PositionedEdge[], Set<PositionedEdge>>()
   const segments = createInkIndex(positioned.edges.flatMap(edge => edge.points.slice(1).map((b, index) => {
     const a = edge.points[index]!
-    return { edge, a, b, box: rectFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)) }
+    return { edge, a, b, box: rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)) }
   })), segment => segment.box, () => {}, Number.MAX_SAFE_INTEGER)
   const fixedPill = (edge: PositionedEdge, x: number, y: number, maskFree: boolean): Rect => {
     const metrics = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)

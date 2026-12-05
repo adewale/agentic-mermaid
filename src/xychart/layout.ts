@@ -1,6 +1,6 @@
 import { linearFraction } from '../shared/linear-range.ts'
 import { layoutTooltip } from '../shared/tooltip-layout.ts'
-import { inflateRect, rectFromEdges, rectsOverlap, type Rect } from '../shared/rect.ts'
+import { inflateRectangle, rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import type {
   AxisTick,
@@ -152,9 +152,9 @@ export function layoutXYChart(
   // a line through a label reads as striking it out.
   const reach = lineReach + LABEL_LINE_CLEARANCE
   const segments = positioned.lines.flatMap(line => line.points.slice(1).map((end, index) => [line.points[index]!, end] as const))
-  const meetsLine = (box: Rect) => segments.some(([a, b]) => segmentMeetsBox(a, b, inflateRect(box, reach)))
+  const meetsLine = (box: Rectangle) => segments.some(([a, b]) => segmentMeetsBox(a, b, inflateRectangle(box, reach)))
   for (const label of positioned.dataLabels) keepDataLabelOffLines(label, positioned.horizontal === true, positioned.plotArea, meetsLine)
-  const placed: Rect[] = positioned.dataLabels.map(dataLabelBox)
+  const placed: Rectangle[] = positioned.dataLabels.map(dataLabelBox)
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
   for (const line of positioned.lines) for (const point of line.points) {
     if (point.textLabel !== undefined) {
@@ -174,9 +174,9 @@ export function layoutXYChart(
       const candidates = positioned.horizontal
         ? [at(side, 0, 'start', 'right'), at(-side, 0, 'end', 'left'), at(0, -rise, 'middle', 'above'), at(0, rise, 'middle', 'below'), at(side, -rise, 'start', 'right'), at(side, rise, 'start', 'right'), at(-side, -rise, 'end', 'left'), at(-side, rise, 'end', 'left')]
         : [at(0, -rise, 'middle', 'above'), at(0, rise, 'middle', 'below'), at(side, -rise, 'start', 'above'), at(-side, -rise, 'end', 'above'), at(side, rise, 'start', 'below'), at(-side, rise, 'end', 'below'), at(side + 2, 0, 'start', 'right'), at(-side - 2, 0, 'end', 'left')]
-      const boxOf = (position: (typeof candidates)[number]): Rect => {
+      const boxOf = (position: (typeof candidates)[number]): Rectangle => {
         const x0 = position.anchor === 'start' ? position.x : position.anchor === 'end' ? position.x - block.width : position.x - block.width / 2
-        return rectFromEdges(x0, position.y - block.height / 2, x0 + block.width, position.y + block.height / 2)
+        return rectangleFromEdges(x0, position.y - block.height / 2, x0 + block.width, position.y + block.height / 2)
       }
       const plain = positioned.horizontal
         ? candidates[point.x + side + block.width <= positioned.width - 4 ? 0 : 1]!
@@ -184,7 +184,7 @@ export function layoutXYChart(
       const clear = candidates.find(position => {
         const box = boxOf(position)
         const plot = positioned.plotArea
-        return box.x >= plot.x && box.right <= plot.x + plot.width && box.y >= plot.y && box.bottom <= plot.y + plot.height && !meetsLine(box) && !placed.some(other => rectsOverlap(box, other))
+        return box.x >= plot.x && box.right <= plot.x + plot.width && box.y >= plot.y && box.bottom <= plot.y + plot.height && !meetsLine(box) && !placed.some(other => rectanglesOverlap(box, other))
       })
       point.textPosition = clear ?? plain
       placed.push(boxOf(point.textPosition))
@@ -789,7 +789,7 @@ const LABEL_LINE_CLEARANCE = 2
 
 
 /** Whether the segment a→b passes through the box (Liang–Barsky clipping). */
-function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rect): boolean {
+function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rectangle): boolean {
   let t0 = 0, t1 = 1
   const dx = b.x - a.x, dy = b.y - a.y
   for (const [p, q] of [[-dx, a.x - box.x], [dx, box.right - a.x], [-dy, a.y - box.y], [dy, box.bottom - a.y]] as const) {
@@ -802,11 +802,11 @@ function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number 
 }
 
 /** The painted box of a value label, from its anchor and baseline. */
-function dataLabelBox(label: PositionedDataLabel): Rect {
+function dataLabelBox(label: PositionedDataLabel): Rectangle {
   const width = label.block?.width ?? 0, height = label.block?.height ?? label.fontSize * LINE_HEIGHT_RATIO
   const x0 = label.anchor === 'start' ? label.x : label.anchor === 'end' ? label.x - width : label.x - width / 2
   const y0 = label.dominantBaseline === 'hanging' ? label.y : label.dominantBaseline === 'middle' ? label.y - height / 2 : label.y - height
-  return rectFromEdges(x0, y0, x0 + width, y0 + height)
+  return rectangleFromEdges(x0, y0, x0 + width, y0 + height)
 }
 
 /**
@@ -815,7 +815,7 @@ function dataLabelBox(label: PositionedDataLabel): Rect {
  * within it; outside, farther from the bar while it stays in the plot. It
  * keeps its place where no position along that run is clear.
  */
-function keepDataLabelOffLines(label: PositionedDataLabel, horizontal: boolean, plotArea: PlotArea, meetsLine: (box: Rect) => boolean): void {
+function keepDataLabelOffLines(label: PositionedDataLabel, horizontal: boolean, plotArea: PlotArea, meetsLine: (box: Rectangle) => boolean): void {
   if (!meetsLine(dataLabelBox(label))) return
   const box = dataLabelBox(label), bar = label.bar
   // The direction the label moves: from the value end into the bar when
@@ -826,7 +826,7 @@ function keepDataLabelOffLines(label: PositionedDataLabel, horizontal: boolean, 
     ? (horizontal ? [bar.x + DATA_LABEL_GAP, bar.x + bar.width - DATA_LABEL_GAP] : [bar.y + DATA_LABEL_GAP, bar.y + bar.height - DATA_LABEL_GAP])
     : (horizontal ? [plotArea.x, plotArea.x + plotArea.width] : [plotArea.y, plotArea.y + plotArea.height])
   for (let shift = 2; ; shift += 2) {
-    const moved = horizontal ? rectFromEdges(box.x + sign * shift, box.y, box.right + sign * shift, box.bottom) : rectFromEdges(box.x, box.y + sign * shift, box.right, box.bottom + sign * shift)
+    const moved = horizontal ? rectangleFromEdges(box.x + sign * shift, box.y, box.right + sign * shift, box.bottom) : rectangleFromEdges(box.x, box.y + sign * shift, box.right, box.bottom + sign * shift)
     const [start, end] = horizontal ? [moved.x, moved.right] : [moved.y, moved.bottom]
     if (start < low || end > high) return
     if (meetsLine(moved)) continue

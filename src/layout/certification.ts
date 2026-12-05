@@ -1,4 +1,4 @@
-import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, sizedBox } from '../shared/frame-containment.ts'
+import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, rectangleFromBox } from '../shared/frame-containment.ts'
 import { assessLayout, hardViolations, measureRouteReadability, type RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimization } from './optimization-context.ts'
 import { labelRect } from '../route-contracts.ts'
@@ -157,7 +157,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     if (group.label !== authored.label) fail(`group ${id}: changed label`)
     retainedText(`group ${id}`, resolveLabelContent(authored.label, authored.labelContent), group.labelBlock, 'group')
     const parent = positionedGroups.get(expectedGroups.get(id) ?? '')
-    if (parent && !frameContains(sizedBox(parent), sizedBox(group), RENDERED_ROUNDING)) {
+    if (parent && !frameContains(rectangleFromBox(parent), rectangleFromBox(group), RENDERED_ROUNDING)) {
       const text = `group ${id}: outside authored parent ${parent.id}`
       failures.push({ text, drawable: { kind: 'groupBreaches', targets: [parent.id, id], detail: text } })
     }
@@ -167,7 +167,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     for (const memberId of authored.nodeIds) {
       if (authoredGroups.has(memberId)) continue
       const member = positionedNodes.get(memberId)
-      if (member && !frameContains(sizedBox(group), sizedBox(member), PRODUCER_ROUNDOFF)) {
+      if (member && !frameContains(rectangleFromBox(group), rectangleFromBox(member), PRODUCER_ROUNDOFF)) {
         const text = `member ${memberId}: outside authored group ${id}`
         failures.push({ text, drawable: { kind: 'groupBreaches', targets: [id, memberId], detail: text } })
       }
@@ -241,7 +241,7 @@ export function positionedHeaderRouteViolations(positioned: PositionedGraph, sty
 export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   type Rect = { x: number; y: number; width: number; height: number }
-  const enters = (a: Point, b: Point, box: Rect): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, sizedBox(box))
+  const enters = (a: Point, b: Point, box: Rect): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, rectangleFromBox(box))
   const inside = (p: Point, box: Rect): boolean => p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height
   const warningIds = positionedEdgeWarningIds(positioned.edges)
   const visit = (group: PositionedGroup): void => {

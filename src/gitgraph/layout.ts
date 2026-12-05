@@ -1,7 +1,7 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { orthogonalFallback, routeOrthogonal, type RouterDirection } from '../layout/orthogonal-router.ts'
 import type { LayoutCertificationViolation } from '../layout/uncertified-layout.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../shared/prepared-text.ts'
@@ -89,20 +89,20 @@ function strokeOutline(a: Point, b: Point, reach: number): Point[] {
  * exact outlines, so a turned-back pill, its outline included, need only
  * miss every branch label, tag, commit mark and other pill (a pill holds its
  * text), not those shapes' axis-aligned boxes. */
-function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: readonly PositionedGitGraphEdge[], branches: readonly PositionedGitGraphBranch[], branchLabels: readonly Rect[], direction: GitGraphDiagram['direction'], rotate: boolean): void {
+function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: readonly PositionedGitGraphEdge[], branches: readonly PositionedGitGraphBranch[], branchLabels: readonly Rectangle[], direction: GitGraphDiagram['direction'], rotate: boolean): void {
   if (direction !== 'LR' || !rotate) return
   const connectors = edges.flatMap(edge => edge.points.slice(1).map((point, i) => strokeOutline(edge.points[i]!, point, 1.5)))
   const rails = branches.map(branch => strokeOutline({ x: branch.x1, y: branch.y1 }, { x: branch.x2, y: branch.y2 }, COMMIT_LABEL_RAIL_CLEARANCE))
-  const marks = commits.map(commit => boxOutline(rectFromEdges(commit.x, commit.y, commit.x, commit.y), COMMIT_LABEL_COMMIT_CLEARANCE))
+  const marks = commits.map(commit => boxOutline(rectangleFromEdges(commit.x, commit.y, commit.x, commit.y), COMMIT_LABEL_COMMIT_CLEARANCE))
   // Branch labels and tags as painted: background and text with its ink.
   const labels = [
     ...(branchLabels.length === 0 ? [] : branches).map((branch, index) => {
       const block = branch.labelBlock!, extra = block.height - block.lineHeight, x = branch.x1 - 10
-      return paintedLabelBox(branchLabels[index]!, block, rectFromEdges(x - block.width - 10, branch.y1 - block.fontSize - 1 - extra / 2, x, branch.y1 + 5 + extra / 2))
+      return paintedLabelBox(branchLabels[index]!, block, rectangleFromEdges(x - block.width - 10, branch.y1 - block.fontSize - 1 - extra / 2, x, branch.y1 + 5 + extra / 2))
     }),
     ...commits.flatMap(commit => commit.tags.map((_, index) => {
       const block = commit.tagBlocks![index]!, extra = block.height - block.lineHeight, x = commit.x + 14, y = commit.y + gitTagOffset(commit.tagBlocks!, index)
-      return paintedLabelBox(measuredTextBounds(block, x, y, 10, 600, 'start', 0), block, rectFromEdges(x - 4, y - block.fontSize - 1 - extra / 2, x + block.width + 6, y + 4 + extra / 2))
+      return paintedLabelBox(measuredTextBounds(block, x, y, 10, 600, 'start', 0), block, rectangleFromEdges(x - 4, y - block.fontSize - 1 - extra / 2, x + block.width + 6, y + 4 + extra / 2))
     })),
   ]
   const pills = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after') : undefined)
@@ -132,16 +132,16 @@ const COMMIT_LABEL_OUTLINE_REACH = 1
 /** A label's painted box: its background, and its text band with the most
  * glyph ink a bundled face draws past the advance box (up to 0.58em beyond
  * the end, 0.25em before the start, 0.13em below a 0.3em descent). */
-function paintedLabelBox(text: Rect, block: PixelTextBlock, background: Rect): Point[] {
+function paintedLabelBox(text: Rectangle, block: PixelTextBlock, background: Rectangle): Point[] {
   const em = block.fontSize
-  return boxOutline(unionBox(background, rectFromEdges(text.x - 0.25 * em, text.y, text.right + 0.6 * em, text.bottom + 0.15 * em)))
+  return boxOutline(unionBox(background, rectangleFromEdges(text.x - 0.25 * em, text.y, text.right + 0.6 * em, text.bottom + 0.15 * em)))
 }
 
-function unionBox(a: Rect, b: Rect): Rect {
-  return rectFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.right, b.right), Math.max(a.bottom, b.bottom))
+function unionBox(a: Rectangle, b: Rectangle): Rectangle {
+  return rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.right, b.right), Math.max(a.bottom, b.bottom))
 }
 
-function boxOutline(box: Rect, grow = 0): Point[] {
+function boxOutline(box: Rectangle, grow = 0): Point[] {
   const x0 = box.x - grow, y0 = box.y - grow, x1 = box.right + grow, y1 = box.bottom + grow
   return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
 }
@@ -236,7 +236,7 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
   // stride made adjacent 45° messages overlap in Gitflow, backport, transit,
   // and CI/CD histories. This keeps topology order fixed while adding only the
   // space required by authored text.
-  const axisExtents = new Map<number, Rect>()
+  const axisExtents = new Map<number, Rectangle>()
   for (const commit of preparedCommits) {
     const axis = axisIndex(commit)
     const bounds = relativeCommitTextBounds(commit, diagram.direction, rotateCommitLabel, commitLabelFontSize, showCommitLabel)
@@ -244,7 +244,7 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
     axisExtents.set(
       axis,
       previous
-        ? rectFromEdges(
+        ? rectangleFromEdges(
             Math.min(previous.x, bounds.x),
             Math.min(previous.y, bounds.y),
             Math.max(previous.right, bounds.right),
@@ -256,14 +256,14 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
   const axisPositions = new Map<number, number>()
   const axisOrder = Array.from({ length: maxAxis + 1 }, (_, index) => (diagram.direction === 'BT' ? maxAxis - index : index))
   for (const [index, axis] of axisOrder.entries()) {
-    const current = axisExtents.get(axis) ?? rectFromEdges(-10, -10, 10, 10)
+    const current = axisExtents.get(axis) ?? rectangleFromEdges(-10, -10, 10, 10)
     const low = diagram.direction === 'LR' ? current.x : current.y
     if (index === 0) {
       axisPositions.set(axis, diagram.direction === 'LR' ? Math.max(0, -low) : 0)
       continue
     }
     const previousAxis = axisOrder[index - 1]!
-    const previous = axisExtents.get(previousAxis) ?? rectFromEdges(-10, -10, 10, 10)
+    const previous = axisExtents.get(previousAxis) ?? rectangleFromEdges(-10, -10, 10, 10)
     const previousPosition = axisPositions.get(previousAxis)!
     const high = diagram.direction === 'LR' ? previous.right : previous.bottom
     axisPositions.set(axis, Math.max(previousPosition + commitGap, previousPosition + high - low + 18))
@@ -473,7 +473,7 @@ function routeGitGraphEdges(
     const alongs = [along(from), along(to), ...columns], acrosses = lanes
     const low = corner(alongs, acrosses, Math.min), high = corner(alongs, acrosses, Math.max)
     const obstacles = space.commitsNear(low, high, COMMIT_CLEARANCE).filter(commit => commit.id !== relation.from && commit.id !== relation.to)
-      .map(commit => rectFromEdges(commit.x - COMMIT_CLEARANCE, commit.y - COMMIT_CLEARANCE, commit.x + COMMIT_CLEARANCE, commit.y + COMMIT_CLEARANCE))
+      .map(commit => rectangleFromEdges(commit.x - COMMIT_CLEARANCE, commit.y - COMMIT_CLEARANCE, commit.x + COMMIT_CLEARANCE, commit.y + COMMIT_CLEARANCE))
     const nearby = space.edgesNear(low, high, 1).map(index => accepted[index]!)
     const request = { start, end, exit: heading, entry: heading, clearance: 0, channels, channelsOnly: true, lineCosts, obstacles }
     // Collinear ink with an earlier connector is refused, except the trunk
@@ -703,8 +703,8 @@ export function gitGraphRouteViolations(commits: readonly RouteCommit[], edges: 
   return violations
 }
 
-function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & { labelBlock?: PixelTextBlock; tagBlocks?: PixelTextBlock[] }, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number, showCommitLabel: boolean): Rect {
-  const bounds: Rect[] = [rectFromEdges(-10, -10, 10, 10)]
+function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & { labelBlock?: PixelTextBlock; tagBlocks?: PixelTextBlock[] }, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number, showCommitLabel: boolean): Rectangle {
+  const bounds: Rectangle[] = [rectangleFromEdges(-10, -10, 10, 10)]
   if (showCommitLabel) {
     const label = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), fontSize, 500)
     const place = gitCommitLabelPlacement(label, direction, rotate)
@@ -713,9 +713,9 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
   const tagBlocks = commit.tagBlocks ?? commit.tags.map(tag => gitGraphText(tag, 10, 600))
   for (const [index, tag] of commit.tags.entries()) {
     const tagBounds = measuredTextBounds(tagBlocks[index]!, 14, gitTagOffset(tagBlocks, index), 10, 600, 'start', 0)
-    bounds.push(rectFromEdges(tagBounds.x - 4, tagBounds.y - 2, tagBounds.right + 6, tagBounds.bottom + 2))
+    bounds.push(rectangleFromEdges(tagBounds.x - 4, tagBounds.y - 2, tagBounds.right + 6, tagBounds.bottom + 2))
   }
-  return rectFromEdges(
+  return rectangleFromEdges(
     Math.min(...bounds.map(bound => bound.x)),
     Math.min(...bounds.map(bound => bound.y)),
     Math.max(...bounds.map(bound => bound.right)),
@@ -723,22 +723,22 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
   )
 }
 
-function commitLabelBounds(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number): Rect {
+function commitLabelBounds(commit: PositionedGitGraphCommit, direction: GitGraphDiagram['direction'], rotate: boolean, fontSize: number): Rectangle {
   const label = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), fontSize, 500)
   const place = gitCommitLabelPlacement(label, direction, rotate, commit.labelSide)
   return commitLabelBackgroundBounds(label, commit.x + place.dx, commit.y + place.dy, fontSize, place.anchor, place.angle)
 }
 
-function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, anchor: 'start' | 'middle' | 'end', angle: number): Rect {
+function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, anchor: 'start' | 'middle' | 'end', angle: number): Rectangle {
   const block = typeof text === 'string' ? gitGraphText(text, fontSize, 500) : text
   fontSize = block.fontSize
   const extraHeight = block.height - block.lineHeight
   const width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
   const left = anchor === 'middle' ? -width / 2 : anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
-  return rotateBoxBounds(rectFromEdges(x + left, baselineY - fontSize - extraHeight / 2, x + left + width, baselineY + 6 + extraHeight / 2), { x, y: baselineY }, angle)
+  return rotateBoxBounds(rectangleFromEdges(x + left, baselineY - fontSize - extraHeight / 2, x + left + width, baselineY + 6 + extraHeight / 2), { x, y: baselineY }, angle)
 }
 
-function measuredTextBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, fontWeight: number, anchor: 'start' | 'middle' | 'end', angle: number): Rect {
+function measuredTextBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, fontWeight: number, anchor: 'start' | 'middle' | 'end', angle: number): Rectangle {
   const block = typeof text === 'string' ? gitGraphText(text, fontSize, fontWeight) : text
   fontSize = block.fontSize
   const extraHeight = block.height - block.lineHeight
@@ -746,7 +746,7 @@ function measuredTextBounds(text: string | PixelTextBlock, x: number, baselineY:
   const left = anchor === 'middle' ? -width / 2 : anchor === 'end' ? -width : 0
   const top = -fontSize - extraHeight / 2
   const bottom = fontSize * 0.28 + extraHeight / 2
-  return rotateBoxBounds(rectFromEdges(x + left, baselineY + top, x + left + width, baselineY + bottom), { x, y: baselineY }, angle)
+  return rotateBoxBounds(rectangleFromEdges(x + left, baselineY + top, x + left + width, baselineY + bottom), { x, y: baselineY }, angle)
 }
 
 function finite(value: number | undefined, fallback: number): number {

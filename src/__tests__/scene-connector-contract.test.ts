@@ -14,7 +14,7 @@ import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { getFamily } from '../agent/families.ts'
 import type { SceneDoc } from '../scene/ir.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 describe('typed Scene connector contract', () => {
   test('line semantics paint their default dash and preserve explicit stroke overrides', () => {
@@ -336,7 +336,7 @@ describe('typed Scene connector contract', () => {
     const bounds = nodeWorldBounds(connector)
     expect(bounds).toBeDefined()
     // End marker radius is max(|bounds - ref|) * scale = 8 at x=10.
-    expect(bounds).toEqual(rectFromEdges(-2, -6, 18, 10))
+    expect(bounds).toEqual(rectangleFromEdges(-2, -6, 18, 10))
   })
 
   test('path marker bounds fall back to size and SVG default strokeWidth units', () => {
@@ -352,7 +352,7 @@ describe('typed Scene connector contract', () => {
       markers: { end: sizedPathMarker },
     })
     // The 0..8 viewport is radius 8 around refX=8, then scales by width 2.
-    expect(nodeWorldBounds(node)).toEqual(rectFromEdges(-6, -16, 26, 16))
+    expect(nodeWorldBounds(node)).toEqual(rectangleFromEdges(-6, -16, 26, 16))
     expect(() => marks.connector({
       id: 'unbounded-path-marker', role: 'edge',
       geometry: { kind: 'line', x1: 0, y1: 0, x2: 10, y2: 0 },
@@ -413,7 +413,7 @@ describe('typed Scene connector contract', () => {
     // vertex; only the exact marker midpoint at (10,0) expands marker bounds.
     // Omitted markerUnits has SVG's strokeWidth semantics, so the 20×20
     // marker bounds scale by the connector's authored width of 2.
-    expect(nodeWorldBounds(path)).toEqual(rectFromEdges(-10, -20, 30, 20))
+    expect(nodeWorldBounds(path)).toEqual(rectangleFromEdges(-10, -20, 30, 20))
     expect(hitTestConnector(path, { x: 5, y: 10 })).toBe(true)
   })
 

@@ -1,5 +1,5 @@
 import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
-import { rectFromEdges, type Rect } from '../../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { shapeOutline } from '../../shape-outline.ts'
@@ -60,9 +60,9 @@ function bundlePathClear(
   if (!points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return false
   const shafts = points.slice(1).map((b, i) => {
     const a = points[i]!
-    return rectFromEdges(Math.min(a.x, b.x) - pad, Math.min(a.y, b.y) - pad, Math.max(a.x, b.x) + pad, Math.max(a.y, b.y) + pad)
+    return rectangleFromEdges(Math.min(a.x, b.x) - pad, Math.min(a.y, b.y) - pad, Math.max(a.x, b.x) + pad, Math.max(a.y, b.y) + pad)
   })
-  const overlap = (a: Rect, b: Rect): boolean => {
+  const overlap = (a: Rectangle, b: Rectangle): boolean => {
     const error = (Math.abs(a.x) + Math.abs(a.right) + Math.abs(a.y) + Math.abs(a.bottom) + Math.abs(b.x) + Math.abs(b.right) + Math.abs(b.y) + Math.abs(b.bottom)) * 1e-10 + 1e-9
     return !Number.isFinite(error) || a.right + error > b.x && a.x < b.right + error && a.bottom + error > b.y && a.y < b.bottom + error
   }
@@ -84,11 +84,11 @@ function bundlePathClear(
   const headerClear = (group: PositionedGroup): boolean => {
     const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
     if (height > 0) {
-      const band = rectFromEdges(group.x, group.y, group.x + group.width, group.y + height)
+      const band = rectangleFromEdges(group.x, group.y, group.x + group.width, group.y + height)
       // A shaft of a route entering or leaving the group may cross its band
       // edge to edge beside the title (crossesHeaderBesideTitle); markers and
       // every other shaft keep off the band.
-      const crossesBeside = (shaft: Rect): boolean => shaft.right - shaft.x < shaft.bottom - shaft.y
+      const crossesBeside = (shaft: Rectangle): boolean => shaft.right - shaft.x < shaft.bottom - shaft.y
         && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style)
       if (shafts.some(shaft => overlap(shaft, band) && !crossesBeside(shaft)) || markers.some(marker => !marker.bounds || overlap(marker.bounds, band))) return false
     }

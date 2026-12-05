@@ -1,5 +1,5 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type { PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
@@ -16,7 +16,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
       ? retainedLabelBounds(block, commit.x + place.dx, commit.y + place.dy - block.fontSize * 0.35, place.anchor)
       : undefined
     if (labelBounds && place && place.angle) {
-      const bounds = rotateBoxBounds(rectFromEdges(labelBounds.x, labelBounds.y, labelBounds.x + labelBounds.w, labelBounds.y + labelBounds.h), { x: commit.x + place.dx, y: commit.y + place.dy }, place.angle)
+      const bounds = rotateBoxBounds(rectangleFromEdges(labelBounds.x, labelBounds.y, labelBounds.x + labelBounds.w, labelBounds.y + labelBounds.h), { x: commit.x + place.dx, y: commit.y + place.dy }, place.angle)
       labelBounds = labelRect({ x: bounds.x, y: bounds.y, width: bounds.right - bounds.x, height: bounds.bottom - bounds.y })
     }
     return {

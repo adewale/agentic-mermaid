@@ -1,7 +1,7 @@
 import type { Point, PositionedEdge } from '../types.ts'
-import { rectFromEdges, type Rect } from './rect.ts'
+import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
 
-function envelope(points: readonly Point[]): Rect | null {
+function envelope(points: readonly Point[]): Rectangle | null {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
   for (const point of points) {
     const x = point.x, y = point.y
@@ -13,14 +13,14 @@ function envelope(points: readonly Point[]): Rect | null {
     minY = Math.min(minY, y)
     maxY = Math.max(maxY, y)
   }
-  return rectFromEdges(minX, minY, maxX, maxY)
+  return rectangleFromEdges(minX, minY, maxX, maxY)
 }
 
 /** Owned by one route-contract invocation, never a borrowed placement context.
  * Every owner write deletes its cached revision, including in-place edits
  * and rollback. The cache entry itself belongs to the current revision.
  * Label geometry remains live and is never read or retained here. */
-export type RouteChannelGeometry = WeakMap<PositionedEdge, Rect | null>
+export type RouteChannelGeometry = WeakMap<PositionedEdge, Rectangle | null>
 
 export function routeChannelMayBlock(routes: RouteChannelGeometry, edge: PositionedEdge, cross: 'x' | 'y', coordinate: number, mainLo: number, mainHi: number, clearance: number, epsilon: number): boolean {
   if (!Number.isFinite(coordinate) || !Number.isFinite(mainLo) || !Number.isFinite(mainHi)) return true

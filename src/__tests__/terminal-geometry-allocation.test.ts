@@ -12,7 +12,7 @@ import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { parseMermaid } from '../parser.ts'
 import { gridToDrawingCoord } from '../ascii/grid.ts'
 import { drawBox } from '../ascii/draw.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 describe('bounded terminal search occupancy', () => {
   test('current bounds follow replacement, deletion, cloning and clearing', () => {
@@ -234,7 +234,7 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('terminal escape capacity grows the
   graph.rowHeight = new Map([[0, 1], [1, 5], [2, 1], [3, 1], [4, 5], [5, 1]])
   const measure = () => new Map(graph.nodes.map(node => {
     const origin = gridToDrawingCoord(graph, node.gridCoord!), body = drawBox(node, graph)
-    return [node, rectFromEdges(origin.x, origin.y, origin.x + body.width - 1, origin.y + body.height - 1)] as const
+    return [node, rectangleFromEdges(origin.x, origin.y, origin.x + body.width - 1, origin.y + body.height - 1)] as const
   }))
   const before = measure()
   reserveGraphEdgeCapacity(graph, measure, new Set(graph.edges))

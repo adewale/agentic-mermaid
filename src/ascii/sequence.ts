@@ -13,7 +13,7 @@ import { normalizeBrTags } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
 import { paintTerminalFrame } from './terminal-geometry.ts'
 import { concatDisplayText, prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
-import { rect, type Rect } from '../shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface PositionedText { x: number; y: number; width: number; height: number; lines: string[]; index: number; parentId?: string }
 interface PositionedMessage extends PositionedText { arrowY: number; fromX: number; toX: number; loopX?: number }
@@ -162,12 +162,12 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   const closedFrames: SequenceFrame[] = []
   const activeFrames: number[] = []
   const actorTop = new Map<number, number>()
-  const destroyCrosses = new Map<number, Rect>()
+  const destroyCrosses = new Map<number, Rectangle>()
   const currentParent = () => activeFrames.length ? blockId(activeFrames.at(-1)!) : undefined
   let cursor = participantTop + actorBoxH
-  const ownedBounds = new Map<number, Rect[]>()
-  const overlays = new Map<number, { start: number; bottom: number; prior: Rect[]; pending?: number }>()
-  const clearOverlay = (bounds: Rect): number => {
+  const ownedBounds = new Map<number, Rectangle[]>()
+  const overlays = new Map<number, { start: number; bottom: number; prior: Rectangle[]; pending?: number }>()
+  const clearOverlay = (bounds: Rectangle): number => {
     let shift = 0
     const obstacles = [...overlays.values()].flatMap(state => state.prior)
     for (let pass = 0; pass <= obstacles.length; pass++) {
@@ -178,25 +178,25 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     }
     return shift
   }
-  const overlayContent = (bounds: Rect): number => {
+  const overlayContent = (bounds: Rectangle): number => {
     let candidate = bounds
     for (const [index, state] of overlays) {
       if (state.pending === undefined) continue
       const tag = frames.get(index)!.dividers[state.pending]!
       const extra = tag.lines.length ? tag.lines.length + 1 : 0
-      candidate = rect(candidate.x, candidate.y - extra, Math.max(candidate.width, ...tag.lines.map(visualWidth)), candidate.height + extra)
+      candidate = rectangleFromSize(candidate.x, candidate.y - extra, Math.max(candidate.width, ...tag.lines.map(visualWidth)), candidate.height + extra)
     }
     const shift = clearOverlay(candidate)
     for (const [index, state] of overlays) {
       if (state.pending === undefined) continue
       const tag = frames.get(index)!.dividers[state.pending]!
       tag.x = bounds.x; tag.y = bounds.y + shift - tag.lines.length - 1
-      if (tag.lines.length) own(rect(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
+      if (tag.lines.length) own(rectangleFromSize(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
       delete state.pending
     }
     return shift
   }
-  const own = (bounds: Rect) => {
+  const own = (bounds: Rectangle) => {
     // Every ancestor owns its full contents; frame completion adds its margins.
     for (const index of activeFrames) {
       const list = ownedBounds.get(index) ?? []
@@ -209,7 +209,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const tag = frames.get(index)!.dividers[state.pending]!
     tag.x = llX[0]!; tag.y = Math.max(cursor, state.bottom) + 1
     if (tag.lines.some(Boolean)) {
-      own(rect(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
+      own(rectangleFromSize(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
       cursor = tag.y + tag.lines.length
       state.bottom = Math.max(state.bottom, cursor)
     }
@@ -231,7 +231,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
               if (span.x < ink.x + ink.width + 1 && span.x + span.width + 1 > ink.x) cursor = Math.max(cursor, ink.y + ink.height + tagRows + 1)
             }
           }
-          cursor += overlayContent(rect(span.x, cursor + 1, span.width, 1))
+          cursor += overlayContent(rectangleFromSize(span.x, cursor + 1, span.width, 1))
         }
         cursor++
         frames.set(index, { index, x: 0, y: cursor, width: 0, height: 0, header: headerLines[index]!, dividers: [], parentId: diagram.blocks[index]!.parentId ?? currentParent() })
@@ -272,7 +272,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
         frame.height = cursor - frame.y + 1
         const stackIndex = activeFrames.lastIndexOf(index)
         if (stackIndex >= 0) activeFrames.splice(stackIndex, 1)
-        own(rect(frame.x, frame.y, frame.width, frame.height))
+        own(rectangleFromSize(frame.x, frame.y, frame.width, frame.height))
         closedFrames.push(frame)
         cursor++
       }
@@ -286,9 +286,9 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       cursor++
       const lines = noteLines[noteCursor]!
       const positioned = { index: noteCursor, ...noteSpans[noteCursor]!, y: cursor, height: lines.length + 2, lines, parentId: diagram.notes[noteCursor]!.parentId ?? currentParent() }
-      const shift = overlayContent(rect(positioned.x, positioned.y, positioned.width, positioned.height))
+      const shift = overlayContent(rectangleFromSize(positioned.x, positioned.y, positioned.width, positioned.height))
       cursor += shift; positioned.y += shift
-      notes.push(positioned); own(rect(positioned.x, positioned.y, positioned.width, positioned.height)); cursor += positioned.height; noteCursor++
+      notes.push(positioned); own(rectangleFromSize(positioned.x, positioned.y, positioned.width, positioned.height)); cursor += positioned.height; noteCursor++
     } else if (messageCursor < diagram.messages.length) {
       const message = diagram.messages[messageCursor]!
       cursor++
@@ -304,13 +304,13 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       const cardTop = arrowY - middle
       const lastRow = self ? arrowY + lines.length + 1 : arrowY
       const contentBottom = Math.max(lastRow, card ? cardTop + actorBoxH - 1 : lastRow)
-      const shift = overlayContent(rect(x, cursor, right - x + 1, contentBottom - cursor + 1))
+      const shift = overlayContent(rectangleFromSize(x, cursor, right - x + 1, contentBottom - cursor + 1))
       positioned.y += shift; positioned.arrowY += shift
       messages.push(positioned)
-      own(rect(x, cursor + shift, right - x + 1, lastRow - cursor + 1))
+      own(rectangleFromSize(x, cursor + shift, right - x + 1, lastRow - cursor + 1))
       if (card) {
         actorTop.set(created!, cardTop + shift)
-        own(rect(card.x, cardTop + shift, card.width, actorBoxH))
+        own(rectangleFromSize(card.x, cardTop + shift, card.width, actorBoxH))
       }
       cursor = contentBottom + shift + 1
       // A participant created at a message it does not receive starts just
@@ -319,7 +319,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       diagram.actors.forEach((actor, index) => {
         if (actor.createMessageIndex !== messageCursor || index === created) return
         const card = cardOf(index)
-        actorTop.set(index, belowTop); own(rect(card.x, belowTop, card.width, actorBoxH))
+        actorTop.set(index, belowTop); own(rectangleFromSize(card.x, belowTop, card.width, actorBoxH))
         cursor = Math.max(cursor, belowTop + actorBoxH)
       })
       // A destroyed lifeline runs through its last endpoint on this message
@@ -328,7 +328,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       // card when the message also creates it).
       diagram.actors.forEach((actor, index) => {
         if (actor.destroyMessageIndex !== messageCursor) return
-        const cross = rect(llX[index]!, Math.max(lastRow + shift + 1, actorTop.has(index) && actor.createMessageIndex === messageCursor ? actorTop.get(index)! + actorBoxH : 0), 1, 1)
+        const cross = rectangleFromSize(llX[index]!, Math.max(lastRow + shift + 1, actorTop.has(index) && actor.createMessageIndex === messageCursor ? actorTop.get(index)! + actorBoxH : 0), 1, 1)
         destroyCrosses.set(index, cross); own(cross)
         cursor = Math.max(cursor, cross.y)
       })

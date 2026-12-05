@@ -6,7 +6,7 @@
 // subgraphs, labels, and the top-level draw orchestrator.
 // ============================================================================
 
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type {
   Canvas, DrawingCoord, GridCoord, Direction,
   AsciiGraph, AsciiNode, AsciiEdge, AsciiSubgraph, AsciiEdgeStyle, EdgeBundle, EdgeMarker,
@@ -1454,7 +1454,7 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   const inside = (box: Rectangle, x: number, y: number) => x >= box.x - (box.height > 1 ? 1 : 0) && x < box.x + box.width && y >= box.y && y < box.y + box.height
   const endpoint = (edge: AsciiEdge, start: boolean): DrawingCoord | undefined => {
     const target = graphEndpointOf(edge, start)
-    return allocatedGraphPort(edge, start, 'children' in target ? rectFromEdges(target.minX, target.minY, target.maxX, target.maxY) : rectFromEdges(
+    return allocatedGraphPort(edge, start, 'children' in target ? rectangleFromEdges(target.minX, target.minY, target.maxX, target.maxY) : rectangleFromEdges(
       target.drawingCoord!.x, target.drawingCoord!.y,
       target.drawingCoord!.x + target.drawing!.width - 1, target.drawingCoord!.y + target.drawing!.height - 1,
     ))

@@ -1,7 +1,7 @@
 import type { AsciiGraph, AsciiNode, AsciiSubgraph, AsciiEdge, Direction, DrawingCoord } from './types.ts'
 import { Up, Down, Left, Right } from './types.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 export const GRAPH_EDGE_APPROACH = 2
 /** Keep each allocated face's normal leads clear before their independent
@@ -18,7 +18,7 @@ const membersOf = (endpoint: Endpoint): readonly AsciiNode[] => isGroup(endpoint
 
 /** A relative face allocation projects from the current complete envelope.
  * Capacity reservation and painting must use the same physical contact. */
-export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rect): DrawingCoord | undefined {
+export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rectangle): DrawingCoord | undefined {
   const endpoint = graphEndpointOf(edge, start), direction = start ? edge.startDir : edge.endDir
   const offset = start ? edge.cellAllocation!.startOffset : edge.cellAllocation!.endOffset
   const horizontal = direction.x !== 1, available = horizontal ? bounds.bottom - bounds.y : bounds.right - bounds.x
@@ -28,23 +28,23 @@ export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rect
     : { x: bounds.x + offset, y: direction.y === 0 ? bounds.y : bounds.bottom }
 }
 
-const logicalBounds = (endpoint: Endpoint): Rect => {
+const logicalBounds = (endpoint: Endpoint): Rectangle => {
   const members = membersOf(endpoint)
-  return rectFromEdges(
+  return rectangleFromEdges(
     Math.min(...members.map(node => node.gridCoord!.x)), Math.min(...members.map(node => node.gridCoord!.y)),
     Math.max(...members.map(node => node.gridCoord!.x + 2)), Math.max(...members.map(node => node.gridCoord!.y + 2)),
   )
 }
 
 /** A frame's live grid-cell edges, read when its envelope is needed. */
-const groupBounds = (group: AsciiSubgraph): Rect => rectFromEdges(group.minX, group.minY, group.maxX, group.maxY)
+const groupBounds = (group: AsciiSubgraph): Rectangle => rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY)
 
 /** Where a route goes across one endpoint's face: the mean offset of its
  * grid path from the endpoint's middle along the face (y for a left or
  * right face, x for a top or bottom one), negative toward the face's start.
  * A route without a grid path reads its other endpoint's middle. */
-function routeSide(edge: AsciiEdge, own: Rect, other: Rect, horizontal: boolean): number {
-  const middle = (bounds: Rect) => horizontal ? (bounds.y + bounds.bottom) / 2 : (bounds.x + bounds.right) / 2
+function routeSide(edge: AsciiEdge, own: Rectangle, other: Rectangle, horizontal: boolean): number {
+  const middle = (bounds: Rectangle) => horizontal ? (bounds.y + bounds.bottom) / 2 : (bounds.x + bounds.right) / 2
   const points = edge.path.length ? edge.path.map(point => horizontal ? point.y : point.x) : [middle(other)]
   return points.reduce((sum, value) => sum + value, 0) / points.length - middle(own)
 }
@@ -96,16 +96,16 @@ export function unsafeGraphContacts(graph: AsciiGraph): Set<AsciiEdge> {
 
 /** Allocate only selected units from semantic endpoint envelopes. Retained
  * route/contact footprints participate in admission before publication. */
-export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => ReadonlyMap<AsciiNode, Rect>, selected: ReadonlySet<AsciiEdge>): void {
+export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => ReadonlyMap<AsciiNode, Rectangle>, selected: ReadonlySet<AsciiEdge>): void {
   if (!selected.size) return
-  const logicalEnvelopes = new Map<Endpoint, Rect>()
-  const logicalOf = (endpoint: Endpoint): Rect => {
+  const logicalEnvelopes = new Map<Endpoint, Rectangle>()
+  const logicalOf = (endpoint: Endpoint): Rectangle => {
     let bounds = logicalEnvelopes.get(endpoint)
     if (!bounds) { bounds = logicalBounds(endpoint); logicalEnvelopes.set(endpoint, bounds) }
     return bounds
   }
   let projected = measure()
-  const boundsOf = (endpoint: Endpoint): Rect => isGroup(endpoint) ? groupBounds(endpoint) : projected.get(endpoint)!
+  const boundsOf = (endpoint: Endpoint): Rectangle => isGroup(endpoint) ? groupBounds(endpoint) : projected.get(endpoint)!
   const faces = new Map<Endpoint, Map<Direction, { extent: number; count: number }>>()
   const parentFor = new Map(graph.subgraphs.flatMap(group => group.nodes.map(node => [node, group] as const)))
   const slot = (endpoint: Endpoint, face: Direction, demand: number): number => {

@@ -1,4 +1,4 @@
-import { rectFromEdges, type Rect } from './rect.ts'
+import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
 
 export interface Point2D { x: number; y: number }
 
@@ -16,7 +16,7 @@ export function rotatePoint(point: Point2D, pivot: Point2D, angleDegrees: number
 }
 
 /** Smallest world-space AABB containing all corners of a rotated local box. */
-export function rotateBoxBounds(box: Rect, pivot: Point2D, angleDegrees: number): Rect {
+export function rotateBoxBounds(box: Rectangle, pivot: Point2D, angleDegrees: number): Rectangle {
   if (angleDegrees % 360 === 0) return box
   const points = [
     rotatePoint({ x: box.x, y: box.y }, pivot, angleDegrees),
@@ -24,7 +24,7 @@ export function rotateBoxBounds(box: Rect, pivot: Point2D, angleDegrees: number)
     rotatePoint({ x: box.x, y: box.bottom }, pivot, angleDegrees),
     rotatePoint({ x: box.right, y: box.bottom }, pivot, angleDegrees),
   ]
-  return rectFromEdges(
+  return rectangleFromEdges(
     Math.min(...points.map(point => point.x)),
     Math.min(...points.map(point => point.y)),
     Math.max(...points.map(point => point.x)),

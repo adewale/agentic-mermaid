@@ -7,9 +7,9 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { COST_LIMIT_SLACK, orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type OrthogonalRouteRequest, type RouterDirection, type RouterPoint, type RouterPort } from '../layout/orthogonal-router.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { rectFromEdges } from '../shared/rect.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
-const box = rectFromEdges(100, 0, 200, 100)
+const box = rectangleFromEdges(100, 0, 200, 100)
 const base: OrthogonalRouteRequest = { start: { x: 0, y: 50 }, end: { x: 300, y: 50 }, exit: 'E', entry: 'E', obstacles: [], clearance: 10 }
 const bends = (route: readonly RouterPoint[]) => route.length - 2
 const length = (route: readonly RouterPoint[]) => route.slice(1).reduce((sum, p, i) => sum + Math.abs(p.x - route[i]!.x) + Math.abs(p.y - route[i]!.y), 0)
@@ -38,8 +38,8 @@ test.each([
   { name: 'a one-axis obstacle lets a route cross it', request: { ...base, start: { x: 150, y: -50 }, end: { x: 150, y: 150 }, exit: 'S', entry: 'S', axisObstacles: { horizontal: [box] } }, bends: 0 },
   // A frame's side may be crossed but not followed within its clearance; a
   // run exactly the clearance away is allowed, so the nearer channel wins.
-  { name: 'a frame side blocks a run along it', request: { ...base, channels: { x: [50, 250], y: [30, 46] }, frames: { boxes: [rectFromEdges(100, 50, 200, 150)], clearance: 4 } }, bends: 4, corner: { x: 50, y: 46 } },
-  { name: 'a frame lets a route cross its sides', request: { ...base, start: { x: 150, y: 0 }, end: { x: 150, y: 200 }, exit: 'S', entry: 'S', frames: { boxes: [rectFromEdges(100, 50, 200, 150)], clearance: 4 } }, bends: 0 },
+  { name: 'a frame side blocks a run along it', request: { ...base, channels: { x: [50, 250], y: [30, 46] }, frames: { boxes: [rectangleFromEdges(100, 50, 200, 150)], clearance: 4 } }, bends: 4, corner: { x: 50, y: 46 } },
+  { name: 'a frame lets a route cross its sides', request: { ...base, start: { x: 150, y: 0 }, end: { x: 150, y: 200 }, exit: 'S', entry: 'S', frames: { boxes: [rectangleFromEdges(100, 50, 200, 150)], clearance: 4 } }, bends: 0 },
   // A stub already leaves along the exit direction, so the route may turn at
   // its end; per-end stubs leave the arrival free.
   { name: 'a route may turn where its start stub ends', request: { ...base, end: { x: 20, y: -100 }, entry: 'N', stub: [20, 0], clearance: 0 }, bends: 1, corner: { x: 20, y: 50 } },
@@ -113,17 +113,17 @@ test('a caller bounds the search work by throwing from charge', () => {
 // A stub is a segment like any other: it may leave the clearance around the
 // box its endpoint sits on, or a box its endpoint lies inside (a family that
 // grows its own box), but never cross another box on the way to the grid.
-const thin = rectFromEdges(2, -10, 5, 10)
+const thin = rectangleFromEdges(2, -10, 5, 10)
 const stubbed: OrthogonalRouteRequest = { start: { x: 0, y: 0 }, end: { x: 100, y: 50 }, exit: 'E', entry: 'E', stub: 8, obstacles: [], clearance: 0 }
 test.each([
   { name: 'a start stub may not cross a thin box', request: { ...stubbed, obstacles: [thin] }, routes: false },
-  { name: 'nor an end stub', request: { ...stubbed, obstacles: [rectFromEdges(95, 40, 98, 60)] }, routes: false },
+  { name: 'nor an end stub', request: { ...stubbed, obstacles: [rectangleFromEdges(95, 40, 98, 60)] }, routes: false },
   { name: 'another exit leaves clear of the thin box', request: { ...stubbed, exit: ['E', 'S'], obstacles: [thin] }, routes: true },
   { name: 'a stub may not cross a box whose clearance holds its endpoint', request: { ...stubbed, clearance: 3, obstacles: [thin] }, routes: false },
-  { name: 'but may leave the clearance around its own box', request: { ...stubbed, clearance: 6, stub: 10, obstacles: [rectFromEdges(-40, -20, 0, 20)] }, routes: true },
-  { name: 'or a grown box its endpoint lies inside', request: { ...stubbed, obstacles: [rectFromEdges(-5, -5, 5, 5)] }, routes: true, own: true },
+  { name: 'but may leave the clearance around its own box', request: { ...stubbed, clearance: 6, stub: 10, obstacles: [rectangleFromEdges(-40, -20, 0, 20)] }, routes: true },
+  { name: 'or a grown box its endpoint lies inside', request: { ...stubbed, obstacles: [rectangleFromEdges(-5, -5, 5, 5)] }, routes: true, own: true },
   { name: 'a band blocks a stub along it', request: { ...stubbed, axisObstacles: { horizontal: [thin] } }, routes: false },
-  { name: 'but not a stub across it', request: { ...stubbed, exit: 'S', axisObstacles: { horizontal: [rectFromEdges(-10, 2, 10, 5)] } }, routes: true },
+  { name: 'but not a stub across it', request: { ...stubbed, exit: 'S', axisObstacles: { horizontal: [rectangleFromEdges(-10, 2, 10, 5)] } }, routes: true },
 ] as { name: string; request: OrthogonalRouteRequest; routes: boolean; own?: true }[])('$name', ({ request, routes, own }) => {
   const route = routeOrthogonal(request)
   expect(route !== undefined).toBe(routes)
@@ -151,7 +151,7 @@ const lattice = fc.integer({ min: 0, max: 30 }).map(value => value * 10)
 const point = fc.record({ x: lattice, y: lattice })
 const heading = fc.constantFrom<RouterDirection>('E', 'S', 'W', 'N')
 const block = fc.tuple(lattice, lattice, fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }))
-  .map(([x, y, w, h]) => rectFromEdges(x, y, x + w * 10, y + h * 10))
+  .map(([x, y, w, h]) => rectangleFromEdges(x, y, x + w * 10, y + h * 10))
 const drawn = fc.tuple(point, fc.integer({ min: 1, max: 10 }), fc.boolean())
   .map(([p, run, vertical]) => [p, vertical ? { x: p.x, y: p.y + run * 10 } : { x: p.x + run * 10, y: p.y }] as const)
 const request = fc.record({
@@ -165,7 +165,7 @@ const request = fc.record({
 const walled: OrthogonalRouteRequest = {
   start: { x: 0, y: 0 }, end: { x: 200, y: 200 }, exit: 'E', entry: 'E', stub: 10, clearance: 4, guided: false, minRun: 0,
   via: [{ x: 300, y: 50 }, { x: 50, y: 300 }],
-  obstacles: [rectFromEdges(140, 140, 260, 160), rectFromEdges(140, 240, 260, 260), rectFromEdges(140, 160, 160, 240), rectFromEdges(240, 160, 260, 240)],
+  obstacles: [rectangleFromEdges(140, 140, 260, 160), rectangleFromEdges(140, 240, 260, 260), rectangleFromEdges(140, 160, 160, 240), rectangleFromEdges(240, 160, 260, 240)],
 }
 test('giving up on a route that cannot arrive never drops one that can', () => {
   expect(routeOrthogonal(walled)).toBeUndefined()
@@ -227,10 +227,10 @@ const facing: OrthogonalRouteRequest = { start: { x: 100, y: 0 }, end: { x: 130,
 const slides = { start: [60, 140], end: [90, 170] } as const
 test.each([
   { name: 'the midpoint between the ends', request: facing, x: 115 },
-  { name: 'past an obstacle across the midpoint', request: { ...facing, obstacles: [rectFromEdges(100, 80, 120, 120)] }, x: 130 },
-  { name: 'beside a frame side within its clearance', request: { ...facing, frames: { boxes: [rectFromEdges(116, 50, 300, 150)], clearance: 6 } }, x: 110 },
+  { name: 'past an obstacle across the midpoint', request: { ...facing, obstacles: [rectangleFromEdges(100, 80, 120, 120)] }, x: 130 },
+  { name: 'beside a frame side within its clearance', request: { ...facing, frames: { boxes: [rectangleFromEdges(116, 50, 300, 150)], clearance: 6 } }, x: 110 },
   { name: 'nowhere when the faces share no coordinate', request: facing, slide: { start: [60, 80], end: [90, 170] } as const, x: undefined },
-  { name: 'nowhere when every shared coordinate is blocked', request: { ...facing, obstacles: [rectFromEdges(80, 80, 150, 120)] }, x: undefined },
+  { name: 'nowhere when every shared coordinate is blocked', request: { ...facing, obstacles: [rectangleFromEdges(80, 80, 150, 120)] }, x: undefined },
   { name: 'nowhere when the end lies behind the start', request: { ...facing, end: { x: 130, y: -200 } }, x: undefined },
 ])('a straight run between sliding ends lies at $name', ({ request, slide, x }) => {
   const route = routeStraight(request, slide ?? slides)
@@ -242,7 +242,7 @@ test.each([
 // over every pair, each port's cost added to the routes through it, and says
 // which ports it used. A box with ports on its south and east faces routes to
 // a target below and to its right.
-const card = rectFromEdges(0, -50, 100, 50)
+const card = rectangleFromEdges(0, -50, 100, 50)
 const south: RouterPort = { point: { x: 50, y: 50 }, direction: 'S', stub: 10 }, east: RouterPort = { point: { x: 100, y: 0 }, direction: 'E', stub: 10 }
 const north: RouterPort = { point: { x: 50, y: -50 }, direction: 'N', stub: 10 }
 const below: RouterPort = { point: { x: 300, y: 300 }, direction: 'S', stub: 10 }, beside: RouterPort = { point: { x: 300, y: 0 }, direction: 'E', stub: 10 }

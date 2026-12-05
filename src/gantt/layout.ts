@@ -1,6 +1,6 @@
 import { dependencyTerminalLead, dependencyStrokeWidth } from './dependency-paint.ts'
 import { routeOrthogonal, type RouterDirection } from '../layout/orthogonal-router.ts'
-import { rect, type Rect } from '../shared/rect.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 // ============================================================================
 // Gantt layout — schedule → deterministic geometry (docs/design/families/gantt.md §4).
 //
@@ -338,7 +338,7 @@ interface DepPoint {
   y: number
 }
 interface DepAnchor {
-  rect: Rect
+  rect: Rectangle
   /** Milestone diamond center — top/bottom exits/entries aim at the tip. */
   tipX?: number
 }
@@ -346,15 +346,15 @@ interface DepAnchor {
 /** What a bar draws: a milestone's diamond around its center, otherwise its
  *  bar. Labels and dependency routes keep clear of this, not of the task's
  *  time span, which a milestone's diamond can overhang. */
-function drawnBarRect(bar: GanttBarLayout): Rect {
-  if (bar.milestoneX !== undefined) return rect(bar.milestoneX - bar.h / 2, bar.y, bar.h, bar.h)
-  return rect(bar.x, bar.y, bar.w, bar.h)
+function drawnBarRect(bar: GanttBarLayout): Rectangle {
+  if (bar.milestoneX !== undefined) return rectangleFromSize(bar.milestoneX - bar.h / 2, bar.y, bar.h, bar.h)
+  return rectangleFromSize(bar.x, bar.y, bar.w, bar.h)
 }
 
 /** The corridors: gutter midlines between consecutive row bands (and between
  *  the plot edges and the outer bands), the columns a stub beside each bar,
  *  and the escape corridor, all inside the plot band. */
-function depCorridors(rows: GanttRowLayout[], obstacles: Rect[], plot: Rect, stub: number): { x: number[]; y: number[] } {
+function depCorridors(rows: GanttRowLayout[], obstacles: Rectangle[], plot: Rectangle, stub: number): { x: number[]; y: number[] } {
   const bands = rows.map(r => ({ y: r.y, h: r.h })).sort((a, b) => a.y - b.y)
   const y = bands.map((band, i) => ((i > 0 ? bands[i - 1]!.y + bands[i - 1]!.h : plot.y) + band.y) / 2)
   if (bands.length) y.push((bands.at(-1)!.y + bands.at(-1)!.h + plot.y + plot.height) / 2)
@@ -365,7 +365,7 @@ function depCorridors(rows: GanttRowLayout[], obstacles: Rect[], plot: Rect, stu
 
 const DEP_ARROW: Record<RouterDirection, 'right' | 'down' | 'up' | undefined> = { E: 'right', S: 'down', N: 'up', W: undefined }
 
-function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: Rect[], corridors: { x: number[]; y: number[] }, stub = GANTT_DEP_STUB): { points: DepPoint[]; arrowDir: 'right' | 'down' | 'up' } | null {
+function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: Rectangle[], corridors: { x: number[]; y: number[] }, stub = GANTT_DEP_STUB): { points: DepPoint[]; arrowDir: 'right' | 'down' | 'up' } | null {
   const S = stub
   const fr = from.rect
   const tr = to.rect
@@ -409,7 +409,7 @@ function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: Rect[], corr
   return best && { points: best.points, arrowDir: best.arrowDir }
 }
 
-function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars: GanttBarLayout[], rows: GanttRowLayout[], plot: Rect, style: ResolvedRenderStyle, options: RenderOptions = {}): GanttDependencyLayout[] {
+function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars: GanttBarLayout[], rows: GanttRowLayout[], plot: Rectangle, style: ResolvedRenderStyle, options: RenderOptions = {}): GanttDependencyLayout[] {
   const edges = ganttDependencyEdges(model)
   if (edges.length === 0) return []
   const barByTask = new Map(bars.map(b => [b.taskIndex, b]))
@@ -719,7 +719,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
 
   const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
   const criticalTaskIndexes = schedule.tasks.filter(t => t.id !== undefined && critIds.has(t.id)).map(t => t.index)
-  const dependencies = routeGanttDependencies(model, schedule, bars, rows, rect(plotX, plotY, plotW, plotH), style, options.renderOptions)
+  const dependencies = routeGanttDependencies(model, schedule, bars, rows, rectangleFromSize(plotX, plotY, plotW, plotH), style, options.renderOptions)
   const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
   const links = model.clicks.flatMap(click => {
     if (click.action !== 'href') return [] // callbacks are deliberately never executable

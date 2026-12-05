@@ -9,7 +9,7 @@ import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraigh
 import { calculatePathMidpoint, orthogonalRunsCross } from '../layout/geometry.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
 import { denseLabelSeats } from '../layout/label-seat-search.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 type Side = 'T' | 'R' | 'B' | 'L'
 const delta: Record<Side, Point> = { T: { x: 0, y: -1 }, R: { x: 1, y: 0 }, B: { x: 0, y: 1 }, L: { x: -1, y: 0 } }
@@ -177,19 +177,19 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     }
     return { x: point.x + ray.x * distance, y: point.y + ray.y * distance }
   }
-  const box = (node: PositionedNode, padX = 0, padY = 0): Rect => rectFromEdges(node.x - padX, node.y - padY, node.x + node.width + padX, node.y + node.height + padY)
+  const box = (node: PositionedNode, padX = 0, padY = 0): Rectangle => rectangleFromEdges(node.x - padX, node.y - padY, node.x + node.width + padX, node.y + node.height + padY)
   // A relationship between two cards of one boundary stays inside the
   // innermost boundary holding both: its frame is a wall the route may not
   // cross. A boundary holding neither end is in the way as a whole.
   const containers = [...boxes.values()].filter(item => item.container)
   const holds = (frame: C4Box, item: C4Box) => frame.id !== item.id && contains(frame, item)
-  const boundaryWalls = (source: C4Box, target: C4Box): Rect[] => {
-    const result: Rect[] = []
-    for (const frame of containers) if (frame.id !== source.id && frame.id !== target.id && !holds(frame, source) && !holds(frame, target)) result.push(rectFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height))
+  const boundaryWalls = (source: C4Box, target: C4Box): Rectangle[] => {
+    const result: Rectangle[] = []
+    for (const frame of containers) if (frame.id !== source.id && frame.id !== target.id && !holds(frame, source) && !holds(frame, target)) result.push(rectangleFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height))
     const common = source.container || target.container ? undefined : containers.filter(frame => holds(frame, source) && holds(frame, target)).sort((a, b) => a.width * a.height - b.width * b.height)[0]
     if (common) {
       const x0 = common.x, y0 = common.y, x1 = common.x + common.width, y1 = common.y + common.height
-      result.push(rectFromEdges(x0 - WALL, y0 - WALL, x1 + WALL, y0), rectFromEdges(x0 - WALL, y1, x1 + WALL, y1 + WALL), rectFromEdges(x0 - WALL, y0, x0, y1), rectFromEdges(x1, y0, x1 + WALL, y1))
+      result.push(rectangleFromEdges(x0 - WALL, y0 - WALL, x1 + WALL, y0), rectangleFromEdges(x0 - WALL, y1, x1 + WALL, y1 + WALL), rectangleFromEdges(x0 - WALL, y0, x0, y1), rectangleFromEdges(x1, y0, x1 + WALL, y1))
     }
     return result
   }
@@ -251,7 +251,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const strips = new Map(containers.flatMap(frame => {
     const inside = [...boxes.values()].filter(item => holds(frame, item))
     const y0 = frame.y + (frame.headerHeight ?? 0), y1 = Math.min(...inside.map(item => item.y))
-    return inside.length && y1 > y0 ? [[frame.id, rectFromEdges(frame.x, y0, frame.x + frame.width, y1)] as const] : []
+    return inside.length && y1 > y0 ? [[frame.id, rectangleFromEdges(frame.x, y0, frame.x + frame.width, y1)] as const] : []
   }))
   const raised = new Set<string>()
   const plans = edges.flatMap((edge, at) => {
@@ -324,9 +324,9 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const nodesFor = physicalObstacles.filter(node => !crossedHeaders.has(node.id))
     const titleBoxes = crossed.map(frame => {
       const [lo, hi] = titleSpan(frame)
-      return rectFromEdges(lo - TITLE_CLEARANCE, frame.y, hi + TITLE_CLEARANCE, frame.y + (frame.headerHeight ?? 0))
+      return rectangleFromEdges(lo - TITLE_CLEARANCE, frame.y, hi + TITLE_CLEARANCE, frame.y + (frame.headerHeight ?? 0))
     })
-    const bands = [...crossed.map(frame => rectFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + (frame.headerHeight ?? 0))),
+    const bands = [...crossed.map(frame => rectangleFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + (frame.headerHeight ?? 0))),
       ...containers.flatMap(frame => (holds(frame, source) || holds(frame, target)) && strips.has(frame.id) ? [strips.get(frame.id)!] : [])]
     const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
     const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
@@ -399,7 +399,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // An end's own card keeps its true size for the leads, so the route
     // first keeps its runs off that card's outline, where a run would read
     // as the card's edge.
-    const outlines = { boxes: [source, target].map(item => rectFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
+    const outlines = { boxes: [source, target].map(item => rectangleFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
     const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
     search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, nodesFor.length + titleBoxes.length), physical]) {
       found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })

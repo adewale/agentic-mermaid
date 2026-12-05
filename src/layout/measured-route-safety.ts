@@ -2,9 +2,9 @@ import type { MeasuredRouteGraph } from './measured-graph.ts'
 import type { Point } from '../types.ts'
 import { countPolylineCrossings, crossingPoint, retainCrossingLocation, distinctCrossingLocations, CROSSING_ENDPOINT_RADIUS } from '../shared/edge-crossings.ts'
 import { formatSvgNumber, SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
-import { rectFromEdges, type Rect } from '../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
-export function segmentEntersMeasuredBox(a: Point, b: Point, box: Rect): boolean {
+export function segmentEntersMeasuredBox(a: Point, b: Point, box: Rectangle): boolean {
   return a.x === b.x ? a.x > box.x && a.x < box.right && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.bottom : a.y > box.y && a.y < box.bottom && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.right
 }
 
@@ -146,8 +146,8 @@ function sameSharpPoint(p: Point, q: Point): boolean { return p.x === q.x && p.y
 
 /** `box` holds the canonical coordinates; `offset` the integer multiples of
  * half the written width each edge moves out by (negative toward lower). */
-interface SharpBox { box: Rect; offset: Rect }
-const VERTICAL_STRIP_OFFSET = rectFromEdges(-1, 0, 1, 0), HORIZONTAL_STRIP_OFFSET = rectFromEdges(0, -1, 0, 1)
+interface SharpBox { box: Rectangle; offset: Rectangle }
+const VERTICAL_STRIP_OFFSET = rectangleFromEdges(-1, 0, 1, 0), HORIZONTAL_STRIP_OFFSET = rectangleFromEdges(0, -1, 0, 1)
 
 // Bounds are canonical coordinates PLUS integer multiples of the mathematical
 // half of the written width. No synthetic half-width is serialized or rounded.
@@ -233,8 +233,8 @@ export { sharpPoint as projectMeasuredRoutePoint }
 function sharpStrip(a: Point, b: Point, reserve?: MeasuredContactCharge): SharpBox | undefined {
   if (reserve?.(9) === false) return undefined
   if (a.x === b.x && a.y === b.y) return undefined
-  if (a.x === b.x) return {box:rectFromEdges(a.x,Math.min(a.y,b.y),a.x,Math.max(a.y,b.y)),offset:VERTICAL_STRIP_OFFSET}
-  if (a.y === b.y) return {box:rectFromEdges(Math.min(a.x,b.x),a.y,Math.max(a.x,b.x),a.y),offset:HORIZONTAL_STRIP_OFFSET}
+  if (a.x === b.x) return {box:rectangleFromEdges(a.x,Math.min(a.y,b.y),a.x,Math.max(a.y,b.y)),offset:VERTICAL_STRIP_OFFSET}
+  if (a.y === b.y) return {box:rectangleFromEdges(Math.min(a.x,b.x),a.y,Math.max(a.x,b.x),a.y),offset:HORIZONTAL_STRIP_OFFSET}
   return undefined
 }
 
@@ -245,7 +245,7 @@ function sharpJoin(a: Point, b: Point, c: Point, charge?: MeasuredContactCharge,
   if ((a.x!==b.x&&a.y!==b.y)||(b.x!==c.x&&b.y!==c.y)) return undefined
   if (reserve?.(9) === false) return undefined
   const side=turn>0?-1:1,dx=(-uy-vy)*side,dy=(ux+vx)*side
-  return {box:rectFromEdges(b.x,b.y,b.x,b.y),offset:rectFromEdges(Math.min(0,dx),Math.min(0,dy),Math.max(0,dx),Math.max(0,dy))}
+  return {box:rectangleFromEdges(b.x,b.y,b.x,b.y),offset:rectangleFromEdges(Math.min(0,dx),Math.min(0,dy),Math.max(0,dx),Math.max(0,dy))}
 }
 
 // Private numeric scratch owned by one synchronous final traversal. Neither raw

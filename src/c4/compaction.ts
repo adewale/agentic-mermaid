@@ -1,5 +1,5 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { c4LabelRect, c4MarkerRects } from './pixel-labels.ts'
+import { c4LabelRect, c4MarkerRectangles } from './pixel-labels.ts'
 import { orthogonalRunsCross } from '../layout/geometry.ts'
 
 type Axis = 'x' | 'y'
@@ -153,7 +153,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
       return inside === 1 && near({ x: titleLo, y: frame.y, width: titleHi - titleLo, height: header }, ROUTE_TO_TITLE)
     })) continue
     if (edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[along] - other.points[at - 1]![along]) < .5 && Math.abs(point[along] - line) < ROUTE_TO_ROUTE - EPS && Math.max(point[across], other.points[at - 1]![across]) > Math.min(start[across], end[across]) && Math.min(point[across], other.points[at - 1]![across]) < Math.max(start[across], end[across]))
-      || c4MarkerRects(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelRect(other))))) continue
+      || c4MarkerRectangles(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelRect(other))))) continue
     const bent = crossings(points, edge)
     if ([...crossings([start, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
     // The caption takes the clear seat on the run nearest its middle, the
@@ -166,7 +166,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
       const room = inflate(caption, CAPTION), within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
       if (Math.abs(end[across] - start[across]) < caption[extent(across)] + CAPTION_INSET * 2 || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
       return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(c4LabelRect(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
-        && ![...edges.filter(other => other !== edge), straight].some(other => c4MarkerRects(other, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head)))
+        && ![...edges.filter(other => other !== edge), straight].some(other => c4MarkerRectangles(other, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head)))
     }
     let straight: PositionedEdge | undefined
     for (let step = 0; !straight && step * SEAT_STEP <= length / 2; step++) straight = [step * SEAT_STEP, -step * SEAT_STEP].map(seated).find(clear)
@@ -258,7 +258,7 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
       item({ lo, loOff: 0, hi, hiOff: 0, c0: a[cross], c1: a[cross], kind: 'run', owner: edge.id!, route })
       need(lo, 0, hi, 0, Math.max(RUN, (at === 0 ? rules.lead(edge, 'start') : 0) + (at === last - 1 ? rules.lead(edge, 'end') : 0)))
     }
-    for (const head of c4MarkerRects(edge, rules.lineWidth)) {
+    for (const head of c4MarkerRectangles(edge, rules.lineWidth)) {
       const at = Math.hypot(head.polygon[0]!.x - points[0]!.x, head.polygon[0]!.y - points[0]!.y) < .5 ? 0 : last, tip = points[at]!
       item({ lo: vars[at]!, loOff: head[axis] - tip[axis], hi: vars[at]!, hiOff: head[axis] + head[size] - tip[axis], c0: head[cross], c1: head[cross] + head[crossSize], kind: 'head', owner: edge.id!, route, endpoint: head.endpoint })
     }

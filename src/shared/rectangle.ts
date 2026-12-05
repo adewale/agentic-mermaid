@@ -1,8 +1,9 @@
 // One axis-aligned rectangle for internal geometry.
 //
 // A rectangle stores its top-left corner, its size and its right and bottom
-// edges. Build it from the numbers the producer actually has: `rect()` from a
-// size, `rectFromEdges()` from opposite edges. The other pair is derived once,
+// edges. Build it from the numbers the producer actually has:
+// `rectangleFromSize()` from a corner and size, `rectangleFromEdges()` from
+// opposite edges. The other pair is derived once,
 // at construction, and every reader sees the producer's exact numbers.
 // Deriving `x + width` again later can round differently from a stored right
 // edge, so two boxes built to touch could start to overlap.
@@ -13,7 +14,7 @@
 // `SceneBox`, `PaintViewport`) keep their documented fields; convert at that
 // boundary rather than widening them with `right` and `bottom`.
 
-export interface Rect {
+export interface Rectangle {
   readonly x: number
   readonly y: number
   readonly width: number
@@ -22,17 +23,17 @@ export interface Rect {
   readonly bottom: number
 }
 
-export function rect(x: number, y: number, width: number, height: number): Rect {
+export function rectangleFromSize(x: number, y: number, width: number, height: number): Rectangle {
   return { x, y, width, height, right: x + width, bottom: y + height }
 }
 
-export function rectFromEdges(left: number, top: number, right: number, bottom: number): Rect {
+export function rectangleFromEdges(left: number, top: number, right: number, bottom: number): Rectangle {
   return { x: left, y: top, width: right - left, height: bottom - top, right, bottom }
 }
 
 /** Grow (or, with a negative amount, shrink) every edge by the same amount. */
-export function inflateRect(box: Rect, amount: number): Rect {
-  return rectFromEdges(box.x - amount, box.y - amount, box.right + amount, box.bottom + amount)
+export function inflateRectangle(box: Rectangle, amount: number): Rectangle {
+  return rectangleFromEdges(box.x - amount, box.y - amount, box.right + amount, box.bottom + amount)
 }
 
 /**
@@ -41,6 +42,6 @@ export function inflateRect(box: Rect, amount: number): Rect {
  * overlapping here. The form `max(a.x, b.x) < min(a.right, b.right)` does not
  * count it, so a predicate written that way is not interchangeable with this.
  */
-export function rectsOverlap(a: Rect, b: Rect): boolean {
+export function rectanglesOverlap(a: Rectangle, b: Rectangle): boolean {
   return a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom
 }

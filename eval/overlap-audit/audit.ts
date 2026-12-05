@@ -6,15 +6,15 @@
 //   TEXT-STRADDLE a label partially overlaps a primitive box (not contained, not its owner,
 //                 not masked by an opaque surface painted over the primitive and under the label)
 //   BOX-BOX       two primitives interpenetrate (neither contains the other, different owners)
-import { rectFromEdges } from '../../src/shared/rect.ts'
+import { rectangleFromEdges } from '../../src/shared/rectangle.ts'
 import { measureTextWidth } from '../../src/text-metrics.ts'
 import { rotateBoxBounds } from '../../src/shared/transformed-bounds.ts'
 import { opaque } from '../shared/painted-text.ts'
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-/** The audit's records keep their edge fields; rotate through the shared Rect. */
+/** The audit's records keep their edge fields; rotate through the shared Rectangle. */
 function rotateAuditBox(box: Box, pivot: { x: number; y: number }, angle: number): Box {
-  const rotated = rotateBoxBounds(rectFromEdges(box.x0, box.y0, box.x1, box.y1), pivot, angle)
+  const rotated = rotateBoxBounds(rectangleFromEdges(box.x0, box.y0, box.x1, box.y1), pivot, angle)
   return { x0: rotated.x, y0: rotated.y, x1: rotated.right, y1: rotated.bottom }
 }
 /** `order` is the element's offset in the SVG: document order is paint order. */

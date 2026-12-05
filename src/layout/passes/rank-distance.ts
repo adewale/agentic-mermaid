@@ -19,7 +19,7 @@ import { graphEdgeTextBlock } from '../../graph-text.ts'
 import { resolveLabelContent } from '../../shared/display-text.ts'
 import { LABEL_PILL_PADDING } from '../../shared/edge-label-geometry.ts'
 import { indistinctOccurrencePairs } from '../route-marker-clearance.ts'
-import { rectFromEdges, type Rect } from '../../shared/rect.ts'
+import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 
 /** What a rank move does when no reconnect route after it is proven: refuse
  * the placement, or restore the placement as it was before the move. */
@@ -146,7 +146,7 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   // sees its children's rebuilt boxes.
   interface Inset { l: number; t: number; r: number; b: number }
   const insetByGroup = new Map<string, Inset>()
-  const groupMemberBounds = (group: PositionedGroup): Rect | null => {
+  const groupMemberBounds = (group: PositionedGroup): Rectangle | null => {
     let x = Infinity, y = Infinity, r = -Infinity, b = -Infinity
     const sg = findSubgraph(graph.subgraphs, group.id)
     for (const id of sg?.nodeIds ?? []) {
@@ -159,7 +159,7 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
       x = Math.min(x, child.x); y = Math.min(y, child.y)
       r = Math.max(r, child.x + child.width); b = Math.max(b, child.y + child.height)
     }
-    return Number.isFinite(x) ? rectFromEdges(x, y, r, b) : null
+    return Number.isFinite(x) ? rectangleFromEdges(x, y, r, b) : null
   }
   const recordGroupInsets = (group: PositionedGroup): void => {
     for (const child of group.children) recordGroupInsets(child)

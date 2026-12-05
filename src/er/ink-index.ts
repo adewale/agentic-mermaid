@@ -1,1 +1,1 @@
-export { createInkIndex as erInkIndex, type InkBounds as ErInkBounds } from '../shared/ink-index.ts'
+export { createInkIndex as erInkIndex } from '../shared/ink-index.ts'
