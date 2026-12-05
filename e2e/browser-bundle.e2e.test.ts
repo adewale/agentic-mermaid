@@ -725,9 +725,10 @@ describe('async family-loaded browser renderer', () => {
     }
   })
 
-  test('ordinary diagrams fetch no YAML and a wrapped named-reference cycle loads every demanded provider once', async () => {
+  test('ordinary diagrams fetch no YAML or configuration merge and a wrapped named-reference cycle loads every demanded provider once', async () => {
     const page = await browser.newPage()
     const requests: string[] = []
+    const configMerge = lazyImplementationChunk('src/shared/pinned-mermaid-config/merge.js')
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
     try {
       await page.goto(`${base}/blank.html`)
@@ -745,6 +746,7 @@ describe('async family-loaded browser renderer', () => {
       }, [`${base}/dist/browser-lazy/index.js`, sequence] as const)
       expect(plainSequence).toBe(renderMermaidSVG(sequence, { security: 'strict' }))
       for (const chunk of lazyYamlChunks()) expect(requests).not.toContain(chunk)
+      expect(requests).not.toContain(configMerge)
 
       const cycle = '---\ntitle: YAML demand\n---\nflowchart LR\n  A["x#hearts;y"] --> B[End]\n  B --> A'
       const resumed = await page.evaluate(async ([entryUrl, source]) => {
@@ -768,6 +770,7 @@ describe('async family-loaded browser renderer', () => {
       expect(resumed.reads).toBe(1)
       expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(1)
       for (const chunk of lazyYamlChunks()) expect(requests.filter(path => path === chunk)).toHaveLength(1)
+      expect(requests.filter(path => path === configMerge)).toHaveLength(1)
     } finally {
       await page.close()
     }

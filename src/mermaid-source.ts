@@ -1133,7 +1133,10 @@ function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family
   const wrap = layers.some(layer => layer.kind === 'wrap')
   try {
     return { body, frontmatter: mergeConfigSource(base, layers.map(layer => configDirective(layer.kind, layer.payload, layer.hasArgs)).join('\n'), detected, true) as MermaidFrontmatterMap }
-  } catch {
+  } catch (error) {
+    // The lazy browser build demands the merge program here; that is not a
+    // refused value.
+    if (error instanceof DeferredDependencyError) throw error
     // Invalid consumed values still need a generous read for repair. Canonical
     // admission reports the actual failure separately. Do not activate a legacy
     // config block that the multi-init sanitizer would discard before remapping.

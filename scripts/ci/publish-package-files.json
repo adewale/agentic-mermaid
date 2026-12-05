@@ -110,6 +110,7 @@
     "dist/zenuml/chunks/chunk-[hash].js",
     "dist/zenuml/chunks/decode-[hash].js",
     "dist/zenuml/chunks/inter-metrics-kernel-[hash].js",
+    "dist/zenuml/chunks/merge-[hash].js",
     "dist/zenuml/chunks/mermaid-yaml-runtime-[hash].js",
     "dist/zenuml/chunks/optimization-runtime-[hash].js",
     "dist/zenuml/chunks/parser-source-[hash].js",

@@ -318,6 +318,12 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
   `renderMermaidSVG`, instead of ignoring it. Terminal-only fields
   (`useAscii`, padding, `colorMode`, `theme`, widths, `onProjectionDiagnostic`)
   are unchanged.
+- The lazy browser renderer (`agentic-mermaid/browser/lazy`) and the optional
+  `agentic-mermaid/zenuml` entry fetch the Mermaid configuration merge program
+  only for a source that carries an init or wrap directive, or frontmatter.
+  Every family's first download is about 22 KB smaller (6.7 KB gzip, 2–4% of
+  the transfer); a diagram that configures itself makes one more request for
+  the same bytes. Rendered output is unchanged.
 
 ### Fixed
 

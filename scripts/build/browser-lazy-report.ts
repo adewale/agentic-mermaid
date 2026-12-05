@@ -182,6 +182,12 @@ if (!MEASURE_ONLY) {
   if (htmlEntityOutputs.length !== 1 || initialFiles.includes(htmlEntityOutputs[0]!) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(htmlEntityOutputs[0]!))) {
     throw new Error('HTML5 named-reference table must load only on demand, never with the initial download or a family')
   }
+  // Only a source carrying directives or frontmatter merges configuration
+  // (shared/pinned-mermaid-config/merge.lazy.ts).
+  const configMergeOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/shared/pinned-mermaid-config/merge.js'))
+  if (configMergeOutputs.length !== 1 || initialFiles.includes(configMergeOutputs[0]!) || BROWSER_BUILTIN_FAMILY_IDS.some(id => staticFamilyFiles[id].includes(configMergeOutputs[0]!))) {
+    throw new Error('Configuration merge must load only on demand, never with the initial download or a family')
+  }
   // A flowchart reaches the Swimlane layout only with `layout: swimlane`, so
   // the Flowchart family's static download leaves it out (the Swimlane family
   // still carries it).
