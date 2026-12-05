@@ -49,10 +49,8 @@ family docs, and `TODO.md`.
     produce a deterministic, fully qualified diagnostic. Unknown, invalid, and
     no-op values need the same policy across wrappers and explicit options.
 11. **Generate derived views at their delivery boundary.** Keep authored input
-    once; generate discovery, documentation and build artifacts from it. Use
-    behavioral checks for the output contract rather than a committed copy and
-    its freshness test. Hash bytes fetched or shipped when integrity requires
-    it; do not add hashes of our own inputs or receipt-maintenance gates.
+    once and generate everything derived from it. The current rule, including
+    when to hash bytes, is [`CLAUDE.md`](../../CLAUDE.md) "Generated artifacts".
 12. **Advertise capabilities independently.** A native family shares meaning
     across its implemented outputs and editing surfaces. A read-only renderer
     may support SVG without native mutation, layout, terminal geometry or paint
@@ -366,12 +364,7 @@ family docs, and `TODO.md`.
 
 ## How to apply these lessons
 
-- Start with the smallest failing characterization or invariant test.
-- Make one behavior-preserving change at a time; keep one writer per worktree.
-- Run the focused test red→green, then adjacent suites, typecheck, full
-  unit/E2E gates, and quality trackers appropriate to the touched surface.
-  Regenerate imported runtime modules when their inputs change.
-- For visual changes, provide captioned generated evidence and state honestly
-  when the baseline hard-failed rather than fabricating a “before” render.
-- Before a pull request, use the repository’s `good-pr` skill and report residual
-  risks, environment-dependent checks, and accepted divergences explicitly.
+The working rules (change shape, test discipline, local versus CI verification,
+visual evidence and the `good-pr` checklist) are maintained once, in
+[`CLAUDE.md`](../../CLAUDE.md) under "How we work". These lessons explain why
+those rules exist; they do not restate them.
