@@ -1975,24 +1975,23 @@ function separateEdgeLabels(
   services: PositionedArchitectureService[],
   metrics?: ArchitectureLayoutMetrics,
 ): void {
-  interface Box { x0: number; y0: number; x1: number; y1: number }
   const FS = metrics?.edgeFontSize ?? 11
   const FW = metrics?.edgeFontWeight ?? 400
   const PAD = 6
-  const boxAt = (edge: PositionedArchitectureEdge, cx: number, cy: number): Box => {
+  const boxAt = (edge: PositionedArchitectureEdge, cx: number, cy: number): Rect => {
     const block = edge.labelBlock ?? preparePixelText(edge.label!, { display: 'formatted', fontSize: FS, fontWeight: FW, letterSpacing: metrics?.edgeLetterSpacing })
     const w = block.width + PAD * 2
     const h = block.height + PAD * 2
-    return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }
+    return rectFromEdges(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
   }
-  const intersects = (a: Box, b: Box): boolean =>
-    Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5
-  const serviceBoxes: Box[] = services.map(sv => ({ x0: sv.x, y0: sv.y, x1: sv.x + sv.width, y1: sv.y + sv.height }))
+  const intersects = (a: Rect, b: Rect): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
+  const serviceBoxes: Rect[] = services.map(sv => rect(sv.x, sv.y, sv.width, sv.height))
   const labeled = edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
-  const placed: Box[] = []
+  const placed: Rect[] = []
   for (const edge of labeled) {
     const current = boxAt(edge, edge.labelPosition!.x, edge.labelPosition!.y)
-    const collides = (b: Box): boolean => placed.some(o => intersects(b, o)) || serviceBoxes.some(o => intersects(b, o))
+    const collides = (b: Rect): boolean => placed.some(o => intersects(b, o)) || serviceBoxes.some(o => intersects(b, o))
     if (!collides(current)) { placed.push(current); continue }
     // Arc-length candidates along the polyline, center-out.
     const pts = edge.points

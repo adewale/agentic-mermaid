@@ -19,6 +19,7 @@ import { graphEdgeTextBlock } from '../../graph-text.ts'
 import { resolveLabelContent } from '../../shared/display-text.ts'
 import { LABEL_PILL_PADDING } from '../../shared/edge-label-geometry.ts'
 import { indistinctOccurrencePairs } from '../route-marker-clearance.ts'
+import { rectFromEdges, type Rect } from '../../shared/rect.ts'
 
 /** What a rank move does when no reconnect route after it is proven: refuse
  * the placement, or restore the placement as it was before the move. */
@@ -143,10 +144,9 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   // before any node moves, so we can rebuild the box around the shifted members
   // afterwards without guessing the padding. Bottom-up so a parent box always
   // sees its children's rebuilt boxes.
-  interface BoxBounds { x: number; y: number; r: number; b: number }
   interface Inset { l: number; t: number; r: number; b: number }
   const insetByGroup = new Map<string, Inset>()
-  const groupMemberBounds = (group: PositionedGroup): BoxBounds | null => {
+  const groupMemberBounds = (group: PositionedGroup): Rect | null => {
     let x = Infinity, y = Infinity, r = -Infinity, b = -Infinity
     const sg = findSubgraph(graph.subgraphs, group.id)
     for (const id of sg?.nodeIds ?? []) {
@@ -159,12 +159,12 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
       x = Math.min(x, child.x); y = Math.min(y, child.y)
       r = Math.max(r, child.x + child.width); b = Math.max(b, child.y + child.height)
     }
-    return Number.isFinite(x) ? { x, y, r, b } : null
+    return Number.isFinite(x) ? rectFromEdges(x, y, r, b) : null
   }
   const recordGroupInsets = (group: PositionedGroup): void => {
     for (const child of group.children) recordGroupInsets(child)
     const bb = groupMemberBounds(group)
-    if (bb) insetByGroup.set(group.id, { l: bb.x - group.x, t: bb.y - group.y, r: group.x + group.width - bb.r, b: group.y + group.height - bb.b })
+    if (bb) insetByGroup.set(group.id, { l: bb.x - group.x, t: bb.y - group.y, r: group.x + group.width - bb.right, b: group.y + group.height - bb.bottom })
   }
   const regrowGroup = (group: PositionedGroup): void => {
     for (const child of group.children) regrowGroup(child) // rebuild children first
@@ -173,8 +173,8 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     if (!bb || !ins) return
     group.x = bb.x - ins.l
     group.y = bb.y - ins.t
-    group.width = bb.r + ins.r - group.x
-    group.height = bb.b + ins.b - group.y
+    group.width = bb.right + ins.r - group.x
+    group.height = bb.bottom + ins.b - group.y
   }
   for (const group of groups) recordGroupInsets(group)
 

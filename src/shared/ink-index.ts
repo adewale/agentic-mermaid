@@ -1,4 +1,9 @@
-import { rectFromEdges, rectsOverlap, type Rect } from './rect.ts'
+import type { Rect } from './rect.ts'
+
+// The lazy browser build inlines this file into the layout backend as a
+// declaration-only leaf (scripts/build/runtime-render-contract.ts), so it may
+// import types only. The box below is built exactly as `rectFromEdges` builds
+// it, and the query is the same strict test as `rectsOverlap`.
 
 /** Kept as an alias for `src/er/ink-index.ts`, which re-exports it. */
 export type InkBounds = Rect
@@ -31,7 +36,7 @@ export function buildInkTree<T>(items: T[], bounds: (item: T) => Rect, charge?: 
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y)
       x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom)
     }
-    const box = rectFromEdges(x0, y0, x1, y1)
+    const box: Rect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0, right: x1, bottom: y1 }
     if (rows.length <= 8) return { bounds: box, leaves: rows }
     const axis = x1 - x0 >= y1 - y0 ? 'x' : 'y'
     const compare = (a: T, b: T) => bounds(a)[axis] - bounds(b)[axis] || tie?.(a, b) || 0
@@ -62,7 +67,7 @@ export function createInkIndex<T>(items: readonly T[], bounds: (item: T) => Rect
     const found: T[] = []
     const overlaps = (b: Rect): boolean => {
       charge()
-      return rectsOverlap(box, b)
+      return box.x < b.right && b.x < box.right && box.y < b.bottom && b.y < box.bottom
     }
     const visit = (branch: InkTree<T>): void => {
       if (!overlaps(branch.bounds)) return
