@@ -8,7 +8,7 @@ import { clearanceBoxes, routeClearanceFindings } from './layout-rubric.ts'
 import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute, type LabelPaintRect } from './layout/label-seat.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
-import type { AxisAlignedBox } from './shared/transformed-bounds.ts'
+import type { Rect } from './shared/rect.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import type { Direction, MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
 import { graphEdgeTextBlock } from './graph-text.ts'
@@ -1346,7 +1346,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     // middle shaft. Complete written supports cover hollow/stroked glyphs too.
     if (markers.some(marker => {
       const b = marker.bounds!
-      return left - shaftHalf <= b.x1 && right + shaftHalf >= b.x0 && top - shaftHalf <= b.y1 && bottom + shaftHalf >= b.y0
+      return left - shaftHalf <= b.right && right + shaftHalf >= b.x && top - shaftHalf <= b.bottom && bottom + shaftHalf >= b.y
     })) return false
     return !hasDirectLaneBlocker({ ...edge, label: undefined }, p[cross], lo, hi, ctx, { main, cross, sign: p[main] > q[main] ? 1 : -1 })
   }
@@ -1354,8 +1354,8 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     let lead = hooks[position]
     for (const marker of markers) {
       const b = marker.bounds!
-      if (port.x < b.x0 - shaftHalf || port.x > b.x1 + shaftHalf || port.y < b.y0 - shaftHalf || port.y > b.y1 + shaftHalf) continue
-      const far = axis === 'x' ? sign > 0 ? b.x1 : b.x0 : sign > 0 ? b.y1 : b.y0
+      if (port.x < b.x - shaftHalf || port.x > b.right + shaftHalf || port.y < b.y - shaftHalf || port.y > b.bottom + shaftHalf) continue
+      const far = axis === 'x' ? sign > 0 ? b.right : b.x : sign > 0 ? b.bottom : b.y
       lead = Math.max(lead, sign * (far - port[axis]) + shaftHalf + EPS)
     }
     // Retain an existing short terminal verbatim; new turns use their own
@@ -1698,7 +1698,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
     const shafts = labelShafts(positioned.edges, style, pay)
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
-    const foreignRouteContacts = function* (subject: PositionedEdge, rect: LabelPaintRect): Generator<{ edge: PositionedEdge; box: AxisAlignedBox } | true, undefined> {
+    const foreignRouteContacts = function* (subject: PositionedEdge, rect: LabelPaintRect): Generator<{ edge: PositionedEdge; box: Rect } | true, undefined> {
       for (const other of positioned.edges) {
         if (!pay(1)) return
         if (other === subject || other.style === 'invisible') continue
@@ -1716,7 +1716,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     }
     // A short legal interval can fall between the regular center-out samples.
     // Try the nearest written shaft boundaries while staying on the same route.
-    const slideBeside = (edge: PositionedEdge, rect: LabelPaintRect, contact: AxisAlignedBox, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
+    const slideBeside = (edge: PositionedEdge, rect: LabelPaintRect, contact: Rect, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
       if (edge.source === edge.target) return false
       const center = edge.labelPosition!, positions = new Map<PositionedEdge, Point>()
       const segments = orderedLabelSegments(edge, pay)
@@ -1727,9 +1727,9 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         const low = Math.min(seg.a[main], seg.b[main]), high = Math.max(seg.a[main], seg.b[main])
         const tolerance = rect.h / 2 - labelHaloPadding(edge, style) + 4
         if (center[main] < low || center[main] > high || Math.abs(center[cross] - seg.a[cross]) > tolerance) continue
-        const beside = (shaft: AxisAlignedBox, axis: 'x' | 'y'): number[] => {
+        const beside = (shaft: Rect, axis: 'x' | 'y'): number[] => {
           const half = (axis === 'y' ? rect.h : rect.w) / 2
-          const left = (axis === 'y' ? shaft.y0 : shaft.x0) - half - EPS, right = (axis === 'y' ? shaft.y1 : shaft.x1) + half + EPS
+          const left = (axis === 'y' ? shaft.y : shaft.x) - half - EPS, right = (axis === 'y' ? shaft.bottom : shaft.right) + half + EPS
           return Math.abs(left - center[axis]) <= Math.abs(right - center[axis]) ? [left, right] : [right, left]
         }
         for (const coordinate of beside(contact, main)) {

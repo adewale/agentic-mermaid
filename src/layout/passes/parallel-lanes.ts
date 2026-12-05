@@ -392,7 +392,7 @@ export function applyParallelDuplicateLanes(
     if (placement !== 'original') {
       const outside = edges.filter(edge => !bucket.includes(edge))
       const candidateRoutes = [...outside, ...proposed.map(p => ({ ...p.edge, points: p.points }))]
-      const markers = candidateRoutes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x0, y: marker.bounds.y0, width: marker.bounds.x1 - marker.bounds.x0, height: marker.bounds.y1 - marker.bounds.y0 }] : [])
+      const markers = candidateRoutes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x, y: marker.bounds.y, width: marker.bounds.right - marker.bounds.x, height: marker.bounds.bottom - marker.bounds.y }] : [])
       const labels = outside.filter(edge => edge.label).map(edge => haloBoxAt(edge, edge.labelPosition ?? calculatePathMidpoint(edge.points)))
       for (const p of proposed) {
         if (!p.edge.label) continue

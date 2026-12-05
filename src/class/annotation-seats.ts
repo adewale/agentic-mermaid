@@ -7,19 +7,19 @@ import { diagramTitleBand, type ResolvedRenderStyle } from '../styles.ts'
 import type { Point } from '../types.ts'
 import { classTextBlock } from './layout.ts'
 import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } from './marker-admission.ts'
-import { type ClassSurfaceBox, classRelationshipPaintBoxes, classSegmentEntersBox } from './owned-surfaces.ts'
+import { classRelationshipPaintBoxes, classSegmentEntersBox } from './owned-surfaces.ts'
 import { CLASS_TEXT_CANDIDATE_LIMIT, classCaptionAnchor, classCardinalityAnchor, classEndpointTextCandidates, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
 import type { PositionedClassDiagram, PositionedClassRelationship } from './types.ts'
+import { rect, rectsOverlap, type Rect } from '../shared/rect.ts'
 
 type Role = 'caption' | 'from' | 'to'
 type Seat = { rel: PositionedClassRelationship; edge: number; role: Role; block: PixelTextBlock; original: Point; center: Point; next?: Point; fixed?: boolean }
 const written = (n: number) => Number(formatSvgNumber(n))
-const overlaps = (a: ClassSurfaceBox, b: ClassSurfaceBox) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-const row = (seat: Seat, center: Point): ClassSurfaceBox => {
+const row = (seat: Seat, center: Point): Rect => {
   const width = written(seat.block.width),
     height = written(seat.block.height),
     half = RELATION_LABEL_HALO_WIDTH / 2
-  return { x: center.x - width / 2 - half, y: center.y - height / 2 - half, width: width + 2 * half, height: height + 2 * half }
+  return rect(center.x - width / 2 - half, center.y - height / 2 - half, width + 2 * half, height + 2 * half)
 }
 const centerOf = (point: Point, role: Role): Point => ({ x: written(point.x), y: written(point.y - (role === 'caption' ? RELATION_LABEL_OFFSET_Y : 0)) })
 
@@ -50,29 +50,29 @@ export function repairClassAnnotationSeats(diagram: PositionedClassDiagram, styl
     charge()
     return item.kind === 'marker'
   })
-  const boxes: ClassSurfaceBox[] = []
+  const boxes: Rect[] = []
   if (diagram.title) {
     charge()
     const title = diagram.title,
       block = title.block ?? diagramTitleBand(title.text, style)?.block
-    if (block) boxes.push({ x: written(title.x) - written(block.width) / 2, y: written(title.y) - written(block.height) / 2, width: written(block.width), height: written(block.height) })
+    if (block) boxes.push(rect(written(title.x) - written(block.width) / 2, written(title.y) - written(block.height) / 2, written(block.width), written(block.height)))
   }
   for (const node of diagram.classes) {
     charge()
-    if (!node.isInterface) boxes.push({ x: node.x - 1, y: node.y - 1, width: node.width + 2, height: node.height + 2 })
+    if (!node.isInterface) boxes.push(rect(node.x - 1, node.y - 1, node.width + 2, node.height + 2))
     else {
-      if (node.interfaceBox) boxes.push(node.interfaceBox)
+      if (node.interfaceBox) boxes.push(rect(node.interfaceBox.x, node.interfaceBox.y, node.interfaceBox.width, node.interfaceBox.height))
       const block = node.labelBlock
-      if (block) boxes.push({ x: node.x + (node.width - block.width) / 2, y: node.y + node.headerHeight / 2 - block.height / 2, width: block.width, height: block.height })
+      if (block) boxes.push(rect(node.x + (node.width - block.width) / 2, node.y + node.headerHeight / 2 - block.height / 2, block.width, block.height))
     }
   }
   for (const group of diagram.namespaces) {
     charge()
-    boxes.push({ x: group.x, y: group.y, width: group.width, height: group.headerHeight })
+    boxes.push(rect(group.x, group.y, group.width, group.headerHeight))
   }
   for (const note of diagram.notes) {
     charge()
-    boxes.push(note)
+    boxes.push(rect(note.x, note.y, note.width, note.height))
   }
   const clearStatic = (seat: Seat, center: Point): boolean => {
     charge()
@@ -89,7 +89,7 @@ export function repairClassAnnotationSeats(diagram: PositionedClassDiagram, styl
     if (box.x < 0 || box.y < 0 || box.x + box.width > diagram.width || box.y + box.height > diagram.height) return false
     for (const obstacle of boxes) {
       charge()
-      if (overlaps(box, obstacle)) return false
+      if (rectsOverlap(box, obstacle)) return false
     }
     for (const note of diagram.notes) {
       charge()
@@ -99,13 +99,13 @@ export function repairClassAnnotationSeats(diagram: PositionedClassDiagram, styl
       charge()
       // The consumer's text visibility authority retains this full canonical
       // envelope. Separation is sufficient; an overlap is not an ink-loss claim.
-      if (overlaps(box, marker.box)) return false
+      if (rectsOverlap(box, marker.box)) return false
     }
     return true
   }
   const clearTexts = (seat: Seat, center: Point, other: Seat): boolean => {
     charge()
-    return !overlaps(row(seat, center), row(other, other.next ?? other.center))
+    return !rectsOverlap(row(seat, center), row(other, other.next ?? other.center))
   }
   // Reserve all already-clear seats before moving anything. A moved annotation
   // cannot steal the seat of a later annotation that needs no repair.

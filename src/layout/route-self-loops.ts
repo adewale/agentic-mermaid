@@ -208,7 +208,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
         for (const other of ctx.nodes) {
           const outline = shapeOutline(other, { fill: other.inlineStyle?.fill ?? bodyStyle.nodeFillColor ?? 'var(--_node-fill)', stroke: other.inlineStyle?.stroke ?? bodyStyle.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: other.inlineStyle?.['stroke-width'] ?? String(bodyStyle.nodeLineWidth ?? STROKE_WIDTHS.innerBox) }, bodyStyle.cornerRadius ?? 0)
           const bounds = nodePaintBounds({ kind: 'shape', id: other.id, role: 'node', geometry: outline.geometry, paint: outline.paint, ...(outline.childPaints ? { childPaints: outline.childPaints } : {}) })
-          if (!bounds || meets(bounds.x0, bounds.y0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)) return null
+          if (!bounds || meets(bounds.x, bounds.y, bounds.right - bounds.x, bounds.bottom - bounds.y)) return null
         }
         for (const group of groupMap.values()) {
           const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
@@ -220,7 +220,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
         for (const other of ctx.edges) {
           const staged = other === edge ? { ...other, points } : other
           const markers = routeMarkerPaintRegions(staged, style)
-          if (!markers || markers.some(marker => !marker.bounds || meets(marker.bounds.x0, marker.bounds.y0, marker.bounds.x1 - marker.bounds.x0, marker.bounds.y1 - marker.bounds.y0))) return null
+          if (!markers || markers.some(marker => !marker.bounds || meets(marker.bounds.x, marker.bounds.y, marker.bounds.right - marker.bounds.x, marker.bounds.bottom - marker.bounds.y))) return null
           if (other === update.edge || !other.label) continue
           const position = positions.get(other) ?? other.labelPosition
           if (!position) continue

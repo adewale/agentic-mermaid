@@ -64,7 +64,7 @@ export function labelPaintClearance(positioned: { nodes: PositionedNode[]; edges
     for (const marker of current) {
       work?.()
       const box = marker.bounds
-      if (box && pill.x < box.x1 && pill.x + pill.w > box.x0 && pill.y < box.y1 && pill.y + pill.h > box.y0) return true
+      if (box && pill.x < box.right && pill.x + pill.w > box.x && pill.y < box.bottom && pill.y + pill.h > box.y) return true
     }
     return false
   }

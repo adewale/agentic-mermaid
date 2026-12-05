@@ -8,6 +8,7 @@ import type {
   PositionedRadarLegendItem,
 } from './types.ts'
 import type { RenderOptions } from '../types.ts'
+import { rectFromEdges, type Rect } from '../shared/rect.ts'
 import type { RadarVisualConfig } from './config.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { layoutTextColumns } from '../shared/text-rows.ts'
@@ -108,9 +109,8 @@ function polar(cx: number, cy: number, r: number, angle: number): { x: number; y
   return { x: cx + r * Math.sin(angle), y: cy - r * Math.cos(angle) }
 }
 
-interface Box { left: number; right: number; top: number; bottom: number }
-function boxesOverlap(a: Box, b: Box, pad = 0): boolean {
-  return a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
+function boxesOverlap(a: Rect, b: Rect, pad = 0): boolean {
+  return a.x < b.right + pad && b.x < a.right + pad && a.y < b.bottom + pad && b.y < a.bottom + pad
 }
 
 /**
@@ -244,14 +244,14 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
   const offset = new Array<number>(n).fill(0).map((_v, i) =>
     Math.max(0, ringClear + axisBlockH[i]! / 2 - baseR) + configuredLabelPush)
   const collided = new Array<boolean>(n).fill(false)
-  const relBox = (i: number): Box & { rx: number; ry: number } => {
+  const relBox = (i: number): Rect & { rx: number; ry: number } => {
     const ang = axisAngle(i, n)
     const r = baseR + offset[i]!
     const rx = r * Math.sin(ang)
     const ry = -r * Math.cos(ang)
     const w = axisLabelW[i]!
     const left = anchors[i] === 'start' ? rx : anchors[i] === 'end' ? rx - w : rx - w / 2
-    return { left, right: left + w, top: ry - axisBlockH[i]! / 2, bottom: ry + axisBlockH[i]! / 2, rx, ry }
+    return { ...rectFromEdges(left, ry - axisBlockH[i]! / 2, left + w, ry + axisBlockH[i]! / 2), rx, ry }
   }
   // Deterministic radial admission: place axes in source order and, only when
   // needed, exponentially move the current label beyond every already-admitted
@@ -285,9 +285,9 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
   let extL = reach, extR = reach, extT = reach, extB = reach
   for (let i = 0; i < n; i++) {
     const box = relBox(i)
-    extL = Math.max(extL, -box.left)
+    extL = Math.max(extL, -box.x)
     extR = Math.max(extR, box.right)
-    extT = Math.max(extT, -box.top)
+    extT = Math.max(extT, -box.y)
     extB = Math.max(extB, box.bottom)
   }
   if (visual.width) { const half = visual.width / 2; extL = Math.max(extL, half); extR = Math.max(extR, half) }
@@ -414,11 +414,11 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
       const w = block.width + R.tickBoxPadX * 2
       const h = R.ringLabelFontSize + R.tickBoxPadY * 2
       const candidate = { text, block, x: round(p.x), y: round(p.y), w: round(w), h: round(h) }
-      const box: Box = { left: candidate.x - candidate.w / 2, right: candidate.x + candidate.w / 2, top: candidate.y - candidate.h / 2, bottom: candidate.y + candidate.h / 2 }
-      const collides = tickLabels.some(t => boxesOverlap(box, {
-        left: t.x - t.w / 2, right: t.x + t.w / 2,
-        top: t.y - t.h / 2, bottom: t.y + t.h / 2,
-      }, 1))
+      const box = rectFromEdges(candidate.x - candidate.w / 2, candidate.y - candidate.h / 2, candidate.x + candidate.w / 2, candidate.y + candidate.h / 2)
+      const collides = tickLabels.some(t => boxesOverlap(box, rectFromEdges(
+        t.x - t.w / 2, t.y - t.h / 2,
+        t.x + t.w / 2, t.y + t.h / 2,
+      ), 1))
       if (!collides) tickLabels.unshift(candidate)
     }
   }

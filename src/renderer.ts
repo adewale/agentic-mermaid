@@ -25,6 +25,7 @@ export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRect, pillRect } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
+import type { Rect } from './shared/rect.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
 
 // ============================================================================
@@ -345,7 +346,6 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
 
 interface Corners { readonly tl: boolean; readonly tr: boolean; readonly br: boolean; readonly bl: boolean }
 interface PoolLanePaint { readonly tinted: boolean; readonly corners: Corners }
-type Box = { x: number; y: number; width: number; height: number }
 const NO_CORNERS: Corners = { tl: false, tr: false, br: false, bl: false }
 const hasCorner = (c: Corners) => c.tl || c.tr || c.br || c.bl
 
@@ -365,7 +365,7 @@ function bandCorners(group: PositionedGroup, c: Corners): Corners {
 }
 
 /** The look's group radius, no larger than the lane or its band allows. */
-function clampedPoolRadius(group: PositionedGroup, band: Box, radius: number): number {
+function clampedPoolRadius(group: PositionedGroup, band: Rect, radius: number): number {
   const bandDepth = group.sideHeader ? band.width : band.height
   return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
 }
@@ -386,7 +386,7 @@ function cornerRoundedRectPath(x: number, y: number, width: number, height: numb
 /** A pool lane's outline: its leading edge and sides, its far edge only where
  *  no later lane draws it as their shared divider, and its title band's inner
  *  edge. The pool's outer corners it holds are rounded by `r`. */
-function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corners): string {
+function poolLaneOutline(group: PositionedGroup, band: Rect, r: number, c: Corners): string {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
   const open = group.poolLane?.openSide
   const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
@@ -398,7 +398,7 @@ function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corner
     ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
     : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
   const side = group.sideHeader?.side
-  const inner = side === 'left' ? `M${band.x + band.width},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
+  const inner = side === 'left' ? `M${band.right},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
   return `${frame} ${inner}`
 }
 

@@ -107,7 +107,7 @@ function overlaps(a: Box, b: Box): boolean {
 function endMarker(edge: PositionedEdge, style: ReturnType<typeof resolveRenderStyle>): Box {
   const box = graphEdgeMarkerPaintRegions(edge, style).find(region => region.position === 'end')?.bounds
   if (!box) throw new Error(`${edge.source}->${edge.target} paints no end marker`)
-  return box
+  return { x0: box.x, y0: box.y, x1: box.right, y1: box.bottom }
 }
 
 /** The straight final piece of the path the renderer paints. */

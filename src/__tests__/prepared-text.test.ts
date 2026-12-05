@@ -480,10 +480,10 @@ describe('prepared text at the graphical boundary', () => {
     const node = marks.text({ id: 'label', role: 'label', text: block.text, block, x: 100, y: 100, fontSize: 24, anchor: 'middle', paint: {}, transform: { kind: 'rotate', angle: 90, cx: 100, cy: 100 } })
     const bounds = nodeWorldBounds(node)!
     const flat = nodeWorldBounds({ ...node, transform: undefined })!
-    expect(bounds.x1 - bounds.x0).toBeCloseTo(3 * 24 * 1.3)
-    expect(flat.y1 - flat.y0).toBeCloseTo(3 * 24 * 1.3)
-    expect(bounds.y1 - bounds.y0).toBeCloseTo(flat.x1 - flat.x0)
-    expect(flat.x1 - flat.x0).toBeGreaterThanOrEqual(block.width)
+    expect(bounds.right - bounds.x).toBeCloseTo(3 * 24 * 1.3)
+    expect(flat.bottom - flat.y).toBeCloseTo(3 * 24 * 1.3)
+    expect(bounds.bottom - bounds.y).toBeCloseTo(flat.right - flat.x)
+    expect(flat.right - flat.x).toBeGreaterThanOrEqual(block.width)
     expect(node.fontWeight).toBe(800)
     expect(node.letterSpacing).toBe(2)
   })
@@ -518,7 +518,7 @@ describe('certified text bounds enclose bundled glyph ink', () => {
       for (let y = top; y < top + cell.height; y++) for (let x = left; x < left + cell.width; x++) {
         if (pixels[(y * raster.width + x) * 4 + 3] === 0) continue
         inked++
-        if (x + 1 <= bounds.x0 || x >= bounds.x1 || y + 1 <= bounds.y0 || y >= bounds.y1) count++
+        if (x + 1 <= bounds.x || x >= bounds.right || y + 1 <= bounds.y || y >= bounds.bottom) count++
       }
       outside[ink.id] = count
     })

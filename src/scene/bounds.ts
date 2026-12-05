@@ -1,6 +1,7 @@
 import { tryParseCssColor } from '../shared/color-math.ts'
-import { rotateBoxBounds, type AxisAlignedBox } from '../shared/transformed-bounds.ts'
-import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
+import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
+import { inflateRect, rectFromEdges, type Rect } from '../shared/rect.ts'
+import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
 import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -8,53 +9,58 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 
-function pointsBounds(points: Array<{ x: number; y: number }>): AxisAlignedBox | undefined {
+function pointsBounds(points: Array<{ x: number; y: number }>): Rect | undefined {
   if (points.length === 0) return undefined
-  return {
-    x0: Math.min(...points.map(point => point.x)),
-    y0: Math.min(...points.map(point => point.y)),
-    x1: Math.max(...points.map(point => point.x)),
-    y1: Math.max(...points.map(point => point.y)),
-  }
+  return rectFromEdges(
+    Math.min(...points.map(point => point.x)),
+    Math.min(...points.map(point => point.y)),
+    Math.max(...points.map(point => point.x)),
+    Math.max(...points.map(point => point.y)),
+  )
+}
+
+/** A declared Scene box (public x0/y0/x1/y1 edges) as an internal rectangle. */
+function sceneBoxRect(box: SceneBox): Rect {
+  return rectFromEdges(box.x0, box.y0, box.x1, box.y1)
 }
 
 export function unionSceneBounds(
-  left: AxisAlignedBox | undefined,
-  right: AxisAlignedBox | undefined,
-): AxisAlignedBox | undefined {
+  left: Rect | undefined,
+  right: Rect | undefined,
+): Rect | undefined {
   if (!left) return right
   if (!right) return left
-  return {
-    x0: Math.min(left.x0, right.x0),
-    y0: Math.min(left.y0, right.y0),
-    x1: Math.max(left.x1, right.x1),
-    y1: Math.max(left.y1, right.y1),
-  }
+  return rectFromEdges(
+    Math.min(left.x, right.x),
+    Math.min(left.y, right.y),
+    Math.max(left.right, right.right),
+    Math.max(left.bottom, right.bottom),
+  )
 }
 
-export function expandSceneBounds(box: AxisAlignedBox, amount: number): AxisAlignedBox {
+export function expandSceneBounds(box: Rect, amount: number): Rect {
   const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0
-  return { x0: box.x0 - safe, y0: box.y0 - safe, x1: box.x1 + safe, y1: box.y1 + safe }
+  return inflateRect(box, safe)
 }
 
 /** Conservative bounds from the typed path authority, never from serialized
  * SVG. Béziers stay inside their control hull; arcs stay inside their complete
  * rotated ellipse. Invalid input has no bound, rather than a partial one. */
 export interface TypedPathSegment {
-  readonly bounds: AxisAlignedBox
+  readonly bounds: Rect
   /** Exact straight ink authority; a curve's control hull is only an envelope. */
   readonly line?: readonly [ScenePoint, ScenePoint]
   /** Exact Bézier ink authority as a cubic (quadratics are degree-elevated). */
   readonly cubic?: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
 }
 
-function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): AxisAlignedBox | undefined {
+function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rect | undefined {
   const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
   let index = 0, x = 0, y = 0, startX = 0, startY = 0
   let command = '', previous = ''
   let control: ScenePoint | undefined
-  let result: AxisAlignedBox | undefined
-  let segmentBounds: AxisAlignedBox | undefined
+  let result: Rect | undefined
+  let segmentBounds: Rect | undefined
   let stopped = false
   const consume = (count: number): boolean => {
     if (work) for (let i = 0; i < count; i++) if (!work()) { stopped = true; return false }
@@ -81,8 +87,8 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
   }
   const include = (px: number, py: number): boolean => {
     if (!Number.isFinite(px) || !Number.isFinite(py)) return false
-    result = unionSceneBounds(result, { x0: px, y0: py, x1: px, y1: py })
-    if (visit) segmentBounds = unionSceneBounds(segmentBounds, { x0: px, y0: py, x1: px, y1: py })
+    result = unionSceneBounds(result, rectFromEdges(px, py, px, py))
+    if (visit) segmentBounds = unionSceneBounds(segmentBounds, rectFromEdges(px, py, px, py))
     return true
   }
   while (true) {
@@ -94,14 +100,14 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
       command = d[index++]!
       if (!/[MmLlHhVvCcSsQqTtAaZz]/.test(command) || (!result && command.toUpperCase() !== 'M')) return undefined
       if (command.toUpperCase() === 'Z') {
-        if (visit && !visit({ bounds: { x0: Math.min(x, startX), y0: Math.min(y, startY), x1: Math.max(x, startX), y1: Math.max(y, startY) }, line: [{ x, y }, { x: startX, y: startY }] })) return undefined
+        if (visit && !visit({ bounds: rectFromEdges(Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)), line: [{ x, y }, { x: startX, y: startY }] })) return undefined
         x = startX; y = startY; previous = 'Z'; control = undefined; command = ''
         continue
       }
     }
     if (!command) return undefined
     const upper = command.toUpperCase(), relative = command !== upper
-    if (visit) segmentBounds = { x0: x, y0: y, x1: x, y1: y }
+    if (visit) segmentBounds = rectFromEdges(x, y, x, y)
     let curve: TypedPathSegment['cubic']
     const count = upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
     const args: number[] = []
@@ -164,16 +170,16 @@ export function visitTypedPathSegments(d: string, visit: (segment: TypedPathSegm
   return pathBounds(d, visit, work) !== undefined
 }
 
-export function geometryBounds(geometry: Geometry): AxisAlignedBox | undefined {
+export function geometryBounds(geometry: Geometry): Rect | undefined {
   switch (geometry.kind) {
-    case 'rect': return { x0: geometry.x, y0: geometry.y, x1: geometry.x + geometry.width, y1: geometry.y + geometry.height }
-    case 'circle': return { x0: geometry.cx - geometry.r, y0: geometry.cy - geometry.r, x1: geometry.cx + geometry.r, y1: geometry.cy + geometry.r }
-    case 'ellipse': return { x0: geometry.cx - geometry.rx, y0: geometry.cy - geometry.ry, x1: geometry.cx + geometry.rx, y1: geometry.cy + geometry.ry }
-    case 'line': return { x0: Math.min(geometry.x1, geometry.x2), y0: Math.min(geometry.y1, geometry.y2), x1: Math.max(geometry.x1, geometry.x2), y1: Math.max(geometry.y1, geometry.y2) }
+    case 'rect': return rectFromEdges(geometry.x, geometry.y, geometry.x + geometry.width, geometry.y + geometry.height)
+    case 'circle': return rectFromEdges(geometry.cx - geometry.r, geometry.cy - geometry.r, geometry.cx + geometry.r, geometry.cy + geometry.r)
+    case 'ellipse': return rectFromEdges(geometry.cx - geometry.rx, geometry.cy - geometry.ry, geometry.cx + geometry.rx, geometry.cy + geometry.ry)
+    case 'line': return rectFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2))
     case 'polygon':
     case 'polyline': return pointsBounds(geometry.points)
     case 'compound': {
-      let bounds: AxisAlignedBox | undefined
+      let bounds: Rect | undefined
       for (const child of geometry.children) {
         const measured = geometryBounds(child)
         if (!measured) return undefined
@@ -191,19 +197,19 @@ export function markerBoundsAt(
   strokeWidth: number,
   painted = false,
   angle?: number,
-): AxisAlignedBox | undefined {
+): Rect | undefined {
   if (!marker || !anchor) return undefined
   const geometry = marker.geometry ? geometryBounds(marker.geometry) : undefined
   if (painted && marker.geometry && !geometry) return undefined
-  let local = marker.bounds
+  let local = (marker.bounds ? sceneBoxRect(marker.bounds) : undefined)
     ?? geometry
-    ?? (marker.viewBox ? {
-      x0: marker.viewBox.x,
-      y0: marker.viewBox.y,
-      x1: marker.viewBox.x + marker.viewBox.width,
-      y1: marker.viewBox.y + marker.viewBox.height,
-    } : undefined)
-    ?? (marker.size ? { x0: 0, y0: 0, x1: marker.size.width, y1: marker.size.height } : undefined)
+    ?? (marker.viewBox ? rectFromEdges(
+      marker.viewBox.x,
+      marker.viewBox.y,
+      marker.viewBox.x + marker.viewBox.width,
+      marker.viewBox.y + marker.viewBox.height,
+    ) : undefined)
+    ?? (marker.size ? rectFromEdges(0, 0, marker.size.width, marker.size.height) : undefined)
   if (!local) return undefined
   if (painted) {
     local = unionSceneBounds(local, geometry)!
@@ -225,7 +231,7 @@ export function markerBoundsAt(
     const offsetY = (marker.size.height - marker.viewBox.height * scale) / 2
     const x = (value: number) => offsetX + (value - marker.viewBox!.x) * scale
     const y = (value: number) => offsetY + (value - marker.viewBox!.y) * scale
-    viewportLocal = { x0: x(local.x0), y0: y(local.y0), x1: x(local.x1), y1: y(local.y1) }
+    viewportLocal = rectFromEdges(x(local.x), y(local.y), x(local.right), y(local.bottom))
     refX = x(refX)
     refY = y(refY)
   }
@@ -236,27 +242,27 @@ export function markerBoundsAt(
     const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
     for (let corner = 0; corner < 4; corner++) {
-      const x = corner < 2 ? viewportLocal.x0 : viewportLocal.x1
-      const y = corner % 2 === 0 ? viewportLocal.y0 : viewportLocal.y1
+      const x = corner < 2 ? viewportLocal.x : viewportLocal.right
+      const y = corner % 2 === 0 ? viewportLocal.y : viewportLocal.bottom
       const px = anchor.x + ((x - refX) * cosine - (y - refY) * sine) * scale
       const py = anchor.y + ((x - refX) * sine + (y - refY) * cosine) * scale
       if (!Number.isFinite(px) || !Number.isFinite(py)) return undefined
       x0 = Math.min(x0, px); y0 = Math.min(y0, py)
       x1 = Math.max(x1, px); y1 = Math.max(y1, py)
     }
-    return { x0, y0, x1, y1 }
+    return rectFromEdges(x0, y0, x1, y1)
   }
   // Auto orientation may rotate around the marker ref. A radial square is a
   // conservative AABB for every tangent and avoids path parsing.
-  const extentX = Math.max(Math.abs(viewportLocal.x0 - refX), Math.abs(viewportLocal.x1 - refX))
-  const extentY = Math.max(Math.abs(viewportLocal.y0 - refY), Math.abs(viewportLocal.y1 - refY))
+  const extentX = Math.max(Math.abs(viewportLocal.x - refX), Math.abs(viewportLocal.right - refX))
+  const extentY = Math.max(Math.abs(viewportLocal.y - refY), Math.abs(viewportLocal.bottom - refY))
   const radius = (painted ? Math.hypot(extentX, extentY) : Math.max(extentX, extentY)) * scale
-  return {
-    x0: anchor.x - radius,
-    y0: anchor.y - radius,
-    x1: anchor.x + radius,
-    y1: anchor.y + radius,
-  }
+  return rectFromEdges(
+    anchor.x - radius,
+    anchor.y - radius,
+    anchor.x + radius,
+    anchor.y + radius,
+  )
 }
 
 /** Axial support at unit carrier width, using the same geometry, reference,
@@ -266,7 +272,7 @@ export function markerTerminalDepth(marker: MarkerDescriptor, position: 'start' 
     : position === 'start' && marker.orient === 'auto-start-reverse' ? 180 : 0
   const bounds = markerBoundsAt(marker, { x: 0, y: 0 }, 1, true, angle)
   if (!bounds) throw new TypeError(`Unmeasured terminal marker ${marker.id}`)
-  return Math.max(0, position === 'start' ? bounds.x1 : -bounds.x0)
+  return Math.max(0, position === 'start' ? bounds.right : -bounds.x)
 }
 
 export interface ConnectorMarkerPaintRegion {
@@ -276,7 +282,7 @@ export interface ConnectorMarkerPaintRegion {
   repaint: string
   hull?: readonly ScenePoint[]
   padding?: number
-  bounds?: AxisAlignedBox
+  bounds?: Rect
 }
 
 /** Individual marker occurrences from the native connector authority. */
@@ -328,7 +334,7 @@ function numericStrokeWidth(width: string | number): number {
   return Number.isFinite(parsed) ? Math.max(0, parsed) : 1
 }
 
-function connectorLocalBounds(node: ConnectorMark): AxisAlignedBox | undefined {
+function connectorLocalBounds(node: ConnectorMark): Rect | undefined {
   const geometry = node.route.geometry
   let local = geometry.kind === 'path'
     ? pointsBounds(geometry.points)
@@ -354,7 +360,7 @@ function connectorLocalBounds(node: ConnectorMark): AxisAlignedBox | undefined {
     }
   }
   for (const label of node.labels) {
-    if (label.bounds) local = unionSceneBounds(local, label.bounds)!
+    if (label.bounds) local = unionSceneBounds(local, sceneBoxRect(label.bounds))!
     local = unionSceneBounds(local, connectorInlineLabelVisualBounds(label))!
   }
   return local
@@ -396,7 +402,7 @@ export function connectorInlineLabelText(label: ConnectorLabelDescriptor): Pixel
  * SVG that will actually be emitted. */
 export function connectorInlineLabelVisualBounds(
   label: ConnectorLabelDescriptor,
-): AxisAlignedBox | undefined {
+): Rect | undefined {
   if (label.visual?.kind !== 'inline' || !label.anchor || label.fontSize === undefined || label.textAnchor === undefined) return undefined
   const block = connectorInlineLabelText(label)
   const labelWidth = block.width
@@ -405,12 +411,12 @@ export function connectorInlineLabelVisualBounds(
     : label.textAnchor === 'end' ? label.anchor.x - labelWidth : label.anchor.x
   const y = label.anchor.y - Math.max(0, label.clearance ?? 0)
   const halo = Math.max(0, label.halo?.width ?? 0) / 2
-  return expandSceneBounds({
+  return expandSceneBounds(rectFromEdges(
     x0,
-    y0: y - block.fontSize * 0.35 - block.height / 2,
-    x1: x0 + labelWidth,
-    y1: y - block.fontSize * 0.35 + block.height / 2,
-  }, halo)
+    y - block.fontSize * 0.35 - block.height / 2,
+    x0 + labelWidth,
+    y - block.fontSize * 0.35 + block.height / 2,
+  ), halo)
 }
 
 /** Glyph ink a bundled face draws outside the box text is laid out in, in
@@ -516,8 +522,8 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
  * routed source points and include stroke, endpoint markers, and label bounds.
  * Text encloses the glyph ink of the bundled face `documentFont` resolves to
  * (a block's own family wins), not only its advance box. */
-export function nodeWorldBounds(node: SceneNode, documentFont?: string): AxisAlignedBox | undefined {
-  let local: AxisAlignedBox | undefined
+export function nodeWorldBounds(node: SceneNode, documentFont?: string): Rect | undefined {
+  let local: Rect | undefined
   if (node.kind === 'shape') local = geometryBounds(node.geometry)
   else if (node.kind === 'connector') local = connectorLocalBounds(node)
   else if (node.kind === 'text') {
@@ -526,27 +532,27 @@ export function nodeWorldBounds(node: SceneNode, documentFont?: string): AxisAli
     const x0 = node.anchor === 'middle' ? node.x - width / 2 : node.anchor === 'end' ? node.x - width : node.x
     const offsetY = 'offsetY' in metrics ? metrics.offsetY : -node.fontSize * 0.35
     const ink = textInkAllowance(node, documentFont)
-    local = { x0: x0 - ink.left, y0: node.y + offsetY - metrics.height / 2, x1: x0 + width + ink.right, y1: node.y + offsetY + metrics.height / 2 + ink.below }
+    local = rectFromEdges(x0 - ink.left, node.y + offsetY - metrics.height / 2, x0 + width + ink.right, node.y + offsetY + metrics.height / 2 + ink.below)
   } else return undefined
   return local ? transformedBounds(local, node.transform) : undefined
 }
 
-export function transformedBounds(box: AxisAlignedBox, transform?: SceneTransform): AxisAlignedBox | undefined {
-  if (![box.x0, box.y0, box.x1, box.y1].every(Number.isFinite)) return undefined
+export function transformedBounds(box: Rect, transform?: SceneTransform): Rect | undefined {
+  if (![box.x, box.y, box.right, box.bottom].every(Number.isFinite)) return undefined
   if (!transform) return box
   if (transform.kind === 'rotate') return rotateBoxBounds(box, { x: transform.cx, y: transform.cy }, transform.angle)
   const m = transformMatrix(transform)
   // Observe mutable caller fields in the same corner order before selecting
   // a translation shortcut. Zero coordinates retain all four signed-zero extrema.
-  const x00 = box.x0, y00 = box.y0, x01 = box.x0, y01 = box.y1,
-    x10 = box.x1, y10 = box.y0, x11 = box.x1, y11 = box.y1
+  const x00 = box.x, y00 = box.y, x01 = box.x, y01 = box.bottom,
+    x10 = box.right, y10 = box.y, x11 = box.right, y11 = box.bottom
   if (m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1
     && x00 === x01 && y00 === y10 && x10 === x11 && y01 === y11
     && x00 !== 0 && y00 !== 0 && x10 !== 0 && y01 !== 0
     && Number.isFinite(x00) && Number.isFinite(y00) && Number.isFinite(x10) && Number.isFinite(y01)) {
     const first = transformPoint({ x: x00, y: y00 }, m), last = transformPoint({ x: x11, y: y11 }, m)
     return Number.isFinite(first.x) && Number.isFinite(first.y) && Number.isFinite(last.x) && Number.isFinite(last.y)
-      ? { x0: Math.min(first.x, last.x), y0: Math.min(first.y, last.y), x1: Math.max(first.x, last.x), y1: Math.max(first.y, last.y) } : undefined
+      ? rectFromEdges(Math.min(first.x, last.x), Math.min(first.y, last.y), Math.max(first.x, last.x), Math.max(first.y, last.y)) : undefined
   }
   const corners = [[x00, y00], [x01, y01], [x10, y10], [x11, y11]]
     .map(([x, y]) => transformPoint({ x: x!, y: y! }, m))
@@ -585,7 +591,7 @@ export function paintedStrokeExtent(paint: MarkPaint, hasJoins: boolean): number
   return Number.isFinite(extent) ? extent : undefined
 }
 
-function paintedBox(box: AxisAlignedBox, extent: number, nonScaling: boolean, transform?: SceneTransform): AxisAlignedBox | undefined {
+function paintedBox(box: Rect, extent: number, nonScaling: boolean, transform?: SceneTransform): Rect | undefined {
   if (!nonScaling) return transformedBounds(expandSceneBounds(box, extent), transform)
   const world = transformedBounds(box, transform)
   return world ? expandSceneBounds(world, extent) : undefined
@@ -595,15 +601,15 @@ function paintedBox(box: AxisAlignedBox, extent: number, nonScaling: boolean, tr
  * band, nothing past its endpoints, so an axis line that ends on the canvas
  * edge stays on the canvas. Round and square caps, and a zero-length segment,
  * keep the axis-free envelope. */
-function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): AxisAlignedBox {
+function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): Rect {
   const box = geometryBounds(line)!
   const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
   if ((cap !== undefined && cap !== 'butt') || length === 0) return expandSceneBounds(box, extent)
   const x = extent * Math.abs(line.y2 - line.y1) / length, y = extent * Math.abs(line.x2 - line.x1) / length
-  return { x0: box.x0 - x, y0: box.y0 - y, x1: box.x1 + x, y1: box.y1 + y }
+  return rectFromEdges(box.x - x, box.y - y, box.right + x, box.bottom + y)
 }
 
-function strokedBox(geometry: Geometry, box: AxisAlignedBox, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): AxisAlignedBox | undefined {
+function strokedBox(geometry: Geometry, box: Rect, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): Rect | undefined {
   return geometry.kind === 'line' && !nonScaling ? transformedBounds(lineStrokeBox(geometry, extent, cap), transform) : paintedBox(box, extent, nonScaling, transform)
 }
 
@@ -615,7 +621,7 @@ function strokedBox(geometry: Geometry, box: AxisAlignedBox, extent: number, cap
  * end, which a gently bent ribbon never does. This keeps thick ribbons
  * measured to their ink rather than by a polyline miter envelope.
  */
-function ribbonCubicStrokeBounds(d: string, halfWidth: number): AxisAlignedBox | undefined {
+function ribbonCubicStrokeBounds(d: string, halfWidth: number): Rect | undefined {
   if (!/^[\s,0-9eE.+\-MC]+$/.test(d)) return undefined
   const tokens = d.match(/[MC]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g)
   if (!tokens || tokens.length !== 10 || tokens[0] !== 'M' || tokens[3] !== 'C') return undefined
@@ -625,7 +631,7 @@ function ribbonCubicStrokeBounds(d: string, halfWidth: number): AxisAlignedBox |
   if (x1 !== x2 || y1 !== y0 || y2 !== y3 || !((x1 - x0) * (x3 - x1) > 0)) return undefined
   const near = Math.abs(x1 - x0), far = Math.abs(x3 - x1), rise = Math.abs(y3 - y0), toward = Math.sign(x3 - x0)
   const ends = [x0 - toward * ribbonEndOvershoot(far, near, rise, halfWidth), x3 + toward * ribbonEndOvershoot(near, far, rise, halfWidth)]
-  return { x0: Math.min(...ends), y0: Math.min(y0, y3) - halfWidth, x1: Math.max(...ends), y1: Math.max(y0, y3) + halfWidth }
+  return rectFromEdges(Math.min(...ends), Math.min(y0, y3) - halfWidth, Math.max(...ends), Math.max(y0, y3) + halfWidth)
 }
 
 /** An upper bound on how far a flow ribbon's stroke of half width `half`
@@ -651,7 +657,7 @@ export function ribbonEndOvershoot(near: number, far: number, rise: number, half
   return Math.min(half, reach)
 }
 
-function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): AxisAlignedBox | undefined {
+function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): Rect | undefined {
   const geometry = node.route.geometry
   const local = geometryBounds(geometry)
   const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
@@ -679,7 +685,7 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
   for (const label of node.labels) {
     // Companion TextMarks own their own artwork and transform. Inline labels
     // belong to this connector; legacy declared bounds remain conservative.
-    const bounds = unionSceneBounds(label.bounds, connectorInlineLabelVisualBounds(label))
+    const bounds = unionSceneBounds(label.bounds ? sceneBoxRect(label.bounds) : undefined, connectorInlineLabelVisualBounds(label))
     if (label.visual?.kind === 'inline' && !bounds) return undefined
     if (bounds) {
       const world = transformedBounds(bounds, transform)
@@ -693,20 +699,20 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
 /** Conservative painted bounds, independent of legacy layout/hit envelopes.
  * Pass the ancestor transform before stroke expansion, so non-scaling strokes
  * retain their world-space width. Unknown artwork is wholly unmeasured. */
-export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransform, documentFont?: string): AxisAlignedBox | undefined {
+export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransform, documentFont?: string): Rect | undefined {
   return paintBounds(node, parentTransform, documentFont)
 }
 
-function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): AxisAlignedBox | undefined {
+function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): Rect | undefined {
   const transform = composedTransform(parentTransform, node.transform)
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
-  let local: AxisAlignedBox | undefined
+  let local: Rect | undefined
   if (node.kind === 'shape') {
     local = geometryBounds(node.geometry)
     if (!local) return undefined
     const open = ['polygon', 'polyline', 'path', 'compound'].includes(node.geometry.kind)
     // A compound's pieces may stroke more widely than its summary paint.
-    let base: AxisAlignedBox | undefined
+    let base: Rect | undefined
     for (const paint of [node.paint, ...node.childPaints ?? []]) {
       const extent = paintedStrokeExtent(paint, open)
       const box = extent === undefined ? undefined : strokedBox(node.geometry, local, extent, paint.strokeLinecap, paint.vectorEffect === 'non-scaling-stroke', transform)

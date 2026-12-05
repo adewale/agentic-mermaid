@@ -265,7 +265,7 @@ inner ||--|| ext : links`,
           expect(pill.bounds).toBeDefined()
           for (const geometry of node.geometry.children) {
             const a = nodePaintBounds({ ...node, geometry })!, b = pill.bounds!
-            expect(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > .01 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > .01).toBe(false)
+            expect(Math.min(a.right, b.right) - Math.max(a.x, b.x) > .01 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > .01).toBe(false)
           }
         }
       }

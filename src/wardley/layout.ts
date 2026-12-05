@@ -1,4 +1,5 @@
 import { preparePixelText } from '../shared/prepared-text.ts'
+import { rect as sizedRect, type Rect } from '../shared/rect.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { Point, RenderOptions } from '../types.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
@@ -48,14 +49,12 @@ function retainSegmentDirection(from: Point, to: Point, start: Point, end: Point
     ? [start, end] : [{ x: from.x, y: from.y }, { x: to.x, y: to.y }]
 }
 
-type Box = { x: number; y: number; width: number; height: number }
-
 /** The segment passes through the box interior; running along or touching
  * its outline does not count. */
-function segmentEntersBox(a: Point, b: Point, rect: Box): boolean {
+function segmentEntersBox(a: Point, b: Point, rect: Rect): boolean {
   let t0 = 0, t1 = 1
   const dx = b.x - a.x, dy = b.y - a.y
-  for (const [p, q] of [[-dx, a.x - rect.x], [dx, rect.x + rect.width - a.x], [-dy, a.y - rect.y], [dy, rect.y + rect.height - a.y]] as const) {
+  for (const [p, q] of [[-dx, a.x - rect.x], [dx, rect.right - a.x], [-dy, a.y - rect.y], [dy, rect.bottom - a.y]] as const) {
     if (p === 0) { if (q <= 0) return false; continue }
     const r = q / p
     if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r)
@@ -65,8 +64,8 @@ function segmentEntersBox(a: Point, b: Point, rect: Box): boolean {
 }
 
 /** The four sides of a box, as segments. */
-function boxOutline(rect: Box): [Point, Point][] {
-  const corners = [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }, { x: rect.x, y: rect.y + rect.height }]
+function boxOutline(rect: Rect): [Point, Point][] {
+  const corners = [{ x: rect.x, y: rect.y }, { x: rect.right, y: rect.y }, { x: rect.right, y: rect.bottom }, { x: rect.x, y: rect.bottom }]
   return corners.map((corner, i) => [corner, corners[(i + 1) % 4]!])
 }
 
@@ -75,14 +74,14 @@ function boxOutline(rect: Box): [Point, Point][] {
  * attach to; it then turns at a corner of that caption's clearance box, the
  * shortest turn whose legs clear every such caption and every other
  * component mark. Without a clear turn it stays straight. */
-function captionDetour(from: Point, to: Point, captions: readonly Box[], obstacles: readonly Box[]): Point[] {
+function captionDetour(from: Point, to: Point, captions: readonly Rect[], obstacles: readonly Rect[]): Point[] {
   let path = [from, to]
   for (let turn = 0; turn < 4; turn++) {
-    let index = 0, rect: Box | undefined
+    let index = 0, rect: Rect | undefined
     for (let i = 1; i < path.length && !rect; i++) { rect = captions.find(caption => segmentEntersBox(path[i - 1]!, path[i]!, caption)); index = i }
     if (!rect) break
     let best: Point[] | undefined, bestLength = Infinity
-    for (const corner of [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x, y: rect.y + rect.height }, { x: rect.x + rect.width, y: rect.y + rect.height }]) {
+    for (const corner of [{ x: rect.x, y: rect.y }, { x: rect.right, y: rect.y }, { x: rect.x, y: rect.bottom }, { x: rect.right, y: rect.bottom }]) {
       const before = path[index - 1]!, after = path[index]!
       if (Math.hypot(corner.x - from.x, corner.y - from.y) <= 12 || Math.hypot(corner.x - to.x, corner.y - to.y) <= 12) continue
       if ([[before, corner], [corner, after]].some(([a, b]) => [...captions, ...obstacles].some(obstacle => segmentEntersBox(a!, b!, obstacle)))) continue
@@ -138,8 +137,8 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   body.deaccelerators.forEach((force, index) => labels.push(label(`deaccelerator:${index}`, `${force.name} <<`, x(force.x), y(force.y))))
   // Authored caption offsets are exact. A dependency that would cross one of
   // them turns around it instead; component centers and offsets never move.
-  const box = (item: WardleyPlacedText): Box => ({ x: item.x - item.block.width / 2 - 4, y: item.y - item.block.height / 2 - 4, width: item.block.width + 8, height: item.block.height + 8 })
-  const markBox = (node: WardleyPlacedNode): Box => ({ x: node.x - 10, y: node.y - 10, width: 20, height: 20 })
+  const box = (item: WardleyPlacedText): Rect => sizedRect(item.x - item.block.width / 2 - 4, item.y - item.block.height / 2 - 4, item.block.width + 8, item.block.height + 8)
+  const markBox = (node: WardleyPlacedNode): Rect => sizedRect(node.x - 10, node.y - 10, 20, 20)
   for (const node of nodes) if (node.node.labelOffsetX !== undefined || node.node.labelOffsetY !== undefined) {
     node.label = { ...node, x: node.x + (node.node.labelOffsetX ?? 14), y: node.y + (node.node.labelOffsetY ?? -14) }
   }
@@ -150,7 +149,7 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     // Its own components' authored captions too: the line attaches at the
     // mark, and the caption the author placed beside it stays unstruck.
     // A caption over its own mark cannot be avoided and is left out.
-    const covers = (rect: Box, point: Point) => point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
+    const covers = (rect: Rect, point: Point) => point.x >= rect.x && point.x <= rect.right && point.y >= rect.y && point.y <= rect.bottom
     const turns = captionDetour(from, to, nodes.flatMap(node => node.label && !covers(box(node.label), from) && !covers(box(node.label), to) ? [box(node.label)] : []), foreign.map(markBox))
     const points = turns.length
       ? [nodeContact(from, turns[0]!, style.nodeLineWidth), ...turns, nodeContact(to, turns.at(-1)!, style.nodeLineWidth)]
@@ -175,9 +174,9 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     // caption offset is the author's.
     for (const owner of [byId.get(pipeline.nodeId)!, ...members]) {
       const caption = owner.label && box(owner.label)
-      if (!caption || !boxOutline(frame).some(([a, b]) => segmentEntersBox(a, b, caption))) continue
+      if (!caption || !boxOutline(sizedRect(frame.x, frame.y, frame.width, frame.height)).some(([a, b]) => segmentEntersBox(a, b, caption))) continue
       const x0 = Math.min(frame.x, caption.x), y0 = Math.min(frame.y, caption.y)
-      Object.assign(frame, { x: x0, y: y0, width: Math.max(frame.x + frame.width, caption.x + caption.width) - x0, height: Math.max(frame.y + frame.height, caption.y + caption.height) - y0 })
+      Object.assign(frame, { x: x0, y: y0, width: Math.max(frame.x + frame.width, caption.right) - x0, height: Math.max(frame.y + frame.height, caption.bottom) - y0 })
     }
     return { id: pipelineIds.get(pipeline.nodeId)!, members: [...pipeline.componentIds], ...frame }
   })
@@ -187,11 +186,11 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // boundaries are the map's grid and text is written across them.
   const lines: { a: Point; b: Point; owners: readonly string[] }[] = [
     ...edges.flatMap(edge => edge.points.slice(1).map((point, i) => ({ a: edge.points[i]!, b: point, owners: [edge.from, edge.to] }))),
-    ...pipelines.flatMap(pipeline => boxOutline(pipeline).map(([a, b]) => ({ a, b, owners: [] }))),
+    ...pipelines.flatMap(pipeline => boxOutline(sizedRect(pipeline.x, pipeline.y, pipeline.width, pipeline.height)).map(([a, b]) => ({ a, b, owners: [] }))),
     { a: { x: plot.x, y: plot.y }, b: { x: plot.x, y: plot.y + plot.height }, owners: [] },
     { a: { x: plot.x, y: plot.y + plot.height }, b: { x: plot.x + plot.width, y: plot.y + plot.height }, owners: [] },
   ]
-  const crossed = (rect: Box, owner?: string): boolean => lines.some(line => !(owner && line.owners.includes(owner)) && segmentEntersBox(line.a, line.b, rect))
+  const crossed = (rect: Rect, owner?: string): boolean => lines.some(line => !(owner && line.owners.includes(owner)) && segmentEntersBox(line.a, line.b, rect))
   // Axis and stage labels, dependency labels on their routes, component marks
   // and authored captions stay where they are. Every other label is placed
   // in turn, near its anchor, clear of placed text, of component marks and
@@ -199,23 +198,23 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // forces at their authored points, the annotation legend as one block,
   // automatic captions, then sourcing tags against their components.
   // Component coordinates and authored caption offsets remain exact.
-  const occupants = new Map<string, { rect: Box; owner?: string }[]>(), cellSize = 64
+  const occupants = new Map<string, { rect: Rect; owner?: string }[]>(), cellSize = 64
   let occupiedBottom = 0
-  const keys = (rect: Box): string[] => { const result: string[] = []; for (let x = Math.floor(rect.x / cellSize); x <= Math.floor((rect.x + rect.width) / cellSize); x++) for (let y = Math.floor(rect.y / cellSize); y <= Math.floor((rect.y + rect.height) / cellSize); y++) result.push(`${x}:${y}`); return result }
-  const add = (rect: Box, owner?: string): void => { occupiedBottom = Math.max(occupiedBottom, rect.y + rect.height); for (const key of keys(rect)) { const values = occupants.get(key) ?? []; values.push({ rect, ...(owner ? { owner } : {}) }); occupants.set(key, values) } }
-  const near = (rect: Box) => keys(rect).flatMap(key => occupants.get(key) ?? [])
-  const intersects = (rect: Box): boolean => near(rect).some(({ rect: other }) => rect.x < other.x + other.width && rect.x + rect.width > other.x && rect.y < other.y + other.height && rect.y + rect.height > other.y)
+  const keys = (rect: Rect): string[] => { const result: string[] = []; for (let x = Math.floor(rect.x / cellSize); x <= Math.floor(rect.right / cellSize); x++) for (let y = Math.floor(rect.y / cellSize); y <= Math.floor(rect.bottom / cellSize); y++) result.push(`${x}:${y}`); return result }
+  const add = (rect: Rect, owner?: string): void => { occupiedBottom = Math.max(occupiedBottom, rect.bottom); for (const key of keys(rect)) { const values = occupants.get(key) ?? []; values.push({ rect, ...(owner ? { owner } : {}) }); occupants.set(key, values) } }
+  const near = (rect: Rect) => keys(rect).flatMap(key => occupants.get(key) ?? [])
+  const intersects = (rect: Rect): boolean => near(rect).some(({ rect: other }) => rect.x < other.right && rect.right > other.x && rect.y < other.bottom && rect.bottom > other.y)
   // Text boxes have no owner; a component mark is owned by its component.
   const leaderBlocked = (node: WardleyPlacedNode, a: Point, b: Point): boolean =>
-    near({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }).some(({ rect, owner }) => owner !== node.id && segmentEntersBox(a, b, rect))
-  const unionBox = (items: readonly WardleyPlacedText[]): Box => {
+    near(sizedRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))).some(({ rect, owner }) => owner !== node.id && segmentEntersBox(a, b, rect))
+  const unionBox = (items: readonly WardleyPlacedText[]): Rect => {
     const rects = items.map(box), x0 = Math.min(...rects.map(rect => rect.x)), y0 = Math.min(...rects.map(rect => rect.y))
-    return { x: x0, y: y0, width: Math.max(...rects.map(rect => rect.x + rect.width)) - x0, height: Math.max(...rects.map(rect => rect.y + rect.height)) - y0 }
+    return sizedRect(x0, y0, Math.max(...rects.map(rect => rect.right)) - x0, Math.max(...rects.map(rect => rect.bottom)) - y0)
   }
   /** The first offset whose candidate passes `clear`, ring by ring out to
    * `rings` text rows: above, below and slanting up by the ring's rows, and
    * beside by the label's width once the rings reach that far. */
-  const search = (rect: Box, row: number, rings: number, clear: (dx: number, dy: number) => boolean): Point | undefined => {
+  const search = (rect: Rect, row: number, rings: number, clear: (dx: number, dy: number) => boolean): Point | undefined => {
     const step = row + 12, side = rect.width - 4, offsets: { x: number; y: number; reach: number }[] = [{ x: 0, y: 0, reach: 0 }]
     for (let ring = 1; ring < rings; ring++) {
       for (const [x, y] of [[0, -ring * step], [0, ring * step], [-ring * 24, -ring * step], [ring * 24, -ring * step]]) offsets.push({ x: x!, y: y!, reach: ring * step })
@@ -224,13 +223,13 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     const found = offsets.sort((a, b) => a.reach - b.reach).find(offset => clear(offset.x, offset.y))
     return found && { x: found.x, y: found.y }
   }
-  const shifted = (rect: Box, dx: number, dy: number): Box => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
+  const shifted = (rect: Rect, dx: number, dy: number): Rect => sizedRect(rect.x + dx, rect.y + dy, rect.width, rect.height)
   for (const item of [...labels.filter(item => item.id.startsWith('axis:') || item.id.startsWith('stage:')), ...edges.flatMap(edge => edge.label ? [edge.label] : [])]) add(box(item))
   for (const node of nodes) add(markBox(node), node.id)
   for (const node of nodes) if (node.label) add(box(node.label))
   const group = (prefix: string) => labels.filter(item => item.id.startsWith(prefix))
   const legend = group('annotation-text:')
-  const clearOf = (rect: Box) => (dx: number, dy: number) => { const candidate = shifted(rect, dx, dy); return !intersects(candidate) && !crossed(candidate) }
+  const clearOf = (rect: Rect) => (dx: number, dy: number) => { const candidate = shifted(rect, dx, dy); return !intersects(candidate) && !crossed(candidate) }
   for (const items of [...group('annotation:'), ...group('note:'), ...group('accelerator:'), ...group('deaccelerator:')].map(item => [item]).concat(legend.length ? [legend] : [])) {
     // A label without a leader stays within four rings of its anchor; past
     // them it keeps its anchor rather than lose what it annotates.
@@ -306,7 +305,7 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   const texts = [...labels, ...edges.flatMap(edge => edge.label ? [edge.label] : []), ...nodes.map(node => node.label!)].map(box)
   const boundaries = stages.slice(1).map((_, index) => {
     const at = plot.x + (body.axes.stageBoundaries?.[index] ?? (index + 1) / stages.length) * plot.width
-    const gaps = texts.filter(rect => rect.x < at && at < rect.x + rect.width).map(rect => [rect.y, rect.y + rect.height] as const).sort((a, b) => a[0] - b[0])
+    const gaps = texts.filter(rect => rect.x < at && at < rect.right).map(rect => [rect.y, rect.bottom] as const).sort((a, b) => a[0] - b[0])
     const runs: [number, number][] = []
     let top = plot.y
     for (const [y0, y1] of gaps) {

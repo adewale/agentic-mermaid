@@ -38,6 +38,7 @@ import { denseLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
@@ -459,10 +460,10 @@ describe('route proposal crossing consistency', () => {
   ] as const)('port-lane header admission: a vertical shaft that %s', (_case, x, points, breaks) => {
     const style = resolveRenderStyle({})
     const group: PositionedGroup = { id: 'G', label: 'Title', x: 100, y: 100, width: 80, height: 120, headerHeight: 28, labelBlock: graphEdgeTextBlock('Title', style), children: [] }
-    const band = { x0: 100, y0: 100, x1: 180, y1: 128 }
-    expect(shaftBreaksHeader({ x0: x - 0.5, y0: 40, x1: x + 0.5, y1: 160 }, band, group, points, style)).toBe(breaks)
+    const band = rectFromEdges(100, 100, 180, 128)
+    expect(shaftBreaksHeader(rectFromEdges(x - 0.5, 40, x + 0.5, 160), band, group, points, style)).toBe(breaks)
     // A horizontal shaft inside the band never crosses it.
-    expect(shaftBreaksHeader({ x0: 110, y0: 113.5, x1: 170, y1: 114.5 }, band, group, points, style)).toBe(true)
+    expect(shaftBreaksHeader(rectFromEdges(110, 113.5, 170, 114.5), band, group, points, style)).toBe(true)
   })
 
   it('keeps settled reciprocal labels as obstacles in the final closure and its auditor', () => {
@@ -632,7 +633,7 @@ describe('label candidate endpoint clearance', () => {
     const marker = graphEdgeMarkerPaintRegions(labeled, style)[0]!.bounds!
     const coversMarker = (): boolean => {
       const pill = labelRect(labeled, style)!
-      return pill.x - 4 < marker.x1 && pill.x + pill.w + 4 > marker.x0 && pill.y - 4 < marker.y1 && pill.y + pill.h + 4 > marker.y0
+      return pill.x - 4 < marker.right && pill.x + pill.w + 4 > marker.x && pill.y - 4 < marker.bottom && pill.y + pill.h + 4 > marker.y
     }
     expect(coversMarker()).toBe(true)
     expect(measureLabelConflicts(positioned, style).labelEdge).toBe(0)
@@ -662,7 +663,7 @@ describe('label candidate endpoint clearance', () => {
       expect(labeled[1]!.labelPosition).not.toEqual({ x: 150, y: 110 })
       for (const edge of labeled) {
         const pill = labelRect(edge, style)!, halo = Math.max(4, style.lineWidth * 2)
-        expect(pill.x - halo < protectedInk.x1 && pill.x + pill.w + halo > protectedInk.x0 && pill.y - halo < protectedInk.y1 && pill.y + pill.h + halo > protectedInk.y0).toBe(false)
+        expect(pill.x - halo < protectedInk.right && pill.x + pill.w + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.h + halo > protectedInk.y).toBe(false)
         // Close parallel carriers have no clear centred seat. Retain contact
         // with the owned shaft while proving the foreign shaft stays visible.
         expect(Math.abs(edge.labelPosition!.y - edge.points[0]!.y)).toBeLessThanOrEqual(pill.h / 2 + halo)
@@ -675,7 +676,7 @@ describe('label candidate endpoint clearance', () => {
         points: [{ x: -25, y: 110 }, { x: 175, y: 110 }] }
       seatCaption(offRoute, { nodes: [], groups: [], edges: [offRoute, protectedEdge] }, style, offRoute.labelPosition)
       const pill = labelRect(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
-      expect(pill.x - halo < protectedInk.x1 && pill.x + pill.w + halo > protectedInk.x0 && pill.y - halo < protectedInk.y1 && pill.y + pill.h + halo > protectedInk.y0).toBe(false)
+      expect(pill.x - halo < protectedInk.right && pill.x + pill.w + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.h + halo > protectedInk.y).toBe(false)
       expect(offRoute.labelPosition!.y).toBe(110)
     })
   }
@@ -3487,7 +3488,7 @@ describe('unresolved marker-label seats', () => {
     const edges = [owner, blocker, hidden]
     const paint = labelSeatPaintContext([], edges, [], style, () => true, labelShafts(edges, style))!
     const halo = paint.label(hidden, hidden.labelPosition!)!
-    expect(paint.protectedHalos(owner, blocker)).toContainEqual({ x: halo.x0, y: halo.y0, w: halo.x1 - halo.x0, h: halo.y1 - halo.y0 })
+    expect(paint.protectedHalos(owner, blocker)).toContainEqual({ x: halo.x, y: halo.y, w: halo.right - halo.x, h: halo.bottom - halo.y })
     const next = [{ x: 230, y: 0 }, { x: 230, y: 200 }]
     expect(paint.clear(hidden, hidden.labelPosition!, new Map())).toBe(true)
     expect(paint.refreshRoute(blocker, next)).toBe(true)
@@ -3519,7 +3520,7 @@ describe('unresolved marker-label seats', () => {
     const pill = labelRect(edge, style)!, halo = 4
     return edges.every(peer => graphEdgeMarkerPaintRegions(peer, style).every(marker => {
       const b = marker.bounds!
-      return !(pill.x - halo < b.x1 && pill.x + pill.w + halo > b.x0 && pill.y - halo < b.y1 && pill.y + pill.h + halo > b.y0)
+      return !(pill.x - halo < b.right && pill.x + pill.w + halo > b.x && pill.y - halo < b.bottom && pill.y + pill.h + halo > b.y)
     }))
   }
   for (const transpose of [false, true]) it.each(['2', '20', 'var(--unknown-width)'])('protects a foreign %s shaft during caption rescue (transpose=' + transpose + ')', width => {

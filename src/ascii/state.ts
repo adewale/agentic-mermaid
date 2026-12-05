@@ -11,9 +11,9 @@ import { flipCanvasVertically } from './canvas.ts'
 import { getPath } from './pathfinder.ts'
 import { allocateTerminalRoute, paintTerminalRoute } from './terminal-route.ts'
 import type { TerminalDocument, TerminalOwner } from './terminal-document.ts'
+import { rect, type Rect } from '../shared/rect.ts'
 
-interface Box { x: number; y: number; width: number; height: number }
-interface NoteTarget { box: Box; kind: 'node' | 'cluster'; frames: AsciiSubgraph[] }
+interface NoteTarget { box: Rect; kind: 'node' | 'cluster'; frames: AsciiSubgraph[] }
 
 /** Shared graph rendering plus State-only note geometry. */
 export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, colorMode: ColorMode, theme: AsciiTheme, targetWidth?: number): TerminalArtifact {
@@ -43,32 +43,32 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
   if (shift > 0) shiftRight(graph, shift)
 
   const cards = graph.nodes.flatMap(node => { const box = nodeBounds(node); return box ? [box] : [] })
-  const occupied: Box[] = [...cards]
+  const occupied: Rect[] = [...cards]
   occupied.push(...graph.subgraphs.filter(group => !group.concurrencyRegion).map(groupBounds))
   // Retain the admitted graph as immutable background while planning and
   // drawing annotations. This layer is composed once, without repairing ink.
   const background = graph.canvas, layer = background.blank()
   const ink = [...background.entries()]
-  const placed: Box[] = []
-  const footprints: Box[] = []
+  const placed: Rect[] = []
+  const footprints: Rect[] = []
   const plans = []
   for (const { note, canvas } of drawings) {
     const target = targetFor(graph, note.target)
     if (!target) continue
     const exterior = envelope(target)
-    const box: Box = {
-      x: note.side === 'right' ? exterior.x + exterior.width + 2 : exterior.x - canvas.width - 2,
-      y: Math.max(0, target.box.y + Math.floor((target.box.height - canvas.height) / 2)),
-      width: canvas.width,
-      height: canvas.height,
-    }
-    const footprint = noteFootprint(box, note.side)
-    const candidates = new Set([box.y, ...[...occupied, ...footprints].map(other => other.y + other.height + 1),
+    const preferred = rect(
+      note.side === 'right' ? exterior.x + exterior.width + 2 : exterior.x - canvas.width - 2,
+      Math.max(0, target.box.y + Math.floor((target.box.height - canvas.height) / 2)),
+      canvas.width,
+      canvas.height,
+    )
+    const footprint = noteFootprint(preferred, note.side)
+    const candidates = new Set([preferred.y, ...[...occupied, ...footprints].map(other => other.y + other.height + 1),
       ...ink.filter(([x]) => x >= footprint.x && x < footprint.x + footprint.width).map(([, y]) => y + 2)])
-    box.y = [...candidates].filter(y => y >= box.y).sort((a, b) => a - b).find(y => {
-      const candidate = { ...footprint, y }
+    const box = rect(preferred.x, [...candidates].filter(y => y >= preferred.y).sort((a, b) => a - b).find(y => {
+      const candidate = rect(footprint.x, y, footprint.width, footprint.height)
       return ![...occupied, ...footprints].some(other => intersects(candidate, other)) && !ink.some(([x, y]) => contains(candidate, x, y))
-    })!
+    })!, preferred.width, preferred.height)
     layer.scope({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }, () => layer.overlay(canvas, box.x, box.y))
     plans.push({ note, target, box })
     placed.push(box)
@@ -88,15 +88,15 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
 
 /** Allocate the note and its attachment face together. Opposing notes cannot
  * consume the same exterior approach cell before either route is planned. */
-function noteFootprint(box: Box, side: StateNoteSpec['side']): Box {
-  return { ...box, x: box.x - (side === 'right' ? 1 : 0), width: box.width + 1 }
+function noteFootprint(box: Rect, side: StateNoteSpec['side']): Rect {
+  return rect(box.x - (side === 'right' ? 1 : 0), box.y, box.width + 1, box.height)
 }
 
-function groupBounds(group: AsciiSubgraph): Box {
-  return {
-    x: group.minX, y: group.minY,
-    width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1,
-  }
+function groupBounds(group: AsciiSubgraph): Rect {
+  return rect(
+    group.minX, group.minY,
+    group.maxX - group.minX + 1, group.maxY - group.minY + 1,
+  )
 }
 
 function targetFor(graph: AsciiGraph, id: string): NoteTarget | undefined {
@@ -114,14 +114,14 @@ function targetFor(graph: AsciiGraph, id: string): NoteTarget | undefined {
   } : undefined
 }
 
-function nodeBounds(node: AsciiNode): Box | undefined {
-  return !node.containerAnchor && node.drawingCoord && node.drawing ? { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height ?? 1 } : undefined
+function nodeBounds(node: AsciiNode): Rect | undefined {
+  return !node.containerAnchor && node.drawingCoord && node.drawing ? rect(node.drawingCoord.x, node.drawingCoord.y, node.drawing.width, node.drawing.height ?? 1) : undefined
 }
 
-function envelope(target: NoteTarget): Box {
+function envelope(target: NoteTarget): Rect {
   const boxes = [target.box, ...target.frames.map(groupBounds)]
   const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y))
-  return { x, y, width: Math.max(...boxes.map(box => box.x + box.width)) - x, height: Math.max(...boxes.map(box => box.y + box.height)) - y }
+  return rect(x, y, Math.max(...boxes.map(box => box.x + box.width)) - x, Math.max(...boxes.map(box => box.y + box.height)) - y)
 }
 
 function shiftRight(graph: AsciiGraph, delta: number): void {
@@ -133,7 +133,7 @@ function shiftRight(graph: AsciiGraph, delta: number): void {
   graph.offsetX += delta
 }
 
-function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Box[], target: NoteTarget, note: Box, noteBoxes: readonly Box[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner): void {
+function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Rect[], target: NoteTarget, note: Rect, noteBoxes: readonly Rect[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner): void {
   const right = side === 'right', dx = right ? 1 : -1
   const source = { nodeId: owner.from!, markers: [], end: 'start' as const, side: right ? 'R' as const : 'L' as const, x: right ? target.box.x + target.box.width - 1 : target.box.x, y: target.box.y + Math.floor(target.box.height / 2) }
   const destination = { nodeId: owner.to!, markers: [], end: 'end' as const, side: right ? 'L' as const : 'R' as const, x: right ? note.x : note.x + note.width - 1, y: note.y + Math.floor(note.height / 2) }
@@ -141,8 +141,8 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
   const frames = new Set(target.frames.filter(frame => target.kind !== 'cluster' || frame.id !== owner.from).map(frame => frame.id))
   const forbidden = [...cards]
   forbidden.push(...noteBoxes, ...graph.subgraphs.filter(frame => !frame.concurrencyRegion && !frames.has(frame.id)).map(groupBounds))
-  forbidden.push(...reserved.map(point => ({ ...point, width: 1, height: 1 })))
-  forbidden.push(...target.frames.filter(frame => frames.has(frame.id)).map(frame => ({ ...groupBounds(frame), height: displayText(frame.name).split('\n').length + 2 })))
+  forbidden.push(...reserved.map(point => rect(point.x, point.y, 1, 1)))
+  forbidden.push(...target.frames.filter(frame => frames.has(frame.id)).map(frame => { const bounds = groupBounds(frame); return rect(bounds.x, bounds.y, bounds.width, displayText(frame.name).split('\n').length + 2) }))
   const free = (point: GridCoord): boolean => {
     if (point.x < 0 || point.y < 0 || forbidden.some(box => contains(box, point.x, point.y))) return false
     const cell = background.cell(point.x, point.y)
@@ -174,11 +174,11 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
   layer.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${owner.to}`, cell: { column: source.x, row: source.y }, message: `No complete terminal attachment route could be allocated from ${owner.from} to ${owner.to}. The note remains visible without an attached connector.` })
 }
 
-function intersects(a: Box, b: Box): boolean {
+function intersects(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
-function contains(box: Box, x: number, y: number): boolean {
+function contains(box: Rect, x: number, y: number): boolean {
   return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height
 }
 

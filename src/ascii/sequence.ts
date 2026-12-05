@@ -6,18 +6,18 @@ import { resolveSequenceBlockScopes } from '../sequence/geometry.ts'
 import type { SequenceDiagram, SequenceMessageHead } from '../sequence/types.ts'
 import type { ResolvedSequenceConfig } from '../sequence/config.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode, CharRole } from './types.ts'
-import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, type TerminalBounds, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
 import { paintTerminalFrame } from './terminal-geometry.ts'
 import { concatDisplayText, prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
+import { rect, type Rect } from '../shared/rect.ts'
 
-interface CellBounds { x: number; y: number; width: number; height: number }
-interface PositionedText extends CellBounds { lines: string[]; index: number; parentId?: string }
+interface PositionedText { x: number; y: number; width: number; height: number; lines: string[]; index: number; parentId?: string }
 interface PositionedMessage extends PositionedText { arrowY: number; fromX: number; toX: number; loopX?: number }
-interface SequenceFrame extends CellBounds { index: number; header: string[]; dividers: Array<{ x?: number; y: number; lines: string[] }> ; parentId?: string }
+interface SequenceFrame { x: number; y: number; width: number; height: number; index: number; header: string[]; dividers: Array<{ x?: number; y: number; lines: string[] }> ; parentId?: string }
 
 function messageLabelX(message: PositionedMessage, line: string): number {
   return message.fromX === message.toX ? message.x : Math.min(message.fromX, message.toX) + Math.floor((Math.abs(message.toX - message.fromX) - visualWidth(line)) / 2)
@@ -162,12 +162,12 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   const closedFrames: SequenceFrame[] = []
   const activeFrames: number[] = []
   const actorTop = new Map<number, number>()
-  const destroyCrosses = new Map<number, CellBounds>()
+  const destroyCrosses = new Map<number, Rect>()
   const currentParent = () => activeFrames.length ? blockId(activeFrames.at(-1)!) : undefined
   let cursor = participantTop + actorBoxH
-  const ownedBounds = new Map<number, CellBounds[]>()
-  const overlays = new Map<number, { start: number; bottom: number; prior: CellBounds[]; pending?: number }>()
-  const clearOverlay = (bounds: CellBounds): number => {
+  const ownedBounds = new Map<number, Rect[]>()
+  const overlays = new Map<number, { start: number; bottom: number; prior: Rect[]; pending?: number }>()
+  const clearOverlay = (bounds: Rect): number => {
     let shift = 0
     const obstacles = [...overlays.values()].flatMap(state => state.prior)
     for (let pass = 0; pass <= obstacles.length; pass++) {
@@ -178,25 +178,25 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     }
     return shift
   }
-  const overlayContent = (bounds: CellBounds): number => {
-    let candidate = { ...bounds }
+  const overlayContent = (bounds: Rect): number => {
+    let candidate = bounds
     for (const [index, state] of overlays) {
       if (state.pending === undefined) continue
       const tag = frames.get(index)!.dividers[state.pending]!
       const extra = tag.lines.length ? tag.lines.length + 1 : 0
-      candidate = { x: candidate.x, y: candidate.y - extra, width: Math.max(candidate.width, ...tag.lines.map(visualWidth)), height: candidate.height + extra }
+      candidate = rect(candidate.x, candidate.y - extra, Math.max(candidate.width, ...tag.lines.map(visualWidth)), candidate.height + extra)
     }
     const shift = clearOverlay(candidate)
     for (const [index, state] of overlays) {
       if (state.pending === undefined) continue
       const tag = frames.get(index)!.dividers[state.pending]!
       tag.x = bounds.x; tag.y = bounds.y + shift - tag.lines.length - 1
-      if (tag.lines.length) own({ x: tag.x, y: tag.y, width: Math.max(...tag.lines.map(visualWidth)), height: tag.lines.length })
+      if (tag.lines.length) own(rect(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
       delete state.pending
     }
     return shift
   }
-  const own = (bounds: CellBounds) => {
+  const own = (bounds: Rect) => {
     // Every ancestor owns its full contents; frame completion adds its margins.
     for (const index of activeFrames) {
       const list = ownedBounds.get(index) ?? []
@@ -209,7 +209,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const tag = frames.get(index)!.dividers[state.pending]!
     tag.x = llX[0]!; tag.y = Math.max(cursor, state.bottom) + 1
     if (tag.lines.some(Boolean)) {
-      own({ x: tag.x, y: tag.y, width: Math.max(...tag.lines.map(visualWidth)), height: tag.lines.length })
+      own(rect(tag.x, tag.y, Math.max(...tag.lines.map(visualWidth)), tag.lines.length))
       cursor = tag.y + tag.lines.length
       state.bottom = Math.max(state.bottom, cursor)
     }
@@ -231,7 +231,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
               if (span.x < ink.x + ink.width + 1 && span.x + span.width + 1 > ink.x) cursor = Math.max(cursor, ink.y + ink.height + tagRows + 1)
             }
           }
-          cursor += overlayContent({ ...span, y: cursor + 1, height: 1 })
+          cursor += overlayContent(rect(span.x, cursor + 1, span.width, 1))
         }
         cursor++
         frames.set(index, { index, x: 0, y: cursor, width: 0, height: 0, header: headerLines[index]!, dividers: [], parentId: diagram.blocks[index]!.parentId ?? currentParent() })
@@ -272,7 +272,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
         frame.height = cursor - frame.y + 1
         const stackIndex = activeFrames.lastIndexOf(index)
         if (stackIndex >= 0) activeFrames.splice(stackIndex, 1)
-        own(frame)
+        own(rect(frame.x, frame.y, frame.width, frame.height))
         closedFrames.push(frame)
         cursor++
       }
@@ -286,9 +286,9 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       cursor++
       const lines = noteLines[noteCursor]!
       const positioned = { index: noteCursor, ...noteSpans[noteCursor]!, y: cursor, height: lines.length + 2, lines, parentId: diagram.notes[noteCursor]!.parentId ?? currentParent() }
-      const shift = overlayContent(positioned)
+      const shift = overlayContent(rect(positioned.x, positioned.y, positioned.width, positioned.height))
       cursor += shift; positioned.y += shift
-      notes.push(positioned); own(positioned); cursor += positioned.height; noteCursor++
+      notes.push(positioned); own(rect(positioned.x, positioned.y, positioned.width, positioned.height)); cursor += positioned.height; noteCursor++
     } else if (messageCursor < diagram.messages.length) {
       const message = diagram.messages[messageCursor]!
       cursor++
@@ -304,13 +304,13 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       const cardTop = arrowY - middle
       const lastRow = self ? arrowY + lines.length + 1 : arrowY
       const contentBottom = Math.max(lastRow, card ? cardTop + actorBoxH - 1 : lastRow)
-      const shift = overlayContent({ x, y: cursor, width: right - x + 1, height: contentBottom - cursor + 1 })
+      const shift = overlayContent(rect(x, cursor, right - x + 1, contentBottom - cursor + 1))
       positioned.y += shift; positioned.arrowY += shift
       messages.push(positioned)
-      own({ x, y: cursor + shift, width: right - x + 1, height: lastRow - cursor + 1 })
+      own(rect(x, cursor + shift, right - x + 1, lastRow - cursor + 1))
       if (card) {
         actorTop.set(created!, cardTop + shift)
-        own({ ...card, y: cardTop + shift, height: actorBoxH })
+        own(rect(card.x, cardTop + shift, card.width, actorBoxH))
       }
       cursor = contentBottom + shift + 1
       // A participant created at a message it does not receive starts just
@@ -318,7 +318,8 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       const belowTop = lastRow + shift + 2
       diagram.actors.forEach((actor, index) => {
         if (actor.createMessageIndex !== messageCursor || index === created) return
-        actorTop.set(index, belowTop); own({ ...cardOf(index), y: belowTop, height: actorBoxH })
+        const card = cardOf(index)
+        actorTop.set(index, belowTop); own(rect(card.x, belowTop, card.width, actorBoxH))
         cursor = Math.max(cursor, belowTop + actorBoxH)
       })
       // A destroyed lifeline runs through its last endpoint on this message
@@ -327,7 +328,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       // card when the message also creates it).
       diagram.actors.forEach((actor, index) => {
         if (actor.destroyMessageIndex !== messageCursor) return
-        const cross = { x: llX[index]!, y: Math.max(lastRow + shift + 1, actorTop.has(index) && actor.createMessageIndex === messageCursor ? actorTop.get(index)! + actorBoxH : 0), width: 1, height: 1 }
+        const cross = rect(llX[index]!, Math.max(lastRow + shift + 1, actorTop.has(index) && actor.createMessageIndex === messageCursor ? actorTop.get(index)! + actorBoxH : 0), 1, 1)
         destroyCrosses.set(index, cross); own(cross)
         cursor = Math.max(cursor, cross.y)
       })
@@ -360,7 +361,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   const owner = (id: string, kind: TerminalOwner['kind'] = 'node', parent?: TerminalOwner['parent']): TerminalOwner => doc.element({ id, kind, ...(parent ? { parent } : {}) })
   const stroke = (x: number, y: number, mask: number, role: CharRole, element: TerminalOwner, style: 'solid' | 'dashed' = 'solid') => doc.stroke(x, y, mask, { owner: element, role, ascii, style })
   const marker = (x: number, y: number, glyph: string, element: TerminalOwner) => doc.put(x, y, glyph, { owner: element, role: 'arrow', kind: 'marker' })
-  const frame = (bounds: CellBounds, element: TerminalOwner, opaque = false) => paintTerminalFrame(doc, bounds, element, ascii, opaque)
+  const frame = (bounds: TerminalBounds, element: TerminalOwner, opaque = false) => paintTerminalFrame(doc, bounds, element, ascii, opaque)
   // Foreground text and opaque cards intentionally interrupt lifelines and
   // activation bars. Allocate those gaps before either background pass;
   // foreground routes and labels still meet the ordinary collision checks.

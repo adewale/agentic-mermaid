@@ -9,6 +9,7 @@ import { validateSceneDoc } from '../scene/scene-validation.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { SceneDoc, SceneNode } from '../scene/ir.ts'
 import { sceneDocument } from '../shared/scene-document.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 const scene = (parts: SceneNode[]): SceneDoc => ({ family: 'flowchart', transparent: false, width: 200, height: 100, colors: { bg: '#fff', fg: '#111' }, parts })
 
@@ -74,7 +75,7 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
   expect(repeatedSurface!.groupOpacity).toBe(0.5)
   expect(repeatedSurface!.visibility).toBeUndefined()
   expect(scenePrimitiveMatrix(surface!)).toEqual([-0.572, 0.474, 0.44600000000000006, 0.7230000000000001, 99987.296, 84.793])
-  expect(surface!.bounds).toEqual({ x0: 99981.0478, y0: 89.9971, x1: 99991.2636, y1: 101.25460000000001 })
+  expect(surface!.bounds).toEqual(rectFromEdges(99981.0478, 89.9971, 99991.2636, 101.25460000000001))
   expect(drawing.paint.coverage).toEqual({ measured: 4, unmeasured: 0, nonPainting: 2, preparedText: 0, fallbackText: 2 })
 })
 
@@ -115,7 +116,7 @@ test('inspection preserves semantic subjects, paint order and exact layout text 
   expect(inspection.coverage).toEqual({ measured: 1, unmeasured: 0, nonPainting: 0, preparedText: 1, fallbackText: 0 })
   const primitive = inspection.primitives[0]!
   expect(primitive.owner).toEqual({ id: 'authored:A', role: 'node' })
-  expect(primitive.bounds!.x0).toBe(70)
+  expect(primitive.bounds!.x).toBe(70)
   expect(primitive.text).toMatchObject({ source: 'Hello', displayed: 'Hello', measurement: 'prepared' })
   expect(label.owner).toBeUndefined()
   expect(sceneFidelityProblems(scene([group]))).toEqual([])
@@ -165,11 +166,11 @@ test('text bounds follow the dominant baseline the writer draws', () => {
     id: 't', role: 'label', text: 'Label', block, x: 10, y: 100, fontSize: 16, anchor: 'start', paint: { fill: '#111' }, baselineShift: 0,
     ...(dominantBaseline ? { dominantBaseline } : {}),
   }))!
-  expect(at('hanging').y0).toBeCloseTo(100)
+  expect(at('hanging').y).toBeCloseTo(100)
   const middle = at('middle')
-  expect((middle.y0 + middle.y1) / 2).toBeCloseTo(100)
+  expect((middle.y + middle.bottom) / 2).toBeCloseTo(100)
   const alphabetic = at()
-  expect((alphabetic.y0 + alphabetic.y1) / 2).toBeCloseTo(100 - 16 * 0.35)
+  expect((alphabetic.y + alphabetic.bottom) / 2).toBeCloseTo(100 - 16 * 0.35)
 })
 
 test('a compound shape is bounded by its widest piece stroke', () => {
@@ -178,7 +179,7 @@ test('a compound shape is bounded by its widest piece stroke', () => {
     geometry: { kind: 'compound', children: [{ kind: 'rect', x: 10, y: 10, width: 10, height: 10 }, { kind: 'circle', cx: 15, cy: 15, r: 2 }] },
     childPaints: [{ stroke: '#000', strokeWidth: '20' }, { fill: '#000' }],
   })
-  expect(nodePaintBounds(node)!.x0).toBeLessThanOrEqual(0)
+  expect(nodePaintBounds(node)!.x).toBeLessThanOrEqual(0)
 })
 
 test('overflowing current and conditional strokes remain unmeasured', () => {
@@ -196,14 +197,14 @@ test('inline connector labels expose their actual retained text, owner, order an
   const edge = marks.connector({ id: 'relationship', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 5, x2: 95, y2: 5 }, paint: { stroke: '#111' }, labels: [{ id: 'inline-label', text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
   const primitive = inspectScenePrimitives(scene([edge])).primitives[1]!
   expect(primitive).toMatchObject({ id: 'inline-label', kind: 'text', owner: { id: 'relationship', role: 'edge' }, order: 1, coverage: 'measured', text: { source: 'Read', measurement: 'prepared' } })
-  expect(primitive.bounds?.x0).toBe(20)
-  expect(primitive.bounds?.x1).toBe(20 + block.width)
+  expect(primitive.bounds?.x).toBe(20)
+  expect(primitive.bounds?.right).toBe(20 + block.width)
 })
 
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s strokes cannot enlarge visible paint', stroke => {
   const node = marks.shape({ id: 'filled', role: 'node', geometry: { kind: 'rect', x: 0, y: 0, width: 10, height: 20 }, paint: { fill: '#fff', stroke, strokeWidth: '1000' } })
-  expect(nodePaintBounds(node)).toEqual({ x0: 0, y0: 0, x1: 10, y1: 20 })
+  expect(nodePaintBounds(node)).toEqual(rectFromEdges(0, 0, 10, 20))
 })
 
 
@@ -232,7 +233,7 @@ test('mandatory paint geometry omits retained text read-back while explicit insp
   expect(geometry).toMatchObject({ id: 'label:A', owner: { id: 'A', role: 'node' }, coverage: 'measured', text: { measurement: 'prepared' } })
   expect(geometry.text).not.toHaveProperty('source')
   expect(geometry.text).not.toHaveProperty('displayed')
-  expect(geometry.bounds!.x1).toBeGreaterThan(geometry.bounds!.x0)
+  expect(geometry.bounds!.right).toBeGreaterThan(geometry.bounds!.x)
   const inspection = inspectScenePrimitives(doc).primitives[0]!
   expect(inspection.text).toMatchObject({ source: text, displayed: text, measurement: 'prepared' })
   expect(inspection.ancestors).toEqual([{ id: 'A', role: 'node' }])

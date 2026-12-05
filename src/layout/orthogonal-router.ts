@@ -6,8 +6,9 @@
 // fewest bends, then the shortest, that keeps every segment out of every
 // inflated obstacle. It is deterministic: ties prefer earlier coordinates.
 
+import { inflateRect, rectFromEdges, type Rect } from '../shared/rect.ts'
+
 export interface RouterPoint { readonly x: number; readonly y: number }
-export interface RouterBox { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 export type RouterDirection = 'E' | 'W' | 'N' | 'S'
 
 export interface OrthogonalRouteRequest {
@@ -19,7 +20,7 @@ export interface OrthogonalRouteRequest {
   /** Direction of travel of the last segment, arriving at `end`; a list
    * admits any of them. */
   readonly entry: RouterDirection | readonly RouterDirection[]
-  readonly obstacles: readonly RouterBox[]
+  readonly obstacles: readonly Rect[]
   /** Distance every segment keeps from every obstacle. */
   readonly clearance: number
   /** Extra candidate coordinates for vertical (x) and horizontal (y) runs. */
@@ -55,7 +56,7 @@ export interface OrthogonalRouteRequest {
    * enter a box in `horizontal`, though a vertical one may cross it (a band
    * crossed only perpendicularly), and likewise for `vertical`. Inflated by
    * `clearance` like the obstacles. */
-  readonly axisObstacles?: { readonly horizontal?: readonly RouterBox[]; readonly vertical?: readonly RouterBox[] }
+  readonly axisObstacles?: { readonly horizontal?: readonly Rect[]; readonly vertical?: readonly Rect[] }
   /** Outlines (lane and group frames) a route may cross but not follow: a
    * segment may cross a side anywhere, but no run lies along a side within
    * `clearance` of it over the side's span, where it would read as the frame
@@ -63,7 +64,7 @@ export interface OrthogonalRouteRequest {
    * inflated by the request's `clearance`, and offering no line of its own:
    * a caller that needs a route when none keeps off the frames asks again
    * without them. */
-  readonly frames?: { readonly boxes: readonly RouterBox[]; readonly clearance: number }
+  readonly frames?: { readonly boxes: readonly Rect[]; readonly clearance: number }
   /** Points the route passes through in order, between the stubs: the best
    * route that visits each in turn, under the same rules (it never turns
    * back, so a via point is passed straight through or turned at). */
@@ -131,9 +132,9 @@ const DI = [1, 0, -1, 0], DJ = [0, 1, 0, -1]
 const EPS = 1e-6
 
 /** Whether an axis-aligned segment passes through an obstacle's interior. */
-function segmentHits(a: RouterPoint, b: RouterPoint, box: RouterBox): boolean {
+function segmentHits(a: RouterPoint, b: RouterPoint, box: Rect): boolean {
   const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y)
-  return x1 > box.x0 + EPS && x0 < box.x1 - EPS && y1 > box.y0 + EPS && y0 < box.y1 - EPS
+  return x1 > box.x + EPS && x0 < box.right - EPS && y1 > box.y + EPS && y0 < box.bottom - EPS
 }
 
 function sortedUnique(values: readonly number[]): number[] {
@@ -360,13 +361,13 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const { clearance } = request
   const bendCost = request.bendCost ?? 1e4
   const minRun = request.minRun ?? 0
-  const inflate = (box: RouterBox): RouterBox => ({ x0: box.x0 - clearance, y0: box.y0 - clearance, x1: box.x1 + clearance, y1: box.y1 + clearance })
+  const inflate = (box: Rect): Rect => inflateRect(box, clearance)
   const inflated = request.obstacles.map(inflate)
   // A frame side is a band across its line that runs along it may not enter.
-  const sides = (horizontal: boolean): RouterBox[] => {
-    const frames = request.frames, bands: RouterBox[] = []
-    if (frames) for (const box of frames.boxes) for (const at of horizontal ? [box.y0, box.y1] : [box.x0, box.x1]) {
-      bands.push(horizontal ? { x0: box.x0, y0: at - frames.clearance, x1: box.x1, y1: at + frames.clearance } : { x0: at - frames.clearance, y0: box.y0, x1: at + frames.clearance, y1: box.y1 })
+  const sides = (horizontal: boolean): Rect[] => {
+    const frames = request.frames, bands: Rect[] = []
+    if (frames) for (const box of frames.boxes) for (const at of horizontal ? [box.y, box.bottom] : [box.x, box.right]) {
+      bands.push(horizontal ? rectFromEdges(box.x, at - frames.clearance, box.right, at + frames.clearance) : rectFromEdges(at - frames.clearance, box.y, at + frames.clearance, box.bottom))
     }
     return bands
   }
@@ -405,8 +406,8 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     if (Math.abs(p.x - q.x) <= EPS) besideX.push(p.x - separation, p.x + separation)
     else besideY.push(p.y - separation, p.y + separation)
   }
-  const edgesX = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.x0, box.x1]), ...middles.map(point => point.x), ...besideX]
-  const edgesY = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.y0, box.y1]), ...middles.map(point => point.y), ...besideY]
+  const edgesX = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.x, box.right]), ...middles.map(point => point.x), ...besideX]
+  const edgesY = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.y, box.bottom]), ...middles.map(point => point.y), ...besideY]
   const ends = [...outs, ...intos, ...via.map(point => ({ point }))].map(({ point }) => point)
   const xs = sortedUnique([...ends.map(point => point.x), ...edgesX, ...(request.channels?.x ?? [])])
   const ys = sortedUnique([...ends.map(point => point.y), ...edgesY, ...(request.channels?.y ?? [])])
@@ -422,7 +423,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     let line = vertical ? columnsAt[index] : rowsAt[index]
     if (line) return line
     const at = vertical ? xs[index]! : ys[index]!
-    const passes = (box: RouterBox) => vertical ? box.x0 + EPS < at && at < box.x1 - EPS : box.y0 + EPS < at && at < box.y1 - EPS
+    const passes = (box: Rect) => vertical ? box.x + EPS < at && at < box.right - EPS : box.y + EPS < at && at < box.bottom - EPS
     // Avoided segments on this line or within a separation beside it.
     const along = vertical ? avoided.vertical : avoided.horizontal, crowd: number[] = []
     for (let k = 0; k < along.at.length; k++) {
@@ -430,7 +431,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       if (offset <= EPS || offset < separation) crowd.push(k)
     }
     const blocks: number[] = []
-    for (const boxes of [inflated, vertical ? acrossY : acrossX]) for (const box of boxes) if (passes(box)) blocks.push(vertical ? box.y0 : box.x0, vertical ? box.y1 : box.x1)
+    for (const boxes of [inflated, vertical ? acrossY : acrossX]) for (const box of boxes) if (passes(box)) blocks.push(vertical ? box.y : box.x, vertical ? box.bottom : box.right)
     line = { vertical, at, blocks, crowd }
     if (vertical) columnsAt[index] = line
     else rowsAt[index] = line
@@ -457,7 +458,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const onChannelX = offChannel ? onChannel(xs, request.channels?.x) : [], onChannelY = offChannel ? onChannel(ys, request.channels?.y) : []
   const lineCost = (values: readonly number[], costs: readonly { at: number; cost: number }[] = []) => values.map(value => costs.find(line => Math.abs(line.at - value) <= EPS)?.cost ?? 0)
   const lineCostX = lineCost(xs, request.lineCosts?.x), lineCostY = lineCost(ys, request.lineCosts?.y)
-  const within = (p: RouterPoint, box: RouterBox) => p.x > box.x0 + EPS && p.x < box.x1 - EPS && p.y > box.y0 + EPS && p.y < box.y1 - EPS
+  const within = (p: RouterPoint, box: Rect) => p.x > box.x + EPS && p.x < box.right - EPS && p.y > box.y + EPS && p.y < box.bottom - EPS
   const inside = (p: RouterPoint) => inflated.some(box => within(p, box))
   // A stub runs from its endpoint to the grid. It keeps out of every box as
   // any segment does, except one its endpoint already lies in: it may leave
@@ -465,7 +466,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // itself, unless the endpoint lies inside the box itself (a family that
   // grows its own boxes puts the endpoint there; the stub tip must still
   // clear it).
-  const stubClear = (endpoint: RouterPoint, tip: RouterPoint, raw: readonly RouterBox[], grown: readonly RouterBox[]) => grown.every((box, k) => !segmentHits(endpoint, tip, box)
+  const stubClear = (endpoint: RouterPoint, tip: RouterPoint, raw: readonly Rect[], grown: readonly Rect[]) => grown.every((box, k) => !segmentHits(endpoint, tip, box)
     || (within(endpoint, box) && (!segmentHits(endpoint, tip, raw[k]!) || within(endpoint, raw[k]!))))
   const stubBlocked = (endpoint: RouterPoint, tip: RouterPoint, d: RouterDirection) => !stubClear(endpoint, tip, request.obstacles, inflated)
     || (d === 'E' || d === 'W'
@@ -779,17 +780,17 @@ export function routeStraight(request: OrthogonalRouteRequest, slide: StraightSl
   const lo = Math.max(slide.start[0], slide.end[0]), hi = Math.min(slide.start[1], slide.end[1])
   if (lo > hi + EPS) return undefined
   const t0 = Math.min(start[travel], end[travel]), t1 = Math.max(start[travel], end[travel])
-  const span = (box: RouterBox, axis: 'x' | 'y') => axis === 'x' ? [box.x0, box.x1] as const : [box.y0, box.y1] as const
+  const span = (box: Rect, axis: 'x' | 'y') => axis === 'x' ? [box.x, box.right] as const : [box.y, box.bottom] as const
   // Open intervals of the along coordinate that a run between t0 and t1
   // may not take.
   const blocked: [number, number][] = []
-  const block = (box: RouterBox, grow: number) => {
+  const block = (box: Rect, grow: number) => {
     const [b0, b1] = span(box, travel)
     if (b1 - grow <= t0 + EPS || b0 + grow >= t1 - EPS) return
     const [a0, a1] = span(box, along)
     blocked.push([a0 - grow, a1 + grow])
   }
-  const own = (box: RouterBox) => {
+  const own = (box: Rect) => {
     const [b0, b1] = span(box, travel), [a0, a1] = span(box, along)
     return a1 > lo - EPS && a0 < hi + EPS && [start[travel], end[travel]].some(at => at >= b0 - EPS && at <= b1 + EPS)
   }

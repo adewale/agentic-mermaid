@@ -1,4 +1,5 @@
 import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
+import { rectFromEdges, type Rect } from '../../shared/rect.ts'
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { shapeOutline } from '../../shape-outline.ts'
@@ -59,11 +60,11 @@ function bundlePathClear(
   if (!points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return false
   const shafts = points.slice(1).map((b, i) => {
     const a = points[i]!
-    return { x0: Math.min(a.x, b.x) - pad, x1: Math.max(a.x, b.x) + pad, y0: Math.min(a.y, b.y) - pad, y1: Math.max(a.y, b.y) + pad }
+    return rectFromEdges(Math.min(a.x, b.x) - pad, Math.min(a.y, b.y) - pad, Math.max(a.x, b.x) + pad, Math.max(a.y, b.y) + pad)
   })
-  const overlap = (a: { x0: number; x1: number; y0: number; y1: number }, b: { x0: number; x1: number; y0: number; y1: number }): boolean => {
-    const error = (Math.abs(a.x0) + Math.abs(a.x1) + Math.abs(a.y0) + Math.abs(a.y1) + Math.abs(b.x0) + Math.abs(b.x1) + Math.abs(b.y0) + Math.abs(b.y1)) * 1e-10 + 1e-9
-    return !Number.isFinite(error) || a.x1 + error > b.x0 && a.x0 < b.x1 + error && a.y1 + error > b.y0 && a.y0 < b.y1 + error
+  const overlap = (a: Rect, b: Rect): boolean => {
+    const error = (Math.abs(a.x) + Math.abs(a.right) + Math.abs(a.y) + Math.abs(a.bottom) + Math.abs(b.x) + Math.abs(b.right) + Math.abs(b.y) + Math.abs(b.bottom)) * 1e-10 + 1e-9
+    return !Number.isFinite(error) || a.right + error > b.x && a.x < b.right + error && a.bottom + error > b.y && a.y < b.bottom + error
   }
   const markers = routeMarkerPaintRegions(edge, style)
   if (!markers || markers.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return false
@@ -83,12 +84,12 @@ function bundlePathClear(
   const headerClear = (group: PositionedGroup): boolean => {
     const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
     if (height > 0) {
-      const band = { x0: group.x, x1: group.x + group.width, y0: group.y, y1: group.y + height }
+      const band = rectFromEdges(group.x, group.y, group.x + group.width, group.y + height)
       // A shaft of a route entering or leaving the group may cross its band
       // edge to edge beside the title (crossesHeaderBesideTitle); markers and
       // every other shaft keep off the band.
-      const crossesBeside = (shaft: typeof band): boolean => shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0
-        && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style)
+      const crossesBeside = (shaft: Rect): boolean => shaft.right - shaft.x < shaft.bottom - shaft.y
+        && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style)
       if (shafts.some(shaft => overlap(shaft, band) && !crossesBeside(shaft)) || markers.some(marker => !marker.bounds || overlap(marker.bounds, band))) return false
     }
     return group.children.every(headerClear)

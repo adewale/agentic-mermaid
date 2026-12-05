@@ -1,4 +1,5 @@
 import { erInkIndex } from './ink-index.ts'
+import { rectFromEdges, type Rect } from '../shared/rect.ts'
 import { ErLabelWorkLimitError } from './errors.ts'
 export { ErLabelWorkLimitError } from './errors.ts'
 import type { PositionedErDiagram, PositionedErRelationship } from './types.ts'
@@ -78,35 +79,34 @@ export function separateRelationshipLabels(
 }
 
 function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, shaftAware: boolean, failed?: PositionedErRelationship[], planner?: 'indexed-prefix'): Map<PositionedErRelationship, { x: number; y: number }> {
-  interface Box { x0: number; y0: number; x1: number; y1: number }
   const out = new Map<PositionedErRelationship, { x: number; y: number }>()
   const charge = (count = 1) => { work.operations += count; if (work.operations > 400_000) throw new ErLabelWorkLimitError() }
   charge(diagram.relationships.length)
   const labelled = diagram.relationships.filter(rel => rel.label && rel.points.length > 1).length
   if (!labelled) return out
-  const intersects = (a: Box, b: Box): boolean =>
-    Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5
-  const entityBoxes: Box[] = [
+  const intersects = (a: Rect, b: Rect): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
+  const entityBoxes: Rect[] = [
     ...diagram.entities.map(e => {
       const authored = Number.parseFloat(e.inlineStyle?.['stroke-width'] ?? '')
       const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-      return { x0: e.x - half, y0: e.y - half, x1: e.x + e.width + half, y1: e.y + e.height + half }
+      return rectFromEdges(e.x - half, e.y - half, e.x + e.width + half, e.y + e.height + half)
     }),
     ...diagram.groups.flatMap(g => [
-      { x0: g.x, y0: g.y, x1: g.x + g.width, y1: g.y + g.headerHeight },
-      { x0: g.x - .75, y0: g.y - .75, x1: g.x + .75, y1: g.y + g.height + .75 },
-      { x0: g.x + g.width - .75, y0: g.y - .75, x1: g.x + g.width + .75, y1: g.y + g.height + .75 },
-      { x0: g.x - .75, y0: g.y - .75, x1: g.x + g.width + .75, y1: g.y + .75 },
-      { x0: g.x - .75, y0: g.y + g.height - .75, x1: g.x + g.width + .75, y1: g.y + g.height + .75 },
+      rectFromEdges(g.x, g.y, g.x + g.width, g.y + g.headerHeight),
+      rectFromEdges(g.x - .75, g.y - .75, g.x + .75, g.y + g.height + .75),
+      rectFromEdges(g.x + g.width - .75, g.y - .75, g.x + g.width + .75, g.y + g.height + .75),
+      rectFromEdges(g.x - .75, g.y - .75, g.x + g.width + .75, g.y + .75),
+      rectFromEdges(g.x - .75, g.y + g.height - .75, g.x + g.width + .75, g.y + g.height + .75),
     ]),
   ]
   // Crow's-foot/cardinality glyphs occupy a small zone around every route
   // endpoint. Treat those zones as reserved so a displaced relationship label
   // cannot become readable against boxes yet straddle a marker.
-  const endpointBoxes: Box[] = diagram.relationships.flatMap(relationship => {
+  const endpointBoxes: Rect[] = diagram.relationships.flatMap(relationship => {
     if (relationship.points.length === 0) return []
     const endpoints = [relationship.points[0]!, relationship.points[relationship.points.length - 1]!]
-    const legacy = endpoints.map(point => ({ x0: point.x - 18, y0: point.y - 18, x1: point.x + 18, y1: point.y + 18 }))
+    const legacy = endpoints.map(point => (rectFromEdges(point.x - 18, point.y - 18, point.x + 18, point.y + 18)))
     if (relationship.points.length < 2) return legacy
     const pieces = [erCardinalityInk(endpoints[0]!, relationship.points[1]!, relationship.cardinality1, style.lineWidth),
       erCardinalityInk(endpoints[1]!, relationship.points.at(-2)!, relationship.cardinality2, style.lineWidth)]
@@ -115,9 +115,9 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     // emitted glyph piece, including circles beyond the old 18px square.
     return [...legacy, ...pieces.flatMap(piece => piece ?? [])]
   })
-  const placed: Box[] = []
-  let placedQuery: ((box: Box) => Box[]) | undefined, indexedCount = 0, nextPrefix = 16
-  const indexedPlacedCollides = (box: Box): boolean => {
+  const placed: Rect[] = []
+  let placedQuery: ((box: Rect) => Rect[]) | undefined, indexedCount = 0, nextPrefix = 16
+  const indexedPlacedCollides = (box: Rect): boolean => {
     if (placedQuery?.(box).some(other => { charge(); return intersects(box, other) })) return true
     for (let index = indexedCount; index < placed.length; index++) {
       charge()
@@ -140,10 +140,10 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     if (rounded) {
       charge(owner.points.length)
       const geometry = projectRoundedConnectorPath(owner.points, radius, { metric: 'manhattan' }).geometry
-      const pieces: Array<{ owner: PositionedErRelationship; box: Box }> = []
+      const pieces: Array<{ owner: PositionedErRelationship; box: Rect }> = []
       if (!visitTypedPathSegments(geometry.d, part => {
         charge()
-        pieces.push({ owner, box: { x0: part.bounds.x0 - padding, y0: part.bounds.y0 - padding, x1: part.bounds.x1 + padding, y1: part.bounds.y1 + padding } })
+        pieces.push({ owner, box: rectFromEdges(part.bounds.x - padding, part.bounds.y - padding, part.bounds.right + padding, part.bounds.bottom + padding) })
         return true
       }, () => { charge(); return true })) throw new ErLabelWorkLimitError()
       return pieces
@@ -151,7 +151,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     return owner.points.slice(1).map((b, index) => {
       charge()
       const a = owner.points[index]!
-      return { owner, box: { x0: Math.min(a.x, b.x) - padding, y0: Math.min(a.y, b.y) - padding, x1: Math.max(a.x, b.x) + padding, y1: Math.max(a.y, b.y) + padding } }
+      return { owner, box: rectFromEdges(Math.min(a.x, b.x) - padding, Math.min(a.y, b.y) - padding, Math.max(a.x, b.x) + padding, Math.max(a.y, b.y) + padding) }
     })
   }) : []
   const fixedQuery = erInkIndex([
@@ -165,10 +165,10 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     // Match the public readability audit's conservative glyph-clearance box
     // (8px per side), not merely the smaller painted pill dimensions.
     const bgW = m.width + 16, bgH = m.height + 16
-    const boxAt = (cx: number, cy: number): Box => ({ x0: cx - bgW / 2, y0: cy - bgH / 2, x1: cx + bgW / 2, y1: cy + bgH / 2 })
-    const collides = (b: Box): boolean => {
+    const boxAt = (cx: number, cy: number): Rect => rectFromEdges(cx - bgW / 2, cy - bgH / 2, cx + bgW / 2, cy + bgH / 2)
+    const collides = (b: Rect): boolean => {
       charge()
-      return b.x0 < 0 || b.y0 < 0 || b.x1 > diagram.width || b.y1 > diagram.height
+      return b.x < 0 || b.y < 0 || b.right > diagram.width || b.bottom > diagram.height
       || (planner === 'indexed-prefix' ? indexedPlacedCollides(b) : placed.some(o => { charge(); return intersects(b, o) }))
       || fixedQuery(b).some(item => { charge(); return item.owner !== rel && intersects(b, item.box) })
     }
@@ -215,7 +215,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
       // Samples can miss a narrow clear slot. Subtract the actual occupied
       // intervals from each orthogonal segment, retaining the nearest free
       // point to the midpoint. Earlier clear placements remain unchanged.
-      const foreignShafts: Box[] = []
+      const foreignShafts: Rect[] = []
       for (const shaft of shafts) { charge(); if (shaft.owner !== rel) foreignShafts.push(shaft.box) }
       charge(entityBoxes.length + endpointBoxes.length + placed.length + foreignShafts.length)
       const obstacles = [...entityBoxes, ...endpointBoxes, ...placed, ...foreignShafts]
@@ -234,9 +234,9 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
         const forbidden: Array<[number, number]> = []
         for (const obstacle of obstacles) {
           charge()
-          const crossLo = vertical ? obstacle.x0 : obstacle.y0, crossHi = vertical ? obstacle.x1 : obstacle.y1
+          const crossLo = vertical ? obstacle.x : obstacle.y, crossHi = vertical ? obstacle.right : obstacle.bottom
           if (Math.min(fixed + halfCross, crossHi) - Math.max(fixed - halfCross, crossLo) <= .5) continue
-          forbidden.push([(vertical ? obstacle.y0 : obstacle.x0) - halfMain + .5, (vertical ? obstacle.y1 : obstacle.x1) + halfMain - .5])
+          forbidden.push([(vertical ? obstacle.y : obstacle.x) - halfMain + .5, (vertical ? obstacle.bottom : obstacle.right) + halfMain - .5])
         }
         forbidden.sort((a, b) => { charge(); return a[0] - b[0] || a[1] - b[1] })
         const start = vertical ? a.y : a.x, sign = Math.sign((vertical ? b.y : b.x) - start)

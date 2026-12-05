@@ -19,6 +19,7 @@ import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registr
 import { messageLabelOcclusion, type VisibleSpan } from './label-occlusion.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
+import { rectFromEdges, type Rect } from '../shared/rect.ts'
 
 
 // ============================================================================
@@ -242,8 +243,8 @@ export function lowerSequenceDrawing<T>(
  * of the box color carries that surface under any glyphs that overhang the
  * box's edge (a fragment wider than the box starts its labels outside it). */
 interface SurfaceText { ink: string; halo?: string }
-/** The box a label's glyphs cover, centered on (x, y). */
-interface TextArea { x: number; y: number; width: number; height: number }
+/** The box a label's glyphs cover and the point (cx, cy) they center on. */
+interface TextArea { cx: number; cy: number; box: Rect }
 type SurfaceInk = (area: TextArea, ink: string) => SurfaceText
 
 /** Paint for a SurfaceText halo, or nothing when the text needs none. */
@@ -251,14 +252,12 @@ function haloPaint(paint: SurfaceText): { stroke?: string; strokeWidth?: string;
   return paint.halo ? { stroke: paint.halo, strokeWidth: '3', strokeLinejoin: 'round', paintOrder: 'stroke' } : {}
 }
 
-/** Center-based area from a top-left `SequenceBounds` box. */
+/** Center-based area from a top-left `SequenceBounds` box: its glyph box
+ * spans half the bounds' size either side of the center. */
 function areaFromBounds(bounds: SequenceBounds): TextArea {
-  return {
-    x: bounds.x + bounds.width / 2,
-    y: bounds.y + bounds.height / 2,
-    width: bounds.width,
-    height: bounds.height,
-  }
+  const cx = bounds.x + bounds.width / 2
+  const cy = bounds.y + bounds.height / 2
+  return { cx, cy, box: rectFromEdges(cx - bounds.width / 2, cy - bounds.height / 2, cx + bounds.width / 2, cy + bounds.height / 2) }
 }
 
 function surfaceInk(
@@ -291,18 +290,18 @@ function surfaceInk(
     // A rect is a colored band whose edge a label can overhang, like a box.
     surfaces.push({ x: block.x, y: block.y, width: block.width, height: block.height, hex: toHex(...rgb), authored: block.type === 'rect' })
   }
-  const overlaps = (surface: Surface, area: TextArea) =>
-    area.x - area.width / 2 < surface.x + surface.width && area.x + area.width / 2 > surface.x
-    && area.y - area.height / 2 < surface.y + surface.height && area.y + area.height / 2 > surface.y
-  const within = (surface: Surface, area: TextArea) =>
-    contains(surface, area.x - area.width / 2, area.y - area.height / 2) && contains(surface, area.x + area.width / 2, area.y + area.height / 2)
+  const overlaps = (surface: Surface, area: Rect) =>
+    area.x < surface.x + surface.width && area.right > surface.x
+    && area.y < surface.y + surface.height && area.bottom > surface.y
+  const within = (surface: Surface, area: Rect) =>
+    contains(surface, area.x, area.y) && contains(surface, area.right, area.bottom)
   return (area, ink) => {
-    const index = surfaces.findLastIndex(surface => contains(surface, area.x, area.y))
+    const index = surfaces.findLastIndex(surface => contains(surface, area.cx, area.cy))
     const surface = surfaces[index]
     // Glyphs that reach past the surface under the label's center onto
     // another one are carried by a halo of the center's surface.
-    const straddles = (surface !== undefined && !within(surface, area))
-      || surfaces.some((other, otherIndex) => otherIndex > index && other.hex !== surface?.hex && overlaps(other, area))
+    const straddles = (surface !== undefined && !within(surface, area.box))
+      || surfaces.some((other, otherIndex) => otherIndex > index && other.hex !== surface?.hex && overlaps(other, area.box))
     if (!surface) return straddles ? { ink, halo: 'var(--bg)' } : { ink }
     const resolved = resolvedColorValue(ink, colors)
     const legible = resolved ? legibleInk(resolved, surface.hex) : contrastTextColor(surface.hex) ?? ink

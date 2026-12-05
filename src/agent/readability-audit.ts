@@ -14,15 +14,14 @@
 // A small overlap tolerance (TOL) ignores grazes — a 1px touch is not a
 // readability defect, an occluded glyph is.
 
-import type { RenderedLayout, RenderedLayoutNode } from './types.ts'
+import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode } from './types.ts'
+import { rect, type Rect } from '../shared/rect.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { resolveRenderStyle } from '../styles.ts'
 
 export type ReadabilityFinding =
   | { code: 'LABEL_OCCLUDED'; element: string; by: string }
   | { code: 'LABEL_CLIPPED'; element: string }
-
-interface Box { x: number; y: number; w: number; h: number }
 
 const TOL = 2 // an overlap must exceed this on BOTH axes to count (ignore grazes)
 const PILL_PAD = 8
@@ -36,28 +35,29 @@ const BOUNDS_TOL = 1
 // checks below still run for every family.
 const NODE_LINK_KINDS = new Set(['flowchart', 'state', 'class', 'er', 'architecture'])
 
-const overlaps = (a: Box, b: Box): boolean =>
-  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > TOL &&
-  Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > TOL
+const overlaps = (a: Rect, b: Rect): boolean =>
+  Math.min(a.right, b.right) - Math.max(a.x, b.x) > TOL &&
+  Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > TOL
 
-const nodeBox = (n: RenderedLayoutNode): Box => ({ x: n.x, y: n.y, w: n.w, h: n.h })
+const nodeBox = (n: RenderedLayoutNode): Rect => rect(n.x, n.y, n.w, n.h)
+const boundsBox = (b: RenderedLabelBounds): Rect => rect(b.x, b.y, b.w, b.h)
 const hasText = (label: string | undefined): boolean => !!label && label.trim().length > 0
 
 export function auditReadability(layout: RenderedLayout): ReadabilityFinding[] {
   const style = resolveRenderStyle({})
   const findings: ReadabilityFinding[] = []
-  const within = (b: Box): boolean =>
+  const within = (b: Rect): boolean =>
     b.x >= -BOUNDS_TOL && b.y >= -BOUNDS_TOL &&
-    b.x + b.w <= layout.bounds.w + BOUNDS_TOL && b.y + b.h <= layout.bounds.h + BOUNDS_TOL
+    b.right <= layout.bounds.w + BOUNDS_TOL && b.bottom <= layout.bounds.h + BOUNDS_TOL
 
   // Edge labels: pill must be in-bounds and clear of non-incident nodes and
   // other edge labels.
-  const labelBoxes: Array<{ id: string; box: Box }> = []
+  const labelBoxes: Array<{ id: string; box: Rect }> = []
   for (const e of layout.edges) {
     if (!e.label) continue
     const retained = e.label.bounds
     const m = retained ? undefined : measureMultilineText(e.label.text, style.edgeLabelFontSize, style.edgeLabelFontWeight)
-    const box: Box = retained ?? { x: e.label.x - (m!.width + 2 * PILL_PAD) / 2, y: e.label.y - (m!.height + 2 * PILL_PAD) / 2, w: m!.width + 2 * PILL_PAD, h: m!.height + 2 * PILL_PAD }
+    const box = retained ? boundsBox(retained) : rect(e.label.x - (m!.width + 2 * PILL_PAD) / 2, e.label.y - (m!.height + 2 * PILL_PAD) / 2, m!.width + 2 * PILL_PAD, m!.height + 2 * PILL_PAD)
     if (!within(box)) findings.push({ code: 'LABEL_CLIPPED', element: e.id })
     for (const n of layout.nodes) {
       if (n.id === e.from || n.id === e.to) continue
@@ -81,7 +81,7 @@ export function auditReadability(layout: RenderedLayout): ReadabilityFinding[] {
   }
   for (const n of NODE_LINK_KINDS.has(layout.kind) ? layout.nodes : []) {
     if (!hasText(n.label) || n.labelVisibility === 'hidden' || n.labelVisibility === 'semantic' || (!n.labelBounds && !labelFitsBox(n))) continue
-    const box = n.labelBounds ?? nodeBox(n)
+    const box = n.labelBounds ? boundsBox(n.labelBounds) : nodeBox(n)
     if (!within(box)) findings.push({ code: 'LABEL_CLIPPED', element: n.id })
     for (const other of layout.nodes) {
       if (other.id === n.id) continue
@@ -91,7 +91,7 @@ export function auditReadability(layout: RenderedLayout): ReadabilityFinding[] {
 
   for (const label of layout.labels ?? []) {
     if (!hasText(label.text) || label.visibility === 'hidden' || label.visibility === 'semantic' || !label.bounds) continue
-    if (!within(label.bounds)) findings.push({ code: 'LABEL_CLIPPED', element: label.id })
+    if (!within(boundsBox(label.bounds))) findings.push({ code: 'LABEL_CLIPPED', element: label.id })
   }
 
   return findings

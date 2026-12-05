@@ -23,7 +23,7 @@ function terminalMarkerBounds(marker: MarkerDescriptor, position: 'start' | 'end
  * endpoint, at unit carrier width. */
 function markerLateralExtent(marker: MarkerDescriptor, position: 'start' | 'end'): number {
   const bounds = terminalMarkerBounds(marker, position)
-  return Math.max(0, -bounds.y0, bounds.y1)
+  return Math.max(0, -bounds.y, bounds.bottom)
 }
 
 type ResolvedRoleStyle = ReturnType<typeof resolveRoleStyle>
@@ -91,7 +91,7 @@ export function sequenceHeadOverreach(style: ResolvedRenderStyle, head: Position
   const marker = sequenceMarkerFor(sequenceMarkerResources(style), head)
   if (!marker) return 0
   const bounds = terminalMarkerBounds(marker, position)
-  return Math.max(0, position === 'end' ? bounds.x1 : -bounds.x0) * (marker.units === 'userSpaceOnUse' ? 1 : style.lineWidth)
+  return Math.max(0, position === 'end' ? bounds.right : -bounds.x) * (marker.units === 'userSpaceOnUse' ? 1 : style.lineWidth)
 }
 
 /** The `()` central-connection circle drawn where a message meets a lifeline. */

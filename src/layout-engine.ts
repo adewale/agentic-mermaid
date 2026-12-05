@@ -41,6 +41,7 @@ import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clipEdgeToShape } from './shape-clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
+import { rect, type Rect } from './shared/rect.ts'
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
@@ -364,8 +365,8 @@ function elkMarkerPortExtents(graph: MermaidGraph, style: ResolvedRenderStyle): 
     const width = style.lineWidth * multiple
     const regions = Number.isFinite(width) && width > 0 ? graphEdgeMarkerPaintRegions({ ...edge, curve: undefined, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], inlineStyle: resolveEdgeInlineStyle(index, graph) }, { ...style, lineWidth: Number(formatSvgNumber(width)) / multiple, edgeBendRadius: 0 }) : undefined
     const marker = regions?.find(region => region.position === 'end')
-    if (edge.hasArrowEnd && (!marker?.bounds || !Object.values(marker.bounds).every(Number.isFinite))) pressure.known = false
-    else if (marker?.bounds) pressure.span = Math.max(pressure.span, marker.bounds.y1 - marker.bounds.y0)
+    if (edge.hasArrowEnd && (!marker?.bounds || ![marker.bounds.x, marker.bounds.y, marker.bounds.right, marker.bounds.bottom].every(Number.isFinite))) pressure.known = false
+    else if (marker?.bounds) pressure.span = Math.max(pressure.span, marker.bounds.bottom - marker.bounds.y)
     incoming.set(node.id, pressure)
   }
   const minimums = new Map<string, MarkerPortDemand>()
@@ -1601,8 +1602,6 @@ const NOTE_CLEARANCE = 6
 const NOTE_PADDING_X = 10
 const NOTE_PADDING_Y = 8
 
-interface NoteObstacle { x: number; y: number; w: number; h: number }
-
 /**
  * Place every `note left|right of X` box beside its target's FINAL geometry.
  * Correct by construction: the x-band starts adjacent to the target on the
@@ -1633,24 +1632,24 @@ function placeStateNotes(
 
   // Fixed-order obstacle set: nodes, groups, edge segments (inflated), edge
   // label pills. Placed notes are appended as they land.
-  const obstacles: NoteObstacle[] = []
-  for (const n of nodes) obstacles.push({ x: n.x, y: n.y, w: n.width, h: n.height })
-  for (const g of flatGroups) obstacles.push({ x: g.x, y: g.y, w: g.width, h: g.height })
+  const obstacles: Rect[] = []
+  for (const n of nodes) obstacles.push(rect(n.x, n.y, n.width, n.height))
+  for (const g of flatGroups) obstacles.push(rect(g.x, g.y, g.width, g.height))
   for (const e of edges) {
     if (e.style === 'invisible') continue
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      obstacles.push({
-        x: Math.min(a.x, b.x) - 2, y: Math.min(a.y, b.y) - 2,
-        w: Math.abs(a.x - b.x) + 4, h: Math.abs(a.y - b.y) + 4,
-      })
+      obstacles.push(rect(
+        Math.min(a.x, b.x) - 2, Math.min(a.y, b.y) - 2,
+        Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
+      ))
     }
     const pill = e.label ? labelRect(e, style) : null
-    if (pill) obstacles.push(pill)
+    if (pill) obstacles.push(rect(pill.x, pill.y, pill.w, pill.h))
   }
 
-  const intersects = (a: NoteObstacle, b: NoteObstacle): boolean =>
-    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+  const intersects = (a: Rect, b: Rect): boolean =>
+    a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
 
   const placed: PositionedStateNote[] = []
   for (const spec of specs) {
@@ -1670,11 +1669,11 @@ function placeStateNotes(
     // own box lies behind the starting position by construction (noteGap >
     // NOTE_CLEARANCE), so it never registers as a hit.
     for (let guard = 0; guard < obstacles.length + placed.length + 4; guard++) {
-      const box: NoteObstacle = { x: x - NOTE_CLEARANCE, y: y - NOTE_CLEARANCE, w: w + NOTE_CLEARANCE * 2, h: h + NOTE_CLEARANCE * 2 }
+      const box = rect(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
       const hit = obstacles.find(o => intersects(box, o))
-        ?? placed.map(p => ({ x: p.x, y: p.y, w: p.width, h: p.height })).find(o => intersects(box, o))
+        ?? placed.map(p => rect(p.x, p.y, p.width, p.height)).find(o => intersects(box, o))
       if (!hit) break
-      x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.x + hit.w + NOTE_CLEARANCE
+      x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
     }
 
     placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x, y, width: w, height: h })

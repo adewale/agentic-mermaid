@@ -19,6 +19,7 @@ import { rectsOverlap } from '../layout/geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { countEdgeCrossings } from '../layout-rubric.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 const source = `swimlane-beta LR
 subgraph Customer[Customer 👩‍💻]
@@ -338,8 +339,8 @@ test.each((['LR', 'RL'] as const).flatMap(direction => ['default', 'accessible-h
     if (label?.kind !== 'text' || !label.block) throw new Error(`${lane.id}: missing painted title`)
     expect(label.transform).toEqual({ kind: 'rotate', angle: -90, cx: label.x, cy: label.y })
     expect(label.anchor).toBe('middle')
-    const painted = transformedBounds({ x0: label.x - label.block.width / 2, y0: label.y - label.block.height / 2, x1: label.x + label.block.width / 2, y1: label.y + label.block.height / 2 }, label.transform)!
-    ;[painted.x0, painted.y0, painted.x1, painted.y1].forEach((value, index) => expect(value).toBeCloseTo([title.x, title.y, title.x + title.width, title.y + title.height][index]!, 6))
+    const painted = transformedBounds(rectFromEdges(label.x - label.block.width / 2, label.y - label.block.height / 2, label.x + label.block.width / 2, label.y + label.block.height / 2), label.transform)!
+    ;[painted.x, painted.y, painted.right, painted.bottom].forEach((value, index) => expect(value).toBeCloseTo([title.x, title.y, title.x + title.width, title.y + title.height][index]!, 6))
   }
   // The long title needed wrapping, and wrapped between whole words; the
   // long word kept whole by a thicker lane.
@@ -1136,8 +1137,8 @@ invoice --> request`
       if (header?.kind !== 'shape' || header.geometry.kind !== 'path' || label?.kind !== 'text' || !label.block) throw new Error(`${group.id}: missing painted header`)
       // The title as painted: its advance box at its anchor, turned with it.
       const start = label.anchor === 'middle' ? label.x - label.block.width / 2 : label.x
-      const turned = transformedBounds({ x0: start, y0: label.y - label.block.height / 2, x1: start + label.block.width, y1: label.y + label.block.height / 2 }, label.transform)!
-      const band = box(header.geometry.d), title = { x: turned.x0, y: turned.y0, width: turned.x1 - turned.x0, height: turned.y1 - turned.y0 }
+      const turned = transformedBounds(rectFromEdges(start, label.y - label.block.height / 2, start + label.block.width, label.y + label.block.height / 2), label.transform)!
+      const band = box(header.geometry.d), title = { x: turned.x, y: turned.y, width: turned.right - turned.x, height: turned.bottom - turned.y }
       // The band certification reads (retained headerHeight, or the side band
       // of a lane across a horizontal flow) is the painted band.
       const side = group.sideHeader

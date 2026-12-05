@@ -4,7 +4,8 @@ import { connectorInlineLabelVisualBounds, nodePaintBounds, transformedBounds } 
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
-import type { AxisAlignedBox, Point2D } from '../shared/transformed-bounds.ts'
+import type { Point2D } from '../shared/transformed-bounds.ts'
+import type { Rect } from '../shared/rect.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -15,7 +16,7 @@ export interface ScenePaintPrimitive {
   readonly ancestors: readonly SceneOwner[]
   readonly order: number
   readonly coverage: 'measured' | 'unmeasured' | 'non-painting'
-  readonly bounds?: AxisAlignedBox
+  readonly bounds?: Rect
   readonly reason?: string
   readonly visibility?: 'conditional'
   /** Opacity the enclosing groups composite this primitive with, when below 1. */
@@ -78,8 +79,8 @@ export function scenePrimitiveSource(primitive: ScenePaintGeometry): SceneNode |
   return sources.get(primitive)
 }
 
-function finite(box: AxisAlignedBox): boolean {
-  return [box.x0, box.x1, box.y0, box.y1].every(Number.isFinite) && box.x0 <= box.x1 && box.y0 <= box.y1
+function finite(box: Rect): boolean {
+  return [box.x, box.right, box.y, box.bottom].every(Number.isFinite) && box.x <= box.right && box.y <= box.bottom
 }
 
 function absentPaint(value: string | undefined): boolean {
@@ -244,7 +245,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     // box would misstate it, so such a primitive keeps only its bounds.
     if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (node.kind === 'text' || node.kind === 'shape') && node.paint.vectorEffect !== 'non-scaling-stroke') {
       const own = nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont)
-      if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x0, y: own.y0 }, { x: own.x1, y: own.y0 }, { x: own.x1, y: own.y1 }, { x: own.x0, y: own.y1 }].map(point => Object.freeze(transformPoint(point, matrix)))))
+      if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
     }
     if (untransformed && !node.transform) untransformedPrimitives.add(primitive)
     primitives.push(primitive)

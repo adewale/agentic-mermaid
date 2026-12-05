@@ -87,7 +87,7 @@ function expectSeparatedMarkers(edges: PositionedEdge[]): void {
     for (let j = i + 1; j < markers.length; j++) {
       const b = markers[j]!.bounds
       expect(b).toBeDefined()
-      expect(a!.x1 <= b!.x0 || b!.x1 <= a!.x0 || a!.y1 <= b!.y0 || b!.y1 <= a!.y0).toBe(true)
+      expect(a!.right <= b!.x || b!.right <= a!.x || a!.bottom <= b!.y || b!.bottom <= a!.y).toBe(true)
     }
   }
 }

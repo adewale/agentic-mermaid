@@ -34,7 +34,7 @@ import type { StyleBackend, StyleBackendContext } from './backend.ts'
 import { composeGroup, pageRectFor } from './backend.ts'
 import { PAINT_MARGIN } from './paint-margin.ts'
 import { expandSceneBounds, geometryBounds, unionSceneBounds, visitTypedPathSegments } from './bounds.ts'
-import type { AxisAlignedBox } from '../shared/transformed-bounds.ts'
+import { rectFromEdges, type Rect } from '../shared/rect.ts'
 import { nodeSeed } from './seed.ts'
 import { topLevelElements } from './fidelity.ts'
 import type { StyleSpec } from './style-registry.ts'
@@ -299,7 +299,7 @@ function sketchGeometryVia(
 /** A cubic's exact extent: its ends plus the interior extrema where the
  * derivative vanishes. Sketch control points overshoot the drawn curve, so the
  * control hull would reject sketches whose ink fits. */
-function cubicInkBounds([p0, p1, p2, p3]: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]): AxisAlignedBox {
+function cubicInkBounds([p0, p1, p2, p3]: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]): Rect {
   const at = (t: number, a: number, b: number, c: number, d: number): number => {
     const u = 1 - t
     return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
@@ -318,7 +318,7 @@ function cubicInkBounds([p0, p1, p2, p3]: readonly [ScenePoint, ScenePoint, Scen
     return [low, high]
   }
   const [x0, x1] = range(p0.x, p1.x, p2.x, p3.x), [y0, y1] = range(p0.y, p1.y, p2.y, p3.y)
-  return { x0, y0, x1, y1 }
+  return rectFromEdges(x0, y0, x1, y1)
 }
 
 /** A `<path>` start tag; quoted values may hold `>`. */
@@ -329,16 +329,16 @@ const TAG_ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 /** Whether every path a sketcher emitted, widened by half its stroke, stays
  * inside `allowed`. Its attributes are read in any order; a path whose data
  * is missing or cannot be read does not fit. */
-function sketchInkWithin(sketched: string, allowed: AxisAlignedBox): boolean {
+function sketchInkWithin(sketched: string, allowed: Rect): boolean {
   for (const [, body] of sketched.matchAll(PATH_TAG)) {
     const attrs = new Map<string, string>()
     for (const [, name, double, single] of body!.matchAll(TAG_ATTRIBUTE)) attrs.set(name!, double ?? single!)
     const d = attrs.get('d')
-    let ink: AxisAlignedBox | undefined
+    let ink: Rect | undefined
     if (d === undefined || !visitTypedPathSegments(d, segment => { ink = unionSceneBounds(ink, segment.cubic ? cubicInkBounds(segment.cubic) : segment.bounds); return true }) || !ink) return false
     const half = attrs.get('stroke') === 'none' ? 0 : strokeWidthRatio(attrs.get('stroke-width')) / 2
     const box = expandSceneBounds(ink, half)
-    if (box.x0 < allowed.x0 || box.y0 < allowed.y0 || box.x1 > allowed.x1 || box.y1 > allowed.y1) return false
+    if (box.x < allowed.x || box.y < allowed.y || box.right > allowed.right || box.bottom > allowed.bottom) return false
   }
   return true
 }

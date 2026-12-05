@@ -1,4 +1,5 @@
 import { eventModelingArrow, eventModelingTerminal } from './markers.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 import { routeOrthogonal } from '../layout/orthogonal-router.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
@@ -80,7 +81,7 @@ export function layoutEventModeling(body: EventModelingBody, options: Readonly<R
   // Routes stay in the corridors: the gutter after every column and the gap
   // above every lane (and below the last). The shared router picks the fewest
   // bends, then the shortest path, through them around every card.
-  const obstacles = nodes.map(node => ({ x0: node.x - nodeStroke, y0: node.y - nodeStroke, x1: node.x + node.width + nodeStroke, y1: node.y + node.height + nodeStroke }))
+  const obstacles = nodes.map(node => rectFromEdges(node.x - nodeStroke, node.y - nodeStroke, node.x + node.width + nodeStroke, node.y + node.height + nodeStroke))
   const columns = Array.from({ length: Math.max(1, nodes.length) }, (_, index) => pad + laneWidth + index * (columnWidth + gap))
   const channels = {
     x: columns.map(x => x + columnWidth + gap / 2),

@@ -30,6 +30,7 @@ import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
+import { rectFromEdges, type Rect } from './shared/rect.ts'
 
 /**
  * Evidence-based impact rank for a violation, mirroring the QualityBounds
@@ -186,18 +187,17 @@ function vertex(index: number, x: number, y: number): void { polygonXs[index] = 
 /** A route's bounds. segmentThroughShape is false whenever a segment's box
  * misses the node's box, and every segment lies inside its route's bounds, so
  * a scan may skip a node the whole route misses without changing any result. */
-export interface RouteBounds { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
-export function routeBounds(points: readonly Point[]): RouteBounds {
+export function routeBounds(points: readonly Point[]): Rect {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const point of points) {
     minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x)
     minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y)
   }
-  return { minX, minY, maxX, maxY }
+  return rectFromEdges(minX, minY, maxX, maxY)
 }
 /** True only when no segment of the route can pass through the node (NaN never skips). */
-export function routeMissesShapeBox(bounds: RouteBounds, node: PositionedNode): boolean {
-  return bounds.maxX <= node.x || bounds.minX >= node.x + node.width || bounds.maxY <= node.y || bounds.minY >= node.y + node.height
+export function routeMissesShapeBox(bounds: Rect, node: PositionedNode): boolean {
+  return bounds.right <= node.x || bounds.x >= node.x + node.width || bounds.bottom <= node.y || bounds.y >= node.y + node.height
 }
 
 export function segmentThroughShape(a: Point, b: Point, node: PositionedNode): boolean {
@@ -385,7 +385,7 @@ export function routeClearanceFindings(edges: readonly InkEdge[], boxes: readonl
     const bounds = routeBounds(edge.points)
     for (const box of boxes) {
       if (box.id === edge.source || box.id === edge.target) continue
-      if (bounds.maxX < box.x - limit || bounds.minX > box.x + box.width + limit || bounds.maxY < box.y - limit || bounds.minY > box.y + box.height + limit) continue
+      if (bounds.right < box.x - limit || bounds.x > box.x + box.width + limit || bounds.bottom < box.y - limit || bounds.y > box.y + box.height + limit) continue
       for (let i = 1; i < edge.points.length; i++) {
         const a = edge.points[i - 1]!, b = edge.points[i]!
         const horizontal = Math.abs(a.y - b.y) <= 0.01, vertical = Math.abs(a.x - b.x) <= 0.01

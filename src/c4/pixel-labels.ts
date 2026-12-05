@@ -3,37 +3,43 @@ import { ARROW_HEAD } from '../styles.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
 import { leastCostSeat } from '../layout/label-seat.ts'
 import type { C4Body, C4Diagnostic } from './types.ts'
+import { rect, rectFromEdges, type Rect } from '../shared/rect.ts'
 
-export interface C4LabelRect { x: number; y: number; width: number; height: number }
-interface C4MarkerRect extends C4LabelRect { endpoint: string; polygon: Point[]; strokePadding: number }
-/** The exact opaque halo emitted by the C4 Scene adapter. */
-export function c4LabelRect(edge: PositionedEdge): C4LabelRect | undefined {
+interface C4MarkerRect extends Rect { endpoint: string; polygon: Point[]; strokePadding: number }
+function labelBox(edge: PositionedEdge): Rect | undefined {
   if (!edge.label || !edge.labelPosition || !edge.labelBlock) return undefined
   const width = edge.labelBlock.width + 20, height = edge.labelBlock.height + 16
-  return { x: edge.labelPosition.x - width / 2, y: edge.labelPosition.y - height / 2, width, height }
+  return rect(edge.labelPosition.x - width / 2, edge.labelPosition.y - height / 2, width, height)
 }
-const overlap = (a: C4LabelRect, b: C4LabelRect): number => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
-const inflate = (box: C4LabelRect, padding: number): C4LabelRect => ({ x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2 })
+/** The exact opaque halo emitted by the C4 Scene adapter. The adapter spreads
+ * it into Scene geometry, so it carries the size fields only. */
+export function c4LabelRect(edge: PositionedEdge): Pick<Rect, 'x' | 'y' | 'width' | 'height'> | undefined {
+  const box = labelBox(edge)
+  return box && { x: box.x, y: box.y, width: box.width, height: box.height }
+}
+const sized = (box: { x: number; y: number; width: number; height: number }): Rect => rect(box.x, box.y, box.width, box.height)
+const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y))
+const inflate = (box: Rect, padding: number): Rect => rect(box.x - padding, box.y - padding, box.width + padding * 2, box.height + padding * 2)
 const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
 /** A halo this close to one of its route's runs sits on the route: the
  * rubric's on-route bound. */
 const ON_ROUTE = 4
 /** The gap between an axis-aligned box and an orthogonal run; zero where the
  * run meets the box. */
-function rectGap(box: C4LabelRect, a: Point, b: Point): number {
-  const dx = Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - (box.x + box.width))
-  const dy = Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - (box.y + box.height))
+function rectGap(box: Rect, a: Point, b: Point): number {
+  const dx = Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - box.right)
+  const dy = Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - box.bottom)
   return Math.hypot(dx, dy)
 }
-function segmentHits(a: Point, b: Point, box: C4LabelRect): boolean {
+function segmentHits(a: Point, b: Point, box: Rect): boolean {
   // Clip the segment to the open rectangle. This also handles a diagonal
   // segment supplied by a shared route repair, without a pixel sampling grid.
   // A segment whose extent stays on one side of the open box cannot enter it;
   // rejecting it first gives the clip's answer without its divisions.
-  if (Math.max(a.x, b.x) <= box.x + .01 || Math.min(a.x, b.x) >= box.x + box.width - .01 || Math.max(a.y, b.y) <= box.y + .01 || Math.min(a.y, b.y) >= box.y + box.height - .01) return false
+  if (Math.max(a.x, b.x) <= box.x + .01 || Math.min(a.x, b.x) >= box.right - .01 || Math.max(a.y, b.y) <= box.y + .01 || Math.min(a.y, b.y) >= box.bottom - .01) return false
   let lo = 0, hi = 1
   for (const axis of ['x', 'y'] as const) {
-    const delta = b[axis] - a[axis], min = box[axis] + .01, max = box[axis] + (axis === 'x' ? box.width : box.height) - .01
+    const delta = b[axis] - a[axis], min = box[axis] + .01, max = (axis === 'x' ? box.right : box.bottom) - .01
     if (Math.abs(delta) < .001) { if (a[axis] <= min || a[axis] >= max) return false; continue }
     const first = (min - a[axis]) / delta, last = (max - a[axis]) / delta
     lo = Math.max(lo, Math.min(first, last)); hi = Math.min(hi, Math.max(first, last))
@@ -55,7 +61,7 @@ export function c4MarkerRects(edge: PositionedEdge, lineWidth: number): C4Marker
     const magnitude = Math.hypot(tip.x - before.x, tip.y - before.y), ux = (tip.x - before.x) / magnitude, uy = (tip.y - before.y) / magnitude
     const points = [tip, { x: tip.x - ux * length - uy * half, y: tip.y - uy * length + ux * half }, { x: tip.x - ux * length + uy * half, y: tip.y - uy * length - ux * half }]
     const x = Math.min(...points.map(point => point.x)), y = Math.min(...points.map(point => point.y))
-    result.push({ ...inflate({ x, y, width: Math.max(...points.map(point => point.x)) - x, height: Math.max(...points.map(point => point.y)) - y }, strokePadding), endpoint: start ? edge.source : edge.target, polygon: points, strokePadding })
+    result.push({ ...inflate(rect(x, y, Math.max(...points.map(point => point.x)) - x, Math.max(...points.map(point => point.y)) - y), strokePadding), endpoint: start ? edge.source : edge.target, polygon: points, strokePadding })
   }
   return result
 }
@@ -73,12 +79,12 @@ function markerOverlap(a: C4MarkerRect, b: C4MarkerRect): boolean {
   }
   return true
 }
-function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): C4LabelRect[] {
-  return [...nodes, ...frames(groups).flatMap(group => [
-    { x: group.x, y: group.y, width: group.width, height: group.headerHeight ?? 0 },
-    { x: group.x, y: group.y, width: 1, height: group.height },
-    { x: group.x + group.width - 1, y: group.y, width: 1, height: group.height },
-    { x: group.x, y: group.y + group.height - 1, width: group.width, height: 1 },
+function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): Rect[] {
+  return [...nodes.map(sized), ...frames(groups).flatMap(group => [
+    rect(group.x, group.y, group.width, group.headerHeight ?? 0),
+    rect(group.x, group.y, 1, group.height),
+    rect(group.x + group.width - 1, group.y, 1, group.height),
+    rect(group.x, group.y + group.height - 1, group.width, 1),
   ])]
 }
 
@@ -89,20 +95,20 @@ function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): C4LabelRe
  * Authored offsets displace each candidate before collision scoring, rather
  * than invalidating a clear slot after allocation. */
 export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, lineWidth: number, body: C4Body): void {
-  const { edges } = positioned, obstacles = blockers(positioned.nodes, positioned.groups), heads = edges.flatMap(edge => c4MarkerRects(edge, lineWidth)), accepted: C4LabelRect[] = []
+  const { edges } = positioned, obstacles = blockers(positioned.nodes, positioned.groups), heads = edges.flatMap(edge => c4MarkerRects(edge, lineWidth)), accepted: Rect[] = []
   const authoredStyles = new Map(body.relationships.map(relationship => [relationship.id, relationship.style]))
   const routes = edges.flatMap(edge => edge.points.slice(1).map((end, index) => ({ edge, start: edge.points[index]!, end })))
   // Broad phase only: an item outside a candidate's widest clearance box adds
   // exactly zero to every penalty term, so each term visits the indexed items
   // that can meet it, in their original order, and sums the same values.
-  const near = <T,>(items: T[], box: (item: T) => C4LabelRect) => {
-    const query = createInkIndex(items.map((item, index) => { const b = box(item); return { index, x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height } }), item => item, () => {}, Number.MAX_SAFE_INTEGER)
-    return (around: C4LabelRect): T[] => query({ x0: around.x - 1, y0: around.y - 1, x1: around.x + around.width + 1, y1: around.y + around.height + 1 }).sort((a, b) => a.index - b.index).map(item => items[item.index]!)
+  const near = <T,>(items: T[], box: (item: T) => Rect) => {
+    const query = createInkIndex(items.map((item, index) => ({ index, box: box(item) })), item => item.box, () => {}, Number.MAX_SAFE_INTEGER)
+    return (around: Rect): T[] => query(rectFromEdges(around.x - 1, around.y - 1, around.right + 1, around.bottom + 1)).sort((a, b) => a.index - b.index).map(item => items[item.index]!)
   }
   const nearHeads = near(heads, head => head), nearObstacles = near(obstacles, obstacle => obstacle)
-  const nearRoutes = near(routes, ({ start, end }) => ({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) }))
-  const ordered = edges.map((edge, index) => ({ edge, index, rect: c4LabelRect(edge) })).filter(item => item.rect).sort((a, b) => b.rect!.width * b.rect!.height - a.rect!.width * a.rect!.height || a.index - b.index)
-  for (const { edge, rect } of ordered) {
+  const nearRoutes = near(routes, ({ start, end }) => rect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y)))
+  const ordered = edges.map((edge, index) => ({ edge, index, halo: labelBox(edge) })).filter(item => item.halo).sort((a, b) => b.halo!.width * b.halo!.height - a.halo!.width * a.halo!.height || a.index - b.index)
+  for (const { edge, halo } of ordered) {
     const authored = authoredStyles.get(edge.id!)
     const finiteOffset = (value: string | undefined) => Number.isFinite(Number(value)) ? Number(value) : 0
     const dx = finiteOffset(authored?.offsetX), dy = finiteOffset(authored?.offsetY)
@@ -112,11 +118,11 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     // names, as far as the halo stays on the route; an offset written for
     // another drawing's straight line must not leave it beside an unrelated
     // route.
-    const preferred = shifted(edge.labelPosition!), width = rect!.width, height = rect!.height
+    const preferred = shifted(edge.labelPosition!), width = halo!.width, height = halo!.height
     const own = routes.filter(route => route.edge === edge)
-    const onRoute = (candidate: Point) => { const box = { x: candidate.x - width / 2, y: candidate.y - height / 2, width, height }; return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
+    const onRoute = (candidate: Point) => { const box = rect(candidate.x - width / 2, candidate.y - height / 2, width, height); return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
     const penalty = (candidate: Point): number[] => {
-      const box = { x: candidate.x - width / 2, y: candidate.y - height / 2, width, height }, clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
+      const box = rect(candidate.x - width / 2, candidate.y - height / 2, width, height), clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
       return [
         nearHeads(labelClearance).reduce((sum, head) => sum + overlap(clearance, head), 0),
         nearObstacles(labelClearance).reduce((sum, obstacle) => sum + overlap(clearance, obstacle), 0),
@@ -125,7 +131,7 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
       ]
     }
     // A clear position on the route is already the nearest possible candidate.
-    if (onRoute(preferred) && penalty(preferred).every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(c4LabelRect(edge)!); continue }
+    if (onRoute(preferred) && penalty(preferred).every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(labelBox(edge)!); continue }
     const candidates: Point[] = onRoute(preferred) ? [preferred] : [], beside: Point[] = []
     const segments = [...own].sort((a, b) => Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y) - Math.hypot(a.end.x - a.start.x, a.end.y - a.start.y))
     for (const { start, end } of segments) {
@@ -162,7 +168,7 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
       if (off) { const [a, b] = [covers(off), covers(seat)], index = a.findIndex((term, i) => term !== b[i]); if (index >= 0 && a[index]! < b[index]!) seat = off }
     }
     edge.labelPosition = seat
-    accepted.push(c4LabelRect(edge)!)
+    accepted.push(labelBox(edge)!)
   }
 }
 
@@ -170,16 +176,16 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
  * of this rendered artifact, never syntax errors or a claim that text was lost
  * from the authored model. */
 export function c4PixelVisibilityDiagnostics(body: C4Body, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, lineWidth: number, canvas?: { width: number; height: number }): C4Diagnostic[] {
-  const diagnostics: C4Diagnostic[] = [], { edges, nodes, groups } = positioned, obstacles = blockers(nodes, groups), labels = edges.map(edge => ({ edge, box: c4LabelRect(edge) })).filter(item => item.box)
+  const diagnostics: C4Diagnostic[] = [], { edges, nodes, groups } = positioned, obstacles = blockers(nodes, groups), labels = edges.map(edge => ({ edge, box: labelBox(edge) })).filter(item => item.box)
   const statementId = (edge: PositionedEdge) => body.relationships.find(item => item.id === edge.id)?.statementId
   for (const { edge, box } of labels) {
     if (obstacles.some(obstacle => overlap(box!, obstacle) > .01) || labels.some(other => other.edge !== edge && overlap(box!, other.box!) > .01) || edges.some(other => other !== edge && other.points.slice(1).some((point, index) => segmentHits(other.points[index]!, point, box!)))) diagnostics.push({ code: 'C4_LABEL_COLLISION', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has a label halo overlapping another label, card, boundary header/frame or relationship route; all authored text is retained.` })
   }
-  const headers = frames(groups).map(group => ({ ...group, height: group.headerHeight ?? 0 }))
+  const cards = [...nodes.map(node => ({ id: node.id, box: sized(node) })), ...frames(groups).map(group => ({ id: group.id, box: rect(group.x, group.y, group.width, group.headerHeight ?? 0) }))]
   const allHeads = edges.flatMap(edge => c4MarkerRects(edge, lineWidth).map(head => ({ edge, head })))
   for (const edge of edges) {
     const heads = allHeads.filter(item => item.edge === edge).map(item => item.head)
-    if ((edge.hasArrowEnd || edge.hasArrowStart) && !heads.length || heads.some(head => labels.some(label => overlap(head, label.box!) > .01) || [...nodes, ...headers].some(node => node.id !== head.endpoint && overlap(head, node) > .01) || allHeads.some(other => other.head !== head && markerOverlap(head, other.head)) || canvas && (head.x < -.01 || head.y < -.01 || head.x + head.width > canvas.width + .01 || head.y + head.height > canvas.height + .01))) diagnostics.push({ code: 'C4_ARROW_OCCLUDED', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has an arrowhead overlapping a label, card, boundary header or another arrowhead, exceeds the final canvas, or lacks a nonzero terminal segment.` })
+    if ((edge.hasArrowEnd || edge.hasArrowStart) && !heads.length || heads.some(head => labels.some(label => overlap(head, label.box!) > .01) || cards.some(node => node.id !== head.endpoint && overlap(head, node.box) > .01) || allHeads.some(other => other.head !== head && markerOverlap(head, other.head)) || canvas && (head.x < -.01 || head.y < -.01 || head.right > canvas.width + .01 || head.bottom > canvas.height + .01))) diagnostics.push({ code: 'C4_ARROW_OCCLUDED', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has an arrowhead overlapping a label, card, boundary header or another arrowhead, exceeds the final canvas, or lacks a nonzero terminal segment.` })
   }
   return diagnostics
 }

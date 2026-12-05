@@ -1,3 +1,4 @@
+import { rect } from '../shared/rect.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { positionedPaintCertification } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
@@ -348,7 +349,7 @@ export function layoutGeometryWarnings(layout: RenderedLayout, opts: { edgeAncho
       for (const memberId of g.members) {
         const n = nodeById.get(memberId)
         if (!n) continue
-        const inside = frameContains(g, n, RENDERED_ROUNDING, opts.groupContainment === 'center' ? 'center' : 'both')
+        const inside = frameContains(rect(g.x, g.y, g.w, g.h), rect(n.x, n.y, n.w, n.h), RENDERED_ROUNDING, opts.groupContainment === 'center' ? 'center' : 'both')
         if (!inside) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
       }
     }
@@ -385,7 +386,7 @@ export function ganttGeometryWarnings(layout: RenderedLayout): LayoutWarning[] {
     for (const memberId of g.members) {
       const n = nodeById.get(memberId)
       if (!n) continue
-      if (!frameContains(g, n, RENDERED_ROUNDING)) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
+      if (!frameContains(rect(g.x, g.y, g.w, g.h), rect(n.x, n.y, n.w, n.h), RENDERED_ROUNDING)) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
     }
   }
   return warnings

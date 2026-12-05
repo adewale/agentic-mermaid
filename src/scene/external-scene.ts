@@ -537,8 +537,8 @@ function compileNode(
     if (!label.bounds) continue
     const visual = connectorInlineLabelVisualBounds(label)
     if (visual && (
-      label.bounds.x0 > visual.x0 || label.bounds.y0 > visual.y0
-      || label.bounds.x1 < visual.x1 || label.bounds.y1 < visual.y1
+      label.bounds.x0 > visual.x || label.bounds.y0 > visual.y
+      || label.bounds.x1 < visual.right || label.bounds.y1 < visual.bottom
     )) {
       throw new RangeError(`External Scene connector "${input.id}" label ${index + 1} bounds must cover its inline visual geometry`)
     }

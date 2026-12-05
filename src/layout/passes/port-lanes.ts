@@ -12,7 +12,7 @@ import { misleadingSharedArrivals, ownsLayoutRouteInputs } from '../route-marker
 import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../../scene/bounds.ts'
-import type { AxisAlignedBox } from '../../shared/transformed-bounds.ts'
+import { rectFromEdges, type Rect } from '../../shared/rect.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { MAX_PREFERENCE_EDGES, MAX_PREFERENCE_NODES } from '../route-geometry.ts'
 import { STROKE_WIDTHS } from '../../styles.ts'
@@ -46,8 +46,8 @@ export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readon
     if (!supports.has(edge)) supports.set(edge, edgeInk(edge, style, work))
     return supports.get(edge)
   }
-  const cards = new Map<PositionedNode, AxisAlignedBox | undefined>()
-  const card = (node: PositionedNode): AxisAlignedBox | undefined => {
+  const cards = new Map<PositionedNode, Rect | undefined>()
+  const card = (node: PositionedNode): Rect | undefined => {
     if (!cards.has(node)) {
       const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)',
         stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)',
@@ -122,7 +122,7 @@ function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge
  * the whole frame conservatively, as in the shared lane predictor. Unchanged
  * pre-existing defects remain for the final gate; every changed subject must
  * clear the band, including old contacts of a route that the move rewrites. */
-function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean, style: PortLaneStyle): boolean {
+function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => Rect | undefined, work: () => boolean, style: PortLaneStyle): boolean {
   const changedNodes = nodes.filter((node, index) => node.x !== beforeNodes[index]!.x || node.y !== beforeNodes[index]!.y)
   const changedEdges = edges.filter((edge, ordinal) => edge.style !== 'invisible' && routeChanged(edge, beforeEdges[ordinal]!))
   const clear = (group: PositionedGroup): boolean => {
@@ -133,13 +133,13 @@ function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly 
       if (height > 0 && group.width > 0) {
         // The semantic reservation stays live; boxesMeet's error term covers
         // its decimal emission.
-        const band = { x0: group.x, y0: group.y, x1: group.x + group.width, y1: group.y + height }
+        const band = rectFromEdges(group.x, group.y, group.x + group.width, group.y + height)
         if (!finiteBox(band)) return false
         for (const node of changedNodes) {
           if (!work()) return false
           const painted = card(node)
           if (!finiteBox(painted)) return false
-          const footprint = unionSceneBounds(painted, { x0: node.x, y0: node.y, x1: node.x + node.width, y1: node.y + node.height })!
+          const footprint = unionSceneBounds(painted, rectFromEdges(node.x, node.y, node.x + node.width, node.y + node.height))!
           if (!finiteBox(footprint) || boxesMeet(footprint, band)) return false
         }
         for (const edge of changedEdges) {

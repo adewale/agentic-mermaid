@@ -2,16 +2,17 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { rotateBoxBounds, rotatePoint } from '../shared/transformed-bounds.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 const close = (a: number, b: number): void => expect(Math.abs(a - b)).toBeLessThan(1e-9)
 
 describe('transformed bounds geometry kernel', () => {
   test('maps a non-square box through an arbitrary rotation', () => {
-    const box = rotateBoxBounds({ x0: 0, y0: 0, x1: 4, y1: 2 }, { x: 0, y: 0 }, 45)
-    close(box.x0, -Math.SQRT2)
-    close(box.y0, 0)
-    close(box.x1, 2 * Math.SQRT2)
-    close(box.y1, 3 * Math.SQRT2)
+    const box = rotateBoxBounds(rectFromEdges(0, 0, 4, 2), { x: 0, y: 0 }, 45)
+    close(box.x, -Math.SQRT2)
+    close(box.y, 0)
+    close(box.right, 2 * Math.SQRT2)
+    close(box.bottom, 3 * Math.SQRT2)
   })
 
   test('the returned AABB is the extent of the four rotated source corners, to 1e-6', () => {
@@ -33,15 +34,15 @@ describe('transformed bounds geometry kernel', () => {
         angle: fc.double({ min: -1_440, max: 1_440, noNaN: true }),
       }),
       ({ x0, y0, width, height, cx, cy, angle }) => {
-        const source = { x0, y0, x1: x0 + width, y1: y0 + height }
+        const source = rectFromEdges(x0, y0, x0 + width, y0 + height)
         const bounds = rotateBoxBounds(source, { x: cx, y: cy }, angle)
-        const corners = [[source.x0, source.y0], [source.x1, source.y0], [source.x0, source.y1], [source.x1, source.y1]]
+        const corners = [[source.x, source.y], [source.right, source.y], [source.x, source.bottom], [source.right, source.bottom]]
           .map(([x, y]) => rotated(x!, y!, cx, cy, angle))
         const expected = {
-          x0: Math.min(...corners.map(p => p.x)), y0: Math.min(...corners.map(p => p.y)),
-          x1: Math.max(...corners.map(p => p.x)), y1: Math.max(...corners.map(p => p.y)),
+          x: Math.min(...corners.map(p => p.x)), y: Math.min(...corners.map(p => p.y)),
+          right: Math.max(...corners.map(p => p.x)), bottom: Math.max(...corners.map(p => p.y)),
         }
-        for (const side of ['x0', 'y0', 'x1', 'y1'] as const) {
+        for (const side of ['x', 'y', 'right', 'bottom'] as const) {
           expect({ side, withinTolerance: Math.abs(bounds[side] - expected[side]) < 1e-6 }).toEqual({ side, withinTolerance: true })
         }
       },

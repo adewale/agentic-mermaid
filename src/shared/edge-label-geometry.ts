@@ -2,7 +2,7 @@ import type { Point, PositionedEdge } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from './display-text.ts'
 import { ARROW_HEAD } from '../styles.ts'
-import type { AxisAlignedBox } from './transformed-bounds.ts'
+import type { Rect } from './rect.ts'
 
 /** Padding between retained text bounds and the painted graph-label pill. */
 export const LABEL_PILL_PADDING = 8
@@ -97,10 +97,10 @@ export function labelHaloRect(pill: ReturnType<typeof pillRect>, extension: numb
 
 /** A round rectangle is its inset core swept by a disk. The two painted
  * interiors intersect exactly when the stroke box comes within one radius. */
-export function labelHaloMeetsShaft(halo: ReturnType<typeof pillRect>, shaft: AxisAlignedBox): boolean {
+export function labelHaloMeetsShaft(halo: ReturnType<typeof pillRect>, shaft: Rect): boolean {
   const r = LABEL_HALO_RADIUS
-  const dx = Math.max(halo.x + r - shaft.x1, shaft.x0 - (halo.x + halo.w - r), 0)
-  const dy = Math.max(halo.y + r - shaft.y1, shaft.y0 - (halo.y + halo.h - r), 0)
+  const dx = Math.max(halo.x + r - shaft.right, shaft.x - (halo.x + halo.w - r), 0)
+  const dy = Math.max(halo.y + r - shaft.bottom, shaft.y - (halo.y + halo.h - r), 0)
   return dx * dx + dy * dy < r * r
 }
 

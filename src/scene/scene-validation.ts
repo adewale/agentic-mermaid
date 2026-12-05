@@ -208,8 +208,8 @@ function validateExternalDocument(value: Record<string, unknown> & { parts: unkn
       if (['shape', 'connector', 'text'].includes(String(node.kind))) {
         try {
           const bounds = nodeWorldBounds(node as unknown as SceneNode, documentFont)
-          if (bounds && (bounds.x0 < -1 || bounds.y0 < -1 || bounds.x1 > docWidth + 1 || bounds.y1 > docHeight + 1)) {
-            add(diagnostics, 'SCENE_BOUNDS', path, `visual bounds [${bounds.x0}, ${bounds.y0}, ${bounds.x1}, ${bounds.y1}] escape the ${docWidth}x${docHeight} document`)
+          if (bounds && (bounds.x < -1 || bounds.y < -1 || bounds.right > docWidth + 1 || bounds.bottom > docHeight + 1)) {
+            add(diagnostics, 'SCENE_BOUNDS', path, `visual bounds [${bounds.x}, ${bounds.y}, ${bounds.right}, ${bounds.bottom}] escape the ${docWidth}x${docHeight} document`)
           }
         } catch (error) {
           add(diagnostics, 'SCENE_BOUNDS', path, error instanceof Error ? error.message : String(error))

@@ -8,6 +8,7 @@ import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { toFinite } from '../agent/types.ts'
 import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 const style = resolveRenderStyle()
 
@@ -38,10 +39,10 @@ describe('rendered edge label conflicts', () => {
     const peer = edge({ points: [{ x: 10, get y() { return y } }, { x: 30, get y() { return y } }],
       inlineStyle: { get 'stroke-width'() { return width } } })
     const ink = labelShafts([peer], style)
-    expect(ink(peer)).toEqual([{ x0: 10, x1: 30, y0: 9, y1: 11 }])
+    expect(ink(peer)).toEqual([rectFromEdges(10, 9, 30, 11)])
     y = 30
     width = '6px'
-    expect(ink(peer)).toEqual([{ x0: 10, x1: 30, y0: 27, y1: 33 }])
+    expect(ink(peer)).toEqual([rectFromEdges(10, 27, 30, 33)])
     width = 'var(--foreign-width)'
     expect(ink(peer)).toBeUndefined()
     peer.inlineStyle!.stroke = 'transparent'
@@ -71,7 +72,7 @@ describe('rendered edge label conflicts', () => {
     const before = paint.label(owner, owner.labelPosition!)!
     owner.labelBlock = { ...owner.labelBlock!, width: owner.labelBlock!.width + 40 }
     const after = paint.label(owner, owner.labelPosition!)!
-    expect(after.x1 - after.x0).toBeCloseTo(before.x1 - before.x0 + 40, 9)
+    expect(after.right - after.x).toBeCloseTo(before.right - before.x + 40, 9)
   })
   // The paint proof the label rescue reads refuses a seat across a frame
   // line, as the seat rule counts it (xmiksay#397's "Notify / page" was

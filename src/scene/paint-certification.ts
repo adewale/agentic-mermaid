@@ -1,7 +1,8 @@
 import { buildInkTree, createInkIndex, chargeInkSort, type InkTree } from '../shared/ink-index.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { connectorMarkerPaintRegions, connectorStrokeHasJoins, expandSceneBounds, nodePaintBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
-import { convexPolygonsOverlap, type AxisAlignedBox, type Point2D } from '../shared/transformed-bounds.ts'
+import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bounds.ts'
+import { rectFromEdges, rectsOverlap, type Rect } from '../shared/rect.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
 import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type NativeConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
@@ -58,13 +59,13 @@ const TOLERANCE = 0.5
 /** Floating-point noise in layout arithmetic (a legend top at -3.6e-15); ink
  * within it of the canvas edge is on the canvas, not past it. */
 const ARITHMETIC_NOISE = 1e-6
-const contains = (a: AxisAlignedBox, b: AxisAlignedBox, tolerance = 0): boolean => a.x0 <= b.x0 + tolerance && a.y0 <= b.y0 + tolerance && a.x1 >= b.x1 - tolerance && a.y1 >= b.y1 - tolerance
-const overlaps = (a: AxisAlignedBox, b: AxisAlignedBox): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-const boxCorners = (box: AxisAlignedBox): Point2D[] => [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }]
-const box = (r: { x: number; y: number; w: number; h: number }): AxisAlignedBox => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h })
-const viewportBox = (v: PaintViewport): AxisAlignedBox => ({ x0: v.x, y0: v.y, x1: v.x + v.width, y1: v.y + v.height })
+const contains = (a: Rect, b: Rect, tolerance = 0): boolean => a.x <= b.x + tolerance && a.y <= b.y + tolerance && a.right >= b.right - tolerance && a.bottom >= b.bottom - tolerance
+const overlaps = rectsOverlap
+const boxCorners = (box: Rect): Point2D[] => [{ x: box.x, y: box.y }, { x: box.right, y: box.y }, { x: box.right, y: box.bottom }, { x: box.x, y: box.bottom }]
+const box = (r: { x: number; y: number; w: number; h: number }): Rect => rectFromEdges(r.x, r.y, r.x + r.w, r.y + r.h)
+const viewportBox = (v: PaintViewport): Rect => rectFromEdges(v.x, v.y, v.x + v.width, v.y + v.height)
 
-interface Surface { primitive: ScenePaintPrimitive; bounds: AxisAlignedBox; interiors?: readonly AxisAlignedBox[]; strokeInteriors?: readonly AxisAlignedBox[]; borderWidth?: number; partBorderWidths?: readonly number[]; partOwnBorderWidths?: readonly number[]; partFilled?: readonly boolean[]; partBounds?: readonly (AxisAlignedBox | undefined)[] }
+interface Surface { primitive: ScenePaintPrimitive; bounds: Rect; interiors?: readonly Rect[]; strokeInteriors?: readonly Rect[]; borderWidth?: number; partBorderWidths?: readonly number[]; partOwnBorderWidths?: readonly number[]; partFilled?: readonly boolean[]; partBounds?: readonly (Rect | undefined)[] }
 interface Tree extends InkTree<Surface> { lastOrder: number; left?: Tree; right?: Tree }
 function tree(items: Surface[], work: () => boolean): Tree | undefined {
   // Preserve the existing surface traversal and tie order. Its accounting is
@@ -84,7 +85,7 @@ function tree(items: Surface[], work: () => boolean): Tree | undefined {
 const PAINT_QUERY_WORK_LIMIT = Symbol('paint query work limit')
 /** Only the spatial broad phase is shared. Exact paint predicates and ordered
  * issue priority stay here, under this certificate's original allowance. */
-function orderedPaintQuery<T extends { bounds: AxisAlignedBox; index: number }>(items: T[], work: () => boolean, expectedQueries: number): (bounds: AxisAlignedBox) => T[] {
+function orderedPaintQuery<T extends { bounds: Rect; index: number }>(items: T[], work: () => boolean, expectedQueries: number): (bounds: Rect) => T[] {
   const charge = (count = 1): void => { for (let i = 0; i < count; i++) if (!work()) throw PAINT_QUERY_WORK_LIMIT }
   const query = createInkIndex(items, item => item.bounds, charge, expectedQueries)
   return bounds => {
@@ -101,7 +102,7 @@ function orderedPaintQuery<T extends { bounds: AxisAlignedBox; index: number }>(
  * retain every possible miter; they need not inflate the distant body. Only
  * translation preserves these world-space widths without additional proof. */
 function separatedOrthogonalStroke(
-  line: readonly [ScenePoint, ScenePoint], surface: AxisAlignedBox,
+  line: readonly [ScenePoint, ScenePoint], surface: Rect,
   stroke: NativeConnectorPaintSource['stroke'], width: number, extent: number,
   matrix: readonly number[], work: () => boolean,
 ): boolean {
@@ -113,13 +114,13 @@ function separatedOrthogonalStroke(
   if (![first.x, first.y, last.x, last.y].every(Number.isFinite)
     || first.x !== last.x && first.y !== last.y || first.x === last.x && first.y === last.y) return false
   const half = width / 2
-  const body = { x0: Math.min(first.x, last.x) - half, y0: Math.min(first.y, last.y) - half,
-    x1: Math.max(first.x, last.x) + half, y1: Math.max(first.y, last.y) + half }
-  if (!work() || !Object.values(body).every(Number.isFinite) || overlaps(body, surface)) return false
+  const body = rectFromEdges(Math.min(first.x, last.x) - half, Math.min(first.y, last.y) - half,
+    Math.max(first.x, last.x) + half, Math.max(first.y, last.y) + half)
+  if (!work() || ![body.x, body.y, body.right, body.bottom].every(Number.isFinite) || overlaps(body, surface)) return false
   for (const point of line) {
     if (!work()) return false
-    const end = { x0: point.x - extent, y0: point.y - extent, x1: point.x + extent, y1: point.y + extent }
-    if (!Object.values(end).every(Number.isFinite) || overlaps(end, surface)) return false
+    const end = rectFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent)
+    if (![end.x, end.y, end.right, end.bottom].every(Number.isFinite) || overlaps(end, surface)) return false
   }
   return true
 }
@@ -243,8 +244,8 @@ function solidInteriors(scene: NativePaintHeader, primitives: readonly ScenePain
     const m = scenePrimitiveMatrix(primitive)!
     const [a, b, c, d, e, f] = m
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
-    let bounds: AxisAlignedBox | undefined
-    const partBounds: Array<AxisAlignedBox | undefined> | undefined = pieces ? [] : undefined
+    let bounds: Rect | undefined
+    const partBounds: Array<Rect | undefined> | undefined = pieces ? [] : undefined
     for (let index = 0, count = pieces?.length ?? 1; index < count; index++) {
       if (pieces && !(index in pieces)) continue
       const geometry = pieces ? pieces[index]! : singleGeometry!, paint = paints ? paints[index]! : singlePaint!
@@ -265,7 +266,7 @@ function solidInteriors(scene: NativePaintHeader, primitives: readonly ScenePain
     // A rotated/sheared AABB is not a solid rectangle. Keep it out of this
     // exact test instead of interpreting empty corners as painted pixels.
     if (Math.abs(m[1]) > 1e-12 || Math.abs(m[2]) > 1e-12) { surfaces.push(candidate); continue }
-    const interiors: AxisAlignedBox[] = [], strokeInteriors: AxisAlignedBox[] = []
+    const interiors: Rect[] = [], strokeInteriors: Rect[] = []
     for (let index = 0, count = pieces?.length ?? 1; index < count; index++) {
       if (pieces && !(index in pieces)) continue
       const g = pieces ? pieces[index]! : singleGeometry!, paint = paints ? paints[index]! : singlePaint!
@@ -277,17 +278,17 @@ function solidInteriors(scene: NativePaintHeader, primitives: readonly ScenePain
         const rx = Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0)), ry = Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
         // Straight-edge bands exclude rounded corners and join assumptions.
         if (half > 0) for (const band of [
-          { x0: g.x - half, y0: g.y + ry, x1: g.x + half, y1: g.y + g.height - ry },
-          { x0: g.x + g.width - half, y0: g.y + ry, x1: g.x + g.width + half, y1: g.y + g.height - ry },
-          { x0: g.x + rx, y0: g.y - half, x1: g.x + g.width - rx, y1: g.y + half },
-          { x0: g.x + rx, y0: g.y + g.height - half, x1: g.x + g.width - rx, y1: g.y + g.height + half },
-        ]) if (band.x0 < band.x1 && band.y0 < band.y1) strokeInteriors.push(transformedBounds(band, transform)!)
+          rectFromEdges(g.x - half, g.y + ry, g.x + half, g.y + g.height - ry),
+          rectFromEdges(g.x + g.width - half, g.y + ry, g.x + g.width + half, g.y + g.height - ry),
+          rectFromEdges(g.x + rx, g.y - half, g.x + g.width - rx, g.y + half),
+          rectFromEdges(g.x + rx, g.y + g.height - half, g.x + g.width - rx, g.y + g.height + half),
+        ]) if (band.x < band.right && band.y < band.bottom) strokeInteriors.push(transformedBounds(band, transform)!)
       }
       if (!(filled ? filled[index] : singleFilled) || g.kind !== 'rect' || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || !paint.fill || !opaque(paint.fill)) continue
       const rx = Math.min(g.width / 2, g.rx ?? g.ry ?? 0), ry = Math.min(g.height / 2, g.ry ?? g.rx ?? 0)
       const a = transformPoint({ x: g.x + rx, y: g.y + ry }, m)
       const b = transformPoint({ x: g.x + g.width - rx, y: g.y + g.height - ry }, m)
-      interiors.push({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) })
+      interiors.push(rectFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)))
     }
     surfaces.push({ ...candidate, interiors, strokeInteriors })
   }
@@ -297,13 +298,13 @@ function solidInteriors(scene: NativePaintHeader, primitives: readonly ScenePain
 /** Conservative marker envelopes can overlap empty corners of endpoint shapes.
  * A separating side or radius proves absence; other intersections stay unknown.
  */
-function outsideFilledBody(surface: Surface, bounds: AxisAlignedBox, attached: boolean, hull?: readonly ScenePoint[], padding = 0, work: () => boolean = () => true, witnesses?: readonly ScenePoint[], anchor?: ScenePoint, strict = false): boolean {
+function outsideFilledBody(surface: Surface, bounds: Rect, attached: boolean, hull?: readonly ScenePoint[], padding = 0, work: () => boolean = () => true, witnesses?: readonly ScenePoint[], anchor?: ScenePoint, strict = false): boolean {
   const shape = paintPrimitiveSource(surface.primitive)
   if (shape?.kind !== 'shape') return false
   const inverse = inverseMatrix(scenePrimitiveMatrix(surface.primitive)!)
   if (!inverse) return false
   const { geometry, paint: shapePaint, childPaints } = shape
-  const corners = (hull ?? [{ x: bounds.x0, y: bounds.y0 }, { x: bounds.x0, y: bounds.y1 }, { x: bounds.x1, y: bounds.y0 }, { x: bounds.x1, y: bounds.y1 }]).map(point => transformPoint(point, inverse))
+  const corners = (hull ?? [{ x: bounds.x, y: bounds.y }, { x: bounds.x, y: bounds.bottom }, { x: bounds.right, y: bounds.y }, { x: bounds.right, y: bounds.bottom }]).map(point => transformPoint(point, inverse))
   const [a, b, c, d] = inverse
   const inverseNorm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
   const margin = padding * inverseNorm
@@ -316,7 +317,7 @@ function outsideFilledBody(surface: Surface, bounds: AxisAlignedBox, attached: b
   const outside = (g: Geometry, borderWidth = surface.borderWidth ?? 0, paint = shapePaint, filled = true, painted = surface.bounds, witness?: ScenePoint): boolean => {
     if (!work()) return false
     if (!witness && sideContact.includes(g)) return true
-    if (witness && (witness.x < painted.x0 || witness.x > painted.x1 || witness.y < painted.y0 || witness.y > painted.y1)) return true
+    if (witness && (witness.x < painted.x || witness.x > painted.right || witness.y < painted.y || witness.y > painted.bottom)) return true
     const samples = witness ? [transformPoint(witness, inverse)] : corners
     let sampleMargin = witness ? 0 : margin
     const tolerance = witness ? -1e-8 : strict ? 0 : 1e-8
@@ -488,7 +489,7 @@ function outsideFilledBody(surface: Surface, bounds: AxisAlignedBox, attached: b
  * written routes must share the same nonzero cardinal direction and axial
  * anchor. The emitted region supplies witnesses AND broadphase bounds, not
  * just a clipping exemption downstream of a raw-coordinate spatial lookup. */
-function emittedEndpointMarker(node: NativeConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: AxisAlignedBox } | undefined {
+function emittedEndpointMarker(node: NativeConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rect } | undefined {
   const { position, anchor } = raw
   for (let i = 0; i < 18; i++) if (!work()) return undefined
   if (!marker || position === 'mid' || node.transform || node.route.closed || node.stroke.nonScaling
@@ -544,13 +545,13 @@ function emittedEndpointMarker(node: NativeConnectorPaintSource, marker: MarkerD
   const dx = Math.sign(next.x - first.x) * reverse * side
   const dy = Math.sign(next.y - first.y) * reverse * side
   if (!work()) return undefined
-  const clipped = {
-    x0: dx > 0 ? Math.max(bounds.x0, emitted.anchor.x) : bounds.x0,
-    y0: dy > 0 ? Math.max(bounds.y0, emitted.anchor.y) : bounds.y0,
-    x1: dx < 0 ? Math.min(bounds.x1, emitted.anchor.x) : bounds.x1,
-    y1: dy < 0 ? Math.min(bounds.y1, emitted.anchor.y) : bounds.y1,
-  }
-  return clipped.x0 <= clipped.x1 && clipped.y0 <= clipped.y1 ? { region: { ...emitted, bounds }, clipped } : undefined
+  const clipped = rectFromEdges(
+    dx > 0 ? Math.max(bounds.x, emitted.anchor.x) : bounds.x,
+    dy > 0 ? Math.max(bounds.y, emitted.anchor.y) : bounds.y,
+    dx < 0 ? Math.min(bounds.right, emitted.anchor.x) : bounds.right,
+    dy < 0 ? Math.min(bounds.bottom, emitted.anchor.y) : bounds.bottom,
+  )
+  return clipped.x <= clipped.right && clipped.y <= clipped.bottom ? { region: { ...emitted, bounds }, clipped } : undefined
 }
 
 /** Strict interior points of an emitted convex polygon fill, rather than
@@ -1017,10 +1018,10 @@ function markerPaintIdentity(marker: MarkerDescriptor | undefined, resolveColor:
 
 /** A positive-length open-rectangle intersection proves actual straight shaft
  * ink, unlike a route envelope or a flattened curve approximation. */
-function lineCrossesInterior(line: readonly [ScenePoint, ScenePoint], interior: AxisAlignedBox): boolean {
+function lineCrossesInterior(line: readonly [ScenePoint, ScenePoint], interior: Rect): boolean {
   const [a, b] = line
   let first = 0, last = 1
-  for (const [origin, delta, low, high] of [[a.x, b.x - a.x, interior.x0, interior.x1], [a.y, b.y - a.y, interior.y0, interior.y1]]) {
+  for (const [origin, delta, low, high] of [[a.x, b.x - a.x, interior.x, interior.right], [a.y, b.y - a.y, interior.y, interior.bottom]]) {
     if (Math.abs(delta!) < 1e-12) {
       if (origin! <= low! + 1e-8 || origin! >= high! - 1e-8) return false
     } else {
@@ -1068,7 +1069,7 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
     if (primitive.coverage === 'unmeasured') unmeasuredPaint(primitive.id, primitive.reason ?? 'Paint geometry is unavailable')
     if (primitive.text && primitive.coverage !== 'non-painting' && primitive.text.measurement !== 'prepared') issue({ code: 'UNPREPARED_TEXT', id: primitive.id, message: 'Text was not retained from layout preparation' })
     const b = primitive.bounds
-    if (b) { x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1) }
+    if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
   }
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no native final-paint proof')
@@ -1094,7 +1095,7 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
     labels++
     if (!bounds || !container) { unmeasuredPaint(id, 'Projected label has no retained occupied or available region'); return }
     let region = box(container)
-    if (region.x0 === 0 && region.y0 === 0 && region.x1 === scene.width && region.y1 === scene.height) region = finalBounds
+    if (region.x === 0 && region.y === 0 && region.right === scene.width && region.bottom === scene.height) region = finalBounds
     if (!contains(region, box(bounds), TOLERANCE)) issue({ code: 'LABEL_CONTAINMENT', id, message: 'Retained text extends beyond its declared available region' }, true)
   }
   if (projection) {
@@ -1109,7 +1110,7 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
     return true
   }
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
-  type TextBatch = { bounds: AxisAlignedBox; order: number; count: number; surfaces?: Surface[] | null }
+  type TextBatch = { bounds: Rect; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []
   // Immutable sibling occurrences can share one conservative lookup without
   // sharing a visibility exemption. Exact paint order and bounds remain per text.
@@ -1152,7 +1153,7 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
     }
     return ambiguous ? 'ambiguous' : 'unrelated'
   }
-  const textSurfaces = (branch: Tree | undefined, bounds: AxisAlignedBox, order: number, found: Surface[], allowance?: { remaining: number }): void => {
+  const textSurfaces = (branch: Tree | undefined, bounds: Rect, order: number, found: Surface[], allowance?: { remaining: number }): void => {
     if (exhausted || allowance && (allowance.remaining-- <= 0 || found.length > 16) || !work() || !branch || branch.lastOrder <= order || !overlaps(branch.bounds, bounds)) return
     if (!branch.leaves) { textSurfaces(branch.left, bounds, order, found, allowance); textSurfaces(branch.right, bounds, order, found, allowance); return }
     for (const surface of branch.leaves) {
@@ -1243,11 +1244,11 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
       const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
       for (let i = 1; i < points.length; i++) {
         const first = points[i - 1]!, last = points[i]!
-        if (!visit({ bounds: { x0: Math.min(first.x, last.x), y0: Math.min(first.y, last.y), x1: Math.max(first.x, last.x), y1: Math.max(first.y, last.y) }, line: [first, last] })) break
+        if (!visit({ bounds: rectFromEdges(Math.min(first.x, last.x), Math.min(first.y, last.y), Math.max(first.x, last.x), Math.max(first.y, last.y)), line: [first, last] })) break
       }
     }
   }
-  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: AxisAlignedBox; anchor: ScenePoint; repaint: string; bounds: AxisAlignedBox; hull?: readonly ScenePoint[]; padding?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
+  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rect; anchor: ScenePoint; repaint: string; bounds: Rect; hull?: readonly ScenePoint[]; padding?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
@@ -1314,13 +1315,13 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
   }
   const indexedText = textQueries > Math.ceil(Math.log2(inspection.primitives.length + 1)) ** 2
   const indexedMarkers = semanticMarkers > Math.ceil(Math.log2(semanticMarkers + 1)) ** 2
-  const textItems: Array<{ primitive: ScenePaintPrimitive; bounds: AxisAlignedBox; index: number }> = []
+  const textItems: Array<{ primitive: ScenePaintPrimitive; bounds: Rect; index: number }> = []
   if (indexedText) for (const [index, primitive] of inspection.primitives.entries()) {
     if (!work()) break
     if (primitive.kind === 'text' && primitive.coverage === 'measured' && primitive.visibility !== 'conditional' && primitive.bounds) textItems.push({ primitive, bounds: primitive.bounds, index })
   }
   const textQuery = indexedText ? orderedPaintQuery(textItems, work, textQueries) : undefined
-  const markerItems: Array<{ primitive: ScenePaintPrimitive; bounds: AxisAlignedBox; target: MarkerTarget; index: number }> = []
+  const markerItems: Array<{ primitive: ScenePaintPrimitive; bounds: Rect; target: MarkerTarget; index: number }> = []
   if (indexedMarkers) for (const [index, target] of markerTargets.entries()) {
     if (!work()) break
     if (target.semantic && target.primitive.visibility !== 'conditional') markerItems.push({ primitive: target.primitive, bounds: target.bounds, target, index })
@@ -1376,14 +1377,14 @@ export function certifyNativePaint(scene: NativePaintHeader, inspection: ScenePa
           const b = primitive.bounds
           if (primitive.order <= later.primitive.order || primitive.coverage === 'non-painting') continue
           if (!b) { restored = true; break }
-          if (b.x0 > proof.x || proof.x > b.x1 || b.y0 > proof.y || proof.y > b.y1) continue
+          if (b.x > proof.x || proof.x > b.right || b.y > proof.y || proof.y > b.bottom) continue
           const source = paintPrimitiveSource(primitive)
           if (source?.kind === 'connector' && Number(source.stroke.opacity) === 0) {
             let markerMayRestore = false
             for (let markerIndex = 0; markerIndex < markerTargets.length; markerIndex++) {
               const marker = markerTargets[markerIndex]!
               if (!work()) break
-              if (marker.primitive.order !== primitive.order || marker.bounds.x0 > proof.x || proof.x > marker.bounds.x1 || marker.bounds.y0 > proof.y || proof.y > marker.bounds.y1) continue
+              if (marker.primitive.order !== primitive.order || marker.bounds.x > proof.x || proof.x > marker.bounds.right || marker.bounds.y > proof.y || proof.y > marker.bounds.bottom) continue
               if (!outsideMarkerPolygon(marker.strokeProof, proof, work)) { markerMayRestore = true; break }
             }
             if (!markerMayRestore && !exhausted) continue

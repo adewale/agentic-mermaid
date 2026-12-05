@@ -56,7 +56,7 @@ describe('measured ELK rectangle fan-in marker capacity', () => {
       const a = regions[0]!.bounds!, b = regions[1]!.bounds!
       const identicalRepaint = regions[0]!.resource === regions[1]!.resource && regions[0]!.repaint === regions[1]!.repaint
         && regions[0]!.anchor.x === regions[1]!.anchor.x && regions[0]!.anchor.y === regions[1]!.anchor.y
-      expect(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0 || identicalRepaint).toBe(true)
+      expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y || identicalRepaint).toBe(true)
       expect(style.lineWidth * (thick ? 2 : 1)).toBe(4)
       const input = convertToElkFormat(graph, options), target = input.children!.find(node => node.id === 'T')!
       const actual = positioned.nodes.find(node => node.id === 'T')!
@@ -94,7 +94,7 @@ Audit --> Export`)
     const a = heads[0]!.bounds!, b = heads[1]!.bounds!
     const same = heads[0]!.resource === heads[1]!.resource && heads[0]!.repaint === heads[1]!.repaint
       && heads[0]!.anchor.x === heads[1]!.anchor.x && heads[0]!.anchor.y === heads[1]!.anchor.y
-    expect(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0 || same).toBe(true)
+    expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y || same).toBe(true)
     expect(positioned.nodes).toHaveLength(6)
     expect([...positioned.edges].sort((a, b) => a.edgeIndex! - b.edgeIndex!).map(edge => [edge.source, edge.target, edge.label])).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]))
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
@@ -164,7 +164,7 @@ for (const direction of ['RL', 'LR', 'BT', 'TB'] as const) {
       const ink = boxes()
       for (let i = 0; i < ink.length; i++) for (let j = i + 1; j < ink.length; j++) {
         const a = ink[i]!, b = ink[j]!
-        expect(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0).toBe(true)
+        expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y).toBe(true)
       }
     }
     clear()

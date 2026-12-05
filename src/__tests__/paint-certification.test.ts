@@ -25,6 +25,7 @@ import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
+import { rectFromEdges } from '../shared/rect.ts'
 
 const paintTemp = useTempDirs('am-paint-')
 
@@ -266,7 +267,7 @@ test.each(['horizontal-negative', 'horizontal-positive', 'vertical-negative', 'v
   // enable the attached-border contact allowance or skip the spatial pair.
   const rawBounds = connectorMarkerPaintRegions(edge)[0]!.bounds!
   const border = nodePaintBounds(card)!
-  expect(vertical ? negative ? rawBounds.x0 > border.x1 : rawBounds.x1 < border.x0 : negative ? rawBounds.y0 > border.y1 : rawBounds.y1 < border.y0).toBe(true)
+  expect(vertical ? negative ? rawBounds.x > border.right : rawBounds.right < border.x : negative ? rawBounds.y > border.bottom : rawBounds.bottom < border.y).toBe(true)
   const proof = certifyScenePaint(scene([edge, card]))
   expect(proof.status).not.toBe('passed')
   expect(proof.issues).toContainEqual(expect.objectContaining({ id: 'translated-edge', by: 'translated-node' }))
@@ -419,7 +420,7 @@ test.each([
 })
 const overlapsBox = (primitives: ReturnType<typeof inspectScenePrimitives>['primitives']) => {
   const [a, b] = primitives.map(primitive => primitive.bounds!)
-  return a!.x0 < b!.x1 && b!.x0 < a!.x1 && a!.y0 < b!.y1 && b!.y0 < a!.y1
+  return a!.x < b!.right && b!.x < a!.right && a!.y < b!.bottom && b!.y < a!.bottom
 }
 
 test('path envelopes and affine empty corners never masquerade as solid occluders', () => {
@@ -1006,7 +1007,7 @@ test('concurrent State labels retain visible own and neighboring endpoint marker
     expect(marker.hull).toBeDefined()
     for (const halo of halos) {
       const a = marker.bounds!, b = halo.bounds!
-      expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `${primitive.id} hidden by ${halo.id}`).toBe(false)
+      expect(a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y, `${primitive.id} hidden by ${halo.id}`).toBe(false)
     }
   }
 })
@@ -1239,10 +1240,10 @@ test('closed, bent and path connectors retain conservative painted bounds and ca
   // Width 1 and miter limit 4 retain a 2 px envelope. The quadratic's control
   // hull reaches y=20; sampled endpoint count never replaces its curve bound.
   const cases = [
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: { x0: 8, y0: 0, x1: 92, y1: 10 } },
-    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: { x0: 8, y0: 6, x1: 92, y1: 22 } },
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: { x0: 8, y0: 6, x1: 92, y1: 10 } },
-    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: { x0: 8, y0: 6, x1: 92, y1: 22 } },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: rectFromEdges(8, 0, 92, 10) },
+    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 22) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 10) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectFromEdges(8, 6, 92, 22) },
   ]
   for (const { geometry, closed, bounds } of cases) {
     const edge = marks.connector({ id: 'conservative', role: 'relationship', lineStyle: 'dashed', geometry, route: { closed },

@@ -6,11 +6,17 @@
 //   TEXT-STRADDLE a label partially overlaps a primitive box (not contained, not its owner,
 //                 not masked by an opaque surface painted over the primitive and under the label)
 //   BOX-BOX       two primitives interpenetrate (neither contains the other, different owners)
+import { rectFromEdges } from '../../src/shared/rect.ts'
 import { measureTextWidth } from '../../src/text-metrics.ts'
 import { rotateBoxBounds } from '../../src/shared/transformed-bounds.ts'
 import { opaque } from '../shared/painted-text.ts'
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
+/** The audit's records keep their edge fields; rotate through the shared Rect. */
+function rotateAuditBox(box: Box, pivot: { x: number; y: number }, angle: number): Box {
+  const rotated = rotateBoxBounds(rectFromEdges(box.x0, box.y0, box.x1, box.y1), pivot, angle)
+  return { x0: rotated.x, y0: rotated.y, x1: rotated.right, y1: rotated.bottom }
+}
 /** `order` is the element's offset in the SVG: document order is paint order. */
 export interface TextBox extends Box { text: string; owner: string; order: number }
 export interface PrimBox extends Box { kind: string; owner: string; order: number; opaque?: true }
@@ -81,7 +87,7 @@ export function extract(svg: string): { texts: TextBox[]; prims: PrimBox[] } {
       let x0 = ln.anchor === 'middle' ? ln.x - w / 2 : ln.anchor === 'end' ? ln.x - w : ln.x
       // y is the baseline anchor (renderer centers with dy); approximate the em box
       let box: Box = { x0, y0: ln.y - fs * 0.55, x1: x0 + w, y1: ln.y + fs * 0.55 }
-      if (rot) box = rotateBoxBounds(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
+      if (rot) box = rotateAuditBox(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
       texts.push({ text: clean, owner, order: m.index, ...box })
     }
   }
@@ -101,7 +107,7 @@ export function extract(svg: string): { texts: TextBox[]; prims: PrimBox[] } {
     let box: Box = { x0: x, y0: y, x1: x + width, y1: y + height }
     const rot = /transform="rotate\((-?[\d.]+)[, ]+([\d.e+-]+)[, ]+([\d.e+-]+)\)"/.exec(attrs)
     if (rot && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height)) {
-      box = rotateBoxBounds(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
+      box = rotateAuditBox(box, { x: num(rot[2]), y: num(rot[3]) }, num(rot[1]))
     }
     push('rect', r.index!, box.x0, box.y0, box.x1, box.y1, attrs)
   }

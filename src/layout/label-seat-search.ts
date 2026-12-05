@@ -5,7 +5,8 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { labelHaloExtension, pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
-import { createInkIndex, type InkBounds } from '../shared/ink-index.ts'
+import { createInkIndex } from '../shared/ink-index.ts'
+import { rectFromEdges, type Rect as Box } from '../shared/rect.ts'
 import { sharedTrunkConflict } from './route-lanes.ts'
 
 type Rect = LabelPaintRect | null
@@ -21,7 +22,7 @@ export type LabelSeatSearch = (
   memo: <A, B>(search: (a: A, b: B) => boolean) => (a: A, b: B) => boolean
 } | undefined
 
-const around = (rect: LabelPaintRect, margin = 0): InkBounds => ({ x0: rect.x - margin, y0: rect.y - margin, x1: rect.x + rect.w + margin, y1: rect.y + rect.h + margin })
+const around = (rect: LabelPaintRect, margin = 0): Box => rectFromEdges(rect.x - margin, rect.y - margin, rect.x + rect.w + margin, rect.y + rect.h + margin)
 
 /**
  * Seat search for dense labelled graphs in separateEdgeLabelPills, with the
@@ -38,12 +39,12 @@ const around = (rect: LabelPaintRect, margin = 0): InkBounds => ({ x0: rect.x - 
 export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, clearPaintRect, rectOf, intersects) => {
   if (customTextMeasurementActive()) return undefined
   let moves = 0, indexed = -1
-  let peers: (box: InkBounds) => Array<{ edge: PositionedEdge; rect: LabelPaintRect }> = () => []
+  let peers: (box: Box) => Array<{ edge: PositionedEdge; rect: LabelPaintRect }> = () => []
   const fixed = new Map<PositionedEdge, Map<number, Map<number, [Rect?, Rect?]>>>(), trunks = new Map<PositionedEdge, PositionedEdge[]>(), sets = new WeakMap<readonly PositionedEdge[], Set<PositionedEdge>>()
   const segments = createInkIndex(positioned.edges.flatMap(edge => edge.points.slice(1).map((b, index) => {
     const a = edge.points[index]!
-    return { edge, a, b, x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }
-  })), segment => segment, () => {}, Number.MAX_SAFE_INTEGER)
+    return { edge, a, b, box: rectFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)) }
+  })), segment => segment.box, () => {}, Number.MAX_SAFE_INTEGER)
   const fixedPill = (edge: PositionedEdge, x: number, y: number, maskFree: boolean): Rect => {
     const metrics = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
     const pill = clearPaintRect(pillRect(x, y, metrics), labelHaloExtension(edge, style.lineWidth ?? 1), edge)
@@ -63,7 +64,7 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
       const pill = seat[+maskFree]
       if (!pill) return false
       if (indexed !== moves) {
-        peers = createInkIndex(labeled.flatMap(peer => { const rect = rectOf(peer); return rect ? [{ edge: peer, rect, ...around(rect) }] : [] }), item => item, () => {}, Number.MAX_SAFE_INTEGER)
+        peers = createInkIndex(labeled.flatMap(peer => { const rect = rectOf(peer); return rect ? [{ edge: peer, rect, box: around(rect) }] : [] }), item => item.box, () => {}, Number.MAX_SAFE_INTEGER)
         indexed = moves
       }
       const members = sets.get(others) ?? sets.set(others, new Set(others)).get(others)!
