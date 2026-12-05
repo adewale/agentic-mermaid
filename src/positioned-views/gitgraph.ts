@@ -3,7 +3,7 @@ import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type { PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
-import { f, fSpan, canvasOf, labelRect, retainedLabelBounds } from './geometry.ts'
+import { f, fSpan, canvasOf, labelContainerBounds, retainedLabelBounds } from './geometry.ts'
 import { gitCommitLabelPlacement } from '../gitgraph/layout.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 
@@ -17,7 +17,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
       : undefined
     if (labelBounds && place && place.angle) {
       const bounds = rotateBoxBounds(rectangleFromEdges(labelBounds.x, labelBounds.y, labelBounds.x + labelBounds.w, labelBounds.y + labelBounds.h), { x: commit.x + place.dx, y: commit.y + place.dy }, place.angle)
-      labelBounds = labelRect({ x: bounds.x, y: bounds.y, width: bounds.right - bounds.x, height: bounds.bottom - bounds.y })
+      labelBounds = labelContainerBounds({ x: bounds.x, y: bounds.y, width: bounds.right - bounds.x, height: bounds.bottom - bounds.y })
     }
     return {
       id: commit.id,
@@ -29,7 +29,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
       label: commit.message || commit.id,
       labelVisibility: positioned.showCommitLabel ? 'visible' : 'hidden',
       labelBounds,
-      labelContainer: labelRect(canvasOf(positioned)),
+      labelContainer: labelContainerBounds(canvasOf(positioned)),
     }
   })
   const edges: RenderedLayoutEdge[] = positioned.edges.map((edge, index) => ({

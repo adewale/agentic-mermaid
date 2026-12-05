@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
-import { canvasOf, f, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -92,8 +92,8 @@ export function renderRequirementSvg(ctx: RenderContext<PositionedRequirementDia
   return DefaultBackend.render(lowerRequirementScene(ctx), { seed: 0 })
 }
 export function projectRequirementPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedRequirementDiagram>): FamilyPositionedView {
-  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelRect(n) })))
-  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) })
+  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelContainerBounds(n) })))
+  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) })
   return {
     version: 1,
     bounds: { w: f(p.width), h: f(p.height) },

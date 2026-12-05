@@ -3,7 +3,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
-import { canvasOf, f, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -158,9 +158,9 @@ export function projectBlockPositioned({ positioned: p }: FamilyPositionedProjec
     .filter(n => n.block.type === 'composite' && n.label.text)
     .map(n => {
       const q = textAt(n)
-      return { id: `label:${n.id}`, text: n.label.text, bounds: retainedLabelBounds(n.label, q.x, q.y), container: labelRect(n) }
+      return { id: `label:${n.id}`, text: n.label.text, bounds: retainedLabelBounds(n.label, q.x, q.y), container: labelContainerBounds(n) }
     })
-  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) })
+  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) })
   return {
     version: 1,
     bounds: { w: f(p.width), h: f(p.height) },
