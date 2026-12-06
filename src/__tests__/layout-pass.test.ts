@@ -15,7 +15,7 @@ import { withPerformanceExperiments } from '../experimental-performance.ts'
 import * as rubric from '../layout-rubric.ts'
 const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } = rubric
 import { resolveRenderStyle } from '../styles.ts'
-import { labelRect } from '../route-contracts.ts'
+import { labelRectangle } from '../route-contracts.ts'
 import * as routeContracts from '../route-contracts.ts'
 import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes } from '../layout/passes/index.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -327,17 +327,17 @@ S1["same word ok"] --> D`],
     const { metrics } = assessLayout(graph, positioned)
     expect(metrics.edgeCrossings).toBe(0)
     expect(metrics.labelOffRoute).toBe(0)
-    const boxes = pair.map(edge => labelRect(edge, resolveRenderStyle())!)
+    const boxes = pair.map(edge => labelRectangle(edge, resolveRenderStyle())!)
     for (const box of boxes) {
       for (const node of positioned.nodes) {
-        const overlapWidth = Math.min(box.x + box.w, node.x + node.width) - Math.max(box.x, node.x)
-        const overlapHeight = Math.min(box.y + box.h, node.y + node.height) - Math.max(box.y, node.y)
+        const overlapWidth = Math.min(box.x + box.width, node.x + node.width) - Math.max(box.x, node.x)
+        const overlapHeight = Math.min(box.y + box.height, node.y + node.height) - Math.max(box.y, node.y)
         expect(overlapWidth > 0 && overlapHeight > 0).toBe(false)
       }
     }
     const [first, second] = boxes
-    expect(Math.min(first!.x + first!.w, second!.x + second!.w) <= Math.max(first!.x, second!.x)
-      || Math.min(first!.y + first!.h, second!.y + second!.h) <= Math.max(first!.y, second!.y)).toBe(true)
+    expect(Math.min(first!.x + first!.width, second!.x + second!.width) <= Math.max(first!.x, second!.x)
+      || Math.min(first!.y + first!.height, second!.y + second!.height) <= Math.max(first!.y, second!.y)).toBe(true)
     expect(countParallelRouteOverlaps(pair)).toBe(0)
   })
 
@@ -384,15 +384,15 @@ S1["same word ok"] --> D`],
     const style = resolveRenderStyle()
     applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, native ? style : undefined)
     expect(countParallelRouteOverlaps(edges)).toBe(0)
-    const box = labelRect(edges[1]!, style)!
+    const box = labelRectangle(edges[1]!, style)!
     expect(box.x).toBeGreaterThan(285)
-    for (const node of nodes) expect(Math.min(box.x + box.w, node.x + node.width) > Math.max(box.x, node.x)
-      && Math.min(box.y + box.h, node.y + node.height) > Math.max(box.y, node.y)).toBe(false)
+    for (const node of nodes) expect(Math.min(box.x + box.width, node.x + node.width) > Math.max(box.x, node.x)
+      && Math.min(box.y + box.height, node.y + node.height) > Math.max(box.y, node.y)).toBe(false)
     for (let i = 1; i < edges[0]!.points.length; i++) {
       const a = edges[0]!.points[i - 1]!, b = edges[0]!.points[i]!
       const enters = a.x === b.x
-        ? a.x > box.x && a.x < box.x + box.w && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.h
-        : a.y > box.y && a.y < box.y + box.h && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.w
+        ? a.x > box.x && a.x < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height
+        : a.y > box.y && a.y < box.y + box.height && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width
       expect(enters).toBe(false)
     }
   })

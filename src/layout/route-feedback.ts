@@ -1,6 +1,6 @@
 import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RouteInvariant } from '../types.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
-import { labelRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { EPS, CLEARANCE, shapePorts, invalidEndpointApproaches, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
 import { directLaneBlockers, findLabelSlot, countRouteCrossings, hasDirectLaneBlocker, routeAddsCrossings, routeEntersNodeBox, routePairContact, sharedTrunkConflict } from './route-lanes.ts'
 import { routeCandidateMarkersClear } from './route-marker-clearance.ts'
@@ -117,8 +117,8 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
       for (const other of ctx.edges) {
         if (other === edge) continue
         for (const point of other.points) candidates.push(mainOf(point) + outward * 12)
-        const pill = labelRect(other, ctx.style)
-        if (pill) candidates.push((graphAxis.main === 'x' ? pill.x + (outward > 0 ? pill.w : 0) : pill.y + (outward > 0 ? pill.h : 0)) + outward * (CLEARANCE + EPS))
+        const pill = labelRectangle(other, ctx.style)
+        if (pill) candidates.push((graphAxis.main === 'x' ? pill.x + (outward > 0 ? pill.width : 0) : pill.y + (outward > 0 ? pill.height : 0)) + outward * (CLEARANCE + EPS))
       }
       candidates.sort((a, b) => (a - b) * outward)
       for (const coordinate of candidates) {
@@ -276,8 +276,8 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
   const size = (box: { width: number; height: number }, along: 'x' | 'y') => along === 'x' ? box.width : box.height
   const length = (points: readonly Point[]) => points.slice(1).reduce((sum, point, i) => sum + Math.abs(point.x - points[i]!.x) + Math.abs(point.y - points[i]!.y), 0)
   const current = length(edge.points)
-  const block = edge.label ? labelRect(edge, ctx.style) : undefined
-  const gap = Math.max(SIDE_LANE_GAP, block ? size({ width: block.w, height: block.h }, cross) / 2 + CLEARANCE + 4 : 0)
+  const block = edge.label ? labelRectangle(edge, ctx.style) : undefined
+  const gap = Math.max(SIDE_LANE_GAP, block ? size(block, cross) / 2 + CLEARANCE + 4 : 0)
   const groups = flatGroups(ctx.groups ?? [])
   const contains = (group: PositionedGroup, node: PositionedNode) =>
     node.x >= group.x && node.y >= group.y && node.x + node.width <= group.x + group.width && node.y + node.height <= group.y + group.height

@@ -6,7 +6,8 @@ import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseRequirementDiagram } from '../requirement/parser.ts'
-import { segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
+import { segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
 const elkOptions = { graphLayout: { backend: 'elk' as const } }
@@ -42,15 +43,15 @@ describe('Requirement layout backends', () => {
     expect(layoutRequirementDiagram(model, elkOptions)).toEqual(placed)
     expect(placed.nodes).toHaveLength(3)
     expect(placed.edges.map(edge => [edge.src, edge.dst, edge.type])).toEqual(model.relations.map(edge => [edge.src, edge.dst, edge.type]))
-    const rects = placed.edges.map(edge => ({ x: edge.labelPosition.x - edge.label.width / 2 - 6, y: edge.labelPosition.y - edge.label.height / 2 - 4, w: edge.label.width + 12, h: edge.label.height + 8 }))
+    const rects = placed.edges.map(edge => rectangleFromSize(edge.labelPosition.x - edge.label.width / 2 - 6, edge.labelPosition.y - edge.label.height / 2 - 4, edge.label.width + 12, edge.label.height + 8))
     for (const [index, edge] of placed.edges.entries()) {
       expect(edge.points.length).toBeGreaterThanOrEqual(2)
       expect(edge.labelPosition).not.toBe(edge.points.find(point => point.x === edge.labelPosition.x && point.y === edge.labelPosition.y))
-      for (const node of placed.nodes) expect(rects[index]!.x >= node.x + node.width || rects[index]!.x + rects[index]!.w <= node.x || rects[index]!.y >= node.y + node.height || rects[index]!.y + rects[index]!.h <= node.y).toBe(true)
+      for (const node of placed.nodes) expect(rects[index]!.x >= node.x + node.width || rects[index]!.x + rects[index]!.width <= node.x || rects[index]!.y >= node.y + node.height || rects[index]!.y + rects[index]!.height <= node.y).toBe(true)
       for (let cursor = 1; cursor < edge.points.length; cursor++) {
         const a = edge.points[cursor - 1]!, b = edge.points[cursor]!
         expect(a.x === b.x || a.y === b.y).toBe(true)
-        for (const [other, rect] of rects.entries()) if (other !== index) expect(segmentEntersLabelRect(a, b, rect)).toBe(false)
+        for (const [other, rect] of rects.entries()) if (other !== index) expect(segmentEntersLabelRectangle(a, b, rect)).toBe(false)
       }
     }
     const rendered = renderMermaidSVGWithReceipt(source(direction), elkOptions)

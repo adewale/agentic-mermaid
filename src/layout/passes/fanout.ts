@@ -8,7 +8,7 @@ import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { terminalHookLength } from '../route-geometry.ts'
 import { laneContextFor, straightLaneFor } from '../route-lanes.ts'
 import { labelPaintClearance } from '../label-seat.ts'
-import { labelHaloExtension, labelRect } from '../../shared/edge-label-geometry.ts'
+import { labelHaloExtension, labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { labelSeatPaintContext } from '../graph-paint-support.ts'
 
 /** A grouped fork cannot grow its corridor. Retain its existing readable
@@ -26,22 +26,22 @@ function seatGroupedFanout(
   const source = nodes.find(node => node.id === proposed[0]!.edge.source)!
   const containers = flattenPositionedGroups(groups).filter(group => rectInsideGroup(source, group))
   const admit = (edge: PositionedEdge, point: Point): boolean => {
-    const rect = labelRect({ ...edge, labelPosition: point }, style)
-    const halo = rect && clearance.clearPaintRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
+    const rect = labelRectangle({ ...edge, labelPosition: point }, style)
+    const halo = rect && clearance.clearPaintRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
     return !!halo && containers.every(group => halo.x > group.x && halo.y > group.y
-      && halo.x + halo.w < group.x + group.width && halo.y + halo.h < group.y + group.height)
+      && halo.right < group.x + group.width && halo.bottom < group.y + group.height)
       && paint.clear(edge, point, new Map(), undefined, ignored)
   }
   const complete = () => proposed.every(({ edge }) => !edge.label || !!edge.labelPosition && paint.clear(edge, edge.labelPosition, new Map()))
   const retained = proposed.every(({ edge, points }) => {
     if (!edge.label) return true
     if (!edge.labelPosition || !admit(edge, edge.labelPosition)) return false
-    const rect = labelRect(edge, style)!
+    const rect = labelRectangle(edge, style)!
     return points.some((b, i) => {
       if (!i) return false
       const a = points[i - 1]!
-      return a.x === b.x && a.x >= rect.x && a.x <= rect.x + rect.w && rect.y >= Math.min(a.y, b.y) && rect.y + rect.h <= Math.max(a.y, b.y)
-        || a.y === b.y && a.y >= rect.y && a.y <= rect.y + rect.h && rect.x >= Math.min(a.x, b.x) && rect.x + rect.w <= Math.max(a.x, b.x)
+      return a.x === b.x && a.x >= rect.x && a.x <= rect.right && rect.y >= Math.min(a.y, b.y) && rect.bottom <= Math.max(a.y, b.y)
+        || a.y === b.y && a.y >= rect.y && a.y <= rect.bottom && rect.x >= Math.min(a.x, b.x) && rect.right <= Math.max(a.x, b.x)
     })
   })
   return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, admit) && complete()

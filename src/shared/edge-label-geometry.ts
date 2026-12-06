@@ -2,7 +2,7 @@ import type { Point, PositionedEdge } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from './display-text.ts'
 import { ARROW_HEAD } from '../styles.ts'
-import type { Rectangle } from './rectangle.ts'
+import { rectangleFromSize, type Rectangle } from './rectangle.ts'
 
 /** Padding between retained text bounds and the painted graph-label pill. */
 export const LABEL_PILL_PADDING = 8
@@ -84,38 +84,38 @@ export function labelEndpointClearance(edge: Pick<PositionedEdge, 'style' | 'inl
   return labelHaloExtension(edge, lineWidth) + (marked ? edgeMarkerLength(edge, lineWidth) : 0) + VISIBLE_SHAFT
 }
 
-export function pillRect(cx: number, cy: number, metrics: { width: number; height: number }): { x: number; y: number; w: number; h: number } {
+export function pillRectangle(cx: number, cy: number, metrics: { width: number; height: number }): Rectangle {
   const w = metrics.width + 2 * LABEL_PILL_PADDING
   const h = metrics.height + 2 * LABEL_PILL_PADDING
-  return { x: cx - w / 2, y: cy - h / 2, w, h }
+  return rectangleFromSize(cx - w / 2, cy - h / 2, w, h)
 }
 
 /** The knockout painted above graph connectors. Its SVG corners are circular. */
-export function labelHaloRect(pill: ReturnType<typeof pillRect>, extension: number): ReturnType<typeof pillRect> {
-  return { x: pill.x - extension, y: pill.y - extension, w: pill.w + 2 * extension, h: pill.h + 2 * extension }
+export function labelHaloRectangle(pill: Rectangle, extension: number): Rectangle {
+  return rectangleFromSize(pill.x - extension, pill.y - extension, pill.width + 2 * extension, pill.height + 2 * extension)
 }
 
 /** A round rectangle is its inset core swept by a disk. The two painted
  * interiors intersect exactly when the stroke box comes within one radius. */
-export function labelHaloMeetsShaft(halo: ReturnType<typeof pillRect>, shaft: Rectangle): boolean {
+export function labelHaloMeetsShaft(halo: Rectangle, shaft: Rectangle): boolean {
   const r = LABEL_HALO_RADIUS
-  const dx = Math.max(halo.x + r - shaft.right, shaft.x - (halo.x + halo.w - r), 0)
-  const dy = Math.max(halo.y + r - shaft.bottom, shaft.y - (halo.y + halo.h - r), 0)
+  const dx = Math.max(halo.x + r - shaft.right, shaft.x - (halo.right - r), 0)
+  const dy = Math.max(halo.y + r - shaft.bottom, shaft.y - (halo.bottom - r), 0)
   return dx * dx + dy * dy < r * r
 }
 
-export function labelRect(edge: PositionedEdge, style: Parameters<typeof graphEdgeTextBlock>[1]): ReturnType<typeof pillRect> | null {
+export function labelRectangle(edge: PositionedEdge, style: Parameters<typeof graphEdgeTextBlock>[1]): Rectangle | null {
   if (!edge.label || !edge.labelPosition) return null
   const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
-  return pillRect(edge.labelPosition.x, edge.labelPosition.y, block)
+  return pillRectangle(edge.labelPosition.x, edge.labelPosition.y, block)
 }
 
 export const LABEL_INTERIOR_TOLERANCE = 0.5
 
 /** Clip a segment against the open, slightly inset pill body. */
-export function segmentEntersLabelRect(a: Point, b: Point, rect: ReturnType<typeof pillRect>): boolean {
-  const left = rect.x + LABEL_INTERIOR_TOLERANCE, right = rect.x + rect.w - LABEL_INTERIOR_TOLERANCE
-  const top = rect.y + LABEL_INTERIOR_TOLERANCE, bottom = rect.y + rect.h - LABEL_INTERIOR_TOLERANCE
+export function segmentEntersLabelRectangle(a: Point, b: Point, rect: Rectangle): boolean {
+  const left = rect.x + LABEL_INTERIOR_TOLERANCE, right = rect.right - LABEL_INTERIOR_TOLERANCE
+  const top = rect.y + LABEL_INTERIOR_TOLERANCE, bottom = rect.bottom - LABEL_INTERIOR_TOLERANCE
   const dx = b.x - a.x, dy = b.y - a.y
   if (dx === 0) return dy !== 0 && a.x > left && a.x < right && Math.max(a.y, b.y) > top && Math.min(a.y, b.y) < bottom
   if (dy === 0) return a.y > top && a.y < bottom && Math.max(a.x, b.x) > left && Math.min(a.x, b.x) < right

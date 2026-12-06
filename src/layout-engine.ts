@@ -36,7 +36,7 @@ import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countPara
 import { measureRenderStage } from './render-stages.ts'
 import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
-import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRect, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
+import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clipEdgeToShape } from './shape-clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
@@ -1644,8 +1644,8 @@ function placeStateNotes(
         Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
       ))
     }
-    const pill = e.label ? labelRect(e, style) : null
-    if (pill) obstacles.push(rectangleFromSize(pill.x, pill.y, pill.w, pill.h))
+    const pill = e.label ? labelRectangle(e, style) : null
+    if (pill) obstacles.push(pill)
   }
 
   const intersects = (a: Rectangle, b: Rectangle): boolean =>
@@ -1789,12 +1789,12 @@ function finishGraphGeometry(
       width = Math.max(width, p.x + arrowMargin + padding)
       height = Math.max(height, p.y + arrowMargin + padding)
     }
-    const pill = edge.labelBlock ? labelRect(edge, style) : null
+    const pill = edge.labelBlock ? labelRectangle(edge, style) : null
     if (pill) {
       // Retain the established minimum label-area clearance while expanding
       // it for the actual prepared footprint of larger/styled labels.
-      width = Math.max(width, edge.labelPosition!.x + 60 + padding, pill.x + pill.w + padding)
-      height = Math.max(height, edge.labelPosition!.y + 20 + padding, pill.y + pill.h + padding)
+      width = Math.max(width, edge.labelPosition!.x + 60 + padding, pill.right + padding)
+      height = Math.max(height, edge.labelPosition!.y + 20 + padding, pill.bottom + padding)
     }
   }
   for (const note of ctx.notes) {

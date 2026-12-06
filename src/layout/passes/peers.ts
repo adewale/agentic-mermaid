@@ -1,11 +1,11 @@
 import type { MermaidGraph, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings } from '../../layout-rubric.ts'
-import { labelRect, PORT_EXACT } from '../../route-contracts.ts'
+import { labelRectangle, PORT_EXACT } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../../graph-connectors.ts'
 import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-clipping.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../../styles.ts'
-import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossStart, nodeMainStart } from '../geometry.ts'
 import { positionedEdgeForwardish, sameFlowLayer, packFlowLayerCrossAxis, nodeInsideGroups, shiftNodeSetCross, crossShiftSafe } from './shared.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
@@ -123,10 +123,10 @@ function peerPaintRemainsClear(before: PositionedNode[], nodes: PositionedNode[]
   const beforeMap = new Map(before.map(node => [node.id, node]))
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const labels = edges.flatMap(edge => {
-    const pill = labelRect(edge, style)
+    const pill = labelRectangle(edge, style)
     if (!pill) return []
     const halo = Math.max(4, style.lineWidth * (edge.style === 'thick' ? 2 : 1) * 2)
-    return [rectangleFromEdges(pill.x - halo, pill.y - halo, pill.x + pill.w + halo, pill.y + pill.h + halo)]
+    return [inflateRectangle(pill, halo)]
   })
   for (const label of labels) {
     if (nodes.some((node, index) => intersects(label, nodeBox(node)) && !intersects(label, nodeBox(before[index]!)))) return false

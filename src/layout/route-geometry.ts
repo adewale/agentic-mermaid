@@ -8,7 +8,7 @@ import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, P
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
 import { pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
-import { labelRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
 
@@ -675,7 +675,7 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
       minX = Math.min(minX, point.x)
       minY = Math.min(minY, point.y)
     }
-    const pill = style && edge.labelBlock ? labelRect(edge, style) : null
+    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
     if (pill) {
       minX = Math.min(minX, pill.x - labelPaintPadding)
       minY = Math.min(minY, pill.y - labelPaintPadding)

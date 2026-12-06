@@ -7,7 +7,7 @@ import { f } from '../positioned-views/geometry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { PositionedErDiagram, PositionedErRelationship } from '../er/types.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
-import { pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
+import { pillRectangle, segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -24,8 +24,8 @@ function foreignConflicts(placed: PositionedErDiagram): number {
   const positions = separateRelationshipLabels(placed, style)
   let conflicts = 0
   for (const [owner, center] of positions) {
-    const rect = pillRect(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
-    for (const other of placed.relationships) if (other !== owner && other.points.slice(1).some((b, i) => segmentEntersLabelRect(other.points[i]!, b, rect))) conflicts++
+    const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
+    for (const other of placed.relationships) if (other !== owner && other.points.slice(1).some((b, i) => segmentEntersLabelRectangle(other.points[i]!, b, rect))) conflicts++
   }
   return conflicts
 }

@@ -3,14 +3,14 @@ import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
  * admission, never a paint certificate or a new geometric exception. */
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
-import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { inflateRectangle, rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { graphEdgePathProjection } from '../graph-connectors.ts'
 import { expandSceneBounds, paintedStrokeExtent, visitTypedPathSegments } from '../scene/bounds.ts'
 import { ownsLayoutRouteInputs, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
-import { labelRect, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle } from '../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, type LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
 export type GraphPaintStyle = LabelMetricsStyle & { nodeLineWidth?: number; cornerRadius?: number; nodeFillColor?: string; nodeBorderColor?: string }
@@ -123,9 +123,9 @@ export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () =
   const markers = routeMarkerPaintRegions(edge, style)
   if (!markers) return undefined
   for (const marker of markers) if (!work() || !finiteBox(marker.bounds)) return undefined
-  const rect = labelRect(edge, style)
+  const rect = labelRectangle(edge, style)
   const halo = rect ? labelHaloExtension(edge, style.lineWidth ?? 1) : 0
-  const label = rect ? rectangleFromEdges(rect.x - halo, rect.y - halo, rect.x + rect.w + halo, rect.y + rect.h + halo) : undefined
+  const label = rect ? inflateRectangle(rect, halo) : undefined
   if (label && !finiteBox(label)) return undefined
   return { shafts: supports, markers, ...(label ? { label } : {}) }
 }
@@ -254,15 +254,17 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
     const prior = labels.get(edge)
     if (prior && prior.x === point.x && prior.y === point.y && sameRevision(prior.revision, edge, 'labelPosition')) return prior.box
     if (!pay(64 + (edge.label?.length ?? 0) * 12)) return undefined
-    const rect = labelRect({ ...edge, labelPosition: point }, style)
+    const rect = labelRectangle({ ...edge, labelPosition: point }, style)
     if (!rect) return undefined
-    const halo = labelHaloRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
-    const box = rectangleFromEdges(halo.x, halo.y, halo.x + halo.w, halo.y + halo.h)
+    const halo = labelHaloRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
+    const box = rectangleFromEdges(halo.x, halo.y, halo.right, halo.bottom)
     if (!finiteBox(box) || !pay(6)) return undefined
     labels.set(edge, { x: point.x, y: point.y, revision: recordRevision(edge, 'labelPosition'), box })
     return box
   }
-  const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): { x: number; y: number; w: number; h: number }[] | undefined => {
+  // A caption's halo for labelHaloMeetsShaft, sized from its cached box.
+  const haloOf = (box: Rectangle): Rectangle => rectangleFromSize(box.x, box.y, box.right - box.x, box.bottom - box.y)
+  const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): Rectangle[] | undefined => {
     if (!orthogonal.has(blocker)) return undefined
     const shafts = routes.get(blocker)!.shafts, result = []
     for (const peer of edges) {
@@ -270,28 +272,28 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
       if (!peer.label) continue
       const box = label(peer, peer.labelPosition!)
       if (!box) return undefined
-      const halo = { x: box.x, y: box.y, w: box.right - box.x, h: box.bottom - box.y }
+      const halo = haloOf(box)
       if (peer === owner || !shafts.some(shaft => labelHaloMeetsShaft(halo, shaft))) result.push(halo)
     }
     return result
   }
   const hitsMarker = (box: Rectangle, ink: NonNullable<ReturnType<typeof edgeInk>>): boolean =>
     ink.markers.some(marker => !pay(1) || !finiteBox(marker.bounds) || boxesMeet(box, marker.bounds))
-  const markerContact = (rect: { x: number; y: number; w: number; h: number }): boolean => {
-    const box = rectangleFromEdges(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
+  const markerContact = (rect: Rectangle): boolean => {
+    const box = rectangleFromEdges(rect.x, rect.y, rect.right, rect.bottom)
     for (const ink of routes.values()) if (!pay(1) || hitsMarker(box, ink)) return true
     return false
   }
   const clear = (edge: PositionedEdge, point: Point, positions: ReadonlyMap<PositionedEdge, Point>, blocked?: Set<PositionedEdge>, ignoredLabel?: PositionedEdge | ReadonlySet<PositionedEdge>): boolean => {
     const box = label(edge, point)
     if (!box) return false
-    const halo = { x: box.x, y: box.y, w: box.right - box.x, h: box.bottom - box.y }
+    const halo = haloOf(box)
     for (const obstacle of bodies) if (!pay(1) || boxesMeet(box, obstacle)) return false
     for (const obstacle of headers) if (!pay(1) || boxesMeet(box, obstacle)) return false
     // Nor across a frame line, which the seat rule counts as a group
     // conflict: xmiksay#397's "Notify / page" was rescued off a route onto
     // zone-2's right frame.
-    const pill = labelRect({ ...edge, labelPosition: point }, style)
+    const pill = labelRectangle({ ...edge, labelPosition: point }, style)
     if (!pill || !pay(frames + 1) || pillMeetsGroupFrame(pill, groups)) return false
     let labelsClear = true
     for (const other of edges) {
@@ -352,7 +354,7 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
         for (const support of other.shafts) if (!pay(1) || boxesMeet(shaft, support) && !(crossings && properCrossing(shaft, support))) return false
         if (peer.label) {
           const box = label(peer, peer.labelPosition!)
-          if (!box || !pay(1) || labelHaloMeetsShaft({ x: box.x, y: box.y, w: box.right - box.x, h: box.bottom - box.y }, shaft)) return false
+          if (!box || !pay(1) || labelHaloMeetsShaft(haloOf(box), shaft)) return false
         }
       }
     }

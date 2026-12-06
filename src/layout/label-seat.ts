@@ -8,7 +8,8 @@
 // leaving a shared trunk ranks a seat on its own run before one beside it.
 
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { captionCentredOnRun, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloRect, pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
+import { captionCentredOnRun, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloRectangle, pillRectangle, segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -19,8 +20,6 @@ import type { LabelMetricsStyle } from './route-geometry.ts'
 import { sharedTrunkConflict } from './route-lanes.ts'
 import { captionOnRouteAllowance } from './route-values.ts'
 
-export type LabelPaintRect = { x: number; y: number; w: number; h: number }
-
 /** Match renderEdgeLabel's opaque halo, including thick-edge paint. */
 export function labelHaloPadding(edge: PositionedEdge, style: LabelMetricsStyle): number {
   return labelHaloExtension(edge, style.lineWidth ?? 1)
@@ -29,11 +28,11 @@ export function labelHaloPadding(edge: PositionedEdge, style: LabelMetricsStyle)
 /** Whether `edge`'s caption at `point` would knock out part of another
  * visible edge's line: its halo reaches that line's stroke. */
 export function captionMasksLine(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  const pill = pillRect(point.x, point.y, edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)), halo = labelHaloPadding(edge, style)
+  const pill = pillRectangle(point.x, point.y, edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)), halo = labelHaloPadding(edge, style)
   return edges.some(other => {
     if (other === edge || other.style === 'invisible') return false
-    const knockout = labelHaloRect(pill, halo + edgeStrokeWidth(other, style.lineWidth ?? 1) / 2)
-    return other.points.some((p, i) => i > 0 && segmentEntersLabelRect(other.points[i - 1]!, p, knockout))
+    const knockout = labelHaloRectangle(pill, halo + edgeStrokeWidth(other, style.lineWidth ?? 1) / 2)
+    return other.points.some((p, i) => i > 0 && segmentEntersLabelRectangle(other.points[i - 1]!, p, knockout))
   })
 }
 
@@ -49,28 +48,28 @@ export function besideSeatMasks(edge: PositionedEdge, point: Point, edges: reado
 export function labelPaintClearance(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle, work?: () => void) {
   work?.()
   let markers: ReturnType<typeof graphEdgeMarkerPaintRegions> | undefined
-  const overlapsHeader = (pill: LabelPaintRect, groups: readonly PositionedGroup[]): boolean => groups.some(group => {
+  const overlapsHeader = (pill: Rectangle, groups: readonly PositionedGroup[]): boolean => groups.some(group => {
     work?.()
     // Production retains the measured strip. An unmeasured group cannot
     // establish a clear interior slot; keep its full extent conservative.
     const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
-    return height > 0 && pill.x < group.x + group.width && pill.x + pill.w > group.x
-      && pill.y < group.y + height && pill.y + pill.h > group.y || overlapsHeader(pill, group.children)
+    return height > 0 && pill.x < group.x + group.width && pill.right > group.x
+      && pill.y < group.y + height && pill.bottom > group.y || overlapsHeader(pill, group.children)
   })
-  const overlapsMarker = (pill: LabelPaintRect): boolean => {
+  const overlapsMarker = (pill: Rectangle): boolean => {
     const current = customTextMeasurementActive()
       ? positioned.edges.flatMap(edge => { work?.(); return graphEdgeMarkerPaintRegions(edge, style) })
       : markers ??= positioned.edges.flatMap(edge => { work?.(); return graphEdgeMarkerPaintRegions(edge, style) })
     for (const marker of current) {
       work?.()
       const box = marker.bounds
-      if (box && pill.x < box.right && pill.x + pill.w > box.x && pill.y < box.bottom && pill.y + pill.h > box.y) return true
+      if (box && pill.x < box.right && pill.right > box.x && pill.y < box.bottom && pill.bottom > box.y) return true
     }
     return false
   }
-  const clearPaintRect = (inner: LabelPaintRect, halo: number, edge: PositionedEdge): LabelPaintRect | undefined => {
+  const clearPaintRectangle = (inner: Rectangle, halo: number, edge: PositionedEdge): Rectangle | undefined => {
     work?.()
-    const pill = { x: inner.x - halo, y: inner.y - halo, w: inner.w + 2 * halo, h: inner.h + 2 * halo }
+    const pill = labelHaloRectangle(inner, halo)
     // Own endpoint cards are obstacles too: a repair must not exchange a
     // route-label ambiguity for hidden authored text or terminal symbols.
     // Beside them the halo also leaves that end's marker and some line.
@@ -79,11 +78,11 @@ export function labelPaintClearance(positioned: { nodes: PositionedNode[]; edges
     if (positioned.nodes.some(node => {
       work?.()
       const gap = Math.max(0, node.id === edge.source ? sourceGap : 0, node.id === edge.target ? targetGap : 0)
-      return pill.x < node.x + node.width + gap && pill.x + pill.w + gap > node.x && pill.y < node.y + node.height + gap && pill.y + pill.h + gap > node.y
+      return pill.x < node.x + node.width + gap && pill.right + gap > node.x && pill.y < node.y + node.height + gap && pill.bottom + gap > node.y
     }) || overlapsHeader(pill, positioned.groups) || overlapsMarker(pill)) return undefined
     return pill
   }
-  return { overlapsMarker, clearPaintRect }
+  return { overlapsMarker, clearPaintRectangle }
 }
 
 const SEAT_STEP = 8
@@ -209,7 +208,7 @@ export function seatCaption(edge: PositionedEdge, graph: SeatGraph, style: Label
   // Paint-safe seats first (halo clear of cards, headers and markers); where
   // none is, any seat off a shared trunk.
   const paint = labelPaintClearance({ nodes: graph.nodes as PositionedNode[], edges, groups: (graph.groups ?? []) as PositionedGroup[] }, style), halo = labelHaloPadding(edge, style)
-  if (seatLabel(edge, graph, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRect(pillRect(seat.x, seat.y, block), halo, edge))) return
+  if (seatLabel(edge, graph, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
   seatLabel(edge, graph, style, seats, offTrunk)
 }
 

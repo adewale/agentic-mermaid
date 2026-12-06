@@ -11,8 +11,9 @@ import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../shared/edge-cross
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
 import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
-import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
+import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import {
   EPS,
   CLEARANCE,
@@ -342,7 +343,6 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
   if (!edge.label) return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
   const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), ctx.style)
   const PAD = 2
-  const rectsOverlap = (ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number, gap = PAD) => ax < bx + bw + gap && ax + aw + gap > bx && ay < by + bh + gap && ay + ah + gap > by
 
   const lineWidth = ctx.style.lineWidth ?? 1
   const sourceClearance = labelEndpointClearance(edge, lineWidth, 'start'), targetClearance = labelEndpointClearance(edge, lineWidth, 'end')
@@ -356,7 +356,7 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
   // 8px halos must clear now (16px between the inner pills).
   const labelGap = ctx.finalLabelClearance ? 16 : PAD, routeGap = ctx.finalLabelClearance ? 8 : PAD
   const others = ctx.edges.filter(other => other !== edge && !(edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex))
-  const otherLabel = (other: PositionedEdge) => !ctx.finalLabelClearance && isMovableReciprocalLabel(edge, other, ctx) ? null : labelRect(other, ctx.style)
+  const otherLabel = (other: PositionedEdge) => !ctx.finalLabelClearance && isMovableReciprocalLabel(edge, other, ctx) ? null : labelRectangle(other, ctx.style)
   const vertical = Math.abs(start.x - end.x) < EPS, axisAligned = vertical !== (Math.abs(start.y - end.y) < EPS)
   const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y', crossEnd = vertical ? 'x1' : 'y1', mainEnd = vertical ? 'y1' : 'x1'
   const half = (vertical ? m.height : m.width) / 2 + LABEL_PILL_PADDING, crossHalf = (vertical ? m.width : m.height) / 2 + LABEL_PILL_PADDING
@@ -378,7 +378,7 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
     for (const node of ctx.nodes) add(node.x, node.y, node.width, node.height, node.x + node.width, node.y + node.height, nodeClearance(node))
     for (const other of others) {
       const rect = otherLabel(other)
-      if (rect) add(rect.x, rect.y, rect.w, rect.h, rect.x + rect.w, rect.y + rect.h, labelGap)
+      if (rect) add(rect.x, rect.y, rect.width, rect.height, rect.right, rect.bottom, labelGap)
       for (let i = 1; i < other.points.length; i++) {
         const a = other.points[i - 1]!,
           b = other.points[i]!
@@ -391,16 +391,18 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
     }
     return list
   }
+  // The pill overlaps the obstacle or comes closer to it than its gap.
+  const pillWithinObstacleGap = (pill: Rectangle, o: Obstacle): boolean => pill.x < o.x + o.w + o.gap && pill.right + o.gap > o.x && pill.y < o.y + o.h + o.gap && pill.bottom + o.gap > o.y
   const slotClear = (cx: number, cy: number): boolean => {
-    const pill = pillRect(cx, cy, m)
-    return !obstacles().some(o => rectsOverlap(pill.x, pill.y, pill.w, pill.h, o.x, o.y, o.w, o.h, o.gap))
+    const pill = pillRectangle(cx, cy, m)
+    return !obstacles().some(o => pillWithinObstacleGap(pill, o))
   }
 
   // A caption keeps off group title bands and frame lines where a seat on
   // its lane allows it; only a lane with no such seat takes the first clear
   // one. Frames never refuse a lane: they rank its seats.
   const frames = ctx.groups ?? []
-  const frameClear = (cx: number, cy: number): boolean => !pillMeetsGroupFrame(pillRect(cx, cy, m), frames)
+  const frameClear = (cx: number, cy: number): boolean => !pillMeetsGroupFrame(pillRectangle(cx, cy, m), frames)
   // Seats just beside each frame line and title band, for the lane search.
   const frameObstacles: Obstacle[] = []
   const walk = (groups: readonly PositionedGroup[]): void => {
@@ -808,7 +810,7 @@ export function laneContextFor(
 export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[], style: LabelMetricsStyle, labelPosition = edge.labelPosition): PositionedEdge | null {
   if (!edge.label || !labelPosition) return null
   const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
-  const pill = pillRect(labelPosition.x, labelPosition.y, m)
+  const pill = pillRectangle(labelPosition.x, labelPosition.y, m)
   // A caption beside a trunk, its halo against the line (captionBesideOffset),
   // names it as much as one on it: across the trunk the pill reaches as far
   // as its halo does.
@@ -827,7 +829,7 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
       const syLo = Math.min(a.y, b.y),
         syHi = Math.max(a.y, b.y)
       const rx = vertical ? reach : 0, ry = vertical ? 0 : reach
-      const hitsPill = sxHi >= pill.x - rx && sxLo <= pill.x + pill.w + rx && syHi >= pill.y - ry && syLo <= pill.y + pill.h + ry
+      const hitsPill = sxHi >= pill.x - rx && sxLo <= pill.right + rx && syHi >= pill.y - ry && syLo <= pill.bottom + ry
       if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.

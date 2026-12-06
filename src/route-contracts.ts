@@ -5,10 +5,10 @@ import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import type { LabelSeatSearch } from './layout/label-seat-search.ts'
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { clearanceBoxes, routeClearanceFindings } from './layout-rubric.ts'
-import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute, type LabelPaintRect } from './layout/label-seat.ts'
+import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatCaption, seatLabel, seatOnRoute } from './layout/label-seat.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
-import type { Rectangle } from './shared/rectangle.ts'
+import { rectangleFromSize, rectanglesOverlap, type Rectangle } from './shared/rectangle.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import type { Direction, MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
 import { graphEdgeTextBlock } from './graph-text.ts'
@@ -19,7 +19,7 @@ import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect, segmentEntersLabelRect } from './shared/edge-label-geometry.ts'
+import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle, segmentEntersLabelRectangle } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
 import {
   withinLayoutPreferenceBudget,
@@ -81,7 +81,7 @@ import { ownsLayoutRouteInputs, routeCandidateMarkersClear, routeMarkerPaintRegi
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
 export { PORT_EXACT, shapePorts, diamondFacetPorts, invalidEndpointApproaches, trimBoundaryEndpointRuns, type LabelMetricsStyle, classifyRoutes, simplifyPolyline, type RoutePortAllocation, allocateRoutePorts } from './layout/route-geometry.ts'
 export { directLaneBlockers, findLabelSlot, straightLaneFor, laneContextFor } from './layout/route-lanes.ts'
-export { labelRect } from './shared/edge-label-geometry.ts'
+export { labelRectangle } from './shared/edge-label-geometry.ts'
 
 type DraftRouteCertificate = Omit<RouteCertificate, 'invariant' | 'straightened'> & {
   invariant: RouteInvariant
@@ -1266,7 +1266,7 @@ export function repairLabelsOnSharedTrunks(
       for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
       yield* routeSeats(edge.points)
     }
-    const admit = (point: Point): boolean => !!paint.clearPaintRect(pillRect(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)
+    const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)
     if (!seatLabel(edge, positioned, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
   }
   // Seat short captions before wide ones reserve the outer channels. Label-
@@ -1289,7 +1289,7 @@ const LABEL_ROUTE_WORK = 1_000_000
 /** A fully shared label-bearing run has no label-only solution. Keep both
  * owned endpoint normals and propose a private orthogonal channel; admit the
  * complete route and pill together before publishing either. */
-function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, paint: ReturnType<typeof labelPaintClearance>, owner = edge, masking?: { protectedHalos: readonly LabelPaintRect[]; budget: { lanes: number }; prepare: (edge: PositionedEdge, points: Point[]) => boolean }): boolean {
+function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, paint: ReturnType<typeof labelPaintClearance>, owner = edge, masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: PositionedEdge, points: Point[]) => boolean }): boolean {
   if (!withinLayoutPreferenceBudget(graph) || customTextMeasurementActive() || edge.source === edge.target || positioned.groups.length || edge.curve || (style.edgeBendRadius ?? 0) > 0 || (style.lineWidth ?? 1) > 2 || edge.inlineStyle?.['stroke-width']) return false
   const points = edge.points, start = points[0]!, end = points.at(-1)!, next = points[1]!, previous = points.at(-2)!
   const axis = start.y === next.y ? 'x' : 'y', cross = axis === 'x' ? 'y' : 'x'
@@ -1305,8 +1305,8 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     for (const node of positioned.nodes) values.push(node[coordinate] - padding - CLEARANCE, node[coordinate] + (coordinate === 'x' ? node.width : node.height) + padding + CLEARANCE)
     for (const other of positioned.edges) {
       if (includeRoutes) for (const point of other.points) values.push(point[coordinate] - padding - CLEARANCE, point[coordinate] + padding + CLEARANCE)
-      const r = other === edge && !includeRoutes ? null : labelRect(other, style)
-      if (r) values.push((coordinate === 'x' ? r.x : r.y) - padding - 8 - EPS, (coordinate === 'x' ? r.x + r.w : r.y + r.h) + padding + 8 + EPS)
+      const r = other === edge && !includeRoutes ? null : labelRectangle(other, style)
+      if (r) values.push((coordinate === 'x' ? r.x : r.y) - padding - 8 - EPS, (coordinate === 'x' ? r.right : r.bottom) + padding + 8 + EPS)
     }
     return values
   }
@@ -1424,9 +1424,9 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
   let best: { points: Point[]; label?: Point; crossings: number } | undefined
   const candidates = [...new Set(lanes)].slice(0, masking?.budget.lanes ?? PRIVATE_CHANNEL_LANES)
   if (masking) {
-    const rect = labelRect(owner, style)!
-    const halo = labelHaloRect(rect, labelHaloPadding(owner, style))
-    const lo = halo[fixed] - shaftHalf, hi = halo[fixed] + (fixed === 'x' ? halo.w : halo.h) + shaftHalf
+    const rect = labelRectangle(owner, style)!
+    const halo = labelHaloRectangle(rect, labelHaloPadding(owner, style))
+    const lo = halo[fixed] - shaftHalf, hi = halo[fixed] + (fixed === 'x' ? halo.width : halo.height) + shaftHalf
     // Visit the nearest channels outside the blocked caption first. Keep
     // the exact same admitted lanes and the same shared work allowance.
     const inside = (value: number) => value >= lo && value <= hi
@@ -1466,7 +1466,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
       let label: Point | undefined
       if (edge.label) for (const segment of orderedLabelSegments(candidate)) {
         const slot = findLabelSlot(candidate, segment.a, segment.b, ctx)
-        if (slot && paint.clearPaintRect(pillRect(slot.x, slot.y, m), labelHaloPadding(edge, style), edge) && !sharedTrunkConflict(candidate, positioned.edges, style, slot)) { label = slot; break }
+        if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(edge, style), edge) && !sharedTrunkConflict(candidate, positioned.edges, style, slot)) { label = slot; break }
       }
       if (edge.label && !label) continue
       if (owner !== edge && sharedTrunkConflict(owner, [owner, candidate], style)) continue
@@ -1484,12 +1484,12 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
   return false
 }
 
-function segmentHitsLoopLabel(a: Point, b: Point, rect: LabelPaintRect): boolean {
+function segmentHitsLoopLabel(a: Point, b: Point, rect: Rectangle): boolean {
   if (Math.abs(a.x - b.x) <= EPS) {
-    return a.x > rect.x + EPS && a.x < rect.x + rect.w - EPS && Math.min(Math.max(a.y, b.y), rect.y + rect.h) - Math.max(Math.min(a.y, b.y), rect.y) > EPS
+    return a.x > rect.x + EPS && a.x < rect.right - EPS && Math.min(Math.max(a.y, b.y), rect.bottom) - Math.max(Math.min(a.y, b.y), rect.y) > EPS
   }
   if (Math.abs(a.y - b.y) <= EPS) {
-    return a.y > rect.y + EPS && a.y < rect.y + rect.h - EPS && Math.min(Math.max(a.x, b.x), rect.x + rect.w) - Math.max(Math.min(a.x, b.x), rect.x) > EPS
+    return a.y > rect.y + EPS && a.y < rect.bottom - EPS && Math.min(Math.max(a.x, b.x), rect.right) - Math.max(Math.min(a.x, b.x), rect.x) > EPS
   }
   return false
 }
@@ -1539,18 +1539,18 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   let routeWork = LABEL_ROUTE_WORK
   const labeled = positioned.edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
   if (labeled.length === 0) return
-  const rectOf = (e: PositionedEdge): { x: number; y: number; w: number; h: number } | null => {
-    const r = labelRect(e, style)
+  const rectOf = (e: PositionedEdge): Rectangle | null => {
+    const r = labelRectangle(e, style)
     const halo = labelHaloPadding(e, style)
-    return r && labelHaloRect(r, halo)
+    return r && labelHaloRectangle(r, halo)
   }
-  const intersects = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5
+  const intersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
 
   const clearance = labelPaintClearance(positioned, style)
-  const { overlapsMarker, clearPaintRect } = clearance
+  const { overlapsMarker, clearPaintRectangle } = clearance
   // The budgeted clearance mode charges every check; any other caller may
   // supply a search that remembers fixed clearances (label-seat-search.ts).
-  const seats = options?.preserveRouteClearance ? undefined : options?.seats?.(positioned, style, labeled, clearPaintRect, rectOf, intersects)
+  const seats = options?.preserveRouteClearance ? undefined : options?.seats?.(positioned, style, labeled, clearPaintRectangle, rectOf, intersects)
 
   const slots = function* (edge: PositionedEdge, others: PositionedEdge[], overhang = false, rescue?: { clear: (point: Point) => boolean; pay: (n: number) => boolean }, masking = true, dense = false): Generator<Point> {
     if (rescue && !rescue.pay(16)) return
@@ -1562,7 +1562,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
       if (seats) return seats.clear(edge, x, y, maskFree, others)
       if (options?.preserveRouteClearance && routeWork <= 0) return false
-      const pill = clearPaintRect(pillRect(x, y, m), halo, edge)
+      const pill = clearPaintRectangle(pillRectangle(x, y, m), halo, edge)
       if (!pill) return false
       for (const o of others) {
         const r = rectOf(o)
@@ -1578,7 +1578,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         if (other === edge || other.style === 'invisible') continue
         for (let index = 1; index < other.points.length; index++) {
           if (options?.preserveRouteClearance && --routeWork < 0) return false
-          if (segmentEntersLabelRect(other.points[index - 1]!, other.points[index]!, pill)) return false
+          if (segmentEntersLabelRectangle(other.points[index - 1]!, other.points[index]!, pill)) return false
         }
       }
       return true
@@ -1616,7 +1616,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     // is paint-safe and off shared trunks. The one seat rule ranks them after
     // the ladder by the captions and shafts they actually cover.
     if (dense) for (const point of routeSeats(edge.points)) {
-      if (clearPaintRect(pillRect(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)) yield point
+      if (clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)) yield point
     }
     // On its run is anywhere the run passes under the middle half of the
     // text (captionCentredOnRun), not only its centre: a caption whose
@@ -1698,7 +1698,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
     const shafts = labelShafts(positioned.edges, style, pay)
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
-    const foreignRouteContacts = function* (subject: PositionedEdge, rect: LabelPaintRect): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
+    const foreignRouteContacts = function* (subject: PositionedEdge, rect: Rectangle): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
       for (const other of positioned.edges) {
         if (!pay(1)) return
         if (other === subject || other.style === 'invisible') continue
@@ -1710,13 +1710,13 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
           }
         } else for (let index = 1; index < other.points.length; index++) {
           if (!pay(1)) return
-          if (segmentEntersLabelRect(other.points[index - 1]!, other.points[index]!, rect)) { yield true; break }
+          if (segmentEntersLabelRectangle(other.points[index - 1]!, other.points[index]!, rect)) { yield true; break }
         }
       }
     }
     // A short legal interval can fall between the regular center-out samples.
     // Try the nearest written shaft boundaries while staying on the same route.
-    const slideBeside = (edge: PositionedEdge, rect: LabelPaintRect, contact: Rectangle, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
+    const slideBeside = (edge: PositionedEdge, rect: Rectangle, contact: Rectangle, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
       if (edge.source === edge.target) return false
       const center = edge.labelPosition!, positions = new Map<PositionedEdge, Point>()
       const segments = orderedLabelSegments(edge, pay)
@@ -1725,10 +1725,10 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         if (!pay(12)) return false
         const main = seg.vertical ? 'y' : 'x', cross = seg.vertical ? 'x' : 'y'
         const low = Math.min(seg.a[main], seg.b[main]), high = Math.max(seg.a[main], seg.b[main])
-        const tolerance = rect.h / 2 - labelHaloPadding(edge, style) + 4
+        const tolerance = rect.height / 2 - labelHaloPadding(edge, style) + 4
         if (center[main] < low || center[main] > high || Math.abs(center[cross] - seg.a[cross]) > tolerance) continue
         const beside = (shaft: Rectangle, axis: 'x' | 'y'): number[] => {
-          const half = (axis === 'y' ? rect.h : rect.w) / 2
+          const half = (axis === 'y' ? rect.height : rect.width) / 2
           const left = (axis === 'y' ? shaft.y : shaft.x) - half - EPS, right = (axis === 'y' ? shaft.bottom : shaft.right) + half + EPS
           return Math.abs(left - center[axis]) <= Math.abs(right - center[axis]) ? [left, right] : [right, left]
         }
@@ -1736,7 +1736,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
           if (coordinate < low || coordinate > high) continue
           const point = { ...center, [main]: coordinate }
           if (!paint.clear(edge, point, positions)) {
-            const adjacent = foreignRouteContacts(edge, { ...rect, [main]: rect[main] + coordinate - center[main] }).next().value
+            const adjacent = foreignRouteContacts(edge, main === 'x' ? rectangleFromSize(rect.x + coordinate - center.x, rect.y, rect.width, rect.height) : rectangleFromSize(rect.x, rect.y + coordinate - center.y, rect.width, rect.height)).next().value
             if (typeof adjacent !== 'object') continue
             const shift = beside(adjacent.box, cross).find(value => Math.abs(value - seg.a[cross]) <= tolerance && paint.clear(edge, { ...point, [cross]: value }, positions))
             if (shift === undefined) continue
@@ -1776,7 +1776,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         const clear = (point: Point): boolean => {
           if (subject.source === subject.target) {
             if (!pay(subject.points.length + 8)) return false
-            const rect = labelRect({ ...subject, labelPosition: point }, style)
+            const rect = labelRectangle({ ...subject, labelPosition: point }, style)
             if (!rect || subject.points.some((p, index) => index > 0 && segmentHitsLoopLabel(subject.points[index - 1]!, p, rect))) return false
           }
           return seat.clear(subject, point, staged, blocked, ignored)
@@ -1900,8 +1900,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   // the middle half of the text (captionCentredOnRun). `masks`: it cuts
   // another edge's line.
   const blockOf = (edge: PositionedEdge) => edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
-  const knockout = (edge: PositionedEdge, point: Point, line: PositionedEdge) => labelHaloRect(pillRect(point.x, point.y, blockOf(edge)), labelHaloPadding(edge, style) + edgeStrokeWidth(line, style.lineWidth ?? 1) / 2)
-  const meets = (rect: ReturnType<typeof pillRect>, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRect(route[i - 1]!, p, rect))
+  const knockout = (edge: PositionedEdge, point: Point, line: PositionedEdge) => labelHaloRectangle(pillRectangle(point.x, point.y, blockOf(edge)), labelHaloPadding(edge, style) + edgeStrokeWidth(line, style.lineWidth ?? 1) / 2)
+  const meets = (rect: Rectangle, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRectangle(route[i - 1]!, p, rect))
   const clips = (edge: PositionedEdge, point: Point): boolean => !captionCentredOnRun(point, blockOf(edge), edge.points) && meets(knockout(edge, point, edge), edge.points)
   const masks = (edge: PositionedEdge, point: Point): boolean => captionMasksLine(edge, point, positioned.edges, style)
   if (privateChannel) {
@@ -1948,8 +1948,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     const aside: Array<{ edge: PositionedEdge; index: number; ambiguity: number }> = []
     labeled.forEach((edge, index) => {
       if (edge.source === edge.target) return
-      const rect = labelRect(edge, style)
-      if (!rect || edge.points.some((point, i) => i > 0 && segmentEntersLabelRect(edge.points[i - 1]!, point, rect))) return
+      const rect = labelRectangle(edge, style)
+      if (!rect || edge.points.some((point, i) => i > 0 && segmentEntersLabelRectangle(edge.points[i - 1]!, point, rect))) return
       let nearest: PositionedEdge | undefined, other = Infinity
       for (const peer of positioned.edges) {
         if (peer === edge || peer.style === 'invisible' || peer.points.length < 2) continue
@@ -2012,23 +2012,23 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
  * it, so the repair does not hide the bend it drew; a caption that cannot
  * move clear stays where it was. */
 function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[], positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle): Point | undefined {
-  const rect = labelRect(edge, style), seat = edge.labelPosition
+  const rect = labelRectangle(edge, style), seat = edge.labelPosition
   if (!rect || !seat) return undefined
   const padding = labelHaloPadding(edge, style)
-  const masks = (halo: ReturnType<typeof labelHaloRect>, p: Point) => p.x > halo.x && p.x < halo.x + halo.w && p.y > halo.y && p.y < halo.y + halo.h
-  const halo = labelHaloRect(rect, padding)
+  const masks = (halo: Rectangle, p: Point) => p.x > halo.x && p.x < halo.right && p.y > halo.y && p.y < halo.bottom
+  const halo = labelHaloRectangle(rect, padding)
   for (let i = 1; i < points.length - 1; i++) {
     const before = edge.points[i]!, after = points[i]!
     if (before.x === after.x && before.y === after.y || !masks(halo, after) || masks(halo, before)) continue
     const dx = after.x - before.x, dy = after.y - before.y, moved = { x: seat.x + dx, y: seat.y + dy }
     if (seatOnRoute(seat, edge.points) && !seatOnRoute(moved, points)) return undefined
-    const pill = { ...rect, x: rect.x + dx, y: rect.y + dy }, next = labelHaloRect(pill, padding)
-    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRect(pill, padding, edge)) return undefined
+    const pill = rectangleFromSize(rect.x + dx, rect.y + dy, rect.width, rect.height), next = labelHaloRectangle(pill, padding)
+    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge)) return undefined
     if (positioned.edges.some(other => {
-      const r = other !== edge && labelRect(other, style)
+      const r = other !== edge && labelRectangle(other, style)
       if (!r) return false
-      const o = labelHaloRect(r, labelHaloPadding(other, style))
-      return Math.min(next.x + next.w, o.x + o.w) > Math.max(next.x, o.x) && Math.min(next.y + next.h, o.y + o.h) > Math.max(next.y, o.y)
+      const o = labelHaloRectangle(r, labelHaloPadding(other, style))
+      return Math.min(next.right, o.right) > Math.max(next.x, o.x) && Math.min(next.bottom, o.bottom) > Math.max(next.y, o.y)
     })) return undefined
     return moved
   }
@@ -2191,10 +2191,10 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
         const source = nodes.get(edge.source), target = nodes.get(edge.target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
         const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
-        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = edge.label ? edge.labelPosition : undefined, rect = label && labelRect(edge, style)
+        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = edge.label ? edge.labelPosition : undefined, rect = label && labelRectangle(edge, style)
         const rides = (p: Point, q: Point): boolean => !!label && !!rect && rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
-          && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
-          && Math.abs(label[cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+          && rect[main] + (main === 'x' ? rect.width : rect.height) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+          && Math.abs(label[cross] - p[cross]) <= (cross === 'x' ? rect.width : rect.height) / 2
         const runCross = !edge.label ? undefined : rides(start, b) ? from : rides(c, end) ? to : undefined
         if (edge.label && runCross === undefined) return 'rejected'
         for (const [lane, route] of [
@@ -2234,11 +2234,11 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       // stays put: the new route draws those runs whole (xmiksay/mermaid#397:
       // "Notify / page" sat on Workflow --> Chat channel's last run while its
       // final 4.2px jog stayed a hitch).
-      const rect = labelRect(edge, style)
+      const rect = labelRectangle(edge, style)
       if (!label || !rect) return 'rejected'
       const rides = (p: Point, q: Point): boolean => rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
-        && rect[main] + (main === 'x' ? rect.w : rect.h) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
-        && Math.abs(label![cross] - p[cross]) <= (cross === 'x' ? rect.w : rect.h) / 2
+        && rect[main] + (main === 'x' ? rect.width : rect.height) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
+        && Math.abs(label![cross] - p[cross]) <= (cross === 'x' ? rect.width : rect.height) / 2
       if (rides(b, c)) label = { ...label, [cross]: label[cross] + lane - b[cross] }
       else if (!rides(start, a) && !rides(d, end)) return 'rejected'
     }
@@ -2383,9 +2383,9 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
     for (let j = i + 1; j < loops.length; j++) {
       const other = loops[j]!
       if (routesCrossOrOverlap(edge.points, other.points)) findings.push({ code: 'ROUTE_SELF_LOOP_OCCUPANCY', edge: id, conflictWith: warningId(other), kind: 'route-route' })
-      const edgeLabel = labelRect(edge, style)
-      const otherLabel = labelRect(other, style)
-      if (edgeLabel && otherLabel && edgeLabel.x < otherLabel.x + otherLabel.w && edgeLabel.x + edgeLabel.w > otherLabel.x && edgeLabel.y < otherLabel.y + otherLabel.h && edgeLabel.y + edgeLabel.h > otherLabel.y) {
+      const edgeLabel = labelRectangle(edge, style)
+      const otherLabel = labelRectangle(other, style)
+      if (edgeLabel && otherLabel && rectanglesOverlap(edgeLabel, otherLabel)) {
         findings.push({ code: 'ROUTE_SELF_LOOP_OCCUPANCY', edge: id, conflictWith: warningId(other), kind: 'label-label' })
       }
     }
@@ -2396,7 +2396,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
       if (other.source === other.target || other.style === 'invisible' || edge.style === 'invisible') continue
       if (routeMeetsSelfLoop(edge.points, other.points)) findings.push({ code: 'ROUTE_SELF_LOOP_OCCUPANCY', edge: id, conflictWith: warningId(other), kind: 'route-route' })
     }
-    const ownLabel = labelRect(edge, style)
+    const ownLabel = labelRectangle(edge, style)
     if (ownLabel) {
       const labelHitsRoute = loops.some(route => route.points.some((point, index) => index > 0 && segmentHitsLoopLabel(route.points[index - 1]!, point, ownLabel)))
       if (labelHitsRoute) findings.push({ code: 'ROUTE_SELF_LOOP_OCCUPANCY', edge: id, kind: 'label-route' })

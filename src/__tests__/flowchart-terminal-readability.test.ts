@@ -21,7 +21,7 @@ import { resolveRenderRequest } from '../render-contract.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { terminalHookLength } from '../layout/route-geometry.ts'
-import { labelHaloExtension, labelRect } from '../shared/edge-label-geometry.ts'
+import { labelHaloExtension, labelRectangle } from '../shared/edge-label-geometry.ts'
 import type { Point, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
 
 const LINEAGE = `flowchart TD
@@ -148,10 +148,10 @@ function expectReadableEnds(positioned: PositionedGraph, horizontal: boolean, st
   }
 
   for (const edge of positioned.edges) {
-    const pill = labelRect(edge, style)
+    const pill = labelRectangle(edge, style)
     if (!pill) continue
     const halo = labelHaloExtension(edge, style.lineWidth)
-    const painted = { x0: pill.x - halo, y0: pill.y - halo, x1: pill.x + pill.w + halo, y1: pill.y + pill.h + halo }
+    const painted = { x0: pill.x - halo, y0: pill.y - halo, x1: pill.x + pill.width + halo, y1: pill.y + pill.height + halo }
     for (const id of [edge.source, edge.target]) {
       expect(gap(painted, nodeBox(nodes.get(id)!)), `"${edge.label}" crowds ${id}`).toBeGreaterThanOrEqual(6)
     }
@@ -268,8 +268,8 @@ describe('Flowchart relationship ends stay readable (#566)', () => {
   ])('$name covers no other relationship\'s line', ({ caption, source, options }) => {
     const { positioned, style } = laidOut(source, options)
     const subject = positioned.edges.find(edge => edge.label === caption)!
-    const pill = labelRect(subject, style)!
-    const box = { x0: pill.x, y0: pill.y, x1: pill.x + pill.w, y1: pill.y + pill.h }
+    const pill = labelRectangle(subject, style)!
+    const box = { x0: pill.x, y0: pill.y, x1: pill.x + pill.width, y1: pill.y + pill.height }
     for (const other of positioned.edges) {
       if (other === subject) continue
       for (let i = 1; i < other.points.length; i++) {

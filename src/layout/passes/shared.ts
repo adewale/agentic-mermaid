@@ -1,6 +1,6 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
-import { diamondFacetPorts, labelRect, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
+import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
@@ -249,8 +249,8 @@ export function crossShiftSafe(
         if (Math.max(a.x, b.x) > box.x + 0.5 && Math.min(a.x, b.x) < box.x + box.width - 0.5 &&
           Math.max(a.y, b.y) > box.y + 0.5 && Math.min(a.y, b.y) < box.y + box.height - 0.5) return false
       }
-      const rect = labelRect(edge, style)
-      if (rect && boxesWithinGap(box, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, 8)) return false
+      const rect = labelRectangle(edge, style)
+      if (rect && boxesWithinGap(box, rect, 8)) return false
     }
   }
   return true

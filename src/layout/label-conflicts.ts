@@ -1,6 +1,6 @@
 import type { Point, PositionedGraph, PositionedGroup } from '../types.ts'
 import type { RenderedLayout } from '../agent/types.ts'
-import { LABEL_PILL_PADDING, LABEL_INTERIOR_TOLERANCE as INTERIOR_TOLERANCE, segmentEntersLabelRect, labelRect } from '../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING, LABEL_INTERIOR_TOLERANCE as INTERIOR_TOLERANCE, segmentEntersLabelRectangle, labelRectangle } from '../shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -14,10 +14,7 @@ export interface LabelConflictCounts {
   labelGroup: number
 }
 
-/** The pill shape edge-label geometry produces and segmentEntersLabelRect reads. */
-type Pill = NonNullable<ReturnType<typeof labelRect>>
-/** `rect` holds the pill's numbers as a Rectangle. */
-type Label = { edgeIndex: number; pill: Pill; rect: Rectangle }
+type Label = { edgeIndex: number; pill: Rectangle }
 type Route = { points: readonly Point[]; hidden: boolean }
 /** A group as painted: its frame (when it draws one) and the title band the
  *  producer reserved at its top. */
@@ -35,11 +32,6 @@ function overlappingInteriors(a: Rectangle, b: Rectangle): boolean {
     Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > INTERIOR_TOLERANCE
 }
 
-function pillLabel(edgeIndex: number, pill: Pill): Label {
-  return { edgeIndex, pill, rect: rectangleFromSize(pill.x, pill.y, pill.w, pill.h) }
-}
-
-
 /**
  * Count conflicting label/obstacle pairs, using the rendered eight-pixel pill
  * padding and retained text metrics. A minimum clearance of zero hides extra
@@ -53,13 +45,13 @@ function pillLabel(edgeIndex: number, pill: Pill): Label {
  */
 export function measureLabelConflicts(
   positioned: Pick<PositionedGraph, 'nodes' | 'edges'> & { groups?: readonly PositionedGroup[] },
-  style: Parameters<typeof labelRect>[1],
+  style: Parameters<typeof labelRectangle>[1],
   involved?: ReadonlySet<number>,
 ): LabelConflictCounts {
   const labels = positioned.edges.flatMap((edge, index) => {
     if (!edge.label) return []
-    const pill = labelRect(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style)
-    return pill ? [pillLabel(index, pill)] : []
+    const pill = labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style)
+    return pill ? [{ edgeIndex: index, pill }] : []
   })
   if (labels.length === 0) return emptyCounts()
   return countLabelConflicts(
@@ -73,9 +65,8 @@ export function measureLabelConflicts(
 
 /** The pill covers a group's title band or a painted side of its frame runs
  *  through it: the measure's labelGroup conflict, for one candidate pill. */
-export function pillMeetsGroupFrame(pill: Pill, groups: readonly PositionedGroup[]): boolean {
-  const box = rectangleFromSize(pill.x, pill.y, pill.w, pill.h)
-  return positionedFrames(groups).some(frame => meetsFrame(box, frame))
+export function pillMeetsGroupFrame(pill: Rectangle, groups: readonly PositionedGroup[]): boolean {
+  return positionedFrames(groups).some(frame => meetsFrame(pill, frame))
 }
 
 /** Concurrency regions draw no box of their own and reserve no title band. */
@@ -97,10 +88,10 @@ export function measureRenderedLabelConflicts(layout: RenderedLayout): LabelConf
   const padding = layout.kind === 'flowchart' || layout.kind === 'state' ? LABEL_PILL_PADDING : 0
   const labels = layout.edges.flatMap((edge, edgeIndex) => {
     const bounds = edge.label?.bounds
-    return edge.label?.text && bounds ? [pillLabel(edgeIndex, {
-      x: bounds.x - padding, y: bounds.y - padding,
-      w: bounds.w + 2 * padding, h: bounds.h + 2 * padding,
-    })] : []
+    return edge.label?.text && bounds ? [{
+      edgeIndex,
+      pill: rectangleFromSize(bounds.x - padding, bounds.y - padding, bounds.w + 2 * padding, bounds.h + 2 * padding),
+    }] : []
   })
   if (labels.length === 0) return emptyCounts()
   return countLabelConflicts(
@@ -134,20 +125,20 @@ function countLabelConflicts(labels: readonly Label[], nodes: readonly Rectangle
     for (let j = changedLabel ? i + 1 : 0; j < peers.length; j++) {
       const other = peers[j]!
       if (!changedLabel && other.edgeIndex <= label.edgeIndex) continue
-      if (overlappingInteriors(label.rect, other.rect)) counts.labelLabel++
+      if (overlappingInteriors(label.pill, other.pill)) counts.labelLabel++
     }
     if (changedLabel) for (const node of nodes) {
-      if (overlappingInteriors(label.rect, node)) counts.labelNode++
+      if (overlappingInteriors(label.pill, node)) counts.labelNode++
     }
     if (changedLabel) for (const frame of frames) {
-      if (meetsFrame(label.rect, frame)) counts.labelGroup++
+      if (meetsFrame(label.pill, frame)) counts.labelGroup++
     }
     for (let cursor = 0; cursor < (changedLabel ? routes.length : changedRoutes.length); cursor++) {
       const j = changedLabel ? cursor : changedRoutes[cursor]!
       const other = routes[j]!
       if (j === label.edgeIndex || other.hidden) continue
       for (let segment = 1; segment < other.points.length; segment++) {
-        if (segmentEntersLabelRect(other.points[segment - 1]!, other.points[segment]!, label.pill)) {
+        if (segmentEntersLabelRectangle(other.points[segment - 1]!, other.points[segment]!, label.pill)) {
           counts.labelEdge++
           break
         }

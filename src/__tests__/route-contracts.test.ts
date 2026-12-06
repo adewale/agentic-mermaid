@@ -18,7 +18,7 @@ import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, 
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
-import { labelRect } from '../route-contracts.ts'
+import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
@@ -38,7 +38,7 @@ import { denseLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
-import { rectangleFromEdges } from '../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
@@ -536,10 +536,10 @@ describe('colliding duplicate labels', () => {
     for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
       const a = labels[i]!, b = labels[j]!
       if (a.source !== b.source || a.target !== b.target) continue
-      const ra = labelRect(a, resolveRenderStyle())!, rb = labelRect(b, resolveRenderStyle())!
+      const ra = labelRectangle(a, resolveRenderStyle())!, rb = labelRectangle(b, resolveRenderStyle())!
       // These fixtures paint four-pixel halos beyond the measured pills.
-      const width = Math.min(ra.x + ra.w + 4, rb.x + rb.w + 4) - Math.max(ra.x - 4, rb.x - 4)
-      const height = Math.min(ra.y + ra.h + 4, rb.y + rb.h + 4) - Math.max(ra.y - 4, rb.y - 4)
+      const width = Math.min(ra.x + ra.width + 4, rb.x + rb.width + 4) - Math.max(ra.x - 4, rb.x - 4)
+      const height = Math.min(ra.y + ra.height + 4, rb.y + rb.height + 4) - Math.max(ra.y - 4, rb.y - 4)
       expect(width > 0.5 && height > 0.5).toBe(false)
     }
   })
@@ -562,9 +562,9 @@ describe('label candidate endpoint clearance', () => {
     else if (operation === 'shared-trunk') repairLabelsOnSharedTrunks(positioned, graph, style)
     else separateEdgeLabelPills(positioned, graph, style, { preserveRouteClearance: true })
     expect(edge.labelPosition).not.toEqual(before.labelPosition)
-    const pill = labelRect(edge, style)!, halo = 4
-    expect(pill.x - halo < header.x + header.width && pill.x + pill.w + halo > header.x
-      && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.h + halo > header.y).toBe(false)
+    const pill = labelRectangle(edge, style)!, halo = 4
+    expect(pill.x - halo < header.x + header.width && pill.x + pill.width + halo > header.x
+      && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.height + halo > header.y).toBe(false)
     expect(edge.points).toEqual(before.points)
     expect([edge.source, edge.target, edge.label]).toEqual(['A', 'B', 'handoff'])
   })
@@ -632,8 +632,8 @@ describe('label candidate endpoint clearance', () => {
     const positioned = { nodes, groups: [], edges: [labeled, foreign] }, style = resolveRenderStyle()
     const marker = graphEdgeMarkerPaintRegions(labeled, style)[0]!.bounds!
     const coversMarker = (): boolean => {
-      const pill = labelRect(labeled, style)!
-      return pill.x - 4 < marker.right && pill.x + pill.w + 4 > marker.x && pill.y - 4 < marker.bottom && pill.y + pill.h + 4 > marker.y
+      const pill = labelRectangle(labeled, style)!
+      return pill.x - 4 < marker.right && pill.x + pill.width + 4 > marker.x && pill.y - 4 < marker.bottom && pill.y + pill.height + 4 > marker.y
     }
     expect(coversMarker()).toBe(true)
     expect(measureLabelConflicts(positioned, style).labelEdge).toBe(0)
@@ -662,21 +662,21 @@ describe('label candidate endpoint clearance', () => {
       const protectedInk = graphEdgeMarkerPaintRegions(protectedEdge, style)[0]!.bounds!
       expect(labeled[1]!.labelPosition).not.toEqual({ x: 150, y: 110 })
       for (const edge of labeled) {
-        const pill = labelRect(edge, style)!, halo = Math.max(4, style.lineWidth * 2)
-        expect(pill.x - halo < protectedInk.right && pill.x + pill.w + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.h + halo > protectedInk.y).toBe(false)
+        const pill = labelRectangle(edge, style)!, halo = Math.max(4, style.lineWidth * 2)
+        expect(pill.x - halo < protectedInk.right && pill.x + pill.width + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.height + halo > protectedInk.y).toBe(false)
         // Close parallel carriers have no clear centred seat. Retain contact
         // with the owned shaft while proving the foreign shaft stays visible.
-        expect(Math.abs(edge.labelPosition!.y - edge.points[0]!.y)).toBeLessThanOrEqual(pill.h / 2 + halo)
+        expect(Math.abs(edge.labelPosition!.y - edge.points[0]!.y)).toBeLessThanOrEqual(pill.height / 2 + halo)
         for (const other of labeled) if (other !== edge) {
           const y = other.points[0]!.y, radius = style.lineWidth / 2
-          expect(pill.y + pill.h + halo < y - radius || pill.y - halo > y + radius).toBe(true)
+          expect(pill.y + pill.height + halo < y - radius || pill.y - halo > y + radius).toBe(true)
         }
       }
       const offRoute: PositionedEdge = { ...labeled[1]!, labelPosition: { x: 75, y: -100 },
         points: [{ x: -25, y: 110 }, { x: 175, y: 110 }] }
       seatCaption(offRoute, { nodes: [], groups: [], edges: [offRoute, protectedEdge] }, style, offRoute.labelPosition)
-      const pill = labelRect(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
-      expect(pill.x - halo < protectedInk.right && pill.x + pill.w + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.h + halo > protectedInk.y).toBe(false)
+      const pill = labelRectangle(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
+      expect(pill.x - halo < protectedInk.right && pill.x + pill.width + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.height + halo > protectedInk.y).toBe(false)
       expect(offRoute.labelPosition!.y).toBe(110)
     })
   }
@@ -3488,7 +3488,7 @@ describe('unresolved marker-label seats', () => {
     const edges = [owner, blocker, hidden]
     const paint = labelSeatPaintContext([], edges, [], style, () => true, labelShafts(edges, style))!
     const halo = paint.label(hidden, hidden.labelPosition!)!
-    expect(paint.protectedHalos(owner, blocker)).toContainEqual({ x: halo.x, y: halo.y, w: halo.right - halo.x, h: halo.bottom - halo.y })
+    expect(paint.protectedHalos(owner, blocker)).toContainEqual(rectangleFromSize(halo.x, halo.y, halo.right - halo.x, halo.bottom - halo.y))
     const next = [{ x: 230, y: 0 }, { x: 230, y: 200 }]
     expect(paint.clear(hidden, hidden.labelPosition!, new Map())).toBe(true)
     expect(paint.refreshRoute(blocker, next)).toBe(true)
@@ -3517,10 +3517,10 @@ describe('unresolved marker-label seats', () => {
     } else expect(edge.labelPosition).toEqual({ x: 150, y: 100 })
   })
   const clear = (edge: PositionedEdge, edges: PositionedEdge[]): boolean => {
-    const pill = labelRect(edge, style)!, halo = 4
+    const pill = labelRectangle(edge, style)!, halo = 4
     return edges.every(peer => graphEdgeMarkerPaintRegions(peer, style).every(marker => {
       const b = marker.bounds!
-      return !(pill.x - halo < b.right && pill.x + pill.w + halo > b.x && pill.y - halo < b.bottom && pill.y + pill.h + halo > b.y)
+      return !(pill.x - halo < b.right && pill.x + pill.width + halo > b.x && pill.y - halo < b.bottom && pill.y + pill.height + halo > b.y)
     }))
   }
   for (const transpose of [false, true]) it.each(['2', '20', 'var(--unknown-width)'])('protects a foreign %s shaft during caption rescue (transpose=' + transpose + ')', width => {
@@ -3536,9 +3536,9 @@ describe('unresolved marker-label seats', () => {
       return
     }
     expect(edge.labelPosition).not.toEqual(before.edges[0]!.labelPosition)
-    const pill = labelRect(edge, style)!, halfStroke = Number(width) / 2
+    const pill = labelRectangle(edge, style)!, halfStroke = Number(width) / 2
     const low = transpose ? pill.y - 4 : pill.x - 4
-    const high = transpose ? pill.y + pill.h + 4 : pill.x + pill.w + 4
+    const high = transpose ? pill.y + pill.height + 4 : pill.x + pill.width + 4
     expect(high < 150 - halfStroke || low > 150 + halfStroke).toBe(true)
     expect(positioned.edges.map(value => value.points)).toEqual(before.edges.map(value => value.points))
     expect(positioned.edges.map(value => [value.source, value.target, value.label])).toEqual(before.edges.map(value => [value.source, value.target, value.label]))
@@ -3590,8 +3590,8 @@ describe('marker-label rescue refusal and custody', () => {
     const edge=loop(),rail:PositionedEdge={source:'C',target:'D',style:'thick',hasArrowStart:false,hasArrowEnd:false,points:[{x:0,y:70},{x:300,y:70}]}
     const positioned={nodes:[{id:'A',label:'A',shape:'rectangle' as const,x:100,y:100,width:100,height:50}],groups:[],edges:[edge,rail]},before=structuredClone(edge.labelPosition)
     separateEdgeLabelPills(positioned,graph,style)
-    const pill=labelRect(edge,style)!
-    if(JSON.stringify(edge.labelPosition)!==JSON.stringify(before))expect(!(pill.y-4<71&&pill.y+pill.h+4>69)).toBe(true)
+    const pill=labelRectangle(edge,style)!
+    if(JSON.stringify(edge.labelPosition)!==JSON.stringify(before))expect(!(pill.y-4<71&&pill.y+pill.height+4>69)).toBe(true)
     expect(rail.points).toEqual([{x:0,y:70},{x:300,y:70}])
     expect(positioned.nodes[0]).toMatchObject({x:100,y:100,width:100,height:50})
   })
@@ -3875,7 +3875,7 @@ it('withholds the new overhang rescue for a rounded subject without changing its
 it('label rescue retains full thick header borders while admitting a separated seat',()=>{
  const style=resolveRenderStyle(),edge:PositionedEdge={source:'A',target:'B',style:'solid',hasArrowStart:false,hasArrowEnd:false,label:'caption',labelPosition:{x:150,y:100},points:[{x:100,y:100},{x:200,y:100}]}
  const header:PositionedGroup={id:'scope',label:'scope',x:0,y:0,width:500,height:200,headerHeight:28,children:[],inlineStyle:{'stroke-width':'12'}}
- const paint=labelSeatPaintContext([], [edge], [header],style,()=>true)!,half=labelRect(edge,style)!.h/2+4
+ const paint=labelSeatPaintContext([], [edge], [header],style,()=>true)!,half=labelRectangle(edge,style)!.height/2+4
  expect(paint.clear(edge,{x:150,y:34+half-.5},new Map())).toBe(false)
  expect(paint.clear(edge,{x:150,y:34+half+1},new Map())).toBe(true)
 })
@@ -4015,15 +4015,15 @@ describe('marker terminal repair', () => {
     const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 50, y: 40 }, { x: 50, y: 194 }, { x: 250, y: 194 }, { x: 250, y: 200 }] }
     // Seat the caption on the long run with its halo ending just above the
     // drawn turn, where a repaired turn would fall beneath it.
-    const pill = labelRect({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
-    edge.labelPosition = { x: 50, y: 193 - pill.h / 2 - 4 }
+    const pill = labelRectangle({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
+    edge.labelPosition = { x: 50, y: 193 - pill.height / 2 - 4 }
     repairMarkerTerminals({ nodes, edges: [edge], groups: [] }, graph, style)
     const [end, turn] = [edge.points.at(-1)!, edge.points.at(-2)!]
     expect(end).toEqual({ x: 250, y: 200 })
     expect(turn.x).toBe(250)
     expect(end.y - turn.y).toBeGreaterThanOrEqual(12) // an 8px head with visible shaft before the turn
-    const rect = labelRect(edge, style)!
-    const halo = { x0: rect.x - 4, x1: rect.x + rect.w + 4, y0: rect.y - 4, y1: rect.y + rect.h + 4 }
+    const rect = labelRectangle(edge, style)!
+    const halo = { x0: rect.x - 4, x1: rect.x + rect.width + 4, y0: rect.y - 4, y1: rect.y + rect.height + 4 }
     expect(edge.points.slice(1, -1).filter(p => p.x > halo.x0 && p.x < halo.x1 && p.y > halo.y0 && p.y < halo.y1)).toEqual([])
     expect(Math.abs(edge.labelPosition!.x - 50)).toBeLessThan(0.5) // still on its own run
   })

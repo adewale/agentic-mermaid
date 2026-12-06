@@ -1,7 +1,7 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { setLabelAxis, shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portEndpointRate, segmentThroughShape } from '../../layout-rubric.ts'
-import { diamondFacetPorts, invalidEndpointApproaches, labelRect, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
+import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
@@ -243,11 +243,11 @@ export function alignPortLaneCandidate(
   // away (mermaid#4813: B's slide drew "Vendor Partners" over "Profit
   // Centers", 17px apart where ELK had left 33px), so it is undone.
   const captionOverlaps = (): number => {
-    const pills = edges.flatMap(edge => { const rect = labelRect(edge, style); return rect ? [rect] : [] })
+    const pills = edges.flatMap(edge => { const rect = labelRectangle(edge, style); return rect ? [rect] : [] })
     let count = 0
     for (let i = 0; i < pills.length; i++) for (let j = i + 1; j < pills.length; j++) {
       const a = pills[i]!, b = pills[j]!
-      if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5) count++
+      if (Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5) count++
     }
     return count
   }
@@ -438,9 +438,9 @@ export function alignPortLaneCandidate(
     }
     for (const e of edges) {
       if (e === aligned) continue
-      const rect = labelRect(e, style)
+      const rect = labelRectangle(e, style)
       if (rect && overlaps(nx - MARGIN, ny - MARGIN, node.width + 2 * MARGIN, node.height + 2 * MARGIN,
-        rect.x, rect.y, rect.w, rect.h)) return false
+        rect.x, rect.y, rect.width, rect.height)) return false
     }
     return true
   }
@@ -538,9 +538,9 @@ export function alignPortLaneCandidate(
     }
     for (const e of edges) {
       if (incidentIds.has(`${e.source}->${e.target}`)) continue
-      const rect = labelRect(e, style)
+      const rect = labelRectangle(e, style)
       if (rect && overlaps(nx - MARGIN, ny - MARGIN, node.width + 2 * MARGIN, node.height + 2 * MARGIN,
-        rect.x, rect.y, rect.w, rect.h)) return false
+        rect.x, rect.y, rect.width, rect.height)) return false
     }
     return true
   }

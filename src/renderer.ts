@@ -23,7 +23,7 @@ import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
-import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRect, pillRect } from './shared/edge-label-geometry.ts'
+import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
@@ -624,12 +624,12 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
   const mid = edge.labelPosition ?? calculatePathMidpoint(edge.points)
   const block = edge.labelBlock ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
   const label = block.text
-  const inner = pillRect(mid.x, mid.y, block)
-  const outer = labelHaloRect(inner, labelHaloExtension(edge, style.lineWidth))
+  const inner = pillRectangle(mid.x, mid.y, block)
+  const outer = labelHaloRectangle(inner, labelHaloExtension(edge, style.lineWidth))
   const halo = marks.shape({
     id: `${sceneId}:halo`,
     role: 'chrome',
-    geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.w, height: outer.h, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS },
+    geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS },
     paint: { fill: 'var(--bg)', stroke: 'none' },
     attributes: { className: 'edge-label-halo' },
   })
@@ -639,7 +639,7 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
   const pill = marks.shape({
     id: `${sceneId}:pill`,
     role: 'chrome',
-    geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.w, height: inner.h, rx: 2, ry: 2 },
+    geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 },
     paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' },
   })
   const labelTextColor = style.edgeTextColor ?? 'var(--_text-sec)'
