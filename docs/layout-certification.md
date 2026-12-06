@@ -45,7 +45,9 @@ whole occupied text region proves that text is hidden. Conservative path
 envelopes, rotated empty corners and partial intersections do not prove hidden
 ink; an unresolved candidate remains unverified. Tree visits and primitive
 comparisons share a 400,000-operation budget, in addition to the 100,000-pair
-limit. Identical marker artwork
+limit. The count is the work the final drawing needs. Frozen prepared text
+counts as one visit, in a cached layout as in a fresh one, so a repeated
+request reports the same count as the first. Identical marker artwork
 repainted by an owned carrier is evaluated at its final paint position.
 Occlusion scans stop at their explicit comparison budget instead of returning
 a successful result from an unfinished scan.

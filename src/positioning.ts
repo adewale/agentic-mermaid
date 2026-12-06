@@ -56,8 +56,17 @@ export function normalizeFamilyLayoutResult(result: FamilyLayoutResult | Positio
   return 'positioned' in result ? result : { positioned: result }
 }
 
+/** A cache hit returns an independent mutable copy, prepared text included. */
 export function positionResolvedFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource> = request.source, projectionOptions: FamilyPositionedProjectionOptions = {}): FamilyLayoutResult {
   return positionFamily(familyId, request, source, projectionOptions, false)
+}
+
+/** Projection and certification adapter. Its geometry reaches only internal
+ * consumers, which never edit text, so a cache hit shares constructor-owned
+ * immutable text exactly as the fresh result does. The certified drawing, and
+ * the work its receipt counts, then match whether the cache was cold or warm. */
+export function positionResolvedFamilyForProjection(familyId: FamilyId, request: ResolvedRenderRequest, projectionOptions: FamilyPositionedProjectionOptions = {}): FamilyLayoutResult {
+  return positionFamily(familyId, request, request.source, projectionOptions, false, true)
 }
 
 /** Private render adapter: borrowed geometry never crosses a public boundary. */

@@ -43,7 +43,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
+import { positionResolvedFamilyForProjection, retainedFamilyProjection } from '../positioning.ts'
 import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
@@ -116,9 +116,9 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
   }
   if (!descriptor.layout || !descriptor.projectPositioned) return null
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
-  let result: ReturnType<typeof positionResolvedFamily>
+  let result: FamilyLayoutResult
   try {
-    result = positionResolvedFamily(d.kind, request, request.source, options)
+    result = positionResolvedFamilyForProjection(d.kind, request, options)
   } catch (error) {
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }

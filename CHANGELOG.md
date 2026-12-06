@@ -352,6 +352,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Repeating an identical layout request (`layoutMermaidWithReceipt`,
+  `verifyMermaid`) reports the same receipt as the first call. A warm
+  position-cache hit used to raise `layoutCertification.checks.operations`
+  (pie: 12194 cold, 14694 warm) because the cached copy no longer shared frozen
+  prepared text with the fresh layout. Geometry, SVG bytes and cold counts are
+  unchanged.
 - Text measurement gives an emoji sequence (a keycap such as 1️⃣ or #️⃣, a
   flag, a ZWJ sequence such as 👨‍👩‍👧‍👦, a skin-tone or tag sequence) the
   width of one emoji, as the PNG output and colour emoji fonts draw it. A

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createMermaidRenderer, type RenderOptions } from '../../../index.ts'
 import type { PerformanceObservation } from '../../../performance-observations.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../../../experimental-performance.ts'
+import { BUILTIN_FAMILY_METADATA, layoutMermaidWithReceipt } from '../../../agent/core.ts'
 const events: Array<Record<string, unknown>> = []
 const symbol = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [symbol]?: (event: PerformanceObservation) => void }
@@ -41,5 +42,15 @@ for (const source of [
   const start = events.length
   assert.deepEqual(withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source)), reference)
   assert.equal(events.slice(start).filter(event => event.detail === 'positioned-owner').length, 0)
+}
+// Layout output certifies a drawing of copied cache geometry. A warm repeat
+// reports the cold call's receipt, its certification work count included.
+for (const id of ['pie', 'flowchart', 'state', 'sequence', 'class', 'gantt', 'xychart']) {
+  const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example
+  const layout = () => layoutMermaidWithReceipt(source, { padding: 19 })
+  const cold = layout()
+  assert.ok(cold.receipt.layoutCertification, id)
+  assert.deepEqual(layout(), cold, id)
+  assert.deepEqual(withoutPositionCache(layout), cold, id)
 }
 delete host[symbol]

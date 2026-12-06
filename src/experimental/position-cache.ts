@@ -290,8 +290,9 @@ function ownedPositionedSnapshot<T>(source: T, limit: number): OwnedSnapshot<T> 
   return uncloneable ? { kind: 'uncloneable' } : unmodelled ? { kind: 'unmodelled' } : weight > limit ? { kind: 'oversized' } : { kind: 'copied', value, weight }
 }
 
-/** Public copies remain independent mutable snapshots. Private direct-drawing copies
- * may share only constructor-owned immutable text, preserving custody cost.
+/** Public copies remain independent mutable snapshots. Private copies (direct
+ * drawing, projection and certification) may share only constructor-owned
+ * immutable text, preserving custody cost and certification work.
  * `ownedSource` asserts the graph was constructed by this package (see
  * ownedPositionedSnapshot); every other source keeps structuredClone admission. */
 export function clonePositioned<T>(source: T, immutableText = false, ownedSource = false): T {
