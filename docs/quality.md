@@ -10,16 +10,14 @@ A diagram is considered **good looking** when it satisfies, in order:
    fires (`LABEL_OVERFLOW` default cap: 40 chars).
    Resolve the reported structural or rendering failure before judging aesthetics.
 
-2. **Tier 2 geometric checks are within bounds.** `NODE_OVERLAP` count
-   and `ROUTE_SELF_CROSS` count are advisory but not catastrophic. A
-   diagram with a single intentional overlap (e.g., a self-loop) is
-   still considered good. The `ROUTE_*` codes (`ROUTE_HITCH`,
-   `ROUTE_UNEXPLAINED_BEND`, `ROUTE_LABEL_ON_SHARED_TRUNK`,
-   `ROUTE_SELF_LOOP_OCCUPANCY`, `ROUTE_CONTAINER_MISANCHOR`, `ROUTE_SHAPE_MISANCHOR`,
-   `ROUTE_STALE_AFTER_NODE_MOVE`) should always be zero — they are
-   route-contract tripwires (see `docs/design/system/route-contracts.md`), and
-   any hit means the layout pipeline regressed, not the diagram.
-   <!-- complete: warning-codes:geometric -->
+2. **Tier 2 geometric checks are within bounds.** The geometric codes are
+   <!-- BEGIN GENERATED: warning-codes:geometric -->`NODE_OVERLAP`, `CONTENT_OCCLUDED`, `LAYOUT_LIMIT_EXCEEDED`, `LAYOUT_UNCERTIFIED`, `ROUTE_SELF_CROSS`, `ROUTE_HITCH`, `ROUTE_UNEXPLAINED_BEND`, `ROUTE_LABEL_ON_SHARED_TRUNK`, `ROUTE_SELF_LOOP_OCCUPANCY`, `ROUTE_CONTAINER_MISANCHOR`, `ROUTE_SHAPE_MISANCHOR`, `ROUTE_STALE_AFTER_NODE_MOVE`<!-- END GENERATED: warning-codes:geometric -->.
+   `NODE_OVERLAP` and `ROUTE_SELF_CROSS` counts are advisory but not
+   catastrophic: a diagram with a single intentional overlap (e.g., a
+   self-loop) is still considered good. The other `ROUTE_*` codes should
+   always be zero — they are route-contract tripwires (see
+   `docs/design/system/route-contracts.md`), and any hit means the layout
+   pipeline regressed, not the diagram.
 
 3. **Perceptual metrics fall in the default `QualityBounds` band:**
 

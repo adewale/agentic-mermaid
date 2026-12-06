@@ -1818,7 +1818,7 @@ diagram source never leaves the page.</p>
     document.importNode(parsed.documentElement, true),
   )
 &lt;/script&gt;</code></pre>
-<p>The version in that URL is pinned because the lazy entry first ships in v${packageJson.version}. This
+<p>The URL pins v${packageJson.version} so the entry and its chunks always match. This
 page serves the identical entry and chunk graph from its own origin instead of unpkg, so the demo
 keeps working offline and makes no third-party request.</p>
 <p>Keep strict rendering and parsed-node insertion for authored or user-provided source. For a strict

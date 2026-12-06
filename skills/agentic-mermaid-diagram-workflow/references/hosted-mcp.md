@@ -1,7 +1,9 @@
 # Hosted MCP
 
-Use `https://agentic-mermaid.dev/mcp` through an MCP client. It is a stateless,
-tools-only Streamable HTTP server. Each diagram source or Code Mode program is
+Use `https://agentic-mermaid.dev/mcp` through an MCP client. It is a stateless
+Streamable HTTP server with tools and one read-only MCP Apps resource, the
+`preview` view (`ui://agentic-mermaid/preview`); it offers no prompts or
+subscriptions. Each diagram source or Code Mode program is
 sent to the hosted service. Use the local library, CLI, or stdio MCP instead
 for sensitive data, offline work, inputs over 64 KB, arbitrary local file I/O,
 or file/URL PNG artifacts.

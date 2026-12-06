@@ -104,7 +104,8 @@ input plus `--output`; `--security strict`, `--watch`), `render-markdown` (skip 
 `capabilities --json` (including `families[].editPolicy` and
 `families[].mutationOps`),
 `batch --jsonl` (including mutate),
-`llms-txt`, `init-agent`, `--agent-instructions`. `mutate` verifies before emitting source; `init-agent` writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample into a consumer repo.
+`serialize`, `styles`, `llms-txt`, `init-agent`, `--agent-instructions`. The complete
+verb list is <!-- BEGIN GENERATED: cli-verbs -->`render`, `verify`, `parse`, `serialize`, `mutate`, `preview`, `format`, `describe`, `capabilities`, `styles`, `llms-txt`, `init-agent`, `batch`, `render-markdown`<!-- END GENERATED: cli-verbs -->. `mutate` verifies before emitting source; `init-agent` writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample into a consumer repo.
 Exit codes 0/2/3/4; parse and verify-failure errors include structured `error.details` arrays.
 
 ## MCP server
@@ -113,7 +114,8 @@ Exit codes 0/2/3/4; parse and verify-failure errors include structured `error.de
 Local `agentic-mermaid-mcp` exposes declarative `mutate` and `build` for JSON edit
 batches. For custom logic, `execute(code)` runs synchronous
 JavaScript in a local `node:vm` sandbox with a typed `mermaid.*` SDK declaration,
-plus narrow `describe_sdk`, `render_png`, and `describe` helpers. The initial
+plus narrow `describe_sdk`, `render_svg`, `render_ascii`, `render_png`, `verify` and
+`describe` helpers. The initial
 Code Mode declaration carries only the core SDK; `describe_sdk` returns one
 family's mutation schema on demand. It supports stdio by default and
 HTTP/SSE via `agentic-mermaid-mcp --transport http`; local `render_png` returns

@@ -11,7 +11,7 @@
     },
     {
       "case_id": "adv-mcp-repo-grounded-scope",
-      "control": "Inspection of src/mcp/tool-surface.ts and website/src/mcp-handler.ts shows a tools-only surface."
+      "control": "Inspection of src/mcp/tool-surface.ts and website/src/mcp-handler.ts shows tools plus one read-only preview resource, and no prompts or subscriptions."
     },
     {
       "case_id": "neg-unrelated-typescript-helper",

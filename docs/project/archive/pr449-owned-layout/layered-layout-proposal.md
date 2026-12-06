@@ -7,7 +7,7 @@ authored identities, geometry contracts, Scene lowering, paint certification,
 output security and receipts. Retain ELK for unsupported inputs and rejected
 candidate layouts until each replacement cohort earns promotion.
 
-The [dual backend contract](../design/system/layout-backends.md) defines public
+The [dual backend contract](../../../design/system/layout-backends.md) defines public
 selection and comparative measurements. ELK remains a supported default;
 Agentic selection is opt-in, with explicit optional ELK fallback. This supersedes
 implicit fallback and eventual ELK retirement as requirements of this proposal.
@@ -292,11 +292,11 @@ Removing ELK is outside this implementation contract.
 
 ## References
 
-- [Layout engine](../../src/layout-engine.ts) and
-  [candidate certification](../../src/layout/certification.ts).
-- [Typed Scene contract](../../src/scene/ir.ts),
-  [paint certification](../../src/scene/paint-certification.ts) and
-  [testing strategy](../testing-strategy.md).
+- [Layout engine](../../../../src/layout-engine.ts) and
+  [candidate certification](../../../../src/layout/certification.ts).
+- [Typed Scene contract](../../../../src/scene/ir.ts),
+  [paint certification](../../../../src/scene/paint-certification.ts) and
+  [testing strategy](../../../testing-strategy.md).
 - [Pele source](https://github.com/obsidianmd/pele), evaluated package 1.6.0,
   particularly `dist/layout/layered.d.ts`, `dist/layout/compound.d.ts` and
   its included MIT license.

@@ -109,7 +109,7 @@ describe('hosted MCP handshake', () => {
 
   test('the hosted identity is distinct from the local stdio server', () => {
     // Registries and clients cache tool lists by server identity; the hosted
-    // surface (10 tools) must never shadow the local server's (4 tools).
+    // surface must never shadow the local server's.
     expect(HOSTED_MCP_SERVER_NAME).not.toBe(MCP_SERVER_NAME)
   })
 

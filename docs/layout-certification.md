@@ -1,6 +1,6 @@
 # Bounded layout certification
 
-All 17 built-in families expose layout evidence through the existing SVG, PNG,
+Every built-in family exposes layout evidence through the existing SVG, PNG,
 ASCII and layout receipt APIs. `verifyMermaid` includes graphical evidence;
 debug layout includes `paintCertification`, which `measureQuality` and
 `checkQuality` consume. Quality reports paint confidence under its own

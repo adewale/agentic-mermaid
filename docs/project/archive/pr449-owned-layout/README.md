@@ -13,6 +13,12 @@ backend that no longer exists; none of them is current guidance or backlog.
 The backlog section that tracked this work is archived in
 [`backlog.md`](backlog.md).
 
+Two planning documents joined them on 6 December 2026, moved from
+`docs/project/`: [`layered-layout-proposal.md`](layered-layout-proposal.md),
+the staged plan for replacing ELK that this backend implemented, and
+[`conditional-forest-layout.md`](conditional-forest-layout.md), the opt-in
+`indexed-layout` forest experiment, which was removed with it.
+
 Start with [`layout-qualification.md`](layout-qualification.md) for the
 implementation and evidence summary, or
 [`layout-0.6-qualification.md`](layout-0.6-qualification.md) for the six
