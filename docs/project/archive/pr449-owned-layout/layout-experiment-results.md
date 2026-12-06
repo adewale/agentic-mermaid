@@ -293,6 +293,6 @@ a clean checkout. The measured five-case population, declared 600-second bound,
 driver identities and worker results remain in the accompanying evidence; this
 record does not claim a current runnable reproduction.
 
-For new measurements, use the pinned [Trident runner](../../../eval/trident/README.md)
-and the current [local release benchmark procedure](../../contributing/releasing.md#local-release-benchmarks).
+For new measurements, use the pinned [Trident runner](../../../../eval/trident/README.md)
+and the current [local release benchmark procedure](../../../contributing/releasing.md#local-release-benchmarks).
 A new run has its own source/input identities and does not replace this campaign.

@@ -4,7 +4,7 @@ Mermaid source passes through a shared request and family registry, then a
 family-specific layout and output adapter. This page explains that path. For
 library usage, start with [Getting started](../../getting-started.md).
 
-![Renderer architecture: source and options pass through the family registry, layout, output adapters and security checks](./architecture.svg)
+![Renderer architecture: source and options pass through the family registry, layout, output adapters and security checks](architecture.svg)
 
 The parser normalizes source once, and the `FamilyDescriptor` registry selects
 the diagram family. The descriptor owns that family's parsing, editing, layout
@@ -31,8 +31,8 @@ refused, and a rendered image may have an `unverified` paint receipt. See
 
 ## Reproduce the architecture figure
 
-The diagram is authored as Mermaid ([`architecture.mmd`](./architecture.mmd)) and
-rendered to [`architecture.svg`](./architecture.svg) **by our own renderer**.
+The diagram is authored as Mermaid ([`architecture.mmd`](architecture.mmd)) and
+rendered to [`architecture.svg`](architecture.svg) **by our own renderer**.
 Re-render it after changing the source:
 
 ```
@@ -52,21 +52,22 @@ bun run bin/am.ts render docs/design/system/architecture.mmd --format svg --outp
 
 ## Read by topic
 
-- [`layout-backends.md`](./layout-backends.md) — explicit ELK and Agentic graph producers, fallback evidence, and comparable measurements.
-- [`route-contracts.md`](./route-contracts.md) — the flowchart routing engine (edge classification, direct-lane proofs, certifying straightener).
-- [Layout-pass audit](./layout-pass-audit-2026-10-29.md) — all 25 repair passes, order counterexamples, constraints, and staged refactoring recommendations.
-- [`layout-rubric.md`](./layout-rubric.md) — the deterministic layout-quality rubric.
-- [`chart-honesty.md`](./chart-honesty.md) — what every family owes its reader (legible, contained, drawn-or-reported, style-invariant text; distinguishable peers; proportional quantities), measured on the rasterized output and bound to the registry.
-- [`layout-guarantees-and-robustness.md`](./layout-guarantees-and-robustness.md) — literature + industry synthesis: which invariants we can guarantee by construction vs. only optimize-and-certify, and the path to fuzz-robustness.
-- [`source-preservation-ladder.md`](./source-preservation-ladder.md) — the structured\|opaque family-adoption contract (L0–L4).
+- [`layout-backends.md`](layout-backends.md) — explicit ELK and Agentic graph producers, fallback evidence, and comparable measurements.
+- [`route-contracts.md`](route-contracts.md) — the flowchart routing engine (edge classification, direct-lane proofs, certifying straightener).
+- [Layout-pass audit](layout-pass-audit-2026-10-29.md) — all 25 repair passes, order counterexamples, constraints, and staged refactoring recommendations.
+- [`layout-rubric.md`](layout-rubric.md) — the deterministic layout-quality rubric.
+- [`chart-honesty.md`](chart-honesty.md) — what every family owes its reader (legible, contained, drawn-or-reported, style-invariant text; distinguishable peers; proportional quantities), measured on the rasterized output and bound to the registry.
+- [`layout-guarantees-and-robustness.md`](layout-guarantees-and-robustness.md) — literature + industry synthesis: which invariants we can guarantee by construction vs. only optimize-and-certify, and the path to fuzz-robustness.
+- [`source-preservation-ladder.md`](source-preservation-ladder.md) — the structured\|opaque family-adoption contract (L0–L4).
 - [`Agent editing`](../../../AGENT_NATIVE.md) — determinism, source preservation and verification scope.
 - [`Testing strategy`](../../testing-strategy.md) — behavior checks, visual review and remaining gaps.
 
 Per-family implementation notes live in [`../families/`](../families/README.md).
 The [project index](../../project/README.md) separates active plans from historical
-records. Dated backend experiments, including the PR #449 studies, retain their
-original revisions and limitations; start with [layout follow-up results](layout-followup-results.md)
-when investigating that research. For performance comparisons, use the
+records. The PR #449 owned graph-layout studies are archived in
+[`pr449-owned-layout/`](../../project/archive/pr449-owned-layout/README.md): that
+backend was removed on 2026-11-17, and the studies keep their original revisions
+and limitations. For performance comparisons, use the
 [measured results](https://github.com/adewale/trident/blob/main/RESULTS.md).
 
 Raw historical measurement packets and their verification instructions remain in the

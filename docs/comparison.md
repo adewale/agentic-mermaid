@@ -319,4 +319,4 @@ bodies do not gain typed editing merely because their bytes survive. See the
 [preservation contract](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/project/divergences.md#structured-or-opaque-is-load-bearing).
 Upstream-relevant fixes are extracted into small PRs back to
 `lukilabs/beautiful-mermaid` per the
-[upstreaming strategy](./fork-differences.md#upstreaming-strategy).
+[upstreaming strategy](fork-differences.md#upstreaming-strategy).

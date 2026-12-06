@@ -2,7 +2,7 @@
 
 Status: owner-directed **0.6.0** work, 27 October 2026. This is an acceptance
 contract, not completed qualification or a second backlog. The sole backlog
-owner remains [Owned graph backend qualification in TODO.md](../../../TODO.md#owned-graph-backend-qualification-owner-request-pr-449).
+owner remains [Owned graph backend qualification in TODO.md](../../../../TODO.md#owned-graph-backend-qualification-owner-request-pr-449).
 PR [#449](https://github.com/adewale/agentic-mermaid/pull/449) stays draft;
 ELK remains the default. This programme is not a 0.5 publication condition.
 It changes neither the package version nor the default backend and performs no
@@ -53,9 +53,9 @@ dependencies, failures and scope; none is relabelled as a new result.
 
 ## Coverage and generalisation
 
-Extend the existing [family conformance planner](../../../src/__tests__/helpers/render-conformance-plan.ts),
+Extend the existing [family conformance planner](../../../../src/__tests__/helpers/render-conformance-plan.ts),
 family risk profiles, model/source-preservation properties,
-[graph fixtures and generated stress cases](../../../eval/layout-compare/generated.ts)
+[graph fixtures and generated stress cases](../../../../eval/layout-compare/generated.ts)
 and pinned external corpora. Derive applicability from runtime descriptors;
 do not maintain another copied registry or add a test-presence gate.
 
@@ -174,14 +174,14 @@ non-inferiority and adjudicate substantial individual regressions. Claim
 superiority only where its independent criterion passes. Report the
 crossing/bend/area frontier rather than treating every metric as monotonic beauty.
 
-Reuse [paired comparisons](../../../eval/layout-compare/run.ts),
-[edit sequences](../../../eval/layout-compare/edit-sequences.ts), stability,
+Reuse [paired comparisons](../../../../eval/layout-compare/run.ts),
+[edit sequences](../../../../eval/layout-compare/edit-sequences.ts), stability,
 the existing rubric and visual tools. Purchase's task-dependent crossing results
 and mental-map research motivate separate measurements, not universal weights.
 
 ## Performance qualification
 
-Shared runner changes belong in [Trident](../../../eval/trident/README.md).
+Shared runner changes belong in [Trident](../../../../eval/trident/README.md).
 First version the full-consumption/completeness adapter: the older release
 worker's SVG-return clock with later hashing is not this gate. Include the call,
 realised receipt, SVG UTF-8 and entire receipt JSON UTF-8 consumption/checksum.
@@ -230,7 +230,7 @@ separately from the current Mermaid 12.2.0 syntax reference.
 Historical Pele 1.6 measurements, the audited 1.9 adapter and 1.10 source review
 are different evidence. Select and audit the actual published version before
 enrollment; upgrading requires a new public-output schema review and controls.
-The [current Pele adapter](pele-peer-observability.md) does not automatically
+The [current Pele adapter](../../../design/system/pele-peer-observability.md) does not automatically
 grant a future version complete rendered-geometry observability.
 
 Reuse pinned Trident's authored
@@ -278,5 +278,5 @@ and raw reports stay external review artifacts, not new committed inventories.
 Retain meaningful Trident owning tests for receipt consumption, completeness and
 dependency validation; avoid tests of test presence or report self-validation.
 Reports identify actual source/base/dependencies
-and unavailable criteria. Follow [contract review and completion](../../testing-strategy.md#contract-review-and-completion)
+and unavailable criteria. Follow [contract review and completion](../../../testing-strategy.md#contract-review-and-completion)
 and final-head CI. No newly measured win is claimed by this design.

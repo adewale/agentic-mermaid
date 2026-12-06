@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { DeferredDependencyError, GraphLayoutUnsupportedError, LayoutCertificationError, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
-import { runElkGraphBackend } from '../layout/measured-backend.ts'
+import { DeferredDependencyError, GraphLayoutUnsupportedError, LayoutCertificationError, runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 
 describe('ELK family producer evidence', () => {
   test('runs ELK once and retains its decision before observing it', () => {

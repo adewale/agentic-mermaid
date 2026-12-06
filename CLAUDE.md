@@ -118,6 +118,10 @@ explicit build ownership or behavioral verification.
   to unrelated findings without authorization.
 - One coherent change per commit, at the owning boundary: all the sites of one
   rule together, not one commit per bug.
+- A change that leaves an old form in place (a renamed concept, a legacy value,
+  a partly migrated model) records it under "Open transitions" in `TODO.md`.
+  The transition is finished when the old form is gone from code and current
+  docs, and only then is its entry removed.
 - Locally run typecheck, lint and the tests that exercise what you changed. The
   full suite runs in CI (3 shards); don't run it locally per
   commit.

@@ -220,7 +220,7 @@ implementation speedup or a pooled best-of result.
 These are the peer campaign's runtime22 hypotheses. ER40 label reservations are
 subsequently repaired in23; bounded26 cleanup fixes the duplicate Architecture0/5
 witnesses, while fresh Architecture still exposes placement/routing and edit-motion
-losses. The current [unfinished inventory](../../../TODO.md#owned-graph-backend-qualification-owner-request-pr-449)
+losses. The current [unfinished inventory](../../../../TODO.md#owned-graph-backend-qualification-owner-request-pr-449)
 and [experiment decisions](layout-followup-results.md) distinguish those repairs,
 rejected mechanisms and remaining work. Lane indexing, proof reuse, lazy orders
 and the four later prototypes are not untouched recommendations.
