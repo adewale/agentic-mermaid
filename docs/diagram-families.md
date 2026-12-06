@@ -10,7 +10,7 @@ resolved primitives. See the [shared vocabulary](./api.md#vocabulary).
 
 The roster and per-family capability states come from the `FamilyDescriptor` registry. Agents can discover the live roster and operation shapes through `am capabilities --json`. Library and Code Mode callers can use `describeOps(family)` for the exact mutation schema. This guide keeps examples and family-specific caveats, not a second inventory.
 
-Opaque fallback preserves source without claiming native semantics. Some bodies can still render; for XY Chart, unknown nonblank statements now fail verification/rendering rather than producing a plausible partial diagram. Other families have their own documented dispositions. Agents should edit preserved source deliberately instead of calling `mutate`.
+Opaque fallback preserves source without claiming that the family's meaning is modelled. Some bodies can still render; for XY Chart, unknown nonblank statements now fail verification/rendering rather than producing a plausible partial diagram. Other families have their own documented dispositions. Agents should edit preserved source deliberately instead of calling `mutate`.
 
 To pick a family from the reader's task rather than from this inventory, start at [`choosing-a-diagram.md`](./choosing-a-diagram.md).
 

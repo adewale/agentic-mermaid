@@ -506,7 +506,7 @@ if (import.meta.main) {
     const out = arg('--out')
     if (!out) { console.error('snapshot requires --out <file.json>'); process.exit(2) }
     const backend = arg('--graph-layout'), fallback = arg('--graph-layout-fallback')
-    if (backend !== undefined && backend !== 'elk') throw new RangeError('--graph-layout supports only elk; Native (agentic) has been retired')
+    if (backend !== undefined && backend !== 'elk') throw new RangeError('--graph-layout supports only elk; the Agentic backend has been retired')
     if (fallback && !backend) throw new RangeError('--graph-layout-fallback requires --graph-layout')
     const renderOptions = backend ? { graphLayout: { backend, ...(fallback ? { fallback } : {}) } } as RenderOptions : undefined
     const problems = renderOptions ? validateSerializableRenderOptions(renderOptions) : []

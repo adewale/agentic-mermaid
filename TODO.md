@@ -17,7 +17,7 @@ queues. Retired IDs are not reused.
 Completed publication and production verification are recorded in the
 [release record](docs/project/archive/releases.md), including retired release
 and agent-workflow tasks. AGENT-1 consolidation is delivered in 0.5.6;
-AGENT-2 remains deferred to 0.6.0.
+AGENT-2 is deferred past 0.6.0.
 CONS-43 is retired: `src/layout/passes/index.ts` contains only re-exports;
 cohesive implementations already live in their owning pass modules. Further
 route-contract extraction preserves the existing pipeline manifest and order.
@@ -94,7 +94,8 @@ route-contract extraction preserves the existing pipeline manifest and order.
 ## Ready build backlog
 
 - [ ] **AGENT-2 — Reduce library import decisions** (`todo`, owner requested
-  2026-10-27; deferred to 0.6.0 by the owner on 2026-10-29). Recommend one
+  2026-10-27; deferred to 0.6.0 by the owner on 2026-10-29, and past 0.6.0 on
+  2026-12-06 so that release carries only the announced default changes). Recommend one
   portable agent entry for parsing,
   typed editing, verification and rendering, including resolved-scene parity;
   make native PNG an explicit runtime-specific addition. Preserve existing
@@ -304,7 +305,23 @@ gone from code and current docs. Dated documents may keep old words.
   stable-support benchmark row's `nativeSemantic` field, defined by the
   `trident` module (`trident/unified/stable-support.ts`) and written by
   `eval/benchmark/unified/stable-support-{run.ts,worker.mjs}`. Rename it in
-  trident first, then here.
+  trident first, then here. The skill-evaluation fixtures keep it for the same
+  reason: `skill-evals/fixtures/*-native/` and the `pos-family-*-native-fixture`
+  ids in `skill-evals/shared-benchmark.json` and `artifact-expectations.json`
+  are compared with results recorded by the external evaluation harness.
+- [ ] **TRANS-5 — Compatibility aliases still accepted** (`todo`). Each has a
+  replacement and stays only so existing callers keep working; remove it in a
+  release that announces the removal:
+  - `ParseError.col`, an alias of the one-based `column`;
+  - `MindmapDuplicateIdError`, exported but no longer thrown (a repeated
+    mindmap identity is read as a reference);
+  - `graphLayout: { backend: 'elk', fallback: 'none' }`, the only values each
+    field accepts now that ELK is the sole graph engine;
+  - the receipt's `fonts.loadSystemFonts`, derivable from `fonts.systemFonts`;
+  - `am mutate --preserve-source`, and `--summary` on `am verify` and
+    `am mutate`, which now only name the defaults (`--canonical` and `--full`
+    select the alternatives; `am capabilities --family` still gives
+    `--summary` a meaning).
 - [ ] **TRANS-3 — "Stable" family files are not a maturity level** (`todo`).
   `src/agent/stable-family-*.ts` and the browser generator's six "stable" ids
   name a group of families with the maturity word `stable`, but the metadata

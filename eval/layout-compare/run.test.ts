@@ -246,7 +246,7 @@ test('snapshot CLI rejects retired Native capture before writing an artifact', (
   const out = join(temporary.dir(), 'retired.json')
   const child = Bun.spawnSync([process.execPath, new URL('./run.ts', import.meta.url).pathname, 'snapshot', '--graph-layout', 'agentic', '--generated-count', '1', '--out', out], { timeout: 10_000 })
   expect(child.exitCode).not.toBe(0)
-  expect(new TextDecoder().decode(child.stderr)).toContain('Native (agentic) has been retired')
+  expect(new TextDecoder().decode(child.stderr)).toContain('the Agentic backend has been retired')
   expect(existsSync(out)).toBe(false)
 })
 

@@ -21,7 +21,7 @@ describe('ELK family producer evidence', () => {
     expect(calls).toBe(1)
   })
 
-  test('rejects retired Native selection and fallback before running layout', () => {
+  test('rejects retired Agentic backend selection and fallback before running layout', () => {
     let calls = 0
     for (const policy of [{ backend: 'agentic' }, { backend: 'elk', fallback: 'elk' }]) {
       expect(() => runElkGraphBackend({ graphLayout: policy as never }, () => { calls++; return 0 })).toThrow(GraphLayoutUnsupportedError)

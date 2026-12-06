@@ -6,8 +6,8 @@ const base = { root: '/no-font-layout-artifact', mode: 'quality', out: '/unused'
   item: { id: 'retired-request', source: 'flowchart TD\nA-->B', family: 'flowchart' } }
 
 test.each([
-  { backend: 'agentic', features: [], message: 'Native (agentic) has been retired' },
-  { backend: 'elk', features: ['ports'], message: 'The Native ports feature has been retired' },
+  { backend: 'agentic', features: [], message: 'the Agentic backend has been retired' },
+  { backend: 'elk', features: ['ports'], message: 'The Agentic backend ports feature has been retired' },
 ])('font capture rejects retired request $backend/$features before importing the artifact', async request => {
   const input: ObservationInput = JSON.parse(JSON.stringify({ ...base, backend: request.backend, features: request.features }))
   await expect(observe(input)).rejects.toThrow(request.message)

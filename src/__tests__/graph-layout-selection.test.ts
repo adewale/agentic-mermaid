@@ -452,7 +452,7 @@ describe('checked graph layout selection', () => {
   })
 
 
-  test('rejects retired Native policies and retains the long-link source through ELK', () => {
+  test('rejects retired Agentic backend policies and retains the long-link source through ELK', () => {
     for (const graphLayout of [{ backend: 'agentic' }, { backend: 'elk', fallback: 'elk' }]) {
       expect(validateSerializableRenderOptions({ graphLayout }).length).toBeGreaterThan(0)
       expect(() => renderMermaidSVGWithReceipt(SOURCE, { graphLayout } as never)).toThrow()
