@@ -505,9 +505,6 @@ function exampleCategoryId(category: string) {
 function exampleCategoryLabel(category: string) {
   return category === 'Supported diagrams' ? 'Diagram examples' : category
 }
-function exampleFamilyDescription(familyId: string, fallback: string) {
-  return FAMILY_REFERENCE.find(([id]) => id === familyId)?.[2] ?? fallback
-}
 
 const STYLE_THEME_PAIR_BY_FAMILY: Record<BuiltinFamilyId, { look: string; theme: string; seed: number }> = {
   swimlane: { look: 'ops-schematic', theme: 'github-light', seed: 21 },
@@ -602,8 +599,8 @@ function examplesJumpHtml(groups: Map<string, any[]>, styleThemeCombos: ReturnTy
   if (familyExamples.length) {
     const cards = familyExamples
       .map(example => {
-        const family = familyForExample(example)
-        const description = family ? exampleFamilyDescription(family.id, example.description ?? example.label) : (example.description ?? example.label)
+        // Family examples carry the registry's editorDescription, as the editor does.
+        const description = example.description ?? example.label
         return exampleJumpCard(example, description)
       })
       .join('')
@@ -2324,27 +2321,6 @@ ${aboutDiagram('flowchart TD\n  M[Mermaid] --> BM[Beautiful Mermaid]\n  MA[merma
 <dd>The hosted stateless Streamable HTTP MCP endpoint is <a href="/mcp">https://agentic-mermaid.dev/mcp</a>, with a standard discovery alias at <code>/.well-known/mcp</code>.</dd>
 </dl>
 `
-// Example-jump descriptions. This replaces the removed Diagram families page:
-// users choose a concrete example instead of landing on a second reference list.
-const FAMILY_DESCRIPTION: Partial<Record<BuiltinFamilyId, string>> = {
-  flowchart: 'Decision flow with labeled branches.',
-  state: 'Lifecycle using Mermaid stateDiagram-v2 syntax.',
-  sequence: 'Request/response messages between participants.',
-  timeline: 'Chronological milestones with sections.',
-  class: 'Classes with members and relationships.',
-  er: 'Entities, attributes, keys, and cardinality markers.',
-  journey: 'Scored user tasks grouped by section.',
-  architecture: 'Services, groups, icons, and routed connections.',
-  xychart: 'Bar and line series using xychart syntax.',
-  pie: 'Proportional slices with values shown in the legend.',
-  quadrant: 'Two-axis priority map with labeled regions and points.',
-  gantt: 'Sections, dependencies, status tags, and a milestone.',
-  mindmap: 'A rooted hierarchy with nested topics and shaped nodes.',
-  gitgraph: 'Branches, commits, merges, tags, and cherry-picks.',
-}
-// Labels and ordering come from the descriptor projection. The keyed prose map
-// is exhaustive, so a new built-in cannot silently disappear from the website.
-const FAMILY_REFERENCE: Array<[id: BuiltinFamilyId, label: string, draws: string | undefined]> = BUILTIN_FAMILY_METADATA.map(family => [family.id, family.label, FAMILY_DESCRIPTION[family.id]])
 const examplesLead = `${BUILTIN_FAMILY_METADATA.length} diagram families with agent tasks, Style + Palette combinations, and the richer shared examples corpus used by project tooling.`
 // The MCP config copy-card, same widget contract as the homepage prompt card
 // (data-copy-widget + data-copy-target + copy-prompt-btn, wired by theme.js).
