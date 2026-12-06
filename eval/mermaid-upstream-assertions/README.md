@@ -36,19 +36,19 @@ The Vite adapter changes **import declarations only** in those files and the
 original parser test helper. Test bodies, data, assertions, snapshots and original
 file locations are unchanged. The original test utilities execute unchanged.
 Production parser/database imports receive either the independent pinned Mermaid
-implementation (control run), or views of Agentic's real native parser models.
-The native entry uses the public renderer's request normalization and actual
+implementation (control run), or views of Agentic's real parser models.
+The Agentic entry uses the public renderer's request normalization and actual
 family parser. Views convert model schemas; they do not parse an alternative
 Mermaid implementation or return fixture expectations. Source spelling is
-restored only when it denotes the actual native value. Sequence inline activation
+restored only when it denotes the actual Agentic value. Sequence inline activation
 and central-connection fields expand into the pinned database event protocol,
 and lifecycle indexes follow that expanded event list. Actor properties without
-a native semantic model and renderer bookkeeping remain explicit adapter gaps.
+an Agentic semantic model and renderer bookkeeping remain explicit adapter gaps.
 
 Railroad controls select the independently registered constructor, EBNF, ABNF or
 PEG parser from the actual source header. Their database view translates the
-native grammar IR (including predicates and unbounded repeats); it does not
-change the native model or its JSON transport. The constructor-language AST
+Agentic grammar IR (including predicates and unbounded repeats); it does not
+change the Agentic model or its JSON transport. The constructor-language AST
 view maps the retained rules and expressions to Langium vocabulary; grammar
 constructs absent from that AST remain explicit gaps. A compound predicate whose
 upstream display IR discards its grammar remains an explicit adapter gap.
@@ -56,10 +56,10 @@ upstream display IR discards its grammar remains an explicit adapter gap.
 Each case records its original name, file, actual input strings, admission result
 and any unavailable API. An unavailable operation cannot pass accidentally when
 an original negative assertion catches its exception: the after-case guard
-records and fails that boundary. A case that never invokes a native parser is
+records and fails that boundary. A case that never invokes an Agentic parser is
 also marked outside the adapted input-language boundary. Inspecting cleared adapter state
 after a successful parse is unavailable: it cannot prove a production mutable
-database reset when the native interface exposes parsed models. Before-parse
+database reset when the Agentic interface exposes parsed models. Before-parse
 setup may clear the adapter to isolate cases.
 
 `report.json` and `report.md` show all registered cases by family and disjoint
@@ -67,13 +67,13 @@ cause:
 
 - **Passed:** original assertion passes and the corresponding reference control
   passes without an adapter boundary.
-- **Native refusal:** a reference-qualified failing assertion includes a rejected
-  native input. Negative tests that correctly expect rejection can still pass.
-- **Assertion mismatch:** a reference-qualified assertion fails without a native
+- **Agentic refusal:** a reference-qualified failing assertion includes a rejected
+  Agentic input. Negative tests that correctly expect rejection can still pass.
+- **Assertion mismatch:** a reference-qualified assertion fails without an Agentic
   refusal or declared adapter boundary. This needs triage; schema/view differences
   and deliberate reader divergences are not automatically product defects.
 - **Adapter unavailable:** missing production API or a direct database/helper or
-  renderer-only case without a native parse. This is a coverage gap, never a pass.
+  renderer-only case without an Agentic parse. This is a coverage gap, never a pass.
 - **Reference unqualified:** the control failed or did not collect. For example,
   jsdom cannot provide real browser SVG measurement for some renderer assertions.
 - **Skipped:** upstream skipped, pending or todo cases.
@@ -84,7 +84,7 @@ are execution errors. A complete inventory attempt is not a claim that all
 upstream APIs are implemented or all original assertions pass. The report keeps
 coverage gaps visible instead of presenting sample acceptance as suite success.
 
-For a controlled production-base comparison, `AM_ASSERT_NATIVE_ENTRY` may point
+For a controlled production-base comparison, `AM_ASSERT_AGENTIC_ENTRY` may point
 to a copy of `grammar-agentic.ts` in a clean base export. That copy is measurement
 instrumentation; all production imports and parser observation use the base's
 source. Normal runs leave this unset.

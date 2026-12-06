@@ -62,7 +62,7 @@ jobs:
           MERMAID_UPSTREAM_DIR: ${{ runner.temp }}/mermaid
           MERMAID_REFERENCE_DIR: ${{ runner.temp }}/mermaid-reference
         run: |
-          bun run eval:mermaid-grammar --native-only --fuzz 100 --seed "${{ steps.replay.outputs.seed }}" \
+          bun run eval:mermaid-grammar --builtin-only --fuzz 100 --seed "${{ steps.replay.outputs.seed }}" \
             --workers 2 --corpus-limit 8 --candidates-per-family 2 --reduce-checks 8 \
             --output "$RUNNER_TEMP/contract-discovery/grammar"
           bun run eval/mermaid-modern-compat/grammar-triage-run.ts \

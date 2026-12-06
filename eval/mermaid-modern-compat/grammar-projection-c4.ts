@@ -1,15 +1,15 @@
 import type { C4Body } from '../../src/c4/types.ts'
 import { normalizeBrTags } from '../../src/multiline-utils.ts'
 import type { ParserObservation } from '../../src/shared/parser-observation.ts'
-import type { NativeOperationProjection } from './grammar-native-operations.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { OperationProjection } from './grammar-operations.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 const row = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const text = (value: unknown): string => typeof value === 'string' ? value : ''
 const label = (value: unknown): string => normalizeBrTags(typeof value === 'string' ? value : text(row(value).text))
 const direction = (type: string): string => ({ rel_u: 'BT', rel_d: 'TB', rel_l: 'RL', rel_r: 'LR' } as Record<string, string>)[type] ?? ''
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
 
 function element(type: string, id: unknown, title: unknown, technology: unknown, description: unknown, parent: string): Json {
   const kind = type.replace(/^external_/, '').replace(/_(?:db|queue)$/, '')
@@ -18,29 +18,29 @@ function element(type: string, id: unknown, title: unknown, technology: unknown,
 function relationship(type: string, from: unknown, to: unknown, title: unknown, technology: unknown, description: unknown): Json {
   return { from: text(type === 'rel_b' ? to : from), to: text(type === 'rel_b' ? from : to), label: label(title), technology: label(technology), description: label(description), startMarker: type === 'birel', endMarker: true, direction: direction(type) }
 }
-const nativeRelationshipType = (value: Record<string, unknown>): string => value.reversed ? 'rel_b' : value.bidirectional ? 'birel' : ({ BT: 'rel_u', TB: 'rel_d', RL: 'rel_l', LR: 'rel_r' } as Record<string, string>)[text(value.direction)] ?? 'rel'
-function nativeElement(value: Record<string, unknown>): Json {
+const agenticRelationshipType = (value: Record<string, unknown>): string => value.reversed ? 'rel_b' : value.bidirectional ? 'birel' : ({ BT: 'rel_u', TB: 'rel_d', RL: 'rel_l', LR: 'rel_r' } as Record<string, string>)[text(value.direction)] ?? 'rel'
+function agenticElement(value: Record<string, unknown>): Json {
   return { id: text(value.id), kind: text(value.kind), external: value.external === true, shape: text(value.shape), label: label(value.label), technology: label(value.technology), description: label(value.description), parent: text(value.parentId) }
 }
-function nativeBoundary(value: Record<string, unknown>): Json {
+function agenticBoundary(value: Record<string, unknown>): Json {
   return { id: text(value.id), label: label(value.label), description: label(value.description), parent: text(value.parentId) }
 }
 
 /** Selected result fields, independently mapped from C4's actual DB. Boundary
  * kind/custom type, paint, tags, links, generated interaction IDs and RelIndex
  * are outside this scope. Repeated reference pairs remain visible as drift. */
-export function projectNativeC4(family: string, model: unknown): NativeSemanticProjection | undefined {
+export function projectAgenticC4(family: string, model: unknown): SemanticProjection | undefined {
   if (family !== 'c4') return undefined
   const body = model as C4Body
   if (!Array.isArray(body.elements) || !Array.isArray(body.boundaries) || !Array.isArray(body.relationships)) return undefined
   return projection({
     variant: body.variant, title: body.title ?? '',
-    elements: body.elements.map(item => nativeElement(item as unknown as Record<string, unknown>)),
-    boundaries: body.boundaries.map(item => nativeBoundary(item as unknown as Record<string, unknown>)),
-    relationships: body.relationships.map(item => relationship(nativeRelationshipType(item as unknown as Record<string, unknown>), item.from, item.to, item.label, item.technology, item.description)),
+    elements: body.elements.map(item => agenticElement(item as unknown as Record<string, unknown>)),
+    boundaries: body.boundaries.map(item => agenticBoundary(item as unknown as Record<string, unknown>)),
+    relationships: body.relationships.map(item => relationship(agenticRelationshipType(item as unknown as Record<string, unknown>), item.from, item.to, item.label, item.technology, item.description)),
   })
 }
-export function projectReferenceC4(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceC4(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   if (family !== 'c4' || !reply.accepted) return undefined
   const data = reply.snapshot?.data
   if (!Array.isArray(data?.getC4ShapeArray) || !Array.isArray(data.getBoundaries) || !Array.isArray(data.getRels)) return undefined
@@ -63,17 +63,17 @@ const SCOPE = [
   'ordered relationship writes: effective endpoints, labels, technology, description, marker sides and direction',
   'variant/title, styles/config, tags/links, generated IDs and RelIndex omitted; reference variant is committed last',
 ] as const
-const operationProjection = (size: number): NativeOperationProjection => ({ scope: SCOPE, operations: [], sourceEvents: size, selectedSourceEvents: 0, unmapped: {}, unmappedOperands: {} })
+const operationProjection = (size: number): OperationProjection => ({ scope: SCOPE, operations: [], sourceEvents: size, selectedSourceEvents: 0, unmapped: {}, unmappedOperands: {} })
 const operands = (kind: string, value: Json): Json[] => [kind, value]
 
-export function projectNativeC4Operations(events: readonly ParserObservation[]): NativeOperationProjection {
+export function projectAgenticC4Operations(events: readonly ParserObservation[]): OperationProjection {
   const result = operationProjection(events.length)
   for (const event of events) {
     const item = row(event.value)
-    if (event.kind === 'add-element') result.operations.push(operands('element', nativeElement(item)))
-    else if (event.kind === 'open-boundary') result.operations.push(operands('open-boundary', nativeBoundary(item)))
+    if (event.kind === 'add-element') result.operations.push(operands('element', agenticElement(item)))
+    else if (event.kind === 'open-boundary') result.operations.push(operands('open-boundary', agenticBoundary(item)))
     else if (event.kind === 'close-boundary') result.operations.push(['close-boundary', text(item.id)])
-    else if (event.kind === 'add-relationship') result.operations.push(operands('relationship', relationship(nativeRelationshipType(item), item.from, item.to, item.label, item.technology, item.description)))
+    else if (event.kind === 'add-relationship') result.operations.push(operands('relationship', relationship(agenticRelationshipType(item), item.from, item.to, item.label, item.technology, item.description)))
     else { result.unmapped[event.kind] = (result.unmapped[event.kind] ?? 0) + 1; continue }
     result.selectedSourceEvents++
   }
@@ -81,7 +81,7 @@ export function projectNativeC4Operations(events: readonly ParserObservation[]):
 }
 
 /** Optional named yy operands are single-key objects in arbitrary slots. This
- * table follows the reference DB signatures rather than native argument code. */
+ * table follows the reference DB signatures rather than Agentic argument code. */
 function optionalFields(values: unknown[], names: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
   values.forEach((value, index) => {
@@ -91,7 +91,7 @@ function optionalFields(values: unknown[], names: string[]): Record<string, unkn
   })
   return fields
 }
-export function projectReferenceC4Operations(reply: GrammarReferenceReply): NativeOperationProjection | undefined {
+export function projectReferenceC4Operations(reply: GrammarReferenceReply): OperationProjection | undefined {
   if (reply.actions.status !== 'available') return undefined
   const result = operationProjection(reply.actions.value.length), parents: string[] = []
   for (const action of reply.actions.value) {

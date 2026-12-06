@@ -3,19 +3,19 @@ import type { QuadrantChart, QuadrantPointStyle } from '../../src/quadrant/types
 import type { RadarChart } from '../../src/radar/types.ts'
 import type { SankeyDiagram } from '../../src/sankey/types.ts'
 import type { XYChart, XYAxis } from '../../src/xychart/types.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 const record = (value: unknown): Record<string, unknown> | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 const text = (value: unknown): string => typeof value === 'string' ? value : ''
 const argumentText = (value: unknown): string => typeof value === 'string' ? value : text(record(value)?.text)
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
 
 function sectionsByLabel(entries: Array<[string, number]>): Json {
   return entries.sort((a, b) => a[0].localeCompare(b[0]))
 }
 
-function nativeStyle(style: QuadrantPointStyle | undefined): Json {
+function agenticStyle(style: QuadrantPointStyle | undefined): Json {
   return {
     ...(style?.radius !== undefined ? { radius: style.radius } : {}),
     ...(style?.color !== undefined ? { color: style.color } : {}),
@@ -50,7 +50,7 @@ function referenceStyle(value: unknown): Json {
   return style
 }
 
-function nativeXYAxis(axis: XYAxis): Json {
+function agenticXYAxis(axis: XYAxis): Json {
   return {
     title: axis.title ?? '',
     categories: axis.categories ?? null,
@@ -59,13 +59,13 @@ function nativeXYAxis(axis: XYAxis): Json {
   }
 }
 
-/** Independent native RESULT projections. Nothing here emits parser actions or
- * reconstructs a native token/yy stream. Optional absent text normalizes to the
+/** Independent Agentic RESULT projections. Nothing here emits parser actions or
+ * reconstructs a token/yy stream. Optional absent text normalizes to the
  * reference DB's empty string, and absent max/point labels normalize to null.
  * Renderer geometry, default paint, frontmatter config, and accessibility are
  * outside this declared field scope.
  */
-export function projectNativeNumeric(family: string, model: unknown): NativeSemanticProjection | undefined {
+export function projectAgenticNumeric(family: string, model: unknown): SemanticProjection | undefined {
   if (!record(model)) return undefined
   switch (family) {
     case 'pie': {
@@ -83,8 +83,8 @@ export function projectNativeNumeric(family: string, model: unknown): NativeSema
         xAxis: chart.xAxis ? { near: chart.xAxis.near, far: chart.xAxis.far ?? '' } : null,
         yAxis: chart.yAxis ? { near: chart.yAxis.near, far: chart.yAxis.far ?? '' } : null,
         quadrants: Array.from({ length: 4 }, (_, index) => chart.quadrants[index] ?? ''),
-        points: chart.points.map(point => ({ label: point.label, x: point.x, y: point.y, className: point.className ?? '', style: nativeStyle(point.style) })),
-        classDefs: Object.fromEntries(Object.entries(chart.classDefs).map(([name, style]) => [name, nativeStyle(style)])),
+        points: chart.points.map(point => ({ label: point.label, x: point.x, y: point.y, className: point.className ?? '', style: agenticStyle(point.style) })),
+        classDefs: Object.fromEntries(Object.entries(chart.classDefs).map(([name, style]) => [name, agenticStyle(style)])),
       })
     }
     case 'radar': {
@@ -108,8 +108,8 @@ export function projectNativeNumeric(family: string, model: unknown): NativeSema
       return projection({
         title: chart.title ?? '',
         headerOrientation: chart.headerOrientation ?? null,
-        xAxis: nativeXYAxis(chart.xAxis),
-        yAxis: nativeXYAxis(chart.yAxis),
+        xAxis: agenticXYAxis(chart.xAxis),
+        yAxis: agenticXYAxis(chart.yAxis),
         series: chart.series.map(series => ({ type: series.type, label: series.label ?? '', values: series.data, pointLabels: series.data.map((_, index) => series.pointLabels?.[index] ?? '') })),
       })
     }
@@ -117,7 +117,7 @@ export function projectNativeNumeric(family: string, model: unknown): NativeSema
   }
 }
 
-function referenceQuadrant(reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+function referenceQuadrant(reply: GrammarReferenceReply): SemanticProjection | undefined {
   if (reply.actions.status !== 'available') return undefined
   let xAxis: { near: string; far: string } | null = null
   let yAxis: { near: string; far: string } | null = null
@@ -137,7 +137,7 @@ function referenceQuadrant(reply: GrammarReferenceReply): NativeSemanticProjecti
   return projection({ title: text(reply.snapshot?.data.getDiagramTitle), xAxis, yAxis, quadrants, points, classDefs: { ...classDefs } })
 }
 
-function referenceXY(reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+function referenceXY(reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = record(reply.snapshot?.data.getXYChartData)
   if (!data || reply.actions.status !== 'available') return undefined
   let orientation: Json = null
@@ -170,7 +170,7 @@ function referenceXY(reply: GrammarReferenceReply): NativeSemanticProjection | u
  * arguments. Quadrant's getter contains layout, so logical labels, normalized
  * data coordinates and authored class/style fields use its real yy calls.
  */
-export function projectReferenceNumeric(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceNumeric(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   if (!reply.accepted) return undefined
   const data = reply.snapshot?.data
   switch (family) {

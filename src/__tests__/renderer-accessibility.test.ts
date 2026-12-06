@@ -14,7 +14,7 @@ import { startUpstreamMermaid, type UpstreamDiagram } from './helpers/upstream-m
 import { createMermaid } from '../agent/create.ts'
 import { parseEventModeling } from '../eventmodeling/parser.ts'
 import { parseVennDiagram } from '../venn/parser.ts'
-import { parseZenUML } from '../zenuml/native-parser.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
 import { synthesizeFromGraph } from '../agent/index.ts'
 import { parseMindmap } from '../mindmap/parser.ts'
 import { decodeXML } from 'entities'

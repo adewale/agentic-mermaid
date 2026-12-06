@@ -44,7 +44,8 @@ export const WEBSITE_PAYLOAD_BUDGETS: WebsitePayloadBudgets = Object.freeze({
     ]),
   }),
   demo: Object.freeze({
-    // Recorded native layout delivery used 38 requests; allow one more.
+    // Delivery recorded with the removed Native layout backend used 38
+    // requests; allow one more.
     maxRequests: 39,
     // Optional sketch code stays out of the default Timeline delivery graph.
     maxRawBytes: 753_000,

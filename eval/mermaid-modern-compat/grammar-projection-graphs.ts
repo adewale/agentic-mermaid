@@ -3,7 +3,7 @@ import type { MindmapDiagram, MindmapNode } from '../../src/mindmap/types.ts'
 import { normalizeBrTags } from '../../src/multiline-utils.ts'
 import { projectEntityMarkers } from '../../src/shared/mermaid-entity-display.ts'
 import type { MermaidGraph, MermaidSubgraph } from '../../src/types.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 const row = (value: unknown): Record<string, unknown> => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
@@ -15,7 +15,7 @@ const keyed = (value: unknown): Array<[string, Record<string, unknown>]> =>
     .filter(Array.isArray)
     .map(entry => [text(entry[0]), row(entry[1])])
 const byId = <T extends { id: string }>(items: T[]): T[] => items.sort((a, b) => a.id.localeCompare(b.id))
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
 const direction = (value: unknown): string => (value === 'TD' ? 'TB' : text(value) || 'TB')
 const classes = (value: unknown): string[] => (Array.isArray(value) ? value.map(text) : text(value).split(/\s+/)).filter(name => name && name !== 'default')
 
@@ -44,14 +44,14 @@ const shape = (value: unknown): string =>
   )[text(value)] ??
   (text(value) || 'rectangle')
 
-function nativeGroups(groups: MermaidSubgraph[], parent = ''): Json[] {
-  return groups.flatMap(group => [{ id: group.id, parent, label: group.label, members: [...group.nodeIds].sort(), direction: group.direction ? direction(group.direction) : '' }, ...nativeGroups(group.children, group.id)])
+function agenticGroups(groups: MermaidSubgraph[], parent = ''): Json[] {
+  return groups.flatMap(group => [{ id: group.id, parent, label: group.label, members: [...group.nodeIds].sort(), direction: group.direction ? direction(group.direction) : '' }, ...agenticGroups(group.children, group.id)])
 }
 
-function nativeNamespaces(namespaces: ClassNamespace[], parent = ''): Json[] {
+function agenticNamespaces(namespaces: ClassNamespace[], parent = ''): Json[] {
   return namespaces.flatMap(namespace => {
     const id = parent ? `${parent}.${namespace.name}` : namespace.name
-    return [{ id, parent, label: namespace.label ?? '', members: [...namespace.classIds].sort() }, ...nativeNamespaces(namespace.children, id)]
+    return [{ id, parent, label: namespace.label ?? '', members: [...namespace.classIds].sort() }, ...agenticNamespaces(namespace.children, id)]
   })
 }
 
@@ -61,7 +61,7 @@ const attributeText = (member: ClassMember): string => {
   const value = (member.sourceText ?? member.name).replace(/^[+\-#~]/, '').trim()
   return member.isStatic || member.isAbstract ? value.replace(/[$*]$/, '') : value
 }
-const nativeMember = (member: ClassMember, method: boolean): Json => ({
+const agenticMember = (member: ClassMember, method: boolean): Json => ({
   visibility: member.visibility,
   static: member.isStatic === true,
   abstract: member.isAbstract === true,
@@ -72,7 +72,7 @@ const referenceMember = (member: unknown, method: boolean): Json => {
   return { visibility: text(value.visibility), static: value.classifier === '$', abstract: value.classifier === '*', ...(method ? { name: text(value.id), parameters: text(value.parameters), returnType: text(value.returnType) } : { text: text(value.id) }) }
 }
 
-function nativeState(graph: MermaidGraph): NativeSemanticProjection {
+function agenticState(graph: MermaidGraph): SemanticProjection {
   const parents = new Map<string, string>()
   const visit = (groups: MermaidSubgraph[]): void => {
     for (const group of groups) {
@@ -109,7 +109,7 @@ function nativeState(graph: MermaidGraph): NativeSemanticProjection {
 }
 
 /** State text as it displays: upstream keeps entity codes as markers
- * (`ﬂ°°35¶ß`), which State's native reading has already decoded. */
+ * (`ﬂ°°35¶ß`), which State's Agentic reading has already decoded. */
 const stateLabel = (value: unknown): string => {
   const raw = label(value)
   try {
@@ -119,7 +119,7 @@ const stateLabel = (value: unknown): string => {
   }
 }
 
-function referenceState(reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+function referenceState(reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = row(reply.snapshot?.data.getData)
   if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) return undefined
   const nodes = list(data.nodes).map(row),
@@ -184,16 +184,16 @@ function referenceState(reply: GrammarReferenceReply): NativeSemanticProjection 
 /** RESULT projections, not action traces. Map/group dictionaries are sorted;
  * relationship and transition order is retained. Defaults, empty optional text
  * and legacy aliases normalize explicitly. State notes/paint and default theme
- * metadata are outside the declared scope; native events still retain them.
+ * metadata are outside the declared scope; Agentic events still retain them.
  */
-export function projectNativeGraphs(family: string, model: unknown): NativeSemanticProjection | undefined {
-  if (family === 'state') return nativeState(model as MermaidGraph)
+export function projectAgenticGraphs(family: string, model: unknown): SemanticProjection | undefined {
+  if (family === 'state') return agenticState(model as MermaidGraph)
   if (family === 'flowchart') {
     const graph = model as MermaidGraph
     return projection({
       direction: direction(graph.direction),
       nodes: byId([...graph.nodes.values()].map(node => ({ id: node.id, label: node.label, shape: shape(node.semanticShape ?? node.shape), classes: classes(graph.classAssignments.get(node.id)) }))),
-      groups: nativeGroups(graph.subgraphs).sort((a, b) => text(row(a).id).localeCompare(text(row(b).id))),
+      groups: agenticGroups(graph.subgraphs).sort((a, b) => text(row(a).id).localeCompare(text(row(b).id))),
       edges: graph.edges.map(edge => ({ from: edge.source, to: edge.target, id: edge.id ?? '', label: edge.label ?? '', stroke: edge.style, startMarker: edge.hasArrowStart ? (edge.startMarker ?? 'arrow') : 'none', endMarker: edge.hasArrowEnd ? (edge.endMarker ?? 'arrow') : 'none', length: edge.length ?? 1 })),
     })
   }
@@ -207,14 +207,14 @@ export function projectNativeGraphs(family: string, model: unknown): NativeSeman
           id: node.id,
           label: node.label,
           annotations: node.annotation ? [node.annotation] : [],
-          attributes: node.attributes.map(member => nativeMember(member, false)),
-          methods: node.methods.map(member => nativeMember(member, true)),
+          attributes: node.attributes.map(member => agenticMember(member, false)),
+          methods: node.methods.map(member => agenticMember(member, true)),
           classes: classes(node.className),
           href: node.href ?? '',
           tooltip: node.tooltip ?? '',
         })),
       ),
-      namespaces: nativeNamespaces(diagram.namespaces).sort((a, b) => text(row(a).id).localeCompare(text(row(b).id))),
+      namespaces: agenticNamespaces(diagram.namespaces).sort((a, b) => text(row(a).id).localeCompare(text(row(b).id))),
       relationships: diagram.relationships.map(relation => ({
         from: relation.from,
         to: relation.to,
@@ -244,7 +244,7 @@ export function projectNativeGraphs(family: string, model: unknown): NativeSeman
   return undefined
 }
 
-export function projectReferenceGraphs(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceGraphs(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   if (!reply.accepted || !reply.snapshot) return undefined
   const data = reply.snapshot.data
   if (family === 'state') return referenceState(reply)

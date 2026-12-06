@@ -56,7 +56,7 @@ try {
       if (job.engine === 'agentic' && !result.ok) return { accepted: false, error: result.error.map(entry => entry.message).join('; '), timing }
       if (!project) return { accepted: true, timing }
       const model = job.engine === 'agentic' ? result.value.body : result
-      if (!model || job.engine === 'agentic' && model.kind !== family) return { accepted: true, unavailable: 'Public parser did not expose the requested native model', timing }
+      if (!model || job.engine === 'agentic' && model.kind !== family) return { accepted: true, unavailable: 'Public parser did not expose the requested built-in model', timing }
       try { return { accepted: true, view: publicDatabaseView(job.engine, model, family), timing } } catch (caught) { return { accepted: true, unavailable: `Public model projection unavailable: ${message(caught)}`, timing } }
     }
   }

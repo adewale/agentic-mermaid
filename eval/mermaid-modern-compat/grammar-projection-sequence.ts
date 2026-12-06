@@ -2,7 +2,7 @@ import { normalizeBrTags } from '../../src/multiline-utils.ts'
 import { getSequenceBlockBoundaries, getSequenceBlockScope } from '../../src/sequence/parser.ts'
 import type { SequenceDiagram } from '../../src/sequence/types.ts'
 import { REFERENCE_SEQUENCE_SIGNALS as SIGNALS } from './grammar-sequence-kinds.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 const row = (value: unknown): Record<string, unknown> => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
@@ -16,18 +16,18 @@ const dictionary = (value: unknown): Json =>
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, item]) => [key, text(item)]),
   )
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
 
 const OPEN: Record<number, string> = { 10: 'loop', 12: 'alt', 15: 'opt', 19: 'par', 22: 'rect', 27: 'critical', 30: 'break', 32: 'par_over' }
 const CLOSE = new Set([11, 14, 16, 21, 23, 29, 31])
 const DIVIDER = new Set([13, 20, 28])
 
-/** Native RESULT semantics, not reconstructed native actions. Opening-order
+/** Agentic RESULT semantics, not reconstructed parser actions. Opening-order
  * block ids normalize the engines' different storage orders. Messages, notes,
  * actor/box order and boundary positions stay ordered. Pixel/color/default
  * wrap settings and autonumber display policy are outside this field scope.
  */
-export function projectNativeSequence(family: string, model: unknown): NativeSemanticProjection | undefined {
+export function projectAgenticSequence(family: string, model: unknown): SemanticProjection | undefined {
   if (family !== 'sequence') return undefined
   const diagram = model as SequenceDiagram
   const opening = (getSequenceBlockBoundaries(diagram) ?? []).filter(boundary => boundary.kind === 'open').map(boundary => boundary.blockIndex)
@@ -72,7 +72,7 @@ export function projectNativeSequence(family: string, model: unknown): NativeSem
   })
 }
 
-export function projectReferenceSequence(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceSequence(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   if (family !== 'sequence' || !reply.accepted || !reply.snapshot) return undefined
   const data = reply.snapshot.data
   if (!Array.isArray(data.getActors) || !Array.isArray(data.getMessages) || !Array.isArray(data.getActorKeys)) return undefined

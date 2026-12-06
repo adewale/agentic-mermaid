@@ -9,7 +9,7 @@ import { observeParserMutation, observeParserStatement, type ParserObservation, 
 import { parseWardleyBody } from '../wardley/body.ts'
 import { parseCynefin } from '../cynefin/parser.ts'
 import { parseVennDiagram } from '../venn/parser.ts'
-import { parseZenUML } from '../zenuml/native-parser.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
 
 test('structured statement observations preserve authored controls without giving callbacks parser ownership', () => {
   const events: ParserObservation[] = []

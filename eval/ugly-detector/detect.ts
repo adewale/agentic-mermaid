@@ -347,7 +347,7 @@ export function detectPngWarnings(warnings: readonly PngRasterWarning[]): Findin
 /** The terminal cell certification a terminal render issued
  * (src/ascii/terminal-certification.ts), read as findings: every issue of a
  * proof that did not pass is hard, failed or unverified, since every
- * built-in family draws a native cell document the proof covers. A text cell
+ * built-in family draws its cell document directly and the proof covers it. A text cell
  * the proof finds changed or omitted in an element that the glyph-grid check
  * already reports corrupted or crossed (`ascii-label-corrupted`,
  * `ascii-edge-through-node`) is not counted twice. */
@@ -403,7 +403,7 @@ export function detectAscii(ascii: string, regions: AsciiRegion[], options: { us
   const lineGlyphs = options.useAscii ? ASCII_LINE_GLYPHS : UNICODE_LINE_GLYPHS
   for (const r of regions) {
     if (r.kind !== 'node') continue
-    // Native bounds may describe a whole card or repeated/disjoint text. Check
+    // Family region bounds may describe a whole card or repeated/disjoint text. Check
     // emitted label coordinates directly: borders within a card are expected,
     // and literal punctuation is text. This also catches non-line corruption.
     if (r.ownedCellSpans !== undefined) {

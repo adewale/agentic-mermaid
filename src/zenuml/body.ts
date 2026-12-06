@@ -3,8 +3,8 @@ import { appendGrammarAccessibilityLines } from '../shared/accessibility-directi
 import { accessibilityDescriptionText, accessibilityTitleText } from '../agent/accessibility-envelope.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { unknownOpMessage } from '../agent/mutation-ops.ts'
-import { parseZenUML, zenNameSource } from './native-parser.ts'
-import type { ZenUMLAssignment, ZenUMLBody, ZenUMLMutationOp, ZenUMLStatement } from './native-types.ts'
+import { parseZenUML, zenNameSource } from './parser.ts'
+import type { ZenUMLAssignment, ZenUMLBody, ZenUMLMutationOp, ZenUMLStatement } from './types.ts'
 
 export function walkZenUML(statements: readonly ZenUMLStatement[], visit: (statement: ZenUMLStatement, siblings: ZenUMLStatement[]) => void): void {
   for (const statement of statements) {

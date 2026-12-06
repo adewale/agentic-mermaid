@@ -1,5 +1,5 @@
-import { parseZenUML } from '../zenuml/native-parser.ts'
-import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
+import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import { renderSequenceDiagramTerminal } from './sequence.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 

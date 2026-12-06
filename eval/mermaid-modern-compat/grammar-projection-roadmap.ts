@@ -1,6 +1,6 @@
 import { projectEntityMarkers } from '../../src/shared/mermaid-entity-display.ts'
-import { projectNativeGraphs, projectReferenceGraphs } from './grammar-native-graphs.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import { projectAgenticGraphs, projectReferenceGraphs } from './grammar-projection-graphs.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 type Row = Record<string, any>
@@ -9,8 +9,8 @@ const list = (value: unknown): any[] => (Array.isArray(value) ? value : [])
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const values = (value: unknown): Row[] => list(value).map(pair => row(pair[1]))
 const byId = (nodes: Row[]): Row[] => [...nodes].sort((a, b) => text(a.id).localeCompare(text(b.id)))
-const projection = (value: Row): NativeSemanticProjection => ({ fields: Object.keys(value), value: JSON.parse(JSON.stringify(value)) as Json })
-const nativeCommon = (body: Row): Row => ({ title: body.title ?? '', accTitle: body.accessibilityTitle ?? '', accDescription: body.accessibilityDescription ?? '' })
+const projection = (value: Row): SemanticProjection => ({ fields: Object.keys(value), value: JSON.parse(JSON.stringify(value)) as Json })
+const commonAgentic = (body: Row): Row => ({ title: body.title ?? '', accTitle: body.accessibilityTitle ?? '', accDescription: body.accessibilityDescription ?? '' })
 const referenceCommon = (data: Row): Row => ({ title: data.getDiagramTitle ?? '', accTitle: data.getAccTitle ?? '', accDescription: data.getAccDescription ?? '' })
 const decoded = (value: unknown): string => projectEntityMarkers(text(value))
 function treeNodes(nodes: Row[]): Row[] {
@@ -52,9 +52,9 @@ const domains = (items: Row[]): Row[] => [...items].sort((a, b) => text(a.name).
 
 /** Independent returned-model scopes. No parser events or expected specimens
  * are invented here; unsupported upstream getters leave comparison unavailable. */
-export function projectNativeRoadmap(family: string, model: unknown): NativeSemanticProjection | undefined {
+export function projectAgenticRoadmap(family: string, model: unknown): SemanticProjection | undefined {
   const body = row(model),
-    common = nativeCommon(body)
+    common = commonAgentic(body)
   switch (family) {
     case 'treeview':
       return projection({ ...common, nodes: treeNodes(body.nodes) })
@@ -79,9 +79,9 @@ export function projectNativeRoadmap(family: string, model: unknown): NativeSema
     case 'railroad':
       return projection({ ...common, rules: body.rules })
     case 'swimlane':
-      return projectNativeGraphs('flowchart', body.graph)
+      return projectAgenticGraphs('flowchart', body.graph)
     case 'agentflow': {
-      const graph = projectNativeGraphs('flowchart', body.graph)
+      const graph = projectAgenticGraphs('flowchart', body.graph)
       if (!graph) return undefined
       return projection({ ...agentflowTopology(graph.value), roles: [...body.roles].sort(([a]: string[], [b]: string[]) => a!.localeCompare(b!)), metadata: agentflowMetadata([...body.metadata]), connectors: [...body.connectors].sort() })
     }
@@ -89,7 +89,7 @@ export function projectNativeRoadmap(family: string, model: unknown): NativeSema
       return undefined
   }
 }
-export function projectReferenceRoadmap(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceRoadmap(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = row(reply.snapshot?.data),
     common = referenceCommon(data)
   switch (family) {

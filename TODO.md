@@ -312,7 +312,13 @@ gone from code and current docs. Dated documents may keep old words.
   `'native-scene'`/`'native-sequence-scene'`, the `performance-observer.v1`
   labels `native-drawing`/`no-native-producer` and detail `native`, the public
   `FamilyOperations.bodyAccessibility` result `syntax: 'native'`, and policy
-  JSON `agenticStatus: 'native'`. Each needs a versioned change.
+  JSON `agenticStatus: 'native'`. Each needs a versioned change. Repository
+  keys also keep the word: the nine `eval/layout-compare/fixtures/*-native.mmd`
+  fixtures (read by goldens and `layout-geometry-baseline.json`), benchmark case
+  ids compared across revisions (`native-family:*`,
+  `scene:native-snapshot-points300`, `nativeAdmission`,
+  `native-structured-model`), and the `nativeSemantic` key shared with the
+  trident module. Rename each together with its readers.
 - [ ] **TRANS-3 — "Stable" family files are not a maturity level** (`todo`).
   `src/agent/stable-family-*.ts` and the browser generator's six "stable" ids
   name a group of families with the maturity word `stable`, but the metadata

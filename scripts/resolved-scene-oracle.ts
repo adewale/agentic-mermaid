@@ -60,7 +60,7 @@ function marked(spec: Spec): { svg: string; marked: string; family: string; doc:
   const tags = scanSvgStartTags(svg)
   let marked = svg
   // Annotate the actual emitted tags without adding ancestor groups or changing
-  // backend policy (which can itself affect native style/layout projection).
+  // backend policy (which can itself affect style/layout projection).
   for (let i = tags.length - 1; i >= 0; i--) {
     const owner = capture.owners![i]!
     if (owner < 0) continue

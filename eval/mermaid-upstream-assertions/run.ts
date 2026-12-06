@@ -53,7 +53,7 @@ for (const mode of ['reference', 'candidate']) {
 const report = assertionReport(upstream, specs, join(out, 'candidate-vitest.json'), join(out, 'reference-vitest.json'), join(out, 'candidate-audit.jsonl'), join(out, 'reference-audit.jsonl'))
 const candidateHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
 const candidateStatus = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout
-const result = { pin: policy.pin, versions, candidate: { baseCommit: candidateHead, workingTreeModified: Boolean(candidateStatus.trim()), nativeEntry: process.env.AM_ASSERT_NATIVE_ENTRY ?? 'working tree' }, nodeVersion: spawnSync('node', ['--version'], { encoding: 'utf8' }).stdout.trim(), generatedAt: new Date().toISOString(), ...report }
+const result = { pin: policy.pin, versions, candidate: { baseCommit: candidateHead, workingTreeModified: Boolean(candidateStatus.trim()), agenticEntry: process.env.AM_ASSERT_AGENTIC_ENTRY ?? 'working tree' }, nodeVersion: spawnSync('node', ['--version'], { encoding: 'utf8' }).stdout.trim(), generatedAt: new Date().toISOString(), ...report }
 writeFileSync(join(out, 'report.json'), JSON.stringify(result, null, 2) + '\n')
 writeFileSync(join(out, 'report.md'), reportMarkdown(report))
 console.log(JSON.stringify({ report: join(out, 'report.json'), ...report.totals }, null, 2))

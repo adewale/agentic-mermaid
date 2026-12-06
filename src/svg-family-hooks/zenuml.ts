@@ -1,7 +1,7 @@
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { frontmatterTitle, preservedMermaidFamilyText } from '../mermaid-source.ts'
-import { parseZenUML, zenUMLStatementEnds } from '../zenuml/native-parser.ts'
-import { layoutZenUML, lowerZenUMLScene } from '../zenuml/native-render.ts'
+import { parseZenUML, zenUMLStatementEnds } from '../zenuml/parser.ts'
+import { layoutZenUML, lowerZenUMLScene } from '../zenuml/render.ts'
 import { projectZenUMLPositioned } from '../positioned-views/zenuml.ts'
 
 export const ZENUML_SVG_HOOKS = {

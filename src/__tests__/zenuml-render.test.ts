@@ -11,8 +11,8 @@ import { validateSceneDoc } from '../scene/scene-validation.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import type { RenderOptions } from '../types.ts'
 import { colorPixelCountInRaster, redPixel, renderSvgPixels } from './helpers/raster.ts'
-import { parseZenUML } from '../zenuml/native-parser.ts'
-import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
+import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
 
 const checkout = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')

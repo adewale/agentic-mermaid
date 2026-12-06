@@ -1,7 +1,7 @@
 import { fromEntityMarkers } from '../../src/shared/mermaid-entities.ts'
 import type { ParserObservation } from '../../src/shared/parser-observation.ts'
-import type { NativeOperationProjection } from './grammar-native-operations.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { OperationProjection } from './grammar-operations.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 type Row = Record<string, unknown>
@@ -11,8 +11,8 @@ const rows = (value: unknown): Row[] => list(value).map(row)
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const strings = (value: unknown): string[] => list(value).map(text)
 const pairs = (value: unknown): Row[] => list(value).map(pair => row(list(pair)[1]))
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
-const commonNative = (model: Row) => ({ title: text(model.title), accTitle: text(model.accessibilityTitle), accDescription: text(model.accessibilityDescription) })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
+const commonAgentic = (model: Row) => ({ title: text(model.title), accTitle: text(model.accessibilityTitle), accDescription: text(model.accessibilityDescription) })
 const commonReference = (data: Row) => ({ title: text(data.getDiagramTitle), accTitle: text(data.getAccTitle), accDescription: text(data.getAccDescription) })
 // Requirement DB maps are keyed collections; snapshot serialization sorts the
 // reference keys. Compare their final values by identity. Actual author order
@@ -53,7 +53,7 @@ function kanbanNode(node: Row, parent: string | null, column: boolean, metadata:
 }
 /** Identity spellings are implementation details only when allocation evidence
  * proves they were generated. Authored generated-looking IDs remain semantic. */
-function blockSemantic(root: Row, edges: readonly Row[], generated: (node: Row) => boolean): NativeSemanticProjection {
+function blockSemantic(root: Row, edges: readonly Row[], generated: (node: Row) => boolean): SemanticProjection {
   const nodes: Json[] = [],
     ids = new Map<string, string>()
   const visit = (node: Row, parent: string, path: string): void => {
@@ -103,17 +103,17 @@ function blockOperandRows(items: unknown): Row[] {
 }
 
 /** Independent returned-model projections, never used as write observations. */
-export function projectNativeStable(family: string, model: unknown, events: readonly ParserObservation[] = []): NativeSemanticProjection | undefined {
+export function projectAgenticStable(family: string, model: unknown, events: readonly ParserObservation[] = []): SemanticProjection | undefined {
   const body = row(model)
   switch (family) {
     case 'packet':
-      return projection({ ...commonNative(body), bits: bits(rows(body.fields)) })
+      return projection({ ...commonAgentic(body), bits: bits(rows(body.fields)) })
     case 'kanban':
       return projection({ nodes: rows(body.columns).flatMap(column => [kanbanNode(column, null, true, row(column.metadata)), ...rows(column.tasks).map(task => kanbanNode(task, text(column.sourceId), false, row(task.metadata)))]) })
     case 'requirement':
-      return projection({ ...commonNative(body), direction: text(body.direction), requirements: byName(rows(body.requirements)).map(requirement), elements: byName(rows(body.elements)).map(element), relationships: rows(body.relations).map(relation) })
+      return projection({ ...commonAgentic(body), direction: text(body.direction), requirements: byName(rows(body.requirements)).map(requirement), elements: byName(rows(body.elements)).map(element), relationships: rows(body.relations).map(relation) })
     case 'treemap':
-      return projection({ ...commonNative(body), nodes: hierarchy(rows(body.nodes)) })
+      return projection({ ...commonAgentic(body), nodes: hierarchy(rows(body.nodes)) })
     case 'ishikawa':
       return projection({ nodes: hierarchy(rows(body.nodes)) })
     case 'block': {
@@ -124,7 +124,7 @@ export function projectNativeStable(family: string, model: unknown, events: read
       return undefined
   }
 }
-export function projectReferenceStable(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceStable(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = reply.snapshot?.data
   if (!data) return undefined
   switch (family) {
@@ -174,11 +174,11 @@ const SCOPES: Record<string, readonly string[]> = {
   ishikawa: ['ordered effect and cause inserts: label and parent derived from recorded indent operands; generated IDs omitted'],
   block: ['ordered column writes, first non-space child attachments and directed edges; actual nested setHierarchy operand arrays expanded in declaration order; composite ID spellings normalized by attachment order with parent/endpoint bindings retained; styles and generated spaces omitted'],
 }
-function operationProjection(family: string, size: number): NativeOperationProjection | undefined {
+function operationProjection(family: string, size: number): OperationProjection | undefined {
   const scope = SCOPES[family]
   return scope ? { scope, operations: [], sourceEvents: size, selectedSourceEvents: 0, unmapped: {}, unmappedOperands: {} } : undefined
 }
-function account(out: NativeOperationProjection, kind: string, selected: boolean): void {
+function account(out: OperationProjection, kind: string, selected: boolean): void {
   if (selected) out.selectedSourceEvents++
   else out.unmapped[kind] = (out.unmapped[kind] ?? 0) + 1
 }
@@ -188,8 +188,8 @@ function nodeWrite(value: Row, parent: Json): Json {
 const blockAttachment = (node: Row, parent: unknown): Json => ['block', blockText(node.id), parent === 'root' ? '' : blockText(parent), text(node.type), blockText(node.label), Number(node.widthInColumns ?? 1), strings(node.directions)]
 const FIELD_WRITES = new Set(['setNewReqId', 'setNewReqText', 'setNewReqRisk', 'setNewReqVerifyMethod', 'setNewElementType', 'setNewElementDocRef', 'setDirection'])
 
-/** Only actual emitted native mutation events enter this adapter. */
-export function projectNativeStableOperations(family: string, events: readonly ParserObservation[]): NativeOperationProjection | undefined {
+/** Only actual emitted Agentic mutation events enter this adapter. */
+export function projectAgenticStableOperations(family: string, events: readonly ParserObservation[]): OperationProjection | undefined {
   const out = operationProjection(family, events.length)
   if (!out) return undefined
   const ids = new Map<string, number>()
@@ -236,7 +236,7 @@ export function projectNativeStableOperations(family: string, events: readonly P
 
 /** Only call-time reference operands enter this adapter. Batch expansion does
  * not use the returned DB or fabricate hypothetical upstream method calls. */
-export function projectReferenceStableOperations(family: string, reply: GrammarReferenceReply): NativeOperationProjection | undefined {
+export function projectReferenceStableOperations(family: string, reply: GrammarReferenceReply): OperationProjection | undefined {
   if (reply.actions.status !== 'available') return undefined
   const out = operationProjection(family, reply.actions.value.length)
   if (!out) return undefined

@@ -8,8 +8,8 @@ import { TREEVIEW_SOURCE_HOOKS, TREEVIEW_MUTATION_HOOKS } from './treeview-body.
 import { SWIMLANE_SOURCE_HOOKS, SWIMLANE_MUTATION_HOOKS } from './swimlane-body.ts'
 import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
 import { EVENTMODELING_SOURCE_HOOKS } from './eventmodeling-body.ts'
-import { mutateZenUML } from '../zenuml/native-body.ts'
-import type { ZenUMLMutationOp } from '../zenuml/native-types.ts'
+import { mutateZenUML } from '../zenuml/body.ts'
+import type { ZenUMLMutationOp } from '../zenuml/types.ts'
 import { mutateEventModeling } from '../eventmodeling/body.ts'
 // Complete SDK hooks compose the shared source operations with mutation.
 // Private source-only workers import families-source-hooks.ts directly.

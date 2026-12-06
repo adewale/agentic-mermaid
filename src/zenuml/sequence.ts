@@ -2,8 +2,8 @@ import type { Actor, Block, Message, Note, SequenceDiagram } from '../sequence/t
 import { setSequenceBlockBoundaries, setSequenceBlockScope, type SequenceBlockBoundary, type SequenceBlockScope } from '../sequence/parser.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
 import { normalizeMarkdownEmphasis } from '../multiline-utils.ts'
-import { validateZenUML, walkZenUML } from './native-body.ts'
-import type { ZenUMLAssignment, ZenUMLBody, ZenUMLBranch, ZenUMLFragmentType, ZenUMLStatement } from './native-types.ts'
+import { validateZenUML, walkZenUML } from './body.ts'
+import type { ZenUMLAssignment, ZenUMLBody, ZenUMLBranch, ZenUMLFragmentType, ZenUMLStatement } from './types.ts'
 
 const actorTypes: Record<string, Actor['type']> = { actor: 'actor', boundary: 'boundary', control: 'control', entity: 'entity', database: 'database', collections: 'collections', queue: 'queue', participant: 'participant' }
 const literal = (value: string): LabelContent => ({ value, prepared: prepareDisplayText(value, 'literal') })

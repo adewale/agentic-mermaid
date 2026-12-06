@@ -4,7 +4,7 @@ import type { GanttCalendarToken, GanttModel } from '../../src/gantt/types.ts'
 import type { GitGraphDiagram } from '../../src/gitgraph/types.ts'
 import type { JourneyDiagram } from '../../src/journey/types.ts'
 import type { TimelineDiagram } from '../../src/timeline/types.ts'
-import type { GrammarReferenceReply, NativeSemanticProjection } from './grammar-types.ts'
+import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
 type Row = Record<string, unknown>
@@ -13,9 +13,9 @@ const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.map(row) :
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(text) : [])
 const pairs = (value: unknown): Array<[string, unknown]> => (value instanceof Map ? [...value].map(([key, item]) => [String(key), item]) : Array.isArray(value) ? value.filter((entry): entry is [string, unknown] => Array.isArray(entry) && typeof entry[0] === 'string') : [])
-const projection = (value: Record<string, Json>): NativeSemanticProjection => ({ fields: Object.keys(value), value })
+const projection = (value: Record<string, Json>): SemanticProjection => ({ fields: Object.keys(value), value })
 const classes = (value: string | undefined): string[] => (value ?? '').split(/\s+/).filter(name => name && name !== 'default')
-const commonNative = (value: { title?: string; accessibilityTitle?: string; accessibilityDescription?: string }) => ({ title: value.title ?? '', accTitle: value.accessibilityTitle ?? '', accDescription: value.accessibilityDescription ?? '' })
+const commonAgentic = (value: { title?: string; accessibilityTitle?: string; accessibilityDescription?: string }) => ({ title: value.title ?? '', accTitle: value.accessibilityTitle ?? '', accDescription: value.accessibilityDescription ?? '' })
 const commonReference = (data: Record<string, Json>) => ({ title: text(data.getDiagramTitle ?? data['getCommonDb.getDiagramTitle']), accTitle: text(data.getAccTitle ?? data['getCommonDb.getAccTitle']), accDescription: text(data.getAccDescription ?? data['getCommonDb.getAccDescription']) })
 const calendarToken = (token: GanttCalendarToken): string => (token.kind === 'date' ? token.raw : token.kind === 'weekday' ? token.day : 'weekends')
 const calendarName = (value: unknown): string => {
@@ -29,14 +29,14 @@ const expression = (value: string): string => (/^(?:after|until)\s/.test(value.t
  * ordered collections; they never manufacture an upstream yy trace. Generated
  * IDs normalize only where the reference grammar proves they were not authored.
  */
-export function projectNativeLines(family: string, model: unknown): NativeSemanticProjection | undefined {
+export function projectAgenticLines(family: string, model: unknown): SemanticProjection | undefined {
   if (!model || typeof model !== 'object') return undefined
   switch (family) {
     case 'architecture': {
       const diagram = model as ArchitectureDiagram
       if (!Array.isArray(diagram.services) || !Array.isArray(diagram.groups)) return undefined
       return projection({
-        ...commonNative(diagram),
+        ...commonAgentic(diagram),
         groups: diagram.groups.map(group => ({ id: group.id, label: group.label, icon: group.icon ?? '', parent: group.parentId ?? null })),
         services: diagram.services.map(service => ({ id: service.id, label: service.label, icon: service.icon ?? '', parent: service.parentId ?? null })),
         junctions: diagram.junctions.map(junction => ({ id: junction.id, parent: junction.parentId ?? null })),
@@ -47,7 +47,7 @@ export function projectNativeLines(family: string, model: unknown): NativeSemant
       const diagram = model as ErDiagram
       if (!Array.isArray(diagram.entities) || !Array.isArray(diagram.relationships)) return undefined
       return projection({
-        ...commonNative(diagram),
+        ...commonAgentic(diagram),
         entities: diagram.entities.map(entity => ({ id: entity.id, label: entity.label, parent: entity.groupId ?? null, classes: classes(entity.className), attributes: entity.attributes.map(attribute => ({ type: attribute.type, name: attribute.name, keys: attribute.keys, comment: attribute.comment ?? '' })) })),
         groups: diagram.groups.map(group => ({ id: group.id, label: group.label, parent: group.parentId ?? null, members: group.entityIds })),
         relationships: diagram.relationships.map(relation => ({ from: relation.entity1, to: relation.entity2, markerStart: relation.cardinality1, markerEnd: relation.cardinality2, label: relation.label, identifying: relation.identifying })),
@@ -78,17 +78,17 @@ export function projectNativeLines(family: string, model: unknown): NativeSemant
       })
     }
     case 'gitgraph':
-      return nativeGit(model as GitGraphDiagram)
+      return agenticGit(model as GitGraphDiagram)
     case 'journey': {
       const diagram = model as JourneyDiagram
       if (!Array.isArray(diagram.sections)) return undefined
-      return projection({ ...commonNative(diagram), sections: diagram.sections.filter(section => section.label !== undefined || section.tasks.length).map(section => ({ label: section.label ?? '', tasks: section.tasks.map(task => ({ label: task.text, score: task.score, actors: task.actors })) })) })
+      return projection({ ...commonAgentic(diagram), sections: diagram.sections.filter(section => section.label !== undefined || section.tasks.length).map(section => ({ label: section.label ?? '', tasks: section.tasks.map(task => ({ label: task.text, score: task.score, actors: task.actors })) })) })
     }
     case 'timeline': {
       const diagram = model as TimelineDiagram
       if (!Array.isArray(diagram.sections)) return undefined
       return projection({
-        ...commonNative(diagram),
+        ...commonAgentic(diagram),
         direction: diagram.direction ?? 'LR',
         sections: diagram.sections.filter(section => section.label !== undefined || section.periods.length).map(section => ({ label: section.label ?? '', periods: section.periods.map(period => ({ label: period.label.trim(), events: period.events.map(event => event.text.trim()) })) })),
       })
@@ -98,7 +98,7 @@ export function projectNativeLines(family: string, model: unknown): NativeSemant
   }
 }
 
-export function projectReferenceLines(family: string, reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+export function projectReferenceLines(family: string, reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = reply.snapshot?.data
   if (!reply.accepted || !data) return undefined
   switch (family) {
@@ -157,7 +157,7 @@ export function projectReferenceLines(family: string, reply: GrammarReferenceRep
   }
 }
 
-function referenceEr(reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+function referenceEr(reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = reply.snapshot!.data
   if (!Array.isArray(data.getEntities) || !Array.isArray(data.getRelationships)) return undefined
   const entities = pairs(data.getEntities)
@@ -225,14 +225,14 @@ function referenceSections(reply: GrammarReferenceReply, collection: 'tasks' | '
   return sections.map(section => ({ label: section.label, [collection]: section.items }))
 }
 
-function nativeGit(diagram: GitGraphDiagram): NativeSemanticProjection | undefined {
+function agenticGit(diagram: GitGraphDiagram): SemanticProjection | undefined {
   if (!Array.isArray(diagram.commits) || !Array.isArray(diagram.statements)) return undefined
   // Generated identities occupy a disjoint JSON domain. A legal authored ID
   // such as "@commit:0" must never collide with a normalization placeholder.
   const ids = new Map<string, Json>(diagram.commits.map((commit, index): [string, Json] => [commit.id, commit.customId ? { authored: commit.id } : { generated: index }]))
   const id = (value: string | undefined): Json => (value === undefined ? null : (ids.get(value) ?? { authored: value }))
   return projection({
-    ...commonNative(diagram),
+    ...commonAgentic(diagram),
     direction: diagram.direction,
     commits: diagram.commits.map(commit => ({ id: id(commit.id), branch: commit.branch, parents: commit.parents.map(parent => id(parent)), type: commit.customType ?? commit.type, label: commit.message ?? '', tags: commit.tags })),
     branches: diagram.branches.map(branch => ({ name: branch.name, head: id(branch.head) })),
@@ -253,7 +253,7 @@ function nativeGit(diagram: GitGraphDiagram): NativeSemanticProjection | undefin
   })
 }
 
-function referenceGit(reply: GrammarReferenceReply): NativeSemanticProjection | undefined {
+function referenceGit(reply: GrammarReferenceReply): SemanticProjection | undefined {
   const data = reply.snapshot!.data
   if (!Array.isArray(data.getCommitsArray) || !Array.isArray(data.getBranches) || reply.ast.status !== 'available') return undefined
   const statements = rows(row(reply.ast.value).statements),

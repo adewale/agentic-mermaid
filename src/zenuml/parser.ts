@@ -5,7 +5,7 @@ import { accessibilityFields, scanAccessibilityDirectives } from '../shared/acce
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { sourceLineStarts, sourcePointAt } from '../shared/source-spans.ts'
 import { observeParserMutation, observeParserStatement, parserObservationActive } from '../shared/parser-observation.ts'
-import type { ZenUMLAssignment, ZenUMLBody, ZenUMLBranch, ZenUMLFragmentType, ZenUMLParticipant, ZenUMLStatement } from './native-types.ts'
+import type { ZenUMLAssignment, ZenUMLBody, ZenUMLBranch, ZenUMLFragmentType, ZenUMLParticipant, ZenUMLStatement } from './types.ts'
 
 interface Token { kind: 'text' | 'comment' | 'open' | 'close'; text: string; start: number; end: number }
 const nameToken = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\p{L}_$][\p{L}\p{N}_$-]*?)`

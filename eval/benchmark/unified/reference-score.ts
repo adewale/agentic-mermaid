@@ -93,9 +93,9 @@ function criteriaFor(input: ReviewedUpstreamCase): { criteria: Criterion[]; unsc
   if (input.assertions.renderError) unscored.push({ id: 'renderError', reason: 'Expected output/render failure is outside public-parser timing/acceptance scope.' })
   for (const [index, label] of (input.assertions.labelsContain ?? []).entries()) {
     if (!label.trim()) unscored.push({ id: `labelsContain:${index}`, reason: 'An empty rendered label cannot be matched to an owned parser field by existential text presence.' })
-    else if (input.family === 'class' && /~[^~]+~/.test(input.source) && /<[^<>]+>/.test(label)) unscored.push({ id: `labelsContain:${index}`, reason: 'Generic class display combines separate identity/type operands; their native operation/semantic gate owns that correspondence.' })
+    else if (input.family === 'class' && /~[^~]+~/.test(input.source) && /<[^<>]+>/.test(label)) unscored.push({ id: `labelsContain:${index}`, reason: 'Generic class display combines separate identity/type operands; their Agentic operation/semantic gate owns that correspondence.' })
     else if (input.family === 'sequence' && /^(?:wrap|nowrap):/i.test(label.trim())) unscored.push({ id: `labelsContain:${index}`, reason: 'Sequence wrap directive and message text are distinct parser operands, not one literal label field.' })
-    else if (input.family === 'sequence' && /\bautonumber\b/.test(input.source) && /^\d+(?:\.\d+)*\.\s/.test(label.trim())) unscored.push({ id: `labelsContain:${index}`, reason: 'Autonumber prefix is generated display formatting; native message text/numbering operands are checked separately.' })
+    else if (input.family === 'sequence' && /\bautonumber\b/.test(input.source) && /^\d+(?:\.\d+)*\.\s/.test(label.trim())) unscored.push({ id: `labelsContain:${index}`, reason: 'Autonumber prefix is generated display formatting; Agentic message text/numbering operands are checked separately.' })
     else if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(label.trim())) unscored.push({ id: `labelsContain:${index}`, reason: 'Pure numeric label can be a generated axis/tick/mark value. Its rendered ownership is not established by parser text fields.' })
     else if (input.family === 'pie' && /\(\s*[+-]?[\d.]+%\s*\)$/.test(label.trim())) unscored.push({ id: `labelsContain:${index}`, reason: 'Pie percentage label is generated layout formatting, not an authored parser text field.' })
     else criteria.push({ id: `labelsContain:${index}`, kind: 'text', expected: censusDisplayText(label) })
@@ -112,7 +112,7 @@ function score(reply: Reply, engine: 'agentic' | 'mermaid', criteria: Criterion[
       if (criterion.kind === 'acceptance') passed = parseAccepted
       else if (criterion.kind === 'native') passed = reply.ok && (engine === 'mermaid' || !['opaque', 'preserved', 'extension'].includes(reply.representation ?? 'preserved'))
       else passed = reply.ok && values.includes(criterion.expected!)
-      if (!passed) findings.push(`${criterion.id}: ${criterion.kind === 'text' ? `declared semantic text not observed: ${JSON.stringify(criterion.expected)}` : parseAccepted ? 'native model/projection unavailable' : reply.ok ? 'parse not accepted' : reply.error}`)
+      if (!passed) findings.push(`${criterion.id}: ${criterion.kind === 'text' ? `declared semantic text not observed: ${JSON.stringify(criterion.expected)}` : parseAccepted ? 'Agentic model/projection unavailable' : reply.ok ? 'parse not accepted' : reply.error}`)
       return passed
     })
   return { passed: outcomes.filter(Boolean).length, findings, values }
@@ -285,7 +285,7 @@ export async function runReferenceScoreSuite(options: UnifiedRunOptions): Promis
   gaps.push(
     'Reviewed diagnostic-only fixtures still execute and retain raw replies/API timings in separate artifacts. Positive scores and positive all-attempt portfolios exclude them by upstream scope fixed before either engine ran; this is a protocol correction, not a product improvement.',
     'Historical layout-count/render-error criteria remain explicitly unscored in this paired parser score. The actual target owning tests execute their layout contracts separately; no Mermaid geometry equivalence is asserted.',
-    'This portable score is not the full upstream repository test suite. Current pinned independent grammar/native-operation suites and retained historical imported suites execute separately.',
+    'This portable score is not the full upstream repository test suite. Current pinned independent grammar/Agentic-operation suites and retained historical imported suites execute separately.',
     'This denominator is a historically Agentic-admitted source portfolio. Its recorded layout/label assertions are not the original upstream test expectations; use the separately scoped original-assertion lane and full upstream census to assess independent coverage.',
     'Semantic text matches are existential field/identifier retention, not identity, multiplicity, rendered visibility or complete parser equivalence. An unmatched text cue can require projection review; raw source/replies remain available.',
     'Rejected parses retain their attempted API timings. Failure-short-circuit time is not a successful-render speedup; compare score and shared-success timing cohorts alongside total attempt cost.',

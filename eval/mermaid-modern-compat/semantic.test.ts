@@ -13,7 +13,7 @@ import { BUILTIN_FAMILY_METADATA } from '../../src/agent/families.ts'
 import { censusDisplayText, labelCensus, referenceLabels } from './label-census.ts'
 import { officialCorpusInventory } from '../shared/official-fences.ts'
 import { inspectAgenticGrammar } from './grammar-agentic.ts'
-import { nativeMeaningChanged } from './grammar-triage.ts'
+import { agenticMeaningChanged } from './grammar-triage.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
@@ -88,13 +88,13 @@ semantic('ZenUML official sources, canonical writes and checked edits use the re
     expect(reference.parserIdentity?.parser).toBe('@zenuml/core@3.47.9')
     expect(reference.parserAst?.unavailable).toContain('not an AST')
     const parsed = am.parseRegisteredMermaid(input.source)
-    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error(`Native ZenUML required: ${input.id}`)
+    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error(`Built-in ZenUML required: ${input.id}`)
     const canonical = am.serializeMermaid(parsed.value, { wrapper: 'canonical' })
     const canonicalReference = await accepted(canonical)
-    const before = inspectAgenticGrammar('zenuml', input.source).native.observation
-    const after = inspectAgenticGrammar('zenuml', canonical).native.observation
+    const before = inspectAgenticGrammar('zenuml', input.source).parser.observation
+    const after = inspectAgenticGrammar('zenuml', canonical).parser.observation
     expect(before.semantic, input.id).toBeDefined()
-    expect(nativeMeaningChanged('zenuml', before, after), input.id).toBe(false)
+    expect(agenticMeaningChanged('zenuml', before, after), input.id).toBe(false)
     const changed = am.mutateChecked(parsed.value, { kind: 'set_title', title: 'Qualified ZenUML' })
     if (!changed.ok) throw Error(`${input.id}: ${changed.error.message}`)
     const checkedSource = am.serializeMermaid(changed.value, { wrapper: 'canonical' })
@@ -104,19 +104,19 @@ semantic('ZenUML official sources, canonical writes and checked edits use the re
   }
   const source = readFileSync(join(ROOT, 'eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')
   const parsed = am.parseRegisteredMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error('Native Checkout required')
+  if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error('Built-in ZenUML Checkout required')
   const changed = am.mutateChecked(parsed.value, { kind: 'rename_participant', id: 'Stock', newId: 'Inventory' })
   if (!changed.ok) throw Error(changed.error.message)
   const written = am.serializeMermaid(changed.value, { wrapper: 'canonical' })
   await accepted(written)
   const reloaded = am.parseRegisteredMermaid(written)
-  if (!reloaded.ok) throw Error('Checked ZenUML output must reload natively')
+  if (!reloaded.ok) throw Error('Checked ZenUML output must reload as built-in ZenUML')
   const layout = am.layoutMermaid(reloaded.value)
   expect(layout.edges.filter(edge => edge.label?.text === 'accepted' || edge.label?.text === 'rejected').map(edge => [edge.from, edge.to])).toEqual([['Inventory', 'API'], ['Inventory', 'API']])
   expect(layout.edges.find(edge => edge.label?.text === 'result = reserve()')?.to).toBe('Inventory')
   expect(layout.edges.find(edge => edge.label?.text === 'checkout()')?.from).toBe('Buyer')
   const messages = am.parseRegisteredMermaid('zenuml\nAlice->Bob: Hello\nBob->Alice: Reply')
-  if (!messages.ok || messages.value.body.kind !== 'zenuml') throw Error('Expected native message edit control')
+  if (!messages.ok || messages.value.body.kind !== 'zenuml') throw Error('Expected built-in ZenUML message edit control')
   const first = messages.value.body.statements[0]!
   if (first.kind !== 'message') throw Error('Expected a message statement')
   const edited = am.mutateChecked(messages.value, { kind: 'set_statement', id: first.id, statement: { ...first, label: 'Updated Hello' } })

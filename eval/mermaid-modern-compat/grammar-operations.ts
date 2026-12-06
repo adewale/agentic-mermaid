@@ -1,13 +1,13 @@
-import { projectNativeEventModelingOperations, projectReferenceEventModelingOperations } from './grammar-native-eventmodeling.ts'
+import { projectAgenticEventModelingOperations, projectReferenceEventModelingOperations } from './grammar-projection-eventmodeling.ts'
 import { normalizeBrTags } from '../../src/multiline-utils.ts'
 import type { ParserObservation } from '../../src/shared/parser-observation.ts'
-import { projectNativeC4Operations, projectReferenceC4Operations } from './grammar-native-c4.ts'
-import { projectNativeStableOperations, projectReferenceStableOperations } from './grammar-native-stable.ts'
+import { projectAgenticC4Operations, projectReferenceC4Operations } from './grammar-projection-c4.ts'
+import { projectAgenticStableOperations, projectReferenceStableOperations } from './grammar-projection-stable.ts'
 import { REFERENCE_SEQUENCE_SIGNALS as SIGNALS } from './grammar-sequence-kinds.ts'
 import type { GrammarReferenceReply } from './grammar-types.ts'
 import type { Json } from './reference.ts'
 
-export interface NativeOperationProjection {
+export interface OperationProjection {
   scope: readonly string[]
   operations: Json[]
   sourceEvents: number
@@ -20,13 +20,13 @@ export interface NativeOperationProjection {
  * no reviewed mapping of ordered write operands is claimed for them yet.
  * Keeping this gap explicit prevents returned models from becoming fake traces. */
 const UNAVAILABLE_ORDERED_SCOPES: Readonly<Record<string, string>> = {
-  treeview: 'TreeView native add-node observations have no reviewed ordered Mermaid builder projection',
-  usecase: 'UseCase native grammar publication has no reviewed ordered Mermaid builder projection',
+  treeview: 'TreeView Agentic add-node observations have no reviewed ordered Mermaid builder projection',
+  usecase: 'UseCase Agentic grammar publication has no reviewed ordered Mermaid builder projection',
   swimlane: 'Swimlane Flowchart composition has no reviewed family-specific ordered builder projection',
   agentflow: 'AgentFlow metadata and container writes have no reviewed ordered Mermaid builder projection',
-  wardley: 'Wardley native builder observations have no reviewed ordered Mermaid builder projection',
-  cynefin: 'Cynefin native domain and transition observations have no reviewed ordered Mermaid builder projection',
-  venn: 'Venn native database writes are observed, but their ordered Mermaid operand projection is not qualified',
+  wardley: 'Wardley Agentic builder observations have no reviewed ordered Mermaid builder projection',
+  cynefin: 'Cynefin Agentic domain and transition observations have no reviewed ordered Mermaid builder projection',
+  venn: 'Venn Agentic database writes are observed, but their ordered Mermaid operand projection is not qualified',
   railroad: 'Railroad grammar alternatives publish typed expressions without a homologous ordered builder projection',
 }
 export function unavailableOrderedOperationScope(family: string): string | undefined { return UNAVAILABLE_ORDERED_SCOPES[family] }
@@ -58,11 +58,11 @@ const marker = (kind: unknown): string => (kind === 'inheritance' || kind === 'r
 const referenceMarker = (value: unknown): string => (({ 0: 'diamond-open', 1: 'triangle', 2: 'diamond-filled', 3: 'arrow', 4: 'lollipop' }) as Record<string, string>)[String(value)] ?? 'none'
 const classLine = (kind: unknown): string => (['dependency', 'realization', 'link-dashed'].includes(text(kind)) ? 'dashed' : 'solid')
 const MINDMAP_SHAPES: Readonly<Record<number, string>> = { 0: 'default', 1: 'rounded', 2: 'rect', 3: 'circle', 4: 'cloud', 5: 'bang', 6: 'hexagon' }
-function projection(family: string, size: number): NativeOperationProjection | undefined {
+function projection(family: string, size: number): OperationProjection | undefined {
   const scope = SCOPES[family]
   return scope ? { scope, operations: [], sourceEvents: size, selectedSourceEvents: 0, unmapped: {}, unmappedOperands: {} } : undefined
 }
-function account(result: NativeOperationProjection, kind: string, selected: boolean): void {
+function account(result: OperationProjection, kind: string, selected: boolean): void {
   if (selected) result.selectedSourceEvents++
   else result.unmapped[kind] = (result.unmapped[kind] ?? 0) + 1
 }
@@ -71,10 +71,10 @@ function account(result: NativeOperationProjection, kind: string, selected: bool
  * Some operations require earlier recorded operands (e.g. Mindmap attachment).
  * Operations are never sorted; ignored implementation-specific work is counted.
  */
-export function projectNativeOperations(family: string, events: readonly ParserObservation[]): NativeOperationProjection | undefined {
-  if (family === 'eventmodeling') return projectNativeEventModelingOperations(family, events)
-  if (family === 'c4') return projectNativeC4Operations(events)
-  const stable = projectNativeStableOperations(family, events)
+export function projectAgenticOperations(family: string, events: readonly ParserObservation[]): OperationProjection | undefined {
+  if (family === 'eventmodeling') return projectAgenticEventModelingOperations(family, events)
+  if (family === 'c4') return projectAgenticC4Operations(events)
+  const stable = projectAgenticStableOperations(family, events)
   if (stable) return stable
   const result = projection(family, events.length)
   if (!result) return undefined
@@ -221,7 +221,7 @@ export function projectNativeOperations(family: string, events: readonly ParserO
  * batch operand preserves its declared operand order, not hypothetical yy
  * calls. Getter snapshots, returned IR and canonical serialization are unused.
  */
-export function projectReferenceOperations(family: string, reply: GrammarReferenceReply): NativeOperationProjection | undefined {
+export function projectReferenceOperations(family: string, reply: GrammarReferenceReply): OperationProjection | undefined {
   if (family === 'eventmodeling') return projectReferenceEventModelingOperations(family, reply)
   if (family === 'c4') return projectReferenceC4Operations(reply)
   const stable = projectReferenceStableOperations(family, reply)
