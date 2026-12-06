@@ -244,10 +244,10 @@ review, or human inspection.
   |---------------|------------------------------------|--------------|----------------------|
   | flowchart     | graph nodes (ELK)                  | graph edges  | subgraphs            |
   | state         | states (projected to a graph)      | transitions  | composites           |
-  | sequence      | actor boxes                        | messages     | —                    |
-  | timeline      | period + event boxes               | —            | —                    |
-  | class         | class boxes                        | relations    | —                    |
-  | er            | entity boxes                       | relations    | —                    |
+  | sequence      | actor boxes                        | messages     | loop/alt/opt/… blocks |
+  | timeline      | period + event boxes               | —            | sections             |
+  | class         | class boxes                        | relations    | namespaces           |
+  | er            | entity boxes                       | relations    | subgraphs            |
   | journey       | task boxes                         | —            | section frames       |
   | architecture  | services + junctions               | edges        | groups (flattened)   |
   | xychart       | bars + line-point markers          | —            | plot area            |
@@ -255,8 +255,8 @@ review, or human inspection.
   | quadrant      | plotted points                     | —            | quadrant regions     |
   | gantt         | task bars + milestone diamonds     | —            | section bands        |
   | mindmap       | hierarchy nodes                    | parent links | —                    |
-  | gitgraph      | commits                            | parent links | —                    |
-  | radar         | curve vertices (one ring per axis) | —            | axis spokes/grid     |
+  | gitgraph      | commits                            | parent links | branches (label box; member commits) |
+  | radar         | axis and tick labels, curve points, legend entries | — | grid rings |
   | sankey        | node rectangles | ribbon links (from/to) | —                    |
   | c4            | element cards (person/system/container/component) | relationships, one per interaction | boundaries, including deployment nodes (nested) |
   | packet        | field fragments, one per word row  | —            | —                    |
@@ -276,7 +276,7 @@ review, or human inspection.
   | swimlane      | graph nodes                        | graph edges  | lanes                |
   | treeview      | entry rows                         | guides (parent → child) | —         |
 
-  Families with no structural relations (pie/quadrant/xychart/journey/gantt/radar/packet/kanban/treemap/venn)
+  Families with no structural relations (timeline/pie/quadrant/xychart/journey/gantt/radar/packet/kanban/treemap/venn)
   carry an honestly-empty `edges` array. Railroad's tracks branch and loop rather than join
   two endpoints, so they stay in the drawing and `edges` is empty. Bounds is the family layout's canvas size.
 - **No font-substitution check.** Quality checks consume retained prepared pixel
