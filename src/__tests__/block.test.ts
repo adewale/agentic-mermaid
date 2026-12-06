@@ -62,7 +62,7 @@ function structured(source: string) {
   const result = parse(source)
   if (!result.ok) throw Error(JSON.stringify(result.error))
   const narrowed = asBlock(result.value)
-  if (!narrowed) throw Error('Block must retain a native body')
+  if (!narrowed) throw Error('Block must retain a typed body')
   return narrowed
 }
 function expectOwnedTerminalRoutes(source: string, expected: ReadonlyArray<readonly [string, string]>): void {
@@ -96,9 +96,9 @@ function expectOwnedTerminalRoutes(source: string, expected: ReadonlyArray<reado
     }
   }
 }
-describe('native block', () => {
+describe('built-in block', () => {
   for (const c of cases)
-    test(c.id + ' retains pinned grid semantics through native surfaces', () => {
+    test(c.id + ' retains pinned grid semantics through our surfaces', () => {
       const parsed = structured(c.source)
       expect(normalizePaint(semantic(parsed.body))).toEqual(normalizePaint(c.expect))
       const canonical = serializeMermaid(parsed),
@@ -224,7 +224,7 @@ describe('native block', () => {
       expect(await upstream.accepts(serializeMermaid(recovered))).toBe(true)
     } finally { upstream.close() }
   })
-  test('accessibility extensions stay editable through native metadata comments', async () => {
+  test('accessibility extensions stay editable through Agentic metadata comments', async () => {
     const { startUpstreamMermaid } = await import('./helpers/upstream-mermaid.ts')
     const upstream = startUpstreamMermaid()
     try {
@@ -624,7 +624,7 @@ describe('native block', () => {
 })
 
 
-test('literal quote fragments in native Block IDs retain their identity through comment retention', async () => {
+test('literal quote fragments in built-in Block IDs retain their identity through comment retention', async () => {
   const source = 'block\n  colck 1"]umns 3\n  %% retained comment\n'
   const result = parse(source)
   expect(result.ok).toBe(true)

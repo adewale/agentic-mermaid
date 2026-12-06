@@ -4,7 +4,7 @@ import type { AgentflowValidDiagram, CynefinValidDiagram, RailroadValidDiagram, 
 
 // Compiled by the regular typecheck. This contract also checks the general
 // dispatcher overload cannot admit another family's operations for a literal.
-function compileTimeNativeFamilies(): void {
+function compileTimeBuiltinFamilies(): void {
   const agentflow: AgentflowValidDiagram = createMermaid('agentflow')
   const builtAgentflow = buildMermaid('agentflow', [{ kind: 'add_node', id: 'A', label: 'Task' }])
   if (builtAgentflow.ok) {
@@ -142,9 +142,9 @@ function compileTimeNativeFamilies(): void {
   // @ts-expect-error Venn subset sizes are numeric.
   buildMermaid('venn', [{ kind: 'set_subset', sets: ['A'], size: 'large' }])
 }
-void compileTimeNativeFamilies
+void compileTimeBuiltinFamilies
 
-test('typed family authoring clients build native models through the public API', () => {
+test('typed family authoring clients build built-in models through the public API', () => {
   const agentflow = buildMermaid('agentflow', [{ kind: 'add_node', id: 'A', label: 'Task' }])
   expect(agentflow.ok && agentflow.value.body.kind).toBe('agentflow')
   const cynefin = buildMermaid('cynefin', [{ kind: 'add_item', domain: 'complex', label: 'Explore' }])

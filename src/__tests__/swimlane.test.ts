@@ -50,7 +50,7 @@ test('Swimlane preserves default, indexed and explicit edge interpolation preced
     expect(layoutSwimlane(graph).edges.map(edge => edge.curve)).toEqual([...expected])
     expect(graph).toEqual(original)
     const parsed = parseRegisteredMermaid(input)
-    if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('Expected native Swimlane')
+    if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('Expected typed Swimlane')
     const reloaded = parseSwimlane(serializeMermaid(parsed.value))
     expect(layoutSwimlane(reloaded).edges.map(edge => edge.curve)).toEqual([...expected])
     const explicit = graphSource + '\n' + expected.flatMap((curve, index) => curve === undefined ? [] : [`e${index}@{ curve: ${curve} }`]).join('\n')
@@ -61,17 +61,17 @@ test('Swimlane preserves default, indexed and explicit edge interpolation preced
   }
 })
 
-test('native Swimlane edits retain family, nested membership, shapes and cross-lane edge identities', () => {
+test('typed Swimlane edits retain family, nested membership, shapes and cross-lane edge identities', () => {
   const parsed = parseRegisteredMermaid(source)
   expect(parsed.ok).toBe(true)
-  if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('expected native Swimlane')
+  if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('expected typed Swimlane')
   const edited = mutate(parsed.value, { kind: 'set_label', target: 'B', label: 'Paid?' })
   expect(edited.ok).toBe(true)
   if (!edited.ok) throw new Error(edited.error.message)
   const serialized = serializeMermaid(edited.value)
   expect(serialized).toStartWith('swimlane-beta LR')
   const reparsed = parseRegisteredMermaid(serialized)
-  if (!reparsed.ok || reparsed.value.body.kind !== 'swimlane') throw new Error('expected native edited Swimlane')
+  if (!reparsed.ok || reparsed.value.body.kind !== 'swimlane') throw new Error('expected typed edited Swimlane')
   const graph = reparsed.value.body.graph
   expect(graph.nodes.get('B')).toMatchObject({ label: 'Paid?', shape: 'diamond' })
   expect(graph.edges[1]).toMatchObject({ id: 'handoff', source: 'B', target: 'C', label: 'paid' })
@@ -80,7 +80,7 @@ test('native Swimlane edits retain family, nested membership, shapes and cross-l
 
 test('checked Swimlane labels retain literal directive text in the body and reloaded source', async () => {
   const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('Expected native Swimlane')
+  if (!parsed.ok || parsed.value.body.kind !== 'swimlane') throw new Error('Expected typed Swimlane')
   const label = 'slash\\%%{init: {}}%% literal #37;'
   const edited = mutateChecked(parsed.value, { kind: 'set_label', target: 'B', label })
   if (!edited.ok || edited.value.body.kind !== 'swimlane') throw new Error('Expected checked Swimlane edit')
@@ -104,7 +104,7 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s retains equal bands, o
   expect(pixel.groups[1]?.children[0]).toMatchObject({ id: 'Dispatch', nodeIds: ['C', 'D'] })
   expect(pixel).toEqual(layoutSwimlane(parseSwimlane(input)))
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value, { regions: true })
   expect(layout.nodes.map(node => [node.id, node.parentId]).sort()).toEqual([
     ['A', 'Customer'], ['B', 'Customer'], ['C', 'Dispatch'], ['D', 'Dispatch'],
@@ -164,8 +164,8 @@ test('the bare swimlane header draws lanes, warns, and serializes as swimlane-be
   expect(serializeMermaid(parsed.value)).toBe(serializeMermaid(beta.value))
   expect(verifyMermaid(bare).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_bare_header', line: 4 }))
   expect(layoutMermaid(parsed.value)).toMatchObject({ kind: 'swimlane', groups: [{ id: 'Requestor' }, { id: 'Approver' }] })
-  const native = 'swimlane-beta LR;A-->B;'
-  expect(verifyMermaid(native).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
+  const lanesSource = 'swimlane-beta LR;A-->B;'
+  expect(verifyMermaid(lanesSource).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
   // Preserved source keeps its authored header and still carries the warning.
   const preserved = 'swimlane LR\nA --> B\nclick A callback'
   const opaque = parseRegisteredMermaid(preserved)
@@ -200,15 +200,15 @@ test('swimlane.theme themes a Swimlane diagram as a top-level theme does', () =>
 test.each(['config:\n  layout: swimlane', 'config:\n  flowchart:\n    layout: swimlane'])('a flowchart with %s is drawn in lanes and still written as a flowchart', config => {
   const body = 'subgraph A\n  a[x]\nend\nsubgraph B\n  b[y]\nend\na --> b'
   const flowchart = `---\n${config}\n---\nflowchart LR\n${body}`, lanes = `swimlane-beta LR\n${body}`
-  const parsed = parseRegisteredMermaid(flowchart), native = parseRegisteredMermaid(lanes)
-  if (!parsed.ok || !native.ok) throw new Error('expected both sources to parse')
+  const parsed = parseRegisteredMermaid(flowchart), laneParse = parseRegisteredMermaid(lanes)
+  if (!parsed.ok || !laneParse.ok) throw new Error('expected both sources to parse')
   const geometry = (layout: ReturnType<typeof layoutMermaid>) => ({ groups: layout.groups.map(({ id, x, y, w, h }) => [id, x, y, w, h]), edges: layout.edges.map(edge => edge.path) })
-  expect(geometry(layoutMermaid(parsed.value))).toEqual(geometry(layoutMermaid(native.value)))
+  expect(geometry(layoutMermaid(parsed.value))).toEqual(geometry(layoutMermaid(laneParse.value)))
   expect(renderMermaidASCIIWithReceipt(flowchart).text).toBe(renderMermaidASCIIWithReceipt(lanes).text)
   expect(serializeMermaid(parsed.value)).toContain('flowchart LR')
   const plain = parseRegisteredMermaid(`flowchart LR\n${body}`)
   if (!plain.ok) throw new Error('expected the plain flowchart to parse')
-  expect(geometry(layoutMermaid(plain.value))).not.toEqual(geometry(layoutMermaid(native.value)))
+  expect(geometry(layoutMermaid(plain.value))).not.toEqual(geometry(layoutMermaid(laneParse.value)))
 })
 
 // Probe (no real diagram in the corpus nests lanes): a pool of two lanes
@@ -491,7 +491,7 @@ test.each([
 ] as const)('a Swimlane decision or end circle stays near a task\'s scale with its text inside: %s %s', (_name, id, node, tallest) => {
   const input = extractOfficialCorpus().find(fence => fence.id === id)!.source
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   for (const style of [undefined, 'accessible-high-contrast'] as const) {
     const layout = layoutMermaid(parsed.value, { debug: true, ...(style ? { style } : {}) })
     expect(layout.paintCertification?.status, style).toBe('passed')
@@ -722,7 +722,7 @@ test('a reciprocal hand-off between neighbouring lanes crosses their gap, the tw
 test('Swimlane hand-offs leaving one port share its trunk instead of jogging beside it', () => {
   const input = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8')
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value)
   const route = (from: string, to: string) => layout.edges.find(edge => edge.from === from && edge.to === to)!.path
   const trunk = route('A2', 'B'), branch = route('A2', 'E')
@@ -766,7 +766,7 @@ test('Swimlane routes cross lane frames without running along them', () => {
   const input = ['swimlane-beta TB', ...lanes.flatMap(([lane, ...nodes]) => [`subgraph ${lane}`, ...nodes.map(node => `  ${node}["${node}"]`), 'end']),
     'n371 --> n102', 'n318 --> n101', 'n82 --> n179', 'n80 --> n392', 'n192 --> n85'].join('\n')
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value)
   expect(layout.groups.length).toBe(5)
   for (const edge of layout.edges) for (const group of layout.groups) for (let index = 1; index < edge.path.length; index++) {
@@ -787,7 +787,7 @@ test('Swimlane routes cross lane frames without running along them', () => {
 test('unrelated Swimlane hand-offs neither share a line nor meet except by crossing', () => {
   const input = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-v13-843-swimlane-reduced.mmd', import.meta.url), 'utf8')
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value)
   expect(layout.edges.length).toBe(18)
   const segments = layout.edges.flatMap(edge => edge.path.slice(1).map(([x, y], index) => {
@@ -817,7 +817,7 @@ A approve@-->|approve| B
 A reject@-->|reject| B
 B return@-->|reconsider| A`
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const chart = layoutSwimlane(parseSwimlane(input))
   expect(chart.edges.map(edge => [edge.id, edge.source, edge.target, edge.label])).toEqual([
     ['approve', 'A', 'B', 'approve'], ['reject', 'A', 'B', 'reject'], ['return', 'B', 'A', 'reconsider'],
@@ -860,7 +860,7 @@ end
 ${endpoint} approval@-->|request approval with a detailed justification| B
 B return@-->|please reconsider the rejected submission| ${endpoint}`
     const parsed = parseRegisteredMermaid(input)
-    if (!parsed.ok) throw new Error('expected native Swimlane')
+    if (!parsed.ok) throw new Error('expected typed Swimlane')
     const layout = layoutMermaid(parsed.value, { padding: 0, regions: true })
     expect(layout.edges.map(edge => [edge.from, edge.to, edge.label?.text])).toEqual([
       [endpoint, 'B', 'request approval with a detailed justification'],
@@ -931,7 +931,7 @@ B -->|reconsider| A
 C -->|approve| D
 D -->|reconsider| C`
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value)
   expect(layout.edges.map(edge => [edge.from, edge.to])).toEqual([['A', 'B'], ['A', 'B'], ['B', 'A'], ['C', 'D'], ['D', 'C']])
   for (let i = 0; i < layout.edges.length; i++) for (let j = i + 1; j < layout.edges.length; j++) {
@@ -950,7 +950,7 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s keeps titled same-lane
   for (const body of bodies) for (const padding of [0, 40]) {
     const input = `---\ntitle: ${title}\n---\nswimlane-beta ${direction}\n${body}`
     const parsed = parseRegisteredMermaid(input)
-    if (!parsed.ok) throw new Error('expected native titled Swimlane')
+    if (!parsed.ok) throw new Error('expected typed titled Swimlane')
     const layout = layoutMermaid(parsed.value, { padding, debug: true })
     expect(layout.edges.map(edge => edge.label?.text)).toEqual(['approve', 'reject', 'return'])
     expect(layout.paintCertification?.status).toBe('passed')
@@ -968,7 +968,7 @@ subgraph Team
 end
 A retry@-->|retry| A${repeated ? '\nA revise@-->|revise| A' : ''}`
     const parsed = parseRegisteredMermaid(input)
-    if (!parsed.ok) throw new Error('expected native Swimlane')
+    if (!parsed.ok) throw new Error('expected typed Swimlane')
     const layout = layoutMermaid(parsed.value, { debug: true, regions: true })
     expect(layout.edges.map(edge => [edge.id, edge.from, edge.to, edge.label?.text])).toEqual(repeated ? [
       ['retry', 'A', 'A', 'retry'], ['revise', 'A', 'A', 'revise'],
@@ -1019,7 +1019,7 @@ A next@-->|next| B
 B complete@-->|complete| C
 A retry@-->|retry| A${count === 3 ? '\nA revise@-->|revise| A\nA reconsider@-->|reconsider| A' : ''}`
     const parsed = parseRegisteredMermaid(input)
-    if (!parsed.ok) throw new Error('expected native Swimlane')
+    if (!parsed.ok) throw new Error('expected typed Swimlane')
     const layout = layoutMermaid(parsed.value, { debug: true, regions: true })
     expect(layout.edges.map(edge => [edge.id, edge.label?.text])).toEqual([
       ['next', 'next'], ['complete', 'complete'], ['retry', 'retry'], ['revise', 'revise'], ['reconsider', 'reconsider'],
@@ -1041,7 +1041,7 @@ test.each((['TD', 'LR', 'BT', 'RL'] as const).flatMap(direction => [false, true]
   const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/swimlane-self-loop-8622.mmd', import.meta.url), 'utf8')
   const input = fixture.replace('swimlane-beta TD', `swimlane-beta ${direction}`).replace('  B\nend', loaded ? '  B\n  E\nend\nB --> E' : '  B\nend')
   const parsed = parseRegisteredMermaid(input)
-  if (!parsed.ok) throw new Error('expected native Swimlane')
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
   const layout = layoutMermaid(parsed.value, { debug: true })
   const loop = layout.edges.find(edge => edge.from === 'B' && edge.to === 'B')!
   const others = layout.edges.filter(edge => edge !== loop)

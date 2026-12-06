@@ -123,7 +123,7 @@ for (const [entry, parsers] of [['main', api], ['agent/core', agent]] as const) 
   })
 }
 
-describe('authored parser positions across native, SVG and terminal consumers', () => {
+describe('authored parser positions across family-parser, SVG and terminal consumers', () => {
   test.each([
     ['class', 'classDiagram\n%% comment } <<interface>> Missing\n  <<interface>> Missing', 3, 3],
     ['er', 'erDiagram\n%% comment } invalid !\n  invalid !', 3, 3],
@@ -136,8 +136,8 @@ describe('authored parser positions across native, SVG and terminal consumers', 
     ['sequence', 'sequenceDiagram\nA->>B: x &amp; y; invalid', 2, 19],
     ...['&nbsp;', '&#59;', '&#35;', '&amp;nbsp;'].map(entity => ['sequence', `---\ntitle: Test\n---\nsequenceDiagram\nA->>B: ${entity}\n  invalid`, 6, 3] as const),
   ] as const)('%s owns locations after normalization: %s', (family, source, line, column) => {
-    const native = family === 'class' ? api.parseClassDiagram : family === 'er' ? api.parseErDiagram : family === 'sequence' ? api.parseSequenceDiagram : undefined
-    for (const parse of [native, api.renderMermaidSVG, api.renderMermaidASCII].filter(fn => fn !== undefined)) {
+    const familyParse = family === 'class' ? api.parseClassDiagram : family === 'er' ? api.parseErDiagram : family === 'sequence' ? api.parseSequenceDiagram : undefined
+    for (const parse of [familyParse, api.renderMermaidSVG, api.renderMermaidASCII].filter(fn => fn !== undefined)) {
       let failure: unknown
       try { parse(source) } catch (error) { failure = error }
       expect(failure).toMatchObject({ diagramType: family, line, column })
@@ -154,7 +154,7 @@ test.each([
   expect(api.parseRegisteredMermaid(`---\ntitle: Invalid\n---\n\n${body}`)).toMatchObject({ ok: false, error: [{ code: 'PARSE_FAILED', diagramType: 'sequence', line, column }] })
 })
 
-describe('native family errors retain authored metadata', () => {
+describe('built-in family errors retain authored metadata', () => {
   test.each([
     // A repeated mindmap identity reads as a separate node (divergences.md); a second root is an error.
     ['mindmap', 'mindmap\n  Root\n  Other', 6],

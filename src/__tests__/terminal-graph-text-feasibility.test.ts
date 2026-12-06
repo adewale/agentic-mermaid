@@ -300,7 +300,7 @@ test('joint approach admission retains explicit summaries for rejected nested co
   })
   createMapping(graph)
   const parent = graph.subgraphs.find(group => group.id === 'P')!, child = graph.subgraphs.find(group => group.id === 'C')!
-  // Reintroduce the old two-cell content inset at the native layout boundary.
+  // Reintroduce the old two-cell content inset at the terminal layout boundary.
   parent.maxX = child.maxX + 2
   const document = drawGraph(graph)
   const rejected = document.diagnostics.filter(diagnostic => diagnostic.feature.startsWith('edge-approach:'))

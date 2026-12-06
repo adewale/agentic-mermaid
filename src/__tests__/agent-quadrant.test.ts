@@ -366,7 +366,7 @@ describe('quadrant structured-or-opaque fallback', () => {
     ['reserved class definition', 'classDef title radius: 11\n  A:::title: [0.2, 0.8]', 'quadrant_class_name'],
     ['reserved class definition suffix', 'classDef a1title radius: 11\n  A:::a1title: [0.2, 0.8]', 'quadrant_class_name'],
     ['reserved class definition prefix', 'classDef x-axisFoo radius: 11\n  A: [0.2, 0.8]', 'quadrant_class_name'],
-  ])('preserves %s as source with native output and a portability warning', async (_name, statement, syntax) => {
+  ])('preserves %s as source with built-in output and a portability warning', async (_name, statement, syntax) => {
     const source = `quadrantChart\n  ${statement}\n`
     const upstream = startUpstreamMermaid()
     try { expect(await upstream.accepts(source)).toBe(false) }
@@ -410,7 +410,7 @@ describe('quadrant structured-or-opaque fallback', () => {
   const opaqueCases: Array<[string, string]> = [
     // Well-formed classDef/::: styling is STRUCTURED now (upstream #5173 is
     // modeled — see quadrant-style.test.ts); only MALFORMED styling falls
-    // back to opaque, mirroring the legacy parser's loud error. Safe native
+    // back to opaque, mirroring the legacy parser's loud error. Safe Agentic
     // extensions also stay source-only when the strict writer cannot emit them.
     ['malformed classDef style', 'quadrantChart\n  classDef foo banana: "spl;it"\n  A: [0, 0]'],
     ['class assignment ::: after coords (invalid style tail)', 'quadrantChart\n  A: [0, 0] ::: foo'],

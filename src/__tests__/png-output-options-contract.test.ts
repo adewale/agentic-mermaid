@@ -252,7 +252,7 @@ describe('canonical PNG output-option authority', () => {
     expect(result.stdout).toMatch(/ok   render_png enforces portable WASM parity \(96x[1-9]\d*, sRGB, receipt, runtime, font and legibility warnings\)/)
   })
 
-  test('MCP admission enforces the canonical fit and native-font shapes', () => {
+  test('MCP admission enforces the canonical fit and Native PNG font shapes', () => {
     const hosted = createRenderPngTool('hosted')
     const local = createRenderPngTool('local')
     expect(validateMcpToolArguments(hosted, { source: SOURCE, fitTo: {} }).join(' ')).toMatch(/exactly one/)
@@ -310,7 +310,7 @@ describe('canonical PNG output-option authority', () => {
     expect(fitted.fitTo).toEqual({ mode: 'width', value: 64 })
   })
 
-  test('native rasterization applies width, height, and explicit background', () => {
+  test('Native PNG rasterization applies width, height, and explicit background', () => {
     const width = decodePng(renderMermaidPNGWithReceipt(SOURCE, {
       fitTo: { width: 96 },
       background: '#123456',
@@ -357,7 +357,7 @@ describe('canonical PNG output-option authority', () => {
     expect(renderPngGraphicalProjection(SOURCE, { bg: 'var(--brand-bg)', transparent: true }, { scale: 0.1 }).rasterBackground).toBe('#00000000')
   })
 
-  test('native rasterization paints valid rgb() artifact backgrounds and rejects unresolved paints', () => {
+  test('Native PNG rasterization paints valid rgb() artifact backgrounds and rejects unresolved paints', () => {
     const red = decodePng(renderMermaidPNGWithReceipt(SOURCE, {
       bg: 'rgb(255 0 0)',
       scale: 0.1,
@@ -402,7 +402,7 @@ describe('canonical PNG output-option authority', () => {
     }
   })
 
-  test('native rasterization rejects an extreme finite scale before allocation', () => {
+  test('Native PNG rasterization rejects an extreme finite scale before allocation', () => {
     expect(() => renderMermaidPNGWithReceipt(SOURCE, {
       scale: 1e308,
       onWarning: () => {},

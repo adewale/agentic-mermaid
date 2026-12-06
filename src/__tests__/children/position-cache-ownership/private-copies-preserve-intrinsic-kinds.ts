@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { clonePositioned } from '../../../experimental/position-cache.ts'
 const check = <T>(value: T, inspect: (copy: T) => void): void => {
   inspect(clonePositioned(value, true))
-  // Exercise a later copy after native admission, including a new child.
+  // Exercise a later copy after direct-drawing admission, including a new child.
   inspect(clonePositioned(value, true))
 }
 for (const prototype of [null, Object.prototype]) {

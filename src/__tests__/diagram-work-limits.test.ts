@@ -219,7 +219,7 @@ describe('graph work admission', () => {
     expect(() => elkLayoutSync(graph)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
   })
 
-  test('native families refuse expanded nodes, relations and nesting before SVG or terminal measurement', () => {
+  test('built-in families refuse expanded nodes, relations and nesting before SVG or terminal measurement', () => {
     const cases = [
       `packet\n${'+1: "x"\n'.repeat(5001)}`,
       `packet\ntitle Guarded before measurement\n0-160000: "spanning"`,
@@ -243,7 +243,7 @@ describe('graph work admission', () => {
     } finally { measurement.mockRestore(); terminalMeasurement.mockRestore() }
   })
 
-  test('native programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
+  test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
     const block = parseBlockDiagram('block\nA'), requirement = parseRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')
     block.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))

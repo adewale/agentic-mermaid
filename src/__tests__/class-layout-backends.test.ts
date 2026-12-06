@@ -97,7 +97,7 @@ describe('Class layout backends', () => {
     expect(rendered.svg.match(/class="class-relationship"/g)).toHaveLength(127)
     expect(rendered.svg).toContain('data-id="N127"')
     // Unit-test scene assertions use the Scene adapter. Also consume the real
-    // native emission ledger used by plain Node and browser entry points.
+    // direct emission ledger used by plain Node and browser entry points.
     const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
     const context = { positioned, colors: resolveDiagramColors(options, {}), resolved: { renderOptions: options } }
     const drawing = drawDirect(factory => lowerClassDrawing(factory, context), context, 'class')

@@ -22,12 +22,12 @@ describe('stable region tree MVP', () => {
       { source: 'classDiagram\nnamespace Domain {\n class A\n}\nnote for A "Note"', note: 'note:0', target: { id: 'A', kind: 'node' } },
     ] as const
     for (const fixture of cases) for (const useAscii of [false, true]) {
-      const native = renderMermaidASCIIWithMeta(fixture.source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
-      expect(native.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
-      const note = native.regions.find(region => region.id === fixture.note)!
+      const asciiRender = renderMermaidASCIIWithMeta(fixture.source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+      expect(asciiRender.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
+      const note = asciiRender.regions.find(region => region.id === fixture.note)!
       expect(note).toMatchObject({ projectedText: 'Note', annotationTarget: fixture.target })
       expect(note.parentId).toBeUndefined()
-      const target = native.regions.find(region => region.id === fixture.target.id && region.kind === fixture.target.kind)!
+      const target = asciiRender.regions.find(region => region.id === fixture.target.id && region.kind === fixture.target.kind)!
       expect(target).toBeDefined()
       expect(target.members ?? []).not.toContain(fixture.note)
     }

@@ -13,7 +13,7 @@ import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const scene = (parts: SceneNode[]): SceneDoc => ({ family: 'flowchart', transparent: false, width: 200, height: 100, colors: { bg: '#fff', fg: '#111' }, parts })
 
-test.each(['ordinary', 'overridden-map'])('native occurrence snapshots %s caller ancestry and matrices cannot poison another primitive', variant => {
+test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller ancestry and matrices cannot poison another primitive', variant => {
   const parent = { id: 'parent', role: 'group' as const }
   const parents = [parent]
   if (variant === 'overridden-map') Object.defineProperty(parents, 'map', { value: () => parents })
@@ -42,7 +42,7 @@ test.each(['ordinary', 'overridden-map'])('native occurrence snapshots %s caller
   expect(scenePrimitiveMatrix(inspect().primitives[0]!)).toEqual([1, 0, 0, 1, 0, 0])
 })
 
-test('native reused fragments retain occurrence ownership and bottom-up affine paint geometry', () => {
+test('direct reused fragments retain occurrence ownership and bottom-up affine paint geometry', () => {
   const colors = { bg: '#fff', fg: '#111', embedFontImport: false }
   const context = { positioned: { width: 200000, height: 2000 }, colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -64,7 +64,7 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
       outer, sibling, factory.documentClose(),
     ] }
   }
-  // Directly exercise the native path even when the suite requests full Scene assertions.
+  // Directly exercise the direct-drawing path even when the suite requests full Scene assertions.
   const drawing = drawDirect(producer, context, 'flowchart')
   const [surface, label, repeatedSurface, repeatedLabel] = drawing.paint.primitives.filter(value => value.kind !== 'document')
   expect([surface!.key, label!.key, repeatedSurface!.key, repeatedLabel!.key]).toEqual(['scene.1.0.0.0', 'scene.1.0.0.1', 'scene.2.0', 'scene.2.1'])
@@ -79,7 +79,7 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
   expect(drawing.paint.coverage).toEqual({ measured: 4, unmeasured: 0, nonPainting: 2, preparedText: 0, fallbackText: 2 })
 })
 
-test('native composition rejects conflicting artwork enclosures even on unused groups', () => {
+test('direct composition rejects conflicting artwork enclosures even on unused groups', () => {
   const colors = { bg: '#fff', fg: '#111' }
   const producer: DrawingProducer = factory => {
     const artwork = factory.shape({ id: 'artwork', role: 'node', identity: false, owner: { id: 'A', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#111' } })

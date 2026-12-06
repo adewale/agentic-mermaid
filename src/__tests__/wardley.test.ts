@@ -28,7 +28,7 @@ annotation 1, [0.4, 0.7] "Adopt utility"
 accelerator Demand [0.7, 0.2]
 deaccelerator Risk [0.3, 0.6]
 `
-describe('Wardley native source and geometry', () => {
+describe('Wardley source and geometry', () => {
   test('pipeline children and groups cannot overwrite authored generated-looking names', async () => {
     const upstream = startUpstreamMermaid()
     try {
@@ -91,7 +91,7 @@ describe('Wardley native source and geometry', () => {
     expect(svg).toContain('Adopt utility')
   })
 
-  test('canonical maps retain every native builder value through the pinned public Mermaid parser', async () => {
+  test('canonical maps retain every builder value through the pinned public Mermaid parser', async () => {
     const upstream = startUpstreamMermaid()
     try {
       const body = parseWardleyBody(source)

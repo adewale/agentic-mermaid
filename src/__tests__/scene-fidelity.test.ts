@@ -301,7 +301,7 @@ describe('scene fidelity', () => {
 describe('built-in Scene cross-checks', () => {
   test('a cheap admission cannot suppress later strict connector checks', () => {
     const lowered = lowerSample('flowchart LR\n  A --> B')
-    if (!lowered || !('doc' in lowered)) throw new Error('Expected native Scene')
+    if (!lowered || !('doc' in lowered)) throw new Error('Expected built-in Scene')
     const connectors = (node: SceneNode): Array<Extract<SceneNode, { kind: 'connector' }>> =>
       node.kind === 'connector' ? [node] : node.kind === 'group' ? node.children.flatMap(child => connectors(child.node)) : []
     const connector = lowered.doc.parts.flatMap(connectors)[0]!

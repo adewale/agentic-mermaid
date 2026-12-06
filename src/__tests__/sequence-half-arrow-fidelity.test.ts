@@ -62,10 +62,10 @@ describe('Sequence half-arrow lexical fidelity', () => {
       const source = `sequenceDiagram\n  ${line}`
       expect(parseSequenceMessageLine(line)).toMatchObject({ from: 'A', to: 'B', arrow })
 
-      const native = parseSequenceDiagram(['sequenceDiagram', line])
-      expect(native.actors.map(actor => actor.id)).toEqual(['A', 'B'])
-      expect(native.messages).toHaveLength(1)
-      expect(native.messages[0]).toMatchObject({
+      const model = parseSequenceDiagram(['sequenceDiagram', line])
+      expect(model.actors.map(actor => actor.id)).toEqual(['A', 'B'])
+      expect(model.messages).toHaveLength(1)
+      expect(model.messages[0]).toMatchObject({
         from: 'A', to: 'B', lineStyle: dashed ? 'dashed' : 'solid',
         startHead: side === 'start' ? head : 'none',
         endHead: side === 'end' ? head : 'none',

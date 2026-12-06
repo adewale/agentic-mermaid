@@ -165,14 +165,14 @@ describe('ER layout backends', () => {
     const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, options))
     expect(stages).toContain('elk')
     const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: { backend: 'elk' } })
-    const nativeProof = rendered.receipt.layoutCertification!, referenceProof = reference.receipt.layoutCertification!
-    if (nativeProof.scope !== 'builtin-scene' || referenceProof.scope !== 'builtin-scene') throw new Error('SVG must retain native Scene evidence')
+    const renderedProof = rendered.receipt.layoutCertification!, referenceProof = reference.receipt.layoutCertification!
+    if (renderedProof.scope !== 'builtin-scene' || referenceProof.scope !== 'builtin-scene') throw new Error('SVG must retain built-in Scene evidence')
     const expectedLabels = ['Accounts and orders with retained measured headers', 'Customer records', 'Audit trail and records', 'CUSTOMER', 'ORDER', 'AUDIT', 'RECORD', 'Stable customer id', 'places', 'records', 'exchanges', 'logs']
     expect(missingSvgLabels(rendered.svg, expectedLabels)).toEqual([])
     expect(missingSvgLabels(reference.svg, expectedLabels)).toEqual([])
-    expect(nativeProof.coverage.unmeasured).toBe(0)
-    if (referenceProof.status === 'passed') expect(nativeProof.status).toBe('passed')
-    for (const issue of nativeProof.issues) expect(referenceProof.issues).toContainEqual(expect.objectContaining({ code: issue.code, id: issue.id, by: issue.by }))
+    expect(renderedProof.coverage.unmeasured).toBe(0)
+    if (referenceProof.status === 'passed') expect(renderedProof.status).toBe('passed')
+    for (const issue of renderedProof.issues) expect(referenceProof.issues).toContainEqual(expect.objectContaining({ code: issue.code, id: issue.id, by: issue.by }))
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('compound fixture must parse')

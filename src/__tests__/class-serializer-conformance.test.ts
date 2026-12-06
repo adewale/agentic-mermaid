@@ -55,16 +55,16 @@ test('lollipop endpoints are separate named interface occurrences, not invented 
   try {
     for (const entry of cases) {
       const diagram = classDiagram(entry.source)
-      const native = renderParse(entry.source)
-      const interfaceNodes = native.classes.filter(node => node.isInterface)
+      const model = renderParse(entry.source)
+      const interfaceNodes = model.classes.filter(node => node.isInterface)
       expect(
-        native.classes
+        model.classes
           .filter(node => !node.isInterface)
           .map(node => node.id)
           .sort(),
       ).toEqual(entry.classes)
       expect(interfaceNodes.map(node => node.label)).toEqual(entry.interfaces)
-      expect(new Set(native.classes.map(node => node.id)).size).toBe(native.classes.length)
+      expect(new Set(model.classes.map(node => node.id)).size).toBe(model.classes.length)
       expect(diagram.body.classes.filter(node => node.isInterface).map(node => node.label)).toEqual(entry.interfaces)
       const canonical = serializeMermaid(diagram)
       expect(classDiagram(canonical).body).toEqual(diagram.body)
@@ -91,7 +91,7 @@ test('lollipop endpoints are separate named interface occurrences, not invented 
         for (const label of entry.interfaces) expect(terminal).toContain(label)
         expect(verifyMermaid(input).warnings.filter(w => w.code === 'RENDER_FAILED')).toEqual([])
       }
-      if (entry.source.includes('namespace Domain')) expect(native.namespaces[0]?.classIds).toEqual(['A'])
+      if (entry.source.includes('namespace Domain')) expect(model.namespaces[0]?.classIds).toEqual(['A'])
     }
   } finally {
     upstream.close()
@@ -452,7 +452,7 @@ describe('class labeled declaration conformance', () => {
     ]) {
       const source = `classDiagram\n${statement}\n`
       const parsed = parseMermaid(source)
-      if (!parsed.ok) throw new Error('Native Class source must remain readable')
+      if (!parsed.ok) throw new Error('Built-in Class source must remain readable')
       expect(parsed.value.body.kind).toBe('opaque')
       expect(serializeMermaid(parsed.value)).toBe(source)
       expect(verifyMermaid(parsed.value).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax }))
@@ -679,14 +679,14 @@ class Other
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     expect(parsed.value.body.kind).toBe('opaque')
     expect(serializeMermaid(parsed.value).trimEnd()).toBe(source)
-    const native = renderParse(source)
-    expect(native.classes.map(node => node.id)).toEqual(['Shared', 'Other'])
-    expect([...membershipByPath(native.namespaces)]).toEqual([
+    const model = renderParse(source)
+    expect(model.classes.map(node => node.id)).toEqual(['Shared', 'Other'])
+    expect([...membershipByPath(model.namespaces)]).toEqual([
       ['First', ['Shared']],
       ['Second', []],
       ['Third', ['Other']],
     ])
-    expect(native.classes[0]!.attributes.map(member => member.name)).toEqual(['name'])
+    expect(model.classes[0]!.attributes.map(member => member.name)).toEqual(['name'])
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.accepts(source)).toBe(true)
@@ -709,12 +709,12 @@ class Other
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     expect(parsed.value.body.kind).toBe('opaque')
     expect(serializeMermaid(parsed.value).trimEnd()).toBe(source)
-    const native = renderParse(source)
-    expect([...membershipByPath(native.namespaces)]).toEqual([
+    const model = renderParse(source)
+    expect([...membershipByPath(model.namespaces)]).toEqual([
       ['First', ['Shared']],
       ['Second', []],
     ])
-    expect(native.classes.map(node => ({ id: node.id, className: node.className }))).toEqual([{ id: 'Shared', className: 'hot' }])
+    expect(model.classes.map(node => ({ id: node.id, className: node.className }))).toEqual([{ id: 'Shared', className: 'hot' }])
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.accepts(source)).toBe(true)

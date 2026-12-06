@@ -29,7 +29,7 @@ for (const lines of [
   assert.deepEqual(renderResolvedScene(source, options), expectedScene)
 }
 
-// This public ER input exceeds native paint custody capacity, so a warm
+// This public ER input exceeds direct paint custody capacity, so a warm
 // copied layout must still lower and certify its immutable Scene.
 const erSource = ['erDiagram', 'CopiedSceneER0 ||--|| CopiedSceneER1 : owns',
   ...Array.from({ length: 257 }, (_, index) => 'CopiedSceneER' + index)].join(String.fromCharCode(10))

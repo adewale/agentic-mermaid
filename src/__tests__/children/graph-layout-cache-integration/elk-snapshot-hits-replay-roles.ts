@@ -12,10 +12,10 @@ import type { PositionedGraph } from '../../../types.ts'
 const family = process.argv[2] as 'flowchart' | 'state'
 withPerformanceExperiments(['text-spans', 'position-cache'], () => {
   const source = (family === 'flowchart'
-    ? ['flowchart TD', 'subgraph NativeCacheFrame[Stable frame]',
-      ' NativeCacheA[Start] -->|kept label| NativeCacheB[Finish]', 'end']
-    : ['stateDiagram-v2', 'state NativeCacheFrame {',
-      ' NativeCacheA --> NativeCacheB: kept label', '}']).join(String.fromCharCode(10))
+    ? ['flowchart TD', 'subgraph ElkCacheFrame[Stable frame]',
+      ' ElkCacheA[Start] -->|kept label| ElkCacheB[Finish]', 'end']
+    : ['stateDiagram-v2', 'state ElkCacheFrame {',
+      ' ElkCacheA --> ElkCacheB: kept label', '}']).join(String.fromCharCode(10))
   const options: RenderOptions = { graphLayout: { backend: 'elk' } }
   const request = (output: RenderOutput) => resolveRenderRequestForExecution(source, options, output)
   const firstRequest = request('svg')

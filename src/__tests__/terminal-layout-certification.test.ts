@@ -32,7 +32,7 @@ function markerDocument(connected = false) {
 }
 
 describe('final terminal cell certification', () => {
-  test.each(BUILTIN_FAMILY_METADATA.map(family => [family.id, family.example] as const))('native %s exposes complete final cell evidence', (_id, source) => {
+  test.each(BUILTIN_FAMILY_METADATA.map(family => [family.id, family.example] as const))('built-in %s exposes complete final cell evidence', (_id, source) => {
     const result = renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })
     const certificate = result.receipt.layoutCertification
     expect(certificate).toMatchObject({ status: 'passed', unit: 'cell', scope: 'terminal-cells', coverage: { unownedCells: 0 }, budget: { exhausted: false } })
@@ -294,7 +294,7 @@ describe('final terminal cell certification', () => {
     expect(certifyTerminalLayout(undefined, 'arbitrary text', 'none')).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'TERMINAL_DOCUMENT_UNAVAILABLE' })] })
     const document = new TerminalDocument()
     document.text(0, 0, 'label')
-    document.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'radar.axes', message: 'A native ruler retains polar values in ordered rows.' })
+    document.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'radar.axes', message: 'A family-owned ruler retains polar values in ordered rows.' })
     const certificate = inspect(document)
     expect(certificate).toMatchObject({ status: 'unverified', coverage: { unownedCells: 5 }, projections: [{ feature: 'radar.axes' }] })
     document.attribute(owner('label'))
@@ -371,7 +371,7 @@ describe('original owner stroke directions', () => {
     const labels = new Set([...rendered.text.matchAll(/\bNode (\d+)\b/g)].map(match => Number(match[1])))
     expect([...labels].sort((a, b) => a - b)).toEqual(Array.from({ length: 300 }, (_, index) => index))
     const certificate = rendered.receipt.layoutCertification!
-    if (certificate.scope !== 'terminal-cells') throw new Error('Expected native terminal cell evidence')
+    if (certificate.scope !== 'terminal-cells') throw new Error('Expected built-in terminal cell evidence')
     expect(certificate.status).not.toBe('failed')
     expect(certificate.budget).toMatchObject({ maxOperations: 1_000_000, maxOutputCodeUnits: 2_000_000 })
     if (certificate.status === 'unverified') {

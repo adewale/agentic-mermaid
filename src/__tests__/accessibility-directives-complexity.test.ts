@@ -50,8 +50,8 @@ test('repeated unclosed accDescr blocks do not rescan the remaining source', () 
 })
 
 
-test('native transport respects ordinary description blocks without repeated suffix scans', () => {
-  expectNearLinearGrowth('native transport beside repeated unclosed descriptions', size => {
+test('Agentic metadata transport respects ordinary description blocks without repeated suffix scans', () => {
+  expectNearLinearGrowth('Agentic metadata transport beside repeated unclosed descriptions', size => {
     const source = `block\n${'accDescr {\n'.repeat(size)}%% agentic-mermaid accTitle: "hidden"\nA["A"]`
     const normalized = normalizeMermaidSource(source)
     expect(normalized.accessibility).toEqual({})

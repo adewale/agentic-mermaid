@@ -64,7 +64,7 @@ function extensionDescriptor(localId: string, header: string, hooks: Pick<Family
 }
 
 describe('canonical positioned-artifact protocol', () => {
-  test('native final geometry is certified before a public SVG can succeed', () => {
+  test('built-in final geometry is certified before a public SVG can succeed', () => {
     const descriptor = getFamily('timeline')!
     let layoutCalls = 0
     let loweringCalls = 0

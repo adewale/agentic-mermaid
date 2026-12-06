@@ -31,7 +31,7 @@ API.checkout(order) {
   }
   API->Buyer: ready
 }`
-test('native Zen owns aliases, call stacks, branch returns, assignments, self calls and created objects', () => {
+test('built-in Zen owns aliases, call stacks, branch returns, assignments, self calls and created objects', () => {
   const body = parseZenUML(rich), sequence = projectZenUMLSequence(body)
   expect(body.participants.map(p => [p.id, p.label, p.annotations, p.stereotype])).toEqual([
     ['Buyer', 'Customer & guest', ['Actor'], undefined], ['Stock', 'Stock', ['Database'], 'inventory'], ['API', 'API', [], undefined],
@@ -91,7 +91,7 @@ Client->API.request() {
   for (const { statement, messages } of assignments) {
     const source = `zenuml\nClient->API.request() {\n ${statement}\n}`
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error(`Expected native assignment: ${statement}`)
+    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error(`Expected typed assignment: ${statement}`)
     const model = projectZenUMLSequence(parsed.value.body)
     expect(model.messages.map(m => [m.from, m.to, m.label])).toEqual([['Client', 'API', 'request()'], ...messages])
     expect(describeMermaidTree(parsed.value).edges.map(m => [m.from, m.to, m.label])).toEqual([['Client', 'API', 'request()'], ...messages])
@@ -264,7 +264,7 @@ test('title edits preserve one wrapper and unrelated metadata while rejecting co
   for (const title of ['title: Old # retained\n', 'title: |\n  First\n  Second\n', '']) {
     const source = `---\n${title}config:\n  theme: dark\n# untouched\n---\n%% leading comment\nzenuml\nA->B: hello`
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error('Expected native Zen')
+    if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error('Expected typed Zen')
     expect(zenUMLMeaning(parseZenUML(serializeZenUML(parsed.value.body)))).toBe(zenUMLMeaning(parsed.value.body))
     const changed = mutateChecked(parsed.value, { kind: 'set_title', title: 'Changed title' })
     if (!changed.ok) throw Error(changed.error.message)
@@ -276,7 +276,7 @@ test('title edits preserve one wrapper and unrelated metadata while rejecting co
     expect(written).toContain('config:\n  theme: dark\n# untouched')
     expect(written).toContain('%% leading comment')
     const cleared = mutateChecked(changed.value, { kind: 'set_title' })
-    if (!cleared.ok || cleared.value.body.kind !== 'zenuml') throw Error('Expected native title removal')
+    if (!cleared.ok || cleared.value.body.kind !== 'zenuml') throw Error('Expected typed title removal')
     expect(cleared.value.body.title).toBeUndefined()
   }
   const override = parseRegisteredMermaid('---\ntitle: &shared Old\nconfig:\n  fontFamily: *shared\n---\nzenuml\ntitle New\nA->B: hello')
@@ -300,7 +300,7 @@ test('title edits preserve one wrapper and unrelated metadata while rejecting co
   expect(serializeMermaid(aliased.value)).toBe(before)
 })
 
-test('existing Checkout fixture keeps its authored semantics through canonical native reload', () => {
+test('existing Checkout fixture keeps its authored semantics through canonical typed reload', () => {
   const body = parseZenUML(readFileSync(join(import.meta.dir, 'testdata/zenuml-checkout.mmd'), 'utf8'))
   expect(body.unsupportedSource).toBeUndefined()
   const sequence = projectZenUMLSequence(body)
@@ -313,7 +313,7 @@ test('existing Checkout fixture keeps its authored semantics through canonical n
 test('public Zen facts retain branch guards, membership, call ancestry and message kind', () => {
   const parse = (source: string) => {
     const result = parseRegisteredMermaid(source)
-    if (!result.ok || result.value.body.kind !== 'zenuml') throw Error('Expected native Zen')
+    if (!result.ok || result.value.body.kind !== 'zenuml') throw Error('Expected typed Zen')
     return result.value
   }
   const source = 'zenuml\nClient->API.request() {\n if (ready) {\n  API.accept()\n } else {\n  API.reject()\n }\n}'

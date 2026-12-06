@@ -157,7 +157,7 @@ describe('resolved SVG values', () => {
   })
 
   test('copies an omitted corner radius before clamping each rectangle axis', () => {
-    // Native Chromium fill for width 20, height 30, rx 12 retains ry=12,
+    // Chromium's own fill for width 20, height 30, rx 12 retains ry=12,
     // while limiting rx to 10. Copying the limited rx would change its ink.
     const [rounded] = resolve('<svg><rect width="20" height="30" rx="12" /></svg>')
     expect(rounded).toMatchObject({ kind: 'path', d: 'M10 0H10A10 12 0 0 1 20 12V18A10 12 0 0 1 10 30H10A10 12 0 0 1 0 18V12A10 12 0 0 1 10 0Z' })

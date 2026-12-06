@@ -15,7 +15,7 @@ import { createBrowserEditorAdapter } from '../browser-editor-adapter.ts'
 import { withRenderStageObserver } from '../layout/backend.ts'
 
 describe('one positioned artifact for preview and verification', () => {
-  test('source hook delivery omits mutation dispatch data while the SDK keeps native edits', async () => {
+  test('source hook delivery omits mutation dispatch data while the SDK keeps typed edits', async () => {
     const built = await Bun.build({
       entrypoints: [fileURLToPath(new URL('../agent/families-source-hooks.ts', import.meta.url))],
       target: 'browser', format: 'esm', minify: true, metafile: true,
@@ -41,9 +41,9 @@ describe('one positioned artifact for preview and verification', () => {
       expect(hook.mutate).toBeUndefined()
       const full = getFamily(family)!
       const parsed = parseRegisteredMermaid(full.example)
-      if (!parsed.ok) throw new Error(`Expected native ${family} example`)
+      if (!parsed.ok) throw new Error(`Expected typed ${family} example`)
       const body = parsed.value.body
-      if (body.kind !== 'eventmodeling' && body.kind !== 'zenuml') throw new Error(`Expected native ${family} body`)
+      if (body.kind !== 'eventmodeling' && body.kind !== 'zenuml') throw new Error(`Expected typed ${family} body`)
       const changed = full.mutate!(body, { kind: 'set_title', title: 'Edited title' })
       expect(changed.ok).toBe(true)
       if (changed.ok) expect(changed.value).toMatchObject({ kind: family, title: 'Edited title' })

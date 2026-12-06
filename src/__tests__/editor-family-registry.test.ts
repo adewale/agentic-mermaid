@@ -22,13 +22,13 @@ function rendererError(source: string): unknown {
 }
 
 describe('editor family diagnostics are registry-derived', () => {
-  test('every registry-classified non-native Mermaid header gets the unsupported-family card', () => {
+  test('every registry-classified Mermaid header without a built-in family gets the unsupported-family card', () => {
     const card = editorErrorCard()
-    const nonNative = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers
+    const withoutBuiltin = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers
       .filter(header => header.agenticStatus !== 'builtin')
       .map(header => ({ family: family.id, header: header.value, status: header.agenticStatus })))
-    expect(nonNative.length).toBeGreaterThan(0)
-    for (const entry of nonNative) {
+    expect(withoutBuiltin.length).toBeGreaterThan(0)
+    for (const entry of withoutBuiltin) {
       const html = card(rendererError(`${entry.header}\n  A`))
       expect({ ...entry, recognized: html.includes(`<strong class="preview-error-title">${entry.family} is valid Mermaid, but this editor does not support it.</strong>`) })
         .toEqual({ ...entry, recognized: true })

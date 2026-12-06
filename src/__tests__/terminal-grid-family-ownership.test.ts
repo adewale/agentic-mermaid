@@ -52,7 +52,7 @@ describe('Terminal grid family adapters emit owned primitives', () => {
     }
   })
 
-  test('native title fallbacks share each family display policy and inline titles retain priority', () => {
+  test('built-in title fallbacks share each family display policy and inline titles retain priority', () => {
     const renderers = [
       ['classDiagram', 'class A', (source: string, config: AsciiConfig) => renderClassAscii(source, config)],
       ['sequenceDiagram', 'participant A', (source: string, config: AsciiConfig) => renderSequenceAscii(source, config)],
@@ -115,7 +115,7 @@ class A hot`, config, 'none'))
     expect(cells.some(([, , cell]) => cell.kind === 'stroke' && cell.color === '#00ff00')).toBe(true)
   })
 
-  test('Class reports only actual authored style projections and retains empty native captures', () => {
+  test('Class reports only actual authored style projections and retains empty family captures', () => {
     const styled = capture(config => renderClassAscii('classDiagram\nclass A\nstyle A fill:#f00,stroke-width:4px', config))
     expect(styled.doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'class.A.style.fill' }))
     expect(styled.doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'class.A.style.stroke-width' }))
@@ -187,7 +187,7 @@ A ||--o{ B : "owns é"`, config))
     expect(doc.diagnostics.filter(item => item.code === 'TERMINAL_TEXT_COLLISION')).toEqual([])
   })
 
-  test('ER native groups retain frames, local directions and actual group-boundary relationship ports', () => {
+  test('ER built-in groups retain frames, local directions and actual group-boundary relationship ports', () => {
     const { output, doc, region } = capture(config => renderErAscii(`erDiagram
 subgraph G["Domain"]
 direction TB

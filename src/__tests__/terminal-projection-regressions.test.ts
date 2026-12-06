@@ -10,7 +10,7 @@ function render(source: string, targetWidth?: number) {
   return { ...result, document: terminalDocumentOf(result)! }
 }
 
-describe('native terminal semantic projection regressions', () => {
+describe('built-in terminal semantic projection regressions', () => {
   test('an authored Gantt task ID cannot acquire an anonymous task action footprint', () => {
     const source = 'gantt\ndateFormat YYYY-MM-DD\nFirst :2024-01-01, 1d\nSecond :task-0, 2024-01-03, 1d\nclick task-0 href "https://example.com"'
     const meta = renderMermaidASCIIWithMeta(source, { colorMode: 'none' })
@@ -115,7 +115,7 @@ describe('native terminal semantic projection regressions', () => {
     expect(render('timeline\n2026 : Start').terminalStyle.diagnostics.some(diagnostic => diagnostic.feature === 'timeline.direction')).toBe(false)
   })
 
-  test('XY pixel settings are diagnosed independently of native width and visibility policies', () => {
+  test('XY pixel settings are diagnosed independently of terminal width and visibility policies', () => {
     const result = render('---\nconfig:\n  xyChart:\n    width: 900\n    height: 500\n    titleFontSize: 50\n    plotReservedSpacePercent: 70\n    showDataLabel: true\n    showDataLabelOutsideBar: false\n    xAxis:\n      tickLength: 20\n      tickWidth: 5\n---\nxychart-beta\ntitle "Title"\nx-axis [A,B]\nbar [1,2]', 50)
     for (const feature of ['xyChart.width', 'xyChart.height', 'xyChart.titleFontSize', 'xyChart.plotReservedSpacePercent', 'xyChart.showDataLabelOutsideBar', 'xyChart.xAxis.tickLength', 'xyChart.xAxis.tickWidth']) {
       expect(result.terminalStyle.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_FAMILY_PROJECTION', feature }))

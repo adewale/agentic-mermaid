@@ -343,7 +343,7 @@ describe('canonical terminal output policy', () => {
       for (const useAscii of [false, true]) {
         const baseline = renderMermaidASCIIWithReceipt(descriptor.example, { useAscii, colorMode: 'none' })
         const document = terminalDocumentOf(baseline)!
-        expect(document, `${id} native owned drawing`).toBeDefined()
+        expect(document, `${id} built-in owned drawing`).toBeDefined()
         const baselineRegions = document.regions()
         expect(baselineRegions.length, `${id} owned regions`).toBeGreaterThan(0)
         for (const colorMode of ['none', 'ansi16', 'ansi256', 'truecolor', 'html'] as const) {
@@ -357,18 +357,18 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('string-only hooks explicitly decline ownership, including wrappers that alter native output', () => {
+  test('string-only hooks explicitly decline ownership, including wrappers that alter built-in output', () => {
     const descriptor = getFamily('flowchart')!
-    for (const wrapNative of [true, false]) {
+    for (const wrapBuiltin of [true, false]) {
       const restore = replaceFamilyForTest('flowchart', {
         ...descriptor,
         renderAscii(context) {
-          return wrapNative ? `${descriptor.renderAscii!(context)}\nextra` : 'external terminal text'
+          return wrapBuiltin ? `${descriptor.renderAscii!(context)}\nextra` : 'external terminal text'
         },
       })
       try {
         const result = renderMermaidASCIIWithMeta(SOURCE, { colorMode: 'none' })
-        expect(result.ascii).toContain(wrapNative ? 'extra' : 'external terminal text')
+        expect(result.ascii).toContain(wrapBuiltin ? 'extra' : 'external terminal text')
         expect(result.regions).toEqual([])
         expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'TERMINAL_OWNERSHIP_UNAVAILABLE' }))
       } finally {
@@ -377,7 +377,7 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('public warnings retain final cell coordinates when a title translates a native drawing', () => {
+  test('public warnings retain final cell coordinates when a title translates a built-in drawing', () => {
     const descriptor = getFamily('flowchart')!
     const restore = replaceFamilyForTest('flowchart', {
       ...descriptor,
@@ -397,7 +397,7 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('native HTML output retains its title, labels and ownership under a width policy', () => {
+  test('built-in HTML output retains its title, labels and ownership under a width policy', () => {
     const targetWidth = 20
     const rendered = renderMermaidASCIIWithReceipt(`---\ntitle: Heading\n---\n${SOURCE}`, { colorMode: 'html', targetWidth })
     const text = withoutTerminalColor(rendered.text)
@@ -410,7 +410,7 @@ describe('canonical terminal output policy', () => {
     expect(regions.filter(region => region.kind === 'node').map(region => region.id)).toEqual(['A', 'B'])
   })
 
-  test('native text avoids optional graphical work and full receipts memoize its evidence', () => {
+  test('built-in text avoids optional graphical work and full receipts memoize its evidence', () => {
     const descriptor = getFamily('flowchart')!
     let calls = 0
     const restore = replaceFamilyForTest('flowchart', {
@@ -435,7 +435,7 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('native Flowchart and metadata share the same authored parse within one render', () => {
+  test('built-in Flowchart and metadata share the same authored parse within one render', () => {
     const descriptor = getFamily('flowchart')!
     const parsed = parseRegisteredMermaid(SOURCE)
     expect(parsed.ok).toBe(true)

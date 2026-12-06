@@ -113,8 +113,8 @@ describe('Journey semicolon statements are a diagnosed Agentic extension', () =>
       title: text, section: text, task: text, actors: [text],
     }
     for (const value of [source, canonical]) {
-      const native = parseJourneyDiagram(value.trimEnd().split('\n'))
-      expect({ title: native.title, section: native.sections[0]!.label, task: native.sections[0]!.tasks[0]!.text, actors: native.sections[0]!.tasks[0]!.actors }).toEqual(expected)
+      const model = parseJourneyDiagram(value.trimEnd().split('\n'))
+      expect({ title: model.title, section: model.sections[0]!.label, task: model.sections[0]!.tasks[0]!.text, actors: model.sections[0]!.tasks[0]!.actors }).toEqual(expected)
     }
     const reparsed = parseRegisteredMermaid(canonical)
     expect(reparsed.ok && reparsed.value.body).toEqual(parsed.value.body)
@@ -130,8 +130,8 @@ describe('Journey semicolon statements are a diagnosed Agentic extension', () =>
 
   test('Mermaid entity semicolons remain text beside real statement separators', async () => {
     const input = 'journey\n  #59;: 3: #amp;mp#59;; Next: 4: Me'
-    const native = parseJourneyDiagram(input.split('\n'))
-    expect(native.sections[0]!.tasks.map(task => ({ text: task.text, actors: task.actors }))).toEqual([
+    const model = parseJourneyDiagram(input.split('\n'))
+    expect(model.sections[0]!.tasks.map(task => ({ text: task.text, actors: task.actors }))).toEqual([
       { text: ';', actors: ['&mp;'] }, { text: 'Next', actors: ['Me'] },
     ])
     const parsed = parseRegisteredMermaid(input)

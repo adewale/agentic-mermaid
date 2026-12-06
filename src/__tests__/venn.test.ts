@@ -11,7 +11,7 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 const upstream = startUpstreamMermaid()
 afterAll(() => upstream.close())
 
-describe('native Venn', () => {
+describe('built-in Venn', () => {
   test('styled intersection artwork keeps one public identity for its region', () => {
     const input = 'venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00'
     const layout = layoutVennDiagram(parseVennDiagram(input))
@@ -81,7 +81,7 @@ describe('native Venn', () => {
   test('tiny and huge decimal areas remain typed and portable rather than becoming opaque', async () => {
     for (const [decimal, expected] of [['0.' + '0'.repeat(299) + '1', 1e-300], ['1' + '0'.repeat(300), 1e300]] as const) {
       const parsed = parseRegisteredMermaid(`venn-beta\nset A["Authored quantity"]:${decimal}`)
-      if (!parsed.ok || parsed.value.body.kind !== 'venn') throw Error('Expected native finite Venn quantity')
+      if (!parsed.ok || parsed.value.body.kind !== 'venn') throw Error('Expected typed finite Venn quantity')
       expect(parsed.value.body.subsets).toEqual([{ sets: ['A'], size: expected, label: 'Authored quantity' }])
       const source = serializeMermaid(parsed.value)
       expect(source).toContain(`:${decimal}`)
@@ -152,7 +152,7 @@ describe('native Venn', () => {
   })
   test('keeps frontmatter accessibility and maps actual statement locations', () => {
     const result = parseRegisteredMermaid('---\ntitle: Membership\n---\nvenn-beta\naccTitle: A title\nset A:10\nset B:5\nunion A,B:2')
-    if (!result.ok || result.value.body.kind !== 'venn') throw Error('Expected native Venn')
+    if (!result.ok || result.value.body.kind !== 'venn') throw Error('Expected typed Venn')
     expect(result.value.body.title).toBe('Membership')
     expect(result.value.body.accessibilityTitle).toBe('A title')
     expect(result.value.source.spans?.nodes.get('A')?.start.line).toBe(6)
@@ -209,11 +209,11 @@ describe('native Venn', () => {
   test('mixed CRLF and literal CR preserve model text and physical observation origins', () => {
     const source = 'venn-beta\r\nset A["x\ry"]:10\r\nset B:5'
     const origins: Array<{ offset?: number; endOffset?: number; line?: number; column?: number }> = []
-    const native = withParserObservation('venn', event => {
+    const familyBody = withParserObservation('venn', event => {
       if (event.unit === 'mutation' && event.kind === 'add-subset') origins.push(event.source!)
     }, () => parseVennDiagram(source))
-    expect(native.subsets[0]!.label).toBe('x\ry')
-    expect(native).toEqual(parseVennDiagram(source))
+    expect(familyBody.subsets[0]!.label).toBe('x\ry')
+    expect(familyBody).toEqual(parseVennDiagram(source))
     expect(origins[1]).toMatchObject({ offset: source.indexOf('set B:5'), endOffset: source.length, line: 4, column: 1, unit: 'physical' })
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok || parsed.value.body.kind !== 'venn') throw Error('Expected typed mixed-EOL Venn')
@@ -223,9 +223,9 @@ describe('native Venn', () => {
     expect(span.start).toEqual({ offset: source.indexOf('set B:5'), line: 4, col: 1 })
     expect(parsed.value.source.nodes.get('B')).toEqual({ line: 4, col: 1 })
   })
-  test('public output retains region text and safe native identities through edits', async () => {
+  test('public output retains region text and safe typed identities through edits', async () => {
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'venn') throw Error('Expected native Venn')
+    if (!parsed.ok || parsed.value.body.kind !== 'venn') throw Error('Expected typed Venn')
     expect(renderMermaidSVG(parsed.value)).toBe(renderMermaidSVG(source))
     expect(renderMermaidASCII(source)).toContain('Shared')
     expect(verifyMermaid(source).ok).toBe(true)

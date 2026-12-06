@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { parseWardley } from '../wardley/parser.ts'
 import { buildWardley } from '../wardley/model.ts'
 
-describe('Wardley native reader', () => {
+describe('Wardley family reader', () => {
   test('retains authored visibility/evolution, dependencies and movement', () => {
     const model = buildWardley(
       parseWardley(`wardley-beta

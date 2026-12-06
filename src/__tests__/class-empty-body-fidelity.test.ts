@@ -19,10 +19,10 @@ test.each<{ declaration: string; members: string[]; attributes: string[]; method
   { declaration: 'class EmptyClass {+call(a; b) #lt;T#gt;}', members: ['+call(a; b) #lt;T#gt;'], attributes: [], methods: ['call'] },
 ])('an inline class body keeps its class identity and members across public surfaces: $declaration', ({ declaration, members, attributes, methods }) => {
   const source = `classDiagram\n  ${declaration}\n`
-  const native = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
-  expect(native.classes.map(node => node.id)).toEqual(['EmptyClass'])
-  expect(native.classes[0]!.attributes.map(member => member.sourceText)).toEqual(attributes)
-  expect(native.classes[0]!.methods.map(member => member.name)).toEqual(methods)
+  const model = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
+  expect(model.classes.map(node => node.id)).toEqual(['EmptyClass'])
+  expect(model.classes[0]!.attributes.map(member => member.sourceText)).toEqual(attributes)
+  expect(model.classes[0]!.methods.map(member => member.name)).toEqual(methods)
 
   const parsed = parseRegisteredMermaid(source)
   expect(parsed.ok).toBe(true)
@@ -50,9 +50,9 @@ test.each<{ declaration: string; members: string[]; attributes: string[]; method
 test('an inline empty body does not consume the next class declaration', () => {
   const source = 'classDiagram\n  class EmptyClass {}\n  class NextClass\n'
   const expectedIds = ['EmptyClass', 'NextClass']
-  const native = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
-  expect(native.classes.map(node => node.id)).toEqual(expectedIds)
-  expect(native.classes.every(node => node.attributes.length === 0 && node.methods.length === 0)).toBe(true)
+  const model = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
+  expect(model.classes.map(node => node.id)).toEqual(expectedIds)
+  expect(model.classes.every(node => node.attributes.length === 0 && node.methods.length === 0)).toBe(true)
 
   const parsed = parseRegisteredMermaid(source)
   expect(parsed.ok).toBe(true)

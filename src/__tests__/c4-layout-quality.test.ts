@@ -68,7 +68,7 @@ describe('C4 measured pixel layout quality', () => {
   test.each([
     ['150 relationships between boundaries exhaust the route work', ['C4Container', ...Array.from({ length: 10 }, (_, b) => `System_Boundary(b${b},"B${b}") {\n${Array.from({ length: 4 }, (_, i) => `Container(c${b}_${i},"C ${b} ${i}","T")`).join('\n')}\n}`), ...Array.from({ length: 150 }, (_, j) => `Rel(c${j % 10}_${j % 4},c${(j * 3 + 1) % 10}_${(j + 2) % 4},"R${j}")`)].join('\n'), /physical corridor checks exceed 400000/],
     ['1000 repeated relationships refuse before layout', ['C4Context', ...Array.from({ length: 201 }, (_, i) => `System(n${i},"Card ${i}")`), ...Array.from({ length: 1000 }, () => 'Rel(n0,n1,"Repeated")')].join('\n'), /1000 relationships exceed the 150 a C4 layout routes/],
-  ])('native and lazy rendering refuse instead of retaining an unchecked route: %s', async (_name, source, message) => {
+  ])('eager and lazy rendering refuse instead of retaining an unchecked route: %s', async (_name, source, message) => {
     expect(() => renderMermaidSVG(source)).toThrow(C4RouteWorkLimitError)
     expect(() => renderMermaidSVG(source)).toThrow(message)
     const { default: browser } = await import('../browser-lazy/families/c4.ts')
@@ -591,11 +591,11 @@ describe('C4 measured pixel layout quality', () => {
     }
   })
 
-  test.each(['off-canvas-text', 'missing-relation', 'duplicate-relation', 'endpoint', 'marker', 'node-text', 'group-text', 'edge-text', 'text-display', 'text-transform', 'title-text', 'legend-text', 'legend-heading', 'missing-title', 'missing-legend'] as const)('native and lazy C4 reject %s before lowering once', async mutation => {
+  test.each(['off-canvas-text', 'missing-relation', 'duplicate-relation', 'endpoint', 'marker', 'node-text', 'group-text', 'edge-text', 'text-display', 'text-transform', 'title-text', 'legend-text', 'legend-heading', 'missing-title', 'missing-legend'] as const)('eager and lazy C4 reject %s before lowering once', async mutation => {
     const source = 'C4Deployment\ntitle Runtime\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nPerson(user,"User")\nRel(user,api,"Calls","HTTPS")'
-    const native = getFamily('c4')!
+    const eager = getFamily('c4')!
     const { default: browser } = await import('../browser-lazy/families/c4.ts')
-    for (const [descriptor, lazy] of [[native, false], [browser, true]] as const) {
+    for (const [descriptor, lazy] of [[eager, false], [browser, true]] as const) {
       let layoutCalls = 0
       let loweringCalls = 0
       const invalid: FamilyDescriptor = {

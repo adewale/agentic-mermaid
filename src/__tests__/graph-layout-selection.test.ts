@@ -171,19 +171,19 @@ describe('checked graph layout selection', () => {
   ])('retains authored cyclic $nodes-node labelled multigraph occurrences', ({ source, nodes, edges, crossings, reducedRoute }) => {
     const titledSource = '---\ntitle: Cyclic routes\n---\n' + source
     const svg = renderMermaidSVGWithReceipt(titledSource, ELK)
-    const native = layoutMermaidWithReceipt(titledSource, { ...ELK, debug: true })
-    const quality = measureQuality(native.layout)
+    const laidOut = layoutMermaidWithReceipt(titledSource, { ...ELK, debug: true })
+    const quality = measureQuality(laidOut.layout)
     expect(quality.nodeCount).toBe(nodes)
     expect(quality.edgeCount).toBe(edges)
     if (crossings !== undefined) expect(quality.edgeCrossings).toBeLessThanOrEqual(crossings)
     expect(quality.routeOverlaps?.opposing).toBe(0)
     expect(svg.receipt.layoutCertification?.status).toBe('passed')
     const model = parseFlowchart(source)
-    expect(native.layout.nodes.map(node => node.id).sort()).toEqual([...model.nodes.keys()].sort())
-    expect(native.layout.edges.map(edge => [edge.from, edge.to, edge.label?.text ?? null])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.label ?? null]))
+    expect(laidOut.layout.nodes.map(node => node.id).sort()).toEqual([...model.nodes.keys()].sort())
+    expect(laidOut.layout.edges.map(edge => [edge.from, edge.to, edge.label?.text ?? null])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.label ?? null]))
     if (reducedRoute) {
-      const edge = native.layout.edges.find(edge => edge.from === reducedRoute.from && edge.to === reducedRoute.to && edge.label?.text === reducedRoute.label)!
-      const target = native.layout.nodes.find(node => node.id === edge.to)!
+      const edge = laidOut.layout.edges.find(edge => edge.from === reducedRoute.from && edge.to === reducedRoute.to && edge.label?.text === reducedRoute.label)!
+      const target = laidOut.layout.nodes.find(node => node.id === edge.to)!
       // The label helper's offset needs no extra return step: keep the exact
       // allocated diamond contact and carry the caption on a three-leg route.
       expect(edge.path).toHaveLength(4)
@@ -191,12 +191,12 @@ describe('checked graph layout selection', () => {
       expect(edge.path.at(-1)![1]).toBeCloseTo(target.y + target.h / 4, 8)
       expect(edge.route).toMatchObject({ targetPortAssignment: { side: 'E', slotIndex: 0, slotCount: 3, port: 'NE' } })
       expect(Math.abs(edge.label!.y - edge.path.at(-1)![1])).toBeLessThan(edge.label!.bounds!.h / 2)
-      const sibling = native.layout.edges.find(peer => peer.from === edge.from && peer.to === edge.to && peer !== edge)!
+      const sibling = laidOut.layout.edges.find(peer => peer.from === edge.from && peer.to === edge.to && peer !== edge)!
       expect(edge.path.at(-1)).not.toEqual(sibling.path.at(-1))
     }
     expect(svg.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     JSON.stringify(svg.receipt)
-    JSON.stringify(native.receipt)
+    JSON.stringify(laidOut.receipt)
   })
 
 
@@ -228,16 +228,16 @@ describe('checked graph layout selection', () => {
   ])('retains authored long-edge occurrences for development $generator seed $seed', ({ seed, generator }) => {
     const source = generatedFlowchartSamples({ start: seed, count: 1 }, generator)[0]!.source
     const rendered = renderMermaidSVGWithReceipt(source, ELK)
-    const native = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
-    const quality = measureQuality(native.layout)
+    const laidOut = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
+    const quality = measureQuality(laidOut.layout)
     expect(quality.nodeCount).toBe(8 + seed % 13)
     expect(quality.edgeCount).toBe(2 * quality.nodeCount + seed % 7)
     const model = parseFlowchart(source)
-    expect(native.layout.nodes.map(node => node.id).sort()).toEqual([...model.nodes.keys()].sort())
-    expect(native.layout.edges.map(edge => [edge.from, edge.to, edge.label?.text ?? null])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.label ?? null]))
+    expect(laidOut.layout.nodes.map(node => node.id).sort()).toEqual([...model.nodes.keys()].sort())
+    expect(laidOut.layout.edges.map(edge => [edge.from, edge.to, edge.label?.text ?? null])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.label ?? null]))
     expect(rendered.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     JSON.stringify(rendered.receipt)
-    JSON.stringify(native.receipt)
+    JSON.stringify(laidOut.receipt)
   })
 
   test.each(['elk'] as const)('contains wide nested headers in %s without changing frame endpoints', async backend => {
@@ -286,12 +286,12 @@ describe('checked graph layout selection', () => {
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
     for (const label of labels) expect(result.svg).toContain(label)
     const positioned = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
-    const native = measureQuality(positioned.layout)
+    const measured = measureQuality(positioned.layout)
     const model = parseFlowchart(source)
     expect(positioned.layout.edges.map(edge => [edge.from, edge.to, edge.label?.text ?? null])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.label ?? null]))
-    expect(native.nodeCount).toBe(nodes)
-    expect(native.edgeCount).toBe(edges)
-    expect(native.routeOverlaps?.opposing).toBe(0)
+    expect(measured.nodeCount).toBe(nodes)
+    expect(measured.edgeCount).toBe(edges)
+    expect(measured.routeOverlaps?.opposing).toBe(0)
     JSON.stringify(result.receipt)
   }, 60000)
 
@@ -320,7 +320,7 @@ describe('checked graph layout selection', () => {
     { name: 'duplicate lanes', source: 'flowchart BT\nn0 --> n6\nn0 -->|edge 4 xxxxxxx| n2\nn0 --> n6', nodes: 3, edges: 3, parallel: ['n0', 'n6'] },
   ])('retains separate label corridors beside $name', ({ source, nodes, edges, parallel }) => {
     // Reduced public counterexamples: a shared routing proposal must not
-    // replace clear native corridors with crossings through a foreign pill.
+    // replace clear ELK corridors with crossings through a foreign pill.
     const result = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
     const quality = measureQuality(result.layout)
     expect(quality.nodeCount).toBe(nodes)

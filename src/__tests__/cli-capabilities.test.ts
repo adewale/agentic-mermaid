@@ -17,7 +17,7 @@ describe('am capabilities', () => {
     expect(Array.isArray(cap.families)).toBe(true)
     expect(Array.isArray(cap.warningCodes)).toBe(true)
     expect(cap.outputFormats).toEqual([...CLI_RENDER_FORMATS])
-    // Thirty-three native families publish their actual operation schemas,
+    // Thirty-three built-in families publish their actual operation schemas,
     // nested record fields and examples, including the fragmentPath every
     // sequence fragment and activation op takes. Keep discovery below
     // 144 KiB; imported corpora stay out.

@@ -4,7 +4,7 @@
  * it, with the subgraph clause riding the header line). This renderer used to
  * hard-fail on the header-riding form ("Invalid mermaid header") because the
  * strict family detector only accepted a bare `erDiagram` header; subgraphs
- * are now modelled natively.
+ * are now modelled by our parser.
  *
  * Contract:
  *   - the header-riding form parses and renders instead of hard-failing,
@@ -12,7 +12,7 @@
  *     their entities and relationships,
  *   - `direction` INSIDE a subgraph block is scoped to that group and does
  *     NOT leak into the diagram-level direction,
- *   - native subgraphs verify with no `er_subgraph` UNSUPPORTED_SYNTAX lint
+ *   - modelled subgraphs verify with no `er_subgraph` UNSUPPORTED_SYNTAX lint
  *     and no RENDER_FAILED,
  *   - the agent body models subgraph identity and ordered group boundaries
  *     around typed relations, and serialization round-trips canonically.
@@ -47,8 +47,8 @@ const BODY_FORM = `erDiagram
   end
   ORDER ||--|| INVOICE : bills`
 
-describe('er subgraph native rendering (#103)', () => {
-  it('native and lazy rendering expose exhausted contained-route work', async () => {
+describe('er subgraph rendering (#103)', () => {
+  it('eager and lazy rendering expose exhausted contained-route work', async () => {
     const source = ['erDiagram', 'subgraph p', 'subgraph c', 'A', 'end', ...Array.from({ length: 40 }, (_, i) => `B${i}`), 'end', ...Array.from({ length: 1000 }, () => 'p ||--|| c : contains')].join('\n')
     expect(() => renderMermaidSVG(source)).toThrow(ErRouteWorkLimitError)
     const elk = spyOn(elkProducer, 'elkLayoutSync')
@@ -62,7 +62,7 @@ describe('er subgraph native rendering (#103)', () => {
     await expect(renderLoadedFamilySvg(source, {}, browser)).rejects.toMatchObject({ name: 'ErRouteWorkLimitError', code: 'ER_ROUTE_WORK_LIMIT' })
   })
 
-  it('native and lazy rendering expose exhausted retained-label work', async () => {
+  it('eager and lazy rendering expose exhausted retained-label work', async () => {
     const source = ['erDiagram', ...Array.from({ length: 500 }, (_, i) => `N${i} ||--|| N${i + 1} : links`)].join('\n')
     expect(() => renderMermaidSVG(source)).toThrow(/ER_LABEL_WORK_LIMIT/)
     const { default: browser } = await import('../browser-lazy/families/er.ts')
@@ -259,7 +259,7 @@ inner ||--|| ext : links`,
       expect(markers).toHaveLength(positioned.relationships.length * 2)
       for (const marker of markers) {
         const node = scenePrimitiveSource(marker)!
-        if (node.kind !== 'shape' || node.geometry.kind !== 'compound') throw new Error('Expected native cardinality pieces')
+        if (node.kind !== 'shape' || node.geometry.kind !== 'compound') throw new Error('Expected built-in cardinality pieces')
         expect(node.geometry.children.length).toBeGreaterThan(0)
         for (const pill of pills) {
           expect(pill.bounds).toBeDefined()
@@ -401,7 +401,7 @@ inner ||--|| ext : links`,
     expect(d2.direction).toBe('TB')
   })
 
-  it('native subgraphs verify without unsupported-syntax or render-failure diagnostics', () => {
+  it('modelled subgraphs verify without unsupported-syntax or render-failure diagnostics', () => {
     const v = verifyMermaid(BODY_FORM)
     expect(v.warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && (w as { syntax?: string }).syntax === 'er_subgraph')).toBe(false)
     expect(v.warnings.map(w => w.code)).not.toContain('RENDER_FAILED')

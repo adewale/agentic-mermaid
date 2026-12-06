@@ -6,12 +6,12 @@ import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import type { Point } from '../types.ts'
 
-describe('Cynefin native domains and transitions', () => {
+describe('Cynefin built-in domains and transitions', () => {
   test('refuses overwritten domain blocks and retains authored self-loop labels', () => {
     expect(() => parseCynefinBody('cynefin-beta\nclear\n"First"\nclear\n"Second"')).toThrow('earlier items')
     expect(parseCynefinBody('cynefin-beta\nclear --> clear: "Keep this label"').transitions[0]?.label).toBe('Keep this label')
   })
-  test('canonical items and transitions retain pinned Mermaid native semantics', async () => {
+  test('canonical items and transitions retain pinned Mermaid semantics', async () => {
     const body = parseCynefinBody('cynefin-beta\ncomplex\n"Explore"\nclear\n"Use experience"\ncomplex --> clear: "Learning"')
     const edited = mutateCynefin(body, { kind: 'add_item', domain: 'confusion', label: '%%{init: {}}%%\nLiteral text' })
     if (!edited.ok) throw new Error(edited.error.message)

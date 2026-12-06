@@ -30,7 +30,7 @@ test('structured statement observations preserve authored controls without givin
   expect(reads).toBe(0)
 })
 
-describe('native parser observation', () => {
+describe('family parser observation', () => {
   test('selective mutation observation avoids reading excluded payloads and restores the enclosing scope', () => {
     const events: ParserObservation[] = []
     const unused = { get children(): never { throw new Error('excluded payload was traversed') } }
@@ -44,7 +44,7 @@ describe('native parser observation', () => {
     expect(events.map(event => [event.kind, event.value])).toEqual([['generate-id', 'anonymous-1'], ['upsert-block', { id: 'outer' }]])
   })
   for (const family of knownBuiltinFamilies()) {
-    test(`${family}: public SVG is identical with actual native consumption/build observation`, () => {
+    test(`${family}: public SVG is identical with actual family-parser consumption/build observation`, () => {
       const source = getFamily(family)!.example
       const events: ParserObservation[] = []
       // Observe actual parser work rather than an exact positioned-cache hit.

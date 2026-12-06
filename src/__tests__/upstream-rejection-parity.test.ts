@@ -776,7 +776,7 @@ describe('accept what pinned Mermaid accepts', () => {
 // Mermaid reads as ours reads the source: one statement per line, quoted and
 // named arguments. A standalone direction and the legend
 // and tag directives have no such spelling, and Mermaid cannot read a body
-// holding a statement with no native interpretation: those are written as
+// holding a statement our parser cannot interpret: those are written as
 // authored.
 // [construct, source, kept as written]
 const C4_NO_MERMAID_SPELLING = new Set(['c4_direction', 'c4_directive_extension'])
@@ -785,7 +785,7 @@ const C4_WRITTEN: ReadonlyArray<readonly [string, string, boolean]> = [
   ['a semicolon, statements on one line and a comment taking the line break', 'C4Context\n  Person(a, "A"); Person(b, "B") Person(c, "C") %% note\n  Rel(a, b, "uses");Rel(b, c, "calls")', false],
   ['positional RelIndex metadata', 'C4Dynamic\n  Person(a, "A")\n  Person(b, "B")\n  RelIndex(1, a, b, "uses", "tag1", "https://example.com")', false],
   ['a single-quoted argument', 'C4Context\n  Person(a, \'Ann\', "A customer")', false],
-  ['a semicolon beside a macro with no native interpretation', 'C4Context\n  Person(a, "Ann"); Person(b, "Bob")\n  Unknown(c)', true],
+  ['a semicolon beside a macro our parser cannot interpret', 'C4Context\n  Person(a, "Ann"); Person(b, "Bob")\n  Unknown(c)', true],
   ['a boundary and its statements on one line', 'C4Context\n  System_Boundary(b, "B") { Person(a, "A"); Person(c, "C") }\n  Rel(a, c, "uses")', false],
   // Mermaid's grammar trims every argument; an encoded blank stays.
   ['blanks inside the quotes of each kind of argument', 'C4Container\n  Container(c, " C ", " Java ", "\tdesc\t")\n  System_Boundary(b, " Bank ") {\n    Person(" a ", "\n  Ann\n", $descr=" A customer ")\n  }\n  Rel(" a ", c, " uses ", $techn="#32;HTTPS ")', false],

@@ -531,7 +531,7 @@ describe('bundled fonts', () => {
     // and wasm), so only it pays for the website build.
     ensureWebsiteBuilt()
     // The Worker's .ttf/.wasm imports are Wrangler-owned module rules. Serve
-    // them as the same bytes here so the real worker module runs natively.
+    // them as the same bytes here so the real worker module runs unchanged.
     const loadedAssets: string[] = []
     plugin({
       name: 'hosted-png-worker-assets',

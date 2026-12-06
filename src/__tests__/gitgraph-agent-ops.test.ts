@@ -94,7 +94,7 @@ describe('GitGraph typed operations — discriminating replay contract', () => {
     } finally { upstream.close() }
   })
 
-  test('branch spelling preserves identities and references through native drawing and portable export', async () => {
+  test('branch spelling preserves identities and references through direct drawing and portable export', async () => {
     const upstream = startUpstreamMermaid()
     try {
       // Numeric prefixes, reference punctuation, and reserved tokens all need

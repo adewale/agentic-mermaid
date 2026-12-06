@@ -116,7 +116,7 @@ describe('typed State residual elevation (B07)', () => {
     } finally { upstream.close() }
   })
 
-  test('nonportable style targets retain native output in opaque source and refuse typed output', async () => {
+  test('nonportable style targets retain built-in output in opaque source and refuse typed output', async () => {
     const upstream = startUpstreamMermaid()
     try {
       for (const target of ['-', 'not-defined', 'é']) {

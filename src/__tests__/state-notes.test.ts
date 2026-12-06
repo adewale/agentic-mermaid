@@ -52,7 +52,7 @@ function expectErr(d: StateValidDiagram, op: StateMutationOp, code: MutationErro
 }
 
 describe('State physical text scopes', () => {
-  test('unquoted transitions retain independent rows, native values and metadata', () => {
+  test('unquoted transitions retain independent rows, typed values and metadata', () => {
     const lines = ['stateDiagram-v2', 'A --> B: next', 'B --> A', 'accTitle: Actual']
     expect(stateStatementEnds(lines)).toEqual([0, 1, 2, 3])
     const diagram = state(lines.join('\r\n'))

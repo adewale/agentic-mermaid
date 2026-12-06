@@ -129,7 +129,7 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
   }
 
   for (const width of [1.5, 3]) {
-    test(`Architecture native-size red ink reaches both card faces at ${width}px`, () => {
+    test(`Architecture full-scale red ink reaches both card faces at ${width}px`, () => {
       const svg = renderMermaidSVG(source('R', 'L'), options(width, false))
       const route = tags(svg).find(tag => tag.attrs.class === 'architecture-edge')!, points = routePoints(route)
       for (const [end, anchor] of [['start', points[0]!], ['end', points.at(-1)!]] as const) {

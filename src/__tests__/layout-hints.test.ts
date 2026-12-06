@@ -65,12 +65,12 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'].flatMap(header => [
 ]))('ELK selection retains active preferences: %j', ({ header, hints }) => {
   const source = SOURCE.replace('flowchart LR', header)
   const stages: string[] = []
-  const native = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, {
+  const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, {
     graphLayout: { backend: 'elk' }, layoutHints: hints,
   }))
 
-  expect(native.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
-  expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, layoutHints: hints }).svg).toBe(native.svg)
+  expect(rendered.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
+  expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, layoutHints: hints }).svg).toBe(rendered.svg)
   expect(layout(source, hints, 'elk').edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'A->C', 'B->D', 'C->D', 'A->D'])
 })
 

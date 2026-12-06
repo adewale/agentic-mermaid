@@ -651,7 +651,7 @@ descriptorUpgradeDiagram
       scoped: true,
     },
     {
-      name: 'leading native transport text and an encoded header',
+      name: 'leading Agentic metadata text and an encoded header',
       source: `---\ntitle: Wrapper title\n---\n%%{init: {"themeVariables":{"primaryColor":"#c0ffee"}}}%%\n%% agentic-mermaid accDescr: ${JSON.stringify('  Exact&#10;accTitle: inside description  ')}\n&#100;etectorSnapshotDiagram\npayload {\naccTitle: Owned payload\n&amp;amp;\n}\naccTitle: Visible title`,
       scoped: true,
     },
@@ -1005,12 +1005,12 @@ descriptorUpgradeDiagram
       expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'RENDER_FAILED', reason: expect.stringMatching(/no verify hook registered/) }), expect.objectContaining({ code: 'RENDER_FAILED', reason: expect.stringMatching(/no public layout projection registered/) })]))
       expect(getFamily(mutationDiagnosed.id)?.capabilityEvidence.find(claim => claim.capability === 'mutation')?.state).toBe('diagnosed')
 
-      const nativeMutation: FamilyDescriptor = {
+      const mutationClaim: FamilyDescriptor = {
         ...extensionDescriptor('mutation-native-claim', 'mutationNativeClaimDiagram'),
         mutate: body => ok(body),
         capabilityEvidence: extensionDescriptor('mutation-native-claim', 'mutationNativeClaimDiagram').capabilityEvidence.map(claim => (claim.capability === 'mutation' ? { ...claim, state: 'native' } : claim)),
       }
-      expect(() => registerFamily(nativeMutation)).toThrow(/mutation.*claims "native".*require "diagnosed"/)
+      expect(() => registerFamily(mutationClaim)).toThrow(/mutation.*claims "native".*require "diagnosed"/)
     } finally {
       unregisterMutation()
       unregisterUnavailable()

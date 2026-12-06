@@ -137,7 +137,7 @@ describe('typed Scene SVG writer', () => {
     expect(sceneNodeSerialization(group)).toBe('<g opacity="0.8" class="wrap" style="--tone: red" transform="translate(2 3)"><title>Tip</title>\n  <circle cx="1" cy="1" r="1" fill="red" />\n</g>')
   })
 
-  test('escaped native output retains the Scene oversized-serialization diagnostic', () => {
+  test('escaped direct output retains the Scene oversized-serialization diagnostic', () => {
     const mark = marks.shape({ id: 'note', role: 'chrome',
       geometry: { kind: 'rect', x: 0, y: 0, width: 1, height: 1 }, paint: {},
       attributes: { data: { note: '&'.repeat(1_000_000) } },

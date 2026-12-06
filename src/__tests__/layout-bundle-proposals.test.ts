@@ -380,7 +380,7 @@ describe('a trunk never costs contact or bends', () => {
   }
   /** Arrivals at one node whose arrowheads overlap: closer than an arrowhead's
    * height (5px at the default stroke) plus a stroke, without sharing a point.
-   * (pele-100's t20 seats eight native arrivals 6.7px apart: they do not
+   * (pele-100's t20 seats eight ELK arrivals 6.7px apart: they do not
    * overlap, though they are tighter than the 7px a planned slot keeps.) */
   const nearArrivals = (edges: readonly PositionedEdge[]): string[] => {
     const routes = visible(edges).filter(edge => edge.hasArrowEnd)

@@ -66,7 +66,7 @@ describe('focused SVG entry', () => {
     expect(artifact.receipt).toBe(actual)
   })
 
-  test('preserves full receipts and ownership for simple and rich inputs in every native family', () => {
+  test('preserves full receipts and ownership for simple and rich inputs in every built-in family', () => {
     for (const id of knownBuiltinFamilies()) {
       const witness = FAMILY_CONFORMANCE_PROFILES[id].citizenship
       for (const source of [getFamily(id)!.example, witness.source]) {

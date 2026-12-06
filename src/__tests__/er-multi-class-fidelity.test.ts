@@ -24,9 +24,9 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     expect(entities.get('ORDER')?.cssClasses).toBe('default vip hot')
   })
 
-  test('native and agent models preserve all class identities and merged paint', () => {
-    const native = parseErDiagram(source.trim().split('\n').map(line => line.trim()))
-    expect(native.entities.map(entity => [entity.id, entity.className])).toEqual([
+  test('family and agent models preserve all class identities and merged paint', () => {
+    const model = parseErDiagram(source.trim().split('\n').map(line => line.trim()))
+    expect(model.entities.map(entity => [entity.id, entity.className])).toEqual([
       ['CUSTOMER', 'vip hot'], ['ORDER', 'vip hot'],
     ])
 
@@ -62,8 +62,8 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     const renamed = mutate(er, { kind: 'rename_entity', from: 'CUSTOMER', to: 'CLIENT' })
     expect(renamed.ok).toBe(true)
     if (!renamed.ok) return
-    const native = parseErDiagram(serializeMermaid(renamed.value).trim().split('\n').map(line => line.trim()))
-    expect(native.entities.map(entity => [entity.id, entity.className])).toEqual([
+    const model = parseErDiagram(serializeMermaid(renamed.value).trim().split('\n').map(line => line.trim()))
+    expect(model.entities.map(entity => [entity.id, entity.className])).toEqual([
       ['CLIENT', 'vip hot'], ['ORDER', 'vip hot'],
     ])
   })
@@ -105,8 +105,8 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     const upstream = await mermaid.mermaidAPI.getDiagramFromText(mixed)
     const upstreamA = (upstream.db as unknown as { getEntities(): Map<string, { cssClasses: string }> }).getEntities().get('A')
     expect(upstreamA?.cssClasses).toBe('default first second third fourth fifth')
-    const native = parseErDiagram(mixed.trim().split('\n').map(line => line.trim()))
-    expect(native.entities[0]?.className).toBe('first second third fourth fifth')
+    const model = parseErDiagram(mixed.trim().split('\n').map(line => line.trim()))
+    expect(model.entities[0]?.className).toBe('first second third fourth fifth')
     const parsed = parseRegisteredMermaid(mixed)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
@@ -126,8 +126,8 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     const entities = (upstream.db as unknown as { getEntities(): Map<string, { cssClasses: string }> }).getEntities()
     expect([...entities.keys()]).toEqual(['A', 'B'])
     expect(entities.get('A')?.cssClasses).toBe('default hot')
-    const native = parseErDiagram(ordered.trim().split('\n').map(line => line.trim()))
-    expect(native.entities.map(entity => [entity.id, entity.className])).toEqual([['A', 'hot'], ['B', undefined]])
+    const model = parseErDiagram(ordered.trim().split('\n').map(line => line.trim()))
+    expect(model.entities.map(entity => [entity.id, entity.className])).toEqual([['A', 'hot'], ['B', undefined]])
     const parsed = parseRegisteredMermaid(ordered)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expect(asEr(parsed.value)?.body.entities.map(entity => [entity.id, entity.className])).toEqual([['A', 'hot'], ['B', undefined]])
@@ -144,8 +144,8 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     const entities = (upstream.db as unknown as { getEntities(): Map<string, { cssClasses: string }> }).getEntities()
     expect(entities.get('A')?.cssClasses).toBe('default vip hot')
     expect(entities.get('C')?.cssClasses).toBe('default vip hot')
-    const native = parseErDiagram(shorthand.trim().split('\n').map(line => line.trim()))
-    expect(native.entities.map(entity => [entity.id, entity.className])).toEqual([
+    const model = parseErDiagram(shorthand.trim().split('\n').map(line => line.trim()))
+    expect(model.entities.map(entity => [entity.id, entity.className])).toEqual([
       ['A', 'vip hot'], ['B', undefined], ['C', 'vip hot'],
     ])
     const agent = parseRegisteredMermaid(shorthand)
@@ -193,8 +193,8 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
 
   test('a large second class list avoids the JavaScript argument-count ceiling', () => {
     const classes = `${'hot,'.repeat(200_000)}hot`
-    const native = parseErDiagram(['erDiagram', 'A ||--o{ B : x', 'class A vip', `class A ${classes}`])
-    expect(native.entities[0]?.className?.split(' ')).toHaveLength(200_002)
+    const model = parseErDiagram(['erDiagram', 'A ||--o{ B : x', 'class A vip', `class A ${classes}`])
+    expect(model.entities[0]?.className?.split(' ')).toHaveLength(200_002)
     const parsed = parseRegisteredMermaid(`erDiagram\nA ||--o{ B : x\nclass A vip\nclass A ${classes}`)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expect(asEr(parsed.value)?.body.entities[0]?.className?.split(' ')).toHaveLength(200_002)

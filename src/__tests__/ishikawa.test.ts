@@ -8,7 +8,7 @@ import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 const upstream = startUpstreamMermaid()
 afterAll(() => upstream.close())
 
-describe('native Ishikawa', () => {
+describe('built-in Ishikawa', () => {
   test('copied canonical source retains nested and sibling causes', async () => {
     const source = 'ishikawa\nProblem\nPeople\n  Training\n    Mentoring\nTools'
     const expected = [['Problem', undefined], ['People', 'effect'], ['Training', 'cause-1'], ['Mentoring', 'cause-2'], ['Tools', 'effect']]

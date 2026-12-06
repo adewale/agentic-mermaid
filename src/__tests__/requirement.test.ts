@@ -29,10 +29,10 @@ function structured(source: string) {
   const result = parse(source)
   if (!result.ok) throw Error(JSON.stringify(result.error))
   const narrowed = asRequirement(result.value)
-  if (!narrowed) throw Error('Requirement must retain a native body')
+  if (!narrowed) throw Error('Requirement must retain a typed body')
   return narrowed
 }
-describe('native requirement', () => {
+describe('built-in requirement', () => {
   test('horizontal whitespace preserves declaration line breaks while malformed headers remain diagnosed source', async () => {
     const upstream = startUpstreamMermaid()
     try {
@@ -69,15 +69,15 @@ describe('native requirement', () => {
         const source = `requirementDiagram\nrequirement e{\n}classDef ${id}${gap}${token}\n`
         const parsed = parse(source)
         if (!parsed.ok) throw new Error('Expected preserved Requirement')
-        const native = parseRequirementDiagram(source)
-        expect(native.classDefs).toMatchObject([{ id, styles: [token] }])
+        const familyBody = parseRequirementDiagram(source)
+        expect(familyBody.classDefs).toMatchObject([{ id, styles: [token] }])
         expect(parsed.value.body.kind).toBe('opaque')
         expect(serializeMermaid(parsed.value)).toBe(source)
         expect(await upstream.accepts(source)).toBe(false)
         expect(renderMermaidSVG(parsed.value)).toBe(renderSourceSVG(source))
         expect(renderMermaidASCII(parsed.value)).toBe(renderSourceASCII(source))
         expect(verifyMermaid(parsed.value).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'requirement_style_token' }))
-        expect(synthesizeFromGraph({ kind: 'requirement', body: native })).toMatchObject({ ok: false })
+        expect(synthesizeFromGraph({ kind: 'requirement', body: familyBody })).toMatchObject({ ok: false })
         expect(mutate(structured('requirementDiagram\nrequirement e {\n}'), { kind: 'define_class', name: id, style: token })).toMatchObject({ ok: false, error: { code: 'INVALID_OP' } })
       }
       for (const [directive, styles] of [
@@ -87,20 +87,20 @@ describe('native requirement', () => {
         const source = `requirementDiagram\nrequirement e {\n}\n${directive}\n`
         const parsed = parse(source)
         if (!parsed.ok) throw new Error('Expected preserved Requirement style')
-        const native = parseRequirementDiagram(source)
-        expect(directive.startsWith('style') ? native.requirements[0]?.directStyles : native.classDefs[0]?.styles).toEqual([...styles])
+        const familyBody = parseRequirementDiagram(source)
+        expect(directive.startsWith('style') ? familyBody.requirements[0]?.directStyles : familyBody.classDefs[0]?.styles).toEqual([...styles])
         expect(parsed.value.body.kind).toBe('opaque')
         expect(serializeMermaid(parsed.value)).toBe(source)
         expect(await upstream.publicAccepts(source)).toBe(false)
         expect(renderMermaidSVG(parsed.value)).toBe(renderSourceSVG(source))
         expect(renderMermaidASCII(parsed.value)).toBe(renderSourceASCII(source))
         expect(verifyMermaid(parsed.value).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'requirement_style_token' }))
-        expect(synthesizeFromGraph({ kind: 'requirement', body: native })).toMatchObject({ ok: false })
+        expect(synthesizeFromGraph({ kind: 'requirement', body: familyBody })).toMatchObject({ ok: false })
       }
       const diagram = structured('requirementDiagram\nrequirement e {\n}')
       expect(mutate(diagram, { kind: 'set_node_style', id: 'e', style: 'font#quot;weight:bold' })).toMatchObject({ ok: false, error: { code: 'INVALID_OP' } })
       // The public style prepass strips the last entity-like semicolon.
-      // Native output also requires valid CSS paint, as for other families.
+      // Built-in output also requires valid CSS paint, as for other families.
       for (const token of ['fill:#abc;', 'fill:#123456;', 'fill:red;font#quot;weight:bold']) {
         const neighbor = structured(`requirementDiagram\nrequirement e {\n}\nclassDef safe ${token}`)
         const written = serializeMermaid(neighbor)
@@ -115,7 +115,7 @@ describe('native requirement', () => {
     } finally { upstream.close() }
   })
 
-  test('native CSS functions preserve source across every style target and refuse unspellable typed writes', async () => {
+  test('CSS functions preserve source across every style target and refuse unspellable typed writes', async () => {
     const upstream = startUpstreamMermaid()
     const body = 'requirementDiagram\nrequirement A {\ntext: "Card"\n}'
     try {
@@ -151,14 +151,14 @@ describe('native requirement', () => {
     } finally { upstream.close() }
   })
 
-  test('native font-family whitespace is retained before strict style admission', async () => {
+  test('authored font-family whitespace is retained before strict style admission', async () => {
     const upstream = startUpstreamMermaid()
     const body = 'requirementDiagram\nrequirement A {\ntext: "Card"\n}'
     try {
       for (const directive of ['classDef family', 'style A']) {
         const source = `${body}\n${directive} font-family:Foo Bar${directive.startsWith('classDef') ? '\nclass A family' : ''}\n`
-        const native = parseRequirementDiagram(source)
-        expect(native.requirements[0]!.cssStyles.join(',')).toContain('font-family:Foo Bar')
+        const familyBody = parseRequirementDiagram(source)
+        expect(familyBody.requirements[0]!.cssStyles.join(',')).toContain('font-family:Foo Bar')
         const parsed = parse(source)
         if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
         expect(parsed.value.body.kind).toBe('opaque')
@@ -202,7 +202,7 @@ describe('native requirement', () => {
     } finally { upstream.close() }
   })
 
-  test('quoted lone CR identities survive structural line endings across native surfaces', () => {
+  test('quoted lone CR identities survive structural line endings across our surfaces', () => {
     const names = ['A\rB', 'A\nB', 'C\nD']
     for (const ending of ['\n', '\r', '\r\n']) {
       const wrapper = ['---', 'title: Requirement identities', '---', '%%{init: {}}%%', ''].join(ending)
@@ -287,7 +287,7 @@ describe('native requirement', () => {
     expect(span!.start.col).toBe(16)
   })
   for (const c of cases)
-    test(c.id + ' retains pinned domain data through native surfaces', () => {
+    test(c.id + ' retains pinned domain data through our surfaces', () => {
       const parsed = structured(c.source)
       expect(semantic(parsed.body)).toEqual(c.expect)
       const canonical = serializeMermaid(parsed),
@@ -392,7 +392,7 @@ describe('native requirement', () => {
       expect(layoutMermaid(structured(source)).nodes).toEqual(expected.nodes)
     }
   })
-  test('authored dash lengths retain native paint while unspellable typed edits fail atomically', async () => {
+  test('authored dash lengths retain built-in paint while unspellable typed edits fail atomically', async () => {
     const source = 'requirementDiagram\nrequirement A {\ntext: "Card"\n}\nclassDef dashed stroke-dasharray:5 5\nclass A dashed\n'
     expect(renderMermaidSVG(source)).toContain('stroke-dasharray="5 5"')
     expect(renderMermaidSVG(source)).toMatch(/<g\b[^>]*class="[^"]*\bdashed\b[^"]*"[^>]*data-id="A"/)

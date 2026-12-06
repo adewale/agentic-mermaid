@@ -66,7 +66,7 @@ describe('synthesizeFromGraph accepts every declared body kind', () => {
       expect(result.value.canonicalSource).toBe(canonicalSource)
       if (result.value.body.kind === 'agentflow') {
         const canonical = parseMermaid(canonicalSource)
-        if (!canonical.ok || canonical.value.body.kind !== 'agentflow') throw new Error('Canonical AgentFlow must parse natively')
+        if (!canonical.ok || canonical.value.body.kind !== 'agentflow') throw new Error('Canonical AgentFlow must parse to a typed body')
         expect(result.value.body.mappings).toEqual(canonical.value.body.mappings)
       }
     })

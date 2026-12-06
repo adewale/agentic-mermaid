@@ -17,7 +17,7 @@ const OPTIONS = Object.freeze({
   accent: '#2563eb',
 })
 // A trimmed edge label, an unknown XYChart statement, and an unsupported family.
-const NATIVE_SOURCE = 'flowchart TD\n  A -->|" a "| B\n'
+const BUILTIN_SOURCE = 'flowchart TD\n  A -->|" a "| B\n'
 const XYCHART_UNKNOWN_STATEMENT_SOURCE = 'xychart-beta\n  bar [1, 2]\n  frob official-data-lost\n'
 const UNSUPPORTED_FAMILY_SOURCE = 'flowchart-elk\n  A --> B'
 const ALTERNATE_OPTIONS = Object.freeze({
@@ -78,8 +78,8 @@ async function svgArtifacts(source: string, options: RenderOptions = OPTIONS): P
 }
 
 describe('issue #248 fidelity route conformance', () => {
-  test('a native construct crosses library, CLI, browser/editor, website, and hosted MCP unchanged', async () => {
-    const artifacts = await svgArtifacts(NATIVE_SOURCE)
+  test('a built-in construct crosses library, CLI, browser/editor, website, and hosted MCP unchanged', async () => {
+    const artifacts = await svgArtifacts(BUILTIN_SOURCE)
     const authority = artifacts.library!
     for (const [surface, artifact] of Object.entries(artifacts)) {
       expect(artifact.svg, surface).toBe(authority.svg)

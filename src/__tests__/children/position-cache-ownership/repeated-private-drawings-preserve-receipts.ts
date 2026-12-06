@@ -11,9 +11,9 @@ const renderer = createMermaidRenderer({ backendPolicy: { selectBackend() { poli
 const withoutPositionCache = <T>(callback: () => T): T => withPerformanceExperiments(
   PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), callback)
 for (const source of [
-  'sequenceDiagram\n NativeOwnerA->>NativeOwnerB: retained message',
-  'flowchart LR\n NativeOwnerA["wide 界"] --> NativeOwnerB',
-  'stateDiagram-v2\n NativeOwnerA --> NativeOwnerB: retained transition',
+  'sequenceDiagram\n DirectOwnerA->>DirectOwnerB: retained message',
+  'flowchart LR\n DirectOwnerA["wide 界"] --> DirectOwnerB',
+  'stateDiagram-v2\n DirectOwnerA --> DirectOwnerB: retained transition',
 ]) {
   const reference = withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source))
   const reuse: number[] = [], finalSecurity: number[] = []

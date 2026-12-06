@@ -102,7 +102,7 @@ describe('quadrant parser models point styles and classDefs', () => {
 
   it('keeps the loud-error contract for malformed style metadata', () => {
     // Known keys validate their values; unsafe values error. Safe unknown
-    // properties remain a readable native extension and stay source-only.
+    // properties remain a readable Agentic extension and stay source-only.
     expect(() => parse('quadrantChart\n  A: [0.5, 0.5] radius: big')).toThrow(/radius/i)
     expect(() => parse('quadrantChart\n  A: [0.5, 0.5] banana: "spl;it"')).toThrow(/style/i)
     expect(() => parse('quadrantChart\n  A: [0.5, 0.5] color: "x;{}"')).toThrow(/color|style/i)
@@ -346,9 +346,9 @@ describe('quadrant agent body models styles structurally', () => {
   })
 })
 
-// Safe unknown entries are native source-only extensions: retained verbatim,
+// Safe unknown entries are Agentic source-only extensions: retained verbatim,
 // inert in rendering, and diagnosed because pinned Mermaid rejects them.
-// Native class tables must not leak or pollute Object.prototype.
+// Our class tables must not leak or pollute Object.prototype.
 describe('unknown style properties and hostile class names', () => {
   const UPSTREAM = 'quadrantChart\n    classDef constructor fill:#ff0000\n    Microsoft:::constructor: [0.75, 0.75]'
 

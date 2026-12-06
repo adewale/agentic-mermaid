@@ -337,7 +337,7 @@ describe('system font directories mirror the rasterizer', () => {
   })
 })
 
-// Bun cannot change the native process environment after start-up, so system
+// Bun cannot change the operating-system process environment after start-up, so system
 // font sets are pinned in a child process through FONTCONFIG_FILE.
 interface ChildRender { sha: string; warnings: PngFontWarning[]; fontSources: string[]; reproducibility: string; error?: string }
 function renderWithSystemFonts(

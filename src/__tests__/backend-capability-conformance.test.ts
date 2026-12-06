@@ -271,7 +271,7 @@ describe('claim-keyed backend capability conformance', () => {
     }
   })
 
-  test('projects every first-party backend through native and browser PNG adapters', async () => {
+  test('projects every first-party backend through Native PNG and browser PNG adapters', async () => {
     const source = 'flowchart LR\n  A[Alpha] --> B[Beta]'
     const options = {
       style: { stroke: 'freehand' as const, fill: 'wash' as const, strokeWidth: 1.5 },

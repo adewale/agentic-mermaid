@@ -116,7 +116,7 @@ test('zero-candidate union gaps abandon broad traversal before sparse text queri
   expect(proof.checks.operations).toBeLessThan(100000)
 })
 
-test('public cold native Timeline keeps its unsupported scoped paint unverified', () => {
+test('public cold built-in Timeline keeps its unsupported scoped paint unverified', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('timeline-scoped-paint.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
@@ -130,7 +130,7 @@ test('public cold native Timeline keeps its unsupported scoped paint unverified'
   expect(proof.issues.some((issue: { code: string }) => issue.code === 'OUTPUT_SCOPE')).toBe(true)
 })
 
-test('the public ER custody boundary selects immutable Scene proof before native capture', () => {
+test('the public ER custody boundary selects immutable Scene proof before direct-drawing capture', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('paint-capacity.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')}
@@ -150,7 +150,7 @@ test('the public ER custody boundary selects immutable Scene proof before native
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
-          nativeAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss')});
+          directAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss')});
         previous=rendered.svg;
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
@@ -170,7 +170,7 @@ test('the public ER custody boundary selects immutable Scene proof before native
     if (row.phase !== 'scene') {
       expect(row.entities).toBe(row.count)
       expect(row.preflight).toBe(row.count > 256)
-      expect(row.nativeAttempt).toBe(row.count <= 256)
+      expect(row.directAttempt).toBe(row.count <= 256)
     }
   }
 }, 15000)
@@ -470,7 +470,7 @@ test('missing preparation, opaque content and conditional output remain unverifi
   expect(certifyScenePaint(scene([label()]), undefined, { outputSupported: false }).status).toBe('unverified')
 })
 
-test('native families expose request-bound graphical, verification, layout and quality proof', () => {
+test('built-in families expose request-bound graphical, verification, layout and quality proof', () => {
   for (const family of knownBuiltinFamilies()) {
     const source = getFamily(family)!.example
     const scoped = family === 'timeline'
@@ -494,21 +494,21 @@ test('native families expose request-bound graphical, verification, layout and q
   }
 })
 
-test('strict layout safety rejects unverified graphical states and certifies every native terminal family', () => {
+test('strict layout safety rejects unverified graphical states and certifies every built-in terminal family', () => {
   const source = 'pie\n"A": 4\n"B": 6'
   expect(renderMermaidSVGWithReceipt(source, { interactive: true }).receipt.layoutCertification?.status).toBe('unverified')
   expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
   for (const family of knownBuiltinFamilies()) expect(renderMermaidASCIIWithReceipt(getFamily(family)!.example, { layoutSafety: 'strict' }).receipt.layoutCertification?.status, family).toBe('passed')
 })
 
-test('palette and crisp role styling retain native proof while shadows remain unverified', () => {
+test('palette and crisp role styling retain direct-drawing proof while shadows remain unverified', () => {
   const source = 'flowchart LR\nA[Visible]-->B[Read]'
   const proof = renderMermaidSVGWithReceipt(source, { style: 'paper', layoutSafety: 'strict' }).receipt.layoutCertification
   expect(proof?.status).toBe('passed')
   expect(renderMermaidSVGWithReceipt(source, { shadow: true }).receipt.layoutCertification?.status).toBe('unverified')
 })
 
-test('Sankey thick cubic ribbons retain compact native paint bounds', () => {
+test('Sankey thick cubic ribbons retain compact direct paint bounds', () => {
   const rendered = renderMermaidSVGWithReceipt('sankey-beta\nA,B,100\nB,C,50\nB,D,50')
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
@@ -556,7 +556,7 @@ test('inline connector text participates in actual final paint order and prepare
 })
 
 
-test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s native outlines preserve the final viewport', stroke => {
+test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s direct outlines preserve the final viewport', stroke => {
   const rendered = renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`)
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
@@ -600,7 +600,7 @@ test('a zero-opacity group cannot repaint an earlier occluded endpoint marker', 
   expect(certifyScenePaint(scene([edge, surface(), repaint])).status).toBe('passed')
 })
 
-test('private emission custody cannot be discarded while fresh generic Native inspection remains available', () => {
+test('private emission custody cannot be discarded while fresh generic direct inspection remains available', () => {
   const header = scene([])
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#fff' } })
   const generic = inspectDirectPaintGeometry(header, [{ node }])
@@ -633,7 +633,7 @@ test.each(['mutable', 'shallow-frozen', 'accessor'] as const)('a transferred tex
   }
 })
 
-test('native capture detaches sparse data and keeps prototype-like keys inert', () => {
+test('direct-drawing capture detaches sparse data and keeps prototype-like keys inert', () => {
   const points = new Array(4)
   points[2] = { x: 12, y: 34 }
   const input = Object.create(null)
@@ -667,7 +667,7 @@ test.each([
   ['numeric', 5, true, 2],
   ['nested', 20, true, 2],
   ['accessor', 4, false, 1],
-] as const)('native capture charges descriptor work before reading %s input with budget %i', (kind, budget, accepted, reads) => {
+] as const)('direct-drawing capture charges descriptor work before reading %s input with budget %i', (kind, budget, accepted, reads) => {
   let descriptors = 0
   const input = kind === 'numeric' ? { x: 1, y: 2 } : kind === 'nested' ? { x: { a: 1 }, y: 2 }
     : { get x() { throw new Error('Accessors must not run') }, y: 2 }
@@ -676,7 +676,7 @@ test.each([
   expect(descriptors).toBe(reads)
 })
 
-test.each([false, true])('native capture keeps the final source validity check when revocation is %s', revokeAtEnd => {
+test.each([false, true])('direct-drawing capture keeps the final source validity check when revocation is %s', revokeAtEnd => {
   const { proxy, revoke } = Proxy.revocable({ x: 1, y: 2 }, {
     getOwnPropertyDescriptor(target, key) {
       const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
@@ -791,7 +791,7 @@ test.each(['1', '0.5', 'var(--unknown,0)', 'conditional', 'conditional-unrelated
   const lowered = producer(marks, context)
   const expected = opacity === 'conditional' || opacity.startsWith('var(') ? 'unverified' : opacity === '-1' || opacity === 'conditional-unrelated' ? 'failed' : 'passed'
   expect(certifyScenePaint(lowered).status).toBe(expected)
-  // Out-of-range alpha is refused by native admission; the direct inspector
+  // Out-of-range alpha is refused by direct-drawing admission; the direct inspector
   // above still must follow the SVG clamp semantics for its typed input.
   if (opacity === '-1') return
   const drawing = drawDirect(producer, context, 'flowchart')
@@ -799,7 +799,7 @@ test.each(['1', '0.5', 'var(--unknown,0)', 'conditional', 'conditional-unrelated
   expect(certifyDirectPaint(drawing.header, drawing.paint).status).toBe(expected)
 })
 
-test.each(['1', 'var(--unknown,0.5)'])('native group opacity %s admits only certain opaque occluders', opacity => {
+test.each(['1', 'var(--unknown,0.5)'])('direct group opacity %s admits only certain opaque occluders', opacity => {
   const context = { positioned: { width: 100, height: 80 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
     const cover = factory.shape({ id: 'cover', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 80, height: 60 }, paint: { fill: '#fff' } })
@@ -880,8 +880,8 @@ test('the Ishikawa spine declares its actual effect-head contact', () => {
   const inspection = inspectScenePrimitives(lowerPositionedFamilyScene(request, positioned))
   const spine = scenePrimitiveSource(inspection.primitives.find(primitive => primitive.id === 'spine')!)!
   const effect = (positioned.positioned as PositionedIshikawa).nodes.find(node => node.depth === 0)!
-  if (spine.kind !== 'connector') throw new Error('Expected the native effect spine')
-  if (spine.route.geometry.kind !== 'polyline') throw new Error('Expected the native polyline spine')
+  if (spine.kind !== 'connector') throw new Error('Expected the direct effect spine')
+  if (spine.route.geometry.kind !== 'polyline') throw new Error('Expected the direct polyline spine')
   const last = spine.route.geometry.points.at(-1)!
   expect(last).toEqual({ x: effect.x, y: effect.y + effect.height / 2 })
   expect(spine.endpoints).toMatchObject({ to: effect.node.id, end: { owner: { id: effect.node.id, role: 'node' }, point: last } })
@@ -1002,7 +1002,7 @@ test('concurrent State labels retain visible own and neighboring endpoint marker
   for (const primitive of incoming) {
     const edge = scenePrimitiveSource(primitive)!
     expect(edge.kind).toBe('connector')
-    if (edge.kind !== 'connector') throw new Error('Expected the retained native connector')
+    if (edge.kind !== 'connector') throw new Error('Expected the retained direct connector')
     const marker = connectorMarkerPaintRegions(edge).find(region => region.position === 'end')!
     expect(marker.hull).toBeDefined()
     for (const halo of halos) {
@@ -1078,7 +1078,7 @@ test('shaft checking distinguishes proved straight crossings, uncertain curves a
   expect(certifyScenePaint(scene([unknown, surface()])).status).toBe('unverified')
 })
 
-test('the repaired native Architecture BUG-37 route receives a passed public certificate', () => {
+test('the repaired built-in Architecture BUG-37 route receives a passed public certificate', () => {
   const source = `${SIDE_CONSTRAINED_ARCHITECTURE.slice(0, SIDE_CONSTRAINED_ARCHITECTURE.indexOf('  s1_0:L'))}  s0_0:L --> L:s1_0
   s0_0:T --> T:s0_1
   s0_2:L --> L:s1_0
@@ -1158,7 +1158,7 @@ test('authored edge and card names do not share an ownership exemption across ro
   expect(certifyScenePaint(scene([edge, card]))).toMatchObject({ status: 'failed', issues: [expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', id: 'edge:C', by: 'node:C' })] })
 })
 
-test('native Class note attachments identify their actual class and note subjects', () => {
+test('built-in Class note attachments identify their actual class and note subjects', () => {
   const source = 'classDiagram\nclass Account\nnote for Account "Owner"'
   expect(renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' }).receipt.layoutCertification?.status).toBe('passed')
   const request = resolveRenderRequestForExecution(source, {}, 'svg')
@@ -1167,7 +1167,7 @@ test('native Class note attachments identify their actual class and note subject
   const primitive = inspection.primitives.find(primitive => primitive.id === 'class-note:0:connector')!
   const connector = scenePrimitiveSource(primitive)!
   expect(connector.kind).toBe('connector')
-  if (connector.kind !== 'connector') throw new Error('Expected the native note attachment')
+  if (connector.kind !== 'connector') throw new Error('Expected the built-in note attachment')
   expect(connector.endpoints).toMatchObject({ from: 'Account', to: 'class-note:0' })
   expect(inspection.primitives.some(primitive => primitive.owner.id === connector.endpoints?.from && primitive.owner.role === 'class-box')).toBe(true)
   expect(inspection.primitives.some(primitive => primitive.owner.id === connector.endpoints?.to && primitive.owner.role === 'note')).toBe(true)
@@ -1202,7 +1202,7 @@ test('final ER certification rejects a group route corrupted through a same-name
     const lowered = family.lowerScene!(context)
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
-    if (connector.kind !== 'connector') throw new Error('Expected the native ER relationship')
+    if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
     expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: first, owner: { id: 'p', role: 'group' } }, end: { point: last, owner: { id: 'q', role: 'group' } } })
     return lowered
   } })
@@ -1270,7 +1270,7 @@ test('a downscaled non-scaling two-point polyline still reports actual stroke/ca
 })
 
 test('the retained Class clearance witness certifies with the sole ELK backend', () => {
-  const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-native-clearance.json', import.meta.url), 'utf8')) as { source: string }
+  const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-clearance-witness.json', import.meta.url), 'utf8')) as { source: string }
   const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: { backend: 'elk' }, layoutSafety: 'strict', idPrefix: 'class-clearance-' })
   expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ requested: 'elk', selected: 'elk' }))
@@ -1709,7 +1709,7 @@ test.each(['clear', 'later-stroke', 'round-join', 'affine', 'clipped', 'unknown-
 })
 
 test.each(['overlap', 'separated', 'empty', 'sharing', 'unknown'] as const)('stroke-only semantic marker pairs retain %s paint evidence', mode => {
-  // Literal returned Native14 resources and contacts. Its lower diamond stroke
+  // Literal resources and contacts the retired Native backend returned (Native14). Its lower diamond stroke
   // and later open arrow intersect near(2091.9712,163.7273); neither same RGB
   // nor the arrow's absent fill proves two distinct marker meanings visible.
   const resources = classMarkerResources({ lineWidth: 1, edgeStrokeColor: '#47474a' } as any)

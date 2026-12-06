@@ -15,7 +15,7 @@ const header: Omit<SceneDoc, 'parts'> = { family: 'flowchart', width: 200, heigh
 const shape = (id = 'A') => marks.shape({ id, role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#111' } })
 const label = (text: string, id = 'label') => marks.text({ id, role: 'label', text, x: 10, y: 20, fontSize: 0.1, anchor: 'start', paint: { fill: '#111' } })
 
-test('native subject references retain exact roles, forward declarations and many roles per identity', () => {
+test('direct subject references retain exact roles, forward declarations and many roles per identity', () => {
   for (const missing of [false, true]) {
     const validator = createDirectSceneValidator(header)
     for (let index = 0; index < 12; index++) {
@@ -30,7 +30,7 @@ test('native subject references retain exact roles, forward declarations and man
   }
 })
 
-test.each(['clear', 'covered', 'non-enumerable-paint', 'mutate-after-emission', 'getter-after-emission', 'same-object-two-writes'] as const)('native paint certifies actual emitted occurrences for %s', mode => {
+test.each(['clear', 'covered', 'non-enumerable-paint', 'mutate-after-emission', 'getter-after-emission', 'same-object-two-writes'] as const)('direct paint certifies actual emitted occurrences for %s', mode => {
   const marker = tipAnchoredArrow('occurrence-arrow', { width: 8, height: 5 }, 'end', { fill: '#000' }, 'userSpaceOnUse')
   const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
   const geometry = { kind: 'rect' as const, x: mode === 'clear' ? 90 : 40, y: 10, width: 35, height: 70 }
@@ -69,7 +69,7 @@ test.each(['clear', 'covered', 'non-enumerable-paint', 'mutate-after-emission', 
   else expect(proof.status).not.toBe('passed')
 })
 
-test.each(['after-connector', 'before-connector'] as const)('native marker paint retains actual resource bytes when its descriptor changes %s', when => {
+test.each(['after-connector', 'before-connector'] as const)('direct marker paint retains actual resource bytes when its descriptor changes %s', when => {
   const marker = tipAnchoredArrow('resource-arrow', { width: 8, height: 5 }, 'end', { fill: '#000' }, 'userSpaceOnUse')
   const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -93,7 +93,7 @@ test.each(['after-connector', 'before-connector'] as const)('native marker paint
   expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
-test('native emitted group ownership is retained or refused after owner mutation', () => {
+test('direct emitted group ownership is retained or refused after owner mutation', () => {
   const owner = { id: 'cover', role: 'node' as const }
   const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -112,7 +112,7 @@ test('native emitted group ownership is retained or refused after owner mutation
   } else expect(proof.status).toBe('unverified')
 })
 
-test.each(['after-drawing', 'after-document-open'] as const)('native actual stylesheet cannot be replaced by palette mutation %s', when => {
+test.each(['after-drawing', 'after-document-open'] as const)('direct actual stylesheet cannot be replaced by palette mutation %s', when => {
   const colors = { bg: '#fff', fg: '#111', surface: '#fff' }
   const marker = tipAnchoredArrow('palette-arrow', { width: 8, height: 5 }, 'end', { fill: '#000' }, 'userSpaceOnUse')
   const context = { positioned: { width: 200, height: 100 }, colors, resolved: { renderOptions: {} } }
@@ -137,7 +137,7 @@ test.each(['after-drawing', 'after-document-open'] as const)('native actual styl
   expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
-test.each([4_000, 50_000])('a clear admitted immutable native polyline retains final paint certification with %i points', pointCount => {
+test.each([4_000, 50_000])('a clear admitted immutable direct polyline retains final paint certification with %i points', pointCount => {
   const colors = Object.freeze({ bg: '#fff', fg: '#111' })
   const points = Array.from({ length: pointCount }, (_, index) => Object.freeze({ x: index + 40, y: 40 }))
   Object.freeze(points)
@@ -160,7 +160,7 @@ test.each([4_000, 50_000])('a clear admitted immutable native polyline retains f
   expect(proof.status, JSON.stringify(proof.issues)).toBe('passed')
 })
 
-test.each(['different-viewport', 'transparent-root'] as const)('native paint cannot certify unsupported emitted root context for %s', mode => {
+test.each(['different-viewport', 'transparent-root'] as const)('direct paint cannot certify unsupported emitted root context for %s', mode => {
   const marker = tipAnchoredArrow('viewport-custody-arrow', { width: 8, height: 5 }, 'end', { fill: '#000' }, 'userSpaceOnUse')
   const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => ({ ...header, parts: [
@@ -182,7 +182,7 @@ test.each(['different-viewport', 'transparent-root'] as const)('native paint can
   expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
-test('native paint inspects the same document occurrence roster that it emits', () => {
+test('direct paint inspects the same document occurrence roster that it emits', () => {
   const marker = tipAnchoredArrow('roster-arrow', { width: 8, height: 5 }, 'end', { fill: '#000' }, 'userSpaceOnUse')
   const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -206,7 +206,7 @@ test('native paint inspects the same document occurrence roster that it emits', 
   expect(certifyDirectPaint(drawing.header, drawing.paint).status).not.toBe('passed')
 })
 
-test('native admission resolves companion labels and owners submitted after connectors', () => {
+test('direct admission resolves companion labels and owners submitted after connectors', () => {
   const validator = createDirectSceneValidator(header)
   validator.node(marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' }, owner: { id: 'A', role: 'node' }, labels: [{ text: 'Hello', visual: { kind: 'companion', markId: 'label' } }] }))
   validator.node(label('Hello'))
@@ -224,7 +224,7 @@ test('native admission resolves companion labels and owners submitted after conn
   ]))
 })
 
-test('native owned artwork requires its reported matching semantic enclosure', () => {
+test('direct owned artwork requires its reported matching semantic enclosure', () => {
   for (const enclosing of [undefined, 'A', 'B']) {
     const validator = createDirectSceneValidator(header)
     validator.node(marks.shape({ id: 'frame:A', role: 'node', identity: false, owner: { id: 'A', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#111' } }))
@@ -236,7 +236,7 @@ test('native owned artwork requires its reported matching semantic enclosure', (
   }
 })
 
-test('native admission refuses invalid geometry, headers, depth and retained group trees immediately', () => {
+test('direct admission refuses invalid geometry, headers, depth and retained group trees immediately', () => {
   expect(() => createDirectSceneValidator({ ...header, width: Number.NaN })).toThrow(SceneValidationError)
   expect(() => createDirectSceneValidator({ ...header, colors: { ...header.colors, font: 'url(https://example.com/font)' } })).toThrow(SceneValidationError)
   const validator = createDirectSceneValidator(header)
@@ -250,7 +250,7 @@ test('native admission refuses invalid geometry, headers, depth and retained gro
   expect(() => createDirectSceneValidator(header).node(marks.group({ id: 'tree', role: 'group', open: '<g>', close: '</g>', children: [{ node: shape(), indent: 2 }] }))).toThrow(/shallow/)
 })
 
-test('native numeric admission retains field reads and ordered diagnostics at finite and extent boundaries', () => {
+test('direct numeric admission retains field reads and ordered diagnostics at finite and extent boundaries', () => {
   const validator = createDirectSceneValidator(header)
   const node = shape()
   const reads: string[] = []
@@ -278,7 +278,7 @@ test('native numeric admission retains field reads and ordered diagnostics at fi
   expect(Object.is(boundary.geometry.width, -0)).toBe(true)
 })
 
-test('native admission resolves local paint resources and refuses undeclared resources', () => {
+test('direct admission resolves local paint resources and refuses undeclared resources', () => {
   const gradient: LinearGradientDescriptor = { id: 'paint', units: 'userSpaceOnUse', x1: 0, y1: 0, x2: 20, y2: 0, stops: [{ offset: 0, color: '#111' }, { offset: 1, color: '#fff' }] }
   for (const declared of [false, true]) {
     const validator = createDirectSceneValidator(header)
@@ -299,7 +299,7 @@ function expectDrawnSceneLimit(draw: () => unknown, resource: string, limit: num
   expect(error).toMatchObject({ code: 'DIAGRAM_WORK_LIMIT', resource, requested: limit + 1, message: expect.stringContaining(`more than ${limit} scene`) })
 }
 
-test('native text and point budgets accumulate across transient leaves', () => {
+test('direct text and point budgets accumulate across transient leaves', () => {
   const text = createDirectSceneValidator(header)
   const textMark = Object.freeze(label('x'.repeat(40_000)))
   for (let index = 0; index < 50; index++) text.node(textMark)
@@ -312,7 +312,7 @@ test('native text and point budgets accumulate across transient leaves', () => {
   expectDrawnSceneLimit(() => points.node(line('third', 2)), 'scenePoints', SCENE_VALIDATION_LIMITS.maxPoints)
 })
 
-test('native admission enforces per-fragment and aggregate serialization limits', () => {
+test('direct admission enforces per-fragment and aggregate serialization limits', () => {
   expect(() => createDirectSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
   const validator = createDirectSceneValidator(header)
   const chunk = `<metadata>${'x'.repeat(4_100_000)}</metadata>`
@@ -320,7 +320,7 @@ test('native admission enforces per-fragment and aggregate serialization limits'
   expectDrawnSceneLimit(() => validator.node(marks.documentContent({ id: 'metadata:over', role: 'chrome' }, chunk)), 'sceneSerializationBytes', SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes)
 })
 
-test('native admission bounds total node count even when each leaf is tiny', () => {
+test('direct admission bounds total node count even when each leaf is tiny', () => {
   const validator = createDirectSceneValidator(header)
   const node = marks.documentClose()
   for (let index = 0; index < SCENE_VALIDATION_LIMITS.maxNodes; index++) validator.node(node)
@@ -328,7 +328,7 @@ test('native admission bounds total node count even when each leaf is tiny', () 
 })
 
 
-test('native transient connector validation leaves its registered derived projection unevaluated', () => {
+test('direct transient connector validation leaves its registered derived projection unevaluated', () => {
   const edge = () => withDeferredTerminalProjections(() => marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' } }))
   for (const crossChecks of [false, true]) {
     const node = edge()
@@ -345,7 +345,7 @@ test('native transient connector validation leaves its registered derived projec
 })
 
 
-test('native resource limits accumulate across otherwise admissible definitions', () => {
+test('direct resource limits accumulate across otherwise admissible definitions', () => {
   const validator = createDirectSceneValidator(header)
   const definition = (start: number, count: number) => {
     const gradientResources: LinearGradientDescriptor[] = Array.from({ length: count }, (_, index) => ({ id: `g${start + index}`, units: 'userSpaceOnUse', x1: 0, y1: 0, x2: 20, y2: 0, stops: [{ offset: 0, color: '#111' }, { offset: 1, color: '#fff' }] }))

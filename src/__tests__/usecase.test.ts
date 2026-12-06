@@ -39,13 +39,13 @@ describe('pinned UseCase documentation', () => {
       expect(parseUsecaseDiagram(written)).toEqual(body)
       expect(await upstream.publicAccepts(written)).toBe(true)
       const parsed = parseRegisteredMermaid(example)
-      if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected native UseCase')
+      if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected typed UseCase')
       expect(renderMermaidSVG(parsed.value)).toBe(renderMermaidSVG(example))
       expect(renderMermaidASCII(parsed.value)).toBe(renderMermaidASCII(example))
     })
 })
 
-describe('native UseCase meaning and editing', () => {
+describe('built-in UseCase meaning and editing', () => {
   test('first source occurrences order final node kinds across references, groups and repeated declarations', () => {
     const body = parseUsecaseDiagram(`usecase-beta
 note for Later "First reference"
@@ -104,19 +104,19 @@ Early --> Inside`)
     }
     expect(parseUsecaseDiagram('usecase-beta\nactor Valid').nodes.map(node => node.id)).toEqual(['Valid'])
   })
-  test('atomic native edits preserve boundaries and reject broken references', async () => {
+  test('atomic typed edits preserve boundaries and reject broken references', async () => {
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected native UseCase')
+    if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected typed UseCase')
     const original = serializeMermaid(parsed.value)
     expect(mutate(parsed.value, { kind: 'add_relationship', from: 'Missing', to: 'Browse' }).ok).toBe(false)
     expect(mutate(parsed.value, { kind: 'remove_node', id: 'Browse' }).ok).toBe(false)
     expect(serializeMermaid(parsed.value)).toBe(original)
     const edited = mutate(parsed.value, { kind: 'set_label', id: 'Browse', label: 'Browse "quotes" %%{ #35; safely' })
-    if (!edited.ok || edited.value.body.kind !== 'usecase') throw new Error('Expected successful native label edit')
+    if (!edited.ok || edited.value.body.kind !== 'usecase') throw new Error('Expected successful typed label edit')
     expect(edited.value.body.nodes.find(node => node.id === 'Browse')).toMatchObject({ label: 'Browse "quotes" %%{ #35; safely', parentId: 'Store' })
     expect(await upstream.publicAccepts(serializeMermaid(edited.value))).toBe(true)
     const moved = mutate(edited.value, { kind: 'move_node', id: 'Browse', parentId: null })
-    if (!moved.ok || moved.value.body.kind !== 'usecase') throw new Error('Expected native move')
+    if (!moved.ok || moved.value.body.kind !== 'usecase') throw new Error('Expected typed move')
     expect(moved.value.body.boundaries[0]!.members).toEqual(['Checkout'])
     const removed = mutate(parsed.value, { kind: 'remove_node', id: 'Store', cascade: true })
     if (!removed.ok || removed.value.body.kind !== 'usecase') throw new Error('Expected cascade removal')
@@ -158,7 +158,7 @@ Early --> Inside`)
       const source = `usecase-beta\ndirection ${direction}\nsystemBoundary Store["Store"]\n${actor}\nend\nB("Browse")\nA --> B\nB --> A\nA --> B\nA --> A`,
         options = { style: { roles: { node: { lineWidth: 6 } } } },
         parsed = parseRegisteredMermaid(source)
-      if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected native UseCase')
+      if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected typed UseCase')
       const scene = renderResolvedScene(source, options), layout = layoutMermaid(parsed.value, options),
         artwork = scene.svg.match(/<g\b[^>]*data-id="A"[^>]*>([\s\S]*?)<\/g>/)![1]!,
         circle = artwork.match(/<circle\b[^>]*>/)![0]!,
@@ -273,7 +273,7 @@ test('UseCase title edits survive the benchmark parse/edit/export/reparse strict
       again = parseRegisteredMermaid(written)
     expect(edited.value.meta.frontmatter?.title).toBe('Edited family title')
     expect(edited.value.canonicalSource).toContain('Edited family title')
-    if (!again.ok || again.value.body.kind !== 'usecase') throw new Error('Expected native title roundtrip')
+    if (!again.ok || again.value.body.kind !== 'usecase') throw new Error('Expected typed title roundtrip')
     expect(again.value.body.title).toBe('Edited family title')
     expect(renderMermaidSVGWithReceipt(written, { security: 'strict' }).svg).toContain('Edited family title')
     expect(await upstream.publicAccepts(written)).toBe(true)
@@ -282,7 +282,7 @@ test('UseCase title edits survive the benchmark parse/edit/export/reparse strict
     if (!removed.ok || removed.value.body.kind !== 'usecase') throw new Error('Expected title removal')
     const without = serializeMermaid(removed.value),
       reloaded = parseRegisteredMermaid(without)
-    if (!reloaded.ok || reloaded.value.body.kind !== 'usecase') throw new Error('Expected native title removal roundtrip')
+    if (!reloaded.ok || reloaded.value.body.kind !== 'usecase') throw new Error('Expected typed title removal roundtrip')
     expect(reloaded.value.body.title).toBeUndefined()
     expect(renderMermaidSVGWithReceipt(without, { security: 'strict' }).svg).not.toContain('Edited family title')
   }
@@ -318,7 +318,7 @@ test.each(['\n', '\r\n'])('UseCase source-map reuse keeps canonical and authored
   const source = ['---', 'title: Positions', '---', 'usecase-beta', '', 'accTitle: Plan', 'accDescr {', '  Accessible', '  catalogue', '}',
     'actor User("`Customer', '  member`")', 'systemBoundary Store["Store"]', '  Browse("Catalogue")', 'end', 'User transfer@--> Browse'].join(newline)
   const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected native UseCase source map')
+  if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected typed UseCase source map')
   const { source: map, canonicalSource } = parsed.value
   const tokenAt = (point: { line: number; col: number } | undefined, token: string) => {
     if (!point) throw new Error(`Missing source location for ${token}`)

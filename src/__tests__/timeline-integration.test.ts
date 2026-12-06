@@ -24,7 +24,7 @@ const MERMAID_DOCS_SOCIAL_TIMELINE = `timeline
 
 describe('tracked Unicode timeline titles', () => {
   for (const style of ['crisp', 'excalidraw', 'watercolor'] as const) {
-    it.each(['é Ω ⋯ 😀', 'hello<br>世界'])(`${style} retains authored tracking on the native glyph run: %s`, title => {
+    it.each(['é Ω ⋯ 😀', 'hello<br>世界'])(`${style} retains authored tracking on the direct glyph run: %s`, title => {
       const svg = render(`timeline\ntitle ${title}\n2024 : Release`, {
         embedFontImport: false,
         style: [style, { roles: { label: { letterSpacing: 1.5, fontWeight: 600 } } }],

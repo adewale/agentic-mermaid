@@ -17,7 +17,7 @@ import { layoutSequenceDiagram } from '../sequence/layout.ts'
 
 const checkout = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8')
 
-test('native Zen retains caller direction, lexical branches and created participants in public geometry and owned Scene ink', () => {
+test('built-in Zen retains caller direction, lexical branches and created participants in public geometry and owned Scene ink', () => {
   const options = { embedFontImport: false }
   const layout = layoutMermaidWithReceipt(checkout, options).layout
   expect(layout.kind).toBe('zenuml')
@@ -73,7 +73,7 @@ test('native Zen retains caller direction, lexical branches and created particip
   for (const text of ['Customer', 'checkout', 'reserve', 'accepted', 'rejected', 'available', 'ready']) expect(receipt.text).toContain(text)
 })
 
-test('native Zen uses full shared Looks, palettes and measured role paints on actual marks', () => {
+test('built-in Zen uses full shared Looks, palettes and measured role paints on actual marks', () => {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
   for (const [look, palette] of [['patent-drawing', 'github-light'], ['hand-drawn', 'dracula'], ['watercolor', 'solarized-light']]) {
     const options: RenderOptions = { embedFontImport: false, style: [look!, palette!, { roles: { node: { fillColor: '#103050', fontSize: 22, paddingX: 18 }, edge: { strokeColor: '#ff0000', textColor: '#ff0000', lineWidth: 3 } } }] }

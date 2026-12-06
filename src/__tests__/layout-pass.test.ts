@@ -40,7 +40,7 @@ describe('source-aware ELK child order', () => {
   })
 })
 
-describe('declared pass budgets on actual native geometry', () => {
+describe('declared pass budgets on actual ELK geometry', () => {
   test('duplicate lane repair cannot precede symmetric parallel repair', () => {
     const graph = parseMermaid(`flowchart TD
 N0((ok))
@@ -364,7 +364,7 @@ S1["same word ok"] --> D`],
     if (retained) for (const edge of edges) expect(edge.labelBlock).toBe(block)
   })
 
-  test.each([false, true])('mixed duplicate admission proves the label seat it publishes (Native clearance: %s)', native => {
+  test.each([false, true])('mixed duplicate admission proves the label seat it publishes (label preservation: %s)', preserveLabels => {
     const graph = parseMermaid('flowchart LR\nA-->B\nA-->|first<br/>second<br/>third|B\nO\nP\nQ')
     const nodes: PositionedNode[] = [
       { id: 'A', label: 'A', shape: 'rectangle', x: 0, y: 0, width: 120, height: 160 },
@@ -382,7 +382,7 @@ S1["same word ok"] --> D`],
       ...(edge.label ? { labelPosition: { x: 260, y: 80 } } : {}),
     }))
     const style = resolveRenderStyle()
-    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, native ? style : undefined)
+    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, preserveLabels ? style : undefined)
     expect(countParallelRouteOverlaps(edges)).toBe(0)
     const box = labelRectangle(edges[1]!, style)!
     expect(box.x).toBeGreaterThan(285)

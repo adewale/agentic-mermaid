@@ -1028,7 +1028,7 @@ test.each([
   expect(spans.labels.get('node:A')!.start.col).toBe(1)
 })
 
-test('observed source readers preserve native refusals in either coordinate input', () => {
+test('observed source readers preserve family-parser refusals in either coordinate input', () => {
   const invalid = 'wardley-beta\ncomponent A'
   for (const [source, expectedReads] of [[invalid, 1], ['wardley-beta\ncomponent A [80.0, 30.0]', 2]] as const) {
     let reads = 0
@@ -1046,7 +1046,7 @@ test.each([
 ] as const)('%s source maps consume admitted grammar while retaining authored directive boundaries', (header, statement, id) => {
   const source = `---\r\ntitle: Wrapper\r\n---\r\n${header}\r\n${statement.replaceAll('\n', '\r\n')}`
   const parsed = parseMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted native source')
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted typed source')
   const spans = parsed.value.source.spans!
   const span = header === 'venn-beta' ? spans.nodes.get(id) : spans.groups.get(id)
   expect(textAt(source, span)).toBe(statement.replaceAll('\n', '\r\n'))
@@ -1065,7 +1065,7 @@ test.each([
   const statement = (leading ? directive + directive : '') + token + (trailing ? directive : '')
   const source = ['---', 'title: Wrapper', '---', header, ...ids.map(() => statement)].join('\r\n')
   const parsed = parseMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted native source')
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted typed source')
   let cursor = 0
   for (const [index, id] of ids.entries()) {
     const span = parsed.value.source.spans![category].get(id)!
@@ -1077,7 +1077,7 @@ test.each([
   }
 })
 
-test('Wardley observed source maps follow final component writes, pipelines and native annotation owners', () => {
+test('Wardley observed source maps follow final component writes, pipelines and typed annotation owners', () => {
   const source = [
     '---', 'config:', '  theme: dark', '---', '%% wrapper', 'wardley-beta',
     '  title Supply chain', '  evolution "Build" -> "Buy"',
@@ -1189,7 +1189,7 @@ describe('graph dialect source-map coordinate ownership', () => {
   test.each(['\n', '\r\n'])('AgentFlow maps declarations in its executable post-wrapper source with %j endings', newline => {
     const source = ['---', 'title: Workflow', '---', '%% wrapper', 'agentflow-beta TB', '', 'flow demo', '  helper["Helper"]', 'end', '', 'helper@{ instruction: "Answer precisely." }'].join(newline)
     const result = parseMermaid(source)
-    if (!result.ok || result.value.body.kind !== 'agentflow') throw Error('Expected native AgentFlow')
+    if (!result.ok || result.value.body.kind !== 'agentflow') throw Error('Expected typed AgentFlow')
     const map = result.value.source
     expect(map.nodes.get('helper')).toEqual({ line: 4, col: 3 })
     expect(result.value.canonicalSource.split(/\r?\n/)[3]!.slice(2)).toBe('helper["Helper"]')
@@ -1201,7 +1201,7 @@ describe('graph dialect source-map coordinate ownership', () => {
     const saved = serializeMermaid(edited.value)
     expect(saved).toContain('%% wrapper')
     const again = parseMermaid(saved)
-    if (!again.ok || again.value.body.kind !== 'agentflow') throw Error('Expected edited native AgentFlow')
+    if (!again.ok || again.value.body.kind !== 'agentflow') throw Error('Expected edited typed AgentFlow')
     expect(again.value.body.graph.nodes.get('helper')?.label).toBe('Renamed')
     expect(textAt(saved, again.value.source.spans?.labels.get('node:helper'))).toBe('Renamed')
   })

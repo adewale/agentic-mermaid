@@ -36,7 +36,7 @@ const cases = [
 ] as const
 
 describe('Class escaped relationship IDs', () => {
-  test('compact ordinary marked links share native and agent semantics', async () => {
+  test('compact ordinary marked links share family-parser and agent semantics', async () => {
     const compact = [
       { statement: 'A-->B', from: 'A', to: 'B', kind: 'association' },
       { statement: 'Foo-->B', from: 'Foo', to: 'B', kind: 'association' },
@@ -98,13 +98,13 @@ describe('Class escaped relationship IDs', () => {
     })))
   })
 
-  test('native, agent, verify, SVG, and serialization preserve the same endpoints', () => {
+  test('family parser, agent, verify, SVG, and serialization preserve the same endpoints', () => {
     for (const item of cases) {
       const source = `classDiagram\n${item.statement}`
       expect(() => parseClassDiagram(source.split('\n'))).not.toThrow()
-      const native = parseClassDiagram(source.split('\n'))
-      expect(native.classes.map(node => node.id)).toEqual([item.from, item.to])
-      expect(native.relationships).toEqual([expect.objectContaining({
+      const model = parseClassDiagram(source.split('\n'))
+      expect(model.classes.map(node => node.id)).toEqual([item.from, item.to])
+      expect(model.relationships).toEqual([expect.objectContaining({
         from: item.from, to: item.to, type: item.kind,
         ...('fromCardinality' in item ? { fromCardinality: item.fromCardinality } : {}),
         ...('toCardinality' in item ? { toCardinality: item.toCardinality } : {}),

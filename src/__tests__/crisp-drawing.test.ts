@@ -7,14 +7,14 @@ const program = (name: string): string => join(import.meta.dir, 'children', 'cri
 
 // Run with production admission: the ordinary test preload intentionally asks
 // for full Scene cross-checks, which must keep exercising the Scene adapter.
-test('ordinary native crisp rendering constructs no populated Scene groups and retains paint safety', async () => {
+test('ordinary direct crisp rendering constructs no populated Scene groups and retains paint safety', async () => {
   const child = await runChild(process.execPath, [program('direct-render-builds-no-scene-groups.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
-  expect(child.stdout).toContain('native crisp and Scene consumers passed')
+  expect(child.stdout).toContain('direct crisp and Scene consumers passed')
 }, 30_000)
 
-test('native fragment reuse cannot exceed the emitted node budget', async () => {
+test('direct fragment reuse cannot exceed the emitted node budget', async () => {
   const { drawDirect } = await import('../scene/direct-drawing.ts')
   const { SCENE_VALIDATION_LIMITS } = await import('../scene/scene-validation.ts')
   expect(() => drawDirect(factory => {
@@ -23,7 +23,7 @@ test('native fragment reuse cannot exceed the emitted node budget', async () => 
   }, { positioned: { width: 10, height: 10 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('too many emitted nodes')
 })
 
-test('native crisp rendering refuses a failed default writer conformance report', async () => {
+test('direct crisp rendering refuses a failed default writer conformance report', async () => {
   const child = await runChild(process.execPath, [program('failed-conformance-report-refused.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)

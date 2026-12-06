@@ -27,7 +27,7 @@ function hierarchy(body: ReturnType<typeof parseTreemapDiagram>) {
   return body.nodes.map(node => ({ label: node.label, parent: node.parentId === undefined ? null : indices.get(node.parentId), value: node.value ?? null, className: node.className ?? '' }))
 }
 
-describe('native Treemap', () => {
+describe('built-in Treemap', () => {
   test('retains indentation, sibling order, duplicate labels and late class definitions', () => {
     const body = parseTreemapDiagram('treemap\n"First"\n  "Same": 10:::hot\n  "Nested"\n    "Same", 30\n"Second"\n  "Other": 60\nclassDef hot fill:#f96,color:#111;')
     expect(body.nodes.map(node => [node.label, node.parentId, node.value])).toEqual([
@@ -93,13 +93,13 @@ describe('native Treemap', () => {
       const parsed = parseRegisteredMermaid(regression.source)
       if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
       const diagram = asTreemap(parsed.value)
-      if (!diagram) throw Error('Accepted inline grammar rows must retain a native body')
+      if (!diagram) throw Error('Accepted inline grammar rows must retain a typed body')
       expect(hierarchy(diagram.body)).toEqual(regression.expectedNodes)
       const canonical = serializeMermaid(diagram),
         reparsed = parseRegisteredMermaid(canonical)
       if (!reparsed.ok) throw Error(JSON.stringify(reparsed.error))
       const again = asTreemap(reparsed.value)
-      if (!again) throw Error('Canonical inline grammar rows must retain a native body')
+      if (!again) throw Error('Canonical inline grammar rows must retain a typed body')
       expect(hierarchy(again.body)).toEqual(regression.expectedNodes)
       expect(serializeMermaid(again)).toBe(canonical)
     })
@@ -368,7 +368,7 @@ describe('native Treemap', () => {
     expect(layout.kind).toBe('treemap')
     expect(layout.nodes).toHaveLength(10)
     expect(layout.groups).toHaveLength(4)
-    // Public layout viewports retain integer precision; native cell geometry
+    // Public layout viewports retain integer precision; family cell geometry
     // above remains exact and is never changed to repair a paint constraint.
     expect(Number(layout.bounds.w)).toBeCloseTo(chart.width, 0)
     expect(Number(layout.bounds.h)).toBeCloseTo(chart.height, 0)

@@ -465,7 +465,7 @@ describe('external family executable registration conformance', () => {
     }
   })
 
-  test('rolls back native layout, Scene, SVG, and terminal sabotage', () => {
+  test('rolls back layout, Scene, SVG, and terminal sabotage behind native claims', () => {
     const layout = { ...directDescriptor('layout-throws'), layout: () => { throw new Error('layout sabotage') } }
     const svg = { ...directDescriptor('svg-throws'), renderSvg: () => { throw new Error('svg sabotage') } }
     const terminal = { ...directDescriptor('terminal-throws'), renderAscii: () => { throw new Error('terminal sabotage') } }
@@ -490,7 +490,7 @@ describe('external family executable registration conformance', () => {
     expectRejected(invalidRaster, /intrinsic dimensions|width|viewBox/i)
   })
 
-  test('witnesses every terminal color mode and rejects empty native output', () => {
+  test('witnesses every terminal color mode and rejects empty output behind a native claim', () => {
     const modeSabotage = directDescriptor('terminal-mode-sabotage')
     expectRejected({
       ...modeSabotage,
@@ -615,7 +615,7 @@ describe('external family executable registration conformance', () => {
     } finally { unregister() }
   })
 
-  test('rejects zero-sized or semantically empty native layout witnesses', () => {
+  test('rejects zero-sized or semantically empty layout witnesses behind native claims', () => {
     const zeroSized = directDescriptor('zero-sized-layout')
     expectRejected({
       ...zeroSized,

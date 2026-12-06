@@ -79,15 +79,15 @@ function syntheticFamily(localId: string, header: string): FamilyDescriptor {
 }
 
 describe('pinned Mermaid public-family index', () => {
-  test('native header claims are exactly the headers claimed by built-in descriptors', () => {
-    const nativeFamilies = new Set<string>()
+  test('built-in header claims are exactly the headers claimed by built-in descriptors', () => {
+    const builtinFamilies = new Set<string>()
     for (const family of UPSTREAM_MERMAID_FAMILY_INDEX.families) {
       for (const header of family.headers.filter(candidate => candidate.agenticStatus === 'builtin')) {
-        nativeFamilies.add(family.id)
+        builtinFamilies.add(family.id)
         expect(detectDiagramTypeFromFirstLine(header.value)).toBe(family.id as FamilyId)
       }
     }
-    expect(nativeFamilies).toEqual(new Set(BUILTIN_FAMILY_METADATA.map(family => family.id)))
+    expect(builtinFamilies).toEqual(new Set(BUILTIN_FAMILY_METADATA.map(family => family.id)))
   })
 })
 
@@ -122,7 +122,7 @@ describe('forward-compatible family classification', () => {
     }
   })
 
-  test('native C4 and unknown future sources preserve every authored byte', () => {
+  test('built-in C4 and unknown future sources preserve every authored byte', () => {
     const c4 = '---\ntitle: Deployment\n---\n%%{init: {"theme":"base"}}%%\n%% keep me\nC4Deployment\n  Deployment_Node(a, "A") {\n    Container(api, "API", "HTTP")\n  }\n'
     const c4Result = parseRegisteredMermaid(c4)
     expect(c4Result).toMatchObject({ ok: true, value: { kind: 'c4', body: { kind: 'c4', variant: 'C4Deployment' } } })
@@ -145,7 +145,7 @@ describe('forward-compatible family classification', () => {
     }
   })
 
-  test('adopted AgentFlow, UseCase and Swimlane grammar renders through its native model', () => {
+  test('adopted AgentFlow, UseCase and Swimlane grammar renders through its typed model', () => {
     for (const fixture of [
       { family: 'agentflow', source: 'agentflow-beta TB\n  changes["Gather changes"]@{ shape: input }\n', text: 'Gather changes' },
       { family: 'usecase', source: 'usecase-beta\nactor Customer("Customer")\nCheckout("Place order")\nCustomer --> Checkout\n', text: 'Place order' },
@@ -201,8 +201,8 @@ describe('forward-compatible family classification', () => {
 
 describe('synthetic family registration', () => {
   test('descriptor parse and serialize hooks own a typed open extension envelope', () => {
-    const source = 'nativeFutureDiagram\naccTitle: Future title\n  payload stays typed\n'
-    const base = syntheticFamily('acme/native-future', 'nativeFutureDiagram')
+    const source = 'typedFutureDiagram\naccTitle: Future title\n  payload stays typed\n'
+    const base = syntheticFamily('acme/typed-future', 'typedFutureDiagram')
     const id = base.id as ExternalFamilyId
     const descriptor: FamilyDescriptor = {
       ...base,
@@ -230,7 +230,7 @@ describe('synthetic family registration', () => {
             kind: 'extension',
             family: base.id,
             data: {
-              familyLines: ['nativeFutureDiagram', 'payload stays typed'],
+              familyLines: ['typedFutureDiagram', 'payload stays typed'],
               accessibilityTitle: 'Future title',
             },
           },

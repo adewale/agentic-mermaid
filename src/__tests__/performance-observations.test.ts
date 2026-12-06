@@ -193,7 +193,7 @@ test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real deg
   } finally { spy.mockRestore() }
 })
 
-test('the installed-compatible symbol observes actual ELK and native cache hits under production admission', async () => {
+test('the installed-compatible symbol observes actual ELK and direct-drawing cache hits under production admission', async () => {
   const child = await runChild(process.execPath, [program('installed-symbol-observes-cache-hits.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.status).toBe(0)
   expect(child.stderr).toBe('')

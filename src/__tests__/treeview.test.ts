@@ -21,10 +21,10 @@ src/
 README.md icon(none)`
 const facts = (text: string) => parseTreeviewDiagram(text).nodes.map(({ id, ...node }) => node)
 
-describe('native TreeView', () => {
+describe('built-in TreeView', () => {
   test('public parsing and rendering agree on typed hierarchy and preserve unknown source', () => {
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'treeview') throw new Error('Expected native TreeView')
+    if (!parsed.ok || parsed.value.body.kind !== 'treeview') throw new Error('Expected typed TreeView')
     expect(renderMermaidASCII(parsed.value)).toBe(renderMermaidASCII(source))
     expect(renderMermaidSVG(parsed.value)).toBe(renderMermaidSVG(source))
     expect(facts(serializeMermaid(parsed.value))).toEqual(facts(source))
@@ -150,15 +150,15 @@ README.md icon(none)`
     ['CRLF', ['\r\n', '\r\n', '\r\n']],
     ['CR', ['\r', '\r', '\r']],
     ['mixed', ['\r\n', '\r', '\n']],
-  ] as const)('TreeView native and public coordinates retain %s physical rows', (_name, endings) => {
+  ] as const)('TreeView family and public coordinates retain %s physical rows', (_name, endings) => {
     const authored = `treeView-beta${endings[0]}src/${endings[1]}  child/${endings[2]}    "leaf.txt" ## Note`
-    const native = parseTreeviewDiagram(authored)
-    expect(native.nodes.map(({ label, parentId }) => ({ label, parentId }))).toEqual([
+    const model = parseTreeviewDiagram(authored)
+    expect(model.nodes.map(({ label, parentId }) => ({ label, parentId }))).toEqual([
       { label: 'src', parentId: undefined }, { label: 'child', parentId: 'treeview-0' }, { label: 'leaf.txt', parentId: 'treeview-1' },
     ])
     const parsed = parseRegisteredMermaid(authored)
     if (!parsed.ok || parsed.value.body.kind !== 'treeview') throw Error('Expected TreeView physical rows')
-    expect(parsed.value.body).toEqual(native)
+    expect(parsed.value.body).toEqual(model)
     expect(parsed.value.source.edges.size).toBe(2)
     expect(parsed.value.source.nodes.get('treeview-2')).toEqual({ line: 4, col: 5 })
     for (const [kind, id] of [['nodes', 'treeview-2'], ['labels', 'node:treeview-2'], ['edges', 'branch:treeview-2']] as const) {
@@ -168,7 +168,7 @@ README.md icon(none)`
     }
     const copied = parseRegisteredMermaid(parsed.value.canonicalSource)
     if (!copied.ok) throw Error('Expected copied TreeView physical rows')
-    expect(copied.value.body).toEqual(native)
+    expect(copied.value.body).toEqual(model)
   })
 })
 
@@ -188,13 +188,13 @@ later/
     twin.ts icon(file) ## Keep the later twin
 last.md icon(none)`
   const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind !== 'treeview') throw Error('Expected native TreeView')
+  if (!parsed.ok || parsed.value.body.kind !== 'treeview') throw Error('Expected typed TreeView')
   const original = structuredClone(parsed.value.body)
   const moved = mutate(parsed.value, { kind: 'move_node', id: 'treeview-1', parentId: 'treeview-3', index: 0 })
   if (!moved.ok || moved.value.body.kind !== 'treeview') throw Error(JSON.stringify(moved))
   const written = serializeMermaid(moved.value),
     again = parseRegisteredMermaid(written)
-  if (!again.ok || again.value.body.kind !== 'treeview') throw Error('Expected native TreeView roundtrip')
+  if (!again.ok || again.value.body.kind !== 'treeview') throw Error('Expected typed TreeView roundtrip')
   expect(moved.value.body).toEqual(again.value.body)
   expect(parsed.value.body).toEqual(original)
   const meaning = (body: typeof original) => body.nodes.map(node => ({ ...node, id: undefined, parentId: body.nodes.find(parent => parent.id === node.parentId)?.label }))
@@ -222,7 +222,7 @@ last.md icon(none)`
   if (!removed.ok || removed.value.body.kind !== 'treeview') throw Error(JSON.stringify(removed))
   const saved = serializeMermaid(removed.value),
     reloaded = parseRegisteredMermaid(saved)
-  if (!reloaded.ok || reloaded.value.body.kind !== 'treeview') throw Error('Expected native TreeView after deletion')
+  if (!reloaded.ok || reloaded.value.body.kind !== 'treeview') throw Error('Expected typed TreeView after deletion')
   expect(removed.value.body).toEqual(reloaded.value.body)
   expect(removed.value.body.nodes.map(node => [node.id, node.label, node.parentId])).toEqual([
     ['treeview-0', 'later', undefined],

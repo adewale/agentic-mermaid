@@ -9,12 +9,12 @@
  *  - exact-equivalent names (rect, rounded, stadium, cyl, diam, hex, lean-r,
  *    lean-l, trap-b, trap-t, circle, dbl-circ, fr-rect, odd) render the SAME
  *    geometry as the legacy bracket syntax;
- *  - every documented name draws its own native semantic geometry: verify is
+ *  - every documented name draws its own semantic geometry: verify is
  *    ok, with no `flowchart_shape_substitution` lint and no UNKNOWN_SHAPE;
  *  - the agent body is STRUCTURED for shape/label metadata, serialization
  *    keeps the authored spelling, and round-trip is byte-stable;
  *  - undocumented shape names keep the opaque fallback + flowchart_node_metadata
- *    lint; icon metadata is typed, round-trips canonically, and renders natively.
+ *    lint; icon metadata is typed, round-trips canonically, and renders as typed marks.
  */
 import { describe, it, expect } from 'bun:test'
 
@@ -214,7 +214,7 @@ describe('v11 shapes — render parser', () => {
 
 describe('v11 shapes — verify contract', () => {
   // UNKNOWN_SHAPE is warning-severity, so `ok` alone does not exclude it.
-  it('every documented semantic geometry is native: no substitution lint, never UNKNOWN_SHAPE', () => {
+  it('every documented semantic geometry is drawn as itself: no substitution lint, never UNKNOWN_SHAPE', () => {
     for (const canonical of Object.keys(DOCUMENTED)) {
       const result = verifyMermaid(metaSource(canonical))
       expect({
@@ -263,7 +263,7 @@ describe('v11 shapes — structured agent body + authored round-trip', () => {
     expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ syntax: 'flowchart_node_metadata' }))
   })
 
-  it('icon/img metadata is typed, canonically round-trips, and renders natively', () => {
+  it('icon/img metadata is typed, canonically round-trips, and renders as typed marks', () => {
     const source = 'flowchart TD\n  A@{ icon: "fa:user", form: "square", label: "User Icon" }\n'
     const diagram = parseAgent(source)
     expect(diagram.body.kind).toBe('flowchart')

@@ -3,7 +3,7 @@ import * as marks from '../scene/marks.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { renderMermaidSVG } from '../index.ts'
 
-describe('native connector presentation', () => {
+describe('direct connector presentation', () => {
   test('leaves SVG cap/join defaults implicit while emitting later nondefault paint', () => {
     const node = marks.connector({ id: 'guide', role: 'grid',
       geometry: { kind: 'line', x1: 0, y1: 2, x2: 10, y2: 2 }, lineStyle: 'solid',

@@ -6,7 +6,7 @@ const runChild = useTestChildren(20_000)
 // Each case runs in a fresh process so module-level caches start empty.
 const program = (name: string): string => join(import.meta.dir, 'children', 'position-cache-ownership', name)
 
-test('copied native snapshots skip drawing and certification replay without exposing cached geometry', async () => {
+test('copied direct-drawing snapshots skip drawing and certification replay without exposing cached geometry', async () => {
   const child = await runChild(process.execPath, [program('copied-snapshots-skip-replay.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -33,7 +33,7 @@ test('private text reuse preserves every frozen descendant alias independent of 
   expect(child.status).toBe(0)
 })
 
-test('a pass-through native Pie producer observes the same text aliases cold and warm', async () => {
+test('a pass-through built-in Pie producer observes the same text aliases cold and warm', async () => {
   const child = await runChild(process.execPath, [program('pie-producer-sees-same-aliases-cold-and-warm.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -57,7 +57,7 @@ test('a held render request cannot pin evicted private geometry through a drawin
   expect(child.status).toBe(0)
 })
 
-test('native drawing admission retains only certified artifacts without burdening fresh or public layouts', async () => {
+test('direct-drawing admission retains only certified artifacts without burdening fresh or public layouts', async () => {
   const child = await runChild(process.execPath, [program('drawing-admission-retains-certified-artifacts.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -81,7 +81,7 @@ test('an interleaved drawing working set replaces stale drawings without adjacen
   expect(child.status).toBe(0)
 })
 
-test('repeated private native drawings preserve receipts, policy and final security with bounded derived retention', async () => {
+test('repeated private direct drawings preserve receipts, policy and final security with bounded derived retention', async () => {
   const child = await runChild(process.execPath, [program('repeated-private-drawings-preserve-receipts.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -111,7 +111,7 @@ for (const family of ['flowchart', 'state'] as const) {
   }, 30_000)
 }
 
-test('native cached rendering stays isolated from public geometry and replacement projectors', async () => {
+test('direct cached rendering stays isolated from public geometry and replacement projectors', async () => {
   const child = await runChild(process.execPath, [program('cached-rendering-isolated-from-public-geometry.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -123,25 +123,25 @@ test('Architecture cached rings stay isolated from mutable public layouts across
   expect(child.status).toBe(0)
 }, 30_000)
 
-test.each([process.execPath, 'node'])('private cache copies preserve intrinsic native kinds independently of prototypes and ignore collection overrides (%s)', async runtime => {
+test.each([process.execPath, 'node'])('private cache copies preserve intrinsic built-in object kinds independently of prototypes and ignore collection overrides (%s)', async runtime => {
   const child = await runChild(runtime, [program('private-copies-preserve-intrinsic-kinds.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
 })
 
-test.each([process.execPath, 'node'])('native snapshots capture getters once and reject later uncloneable values (%s)', async runtime => {
+test.each([process.execPath, 'node'])('direct-drawing snapshots capture getters once and reject later uncloneable values (%s)', async runtime => {
   const child = await runChild(runtime, [program('snapshots-capture-getters-once.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
 })
 
-test.each([process.execPath, 'node'])('native admission precedes custody reflection and custody cannot coalesce captured aliases (%s)', async runtime => {
+test.each([process.execPath, 'node'])('direct-drawing admission precedes custody reflection and custody cannot coalesce captured aliases (%s)', async runtime => {
   const child = await runChild(runtime, [program('admission-precedes-custody-reflection.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
 })
 
-test.each([process.execPath, 'node'])('native snapshots retain mutable descriptors, sparse arrays and own prototype-named aliases (%s)', async runtime => {
+test.each([process.execPath, 'node'])('direct-drawing snapshots retain mutable descriptors, sparse arrays and own prototype-named aliases (%s)', async runtime => {
   const child = await runChild(runtime, [program('snapshots-retain-descriptors-and-sparse-arrays.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
@@ -155,7 +155,7 @@ test('private Pie ownership survives public mutation, replacement producers and 
 })
 
 
-test.each([process.execPath, 'node'])('unrelated native and accessor siblings preserve independent prepared-text custody (%s)', async runtime => {
+test.each([process.execPath, 'node'])('unrelated built-in object and accessor siblings preserve independent prepared-text custody (%s)', async runtime => {
   const child = await runChild(runtime, [program('accessor-siblings-keep-independent-custody.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)

@@ -45,14 +45,14 @@ describe('Class markerless link fidelity', () => {
     })))
   })
 
-  test('native, agent, verify, and SVG retain markerless identity and line style', () => {
+  test('family parser, agent, verify, and SVG retain markerless identity and line style', () => {
     for (const item of cases) {
       const source = `classDiagram\n${item.statement}`
       const from = item.statement.startsWith('classO') ? 'classO' : 'A'
       const to = item.statement.startsWith('classO') ? 'classP' : 'B'
-      const native = parseClassDiagram(source.split('\n'))
-      expect(native.classes.map(node => node.id)).toEqual([from, to])
-      expect(native.relationships).toEqual([expect.objectContaining({
+      const model = parseClassDiagram(source.split('\n'))
+      expect(model.classes.map(node => node.id)).toEqual([from, to])
+      expect(model.relationships).toEqual([expect.objectContaining({
         from, to, type: item.kind, markerAt: 'none',
         ...('fromCardinality' in item ? { fromCardinality: item.fromCardinality } : {}),
         ...('toCardinality' in item ? { toCardinality: item.toCardinality } : {}),
@@ -100,8 +100,8 @@ describe('Class markerless link fidelity', () => {
     const renamed = mutate(parsed.value, { kind: 'rename_class', from: 'B', to: 'Branch' })
     expect(renamed.ok).toBe(true)
     if (!renamed.ok) return
-    const native = parseClassDiagram(serializeMermaid(renamed.value).trim().split('\n').map(line => line.trim()))
-    expect(native.relationships).toEqual([
+    const model = parseClassDiagram(serializeMermaid(renamed.value).trim().split('\n').map(line => line.trim()))
+    expect(model.relationships).toEqual([
       expect.objectContaining({ from: 'A', to: 'Branch', type: 'link-dashed', fromCardinality: '1', toCardinality: '*', label: 'dashed' }),
       expect.objectContaining({ from: 'Branch', to: 'C', type: 'association', label: 'directed' }),
     ])
@@ -118,12 +118,12 @@ describe('Class markerless link fidelity', () => {
 
   test('delimiter-looking IDs stay intact and long malformed links finish promptly', () => {
     const source = 'classDiagram\n`A..B` .. C'
-    const native = parseClassDiagram(source.split('\n'))
-    expect(native.relationships).toEqual([expect.objectContaining({ from: 'A..B', to: 'C', type: 'link-dashed' })])
+    const model = parseClassDiagram(source.split('\n'))
+    expect(model.relationships).toEqual([expect.objectContaining({ from: 'A..B', to: 'C', type: 'link-dashed' })])
     expect(renderMermaidSVG(source)).toContain('data-from="A..B" data-to="C"')
 
     // Link bytes in an inline member are not a relationship. Mermaid accepts
-    // both members; the native fail-loud guard must leave them untouched.
+    // both members; the family parser's fail-loud guard must leave them untouched.
     for (const member of ['A : +String foo--bar', 'A : +foo() .. bar']) {
       const memberSource = `classDiagram\n${member}`
       expect(parseClassDiagram(memberSource.split('\n')).classes.map(node => node.id)).toEqual(['A'])
@@ -182,9 +182,9 @@ describe('Class markerless link fidelity', () => {
     }
   })
 
-  test('source-normalizer label gaps remain diagnosed, not falsely native', async () => {
+  test('source-normalizer label gaps remain diagnosed, not falsely typed', async () => {
     // Upstream accepts both; the shared source projection currently trims a
-    // whitespace-only suffix and decodes numeric entities before native parse.
+    // whitespace-only suffix and decodes numeric entities before the family parse.
     // Until that seam is repaired under #260, keep them opaque and fail loud.
     const statements = ['A .. B : ', 'A .. B : a&#58;b']
     expect(await upstream.projectAll(statements.map(statement => `classDiagram\n${statement}`), diagram => diagram.db.getRelations().length)).toEqual([1, 1])

@@ -100,7 +100,7 @@ test('positioned reuse keeps distinct authored CR and entity identities and thei
           expect(renderMermaidASCIIWithMeta(source, { colorMode: 'none' }).regions.filter(region => region.kind === 'band').map(region => region.id)).toEqual([sample.id])
           const parsed = parseRegisteredMermaid(source)
           if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
-          if (parsed.value.body.kind !== 'kanban') throw Error('Expected native Kanban')
+          if (parsed.value.body.kind !== 'kanban') throw Error('Expected typed Kanban')
           const span = parsed.value.source.spans?.labels.get(`group:${parsed.value.body.columns[0]!.id}`)
           expect(span).toBeDefined()
           expect(source.slice(span!.start.offset, span!.end.offset)).toBe(sample.payload)

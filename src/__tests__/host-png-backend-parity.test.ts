@@ -33,7 +33,7 @@ function registerProbeBackend(id: string, rendered: () => void): () => void {
 }
 
 describe('host-selected graphical backend parity', () => {
-  test('SVG, native PNG, and browser PNG share host selection, security, policy, and receipts', async () => {
+  test('SVG, Native PNG, and browser PNG share host selection, security, policy, and receipts', async () => {
     const id = 'backend:test/host-png-parity'
     let backendRenders = 0
     const unregister = registerProbeBackend(id, () => { backendRenders++ })
@@ -139,7 +139,7 @@ describe('host-selected graphical backend parity', () => {
     }
   })
 
-  test('Scene admission rejects undeclared graphical lowering while native terminal remains independent', async () => {
+  test('Scene admission rejects undeclared graphical lowering while the built-in terminal remains independent', async () => {
     const id = 'backend:test/host-png-admission'
     let backendRenders = 0
     let browserRasters = 0

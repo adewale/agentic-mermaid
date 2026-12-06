@@ -202,7 +202,7 @@ function visibleEndpointMarkers(doc: TerminalDocument, edge: TerminalRegion) {
   })
 }
 
-test.each([false, true])('native families retain typed endpoint meaning across faces and widths (ASCII=%s)', useAscii => {
+test.each([false, true])('built-in families retain typed endpoint meaning across faces and widths (ASCII=%s)', useAscii => {
   for (const direction of ['TB', 'BT', 'LR', 'RL']) {
     for (const [source, shapes] of [
       [`flowchart ${direction}\nA o--x B\nB <--> C\nC --> C`, ['wide-circle', 'cross', 'arrow', 'arrow', 'arrow']],
@@ -235,7 +235,7 @@ test.each([false, true])('different Flowchart marker meanings receive distinct p
   }
 })
 
-test.each([false, true])('every native node silhouette retains inward markers on all four faces (ASCII=%s)', useAscii => {
+test.each([false, true])('every built-in node silhouette retains inward markers on all four faces (ASCII=%s)', useAscii => {
   for (const shape of shapeRegistry.keys()) for (const graphDirection of ['TD', 'LR'] as const) for (const reverse of [false, true]) {
     const graph = convertToAsciiGraph(parseMermaid('flowchart TD\nA <--> B'), { useAscii, graphDirection, reverseDirection: graphDirection === 'LR' && reverse, paddingX: 3, paddingY: 3, boxBorderPadding: 1 })
     for (const node of graph.nodes) node.shape = shape
@@ -249,7 +249,7 @@ test.each([false, true])('every native node silhouette retains inward markers on
   }
 })
 
-test.each([false, true])('existing AI/AR contact-sheet routes retain every marked native endpoint (ASCII=%s)', useAscii => {
+test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)
     const { doc } = render(source, useAscii)

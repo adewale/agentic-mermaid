@@ -1018,12 +1018,12 @@ describe('certificates', () => {
     expect(e.routeCertificate?.directLaneBlockedBy).toContainEqual({ kind: 'span', id: 'C->A' })
   })
 
-  it('straight forward lanes certify as straight (natively or by proof)', () => {
+  it('straight forward lanes certify as straight (as laid out or by proof)', () => {
     const positioned = layoutGraphSync(parseMermaid(MFA_SOURCE))
     const e = findEdge(positioned.edges, 'B', 'C')
     expect(e.routeCertificate?.invariant).toBe('straight')
     // With feedback routed around, ELK often produces this lane straight
-    // natively — then there is nothing to straighten and no proof is needed.
+    // on its own — then there is nothing to straighten and no proof is needed.
     if (e.routeCertificate?.straightened) {
       expect(e.routeCertificate?.directLaneClear).toBe(true)
     } else {

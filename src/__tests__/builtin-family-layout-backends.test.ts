@@ -35,7 +35,7 @@ for (const [family, input] of Object.entries(forests)) {
     }
     for (const text of ['Root', 'Approve', 'Review', 'Archive']) expect(rendered.svg).toContain(text)
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok) throw Error('Expected native fixture')
+    if (!parsed.ok) throw Error('Expected typed fixture')
     expect(renderMermaidSVGWithReceipt(parsed.value, { style: 'github-dark' }).svg).toBe(rendered.svg)
     const explicitStages: string[] = []
     const explicit = withRenderStageObserver(sample => explicitStages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, { style: 'github-dark', graphLayout: { backend: 'elk' } }))
@@ -46,7 +46,7 @@ for (const [family, input] of Object.entries(forests)) {
 
 test.each([
   'usecase-beta', 'agentflow-beta TB',
-])('empty native dialect scaffold preserves the explicit ELK result: %s', source => {
+])('empty built-in dialect scaffold preserves the explicit ELK result: %s', source => {
   const stages: string[] = [], result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source))
   expect(result.svg).toContain('<svg'); expect(stages).toContain('elk')
   expect(result.svg).toBe(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).svg)
@@ -62,7 +62,7 @@ test.each([
   'agentflow-beta TB\nA --> B\nA --> B',
   'usecase-beta\nsystemBoundary S[System]\nA("Inside")\nend',
   'usecase-beta\nA("One")\nB("Two")\nA --> B\nB --> A',
-])('compound and cyclic native dialects use ELK: %s', source => {
+])('compound and cyclic built-in dialects use ELK: %s', source => {
   const stages: string[] = []
   withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source))
   expect(stages).toContain('elk'); expect(stages).not.toContain('agentic')

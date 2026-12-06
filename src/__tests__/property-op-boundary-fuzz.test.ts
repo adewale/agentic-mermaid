@@ -363,7 +363,7 @@ describe('op-boundary fuzz: typed text edits round-trip or are refused', () => {
 
   // The pinned Mermaid parser is a slow child process, so it sees a bounded
   // generated set: starting from a diagram Mermaid 12.2.0 reads, an edit we
-  // accept writes source it reads. Deliberate native extensions are named
+  // accept writes source it reads. Deliberate Agentic extensions are named
   // here and excluded by op kind; an empty diagram is the blank-slate
   // scaffold mutate admits (EMPTY_DIAGRAM), which Mermaid rejects by design.
   const EXTENSION_OPS: Partial<Record<MutableFamilyId, readonly string[]>> = {

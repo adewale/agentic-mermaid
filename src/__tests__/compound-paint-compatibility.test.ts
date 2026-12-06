@@ -17,7 +17,7 @@ function fixture(shapeSource: string) {
     if (node.kind === 'group') for (const child of node.children) visit(child.node)
   }
   scene.parts.forEach(visit)
-  if (!shape?.childPaints) throw new Error('Expected actual native compound child paints')
+  if (!shape?.childPaints) throw new Error('Expected actual built-in compound child paints')
   return { scene, shape, paints: shape.childPaints }
 }
 

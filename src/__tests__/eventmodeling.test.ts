@@ -42,7 +42,7 @@ const complexRelations: Array<[string, string, boolean]> = [
   ['07', '08', false],
 ]
 
-test('native frames keep source order, full data and source-owned notes/specifications', () => {
+test('built-in frames keep source order, full data and source-owned notes/specifications', () => {
   const body = parseEventModeling(complex)
   expect(body.frames.map(frame => frame.id)).toEqual(['09', '01', '03', '04', '06', '07', '08'])
   expect(body.frames[1]!.data!.text).toBe(' description: string ')
@@ -61,7 +61,7 @@ test('native frames keep source order, full data and source-owned notes/specific
 test('domain verification diagnoses each invalid explicit source while retaining renderable authored connections', () => {
   const bad = 'eventmodeling\ntf 01 rmo Catalog\ntf 02 pcr Refresh\nrf 03 evt Changed ->> 01 ->> 02'
   const parsed = parseRegisteredMermaid(bad)
-  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('Expected retained native Event semantics')
+  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('Expected retained typed Event semantics')
   expect(eventRelations(parsed.value.body).filter(edge => edge.explicit).map(edge => [edge.from, edge.to])).toEqual([['01', '03'], ['02', '03']])
   const result = verifyMermaid(bad)
   expect(result.ok).toBe(true)
@@ -209,7 +209,7 @@ test('equivalent palette and role outlines retain the same frame geometry and pa
 
 test('checked writes preserve identity and reject dangling references atomically', () => {
   const parsed = parseRegisteredMermaid(complex)
-  if (!parsed.ok) throw Error('expected native diagram')
+  if (!parsed.ok) throw Error('expected typed diagram')
   const diagram = asEventModeling(parsed.value)!
   const source = serializeMermaid(diagram)
   const rejected = mutateChecked(diagram, { kind: 'remove_frame', id: '04' })
@@ -251,7 +251,7 @@ test('literal payload punctuation and reserved dictionary keys survive checked w
   for (const text of ['a} // remainder', 'a} tf 02 evt Extra {b', '<b>keep</b>', '&lt;b&gt;keep&lt;/b&gt;', 'https://example.com']) {
     const changed = mutateChecked(createMermaid('eventmodeling'), { kind: 'insert_frame', frame: { id: '01', reset: false, type: 'ui', entity: 'Main', sources: [], data: { text } } })
     expect(changed.ok).toBe(true)
-    if (!changed.ok || changed.value.body.kind !== 'eventmodeling') throw Error('expected native write')
+    if (!changed.ok || changed.value.body.kind !== 'eventmodeling') throw Error('expected typed write')
     expect(changed.value.body.frames).toHaveLength(1)
     expect(changed.value.body.frames[0]!.data!.text).toBe(text)
     expect(parseEventModeling(serializeMermaid(changed.value)).frames[0]!.data!.text).toBe(text)
@@ -259,7 +259,7 @@ test('literal payload punctuation and reserved dictionary keys survive checked w
   }
   const data = mutateChecked(createMermaid('eventmodeling'), { kind: 'set_data', id: '__proto__', data: { text: 'retained' } })
   expect(data.ok).toBe(true)
-  if (!data.ok || data.value.body.kind !== 'eventmodeling') throw Error('expected native data')
+  if (!data.ok || data.value.body.kind !== 'eventmodeling') throw Error('expected typed data')
   expect(Object.hasOwn(data.value.body.data, '__proto__')).toBe(true)
   expect(data.value.body.data.__proto__!.text).toBe('retained')
   for (const kind of ['set_title', 'set_accessibility_title', 'set_accessibility_description'] as const) {
@@ -267,7 +267,7 @@ test('literal payload punctuation and reserved dictionary keys survive checked w
     const result = mutateChecked(createMermaid('eventmodeling'), op)
     expect(result.ok).toBe(true)
     if (!result.ok) throw Error('expected text write')
-    if (result.value.body.kind !== 'eventmodeling') throw Error('expected native text')
+    if (result.value.body.kind !== 'eventmodeling') throw Error('expected typed text')
     const field = kind === 'set_title' ? 'title' : kind === 'set_accessibility_title' ? 'accessibilityTitle' : 'accessibilityDescription'
     expect(result.value.body[field]).toBe('https://example.com')
     expect(parseEventModeling(serializeMermaid(result.value))[field]).toBe('https://example.com')
@@ -291,7 +291,7 @@ test('untyped shapes and reserved writer tokens fail atomically without banning 
 test('compact/comment-prefixed declarations and explicit relations retain exact authored spans', () => {
   const source = 'eventmodeling\n/* doc */ tf 01 ui Main tf 02 cmd Save\nrf 03 evt Saved ->> 02'
   const result = parseRegisteredMermaid(source)
-  if (!result.ok) throw Error('expected native source')
+  if (!result.ok) throw Error('expected typed source')
   expect([...result.value.source.nodes.keys()]).toEqual(['01', '02', '03'])
   for (const id of ['01', '02', '03']) {
     const span = result.value.source.spans!.nodes.get(id)!
@@ -318,11 +318,11 @@ test('outer routing space and group typography survive public render options', (
   expect(svg).toContain('font-weight="900"')
 })
 
-test('native writers produce source admitted by pinned Mermaid for rich ownership and data delimiters', async () => {
+test('built-in writers produce source admitted by pinned Mermaid for rich ownership and data delimiters', async () => {
   const upstream = startUpstreamMermaid()
   try {
     const rich = parseRegisteredMermaid(complex)
-    if (!rich.ok) throw Error('expected rich native source')
+    if (!rich.ok) throw Error('expected rich typed source')
     expect((await upstream.parse(serializeMermaid(rich.value))).ok).toBe(true)
     for (const text of ['a} // remainder', 'a} tf 02 evt Extra {b', 'https://example.com']) {
       const result = buildMermaid('eventmodeling', [{ kind: 'insert_frame', frame: { id: '01', reset: false, type: 'ui', entity: 'Main', sources: [], data: { text } } }])
@@ -369,7 +369,7 @@ test('title changes preserve unrelated wrapper fields/comments and metadata-look
     expect(anchored.value.meta.frontmatter?.fontFamily).toBe('Old')
     const source = 'eventmodeling\ntf 01 ui Main [[Payload]]\ndata Payload {\naccTitle: literal field\naccDescr: literal description\n}'
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected native payload')
+    if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected typed payload')
     expect(parsed.value.body.data.Payload!.text).toBe('accTitle: literal field\naccDescr: literal description')
     expect(parsed.value.meta.accessibility).toEqual({})
   } finally {
@@ -420,9 +420,9 @@ test('lane padding, header paint and rounded routes consume the shared style fac
 
 test('complex payload edits retain painted frame, lane and relationship ownership across looks and palettes', () => {
   const parsed = parseRegisteredMermaid(complex)
-  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected native source')
+  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected typed source')
   const changed = mutateChecked(parsed.value, { kind: 'set_data', id: 'Items', data: { text: '{"lastCharacter":"λ"}' } })
-  if (!changed.ok || changed.value.body.kind !== 'eventmodeling') throw Error('expected native payload edit')
+  if (!changed.ok || changed.value.body.kind !== 'eventmodeling') throw Error('expected typed payload edit')
   expect(changed.value.body.frames).toEqual(parsed.value.body.frames)
   expect(changed.value.body.notes).toEqual(parsed.value.body.notes)
   expect(changed.value.body.specifications).toEqual(parsed.value.body.specifications)
@@ -452,7 +452,7 @@ test('pinned multiline blocks and undeclared GWT reference tokens retain owned m
   // Mermaid12.2: eventmodeling.spec.ts:46 and parser/tests/eventmodeling.test.ts:11.
   const source = 'eventmodeling\ntf 01 cmd AddItem\ntf 02 evt ItemAdded [[ItemAddedData]]\ndata ItemAddedData\n{\n  productId: 7\n}\nnote 02\n`md` {\nKeep this note\n}\ngwt 01 given evt ItemAdded when cmd AddItem then evt ItemAdded'
   const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected native pinned source')
+  if (!parsed.ok || parsed.value.body.kind !== 'eventmodeling') throw Error('expected typed pinned source')
   expect(parsed.value.body.data.ItemAddedData).toEqual({ text: '  productId: 7' })
   expect(parsed.value.body.notes).toEqual([{ frame: '02', data: { type: 'md', text: 'Keep this note' } }])
   expect(parsed.value.body.entities).toEqual([])
@@ -590,7 +590,7 @@ test('a self-relation draws its own loop beside the card and leaves every other 
   // Pinned Mermaid accepts the self-reference and our canonical writing of it;
   // only its domain rule (a ui reads a read model) is reported.
   const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) throw Error('expected native Event Modeling')
+  if (!parsed.ok) throw Error('expected typed Event Modeling')
   const upstream = startUpstreamMermaid()
   try {
     expect((await upstream.parse(source)).ok).toBe(true)
