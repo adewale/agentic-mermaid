@@ -41,6 +41,17 @@ with focused `bun test <file>` runs and CI's shards. Advisory CI jobs
 end green and report failed steps as warnings and in the job summary, so a red
 check always means a gating lane failed.
 
+Some tests need tools outside the repository and read environment variables
+to find them. Browser tests in `src/__tests__` run only with
+`AM_BROWSER_TESTS=1`. They, and the benchmark tests under
+`eval/benchmark/tests/` that launch a browser directly, use Playwright's
+Chromium unless `AM_CHROMIUM=<path>` names another executable; set it when the
+installed Playwright browsers do not match the pinned `playwright` version.
+(The `trident` helpers the benchmark tests share also read
+`AM_CHROMIUM_EXECUTABLE`.) Tests that compare against upstream Mermaid need its
+pinned reference install: `bun run reference:mermaid` creates one at
+`../mermaid-reference`, and `MERMAID_REFERENCE_DIR` points tests at it.
+
 CI's artifact job builds the portable bundles, website fixture and verified
 tarball once. Unit and E2E lanes consume those artifacts from the same checkout;
 the final `CI complete` gate waits for every selected lane. Package manifest and

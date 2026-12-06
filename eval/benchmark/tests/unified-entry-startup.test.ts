@@ -6,7 +6,10 @@ import { discoverStartupInventory, parseStartupResource, prepareEntryStartup, ru
 import { finishStartupMcpObserver, runInvocationMcpStartup } from '../unified/invocation-mcp.ts'
 import { spawn } from 'node:child_process'
 import { runInvocationBrowser } from '../unified/invocation-browser.ts'
-import { chromiumExecutable } from 'trident/tests/helpers/environment.ts'
+import { chromiumExecutable as tridentChromium } from 'trident/tests/helpers/environment.ts'
+
+// The repository's browser tests name their executable with AM_CHROMIUM; honor it here too.
+const chromiumExecutable = process.env.AM_CHROMIUM ?? tridentChromium
 
 test('inventory expands actual wildcard files and retains aliases, browser/data and missing native declarations', () => {
   const root = mkdtempSync(join(tmpdir(), 'entry-inventory-'))

@@ -11,6 +11,7 @@
     "eval/**/*.ts",
     "eval/benchmark/unified/resolve-from-package.mjs",
     "examples/**/*.ts",
+    "skill-evals/**/*.ts",
     "website/**/*.ts",
     "tsup.config.ts",
     "tsup.browser.config.ts",
