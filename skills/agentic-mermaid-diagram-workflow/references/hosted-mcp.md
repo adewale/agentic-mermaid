@@ -51,8 +51,12 @@ synonym is still an invalid call.
   and `facts` for compact deterministic semantic fact lines.
 - `render_svg({ source, options? })`, `render_ascii({ source, useAscii?,
   targetWidth?, options? })`, and `render_png({ source, ...portableOptions,
-  options? })` handle one-shot output.
-- `mutate({ source, ops })` edits an existing modeled diagram.
+  options? })` handle one-shot output. They return a summary receipt
+  (`receipt: 'full'` for the complete one); `render_png` returns an MCP image
+  content block (`output: 'base64'` for `png_base64` in the JSON).
+- `mutate({ source, ops })` edits an existing modeled diagram, keeping every
+  authored line the ops do not touch (`mode: 'structured'` re-serializes the
+  whole diagram).
 - `build({ family, ops })` creates a new modeled diagram from an empty family.
 - `describe_sdk({ family, detail: 'fields' })` returns exact version-matched op
   names, fields, enums, defaults, and constraints. Use `detail: 'signatures'`

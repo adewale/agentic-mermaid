@@ -122,14 +122,15 @@ explain the generated warning catalog and its limits.
 
 ## Keep the authored source when editing a file
 
-Ordinary `mutate` and `serializeMermaid` write the whole diagram canonically:
-comments, blank lines, indentation, quoting and `:::class` shorthand are
-rewritten. When the diagram came from a user's file, edit it in
-source-preserving mode instead: `mutatePreservingSource(diagram, op)`, library
-`applyOps({ source, ops, mode: 'source-preserving' })`, MCP `mutate` with
-`mode: 'source-preserving'`, or `am mutate --preserve-source`. Every authored
-line the ops do not touch is kept byte for byte, and new statements are written
-in portable Mermaid next to related ones. Save the returned `source` exactly
+Library `mutate`, `applyOps` and `serializeMermaid` write the whole diagram
+canonically: comments, blank lines, indentation, quoting and `:::class`
+shorthand are rewritten. When the diagram came from a user's file, edit it in
+source-preserving mode instead: `mutatePreservingSource(diagram, op)` or library
+`applyOps({ source, ops, mode: 'source-preserving' })`. MCP `mutate` and
+`am mutate` already edit this way by default (`mode: 'structured'` and
+`--canonical` select the canonical rewrite). Every authored line the ops do not
+touch is kept byte for byte, and new statements are written in portable Mermaid
+next to related ones. Save the returned `source` exactly
 after inspecting verification. Check `preservation`: `method: 'local'` means only
 the edited statements changed; `method: 'canonical'` means no local change could
 express the edit, so the whole diagram was re-serialized — say so (with its
@@ -158,9 +159,10 @@ render and verify with the same options. PNG sizing and font availability can
 change readability: inspect the artifact rather than treating a successful
 render or a `BELOW_READABLE_SIZE` warning as a general quality verdict.
 Gantt has no implicit clock read: pass `ganttToday` to draw today's marker.
-To keep results small, MCP render tools take `receipt: "summary"`, `render_png`
-takes `output: "image"`, and the CLI takes `am verify --summary` and
-`am mutate --json --summary`.
+Results are compact by default: MCP render tools return a summary receipt,
+`render_png` returns an MCP image content block, `am verify` prints the compact
+verify payload and `am capabilities` the index. Pass `receipt: "full"`,
+`output: "base64"` or `--full` when you need the complete result.
 
 Flowchart labels containing punctuation should be quoted. In a quoted label,
 `\n` is a line break and canonical serialization uses `<br>`. A group is

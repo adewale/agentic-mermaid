@@ -265,14 +265,15 @@ own. The receipt names the reason (the statement that could not be traced or
 placed, or how the closest local candidate reads differently from the edit);
 the source is then the ordinary canonical result.
 
-The same explicit mode, for structured and opaque bodies, is available
-through the workflow surfaces:
+The same mode, for structured and opaque bodies, is available through the
+workflow surfaces:
 
 - Library batches: `applyOps({ source, ops, mode: 'source-preserving' })`.
-- CLI: `am mutate diagram.mmd --op '<JSON>' --preserve-source`; JSONL mutation
-  requests use `preserveSource: true`.
-- Declarative MCP `mutate`: pass `mode: 'source-preserving'` with `source` and
-  `ops`.
+- CLI: `am mutate diagram.mmd --op '<JSON>'` edits source-preserving by default
+  (`--preserve-source` names it); JSONL mutation requests use
+  `preserveSource: true`.
+- Declarative MCP `mutate`: source-preserving by default for `source` and
+  `ops` (`mode: 'source-preserving'` names it).
 - Code Mode: `mermaid.mutatePreservingSource(diagram, op)` returns the same
   `{ source, diagram }` result as the library. Returning that successful result
   or its diagram produces a verified envelope with the exact edited source.
@@ -287,9 +288,10 @@ have no original source and do not accept this mode. On opaque bodies these
 entrypoints do not remove the portability warning or promise portable Mermaid
 export.
 
-Structured mode remains the default in 0.5.x so scripts that compare `am mutate`
-output with `am format` keep working; 0.6.0 makes source-preserving the default
-for `am mutate` and MCP `mutate`. Pin today's output with `--canonical` or
+`am mutate` and MCP `mutate` default to source-preserving edits. The library
+(`mutate`, `applyOps`) and JSONL batch requests keep structured mode as their
+default. To re-serialize the whole diagram canonically, as `am format` and
+`serializeMermaid` write it, pass `am mutate --canonical` or MCP
 `mode: 'structured'`.
 
 ## Why not every syntax construct?

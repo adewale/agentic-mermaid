@@ -737,13 +737,16 @@ function cmdMutate(args: ParsedArgs, json: boolean): number {
   }
   if (args.flags['preserve-source'] === true && args.flags.canonical === true) throw new CliArgumentError('mutate: pass either --preserve-source or --canonical, not both')
   const verifyView = summaryViewRequested(args, 'mutate') ? 'summary' : 'full'
-  return emitMutationRun(mutateSource(source, ops.value, args.flags['preserve-source'] === true, verifyView), json)
+  // Source-preserving is the default; --canonical selects the whole-diagram rewrite.
+  return emitMutationRun(mutateSource(source, ops.value, args.flags.canonical !== true, verifyView), json)
 }
 
 function emitMutationRun(r: MutationRunResult, json: boolean): number {
   if (!r.ok) {
     process.stdout.write(JSON.stringify({ ok: false, family: r.family, opIndex: r.opIndex, error: r.error, verify: r.verify }, replacer) + '\n')
-    return r.error.code === 'VERIFY_FAILED' ? verifyFailureExit(r.verify?.warnings ?? []) : EXIT_ARG_ERROR
+    // A source-preserving failure carries its warnings in error.details, not verify.
+    const warnings = r.verify?.warnings ?? ('details' in r.error && Array.isArray(r.error.details) ? r.error.details as LayoutWarning[] : [])
+    return r.error.code === 'VERIFY_FAILED' ? verifyFailureExit(warnings) : EXIT_ARG_ERROR
   }
   if (!json && r.preservation?.method === 'canonical') process.stderr.write(`mutate: source preservation fell back to canonical serialization: ${r.preservation.reason}\n`)
   process.stdout.write(json ? JSON.stringify({ ok: true, family: r.family, source: r.source, verify: r.verify, ...(r.mode ? { mode: r.mode } : {}), ...(r.preservation ? { preservation: r.preservation } : {}) }, replacer) + '\n' : r.source)
@@ -1113,17 +1116,20 @@ export function capabilitiesForFamilies(capabilities: CapabilitiesEnvelope, ids:
   return { ...capabilities, families: [...new Set(ids)].map(id => byId.get(id)!) }
 }
 
-/** `--summary` and `--full` choose the view; `--full` names today's default
- * explicitly so a caller can pin it before the default changes. */
-function summaryViewRequested(args: ParsedArgs, command: string): boolean {
+/** `--summary` and `--full` choose the view; without either, the command's
+ * default applies (the compact summary unless the caller says otherwise). */
+function summaryViewRequested(args: ParsedArgs, command: string, summaryByDefault = true): boolean {
   const summary = flagEnabled(args, 'summary')
-  if (summary && flagEnabled(args, 'full')) throw new CliArgumentError(`am ${command}: --summary and --full are mutually exclusive`)
-  return summary
+  const full = flagEnabled(args, 'full')
+  if (summary && full) throw new CliArgumentError(`am ${command}: --summary and --full are mutually exclusive`)
+  return summary || (!full && summaryByDefault)
 }
 
 function cmdCapabilities(args: ParsedArgs): number {
-  const summary = summaryViewRequested(args, 'capabilities')
   const familyFlag = flagValue(args, 'family')
+  // --family asks for the named families' detail (opFields, example), so it
+  // keeps their full entries unless --summary is explicit.
+  const summary = summaryViewRequested(args, 'capabilities', familyFlag === undefined)
   let capabilities = buildCapabilities()
   if (familyFlag !== undefined) capabilities = capabilitiesForFamilies(capabilities, familyFlag.split(',').map(id => id.trim()).filter(Boolean))
   process.stdout.write(JSON.stringify(summary ? capabilitiesSummary(capabilities) : capabilities) + '\n')

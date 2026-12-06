@@ -421,7 +421,9 @@ describe('hosted pure tools', () => {
     ]
     const surfaces: Array<[string, unknown]> = []
     for (const name of ['render_svg', 'render_ascii', 'render_png']) {
-      surfaces.push([`hosted ${name}`, payloadOf(await handleHostedRequest(call(name, { source: FLOW, options: { mermaidConfig } }), makeContext())).warnings])
+      // The test rasterizer's bytes are not a PNG an image block can describe.
+      const delivery = name === 'render_png' ? { output: 'base64' } : {}
+      surfaces.push([`hosted ${name}`, payloadOf(await handleHostedRequest(call(name, { source: FLOW, options: { mermaidConfig }, ...delivery }), makeContext())).warnings])
     }
     surfaces.push(['stdio render_png', payloadOf(await handleRequest(call('render_png', { source: FLOW, options: { mermaidConfig } })) as any).warnings])
     const input = join(mkdtempSync(join(tmpdir(), 'am-config-warnings-')), 'flow.mmd')
@@ -451,7 +453,7 @@ describe('hosted pure tools', () => {
     const optionNotes = (payload: any) => payload.receipt.diagnostics
       .filter((diagnostic: { code: string }) => diagnostic.code.startsWith('TERMINAL_RENDER_OPTION'))
       .map((diagnostic: { feature: string }) => diagnostic.feature)
-    const baseline = payloadOf(await handleHostedRequest(call('render_ascii', { source }), makeContext()))
+    const baseline = payloadOf(await handleHostedRequest(call('render_ascii', { source, receipt: 'full' }), makeContext()))
     expect(baseline.ok).toBe(true)
     expect(baseline.warnings).toEqual([])
     expect(optionNotes(baseline)).toEqual([])
@@ -462,6 +464,7 @@ describe('hosted pure tools', () => {
 
     const asked = payloadOf(await handleHostedRequest(call('render_ascii', {
       source,
+      receipt: 'full',
       options: { security: 'default', embedFontImport: true },
     }), makeContext()))
     expect(asked.text).toBe(baseline.text)
@@ -741,7 +744,7 @@ describe('hosted render_png', () => {
       message: 'known bundled-font coverage gap',
     }
     const ctx = makeContext({ renderPng: async () => ({ png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), warnings: [warning], receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME }) })
-    const payload = payloadOf(await handleHostedRequest(call('render_png', { source: 'flowchart LR\n  A[日本語]' }), ctx))
+    const payload = payloadOf(await handleHostedRequest(call('render_png', { source: 'flowchart LR\n  A[日本語]', output: 'base64' }), ctx))
     expect(payload.ok).toBe(true)
     expect(payload.png_base64).toBe('iVBORw==')
     expect(payload.warnings).toEqual([warning])
@@ -750,7 +753,7 @@ describe('hosted render_png', () => {
     const fontWarning = { code: 'PNG_FONT_COVERAGE' as const, script: 'CJK', chars: ['日'], message: 'font gap' }
     const ctx = makeContext({ renderPng: async () => ({ png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), warnings: [fontWarning], receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME }) })
     const source = '---\nconfig:\n  state:\n    titleTopMargin: 10\n---\nstateDiagram-v2\n  A[日] --> B'
-    const payload = payloadOf(await handleHostedRequest(call('render_png', { source }), ctx))
+    const payload = payloadOf(await handleHostedRequest(call('render_png', { source, output: 'base64' }), ctx))
     expect(payload.ok).toBe(true)
     expect(payload.warnings).toContainEqual(expect.objectContaining({ field: 'state.titleTopMargin' }))
     expect(payload.warnings).toContainEqual(fontWarning)
@@ -758,7 +761,7 @@ describe('hosted render_png', () => {
 
   test('returns base64 PNG bytes from the injected rasterizer', async () => {
     const ctx = makeContext()
-    const p = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW, scale: 3, background: '#fff' }), ctx))
+    const p = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW, scale: 3, background: '#fff', output: 'base64' }), ctx))
     expect(p.ok).toBe(true)
     expect(atob(p.png_base64)).toBe('\x89PNG')
     expect(p.runtime).toEqual(PNG_WASM_RUNTIME)
@@ -771,6 +774,7 @@ describe('hosted render_png', () => {
     const ctx = makeContext()
     const payload = payloadOf(await handleHostedRequest(call('render_png', {
       source: FLOW,
+      output: 'base64',
       options: { security: 'default', seed: 4 },
     }), ctx))
     expect(payload.ok).toBe(true)
@@ -781,6 +785,7 @@ describe('hosted render_png', () => {
     const ctx = makeContext()
     const payload = payloadOf(await handleHostedRequest(call('render_png', {
       source: FLOW,
+      output: 'base64',
       options: { style: 'hand-drawn', seed: 1 },
     }), ctx))
     expect(payload.ok).toBe(true)
@@ -794,7 +799,7 @@ describe('hosted render_png', () => {
     const big = new Uint8Array(0x8000 * 2 + 123)
     for (let i = 0; i < big.length; i++) big[i] = i % 256
     const ctx = makeContext({ renderPng: async () => ({ png: big, warnings: [], receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME }) })
-    const p = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW }), ctx))
+    const p = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW, output: 'base64' }), ctx))
     expect(p.ok).toBe(true)
     const decoded = Uint8Array.from(atob(p.png_base64), c => c.charCodeAt(0))
     expect(decoded).toEqual(big)
@@ -830,11 +835,13 @@ describe('hosted render_png', () => {
     expect(res?.error?.message).toContain('arguments.output')
   })
 
-  test('output=image returns the same PNG bytes as an image content block', async () => {
+  test('by default returns output=base64\'s PNG bytes as an image content block beside a summary receipt', async () => {
     const real = renderMermaidPNGWithReceipt(FLOW)
     const ctx = makeContext({ renderPng: async () => ({ png: real.png, warnings: [], receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME }) })
-    const base64 = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW }), ctx))
-    const response = await handleHostedRequest(call('render_png', { source: FLOW, output: 'image' }), ctx)
+    const base64 = payloadOf(await handleHostedRequest(call('render_png', { source: FLOW, output: 'base64' }), ctx))
+    expect(base64.receipt).toEqual(summarizeRenderReceipt(TEST_PNG_RECEIPT as never))
+    const response = await handleHostedRequest(call('render_png', { source: FLOW }), ctx)
+    expect(await handleHostedRequest(call('render_png', { source: FLOW, output: 'image', receipt: 'summary' }), ctx)).toEqual(response)
     const result = response?.result as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError: boolean }
     expect(result.isError).toBe(false)
     expect(result.content.map(block => block.type)).toEqual(['text', 'image'])
@@ -844,7 +851,8 @@ describe('hosted render_png', () => {
     expect(decoded).toEqual(new Uint8Array(real.png))
     const meta = JSON.parse(result.content[0]!.text!)
     expect(meta).not.toHaveProperty('png_base64')
-    expect(meta).toMatchObject({ ok: true, mimeType: 'image/png', bytes: real.png.byteLength, receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME })
+    expect(meta).toMatchObject({ ok: true, mimeType: 'image/png', bytes: real.png.byteLength, receipt: base64.receipt, runtime: PNG_WASM_RUNTIME })
+    expect(payloadOf(await handleHostedRequest(call('render_png', { source: FLOW, receipt: 'full' }), ctx)).receipt).toEqual(TEST_PNG_RECEIPT)
     // Dimensions are the PNG header's, independently of the helper that reports them.
     const header = new DataView(real.png.buffer, real.png.byteOffset + 16, 8)
     expect([meta.width, meta.height]).toEqual([header.getUint32(0), header.getUint32(4)])
@@ -890,12 +898,12 @@ describe('render receipt views', () => {
     ['render_svg', FLOW], ['render_svg', STAGED], ['render_ascii', FLOW], ['render_ascii', STAGED],
     ['render_ascii', 'sequenceDiagram\n  A->>B: hi\n  B-->>A: ok'], ['render_svg', 'pie\n  "a" : 1\n  "b" : 2'],
   ] as const
-  test.each(cases)('%s summary corresponds to the full receipt of the same request (%#)', async (tool, source) => {
+  test.each(cases)('%s default summary corresponds to the full receipt of the same request (%#)', async (tool, source) => {
     const ctx = makeContext()
     const omitted = payloadOf(await handleHostedRequest(call(tool, { source }), ctx))
     const full = payloadOf(await handleHostedRequest(call(tool, { source, receipt: 'full' }), ctx))
     const summary = payloadOf(await handleHostedRequest(call(tool, { source, receipt: 'summary' }), ctx))
-    expect(omitted).toEqual(full)
+    expect(omitted).toEqual(summary)
     const { receipt: fullReceipt, ...fullRest } = full as { receipt: Receipt }
     const { receipt: view, ...summaryRest } = summary as { receipt: Receipt }
     expect(summaryRest).toEqual(fullRest)
@@ -931,8 +939,8 @@ describe('render receipt views', () => {
 
   test('the staged terminal receipt collapses per-edge connector diagnostics', async () => {
     const ctx = makeContext()
-    const full = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED }), ctx))
-    const summary = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED, receipt: 'summary' }), ctx))
+    const full = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED, receipt: 'full' }), ctx))
+    const summary = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED }), ctx))
     const limitations = (full.receipt.diagnostics as Diagnostic[]).filter(d => d.code === 'TERMINAL_CONNECTOR_DECLARED_LIMITATION')
     expect(limitations.length).toBe(3 * 9 + 2) // one per edge
     expect(summary.receipt.diagnostics.length).toBeLessThan(5)
@@ -1070,15 +1078,15 @@ describe('cacheKeyFor (validated, normalized, output-affecting arguments)', () =
   test('result-shape arguments key apart from the default, which explicit defaults share', () => {
     for (const tool of ['render_svg', 'render_ascii', 'render_png']) {
       const base = cacheKeyFor(tool, { source: FLOW })
-      expect({ tool, key: cacheKeyFor(tool, { source: FLOW, receipt: 'full' }) }).toEqual({ tool, key: base })
-      expect({ tool, key: cacheKeyFor(tool, { source: FLOW, receipt: 'summary' }) }).not.toEqual({ tool, key: base })
+      expect({ tool, key: cacheKeyFor(tool, { source: FLOW, receipt: 'summary' }) }).toEqual({ tool, key: base })
+      expect({ tool, key: cacheKeyFor(tool, { source: FLOW, receipt: 'full' }) }).not.toEqual({ tool, key: base })
       expect({ tool, key: cacheKeyFor(tool, { source: FLOW, receipt: 'brief' }) }).toEqual({ tool, key: null })
     }
     const png = cacheKeyFor('render_png', { source: FLOW })
-    expect(cacheKeyFor('render_png', { source: FLOW, output: 'base64' })).toEqual(png)
-    expect(cacheKeyFor('render_png', { source: FLOW, output: 'image' })).not.toEqual(png)
-    expect(cacheKeyFor('render_png', { source: FLOW, output: 'image', receipt: 'summary' }))
-      .not.toEqual(cacheKeyFor('render_png', { source: FLOW, output: 'image' }))
+    expect(cacheKeyFor('render_png', { source: FLOW, output: 'image' })).toEqual(png)
+    expect(cacheKeyFor('render_png', { source: FLOW, output: 'base64' })).not.toEqual(png)
+    expect(cacheKeyFor('render_png', { source: FLOW, output: 'base64', receipt: 'full' }))
+      .not.toEqual(cacheKeyFor('render_png', { source: FLOW, output: 'base64' }))
   })
 
   test('returns null for uncacheable calls (unknown tool, missing arg, bad output)', () => {

@@ -3,9 +3,6 @@ import { PNG_DEFAULT_SCALE } from '../output-policy-versions.ts'
 import { CLI_RENDER_FORMATS, cliRenderFormatHelpLines, DEFAULT_CLI_RENDER_FORMAT } from '../render-output-metadata.ts'
 import { FAMILY_NARROWING_NOTE } from '../shared/agent-workflow.ts'
 
-/** The default flip announced in CHANGELOG (Deprecated) for 0.6.0. */
-const COMPACT_DEFAULT_NOTICE = (summary: string) => `Deprecation: 0.6.0 makes ${summary} the default; pass --full to keep this output.`
-
 export const GLOBAL_USAGE = `Usage: am <command> [options] [file|-]
 
 Commands:
@@ -29,8 +26,8 @@ Flags:
   --ascii                For render-markdown: ASCII instead of SVG
   --op <JSON>            For mutate: one MutationOp
   --ops <JSON|file>      For mutate: JSON array of MutationOps
-  --preserve-source      For mutate: keep untouched authored lines; write only the edited statements
-  --canonical            For mutate: re-serialize the whole diagram (today's default)
+  --preserve-source      For mutate: keep untouched authored lines; write only the edited statements (default)
+  --canonical            For mutate: re-serialize the whole diagram instead
   --output <FILE>        Write render/preview output to FILE instead of stdout
   --open                 For preview: open generated HTML in browser
   --force                For init-agent: refresh generated skill/MCP files
@@ -121,14 +118,14 @@ re-roll ink with --seed. Custom styles are JSON records (docs/style-authoring.md
 pass a .json file path anywhere a name is accepted.
 With --json: [{ name, canonicalId, kind: look|palette, isDefault, backend, intent?, blurb }].`,
   verify: `am verify <file|-> [--markdown] [--summary | --full] [--suppress A,B] [--label-cap N] [--style NAMES|file]
-Always emits JSON: {ok, warnings[], checks, layout}.
-  --summary         Emit the MCP verify payload instead: {ok, family, summary,
-                    warnings, checks, layout: {bounds, nodes, edges}} (parse
-                    failures: {ok:false, errors, warnings, family?, example?}).
-                    The full layout is ~10x larger. --markdown is already compact.
-  --full            The full result (the default)
-${COMPACT_DEFAULT_NOTICE('--summary')}
-With --markdown: verify top-level Mermaid fences and emit {ok,file,blocks[]}.
+Always emits JSON. By default it emits the MCP verify payload: {ok, family,
+summary, warnings, checks, layout: {bounds, nodes, edges}} (parse failures:
+{ok:false, errors, warnings, family?, example?}).
+  --summary         That compact payload (the default)
+  --full            The full result instead: {ok, warnings[], checks, layout},
+                    with the complete layout (~10x larger)
+With --markdown: verify top-level Mermaid fences and emit {ok,file,blocks[]}
+(already compact; --summary/--full do not apply).
 Nested list/blockquote fences require host extraction; HTML examples are skipped.
 Warnings use physical document lines; lineIsBlockStart marks a fallback when
 no precise source line is available. Backtick and tilde fences are supported.
@@ -154,27 +151,30 @@ Emits canonical Mermaid source. Accepts the JSON shape that 'am parse' emits;
 rebuilds the diagram via synthesizeFromGraph without re-parsing source.`,
   mutate: `am mutate <file|-> (--op '<JSON>' | --ops '<JSON array|file.json>') [--preserve-source | --canonical] [--json [--summary | --full]]
 Applies one or more MutationOps, verifies the final diagram, then emits source.
-With --json, emits {ok, family, source, verify}; verify is verify's full result.
-  --preserve-source Write the edit as a local change: every authored line the
-                    ops do not touch (comments, blank lines, indentation,
-                    quoting, :::classes, directives) is kept byte for byte and
-                    new statements are written in portable Mermaid next to
-                    related ones. The result must read back as the same diagram
-                    as the canonical edit; when no local change does, the
-                    canonical source is emitted, a note goes to stderr and
-                    --json carries preservation:{method:"canonical", reason}
-                    (method "local" otherwise). Opaque Class/Flowchart bodies
-                    accept only their bounded source operations.
-  --canonical       Re-serialize the whole diagram canonically (the default).
-Deprecation: 0.6.0 makes --preserve-source the default; pass --canonical to keep this output.
-  --summary         With --json, verify is the compact MCP verify payload
-                    {ok, family, summary, warnings, checks, layout: {bounds,
-                    nodes, edges}} (--preserve-source already embeds {ok, warnings, checks})
-  --full            verify's full result (the default)
-${COMPACT_DEFAULT_NOTICE('the --summary verify under --json')}
+With --json, emits {ok, family, source, verify, mode?, preservation?}.
+  --preserve-source Write the edit as a local change (the default): every
+                    authored line the ops do not touch (comments, blank lines,
+                    indentation, quoting, :::classes, directives) is kept byte
+                    for byte and new statements are written in portable Mermaid
+                    next to related ones. The result must read back as the
+                    same diagram as the canonical edit; when no local change
+                    does, the canonical source is emitted, a note goes to
+                    stderr and --json carries preservation:{method:"canonical",
+                    reason} (method "local" otherwise). Opaque Class/Flowchart
+                    bodies accept only their bounded source operations.
+  --canonical       Re-serialize the whole diagram canonically instead, as
+                    serializeMermaid writes it (no preservation field).
+  --summary         With --json --canonical, verify is the compact MCP verify
+                    payload {ok, family, summary, warnings, checks, layout:
+                    {bounds, nodes, edges}} (the default); source-preserving
+                    edits always embed the compact {ok, warnings, checks}
+  --full            With --json --canonical, verify is verify's full result;
+                    --canonical --json --full is the whole-diagram envelope
+                    with the full verification
 Registered families with mutationOps have typed mutation; discover the live roster,
-narrowers, and op names with 'am capabilities --json'. Opaque-fallback diagrams
-(unmodeled syntax) return a structured UNSUPPORTED_FAMILY error (exit 2). Verify failures
+narrowers, and op names with 'am capabilities --json'. On opaque-fallback diagrams
+(unmodeled syntax) an op outside the bounded source operations returns a structured
+error, INVALID_OP or UNSUPPORTED_FAMILY (UNSUPPORTED_FAMILY with --canonical) (exit 2). Verify failures
 exit 3 (4 when every error is INTERNAL_ERROR) and omit source. An INTERNAL_ERROR the
 source already had does not block the edit.
 ${FAMILY_NARROWING_NOTE}`,
@@ -193,22 +193,24 @@ it as {ok,text}. --format json emits the structured AX tree
 {kind,nodes,edges,entryPoints,sinks}; with --json it wraps as {ok,tree}.
 --format facts emits deterministic semantic fact lines; with --json it wraps as {ok,facts}.`,
   capabilities: `am capabilities [--summary | --full] [--family <id>[,<id>...]] [--json]
-Emits one JSON object describing the SDK's capability surface (always JSON):
+Emits JSON describing the SDK's capability surface (always JSON). By default
+it emits the index (~12 KB):
+  { view: "summary", sdkVersion, families: [{ id, editPolicy, narrower,
+    headers, mutationOps }], warningCodes: [code], outputFormats, detail }
+editPolicy is "structured-when-narrowed" or "source-level-only". Then run
+--family for the families you will edit.
+  --family <IDS>    The full entries of only these families (comma-separated
+                    ids, in the order given), with each mutation op's exact
+                    opFields, conformance, identity and example; an unknown id
+                    exits 2 listing valid ids
+  --summary         The index (the default without --family; with --family,
+                    the index of only those families)
+  --full            The full object (~130 KB):
   { sdkVersion, resolvedScene,
     families: [{ id, identity, conformance, hasMutate, hasExtractLabels, mutationOps,
                  opFields?, editPolicy, narrower?, headers?, example }],
     warningCodes: [{ code, tier, severity, origins }],
-    outputFormats: ${JSON.stringify(CLI_RENDER_FORMATS)} }
-editPolicy is "structured-when-narrowed" or "source-level-only"; opFields gives
-each mutation op's exact fields. The full object is ~130 KB; agents should run
---summary first, then --family for the families they will edit.
-  --summary         Index only: { view, sdkVersion, families: [{ id, editPolicy,
-                    narrower, headers, mutationOps }], warningCodes: [code],
-                    outputFormats, detail } (~12 KB)
-  --family <IDS>    Keep only these families' entries (comma-separated ids, in
-                    the order given); an unknown id exits 2 listing valid ids
-  --full            The full object (the default)
-${COMPACT_DEFAULT_NOTICE('the --summary index')}`,
+    outputFormats: ${JSON.stringify(CLI_RENDER_FORMATS)} }`,
   batch: `am batch [--jsonl]  (reads JSONL from stdin; --jsonl names that mode)
 Each line: { op: "render"|"verify"|"parse"|"serialize"|"mutate", source: string,
 options?: {}, mutation?: MutationOp, mutations?: MutationOp[] }. Emits one JSON
