@@ -242,8 +242,6 @@ export interface ResolvedPngOutputPolicy {
     readonly defaultFamily: typeof PNG_DEFAULT_FONT_FAMILY
     readonly bundledResources: readonly string[]
     readonly callerDirectories: readonly string[]
-    /** Whether any installed system font may draw text (`systemFonts` is not `none`). */
-    readonly loadSystemFonts: boolean
     /**
      * `fallback` (default): installed files load only for glyphs no bundled or
      * caller face covers. `all` (explicit `loadSystemFonts: true`): every
@@ -726,7 +724,6 @@ function normalizePngOutputPolicy(
       defaultFamily: PNG_DEFAULT_FONT_FAMILY,
       bundledResources: BUNDLED_FONT_RESOURCES,
       callerDirectories: Object.freeze([...callerDirectories]),
-      loadSystemFonts: systemFonts !== 'none',
       systemFonts,
     }),
   })

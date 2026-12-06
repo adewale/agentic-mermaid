@@ -358,7 +358,7 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
         const location = mapsLocation
           ? authoredSyntaxLocation(authoredEnvelope, normalizedSemanticSource.familyBody.split('\n'), error)
           : error
-        errors.push({ ...error, ...location, col: mapsLocation ? location.column : error.col, diagramType: error.diagramType ?? kind })
+        errors.push({ ...error, ...location, diagramType: error.diagramType ?? kind })
       }
       return err(errors)
     }

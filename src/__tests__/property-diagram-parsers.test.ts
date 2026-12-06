@@ -235,145 +235,143 @@ describe('property-based class parsing', () => {
   })
 
   for (const variant of [0, 1, 2])
-    for (const backend of ['elk'] as const) {
-      it(`retains authored 8-class occurrences, ${backend}, wrapper ${variant}`, () => {
-        const sample = classDevelopmentCase(8, variant),
-          expected = sample.expected
-        const original = classLayout.layoutClassDiagram
-        let model: Parameters<typeof original>[0] | undefined, before: typeof model, positioned: ReturnType<typeof original> | undefined
-        const observer = spyOn(classLayout, 'layoutClassDiagram').mockImplementation((...args: Parameters<typeof original>) => {
-          model = args[0]
-          before = structuredClone(model)
-          expect(model.title).toBe(variant % 3 === 2 ? 'Class development' : undefined)
-          expect(args[2]?.edge?.lineWidth).toBe(1)
-          positioned = original(...args)
-          return positioned
-        })
-        let result: ReturnType<typeof renderMermaidSVGWithReceipt>
-        try {
-          result = renderMermaidSVGWithReceipt(sample.source, {
-            graphLayout: { backend, fallback: 'none' },
-            embedFontImport: false,
-            seed: 608,
-            style: { formatVersion: 1, name: 'class-development', stroke: 'crisp', strokeWidth: 1 },
-          })
-        } finally {
-          observer.mockRestore()
-        }
-        expect(model).toEqual(before)
-        expect(positioned).toBeDefined()
-        expect(result.receipt.layoutCertification?.status).toBe('passed')
-        expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: backend, selected: backend, fallback: 'none', role: 'primary' })])
-        const placed = positioned!
-        expect(placed.classes.map(cls => cls.id).sort()).toEqual(expected.classes.map(cls => cls.id).sort())
-        expect(placed.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort()).toEqual(expected.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort())
-        expect(placed.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality])).toEqual(expected.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality]))
-
-        // Read the actual XML, independently of parser/layout semantic metadata.
-        type Element = { name: string; attrs: Record<string, string>; text: string; parent?: Element }
-        const elements: Element[] = [],
-          stack: Element[] = []
-        const xml = new SaxesParser({ xmlns: false })
-        xml.on('opentag', tag => {
-          const element = { name: tag.name, attrs: tag.attributes, text: '', parent: stack.at(-1) }
-          elements.push(element)
-          stack.push(element)
-        })
-        xml.on('text', text => {
-          for (const element of stack) element.text += text
-        })
-        xml.on('closetag', () => {
-          stack.pop()
-        })
-        xml.write(result.svg).close()
-        const visible = (element: Element) => {
-          const rows = elements.filter(child => child.parent === element && child.name === 'tspan' && (child.attrs.dy !== undefined || child.attrs.y !== undefined))
-          return rows.length > 1 ? rows.map(row => row.text).join(' ') : element.text
-        }
-        const body = (owner: Element) => {
-          const rectangles = elements.filter(el => el.parent === owner && el.name === 'rect')
-          expect(rectangles).toHaveLength(1)
-          for (const field of ['x', 'y', 'width', 'height']) expect(Number.isFinite(Number(rectangles[0]!.attrs[field]))).toBe(true)
-          expect(Number(rectangles[0]!.attrs.width)).toBeGreaterThan(0)
-          expect(Number(rectangles[0]!.attrs.height)).toBeGreaterThan(0)
-          expect(rectangles[0]!.attrs.fill).not.toBe('none')
-        }
-        const cards = elements.filter(el => el.attrs.class?.split(' ').includes('class-node'))
-        const titles = elements.filter(el => el.name === 'text' && (el.attrs['data-role'] === 'title' || el.attrs.class === 'diagram-title'))
-        expect(titles.map(visible)).toEqual(variant % 3 === 2 ? ['Class development'] : [])
-        expect(cards.map(el => el.attrs['data-id']).sort()).toEqual(expected.classes.map(cls => cls.id).sort())
-        for (const cls of expected.classes) {
-          const card = cards.find(el => el.attrs['data-id'] === cls.id)!
-          body(card)
-          expect(card.attrs['data-label']).toBe(cls.label)
-          expect(elements.filter(el => el.name === 'text' && el.parent === card).map(visible)).toEqual([cls.label, cls.attribute, cls.methodDisplay])
-        }
-        const namespaces = elements.filter(el => el.attrs.class === 'namespace')
-        expect(namespaces.map(el => [el.attrs['data-id'], el.attrs['data-parent-id']]).sort()).toEqual(expected.namespaces.map(ns => [ns.id, ns.parentId]).sort())
-        for (const ns of expected.namespaces) {
-          const group = namespaces.find(el => el.attrs['data-id'] === ns.id)!
-          body(group)
-          expect(elements.filter(el => el.name === 'text' && el.parent === group).map(visible)).toEqual([ns.name])
-        }
-        const carriers = elements.filter(el => el.attrs.class === 'class-relationship')
-        expect(carriers).toHaveLength(expected.relationships.length)
-        const occurrence = new Map<string, number>()
-        for (let index = 0; index < expected.relationships.length; index++) {
-          const rel = expected.relationships[index]!,
-            attrs = carriers[index]!.attrs,
-            pair = `${rel.from}->${rel.to}`,
-            ordinal = occurrence.get(pair) ?? 0
-          occurrence.set(pair, ordinal + 1)
-          expect([attrs['data-id'], attrs['data-from'], attrs['data-to'], attrs['data-type'], attrs['data-marker-at'], attrs['data-label'], attrs['data-from-cardinality'], attrs['data-to-cardinality']]).toEqual([
-            `rel:${pair}#${ordinal}`,
-            rel.from,
-            rel.to,
-            rel.type,
-            rel.markerAt,
-            rel.label,
-            rel.fromCardinality,
-            rel.toCardinality,
-          ])
-          expect(attrs['stroke-width']).toBe('1')
-          expect(carriers[index]!.name).toBe('polyline')
-          const points = attrs
-            .points!.trim()
-            .split(/\s+/)
-            .map(point => point.split(',').map(Number))
-          expect(points.length).toBeGreaterThanOrEqual(2)
-          expect(points.every(point => point.length === 2 && point.every(Number.isFinite))).toBe(true)
-          expect(points.some(point => point[0] !== points[0]![0] || point[1] !== points[0]![1])).toBe(true)
-          expect(attrs.stroke).not.toBe('none')
-          expect(Number(attrs['stroke-opacity'] ?? 1)).toBeGreaterThan(0)
-          expect(attrs['marker-start']).toBe(rel.markerAt === 'from' && rel.marker !== undefined ? `url(#${rel.marker})` : undefined)
-          expect(attrs['marker-end']).toBe(rel.markerAt === 'to' && rel.marker !== undefined ? `url(#${rel.marker})` : undefined)
-        }
-        const notes = elements.filter(el => el.attrs.class === 'class-note')
-        for (const note of notes) body(note)
-        expect(notes.map(el => ({ for: el.attrs['data-for'], text: visible(elements.find(text => text.name === 'text' && text.parent === el)!) }))).toEqual(expected.notes)
-        const relationTexts = elements.filter(el => el.name === 'text' && el.parent?.name === 'svg' && el.attrs['data-role'] !== 'title' && el.attrs.class !== 'diagram-title')
-        const expectedTexts = expected.relationships.flatMap((rel, index) => {
-          if (rel.label === undefined) return []
-          const placedRel = placed.relationships[index]!,
-            pair = `${rel.from}->${rel.to}`
-          const ordinal = expected.relationships.slice(0, index).filter(previous => previous.from === rel.from && previous.to === rel.to).length
-          return [
-            { text: rel.label, id: undefined, position: placedRel.labelPosition!, offset: 8 },
-            { text: rel.fromCardinality!, id: `rel-card:${pair}#${ordinal}:from`, position: placedRel.fromCardinalityPosition!, offset: 0 },
-            { text: rel.toCardinality!, id: `rel-card:${pair}#${ordinal}:to`, position: placedRel.toCardinalityPosition!, offset: 0 },
-          ]
-        })
-        expect(relationTexts).toHaveLength(expectedTexts.length)
-        for (let index = 0; index < expectedTexts.length; index++) {
-          const text = relationTexts[index]!,
-            authored = expectedTexts[index]!
-          expect(visible(text)).toBe(authored.text)
-          if (authored.id) expect(text.attrs['data-id']).toBe(authored.id)
-          // This is emitted-to-positioned ownership, not a geometric safety
-          // oracle: the shared numeric spelling is the writer's public boundary.
-          expect(text.attrs.x).toBe(formatSvgNumber(authored.position.x))
-          expect(text.attrs.y).toBe(formatSvgNumber(authored.position.y - authored.offset))
-        }
+    it(`retains authored 8-class occurrences, elk, wrapper ${variant}`, () => {
+      const sample = classDevelopmentCase(8, variant),
+        expected = sample.expected
+      const original = classLayout.layoutClassDiagram
+      let model: Parameters<typeof original>[0] | undefined, before: typeof model, positioned: ReturnType<typeof original> | undefined
+      const observer = spyOn(classLayout, 'layoutClassDiagram').mockImplementation((...args: Parameters<typeof original>) => {
+        model = args[0]
+        before = structuredClone(model)
+        expect(model.title).toBe(variant % 3 === 2 ? 'Class development' : undefined)
+        expect(args[2]?.edge?.lineWidth).toBe(1)
+        positioned = original(...args)
+        return positioned
       })
-    }
+      let result: ReturnType<typeof renderMermaidSVGWithReceipt>
+      try {
+        result = renderMermaidSVGWithReceipt(sample.source, {
+          graphLayout: {},
+          embedFontImport: false,
+          seed: 608,
+          style: { formatVersion: 1, name: 'class-development', stroke: 'crisp', strokeWidth: 1 },
+        })
+      } finally {
+        observer.mockRestore()
+      }
+      expect(model).toEqual(before)
+      expect(positioned).toBeDefined()
+      expect(result.receipt.layoutCertification?.status).toBe('passed')
+      expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', role: 'primary' })])
+      const placed = positioned!
+      expect(placed.classes.map(cls => cls.id).sort()).toEqual(expected.classes.map(cls => cls.id).sort())
+      expect(placed.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort()).toEqual(expected.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort())
+      expect(placed.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality])).toEqual(expected.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality]))
+
+      // Read the actual XML, independently of parser/layout semantic metadata.
+      type Element = { name: string; attrs: Record<string, string>; text: string; parent?: Element }
+      const elements: Element[] = [],
+        stack: Element[] = []
+      const xml = new SaxesParser({ xmlns: false })
+      xml.on('opentag', tag => {
+        const element = { name: tag.name, attrs: tag.attributes, text: '', parent: stack.at(-1) }
+        elements.push(element)
+        stack.push(element)
+      })
+      xml.on('text', text => {
+        for (const element of stack) element.text += text
+      })
+      xml.on('closetag', () => {
+        stack.pop()
+      })
+      xml.write(result.svg).close()
+      const visible = (element: Element) => {
+        const rows = elements.filter(child => child.parent === element && child.name === 'tspan' && (child.attrs.dy !== undefined || child.attrs.y !== undefined))
+        return rows.length > 1 ? rows.map(row => row.text).join(' ') : element.text
+      }
+      const body = (owner: Element) => {
+        const rectangles = elements.filter(el => el.parent === owner && el.name === 'rect')
+        expect(rectangles).toHaveLength(1)
+        for (const field of ['x', 'y', 'width', 'height']) expect(Number.isFinite(Number(rectangles[0]!.attrs[field]))).toBe(true)
+        expect(Number(rectangles[0]!.attrs.width)).toBeGreaterThan(0)
+        expect(Number(rectangles[0]!.attrs.height)).toBeGreaterThan(0)
+        expect(rectangles[0]!.attrs.fill).not.toBe('none')
+      }
+      const cards = elements.filter(el => el.attrs.class?.split(' ').includes('class-node'))
+      const titles = elements.filter(el => el.name === 'text' && (el.attrs['data-role'] === 'title' || el.attrs.class === 'diagram-title'))
+      expect(titles.map(visible)).toEqual(variant % 3 === 2 ? ['Class development'] : [])
+      expect(cards.map(el => el.attrs['data-id']).sort()).toEqual(expected.classes.map(cls => cls.id).sort())
+      for (const cls of expected.classes) {
+        const card = cards.find(el => el.attrs['data-id'] === cls.id)!
+        body(card)
+        expect(card.attrs['data-label']).toBe(cls.label)
+        expect(elements.filter(el => el.name === 'text' && el.parent === card).map(visible)).toEqual([cls.label, cls.attribute, cls.methodDisplay])
+      }
+      const namespaces = elements.filter(el => el.attrs.class === 'namespace')
+      expect(namespaces.map(el => [el.attrs['data-id'], el.attrs['data-parent-id']]).sort()).toEqual(expected.namespaces.map(ns => [ns.id, ns.parentId]).sort())
+      for (const ns of expected.namespaces) {
+        const group = namespaces.find(el => el.attrs['data-id'] === ns.id)!
+        body(group)
+        expect(elements.filter(el => el.name === 'text' && el.parent === group).map(visible)).toEqual([ns.name])
+      }
+      const carriers = elements.filter(el => el.attrs.class === 'class-relationship')
+      expect(carriers).toHaveLength(expected.relationships.length)
+      const occurrence = new Map<string, number>()
+      for (let index = 0; index < expected.relationships.length; index++) {
+        const rel = expected.relationships[index]!,
+          attrs = carriers[index]!.attrs,
+          pair = `${rel.from}->${rel.to}`,
+          ordinal = occurrence.get(pair) ?? 0
+        occurrence.set(pair, ordinal + 1)
+        expect([attrs['data-id'], attrs['data-from'], attrs['data-to'], attrs['data-type'], attrs['data-marker-at'], attrs['data-label'], attrs['data-from-cardinality'], attrs['data-to-cardinality']]).toEqual([
+          `rel:${pair}#${ordinal}`,
+          rel.from,
+          rel.to,
+          rel.type,
+          rel.markerAt,
+          rel.label,
+          rel.fromCardinality,
+          rel.toCardinality,
+        ])
+        expect(attrs['stroke-width']).toBe('1')
+        expect(carriers[index]!.name).toBe('polyline')
+        const points = attrs
+          .points!.trim()
+          .split(/\s+/)
+          .map(point => point.split(',').map(Number))
+        expect(points.length).toBeGreaterThanOrEqual(2)
+        expect(points.every(point => point.length === 2 && point.every(Number.isFinite))).toBe(true)
+        expect(points.some(point => point[0] !== points[0]![0] || point[1] !== points[0]![1])).toBe(true)
+        expect(attrs.stroke).not.toBe('none')
+        expect(Number(attrs['stroke-opacity'] ?? 1)).toBeGreaterThan(0)
+        expect(attrs['marker-start']).toBe(rel.markerAt === 'from' && rel.marker !== undefined ? `url(#${rel.marker})` : undefined)
+        expect(attrs['marker-end']).toBe(rel.markerAt === 'to' && rel.marker !== undefined ? `url(#${rel.marker})` : undefined)
+      }
+      const notes = elements.filter(el => el.attrs.class === 'class-note')
+      for (const note of notes) body(note)
+      expect(notes.map(el => ({ for: el.attrs['data-for'], text: visible(elements.find(text => text.name === 'text' && text.parent === el)!) }))).toEqual(expected.notes)
+      const relationTexts = elements.filter(el => el.name === 'text' && el.parent?.name === 'svg' && el.attrs['data-role'] !== 'title' && el.attrs.class !== 'diagram-title')
+      const expectedTexts = expected.relationships.flatMap((rel, index) => {
+        if (rel.label === undefined) return []
+        const placedRel = placed.relationships[index]!,
+          pair = `${rel.from}->${rel.to}`
+        const ordinal = expected.relationships.slice(0, index).filter(previous => previous.from === rel.from && previous.to === rel.to).length
+        return [
+          { text: rel.label, id: undefined, position: placedRel.labelPosition!, offset: 8 },
+          { text: rel.fromCardinality!, id: `rel-card:${pair}#${ordinal}:from`, position: placedRel.fromCardinalityPosition!, offset: 0 },
+          { text: rel.toCardinality!, id: `rel-card:${pair}#${ordinal}:to`, position: placedRel.toCardinalityPosition!, offset: 0 },
+        ]
+      })
+      expect(relationTexts).toHaveLength(expectedTexts.length)
+      for (let index = 0; index < expectedTexts.length; index++) {
+        const text = relationTexts[index]!,
+          authored = expectedTexts[index]!
+        expect(visible(text)).toBe(authored.text)
+        if (authored.id) expect(text.attrs['data-id']).toBe(authored.id)
+        // This is emitted-to-positioned ownership, not a geometric safety
+        // oracle: the shared numeric spelling is the writer's public boundary.
+        expect(text.attrs.x).toBe(formatSvgNumber(authored.position.x))
+        expect(text.attrs.y).toBe(formatSvgNumber(authored.position.y - authored.offset))
+      }
+    })
 })

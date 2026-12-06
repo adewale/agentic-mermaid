@@ -115,7 +115,9 @@ for (const [entry, parsers] of [['main', api], ['agent/core', agent]] as const) 
     test('parse results and renderer errors expose the same authored malformed-edge position', () => {
       const source = '---\ntitle: Broken\n---\n\n%% comment\nflowchart TD\n\n  B --> [oops'
       const parsed = parsers.parseRegisteredMermaid(source)
-      expect(parsed).toMatchObject({ ok: false, error: [{ code: 'PARSE_FAILED', line: 8, column: 9, col: 9, diagramType: 'flowchart' }] })
+      expect(parsed).toMatchObject({ ok: false, error: [{ code: 'PARSE_FAILED', line: 8, column: 9, diagramType: 'flowchart' }] })
+      // The `col` alias of `column` was removed in 0.6.0.
+      if (!parsed.ok) expect(parsed.error[0]).not.toHaveProperty('col')
       let failure: unknown
       try { parsers.renderMermaidSVG(source) } catch (error) { failure = error }
       expect(failure).toMatchObject({ line: 8, column: 9, diagramType: 'flowchart' })

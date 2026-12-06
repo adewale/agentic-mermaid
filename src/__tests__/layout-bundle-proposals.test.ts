@@ -23,7 +23,7 @@ describe('bundle complete foreign ink admission', () => {
   const state = `stateDiagram-v2\n[*] --> Still\nStill --> [*]\nStill --> Moving\nMoving --> Still\nMoving --> Crash\nCrash --> [*]`
   for (const [name, source] of [['State0', `---\ntitle: Simple sample\n---\n${state}`], ['State1', state.replace('stateDiagram-v2', 'stateDiagram')], ['State16', state.replace('Still --> Moving', '%% comment\nStill --> Moving')]] as const) {
     test(`${name}: Still-to-end shaft and markers clear the whole Moving artwork`, () => {
-      const result = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+      const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
       const tags = scanSvgStartTags(result.svg).map(tag => ({ name: tag.name, ...Object.fromEntries(tag.attributes.map(a => [a.name, a.value])) })) as Array<Record<string, string>>
       const artwork = tags.find(tag => tag['data-id'] === 'node-shape:Moving')!
       const route = tags.find(tag => tag['data-from'] === 'Still' && tag['data-to'] === '_end')!

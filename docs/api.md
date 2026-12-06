@@ -173,7 +173,7 @@ This conservative policy rejects improvements that require an aesthetic tradeoff
 Combining the options does not guarantee that their gains compose.
 
 Graph callers can opt into bounded quality exploration with
-`graphLayout: { backend: 'elk', quality: 'balanced' }`. ELK may prefer source
+`graphLayout: { quality: 'balanced' }`. ELK may prefer source
 order instead of fixing it when the original result has crossings or label
 conflicts. Explicit adjacency and family-owned child order remain authoritative.
 ELK exploration runs after the complete existing recovery policy; it cannot
@@ -197,9 +197,11 @@ omitting them preserves the existing layout policy.
 ELK.ts is the sole general graph-placement engine. Omitting `graphLayout`
 uses ELK, including the forest inputs the retired Agentic backend used to place. Existing
 specialized sequence, chart and terminal layouts remain in their family adapters.
-`backend: 'elk'` and `fallback: 'none'` are optional compatibility spellings;
-`backend: 'agentic'` and `fallback: 'elk'` are rejected instead of silently
-substituting a different engine.
+There is no engine to select: `graphLayout` takes only `quality` and
+`viewport`. The `backend` and `fallback` fields were removed in 0.6.0 and are
+rejected like any other unknown field, with a hint naming the removal. Pass
+`graphLayout: {}` where you passed `{ backend: 'elk' }` and want the receipt to
+record the layout decision; omit `graphLayout` otherwise.
 
 ```ts
 import { renderMermaidSVGWithReceipt } from 'agentic-mermaid'
@@ -417,7 +419,7 @@ for precedence and custom looks. This table is generated from runtime descriptor
 |---|---|---|---|
 | `fontMetrics` | `'estimate' \| 'bundled-inter'` | `estimate` | Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates. Not consumed by terminal output. |
 | `layoutHints` | `{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }` | unset | Relative ranks, sibling adjacency and short-edge preferences. Built-in families: flowchart, state, usecase, swimlane, agentflow. Not consumed by terminal output. |
-| `graphLayout` | `{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }` | `elk`, no fallback | ELK graph placement and bounded quality preferences. The retired Agentic graph backend and backend fallback cannot be selected. Built-in families: flowchart, state, architecture, class, er, requirement. |
+| `graphLayout` | `{ quality?: 'balanced'; viewport?: { width: number; height: number } }` | unset | ELK graph placement quality preferences. ELK is the only graph engine, so there is no engine to select. Built-in families: flowchart, state, architecture, class, er, requirement. |
 | `mergeEdges` | `boolean` | `true` | Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain. Built-in families: flowchart, state, usecase, agentflow. Not consumed by terminal output. |
 | `layoutSafety` | `'report' \| 'strict'` | `report` | Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence. |
 | `bg` | `string` | `#FFFFFF` | Background color or CSS variable. |

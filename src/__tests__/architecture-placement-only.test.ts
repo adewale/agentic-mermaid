@@ -24,7 +24,7 @@ describe('Architecture placement-only ownership', () => {
     ['nested custom-font groups', 'architecture-beta\ngroup outer["Outer<br/>Header"]\ngroup inner["One<br/>Two<br/>Three<br/>Four"] in outer\nservice a(server)[A] in inner', { groupFontSize: 20, groupFontWeight: 700, groupLetterSpacing: 1 }],
   ] as const)('retains measured header bands and centers multiline titles: %s', (_name, source, overrides) => {
     const visual = { ...DEFAULT_ARCHITECTURE_VISUAL, ...overrides }
-    const options: RenderOptions = { graphLayout: { backend: 'elk', fallback: 'none' }, architecture: { visual: overrides } }
+    const options: RenderOptions = { graphLayout: {}, architecture: { visual: overrides } }
     const model = parseArchitectureDiagram(toMermaidLines(source))
     const placed = layoutArchitectureDiagram(model, options, architectureLayoutMetrics(visual))
     const groups = placed.groups.flatMap(group => [group, ...group.children])
@@ -64,7 +64,7 @@ describe('Architecture placement-only ownership', () => {
 })
 
 const backends: [string, RenderOptions][] = [
-  ['default', {}], ['ELK', { graphLayout: { backend: 'elk' } }],
+  ['default', {}], ['ELK', { graphLayout: {} }],
 ]
 for (const [name, backend] of backends) for (const [from, to] of [['R', 'L'], ['L', 'R'], ['T', 'B'], ['B', 'T']]) {
   test(`custom Architecture rings reserve space, contact authored sides and retain family proof: ${name}/${from}`, () => {
@@ -86,21 +86,21 @@ for (const [name, backend] of backends) for (const [from, to] of [['R', 'L'], ['
     expect(values[0]).toBeCloseTo(Number(ring.cx) + (from === 'L' ? -40 : from === 'R' ? 40 : 0), 5)
     expect(values[1]).toBeCloseTo(Number(ring.cy) + (from === 'T' ? -40 : from === 'B' ? 40 : 0), 5)
     expect(layout.edges[0]!.route?.invariant).toBe('side-anchored')
-    if (backend.graphLayout) expect(rendered.receipt.layoutDecisions?.[0]!.selected).toBe(backend.graphLayout.backend)
+    if (backend.graphLayout) expect(rendered.receipt.layoutDecisions?.[0]!.selected).toBe('elk')
     else expect(rendered.receipt.layoutDecisions).toBeUndefined()
   })
 }
 
 
 // Explicit height is a requested minimum; the omission path stays separate.
-for (const backend of ['elk'] as const) for (const fixture of [
+for (const fixture of [
   { name: 'one-line band', minimum: 36, source: 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:R-->L:b' },
   { name: 'multiline measured minimum', minimum: 10, source: 'architecture-beta\ngroup g(cloud)["One<br/>Two<br/>Three<br/>Four"]\nservice a(server)[A] in g\nservice b(server)[B]\na:R-->L:b' },
   { name: 'nested title and normal exit', minimum: 64, source: 'architecture-beta\ntitle Visible Architecture\ngroup outer(cloud)[Outer]\ngroup inner(server)[Inner] in outer\nservice a(server)[A] in inner\nservice b(server)[B]\na:T-->B:b' },
   { name: 'empty measured footprint', minimum: 96, source: 'architecture-beta\ngroup empty(cloud)[Empty Group]\ngroup app(server)[Application]\nservice a(server)[A] in app\nservice b(database)[B]\na:R-->L:b' },
 ]) {
-  test(`explicit Architecture header minimum reserves actual geometry: ${backend}/${fixture.name}`, () => {
-    const options: RenderOptions = { graphLayout: { backend, fallback: 'none' }, architecture: { visual: { groupHeaderHeight: fixture.minimum } } }
+  test(`explicit Architecture header minimum reserves actual geometry: elk/${fixture.name}`, () => {
+    const options: RenderOptions = { graphLayout: {}, architecture: { visual: { groupHeaderHeight: fixture.minimum } } }
     const model = parseArchitectureDiagram(toMermaidLines(fixture.source))
     const placed = layoutArchitectureDiagram(model, options, architectureLayoutMetrics(DEFAULT_ARCHITECTURE_VISUAL))
     const groups = placed.groups.flatMap(group => [group, ...group.children])
@@ -155,36 +155,34 @@ for (const backend of ['elk'] as const) for (const fixture of [
 }
 
 
-for (const backend of ['elk'] as const) {
-  test(`explicit Architecture header minima stay isolated across repeated requests: ${backend}`, () => {
-    const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:R-->L:b'
-    const render = (minimum?: number) => renderMermaidSVGWithReceipt(source, { graphLayout: { backend, fallback: 'none' }, ...(minimum === undefined ? {} : { architecture: { visual: { groupHeaderHeight: minimum } } }) }).svg
-    const omitted = render(), first = render(36), higher = render(64), repeated = render(36), omittedAgain = render()
-    expect(repeated).toBe(first)
-    expect(omittedAgain).toBe(omitted)
-    expect(first).not.toBe(omitted)
-    expect(higher).not.toBe(first)
-    const bandHeight = (svg: string) => {
-      const path = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))).find(tag => tag.class === 'architecture-group-band')!.d!
-      const values = /^M[-\d.]+,([-\d.]+) H[-\d.]+ V([-\d.]+)/.exec(path)!
-      return Number(values[2]) - Number(values[1])
-    }
-    expect(bandHeight(first)).toBe(36)
-    expect(bandHeight(higher)).toBe(64)
-    expect(bandHeight(omittedAgain)).toBe(28)
-  })
+test(`explicit Architecture header minima stay isolated across repeated requests: elk`, () => {
+  const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:R-->L:b'
+  const render = (minimum?: number) => renderMermaidSVGWithReceipt(source, { graphLayout: {}, ...(minimum === undefined ? {} : { architecture: { visual: { groupHeaderHeight: minimum } } }) }).svg
+  const omitted = render(), first = render(36), higher = render(64), repeated = render(36), omittedAgain = render()
+  expect(repeated).toBe(first)
+  expect(omittedAgain).toBe(omitted)
+  expect(first).not.toBe(omitted)
+  expect(higher).not.toBe(first)
+  const bandHeight = (svg: string) => {
+    const path = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))).find(tag => tag.class === 'architecture-group-band')!.d!
+    const values = /^M[-\d.]+,([-\d.]+) H[-\d.]+ V([-\d.]+)/.exec(path)!
+    return Number(values[2]) - Number(values[1])
+  }
+  expect(bandHeight(first)).toBe(36)
+  expect(bandHeight(higher)).toBe(64)
+  expect(bandHeight(omittedAgain)).toBe(28)
+})
 
-  test(`an explicit standalone empty Architecture group reserves its actual title and frame: ${backend}`, () => {
-    const svg = renderMermaidSVGWithReceipt('architecture-beta\ngroup empty(cloud)[Empty Group]', { graphLayout: { backend, fallback: 'none' }, architecture: { visual: { groupHeaderHeight: 96 } } }).svg
-    const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])))
-    const frame = tags.find(tag => tag.class === 'architecture-group-frame')!, band = tags.find(tag => tag.class === 'architecture-group-band')!, title = tags.find(tag => tag.class === 'architecture-group-label')!, canvas = tags[0]!
-    const values = /^M[-\d.]+,([-\d.]+) H[-\d.]+ V([-\d.]+)/.exec(band.d!)!
-    const height = Number(values[2]) - Number(values[1])
-    expect(height).toBe(96)
-    expect(Number(frame.width)).toBeGreaterThan(36 + Number(title.textLength))
-    expect(Number(frame.height)).toBeGreaterThanOrEqual(height)
-    expect(Number(title.y)).toBe(Number(frame.y) + height / 2)
-    expect(Number(title.x) + Number(title.textLength)).toBeLessThan(Number(canvas.width))
-    expect(Number(title.y) + Number(title['font-size'])).toBeLessThan(Number(canvas.height))
-  })
-}
+test(`an explicit standalone empty Architecture group reserves its actual title and frame: elk`, () => {
+  const svg = renderMermaidSVGWithReceipt('architecture-beta\ngroup empty(cloud)[Empty Group]', { graphLayout: {}, architecture: { visual: { groupHeaderHeight: 96 } } }).svg
+  const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])))
+  const frame = tags.find(tag => tag.class === 'architecture-group-frame')!, band = tags.find(tag => tag.class === 'architecture-group-band')!, title = tags.find(tag => tag.class === 'architecture-group-label')!, canvas = tags[0]!
+  const values = /^M[-\d.]+,([-\d.]+) H[-\d.]+ V([-\d.]+)/.exec(band.d!)!
+  const height = Number(values[2]) - Number(values[1])
+  expect(height).toBe(96)
+  expect(Number(frame.width)).toBeGreaterThan(36 + Number(title.textLength))
+  expect(Number(frame.height)).toBeGreaterThanOrEqual(height)
+  expect(Number(title.y)).toBe(Number(frame.y) + height / 2)
+  expect(Number(title.x) + Number(title.textLength)).toBeLessThan(Number(canvas.width))
+  expect(Number(title.y) + Number(title['font-size'])).toBeLessThan(Number(canvas.height))
+})

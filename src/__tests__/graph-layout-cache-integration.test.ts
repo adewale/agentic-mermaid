@@ -64,7 +64,7 @@ test('Class cached producer admission remains bound to the actually selected pai
 
 test('ELK reuse preserves comment edits and rechecks current style maps and host metrics', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8')
-  const options = { graphLayout: { backend: 'elk' as const }, nodeSpacing: 73 }
+  const options = { graphLayout: {}, nodeSpacing: 73 }
   const render = (value: string) => withPerformanceExperiments(['text-spans', 'position-cache'], () => renderMermaidSVGWithReceipt(value, options))
   const first = render(source), edited = render(source + '\n%% reviewed')
   expect(edited.svg).toBe(first.svg)
@@ -92,7 +92,7 @@ test('ELK reuse preserves comment edits and rechecks current style maps and host
 })
 
 test('ELK reuse reattaches current authored text and execution receipts after equal-size card edits', () => {
-  const options = { graphLayout: { backend: 'elk' as const } }
+  const options = { graphLayout: {} }
   const first = renderMermaidSVGWithReceipt('flowchart TB\n A[Cat] --> B[Pet]', options)
   const edited = renderMermaidSVGWithReceipt('flowchart TB\n A[Dog] --> B[Pet]', options)
   expect(first.svg).toContain('Cat')

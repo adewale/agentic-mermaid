@@ -63,7 +63,7 @@ describe('built artifact bundler and deferred dependency contracts', () => {
   test('a Node bundle of the agent entry carries ELK and needs no node_modules', () => {
     const work = temp.dir('am-agent-core-node-bundle-')
     const entry = join(work, 'entry.mjs')
-    writeFileSync(entry, `import { renderMermaidSVG } from ${JSON.stringify(DIST_CORE)}\nconsole.log(renderMermaidSVG('flowchart TD\\n  A -->|needs ELK| B', { fontMetrics: 'bundled-inter', graphLayout: { backend: 'elk', quality: 'balanced' } }).startsWith('<svg'))\n`)
+    writeFileSync(entry, `import { renderMermaidSVG } from ${JSON.stringify(DIST_CORE)}\nconsole.log(renderMermaidSVG('flowchart TD\\n  A -->|needs ELK| B', { fontMetrics: 'bundled-inter', graphLayout: { quality: 'balanced' } }).startsWith('<svg'))\n`)
     for (const format of ['esm', 'cjs'] as const) {
       const outfile = join(work, `bundle.${format === 'esm' ? 'mjs' : 'cjs'}`)
       const bundled = spawnSync('bun', ['build', entry, '--target=node', `--format=${format}`, '--outfile', outfile], { cwd: work, encoding: 'utf8', timeout: BUILD_TIMEOUT_MS })

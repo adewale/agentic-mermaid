@@ -91,7 +91,7 @@ test('a crossing improvement cannot hide added bends, route length or area', () 
 test('backend reports require the same clean revision and authored inputs without hiding missing samples', () => {
   const sample = snapshotSample({ id: 'identity', family: 'flowchart', source: 'flowchart TD\nA --> B' }, 'identity-')
   const common = { label: 'review', rev: 'a'.repeat(40), dirty: false, createdAt: '2026-10-28T00:00:00Z', samples: [sample] }
-  const before = { ...common, renderOptions: { graphLayout: { backend: 'elk' as const } } }
+  const before = { ...common, renderOptions: { graphLayout: {} } }
   const after = { ...common, renderOptions: { graphLayout: { backend: 'agentic' as const } } }
   expect(compareSnapshots(before, after, 'backend')[0]!.verdict).toBe('unchanged')
   expect(compareSnapshots(before, { ...after, samples: [] }, 'backend')[0]!.verdict).toBe('status-changed')
@@ -107,15 +107,19 @@ test('backend reports require the same clean revision and authored inputs withou
 test('report admission preserves historical Native options while rejecting malformed policies and shared options', () => {
   const record: Snapshot = { label: 'historical', rev: 'a'.repeat(40), dirty: false, createdAt: '2026-10-28T00:00:00Z',
     samples: [{ id: 'declined', family: 'flowchart', source: 'flowchart TD\nA-->B', ok: false, errorCode: 'GRAPH_LAYOUT_UNSUPPORTED', error: 'historical refusal' }] }
-  for (const fallback of ['none', 'elk'] as const) {
-    const historical = { ...record, renderOptions: { graphLayout: { backend: 'agentic' as const, fallback, quality: 'balanced' as const, viewport: { width: 800, height: 600 } }, nodeSpacing: 40 } }
+  for (const graphLayout of [
+    ...(['none', 'elk'] as const).map(fallback => ({ backend: 'agentic' as const, fallback, quality: 'balanced' as const, viewport: { width: 800, height: 600 } })),
+    // The engine selection fields current captures refuse since 0.6.0.
+    { backend: 'elk' as const, fallback: 'none' as const, quality: 'balanced' as const },
+  ]) {
+    const historical = { ...record, renderOptions: { graphLayout, nodeSpacing: 40 } }
     const original = JSON.stringify(historical)
     expect(compareSnapshots(historical, historical)[0]?.verdict).toBe('unchanged')
     expect(JSON.stringify(historical)).toBe(original)
   }
   const policies = [
     { backend: 'agentic', extra: true }, { backend: 'agentic', fallback: 'agentic' },
-    { backend: 'elk', fallback: 'elk' }, { backend: 'agentic', quality: 'fast' },
+    { backend: 'elk', fallback: 'elk' }, { backend: 'elk', extra: true }, { backend: 'agentic', quality: 'fast' },
     { backend: 'agentic', viewport: { width: 800 } }, { backend: 'agentic', viewport: { width: 0, height: 600 } },
     { backend: 'agentic', viewport: { width: 800, height: 600, extra: true } },
   ]
@@ -194,7 +198,7 @@ test('report CLI rejects empty and malformed JSON populations without writing a 
   const sample = snapshotSample({ id: 'cli-admission', family: 'flowchart', source: 'flowchart TD\nA --> B' }, 'cli-admission-', {}, { includeAscii: false })
   expect(sample.ok).toBe(true)
   const common = { label: 'admission', rev: 'a'.repeat(40), dirty: false, createdAt: '2026-10-28T00:00:00Z' }
-  const before = { ...common, renderOptions: { graphLayout: { backend: 'elk' } }, samples: [sample] }
+  const before = { ...common, renderOptions: { graphLayout: {} }, samples: [sample] }
   const after = { ...common, renderOptions: { graphLayout: { backend: 'agentic' } }, samples: [sample] }
   const directory = temporary.dir()
   for (const [index, pair] of [
@@ -223,7 +227,7 @@ test('generated quality snapshots replay an explicit population and retain fully
   const range = { start: 66, count: 1 }
   expect(generatedFlowchartSamples(range)).toEqual(generatedFlowchartSamples(range))
   expect(generatedFlowchartSamples({ start: 67, count: 1 })[0]!.source).not.toBe(generatedFlowchartSamples(range)[0]!.source)
-  const snapshot = buildSnapshot('generated', { generated: range, renderOptions: { graphLayout: { backend: 'elk' } } })
+  const snapshot = buildSnapshot('generated', { generated: range, renderOptions: { graphLayout: {} } })
   expect(snapshot.population).toEqual({ ...range, kind: 'generated-flowchart', terminal: 'not-requested' })
   expect(snapshot.samples).toHaveLength(1)
   const sample = snapshot.samples[0]!
@@ -237,8 +241,8 @@ test('generated quality comparisons reject unbounded, empty or implicit-policy p
   for (const range of [{ start: 0, count: 0 }, { start: 0, count: 257 }, { start: -1, count: 1 }, { start: 0, count: 1.5 }, { start: 0xffffffff, count: 2 }]) {
     expect(() => generatedFlowchartSamples(range)).toThrow(RangeError)
   }
-  expect(() => buildSnapshot('implicit', { generated: { start: 0, count: 1 } })).toThrow('explicit graphLayout.backend')
-  expect(() => buildSnapshot('implicit', { generated: { start: 0, count: 1 }, renderOptions: { graphLayout: { quality: 'balanced' } } })).toThrow('explicit graphLayout.backend')
+  expect(() => buildSnapshot('implicit', { generated: { start: 0, count: 1 } })).toThrow('explicit graphLayout')
+  expect(() => buildSnapshot('removed', { generated: { start: 0, count: 1 }, renderOptions: JSON.parse('{"graphLayout":{"backend":"elk"}}') })).toThrow('Invalid current capture render options')
   expect(() => buildSnapshot('retired', { generated: { start: 0, count: 1 }, renderOptions: JSON.parse('{"graphLayout":{"backend":"agentic"}}') })).toThrow('Invalid current capture render options')
 })
 
@@ -276,7 +280,7 @@ test('the independent generator preserves graph meaning and admits both source p
 test('visual snapshots apply the same backend to source rendering and parsed quality, retaining both receipts', () => {
   const input = { id: 'labelled-branch', family: 'flowchart', source: 'flowchart TD\nA([Start]) -->|yes| B{Choose}\nB --> C\nB --> D' }
   const stages: string[] = []
-  const sample = withRenderStageObserver(value => stages.push(value.stage), () => snapshotSample(input, 'review-', { graphLayout: { backend: 'elk' } }))
+  const sample = withRenderStageObserver(value => stages.push(value.stage), () => snapshotSample(input, 'review-', { graphLayout: {} }))
   expect(sample.ok).toBe(true)
   expect(sample.svg).toContain('Start')
   expect(sample.metrics).toMatchObject({ nodeCount: 4, edgeCount: 3 })
@@ -289,7 +293,7 @@ test('visual snapshots apply the same backend to source rendering and parsed qua
 
 test('visual snapshots retain long-link meaning after retiring the Native private-rank refusal', () => {
   const input = { id: 'local-rank-limit', family: 'flowchart', source: `flowchart LR\n A[Source]\n B[Target]\n A ${'-'.repeat(2049)}> B` }
-  const current = snapshotSample(input, 'review-', { graphLayout: { backend: 'elk' }, onConfigDiagnostic: () => {} })
+  const current = snapshotSample(input, 'review-', { graphLayout: {}, onConfigDiagnostic: () => {} })
   expect(current.ok).toBe(true)
   expect(current.metrics).toMatchObject({ nodeCount: 2, edgeCount: 1 })
   expect(current.layout?.nodes.map(node => node.id)).toEqual(['A', 'B'])
@@ -299,7 +303,7 @@ test('visual snapshots retain long-link meaning after retiring the Native privat
 })
 
 test('a backend change remains reviewable when geometry bytes and metrics agree', () => {
-  const sample = snapshotSample({ id: 'pair', family: 'flowchart', source: 'flowchart TD\nA --> B' }, 'review-', { graphLayout: { backend: 'elk' } })
+  const sample = snapshotSample({ id: 'pair', family: 'flowchart', source: 'flowchart TD\nA --> B' }, 'review-', { graphLayout: {} })
   expect(sample.ok).toBe(true)
   // Hold geometry fixed: only the execution metadata differs in this report.
   const after = { ...sample, svgReceipt: { ...sample.svgReceipt!, layoutDecisions: [{

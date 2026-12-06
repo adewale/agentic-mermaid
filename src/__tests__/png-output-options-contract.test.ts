@@ -129,12 +129,14 @@ describe('canonical PNG output-option authority', () => {
       scale: PNG_DEFAULT_SCALE,
       background: { mode: 'explicit', value: '#123456' },
       fitTo: { mode: 'height', value: 72 },
-      fonts: { callerDirectories: ['/tmp/fonts'], loadSystemFonts: true, systemFonts: 'all' },
+      fonts: { callerDirectories: ['/tmp/fonts'], systemFonts: 'all' },
     })
     expect(Object.isFrozen(native.fonts.callerDirectories)).toBe(true)
     // Omitted and explicit true load system fonts differently, so they differ in the receipt.
-    expect(resolvePngOutputPolicy({}).fonts).toMatchObject({ loadSystemFonts: true, systemFonts: 'fallback' })
-    expect(resolvePngOutputPolicy({ loadSystemFonts: false }).fonts).toMatchObject({ loadSystemFonts: false, systemFonts: 'none' })
+    expect(resolvePngOutputPolicy({}).fonts).toMatchObject({ systemFonts: 'fallback' })
+    expect(resolvePngOutputPolicy({ loadSystemFonts: false }).fonts).toMatchObject({ systemFonts: 'none' })
+    // The receipt's `fonts.loadSystemFonts` alias of `systemFonts` was removed in 0.6.0.
+    expect(native.fonts).not.toHaveProperty('loadSystemFonts')
     expect(resolvePortablePngOutputPolicy({}).fonts).toEqual(resolvePngOutputPolicy({}).fonts)
   })
 

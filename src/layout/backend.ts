@@ -48,8 +48,9 @@ export function emitGraphLayoutDecision(decision: GraphLayoutDecision): void {
 /** Validate direct layout callers as well as the public option schema. */
 function assertElkSelection(policy: GraphLayoutOptions | undefined): void {
   if (!policy) return
-  if (policy.backend !== undefined && policy.backend !== 'elk') throw new GraphLayoutUnsupportedError("Native ('agentic') was removed; use the ELK graph backend")
-  if (policy.fallback !== undefined && policy.fallback !== 'none') throw new GraphLayoutUnsupportedError('Graph backend fallback was removed; ELK is the sole graph engine')
+  if (Object.hasOwn(policy, 'backend') || Object.hasOwn(policy, 'fallback')) {
+    throw new GraphLayoutUnsupportedError('graphLayout backend and fallback were removed in 0.6.0; ELK is the only graph engine')
+  }
 }
 
 /** Specialized families retain their actual ELK producer evidence. */

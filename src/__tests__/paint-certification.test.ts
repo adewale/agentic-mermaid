@@ -142,7 +142,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     const rows=[];
     for(const count of [256,257]) {
       const source='erDiagram\\nN0 ||--|| N1 : owns\\n'+Array.from({length:count},(_,i)=>'N'+i).join('\\n');
-      const options={graphLayout:{backend:'elk',fallback:'none'},embedFontImport:false};
+      const options={graphLayout:{},embedFontImport:false};
       let previous;
       for(const phase of ['cold','warm']) {
         const events=[];
@@ -303,9 +303,9 @@ test.each(['plain', 'transformed', 'cancelled'] as const)('the added axial marke
   }
 })
 
-test.each(['elk'] as const)('public %s thick-arrow and borderless-state markers retain clipping and actual meaning', backend => {
+test('public ELK thick-arrow and borderless-state markers retain clipping and actual meaning', () => {
   for (const source of ['flowchart LR\nA ==> B', 'stateDiagram-v2\nstate fork_state <<fork>>\n[*] --> fork_state\nfork_state --> State2\nfork_state --> State3\nstate join_state <<join>>\nState2 --> join_state\nState3 --> join_state\njoin_state --> State4\nState4 --> [*]']) {
-    const result = renderMermaidSVGWithReceipt(source, { graphLayout: { backend, fallback: 'none' } })
+    const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.svg).toContain('marker-end="url(#arrowhead)"')
     expect(result.svg).toContain('refX="8"')
@@ -316,17 +316,15 @@ test.each(['elk'] as const)('public %s thick-arrow and borderless-state markers 
     } else {
       expect(result.svg).toContain('data-id="edge:_start-&gt;fork_state#0"')
       expect(result.svg).toContain('data-id="edge:State3-&gt;join_state#0"')
-      if (backend === 'elk') {
-        const join = result.svg.match(/<rect\b[^>]*data-id="node-shape:join_state"[^>]*>/)![0]
-        const top = Number(join.match(/\by="([^"]+)"/)![1])
-        expect(join).toContain('stroke="none"')
-        for (const from of ['State2', 'State3']) {
-          const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="edge:${from}-&gt;join_state#0"[^>]*>`))![0]
-          const points = edge.match(/\bpoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
-          expect(points.at(-1)![1]).toBe(top)
-          expect(points.at(-2)![0]).toBe(points.at(-1)![0]!)
-          expect(points.at(-2)![1]!).toBeLessThan(top)
-        }
+      const join = result.svg.match(/<rect\b[^>]*data-id="node-shape:join_state"[^>]*>/)![0]
+      const top = Number(join.match(/\by="([^"]+)"/)![1])
+      expect(join).toContain('stroke="none"')
+      for (const from of ['State2', 'State3']) {
+        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="edge:${from}-&gt;join_state#0"[^>]*>`))![0]
+        const points = edge.match(/\bpoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
+        expect(points.at(-1)![1]).toBe(top)
+        expect(points.at(-2)![0]).toBe(points.at(-1)![0]!)
+        expect(points.at(-2)![1]!).toBeLessThan(top)
       }
     }
   }
@@ -1271,7 +1269,7 @@ test('a downscaled non-scaling two-point polyline still reports actual stroke/ca
 
 test('the retained Class clearance witness certifies with the sole ELK backend', () => {
   const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-clearance-witness.json', import.meta.url), 'utf8')) as { source: string }
-  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: { backend: 'elk' }, layoutSafety: 'strict', idPrefix: 'class-clearance-' })
+  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, layoutSafety: 'strict', idPrefix: 'class-clearance-' })
   expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ requested: 'elk', selected: 'elk' }))
 })
@@ -1790,7 +1788,7 @@ test.each(['clear', 'hidden-overlap', 'unknown-view', 'aspect-mismatch', 'round-
 
 test.each(['LR', 'RL'] as const)('ELK cyclic15 uses the serialized terminal pose for shared markers in %s', direction => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8').replace(/^flowchart LR/, `flowchart ${direction}`)
-  const result = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' }, security: 'strict', embedFontImport: false })
+  const result = renderMermaidSVGWithReceipt(source, { graphLayout: {}, security: 'strict', embedFontImport: false })
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   expect(result.receipt.layoutCertification?.issues).toEqual([])
   expect(result.svg.match(/data-role="edge"/g)).toHaveLength(31)

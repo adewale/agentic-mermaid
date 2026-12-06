@@ -55,7 +55,7 @@ describe('er subgraph rendering (#103)', () => {
     try {
       // ELK placement and final family routing share the existing allowance;
       // exhaustion must not restart the producer with a fresh budget.
-      expect(() => layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: { backend: 'elk', fallback: 'none' } })).toThrow(ErRouteWorkLimitError)
+      expect(() => layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })).toThrow(ErRouteWorkLimitError)
       expect(elk).toHaveBeenCalledTimes(1)
     } finally { elk.mockRestore() }
     const { default: browser } = await import('../browser-lazy/families/er.ts')

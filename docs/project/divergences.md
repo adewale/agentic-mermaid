@@ -305,7 +305,8 @@ repeated explicit id) as another node, as Mermaid does; Mermaid keys nodes by
 an internal counter. Ours gives the first node with an identity that id and
 each later one the next free `<identity>#<n>` in document order, keeping the
 authored identity as `sourceId` for serialization. Ours rejected repeated
-identities as `MINDMAP_DUPLICATE_ID` before; that error is no longer thrown.
+identities as `MINDMAP_DUPLICATE_ID` before; that error is no longer thrown,
+and its `MindmapDuplicateIdError` class was removed in 0.6.0.
 
 Generated occurrence IDs describe the current serialized artifact. Structural
 edits normalize the published typed body to the same IDs and order seen by a

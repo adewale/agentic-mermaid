@@ -6,6 +6,7 @@ import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
 import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
+import * as rootExports from '../index.ts'
 import { layoutMindmap } from '../mindmap/layout.ts'
 import { lowerMindmapScene } from '../mindmap/renderer.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
@@ -208,6 +209,8 @@ describe('Mindmap full-family citizenship', () => {
     const ascii = renderMermaidASCII(source)
     expect(ascii.split('─ X\n')).toHaveLength(3)
     expect(ascii).toContain('[Second]')
+    // The never-thrown duplicate-identity error class was removed in 0.6.0.
+    expect('MindmapDuplicateIdError' in rootExports).toBe(false)
   })
 
   test('rejects empty icon decorations instead of dropping them on round-trip', () => {

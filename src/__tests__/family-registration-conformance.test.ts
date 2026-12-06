@@ -34,7 +34,7 @@ const EVIDENCE = 'src/__tests__/family-registration-conformance.test.ts'
 
 const FAMILY_SCOPED_OPTION_VALUES = {
   layoutHints: { ranks: {} },
-  graphLayout: { backend: 'elk' },
+  graphLayout: {},
   mergeEdges: false,
   padding: 12,
   nodeSpacing: 77,

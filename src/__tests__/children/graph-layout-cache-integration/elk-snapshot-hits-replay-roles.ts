@@ -16,7 +16,7 @@ withPerformanceExperiments(['text-spans', 'position-cache'], () => {
       ' ElkCacheA[Start] -->|kept label| ElkCacheB[Finish]', 'end']
     : ['stateDiagram-v2', 'state ElkCacheFrame {',
       ' ElkCacheA --> ElkCacheB: kept label', '}']).join(String.fromCharCode(10))
-  const options: RenderOptions = { graphLayout: { backend: 'elk' } }
+  const options: RenderOptions = { graphLayout: {} }
   const request = (output: RenderOutput) => resolveRenderRequestForExecution(source, options, output)
   const firstRequest = request('svg')
   const first = observe(() => positionFamilyForDirectRender(firstRequest))

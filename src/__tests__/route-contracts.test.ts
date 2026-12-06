@@ -601,7 +601,7 @@ describe('label candidate endpoint clearance', () => {
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
     const source = [`flowchart ${direction}`, 'A[(Node 2-3)]', 'B{Node 2-5}', 'C(Node 2-0)', 'D((Node 2-7))',
       'A -->|edge 4 xxxxxxx| B', 'D -->|another long label xxxxxxxxxxxxx| B', 'A --> C', 'B --> C', 'A --> B', 'D --> B'].join('\n')
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     const connectors = tags.filter(tag => tag.attrs.class?.split(/\s+/).includes('edge'))
     expect(connectors.map(tag => [tag.attrs['data-from'], tag.attrs['data-to']])).toEqual([

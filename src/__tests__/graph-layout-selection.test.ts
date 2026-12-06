@@ -21,8 +21,7 @@ import { flowchartMultigraph, flowchartSubgraphs } from '../../eval/shared/graph
 import { generatedFlowchartSamples } from '../../eval/layout-compare/generated.ts'
 
 const SOURCE = 'flowchart TD\n A[Start] --> B[Finish]'
-const ELK = { graphLayout: { backend: 'elk' as const } }
-const FALLBACK = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const } }
+const ELK = { graphLayout: {} }
 // A sibling edge still materializes private ranks; ancestor prefixes do not.
 const RANK_CAP_SOURCE = `flowchart LR\n A[Source]\n B[Target]\n A ${'-'.repeat(2049)}> B`
 const GROUP_PATHS = ['A0 --> B4', 'A1 --> B2', 'A2 --> B0', 'A3 --> B3', 'A4 --> B1',
@@ -58,21 +57,25 @@ describe('checked graph layout selection', () => {
     expect(graph).toEqual(before)
   })
 
-  test('admits only closed, nonredundant selection objects and normalizes fallback', () => {
-    for (const graphLayout of [{ backend: 'agentic' }, { backend: 'other' }, { backend: 'elk', fallback: 'elk' }, { backend: 'elk', fallback: 'other' }, { backend: 'elk', hidden: true }]) {
+  test('admits only closed selection objects and refuses the removed backend and fallback fields', () => {
+    for (const graphLayout of [{ hidden: true }, { quality: 'fast' }]) {
       expect(validateSerializableRenderOptions({ graphLayout }).length).toBeGreaterThan(0)
       expect(() => resolveRenderRequest(SOURCE, { graphLayout } as never)).toThrow()
     }
-    const omitted = resolveRenderRequest(SOURCE, ELK)
-    const explicit = resolveRenderRequest(SOURCE, { graphLayout: { backend: 'elk', fallback: 'none' } })
-    expect(omitted.renderOptions.graphLayout).toEqual({ backend: 'elk', fallback: 'none' })
-    expect(omitted.sharedRequestDigest).toBe(explicit.sharedRequestDigest)
-    expect(Object.isFrozen(omitted.renderOptions.graphLayout)).toBe(true)
+    // backend/fallback were removed in 0.6.0: even the formerly sole values
+    // are refused, with a hint naming the removal.
+    for (const [graphLayout, field] of [[{ backend: 'elk' }, 'backend'], [{ fallback: 'none' }, 'fallback'], [{ backend: 'agentic' }, 'backend'], [{ backend: 'elk', fallback: 'none', quality: 'balanced' }, 'backend']] as const) {
+      expect(validateSerializableRenderOptions({ graphLayout })).toContainEqual(`render option "graphLayout.${field}" is not allowed; backend and fallback were removed in 0.6.0; ELK is the only graph engine`)
+      expect(() => resolveRenderRequest(SOURCE, { graphLayout } as never)).toThrow('backend and fallback were removed in 0.6.0')
+    }
+    const explicit = resolveRenderRequest(SOURCE, ELK)
+    expect(explicit.renderOptions.graphLayout).toEqual({})
+    expect(Object.isFrozen(explicit.renderOptions.graphLayout)).toBe(true)
   })
 
   test('preserves default ELK bytes and exposes the selected kernel across source, parsed and layout calls', () => {
     const baseline = renderMermaidSVGWithReceipt(SOURCE)
-    const elk = renderMermaidSVGWithReceipt(SOURCE, { graphLayout: { backend: 'elk' } })
+    const elk = renderMermaidSVGWithReceipt(SOURCE, { graphLayout: {} })
     expect(elk.svg).toBe(baseline.svg)
     expect(baseline.receipt.layoutDecisions).toBeUndefined()
     expect(elk.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', role: 'primary' })])
@@ -113,7 +116,7 @@ describe('checked graph layout selection', () => {
     { seed: 156, nodes: 8, edges: 18, from: 'n0', to: 'n5', labels: ['edge 0 xxx', 'edge 12 xxxxxxxxxxxxxxx', 'edge 16 xxxxxxxxxxxxxxxxxxx'] },
   ].flatMap(sample => ['TD', 'BT', 'LR', 'RL'].map(direction => ({ ...sample, direction }))))('retains labelled duplicates without displacing safe captions in ELK cycle $seed in $direction', ({ seed, nodes, edges, from, to, labels, direction }) => {
     const source = generatedFlowchartSamples({ start: seed, count: 1 })[0]!.source.replace('flowchart TD', `flowchart ${direction}`)
-    const options = { graphLayout: { backend: 'elk' as const }, ...(seed === 40 ? { layoutSafety: 'strict' as const } : {}) }
+    const options = { graphLayout: {}, ...(seed === 40 ? { layoutSafety: 'strict' as const } : {}) }
     const svg = renderMermaidSVGWithReceipt(source, options)
     const result = layoutMermaidWithReceipt(source, { ...options, debug: true })
     expect(result.layout.nodes).toHaveLength(nodes)
@@ -139,7 +142,7 @@ describe('checked graph layout selection', () => {
     const source = `---\ntitle: Complete fan\n---\nflowchart ${direction}\n${links}`
     const svg = renderMermaidSVGWithReceipt(source, ELK)
     const layout = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
-    const reference = layoutMermaidWithReceipt(source, { graphLayout: { backend: 'elk' }, debug: true })
+    const reference = layoutMermaidWithReceipt(source, { graphLayout: {}, debug: true })
     expect(layout.layout.nodes.map(node => node.id).sort()).toEqual(ids)
     expect(layout.layout.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(facts)
     const quality = measureQuality(layout.layout)
@@ -240,9 +243,9 @@ describe('checked graph layout selection', () => {
     JSON.stringify(laidOut.receipt)
   })
 
-  test.each(['elk'] as const)('contains wide nested headers in %s without changing frame endpoints', async backend => {
+  test('contains wide nested headers in ELK without changing frame endpoints', async () => {
     const source = await Bun.file(new URL('../../eval/layout-compare/fixtures/nested-wide-titles.mmd', import.meta.url)).text()
-    const options = { graphLayout: { backend } }
+    const options = { graphLayout: {} }
     const rendered = renderMermaidSVGWithReceipt(source, options)
     const { layout, receipt } = layoutMermaidWithReceipt(source, { ...options, debug: true })
     expect(layout.groups).toHaveLength(3)
@@ -260,7 +263,7 @@ describe('checked graph layout selection', () => {
     expect(rendered.svg).toContain('A nested heading much wider than its leaf nodes')
     expect(rendered.svg).toContain('Another heading wider than a and b')
     expect(measureQuality(layout).labelConflicts?.total).toBe(0)
-    expect(receipt.layoutDecisions?.[0]?.selected).toBe(backend)
+    expect(receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     JSON.stringify(rendered.receipt)
     JSON.stringify(receipt)
   })
@@ -452,11 +455,7 @@ describe('checked graph layout selection', () => {
   })
 
 
-  test('rejects retired Agentic backend policies and retains the long-link source through ELK', () => {
-    for (const graphLayout of [{ backend: 'agentic' }, { backend: 'elk', fallback: 'elk' }]) {
-      expect(validateSerializableRenderOptions({ graphLayout }).length).toBeGreaterThan(0)
-      expect(() => renderMermaidSVGWithReceipt(SOURCE, { graphLayout } as never)).toThrow()
-    }
+  test('retains the former Agentic long-link source through ELK', () => {
     const result = layoutMermaidWithReceipt(RANK_CAP_SOURCE, ELK)
     expect(result.layout.nodes.map(node => node.id).sort()).toEqual(['A', 'B'])
     expect(result.layout.edges.map(edge => [edge.from, edge.to])).toEqual([['A', 'B']])
@@ -475,8 +474,6 @@ describe('checked graph layout selection', () => {
 
     expect(rendered.text).toBe(renderMermaidASCIIWithReceipt(source).text)
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', role: 'companion' })])
-    const fallback = renderMermaidASCIIWithReceipt(source, FALLBACK)
-    expect(fallback.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', role: 'companion' })])
     const architecture = 'architecture-beta\ngroup g[Group]\n service a(server)[A] in g'
     const projected = renderMermaidASCIIWithReceipt(architecture, ELK)
     expect(projected.text).toContain('Group')

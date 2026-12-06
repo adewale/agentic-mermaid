@@ -7,7 +7,7 @@ import { renderMermaidSVGWithReceipt } from '../index.ts'
 
 test.each(['G --> A', 'A --> G'])('public ELK retains a real containing-frame contact and leaf contact for %s', relationship => {
   const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`
-  const options = { graphLayout: { backend: 'elk' as const } }
+  const options = { graphLayout: {} }
   const rendered = layoutMermaidWithReceipt(source, options), layout = rendered.layout
   const group = layout.groups!.find(group => group.id === 'G')!, leaf = layout.nodes.find(node => node.id === 'A')!, edge = layout.edges[0]!
   expect([edge.from, edge.to]).toEqual(relationship === 'G --> A' ? ['G', 'A'] : ['A', 'G'])
@@ -41,7 +41,7 @@ C[External]
 G -->|inside| A
 B --> C
 C --> G`
-  const options = { graphLayout: { backend: 'elk' as const } }, output = layoutMermaidWithReceipt(source, options)
+  const options = { graphLayout: {} }, output = layoutMermaidWithReceipt(source, options)
   const { layout } = output, group = layout.groups!.find(group => group.id === 'G')!
   expect(layout.edges.map(edge => [edge.from, edge.to]).sort()).toEqual([['A', 'B'], ['G', 'A'], ['B', 'C'], ['C', 'G']].sort())
   expect([...group.members].sort()).toEqual(['A', 'B'])

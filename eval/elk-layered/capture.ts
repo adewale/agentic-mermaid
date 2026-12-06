@@ -204,7 +204,7 @@ population: for (const sample of samples) {
       const firstCapture = captures
       let outcome: unknown
       try {
-        const rendered = renderMermaidSVGWithReceipt(sample.source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+        const rendered = renderMermaidSVGWithReceipt(sample.source, { graphLayout: {} })
         // Consume the public result as well as every kernel result.
         outcome = { kind: 'return', svgLength: rendered.svg.length, receipt: rendered.receipt }
       } catch (error) {

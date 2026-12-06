@@ -82,17 +82,15 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
     const entities = (upstream.db as unknown as { getEntities(): Map<string, { cssClasses: string }> }).getEntities()
     expect(entities.get('A')?.cssClasses).toBe('default first second')
     expect(parseErDiagram(repeated.trim().split('\n').map(line => line.trim())).entities[0]?.className).toBe('first second')
-    for (const backend of ['elk'] as const) {
-      const svg = renderMermaidSVG(repeated, { graphLayout: { backend, fallback: 'none' } })
-      expect(svg).toContain('class="entity first second" data-id="A"')
-      const box = (id: string) => svg.match(new RegExp(`<rect\\b[^>]*data-id="entity-rect:${id}"[^>]*\\/>`))?.[0]
-      expect(box('A')).toContain('fill="#0000ff"')
-      expect(box('A')).toContain('stroke="#224466"')
-      expect(box('A')).toContain('stroke-width="2"')
-      expect(box('B')).toContain('fill="#aabbcc"')
-      expect(box('B')).toContain('stroke="#224466"')
-      expect(box('B')).toContain('stroke-width="4"')
-    }
+    const svg = renderMermaidSVG(repeated, { graphLayout: {} })
+    expect(svg).toContain('class="entity first second" data-id="A"')
+    const box = (id: string) => svg.match(new RegExp(`<rect\\b[^>]*data-id="entity-rect:${id}"[^>]*\\/>`))?.[0]
+    expect(box('A')).toContain('fill="#0000ff"')
+    expect(box('A')).toContain('stroke="#224466"')
+    expect(box('A')).toContain('stroke-width="2"')
+    expect(box('B')).toContain('fill="#aabbcc"')
+    expect(box('B')).toContain('stroke="#224466"')
+    expect(box('B')).toContain('stroke-width="4"')
   })
 
   test('later shorthand appends to statement and shorthand classes on an existing entity', async () => {

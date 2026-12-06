@@ -493,7 +493,7 @@ const denseLabelledFlows: Record<string, { source: string; affected: number[] }>
 
 test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(useAscii => [fixture, useAscii] as const)))('dense labelled Flow retains complete terminal routes: %s (ASCII=%s)', (fixture, useAscii) => {
   const { source, affected } = denseLabelledFlows[fixture]!
-  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: { backend: 'elk', fallback: 'none' } })
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: {} })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], budget: { exhausted: false, maxOperations: 1_000_000 } })
   const parsed = parseMermaid(source), doc = terminalDocumentOf(result)!, regions = doc.regions()
   const edges = regions.filter(region => region.kind === 'edge')

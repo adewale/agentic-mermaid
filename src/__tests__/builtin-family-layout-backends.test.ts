@@ -38,7 +38,7 @@ for (const [family, input] of Object.entries(forests)) {
     if (!parsed.ok) throw Error('Expected typed fixture')
     expect(renderMermaidSVGWithReceipt(parsed.value, { style: 'github-dark' }).svg).toBe(rendered.svg)
     const explicitStages: string[] = []
-    const explicit = withRenderStageObserver(sample => explicitStages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, { style: 'github-dark', graphLayout: { backend: 'elk' } }))
+    const explicit = withRenderStageObserver(sample => explicitStages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, { style: 'github-dark', graphLayout: {} }))
     expect(explicitStages).toContain('elk'); expect(explicitStages).not.toContain('agentic')
     expect(explicit.svg).toBe(rendered.svg)
   })
@@ -49,7 +49,7 @@ test.each([
 ])('empty built-in dialect scaffold preserves the explicit ELK result: %s', source => {
   const stages: string[] = [], result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source))
   expect(result.svg).toContain('<svg'); expect(stages).toContain('elk')
-  expect(result.svg).toBe(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).svg)
+  expect(result.svg).toBe(renderMermaidSVGWithReceipt(source, { graphLayout: {} }).svg)
   expect(result.receipt.layoutDecisions).toBeUndefined()
   const { layout } = layoutMermaidWithReceipt(source)
   expect(layout.nodes).toHaveLength(0)

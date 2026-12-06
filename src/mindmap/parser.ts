@@ -14,14 +14,6 @@ export class MindmapParseError extends LocatedParserError {
   constructor(message: string, line?: number) { super(message, { line, diagramType: 'mindmap' }); this.name = 'MindmapParseError' }
 }
 
-/** @deprecated No longer thrown: a repeated node identity is read as a
- * separate node with an occurrence id (see assignMindmapIdentities). Kept
- * for API compatibility. */
-export class MindmapDuplicateIdError extends MindmapParseError {
-  readonly code = 'MINDMAP_DUPLICATE_ID'
-  constructor(readonly id: string, line: number) { super(`Duplicate mindmap node identity '${id}' on line ${line}; every node identity must be unique.`, line) }
-}
-
 /** The identity the author wrote for a node: its explicit id, or a default
  * node's text. A later node repeating it keeps it here as `sourceId`. */
 export function mindmapAuthoredId(node: Pick<MindmapNode, 'id' | 'sourceId'>): string {

@@ -64,7 +64,7 @@ export type {
   PieRuntimeConfig, QuadrantRuntimeConfig, MindmapRuntimeConfig, GitGraphRuntimeConfig, RadarRuntimeConfig, SankeyRuntimeConfig, C4RuntimeConfig,
 } from './mermaid-source.ts'
 export { parseArchitectureDiagram, architectureToMermaidGraph } from './architecture/parser.ts'
-export { parseMindmap, serializeMindmap, MindmapDuplicateIdError, MindmapParseError } from './mindmap/parser.ts'
+export { parseMindmap, serializeMindmap, MindmapParseError } from './mindmap/parser.ts'
 export type { MindmapDiagram, MindmapNode, MindmapShape, PositionedMindmapDiagram } from './mindmap/types.ts'
 export { parseGitGraph, serializeGitGraph, GitGraphDuplicateCommitError, GitGraphParseError } from './gitgraph/parser.ts'
 export type { GitGraphDiagram, GitGraphCommit, GitGraphBranch, GitGraphCommitType, PositionedGitGraphDiagram } from './gitgraph/types.ts'

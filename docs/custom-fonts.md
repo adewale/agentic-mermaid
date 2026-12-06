@@ -386,8 +386,7 @@ As a result:
 - When a system file is loaded, the PNG runtime provenance lists
   `'system-fonts'` in `fontSources` and reports `reproducibility:
   'host-dependent'`. The request receipt records the policy, not the fonts
-  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`, and
-  `fonts.loadSystemFonts` is `true` unless it is `'none'`. Portable
+  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`. Portable
   substrates record `'fallback'`, so every substrate shares one receipt for
   one request.
 - The bytes for characters outside the bundled set depend on the host's fonts.

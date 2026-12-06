@@ -228,11 +228,10 @@ describe('browser bundle', () => {
   })
 
   test('IIFE preserves ELK shape metadata SVG, receipt and diagnostics', async () => {
-    const backend = 'elk' as const
     for (const input of SHAPE_METADATA_PARITY_CASES) {
       const options = {
         security: 'strict' as const,
-        graphLayout: { backend },
+        graphLayout: {},
         mermaidConfig: { flowchart: { defaultRenderer: 'dagre' } },
       }
       const actual = await page.evaluate(({ name, source, options }) => {
@@ -576,10 +575,10 @@ describe('async family-loaded browser renderer', () => {
     const page = await browser.newPage()
     const cases = [
       { nodeSpacing: -1 },
-      { graphLayout: { backend: 'elk', fallback: 'elk' } },
-      { graphLayout: { backend: 'agentic' } },
-      { graphLayout: { backend: 'agentic', extra: true } },
-      { graphLayout: { backend: 'wrong' } },
+      { graphLayout: { fallback: 'none' } },
+      { graphLayout: { backend: 'elk' } },
+      { graphLayout: { quality: 'fast' } },
+      { graphLayout: { extra: true } },
       { bg: 'url(https://example.invalid/image)' },
       { architecture: { visual: { junctionInnerRadius: 10, junctionOuterRadius: 5 } } },
     ]
@@ -608,14 +607,13 @@ describe('async family-loaded browser renderer', () => {
   }, BUILD_TIMEOUT_MS)
 
   test('lazy prose stripping preserves ELK shape metadata SVG, receipt and diagnostics', async () => {
-    const backend = 'elk' as const
     const page = await browser.newPage()
     try {
       await page.goto(`${base}/blank.html`)
       for (const input of SHAPE_METADATA_PARITY_CASES) {
         const options = {
           security: 'strict' as const,
-          graphLayout: { backend },
+          graphLayout: {},
           mermaidConfig: { flowchart: { defaultRenderer: 'dagre' } },
         }
         const actual = await page.evaluate(async ({ entryUrl, source, options }) => {
@@ -678,7 +676,6 @@ describe('async family-loaded browser renderer', () => {
   })
 
   test('ELK families fetch and reuse the sole graph solver', async () => {
-    const backend = 'elk' as const
     const page = await browser.newPage()
     const requests: string[] = []
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
@@ -697,11 +694,11 @@ describe('async family-loaded browser renderer', () => {
         'stateDiagram-v2\n  [*] --> Ready',
         'requirementDiagram\nrequirement fast {\ntext: Respond quickly\n}\nelement suite {\ntype: "test"\n}\nsuite - verifies -> fast',
       ]
-      const svgs = await page.evaluate(async ({ entryUrl, backend, sources }) => {
+      const svgs = await page.evaluate(async ({ entryUrl, sources }) => {
         const api = await import(entryUrl)
-        return Promise.all(sources.map(source => api.renderMermaidSVGAsync(source, { graphLayout: { backend } })))
-      }, { entryUrl: `${base}/dist/browser-lazy/index.js`, backend, sources })
-      expect(svgs).toEqual(sources.map(source => renderMermaidSVG(source, { graphLayout: { backend } })))
+        return Promise.all(sources.map(source => api.renderMermaidSVGAsync(source, { graphLayout: {} })))
+      }, { entryUrl: `${base}/dist/browser-lazy/index.js`, sources })
+      expect(svgs).toEqual(sources.map(source => renderMermaidSVG(source, { graphLayout: {} })))
       expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(1)
     } finally {
       await page.close()
@@ -757,32 +754,31 @@ describe('async family-loaded browser renderer', () => {
   })
 
   test.each(['font', 'optimization'] as const)('ELK preserves opt-in evidence across dependency replay with %s loaded first', async first => {
-    const backend = 'elk' as const
     const page = await browser.newPage()
     const requests: string[] = []
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
     const source = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
     const options = { security: 'strict' as const, fontMetrics: 'bundled-inter' as const,
-      graphLayout: { backend, quality: 'balanced' as const, viewport: { width: 800, height: 600 } } }
+      graphLayout: { quality: 'balanced' as const, viewport: { width: 800, height: 600 } } }
     try {
       await page.goto(`${base}/blank.html`)
-      await page.evaluate(async ({ entry, source, backend }) => {
+      await page.evaluate(async ({ entry, source }) => {
         const api = await import(entry)
-        await api.renderMermaidSVGWithReceiptAsync(source, { security: 'strict', graphLayout: { backend } })
-      }, { entry: `${base}/dist/browser-lazy/index.js`, source, backend })
+        await api.renderMermaidSVGWithReceiptAsync(source, { security: 'strict', graphLayout: {} })
+      }, { entry: `${base}/dist/browser-lazy/index.js`, source })
       const fontChunk = lazyImplementationChunk('src/inter-metrics-data.ts')
       const optionalChunk = lazyImplementationChunk('src/layout/optimization-budget.ts')
       expect(requests).not.toContain(fontChunk)
       expect(requests).not.toContain(optionalChunk)
       // Same source and explicit producer as the measured main-branch ceiling.
       expect(requests.filter(path => path.endsWith('.js')).length).toBeLessThanOrEqual(35)
-      await page.evaluate(async ({ entry, source, options, backend, first }) => {
+      await page.evaluate(async ({ entry, source, options, first }) => {
         const api = await import(entry)
         const selected = first === 'font'
-          ? { security: 'strict', fontMetrics: 'bundled-inter', graphLayout: { backend } }
+          ? { security: 'strict', fontMetrics: 'bundled-inter', graphLayout: {} }
           : { security: 'strict', graphLayout: options.graphLayout }
         await api.renderMermaidSVGWithReceiptAsync(source, selected)
-      }, { entry: `${base}/dist/browser-lazy/index.js`, source, options, backend, first })
+      }, { entry: `${base}/dist/browser-lazy/index.js`, source, options, first })
       expect(requests.filter(path => path === fontChunk)).toHaveLength(first === 'font' ? 1 : 0)
       expect(requests.filter(path => path === optionalChunk)).toHaveLength(first === 'optimization' ? 1 : 0)
       const actual = await page.evaluate(async ({ entry, source, options }) => {
@@ -888,7 +884,7 @@ describe('async family-loaded browser renderer', () => {
       : mode === 'compound' ? `---\ntitle: Deferred providers\n---\nflowchart LR\nsubgraph Outer\n A["x#hearts;y"]\nend\nOuter ${'-'.repeat(2049)}> A`
       : `flowchart TD\n${mode === 'cross-scope' ? 'Outside --> A\nsubgraph G[Group]\n' : ''}A["x#hearts;y"] ${mode === 'long-link' ? '-'.repeat(2050) + '>' : '-->'} B${mode === 'cross-scope' ? '\nend' : ''}`
     const options = {
-      graphLayout: { backend: 'elk' as const },
+      graphLayout: {},
       security: 'strict' as const, mermaidConfig: { flowchart: { nodeSpacing: -1 } },
     }
     try {
@@ -915,7 +911,7 @@ describe('async family-loaded browser renderer', () => {
     const requests: string[] = []
     const implementation = lazyImplementationChunk()
     const source = 'flowchart TD\n A[Source] --> B[Target]'
-    const options = { graphLayout: { backend: 'elk' as const }, security: 'strict' as const }
+    const options = { graphLayout: {}, security: 'strict' as const }
     let attempts = 0
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
     await page.route(`**/dist/${implementation}`, route => ++attempts === 1 ? route.abort('failed') : route.continue())

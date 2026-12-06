@@ -38,9 +38,12 @@ const ROOT = join(import.meta.dir, '..', '..')
 const CORPUS_PATH = join(ROOT, 'eval', 'mermaid-docs-corpus', 'corpus.json')
 const FIXTURES_DIR = join(import.meta.dir, 'fixtures')
 
-/** Frozen artifacts can name a retired producer; current captures cannot. */
+/** Frozen artifacts can name a retired producer or the pre-0.6.0 engine
+ * selection fields; current captures cannot. */
 export type RecordedGraphLayoutOptions = NonNullable<RenderOptions['graphLayout']> | {
   backend: 'agentic'; fallback?: 'none' | 'elk'; quality?: 'balanced'; viewport?: { width: number; height: number }
+} | {
+  backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number }
 }
 export type RecordedRenderOptions = Omit<RenderOptions, 'graphLayout'> & { graphLayout?: RecordedGraphLayoutOptions }
 export interface RecordedGraphLayoutDecision {
@@ -54,28 +57,52 @@ export interface RecordedGraphLayoutDecision {
 }
 export type RecordedRenderReceipt = Omit<RenderRequestReceipt, 'layoutDecisions'> & { layoutDecisions?: readonly RecordedGraphLayoutDecision[] }
 
-// The Native policy admitted by render-contract.ts at 57529f20. This schema
-// exists only at the report reader; it never enters a current render request.
+// Retired policies: the Native one admitted by render-contract.ts at
+// 57529f20, and the ELK selection fields admitted before 0.6.0. These schemas
+// exist only at the report reader; they never enter a current render request.
+const RECORDED_POLICY_QUALITY_FIELDS = {
+  quality: { type: 'string', enum: ['balanced'] },
+  viewport: { type: 'object', additionalProperties: false, required: ['width', 'height'], properties: {
+    width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 },
+  } },
+} as const
 const RECORDED_NATIVE_POLICY_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['backend'], properties: {
     backend: { type: 'string', const: 'agentic' }, fallback: { type: 'string', enum: ['none', 'elk'] },
-    quality: { type: 'string', enum: ['balanced'] },
-    viewport: { type: 'object', additionalProperties: false, required: ['width', 'height'], properties: {
-      width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 },
-    } },
+    ...RECORDED_POLICY_QUALITY_FIELDS,
   },
 } as const
+const RECORDED_ELK_SELECTION_POLICY_SCHEMA = {
+  type: 'object', additionalProperties: false, properties: {
+    backend: { type: 'string', const: 'elk' }, fallback: { type: 'string', enum: ['none'] },
+    ...RECORDED_POLICY_QUALITY_FIELDS,
+  },
+} as const
+
+function recordedPolicySchema(graphLayout: unknown) {
+  if (!isPlainRecord(graphLayout)) return undefined
+  if (graphLayout.backend === 'agentic') return RECORDED_NATIVE_POLICY_SCHEMA
+  return Object.hasOwn(graphLayout, 'backend') || Object.hasOwn(graphLayout, 'fallback') ? RECORDED_ELK_SELECTION_POLICY_SCHEMA : undefined
+}
+
+/** The graph engine a snapshot explicitly requested, if any. */
+function recordedEngine(options: RecordedRenderOptions | undefined): 'elk' | 'agentic' | undefined {
+  const graphLayout = options?.graphLayout
+  if (!graphLayout) return undefined
+  return 'backend' in graphLayout && graphLayout.backend === 'agentic' ? 'agentic' : 'elk'
+}
 
 function validateRecordedRenderOptions(value: unknown): string[] {
   if (!isPlainRecord(value)) return validateSerializableRenderOptions(value)
   // Charge the unmodified artifact as a whole before projecting its policy.
   const admission = validateJsonConfigAdmission(value)
   if (admission.length) return admission.map(problem => `${problem.path.join('.') || 'render options'} ${problem.message}`)
-  if (!isPlainRecord(value.graphLayout) || value.graphLayout.backend !== 'agentic') return validateSerializableRenderOptions(value)
+  const policySchema = recordedPolicySchema(value.graphLayout)
+  if (!policySchema) return validateSerializableRenderOptions(value)
   const { graphLayout, ...currentOptions } = value
   return limitJsonConfigDiagnostics([
     ...validateSerializableRenderOptions(currentOptions),
-    ...validateJsonSchema(graphLayout, RECORDED_NATIVE_POLICY_SCHEMA).map(problem => `graphLayout${problem.path.length ? '.' + problem.path.join('.') : ''} ${problem.message}`),
+    ...validateJsonSchema(graphLayout, policySchema).map(problem => `graphLayout${problem.path.length ? '.' + problem.path.join('.') : ''} ${problem.message}`),
   ], 'render options')
 }
 
@@ -148,7 +175,7 @@ export function buildSnapshot(label: string, options: { renderOptions?: RenderOp
     rev = execSync('git rev-parse HEAD', { cwd: ROOT, encoding: 'utf8' }).trim()
     dirty = execSync('git status --porcelain', { cwd: ROOT, encoding: 'utf8' }).length > 0
   } catch { /* not a repo */ }
-  if (options.generated && !options.renderOptions?.graphLayout?.backend) throw new RangeError('Generated comparisons require an explicit graphLayout.backend')
+  if (options.generated && !options.renderOptions?.graphLayout) throw new RangeError('Generated comparisons require an explicit graphLayout')
   const all = options.generated ? generatedFlowchartSamples(options.generated, options.generatedKind) : collectSamples({ includeStress: options.includeStress })
   if (options.families?.some(family => !all.some(sample => sample.family === family))) throw new RangeError('Unknown snapshot family')
   const samples = all.filter(sample => !options.families || options.families.includes(sample.family))
@@ -350,11 +377,11 @@ export function compareSnapshots(before: Snapshot, after: Snapshot, mode: Compar
     if (before.rev !== after.rev || !/^[a-f0-9]{40}$/.test(before.rev) || before.dirty !== false || after.dirty !== false) {
       throw new Error('Backend comparisons require the same clean immutable revision')
     }
-    const left = before.renderOptions?.graphLayout?.backend, right = after.renderOptions?.graphLayout?.backend
+    const left = recordedEngine(before.renderOptions), right = recordedEngine(after.renderOptions)
     if (!left || !right || left === right) throw new Error('Backend comparisons require two explicit different backends')
     const comparableOptions = (snapshot: Snapshot) => {
       const { graphLayout, ...options } = snapshot.renderOptions ?? {}
-      return { ...options, fallback: graphLayout?.fallback ?? 'none' }
+      return { ...options, fallback: (graphLayout && 'fallback' in graphLayout ? graphLayout.fallback : undefined) ?? 'none' }
     }
     if (!isDeepStrictEqual(comparableOptions(before), comparableOptions(after))) throw new Error('Backend comparison render options differ')
     const sources = new Map(before.samples.map(sample => [sample.id, sample]))
@@ -505,10 +532,10 @@ if (import.meta.main) {
   if (cmd === 'snapshot') {
     const out = arg('--out')
     if (!out) { console.error('snapshot requires --out <file.json>'); process.exit(2) }
-    const backend = arg('--graph-layout'), fallback = arg('--graph-layout-fallback')
+    // `--graph-layout elk` requests an explicit ELK policy, so receipts record its decision.
+    const backend = arg('--graph-layout')
     if (backend !== undefined && backend !== 'elk') throw new RangeError('--graph-layout supports only elk; the Agentic backend has been retired')
-    if (fallback && !backend) throw new RangeError('--graph-layout-fallback requires --graph-layout')
-    const renderOptions = backend ? { graphLayout: { backend, ...(fallback ? { fallback } : {}) } } as RenderOptions : undefined
+    const renderOptions: RenderOptions | undefined = backend ? { graphLayout: {} } : undefined
     const problems = renderOptions ? validateSerializableRenderOptions(renderOptions) : []
     if (problems.length) throw new RangeError(JSON.stringify(problems))
     const count = arg('--generated-count'), start = arg('--generated-start'), generatedKind = arg('--generated-kind') as GeneratedFlowchartKind | undefined
@@ -534,7 +561,7 @@ if (import.meta.main) {
     console.log(`wrote ${out} (${mode} comparison): ${n('status-changed')} status-changed, ${n('regression')} regressions, ${n('improvement')} improvements, ${n('changed')} changed, ${n('unchanged')} unchanged`)
     if (n('status-changed') + n('regression') > 0) process.exit(1)
   } else {
-    console.error('usage: run.ts snapshot --out f.json [--label name] [--graph-layout elk] [--graph-layout-fallback none] [--families flowchart,state] [--stress] [--generated-start 0 --generated-count 160] [--generated-kind lcg-v1|sha256-counter-v1] | report --before a.json --after b.json --out report.html [--comparison revision|backend]')
+    console.error('usage: run.ts snapshot --out f.json [--label name] [--graph-layout elk] [--families flowchart,state] [--stress] [--generated-start 0 --generated-count 160] [--generated-kind lcg-v1|sha256-counter-v1] | report --before a.json --after b.json --out report.html [--comparison revision|backend]')
     process.exit(2)
   }
 }

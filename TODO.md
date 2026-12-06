@@ -309,19 +309,6 @@ gone from code and current docs. Dated documents may keep old words.
   reason: `skill-evals/fixtures/*-native/` and the `pos-family-*-native-fixture`
   ids in `skill-evals/shared-benchmark.json` and `artifact-expectations.json`
   are compared with results recorded by the external evaluation harness.
-- [ ] **TRANS-5 — Compatibility aliases still accepted** (`todo`). Each has a
-  replacement and stays only so existing callers keep working; remove it in a
-  release that announces the removal:
-  - `ParseError.col`, an alias of the one-based `column`;
-  - `MindmapDuplicateIdError`, exported but no longer thrown (a repeated
-    mindmap identity is read as a reference);
-  - `graphLayout: { backend: 'elk', fallback: 'none' }`, the only values each
-    field accepts now that ELK is the sole graph engine;
-  - the receipt's `fonts.loadSystemFonts`, derivable from `fonts.systemFonts`;
-  - `am mutate --preserve-source`, and `--summary` on `am verify` and
-    `am mutate`, which now only name the defaults (`--canonical` and `--full`
-    select the alternatives; `am capabilities --family` still gives
-    `--summary` a meaning).
 - [ ] **TRANS-3 — "Stable" family files are not a maturity level** (`todo`).
   `src/agent/stable-family-*.ts` and the browser generator's six "stable" ids
   name a group of families with the maturity word `stable`, but the metadata

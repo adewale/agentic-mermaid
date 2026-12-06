@@ -50,7 +50,7 @@ describe('measured ELK rectangle fan-in marker capacity', () => {
   for (const direction of ['LR', 'RL', 'TB', 'BT', 'TD'] as const) for (const thick of [false, true]) {
     test(`${direction}/${thick ? 'thick' : 'global'}: wide heads clear on actual returned faces`, () => {
       const graph = parseMermaid(`flowchart ${direction}\nA ${thick ? '==>' : '-->'} T\nB ${thick ? '==>' : '-->'} T`)
-      const options = { styleFace: { edge: { lineWidth: thick ? 2 : 4 }, node: { cornerRadius: 0 } }, graphLayout: { backend: 'elk' as const, fallback: 'none' as const } }
+      const options = { styleFace: { edge: { lineWidth: thick ? 2 : 4 }, node: { cornerRadius: 0 } }, graphLayout: {} }
       const before = structuredClone(graph), positioned = layoutGraphSync(graph, options), style = resolveRenderStyle(options)
       const regions = positioned.edges.map(edge => routeMarkerPaintRegions(edge, style)![0]!)
       const a = regions[0]!.bounds!, b = regions[1]!.bounds!
@@ -88,7 +88,7 @@ end
 Render --> Export[Export PNG]
 Render --> Audit[Contrast audit]
 Audit --> Export`)
-    const options = { font: 'DejaVu Sans', padding: 28, styleFace: { node: { lineWidth: 4 }, edge: { lineWidth: 4 }, group: { lineWidth: 4 } }, graphLayout: { backend: 'elk' as const, fallback: 'none' as const } }
+    const options = { font: 'DejaVu Sans', padding: 28, styleFace: { node: { lineWidth: 4 }, edge: { lineWidth: 4 }, group: { lineWidth: 4 } }, graphLayout: {} }
     const positioned = layoutGraphSync(graph, options), style = resolveRenderStyle(options)
     const heads = positioned.edges.filter(edge => edge.target === 'Export').map(edge => routeMarkerPaintRegions(edge, style)![0]!)
     const a = heads[0]!.bounds!, b = heads[1]!.bounds!

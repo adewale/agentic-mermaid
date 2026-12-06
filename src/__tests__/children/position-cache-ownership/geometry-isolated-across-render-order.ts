@@ -20,14 +20,14 @@ const source = backend === 'long-link'
   ? 'flowchart LR\nsubgraph CacheOwnerGroup["Group"]\nCacheOwnerA["wide 界 #35; text"] -->|first| CacheOwnerB["Tail"]\nCacheOwnerA -->|second| CacheOwnerB\nCacheOwnerB -->|return| CacheOwnerA\nend'
   : 'stateDiagram-v2\nstate CacheOwnerGroup {\nstate "wide 界 #35; text" as CacheOwnerA\nstate "Tail" as CacheOwnerB\nCacheOwnerA --> CacheOwnerB: first\nCacheOwnerA --> CacheOwnerB: second\nCacheOwnerB --> CacheOwnerA: return\n}\n[*] --> CacheOwnerGroup'
 const options: RenderOptions = { embedFontImport: false, seed: 7,
-  graphLayout: backend === 'long-link' ? { backend: 'elk', fallback: 'none' } : { backend },
+  graphLayout: {},
   onConfigDiagnostic: () => {} }
 const withoutPositionCache = <T>(callback: () => T): T => withPerformanceExperiments(
   PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), callback)
 const reference = withoutPositionCache(() => renderMermaidSVGWithReceipt(source, options))
 const first = renderMermaidSVGWithReceipt(source, options)
 assert.deepEqual(first, reference)
-assert.equal(first.receipt.layoutDecisions![0]!.selected, backend === 'long-link' ? 'elk' : backend)
+assert.equal(first.receipt.layoutDecisions![0]!.selected, 'elk')
 assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
 // A finished graph is frozen and shared by every render that reuses it,
 // so no request can edit it and poison another. The projection view is

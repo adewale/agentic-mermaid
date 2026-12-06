@@ -5,7 +5,7 @@ describe('ELK family producer evidence', () => {
   test('runs ELK once and retains its decision before observing it', () => {
     const order: string[] = [], decisions: GraphLayoutDecision[] = []
     const result = withGraphLayoutDecisionObserver(value => { order.push('observe'); decisions.push(value) }, () => runElkGraphBackend(
-      { graphLayout: { backend: 'elk' } },
+      { graphLayout: {} },
       () => { order.push('elk'); return { layoutDecision: undefined as GraphLayoutDecision | undefined } },
       (value, decision) => { order.push('retain'); value.layoutDecision = decision },
     ))
@@ -17,14 +17,15 @@ describe('ELK family producer evidence', () => {
 
   test.each([new TypeError('broken geometry'), new DeferredDependencyError('elk', async () => {}), new LayoutCertificationError([])])('propagates %s without retrying the producer', error => {
     let calls = 0
-    expect(() => runElkGraphBackend({ graphLayout: { backend: 'elk' } }, () => { calls++; throw error })).toThrow(error)
+    expect(() => runElkGraphBackend({ graphLayout: {} }, () => { calls++; throw error })).toThrow(error)
     expect(calls).toBe(1)
   })
 
-  test('rejects retired Agentic backend selection and fallback before running layout', () => {
+  test('rejects the removed backend and fallback selections before running layout', () => {
     let calls = 0
-    for (const policy of [{ backend: 'agentic' }, { backend: 'elk', fallback: 'elk' }]) {
-      expect(() => runElkGraphBackend({ graphLayout: policy as never }, () => { calls++; return 0 })).toThrow(GraphLayoutUnsupportedError)
+    for (const policy of [{ backend: 'agentic' }, { backend: 'elk' }, { fallback: 'none' }, { backend: 'elk', fallback: 'elk' }]) {
+      expect(() => runElkGraphBackend({ graphLayout: policy as never }, () => { calls++; return 0 })).toThrow('backend and fallback were removed in 0.6.0')
+      expect(() => runElkGraphBackend({ graphLayout: policy as never }, () => 0)).toThrow(GraphLayoutUnsupportedError)
     }
     expect(calls).toBe(0)
   })

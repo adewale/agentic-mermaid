@@ -31,10 +31,17 @@ read **Breaking changes** before upgrading.
   `compatibility: { core: '^0.5.0' }` is refused. Declare `'^0.6.0'`, or
   `'>=0.5.0'` if it works with both.
 - **The Native/Agentic graph-layout backend is gone** (removed 17 November
-  2026). ELK is the only general graph engine. `graphLayout: { backend:
-  'agentic' }` and `fallback: 'elk'` are rejected instead of substituting
-  another engine, and `AGENTIC_MERMAID_EXPERIMENTS=indexed-layout` no longer
-  exists. `backend: 'elk'` and `fallback: 'none'` remain accepted spellings.
+  2026). ELK is the only general graph engine, so `graphLayout` takes only
+  `quality` and `viewport`: `backend` and `fallback` are rejected with any
+  value, including the former `'elk'` and `'none'`. Delete them; pass
+  `graphLayout: {}` where you passed `{ backend: 'elk' }` and want the receipt
+  to record the layout decision. `AGENTIC_MERMAID_EXPERIMENTS=indexed-layout`
+  no longer exists.
+- **Other compatibility aliases are removed.** `ParseError.col` is gone (read
+  `column`); the PNG receipt's `fonts.loadSystemFonts` is gone (read
+  `fonts.systemFonts`; `'none'` means no system fonts, and the
+  `loadSystemFonts` option is unchanged); the never-thrown
+  `MindmapDuplicateIdError` export is removed.
 - **ER opaque segments use the same spelling as Sequence and Gantt.** An ER
   body's unmodelled lines are `{ kind: 'opaque-block', lines }` statements; they
   were `{ kind: 'opaque', lines }`, which also named the whole-body opaque kind.

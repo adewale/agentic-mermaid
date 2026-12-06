@@ -334,7 +334,7 @@ ${body}`
     expect(result.warnings.some(warning => warning.code === 'INTERNAL_ERROR')).toBe(false)
   })
 
-  test.each(['elk'] as const)('official namespace fanout retains full paths and clears headers with sharp or rounded corners with %s', backend => {
+  test('official namespace fanout retains full paths and clears headers with sharp or rounded corners with ELK', () => {
     // Rounded bypass corners need room before the arrowhead and before a
     // nested header that the same route crosses.
     for (const hierarchicalNamespaces of [false, true]) for (const bendRadius of [0, 8]) for (const direction of ['TB', 'BT', 'LR', 'RL']) {
@@ -358,7 +358,7 @@ namespace Company {
 }
 CEO --> Developer : oversees
 CEO --> Designer : oversees`
-      const options = { graphLayout: { backend }, class: { hierarchicalNamespaces } }
+      const options = { graphLayout: {}, class: { hierarchicalNamespaces } }
       // Class layout reads the resolved edge face; public rendering resolves
       // the same radius from the authored style roles.
       let layout: ReturnType<typeof layoutClassDiagram> | undefined

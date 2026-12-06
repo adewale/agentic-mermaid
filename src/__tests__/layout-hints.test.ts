@@ -7,22 +7,20 @@ import type { GraphLayoutHints } from '../types.ts'
 
 const SOURCE = 'flowchart LR\n A --> B\n A --> C\n B --> D\n C --> D\n A --> D'
 
-function layout(source: string, layoutHints?: GraphLayoutHints, backend: 'elk' = 'elk') {
+function layout(source: string, layoutHints?: GraphLayoutHints) {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
-  return layoutMermaid(parsed.value, { layoutHints, graphLayout: { backend } })
+  return layoutMermaid(parsed.value, { layoutHints, graphLayout: {} })
 }
 
 test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('rank preferences retain every relationship: %s', header => {
   const source = SOURCE.replace('flowchart LR', header)
-  for (const backend of ['elk'] as const) {
-    const out = layout(source, { ranks: { A: 0, B: 1, C: 2, D: 3 }, shortEdges: ['A->D'] }, backend)
-    const x = (id: string) => out.nodes.find(node => node.id === id)!.x
-    expect(x('A')).toBeLessThan(x('B'))
-    expect(x('B')).toBeLessThan(x('C'))
-    expect(x('C')).toBeLessThan(x('D'))
-    expect(out.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['A->B', 'A->C', 'A->D', 'B->D', 'C->D'])
-  }
+  const out = layout(source, { ranks: { A: 0, B: 1, C: 2, D: 3 }, shortEdges: ['A->D'] })
+  const x = (id: string) => out.nodes.find(node => node.id === id)!.x
+  expect(x('A')).toBeLessThan(x('B'))
+  expect(x('B')).toBeLessThan(x('C'))
+  expect(x('C')).toBeLessThan(x('D'))
+  expect(out.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['A->B', 'A->C', 'A->D', 'B->D', 'C->D'])
 })
 
 test('adjacency changes sibling order without editing source', () => {
@@ -32,10 +30,8 @@ test('adjacency changes sibling order without editing source', () => {
 })
 
 test.each(['A->B', 'A->B#0', 'A->B#1'])('short-edge preferences accept duplicate-edge occurrence %s', id => {
-  for (const backend of ['elk'] as const) {
-    const out = layout('flowchart LR\n A --> B\n A --> B', { shortEdges: [id] }, backend)
-    expect(out.edges).toHaveLength(2)
-  }
+  const out = layout('flowchart LR\n A --> B\n A --> B', { shortEdges: [id] })
+  expect(out.edges).toHaveLength(2)
 })
 
 test.each([
@@ -45,7 +41,7 @@ test.each([
   { adjacent: [['B', 'B']] },
   { shortEdges: ['absent'] },
 ])('invalid references refuse layout instead of silently ignoring hints: %j', hints => {
-  for (const backend of ['elk'] as const) expect(() => layout(SOURCE, hints, backend)).toThrow('LAYOUT_HINT_INVALID')
+  expect(() => layout(SOURCE, hints)).toThrow('LAYOUT_HINT_INVALID')
 })
 
 test('hints participate in receipt identity and remain deterministic', () => {
@@ -66,24 +62,24 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'].flatMap(header => [
   const source = SOURCE.replace('flowchart LR', header)
   const stages: string[] = []
   const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, {
-    graphLayout: { backend: 'elk' }, layoutHints: hints,
+    graphLayout: {}, layoutHints: hints,
   }))
 
   expect(rendered.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
-  expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, layoutHints: hints }).svg).toBe(rendered.svg)
-  expect(layout(source, hints, 'elk').edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'A->C', 'B->D', 'C->D', 'A->D'])
+  expect(renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints }).svg).toBe(rendered.svg)
+  expect(layout(source, hints).edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'A->C', 'B->D', 'C->D', 'A->D'])
 })
 
 test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('ELK adjacency preserves preferred peer model order: %s', header => {
   const source = SOURCE.replace('flowchart LR', header)
-  const placed = layout(source, { adjacent: [['C', 'B']] }, 'elk')
+  const placed = layout(source, { adjacent: [['C', 'B']] })
   expect(placed.nodes.find(node => node.id === 'C')!.y).toBeLessThan(placed.nodes.find(node => node.id === 'B')!.y)
 })
 
 test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('short-edge hints target the selected authored occurrence: %s', header => {
   const source = `${header}\n A --> B\n B --> C\n C --> D\n A --> X\n X --> D`
-  const early = layout(source, { shortEdges: ['A->X'] }, 'elk')
-  const late = layout(source, { shortEdges: ['X->D'] }, 'elk')
+  const early = layout(source, { shortEdges: ['A->X'] })
+  const late = layout(source, { shortEdges: ['X->D'] })
   const graph = parseFlowchart(source.replace(header, 'flowchart LR'))
   const plain = convertToElkFormat(graph)
   for (const [selector, index] of [['A->X', 3], ['X->D', 4]] as const) {
@@ -96,13 +92,13 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('short-edge hints 
 })
 
 test.each([{}, { ranks: {} }, { adjacent: [] }, { shortEdges: [] }])('empty hints retain ELK layout: %j', layoutHints => {
-  const out = renderMermaidSVGWithReceipt(SOURCE, { graphLayout: { backend: 'elk' }, layoutHints })
+  const out = renderMermaidSVGWithReceipt(SOURCE, { graphLayout: {}, layoutHints })
   expect(out.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
 })
 
 test('explicit fallback propagates invalid layout hints', () => {
   expect(() => renderMermaidSVGWithReceipt(SOURCE, {
-    graphLayout: { backend: 'elk', fallback: 'none' }, layoutHints: { ranks: { absent: 1 } },
+    graphLayout: {}, layoutHints: { ranks: { absent: 1 } },
   })).toThrow('LAYOUT_HINT_INVALID')
 })
 
@@ -113,15 +109,15 @@ test.each(['TD', 'BT', 'LR', 'RL'])('ordered ELK partitions retain authored arro
   const hints = { ranks: { API: 0, DB: 1 } }
   const stages: string[] = []
   const first = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, {
-    graphLayout: { backend: 'elk' }, layoutHints: hints,
+    graphLayout: {}, layoutHints: hints,
   }))
-  const second = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' }, layoutHints: hints })
+  const second = renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints })
   expect(first.svg).toBe(second.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
 
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
-  const placed = layoutMermaid(parsed.value, { graphLayout: { backend: 'elk' }, layoutHints: hints })
+  const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: hints })
   const input = convertToElkFormat(parseFlowchart(source), { layoutHints: hints })
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
@@ -134,7 +130,7 @@ test('ELK partitions are local to the authored container', () => {
   const source = 'flowchart LR\nsubgraph Outer\nA --> B\nB --> C\nend\nX --> Outer'
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
-  const placed = layoutMermaid(parsed.value, { graphLayout: { backend: 'elk' }, layoutHints: { ranks: { B: 1, X: 1 } } })
+  const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: { ranks: { B: 1, X: 1 } } })
   const input = convertToElkFormat(parseFlowchart(source), { layoutHints: { ranks: { B: 1, X: 1 } } })
   const outer = input.children!.find(node => node.id === 'Outer')!
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
@@ -147,14 +143,14 @@ test('ELK partitions are local to the authored container', () => {
 
 test('ELK validates authored rank references', () => {
   const layoutHints = { ranks: { absent: 1 } }
-  expect(() => renderMermaidSVGWithReceipt(SOURCE, { graphLayout: { backend: 'elk' }, layoutHints })).toThrow('LAYOUT_HINT_INVALID')
+  expect(() => renderMermaidSVGWithReceipt(SOURCE, { graphLayout: {}, layoutHints })).toThrow('LAYOUT_HINT_INVALID')
 })
 
 
 test('partition zero leaves cyclic ELK placement unconstrained', () => {
   const source = 'flowchart LR\n A --> B\n B --> A'
-  const plain = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } })
-  const ranked = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' }, layoutHints: { ranks: { A: 0 } } })
+  const plain = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+  const ranked = renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: { ranks: { A: 0 } } })
   expect(ranked.svg).toBe(plain.svg)
   expect(ranked.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
 })
@@ -162,7 +158,7 @@ test('partition zero leaves cyclic ELK placement unconstrained', () => {
 
 test('ELK partitions retain reciprocal relationships through graph certification', () => {
   const source = 'flowchart LR\n A --> B\n B --> A\n B --> C'
-  const options = { graphLayout: { backend: 'elk' as const }, layoutHints: { ranks: { C: 1 } } }
+  const options = { graphLayout: {}, layoutHints: { ranks: { C: 1 } } }
   const first = renderMermaidSVGWithReceipt(source, options)
   expect(renderMermaidSVGWithReceipt(source, options).svg).toBe(first.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
@@ -178,26 +174,24 @@ test('ELK partitions retain reciprocal relationships through graph certification
 
 test('adjacency remains local model order rather than a rank constraint', () => {
   const source = 'flowchart LR\nsubgraph Outer\nA --> B\nA --> C\nB --> D\nC --> D\nend\nX --> Outer'
-  const placed = layout(source, { adjacent: [['C', 'B']] }, 'elk')
+  const placed = layout(source, { adjacent: [['C', 'B']] })
   expect(placed.nodes.find(node => node.id === 'C')!.y).toBeLessThan(placed.nodes.find(node => node.id === 'B')!.y)
-  const chain = layout('flowchart LR\n A --> B\n B --> C', { adjacent: [['C', 'B']] }, 'elk')
+  const chain = layout('flowchart LR\n A --> B\n B --> C', { adjacent: [['C', 'B']] })
   const input = convertToElkFormat(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { layoutHints: { adjacent: [['C', 'B']] } })
   expect(input.children!.map(node => node.id)).toEqual(['A', 'C', 'B'])
   expect(input.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   expect(input.children!.every(node => node.layoutOptions?.['elk.partitioning.partition'] === undefined)).toBe(true)
   expect(chain.edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'B->C'])
-  for (const backend of ['elk'] as const) {
-    expect(() => layout(source, { adjacent: [['B', 'X']] }, backend)).toThrow('LAYOUT_HINT_INVALID')
-  }
+  expect(() => layout(source, { adjacent: [['B', 'X']] })).toThrow('LAYOUT_HINT_INVALID')
 })
 
 test('ELK rank, order and shortness preferences retain authored reciprocal occurrences together', () => {
   const source = 'flowchart LR\n A --> B\n B --> A\n A --> X\n B --> C\n C --> D\n X --> D'
   const hints = { ranks: { C: 1, D: 2 }, adjacent: [['X', 'B']], shortEdges: ['A->X', 'B->A#0'] }
-  const first = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' }, layoutHints: hints })
-  expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' }, layoutHints: hints }).svg).toBe(first.svg)
+  const first = renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints })
+  expect(renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints }).svg).toBe(first.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
-  const placed = layout(source, hints, 'elk')
+  const placed = layout(source, hints)
   const input = convertToElkFormat(parseFlowchart(source), { layoutHints: hints })
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(nodes.get('C')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')

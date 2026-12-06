@@ -1365,8 +1365,7 @@ export interface ParseError {
   code: string
   message: string
   line?: number
-  col?: number
-  /** One-based column; col is retained as a compatibility alias. */
+  /** One-based column. */
   column?: number
   diagramType?: string
   /** Present when parsing cannot proceed but no authored bytes were discarded. */

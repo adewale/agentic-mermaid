@@ -31,7 +31,7 @@ const producer = spyOn(elk, 'elkLayoutSync').mockImplementation(graph => {
       startPoint: paths[index]![0]!, bendPoints: paths[index]!.slice(1, -1), endPoint: paths[index]!.at(-1)! }] })) }
 })
 try { withPerformanceExperiments(['text-spans', 'position-cache'], () => {
-  const options: RenderOptions = { graphLayout: { backend: 'elk', fallback: 'none' } }
+  const options: RenderOptions = { graphLayout: {} }
   const host = () => resolveRenderRequestForExecution(source, options, 'svg', undefined,
     { backendPolicy: { selectBackend: () => { policyCalls++; return id } } })
   const first = host(), firstResult = positionFamilyForDirectRender(first)

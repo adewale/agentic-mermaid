@@ -60,12 +60,12 @@ const cases: [string, string][] = [
 describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocked rebuilt routes', () => {
   test.each(['G ---> A', 'A ---> G'])('a public ELK ancestor link preserves the real outward leaf contact without a rank move: %s', relationship => {
     const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`, graph = parseMermaid(source)
-    const placed = layoutGraphSync(graph, { graphLayout: { backend: 'elk' } }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
+    const placed = layoutGraphSync(graph, { graphLayout: {} }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
     expect(graph.edges[0]!.length).toBe(2)
     expect([edge.source, edge.target]).toEqual(relationship.startsWith('G') ? ['G', 'A'] : ['A', 'G'])
     expect(invalidEndpointApproaches(edge, edge.source === 'A' ? leaf : undefined, edge.target === 'A' ? leaf : undefined)).toBe(0)
     for (let index = 1; index < edge.points.length; index++) expect(segmentEntersMeasuredBox(edge.points[index - 1]!, edge.points[index]!, rectangleFromSize(leaf.x, leaf.y, leaf.width, leaf.height))).toBe(false)
-    expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).receipt.layoutCertification?.status).toBe('passed')
+    expect(renderMermaidSVGWithReceipt(source, { graphLayout: {} }).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test('a no-move containing-frame constraint preserves its owned route and label; a real shove still reconnects', () => {

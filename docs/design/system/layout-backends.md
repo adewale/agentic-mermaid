@@ -12,10 +12,11 @@ They describe the retired implementation, not the current runtime contract.
 ## Public preferences and migration
 
 Omitting `graphLayout` uses ELK.ts wherever a general graph placement is needed.
-The optional `backend: 'elk'` and `fallback: 'none'` spellings remain accepted for
-existing ELK callers. There is no alternate backend or graph-backend fallback.
-`backend: 'agentic'` and `fallback: 'elk'` fail option admission rather than
-silently choosing a different implementation.
+There is no alternate backend or graph-backend fallback, so `graphLayout` takes
+only `quality` and `viewport`. The `backend` and `fallback` fields were removed
+in 0.6.0: every value, including the formerly accepted `'elk'` and `'none'`,
+fails option admission with a hint naming the removal. An explicit
+`graphLayout: {}` still records the ELK decision in the receipt.
 
 ```ts
 import { renderMermaidSVGWithReceipt } from 'agentic-mermaid'
