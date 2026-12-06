@@ -29,7 +29,7 @@ function descriptor(onVerify: () => void = () => {}): FamilyDescriptor {
       id: FAMILY,
       kind: 'family',
       version: '1.0.0',
-      compatibility: { core: '^0.5.0' },
+      compatibility: { core: '^0.6.0' },
       provenance: { owner: 'extension-mcp-parity-test', source: 'test', reference: EVIDENCE },
     }),
     id: FAMILY,

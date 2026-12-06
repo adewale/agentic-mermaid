@@ -4,26 +4,46 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ## Unreleased
 
-### Deprecated
+The next release is **0.6.0**. It changes defaults and renames public values;
+read **Breaking changes** before upgrading.
 
-- **0.6.0 will make the compact agent views the defaults.** Nothing changes in
-  this release; every compact view below is opt-in today, and each current
-  default has a name you can pin now so the flip does not affect you:
+### Breaking changes
 
-  | Surface | 0.6.0 default | Keep today's output with |
-  |---|---|---|
-  | MCP `render_svg`, `render_ascii`, `render_png` | `receipt: "summary"` | `receipt: "full"` |
-  | MCP `render_png` (local and hosted) | `output: "image"` | `output: "base64"` |
-  | `am verify` | `--summary` | `--full` |
-  | `am mutate --json` | `--summary` | `--full` |
-  | `am capabilities` | `--summary` (index) | `--full` |
-
-  The `--help` text of those commands and both MCP servers' `instructions`
-  carry the same notice.
-- **0.6.0 will make source-preserving edits the default for `am mutate` and
-  MCP `mutate`.** Today both still write the whole diagram canonically; pin that
-  output now with `am mutate --canonical` or `mode: "structured"`.
-  `am mutate --help` and the MCP `mutate` tool description carry the notice.
+- **Compact agent views are the defaults.** MCP `render_svg`, `render_ascii`
+  and `render_png` return the summary receipt; pass `receipt: "full"` for the
+  complete receipt. MCP `render_png` (local and hosted) returns an MCP image
+  content block; pass `output: "base64"` for `png_base64` in the JSON.
+  `am verify`, `am mutate --json` and `am capabilities` print their compact
+  views; pass `--full` for the previous output. `am capabilities --family <id>`
+  still returns those families' full entries.
+- **Source-preserving edits are the default for `am mutate` and MCP
+  `mutate`.** Lines the ops do not touch keep their authored bytes. Pass
+  `am mutate --canonical` or `mode: "structured"` to re-serialize the whole
+  diagram. The library (`mutate`, `applyOps`), Code Mode and `am batch` keep
+  structured mode.
+- **Extensions must declare a range that admits 0.6.0.** A `0.x` caret range
+  is minor-bounded, so an extension, style, backend or resource declaring
+  `compatibility: { core: '^0.5.0' }` is refused. Declare `'^0.6.0'`, or
+  `'>=0.5.0'` if it works with both.
+- **The Native/Agentic graph-layout backend is gone** (removed 17 November
+  2026). ELK is the only general graph engine. `graphLayout: { backend:
+  'agentic' }` and `fallback: 'elk'` are rejected instead of substituting
+  another engine, and `AGENTIC_MERMAID_EXPERIMENTS=indexed-layout` no longer
+  exists. `backend: 'elk'` and `fallback: 'none'` remain accepted spellings.
+- **ER opaque segments use the same spelling as Sequence and Gantt.** An ER
+  body's unmodelled lines are `{ kind: 'opaque-block', lines }` statements; they
+  were `{ kind: 'opaque', lines }`, which also named the whole-body opaque kind.
+- **Public values no longer use "native" for built-in or direct drawing:**
+  - paint certificates (`PaintLayoutCertification.scope`): `'builtin-scene'`,
+    was `'native-scene'`;
+  - `ZENUML_CAPABILITIES` and `UPSTREAM_ZENUML_CAPABILITIES`: keys
+    `builtinParse` and `builtinScene`, were `nativeParse` and `nativeScene`;
+    `ZENUML_CAPABILITIES.rendering` is `'builtin-scene'` and `.backend` is
+    `'builtin-sequence-scene'`;
+  - `FamilyOperations.bodyAccessibility` reports `syntax: 'grammar'`, was
+    `'native'`;
+  - the upstream family index marks a header Agentic Mermaid draws with
+    `agenticStatus: 'builtin'`, was `'native'`.
 
 ### Added
 
@@ -264,6 +284,12 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Changed
 
+- A source-preserving edit refused because it would introduce an engine
+  defect now exits 4, like the canonical path (it exited 3).
+- The render-options contract (`docs/api.md`, the JSON schema and
+  `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
+  28 and 48 for Flowchart and State, and each other family's own default. It
+  previously claimed 24 and 40 for every family.
 - Native PNG output falls back to installed system fonts automatically, so
   CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
   YaHei) instead of as empty boxes. Bundled faces are tried first and decide

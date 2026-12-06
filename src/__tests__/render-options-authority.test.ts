@@ -346,7 +346,7 @@ describe('shared RenderOptions authority', () => {
         return DefaultBackend.render(document, context).replace('</svg>', `<!--${padding}--></svg>`)
       },
     }, {
-      compatibility: { core: '^0.5.0', scene: '^2.0.0' },
+      compatibility: { core: '^0.6.0', scene: '^2.0.0' },
       provenance: { owner: 'large-svg-digest-test', source: 'test' },
     })
     try {
