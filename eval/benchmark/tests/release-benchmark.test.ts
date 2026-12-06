@@ -185,8 +185,8 @@ test('browser pass warms only the requested prefix and still attempts every meas
   } as unknown as Page
   try {
     const rows = await renderPass(page, { label: 'candidate', name: 'agentic-mermaid', version: 'test', root: '/unused',
-      kind: 'agentic', bundle: 'test.js', global: 'benchmarkApi', experiments: 'indexed-layout', identity: { integrity: 'test' } }, 'http://localhost', inputs, 1, 30)
-    expect(host.AGENTIC_MERMAID_EXPERIMENTS).toBe('indexed-layout')
+      kind: 'agentic', bundle: 'test.js', global: 'benchmarkApi', experiments: 'position-cache', identity: { integrity: 'test' } }, 'http://localhost', inputs, 1, 30)
+    expect(host.AGENTIC_MERMAID_EXPERIMENTS).toBe('position-cache')
     expect(calls).toEqual([...inputs.slice(0, 30), ...inputs].map(input => input.source))
     expect(rows.map(row => row.id)).toEqual(inputs.map(input => input.id))
     expect(rows[32]?.ok).toBe(false)
@@ -201,7 +201,7 @@ test('browser pass warms only the requested prefix and still attempts every meas
 
 test.each([
   { label: 'artifact defaults', options: new Map<string, string>(), expected: undefined, elkCache: 'off' },
-  { label: 'same explicit features', options: new Map([['features', 'text-spans,indexed-layout'], ['elk-cache', 'on']]), expected: 'text-spans,indexed-layout', elkCache: 'on' },
+  { label: 'same explicit features', options: new Map([['features', 'text-spans,position-cache'], ['elk-cache', 'on']]), expected: 'text-spans,position-cache', elkCache: 'on' },
   { label: 'explicit legacy paths', options: new Map([['features', '']]), expected: '', elkCache: 'off' },
 ] as const)('browser startup preserves $label on both agentic engines without configuring peers', async ({ options, expected, elkCache }) => {
   const performance = browserPerformanceOptions(options)
