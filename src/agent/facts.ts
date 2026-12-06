@@ -442,7 +442,7 @@ function factsSequence(out: string[], body: SequenceBody): void {
     if (entry.kind === 'message') {
       for (const event of sequenceMessageActivation(entry.message)) activations.push({ ...event, at: `message#${messageIndex}` })
       messageIndex++
-    } else if (entry.kind === 'preserved') {
+    } else if (entry.kind === 'opaque-block') {
       const line = `${entry.place ? `${branchName(entry.place)} ` : ''}${messageIndex < total ? `before message#${messageIndex}` : 'at-end'}`
       readSequenceStatements(entry.lines).statements.forEach(({ syntax }, index) => {
         for (const event of sequenceActivationEvents(syntax)) activations.push({ ...event, at: syntax?.kind === 'message' ? `preserved-message#${entry.segment}.${index}` : line })

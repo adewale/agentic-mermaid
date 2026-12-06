@@ -25,6 +25,8 @@ describe('typed ER styling and ordered opaque segments (B09)', () => {
   test('preserves outer comments and unknown source around a neighboring entity edit', () => {
     const preserved = '  future A -> keep-this'
     let diagram = er(`erDiagram\n  A\n  %% Keep this authored note\n${preserved}\n  B`)
+    // Every segment-preserving family spells an opaque segment the same way.
+    expect(diagram.body.statements).toContainEqual({ kind: 'opaque-block', lines: [preserved] })
     diagram = apply(diagram, { kind: 'add_attribute', entity: 'B', text: 'int id PK' })
     const serialized = serializeMermaid(diagram)
     expect(serialized).toContain(`  %% Keep this authored note\n${preserved}\n  B {\n    int id PK\n  }`)

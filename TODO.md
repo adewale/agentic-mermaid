@@ -153,12 +153,12 @@ route-contract extraction preserves the existing pipeline manifest and order.
 - [ ] **BUILD-6 — Built-in adoption of upstream Mermaid families** (`todo`).
   The owner requested delivery of Swimlane, TreeView, UseCase, AgentFlow,
   Wardley, Cynefin, Railroad and Venn in one PR on 5 November 2026, alongside
-  SRC-1 source-preserving edits, production-backed Mermaid model projections
-  and upstream assertions, and measured reuse under PERF-1. These eight built-in
-  families and bounded Class/Timeline statement preservation are implemented in
-  [PR #601](https://github.com/adewale/agentic-mermaid/pull/601).
-  Keep final qualification and evidence in that PR rather than new issues
-  or generated tracking documents. Select subsequent
+  source-preserving edits, production-backed Mermaid model projections and
+  upstream assertions, and measured reuse under PERF-1. These eight built-in
+  families and Class/Timeline statement preservation (the body keeps the
+  authored source and typed edits apply to it; this retired SRC-1) merged in
+  [PR #601](https://github.com/adewale/agentic-mermaid/pull/601) (`50b3ddfb`).
+  Select subsequent
   work from the pinned upstream syntax references, current family descriptors
   and `am capabilities --json`, using demand, maturity, syntax stability and
   semantic leverage; the former upstream manifest/report was removed in #361.
@@ -298,13 +298,6 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
-- [ ] **TRANS-1 — One spelling for opaque segments** (`owner-decision`). Four
-  public typed-body spellings mean the same thing (glossary: "Opaque segment"):
-  Sequence and Gantt `{ kind: 'opaque-block' }`, ER `{ kind: 'opaque' }`, and
-  Sequence's read-back `{ kind: 'preserved' }`. Unifying them changes the typed
-  body, serializers, SDK declarations and MCP schemas, so it is a versioned
-  change; reading the old spellings generously would keep existing callers
-  working.
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
   (see the CHANGELOG). One remains because another repository reads it: the
@@ -334,7 +327,6 @@ gone from code and current docs. Dated documents may keep old words.
 
 ## Source-preservation defects
 
-- [ ] **SRC-1 — Segment-preserving Class and Timeline bodies** (`todo`). Preserve typed mutation around unmodeled statements without violating byte-for-byte opaque fallback. Add parser/serializer closure and adversarial reorder tests before promotion.
 
 ## Documentation / issue triage
 
