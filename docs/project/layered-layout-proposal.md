@@ -225,7 +225,7 @@ Changing storage or solver implementation does not remove those obligations.
 | Meaning | No lost or duplicate nodes, groups, edges or labels; unchanged authored identities, parents, source values and prepared text provenance |
 | Connectivity | Every route reaches the owned source/target boundary; markers, reciprocal edges, parallel edges and self-loops retain their distinctions |
 | Geometry | Existing hard layout and pass contracts pass on final geometry, including label containment, group containment, finite extents and route clearance |
-| Paint | Native Scene certification runs on the emitted geometry; final secured bytes retain the receipt's output digest |
+| Paint | Scene paint certification runs on the emitted geometry; final secured bytes retain the receipt's output digest |
 | Determinism | Repeated calls and fresh Node, Bun and Chromium processes agree for each supported direction |
 | Fallback | Unsupported inputs, ordinary solver errors and rejected geometry retain all existing ELK candidates; work-limit and pass-contract errors remain visible |
 | Visual quality | Review generated before/after renders for dense labelled graphs, cycles and nested groups, alongside crossings, bends, canvas area and text occlusion metrics |

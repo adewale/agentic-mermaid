@@ -7,7 +7,7 @@ family hallmark: Overlapping sets identify membership and intersections; authore
 
 ## Semantics and editing
 
-The native body retains singleton sets, intersection values, region labels,
+The built-in body retains singleton sets, intersection values, region labels,
 owned text and authored styles. Renaming a set updates actual region, text and
 style references; collisions and dangling deletions are rejected atomically.
 

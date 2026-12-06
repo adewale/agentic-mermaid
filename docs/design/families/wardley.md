@@ -7,7 +7,7 @@ family hallmark: Components occupy authored visibility and evolution coordinates
 
 ## Semantics and editing
 
-The native body preserves components and anchors, dependency direction and
+The built-in body preserves components and anchors, dependency direction and
 labels, pipelines, evolution targets, notes, annotations, accelerators and
 component decorators. Moving a pipeline parent keeps its children at the
 parent's visibility coordinate and keeps related evolution targets coherent.

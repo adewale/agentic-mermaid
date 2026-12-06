@@ -7,17 +7,17 @@ family hallmark: Actors participate in named use cases inside system boundaries;
 
 ## Semantics and editing
 
-The native body distinguishes actors from use cases and retains direction,
+The built-in body distinguishes actors from use cases and retains direction,
 boundary membership, typed relationships, notes, JSON records, class definitions
 and metadata. Typed edits operate on the modeled identities and reject broken
 references atomically.
 
 Use `asUsecase` after parsing and `describeOps('usecase')` for the current
 operation schema. A parsed feature is not necessarily a dedicated mutation
-operation; inspect that schema before editing it. Source outside the native
+operation; inspect that schema before editing it. Source outside the family
 grammar remains opaque rather than being rewritten as a partial model.
 
-For strict grammar inspection, `parseUsecaseModel` exposes the actual native
+For strict grammar inspection, `parseUsecaseModel` exposes the actual built-in
 model and statement occurrences; see the [typed parser API](../../api.md#typed-parsers)
 for source-coordinate units. Editable parsing computes its source map from that
 same grammar result. Body nodes follow their first authored occurrence while
@@ -38,9 +38,8 @@ node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
 and the writer emits it back unchanged. System boundaries retain owned members.
 Include/extend dependencies keep their stereotype and dashed shaft; graph
-projection preserves typed endpoints. A qualified unconstrained forest can use
-the native producer; compounds, cycles and explicit choices keep their existing
-layout path.
+projection preserves typed endpoints. Graph placement uses ELK, including for
+unconstrained forests; the Native forest producer was removed on 2026-11-17.
 
 ## Executable evidence
 

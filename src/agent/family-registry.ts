@@ -1404,7 +1404,7 @@ gitGraph LR:
     id: 'zenuml', upstreamId: 'zenuml', maturity: 'experimental',
     label: 'ZenUML', headers: ['zenuml'], narrower: 'asZenUML',
     editorDiagramType: 'ZenUML', editorLabel: 'ZenUML interactions',
-    editorDescription: 'Nested calls, replies and control scopes with checked native edits.',
+    editorDescription: 'Nested calls, replies and control scopes with checked typed edits.',
     editorExampleId: 'zenuml-checkout', editorGlyph: 'ZU',
     config: { section: 'zenuml', keys: [], noopKeys: [] },
     semanticChannels: ['category'],

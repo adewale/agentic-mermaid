@@ -1,6 +1,6 @@
 # Family composition and final paint evidence
 
-The 23 native diagram families share Scene shapes, connectors, prepared text,
+The 23 built-in diagram families share Scene shapes, connectors, prepared text,
 groups and document resources. Each family retains its own layout and data
 semantics: chart coordinates, sequence order, graph routes and calendar dates
 are not interchangeable placement rules.
@@ -37,7 +37,7 @@ makes evidence unavailable rather than producing a partial successful bound.
 
 The corpus assertion lives beside Scene fidelity. It uses the existing layout
 corpus, registered examples and interacting feature witnesses, and requires
-visible native artwork to be measured with text retained from layout. This
+visible family artwork to be measured with text retained from layout. This
 assertion protects composition; it does not claim raster-level font coverage,
 arbitrary backend behavior or every possible interactive state.
 

@@ -7,7 +7,7 @@ family hallmark: Indented file and directory rows have an ordered parent hierarc
 
 ## Semantics and editing
 
-The native body preserves file/directory type, ordered parentage, descriptions,
+The built-in body preserves file/directory type, ordered parentage, descriptions,
 class annotations, icon references, title and accessibility text. Indented and
 box-drawing source forms share the same hierarchy model.
 

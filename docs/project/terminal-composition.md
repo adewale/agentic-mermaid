@@ -2,7 +2,7 @@
 
 The shared terminal compositor is the owned cell drawing used by every built-in
 terminal family. It supplies common terminal composition and encoding primitives; each
-family still chooses its layout. Its guarantees apply to native terminal
+family still chooses its layout. Its guarantees apply to built-in terminal
 artifacts, rather than to every rendering format or every possible layout.
 
 ## Scope and guarantees
@@ -15,7 +15,7 @@ artifacts, rather than to every rendering format or every possible layout.
 | SVG, PNG and graphical layout | Use their existing Scene and pixel adapters; terminal admission does not validate their geometry or semantic identities. |
 | Family placement and routing | Remain family-specific; composition checks admitted geometry but cannot make every requested arrangement feasible. |
 | String-only extension hooks | Keep text output support and report unavailable ownership instead of inventing geometry. |
-| Native C4 | C4-owned hierarchy and placement consume the shared card, frame, port, route and text primitives; see [C4](../design/families/c4.md). |
+| Built-in C4 | C4-owned hierarchy and placement consume the shared card, frame, port, route and text primitives; see [C4](../design/families/c4.md). |
 
 The represented-content-or-explicit-diagnostic contract does not promise that
 every label or route can be placed. Compound membership and complete
@@ -26,7 +26,7 @@ does not count as a successful rendering of the missing content.
 ## Drawing authority
 
 Every built-in terminal family constructs a `TerminalArtifact` containing its
-`TerminalDocument` and encoding policy. The paired native drawing function
+`TerminalDocument` and encoding policy. The paired built-in drawing function
 preserves the existing `FamilyDescriptor.renderAscii` string hook. A document contains positioned
 graphemes, their terminal cell widths, paint roles, element owners, complete
 text occurrences, surfaces, container bounds and relationship ports. Family
@@ -158,7 +158,7 @@ It does not search text or render a second version. Its region fields are:
   surfaces, continuations and repeated/disjoint occurrences.
 - `occludedCellSpans`: optional semantic route coverage behind opaque marks,
   excluded from visible owned cells.
-- `parentId`, `parentKind` and `members`: native hierarchy and explicit membership.
+- `parentId`, `parentKind` and `members`: the family's own hierarchy and explicit membership.
 - `annotationTarget: { id, kind }`: an attached State or Class note's target,
   independent of hierarchy. It grants no frame, membership or collision
   exemption and survives a refused connector. Certification reports an
@@ -178,11 +178,11 @@ Terminal generated identity allocation distinguishes semantic keys from
 preferred readable names, so derived terminal labels and relationships cannot
 alias each other.
 String-only extension hooks remain supported; metadata reports
-`TERMINAL_OWNERSHIP_UNAVAILABLE` instead of inventing regions. Wrapping a native
+`TERMINAL_OWNERSHIP_UNAVAILABLE` instead of inventing regions. Wrapping a built-in
 hook as a string-only function similarly makes no geometry claim. No config
 mutation or string-equality test connects a drawing to its output.
 
-Plain native output resolves terminal appearance without running optional
+Plain built-in output resolves terminal appearance without running optional
 graphical layout. Accessing `terminalStyle` or `receipt` evaluates and memoizes
 the same Scene connector evidence previously computed eagerly. A projection
 callback requests that evidence before drawing. Gantt's clock is an explicit
@@ -261,8 +261,8 @@ The independent route-verification policy remains
 
 | Work | Next deliverable |
 | --- | --- |
-| [#387: native C4](https://github.com/adewale/agentic-mermaid/issues/387) | Implemented in source through the existing registry; output-specific dispositions and evidence live in [C4](../design/families/c4.md). Publication is a separate release step. |
-| String-only extensions | Preserve explicit ownership-unavailable diagnostics; design an opt-in native artifact contract when a concrete extension consumer needs it. |
+| [#387: built-in C4](https://github.com/adewale/agentic-mermaid/issues/387) | Implemented in source through the existing registry; output-specific dispositions and evidence live in [C4](../design/families/c4.md). Publication is a separate release step. |
+| String-only extensions | Preserve explicit ownership-unavailable diagnostics; design an opt-in terminal artifact contract when a concrete extension consumer needs it. |
 
 The combined fixes for [#400](https://github.com/adewale/agentic-mermaid/issues/400),
 [#397](https://github.com/adewale/agentic-mermaid/issues/397) and
@@ -282,7 +282,7 @@ labels, Gantt axis/cursor ownership and one XY quantizer for ticks, baseline,
 bars and lines. Tests inspect emitted cells, owners and physical bounds as
 well as ordinary public output and reviewed goldens.
 
-The native C4 family uses the same card, compartment, frame, port and route
+The built-in C4 family uses the same card, compartment, frame, port and route
 primitives through the existing family registry. They also give
 terminal hit testing precise cells and let future accessibility or selection
 surfaces distinguish repeated text without new label-search heuristics.

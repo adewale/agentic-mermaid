@@ -80,8 +80,8 @@ patches. A new family should use them:
 - **Room for titles.** Every family draws the frontmatter `title:`.
   `withFrontmatterTitle` ([`src/mermaid-source.ts`](../../../src/mermaid-source.ts))
   hands it to the family, and `diagramTitleBand` / `diagramTitleMark`
-  ([`src/styles.ts`](../../../src/styles.ts)) give families without a native
-  title a band above the diagram. Canvases grow to hold titles, or wrap them,
+  ([`src/styles.ts`](../../../src/styles.ts)) give families without a title
+  of their own a band above the diagram. Canvases grow to hold titles, or wrap them,
   and group and namespace titles size or wrap their containers.
 - **Measurement that follows the style.** Layouts measure text with the
   style's font size, weight, letter spacing, and text transform, so a style

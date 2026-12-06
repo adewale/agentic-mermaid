@@ -43,7 +43,7 @@ Current scope covers:
 - service cards with accent rails
 - junction rings
 - architecture-specific arrow markers and semantic `data-*` hooks
-- native handcrafted icon paths plus the bounded offline curated registry in `src/architecture/icons.ts`; unknown names use an escaped fallback badge
+- built-in handcrafted icon paths plus the bounded offline curated registry in `src/architecture/icons.ts`; unknown names use an escaped fallback badge
 
 ## Align directives (upstream v11.16.0)
 
@@ -82,9 +82,9 @@ free axis. Whole-component gap repair keeps every member visible without
 breaking an intersecting row or column. Requests that force two distinct items
 to share both centers fail explicitly instead of silently losing an alignment.
 
-Backend selection includes the complete Architecture family geometry and its
-final alignment/header admission. Only an explicitly requested ELK fallback can
-replace a known Native candidate refusal; unexpected provider defects propagate.
+ELK placement includes the complete Architecture family geometry and its
+final alignment/header admission. The Native backend and its ELK fallback were
+removed on 2026-11-17; unexpected provider defects propagate.
 The terminal adapter preserves the same fixed-axis components within half a cell
 of integer-box parity. If text or marker clearance requires more room, bounded
 spacing reprojection happens before its single paint/certification pass. Existing
@@ -148,7 +148,7 @@ routes before output.
   without network, filesystem, dynamic import, or raw SVG. Inputs are bounded
   by `ARCHITECTURE_ICON_LIMITS` (`maxIcons: 32`, `maxNameBytes: 128`,
   `maxPathBytes: 4096`), paths-only, sanitized, deterministic, and attributed
-  in `THIRD_PARTY_NOTICES.md`. Native icon bytes remain unchanged.
+  in `THIRD_PARTY_NOTICES.md`. Built-in icon bytes remain unchanged.
 - **Spatial terminal output:** `src/ascii/architecture.ts` projects services,
   junctions, nested groups, side/boundary routes, and labels onto a
   grapheme/display-cell canvas. Unicode and 7-bit modes share topology and

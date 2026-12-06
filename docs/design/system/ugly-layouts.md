@@ -140,7 +140,7 @@ stay connected and meet their ports, and members stay inside their parent
 frames. Looks do not reach terminal output, so each diagram is certified once
 in ASCII and once in Unicode, without colour. Every issue of a proof that did
 not pass, failed or unverified, is a hard `terminal-uncertified` finding:
-every built-in family draws a native cell document the proof covers, so an
+every built-in family draws a cell document the proof covers, so an
 unverified one is a gap, not a backend the proof leaves out. The metadata
 render the glyph-grid check reads does not return a certification, so the
 audit takes it from the receipt render of the same source and options and

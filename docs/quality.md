@@ -147,7 +147,7 @@ These route comparisons apply to Flowchart and State, which retain the scored
 routes. Architecture uses the graph engine for placement and keeps its existing
 feasibility/title fallback before independently routing authored endpoint sides.
 The common positioning boundary also checks the final projection of every
-native family against the family rubric's hard geometry rules. Specialized
+built-in family against the family rubric's hard geometry rules. Specialized
 layouters get one attempt and fail explicitly; their identical layout is not
 repeated as a pretend fallback. Verification and quality reuse that retained
 projection rather than positioning or projecting the artifact again.

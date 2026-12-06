@@ -525,8 +525,8 @@ item = "word" | "number";
 
 Follow the tracks to read a grammar's sequence, alternatives, optional branches
 and repetition. Narrow with `asRailroad` and discover edits with
-`describeOps('railroad')`. Select the header for the authored notation: native
-Railroad, EBNF, ABNF and PEG are distinct source dialects. See [Railroad
+`describeOps('railroad')`. Select the header for the authored notation: Railroad's own
+notation, EBNF, ABNF and PEG are distinct source dialects. See [Railroad
 semantics and output](https://github.com/adewale/agentic-mermaid/blob/859e6882229dd0009725ada6332f8772731a4499/docs/design/families/railroad.md) for notation and expression
 constraints.
 
@@ -554,8 +554,8 @@ All built-in renderable families use the same public output paths:
 Terminal output uses the [shared terminal compositor](https://github.com/adewale/agentic-mermaid/blob/main/docs/project/terminal-composition.md)
 for owned cell geometry and encoding. SVG/PNG use their graphical pipeline.
 Shared entry points do not imply identical geometry, feature projections or
-layout feasibility. C4 has native connected terminal geometry. String-only
-extension output does not supply native terminal ownership.
+layout feasibility. C4 builds its own connected terminal geometry. String-only
+extension output does not supply terminal ownership.
 
 ```ts
 import { renderMermaidSVG, renderMermaidPNG, renderMermaidASCII } from 'agentic-mermaid/agent'

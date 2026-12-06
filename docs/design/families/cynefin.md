@@ -7,10 +7,10 @@ family hallmark: Items belong to the complex, complicated, clear, chaotic or con
 
 ## Semantics and editing
 
-The native body preserves ordered domain items, repeated item labels, transition
+The built-in body preserves ordered domain items, repeated item labels, transition
 endpoints and captions, plus title and accessibility text. An item is identified
 within its domain rather than deduplicated by label. Repeated domain declarations
-that would overwrite earlier items are refused by the native parser.
+that would overwrite earlier items are refused by our parser.
 
 Use `asCynefin` after parsing and `describeOps('cynefin')` for the current
 operation schema. Source without a complete typed spelling stays opaque.

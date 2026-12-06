@@ -31,7 +31,7 @@ anonymous identities, Ishikawa cause labels and Treemap quoted text.
 
 The #494 follow-up examines its 162 reduced reports and their 162 original
 witnesses. Readable aliases, Unicode whitespace, compact statements, comments,
-leading-dot numbers, native-only identifiers and empty containers are not
+leading-dot numbers, identifiers only our parser accepts and empty containers are not
 missing rendering features. Their intended readings are retained; no blanket
 warning is added merely because a fuzzer found another spelling. Class-header
 aliases and Quadrant statement separators were fixed separately in #505.
@@ -56,7 +56,7 @@ Journey, Mindmap, Ishikawa and Treemap share grammar escape interpretation. XML
 transport references expand inside classified fields, before formatting;
 protected grammar escapes expand afterward, once. This prevents an encoded
 separator from becoming a statement and distinguishes a source `&lt;` from an
-edit that literally supplies `&lt;`. Native SVG/terminal consumers use the
+edit that literally supplies `&lt;`. Our SVG/terminal consumers use the
 retained authored grammar view rather than decoding that field twice.
 Accessibility values retain the same distinction through body, metadata and
 SVG title/description emission. Treemap newlines retain their text separately
@@ -89,8 +89,8 @@ Mindmap serialization preserves the node's explicit Markdown syntax flag.
 HTML formatting tags do not imply Markdown syntax: converting them changed
 the body on reload and caused unrelated icon, class and accessibility edits
 to fail. HTML and Markdown siblings now retain their respective modes and
-literal stars through native rendering, export and typed edits. Mindmap
-accessibility remains a warned native extension because the pinned grammar
+literal stars through rendering, export and typed edits. Mindmap
+accessibility remains a warned reader extension because the pinned grammar
 has no accessibility production.
 
 Floating State notes retain main's independent annotation namespace, containing
@@ -115,9 +115,9 @@ successful local contact allocation is not a proof for every later route cell.
 Style construction follows each family's grammar and consumer. Flowchart
 class definitions protect value commas and separate a trailing backslash from
 the following declaration; its direct node/link styles have no equivalent
-comma consumer. Functional CSS remains native-readable but source-only when
+comma consumer. Functional CSS remains readable by our parser but source-only when
 Flowchart or Requirement cannot spell it losslessly. Their typed writes refuse
-unsupported values atomically, while native CSS validity stays independent.
+unsupported values atomically, while our reader's CSS validity stays independent.
 
 Class and State protect style payload delimiters with entity codes. The writer
 keeps exact RGB/HSL channel spelling, comma-valued fonts, quoted CSS strings and
@@ -142,7 +142,7 @@ The unit helper requires the development-only jsdom 26.1.0 dependency.
 
 Real sanitization exposed previously hidden reference assumptions: Pie titles
 normalize `<br/>` to `<br>`, Class annotation/label text can be removed or
-rewritten, and Flowchart labels can be erased. Native output retains authored
+rewritten, and Flowchart labels can be erased. Our output retains authored
 text where that behavior loses meaning. The Flowchart grammar property
 observes operands to real builder methods and still calls each original
 method, including its sanitizer; it is a grammar contract, not equality with
@@ -205,7 +205,7 @@ in owned `%% agentic-mermaid accTitle/accDescr: <JSON string>` comments. Each
 JSON string transports an authored grammar-text field, shielding global
 entities, XML and init-directive processing before its field decoder runs.
 The shared envelope classifies these as metadata rather than ordinary comments.
-Native edits, JSON reload and SVG retain the fields; captured YAML stays verbatim.
+Typed edits, JSON reload and SVG retain the fields; captured YAML stays verbatim.
 External Mermaid ignores this metadata while retaining the actual topology, so
 verify still reports the family's accessibility warning. Raw accessibility
 statements remain generous reads. Pin acceptance of an Ishikawa/Mindmap raw
@@ -322,7 +322,7 @@ separate owning tests.
 
 Requirement preserves whitespace between authored `stroke-dasharray` lengths.
 The pinned parser concatenates style tokens, changing a two-length `5 5`
-pattern into the single length `55`. The native reader also keeps meaningful
+pattern into the single length `55`. Our reader also keeps meaningful
 whitespace in font families instead of concatenating `Foo Bar` into `FooBar`.
 These sources remain drawable and source-preserved, with a portability warning;
 typed writes refuse them atomically. Functional CSS and comma-valued lists
@@ -411,7 +411,7 @@ A later `state A { … }` block adds its states to the one composite A, as Merma
 - **Regions.** A block reopening a composite split by `--` continues its last region. Mermaid draws the reopened states directly in A, beside its regions.
 - **Direction.** The first block that sets a `direction` sets A's. Mermaid also keeps the first block's, but ignores a direction set only in a later block, which ours draws. In a composite split by `--`, the later block's direction sets the region it continues, as a direction written after the last `--` does.
 
-Labels follow the rule for a composite mentioned outside its block: a label in a later block, or a description or alias before or between blocks, labels A, and several are joined into its label in source order and reported (`state_composite_description`), where Mermaid rejects them. A state reopened inside itself is still the author's duplicate identity, which native parsing refuses; the editable API preserves its source as opaque.
+Labels follow the rule for a composite mentioned outside its block: a label in a later block, or a description or alias before or between blocks, labels A, and several are joined into its label in source order and reported (`state_composite_description`), where Mermaid rejects them. A state reopened inside itself is still the author's duplicate identity, which our parser refuses; the editable API preserves its source as opaque.
 
 ### Floating State notes retain their authored content
 
@@ -466,7 +466,7 @@ Explicit zero starts and zero increments remain meaningful values, unlike pinned
 
 ### C4 retains distinct interactions and authored dynamic indices
 
-The five legacy C4 dialects share a native typed model. Every relationship
+The five legacy C4 dialects share one typed model. Every relationship
 occurrence survives, including repeated endpoint pairs, reciprocal interactions,
 self interactions and boundary endpoints. `Rel_Back` retains its authored pair
 separately from its effective arrow direction. `RelIndex` retains its explicit
@@ -680,7 +680,7 @@ identified below; this record does not excuse them as opaque preservation.
 | Flowchart `;` read by the entity prepass | **Keep reading and warn (`flowchart_entity_semicolon`).** | Implemented: Mermaid reads `#fff;` as an entity code, and drops the last `;` of a line where `style` or `classDef` precedes `:…#`, joining what follows to the statement. It rejects such lines (`linkStyle 0 stroke:#f00;` alone included) or reads them otherwise (`style A fill:#f00;B` styles A with `fill:#f00B` and draws no B). |
 | Flowchart subgraph with no `end` | **Keep reading and warn (`flowchart_unclosed_subgraph`).** | Implemented: a subgraph still open at the end of the source closes there and holds what follows it; the writer writes its `end`. Mermaid rejects the diagram. |
 | Flowchart `end` with no subgraph open | **Keep reading and warn (`flowchart_stray_end`).** | Implemented: the stray `end` is ignored, and a statement after it on its line (`end B --> C`) is read. Mermaid rejects both. |
-| Mindmap accessibility directives | **Read native metadata and warn (`mindmap_accessibility`); write owned native comments.** | Mermaid has no Mindmap accessibility production and can interpret raw directives as nodes. Typed output carries the title/description in JSON grammar-text comments which native consumers read and external Mermaid ignores. Diagram topology remains portable; external accessibility remains unsupported. |
+| Mindmap accessibility directives | **Read our metadata and warn (`mindmap_accessibility`); write our metadata comments.** | Mermaid has no Mindmap accessibility production and can interpret raw directives as nodes. Typed output carries the title/description in JSON grammar-text comments which our readers read and external Mermaid ignores. Diagram topology remains portable; external accessibility remains unsupported. |
 | An accTitle or accDescr without its colon | **Read it as the directive, without a warning.** | Every Mermaid grammar reads only `accTitle:` and `accDescr:` (or an `accDescr {` block). Without the colon, most families reject the line, State, ER and Timeline read its words as states, entities or an event, and Class drops them. Ours reads `accTitle Sales` as the accessible title in every family, and the writer adds the colon. The warning (`accessibility_colon`) was removed: 0 of 106,252 real-world diagrams use the construct. |
 | `accDescr {…}` blanks in Langium families | **Keep the text as written silently.** | Implemented: Mermaid's Langium-grammar families (Architecture, GitGraph, Packet, Pie, Radar, Treemap and the others under its `parser` package) collapse each run of blanks in a block description to one space; its Jison families (Flowchart, Sequence, …) keep the text as written, and so does ours in every family. |
 | Mindmap node text ending in whitespace | **Trim it silently.** | Implemented: Mermaid keeps the space in `root ` (header-line `mindmap root ` or a node line), so its id is `root `. Ours trims the text, as everywhere else, and writes `root`; the space draws nothing. |
@@ -690,7 +690,7 @@ identified below; this record does not excuse them as opaque preservation.
 | ER keyword spelled as an entity name | **Keep reading and warn (`er_keyword_name`); write the name quoted.** | Implemented: Mermaid's ER lexer reads `end`, `subgraph`, `style`, `class`, the cardinality words (`one`, `many`, `to`) and the parent marker `u-` before a name, so it rejects them bare. Ours reads the evident entity, warns, and quotes the name (and any name Mermaid would split, such as `2px`) on output, which Mermaid reads as that one name. A stray `end` after a misspelled `subgraph` therefore warns rather than drawing silently. |
 | ER names Mermaid's lexer splits | **Read the name whole; write it quoted.** | Implemented: Mermaid reads a bare name only as one UNICODE_TEXT token (letters of any script, digits, `_`, `-`, `*`, `.`) that no keyword, cardinality or leading number takes first. A name starting with a number is two names upstream (`1MANUFACTURER ||--|| ORDER` declares `1` and `MANUFACTURER`; `A ||--o{ 12f : x` is rejected). An alias and a subgraph id must be one such name, and each subgraph title word too (`CUSTOMER[Customer Account]`, `subgraph title1#`, `subgraph g [My (big) group]` are rejected). Ours reads each as written, without a warning, and writes the name, alias, subgraph id or title quoted, which Mermaid reads. A title of names and quoted names (`[a "b c"  d]`) keeps its quotes and blanks, where Mermaid joins the names one space apart. The warnings (`er_number_name`, `er_alias_text`, `er_subgraph_name`) and Mermaid's reading of such a title were removed: 0 of 106,252 real-world diagrams (2,285 ER) use these spellings. |
 | ER relationship spellings Mermaid rejects | **Read them; write Mermaid's spelling.** | Implemented: Mermaid takes an alias only on a declaration of its own (`A[x] ||--o{ B : r` is rejected); ours reads it as A's alias and writes it on A's declaration. Mermaid reads `|o` and `}o` only where a word ends, so `HOUSE ||--|oROOM` is rejected; ours reads the cardinality `|o` before `ROOM` and writes a space between them. Neither is reported: the warnings (`er_relation_alias`, `er_cardinality_space`) were removed, as 0 of 106,252 real-world diagrams use these spellings. |
-| ER style text Mermaid's style lexer rejects or discards | **Read and draw it, and construct a lossless entity spelling.** | Implemented: Mermaid's ER `style` and `classDef` lexer skips whitespace and rejects punctuation used by CSS functions and quoted font names. Ours retains those fields. The writer protects field whitespace, delimiters and literal Mermaid entity/marker text with decimal entities whose two-, five- or seven-digit widths cannot be CSS hex colors. Readers classify the property-list grammar before decoding the protected fields. The complete style statement determines its semicolon padding through both global prepass rules, including keyword-like target/class names. `{`, `\|`, `}` and `~` are constructible; the previous two-digit-only refusal was an artificial limit and is removed. Exact functional-color numbers, font names and dash spacing survive typed/native reload and the real pinned DB after Mermaid's marker/HTML resolution. The existing generous CSS-semicolon reading remains. Invalid XML characters, lone surrogates and control characters whose HTML numeric references change their value are refused atomically rather than substituted; ordinary TAB, CR/LF field data and Unicode whitespace have entity spellings. |
+| ER style text Mermaid's style lexer rejects or discards | **Read and draw it, and construct a lossless entity spelling.** | Implemented: Mermaid's ER `style` and `classDef` lexer skips whitespace and rejects punctuation used by CSS functions and quoted font names. Ours retains those fields. The writer protects field whitespace, delimiters and literal Mermaid entity/marker text with decimal entities whose two-, five- or seven-digit widths cannot be CSS hex colors. Readers classify the property-list grammar before decoding the protected fields. The complete style statement determines its semicolon padding through both global prepass rules, including keyword-like target/class names. `{`, `\|`, `}` and `~` are constructible; the previous two-digit-only refusal was an artificial limit and is removed. Exact functional-color numbers, font names and dash spacing survive typed reload, reload by our parser and the real pinned DB after Mermaid's marker/HTML resolution. The existing generous CSS-semicolon reading remains. Invalid XML characters, lone surrogates and control characters whose HTML numeric references change their value are refused atomically rather than substituted; ordinary TAB, CR/LF field data and Unicode whitespace have entity spellings. |
 | C4 statements sharing a line | **Keep reading and warn; write a line break.** | Implemented: pinned Mermaid C4 needs a line break after each statement and after a boundary's `{` (only `}` may share the line before it), and its comment rule takes the line break after a comment. Ours reads `System_Boundary(b, "B") { Person(a, "A") }`, juxtaposed statements and a statement followed by a comment and another line, and reports each (`c4_statements_on_one_line`), as it reports `;` separators (`c4_semicolon_separator`). The C4 writer writes a line break after each such statement and in place of each `;`; a comment sharing the line moves to a line of its own, and a statement split out after a boundary's `{` goes one level deeper. Statements with no warning keep their exact bytes. A placement hint the layout cannot honour is reported as `c4_layout_conflict`. |
 | C4 unquoted argument text | **Read it as written, without a warning.** | Mermaid's attribute lexer reads unquoted text up to the next comma, so after the last comma it takes the `)` too (a single space before `)` as well), and `$name=` takes only a quoted value: it rejects `Person(a, Ann Lee)`, `"Ann" )` and `$descr=Banker`, or reads on into the next statement. Ours reads them as written and keeps the authored bytes. The warning (`c4_unquoted_argument`) was removed: 0 of 106,252 real-world diagrams use the construct. |
 | C4 arguments whose quotes Mermaid pairs otherwise | **Read them as written, without a warning.** | Text glued to a quote, a quote inside unquoted text, a `$` not followed by `name="…"`, or an unclosed quote: Mermaid rejects the diagram or, where a later comma, quote or `=` lets it read on into later statements, reads it otherwise. Ours reads the argument text as written (`"Ann"x` is the label `"Ann"x`), draws it and keeps the authored bytes. The refusal (`c4_argument_quoting`) was removed: 0 of 106,252 real-world diagrams use the construct. |
@@ -789,9 +789,9 @@ accessibility text to conceal it.
 | --- | --- | --- |
 | BUG-34: Gantt task with trailing `%%` | **Keep the authored task duration; read and warn about the upstream quirk.** Do not copy a zero-length task caused by comment text entering upstream scheduling. | Implemented. `Task :a, 2024-01-01, 1d %% c` draws a one-day task and emits `gantt_inline_task_comment`; the writer separates `%% c` onto its own line and produces portable source. |
 | BUG-56: Class style comment | **Accept the source and classify the comment before CSS validation.** | Implemented: `classDef`/`style` paint drops a trailing `%%` comment before CSS validation, so `fill:#f00 %% c` draws red, and COMMENT_DROPPED reports the loss. Mermaid's style token keeps the comment in the value, CSS drops that declaration, and Mermaid draws the default; verify reports `class_style_comment`. |
-| BUG-56: Class `A()--B` | **Accept the native lollipop relationship.** | Fixed by merged PR #410: typed, rendered with authored endpoints, editable and portably serialized. The old rejection comparison is obsolete. |
-| BUG-56: `classDiagram-v2` | **Accept the supported-family header alias.** | Deferred reader/routing gap: upstream accepts it; ours classifies it as a preserved upstream family and refuses native rendering. Source survives; native support must not be claimed. |
-| BUG-56: Quadrant empty far-axis label | **Accept the explicit empty far label.** | Deferred reader gap: `x-axis a -->` is opaque and native rendering throws. Preserve source until implemented. |
+| BUG-56: Class `A()--B` | **Accept the lollipop relationship.** | Fixed by merged PR #410: typed, rendered with authored endpoints, editable and portably serialized. The old rejection comparison is obsolete. |
+| BUG-56: `classDiagram-v2` | **Accept the supported-family header alias.** | Deferred reader/routing gap: upstream accepts it; ours classifies it as a preserved upstream family and refuses built-in rendering. Source survives; native support must not be claimed. |
+| BUG-56: Quadrant empty far-axis label | **Accept the explicit empty far label.** | Deferred reader gap: `x-axis a -->` is opaque and our renderer throws. Preserve source until implemented. |
 | BUG-56: Quadrant semicolon-separated points | **Accept statement separators outside label quotes.** | Deferred reader gap: `A: [0.1, 0.2]; B: [0.3, 0.4]` is opaque and fails rendering. Do not implement this by splitting semicolons inside quoted labels. |
 | BUG-56: Architecture extra text and declaration spacing | **Accept the grammar's declaration components and spacing at the shared reader.** | Deferred reader gaps: `service a "text"[A]` and `service a (server) [A]` remain opaque and fail rendering. The 12.2 title-punctuation upgrade did not fix these forms. |
 
@@ -824,19 +824,19 @@ npm publication and hosted delivery remain separate.
 - Merged CONS-44 implementation is in
   [PR #416](https://github.com/adewale/agentic-mermaid/pull/416), with family-owned
   config diagnostic hooks and transport schemas projected from existing
-  contracts, including native C4's diagnostic hook. Its final-head checks are
+  contracts, including built-in C4's diagnostic hook. Its final-head checks are
   recorded in the PR. It was independent of CONS-46 and completion of these
   grammar dispositions.
 - Merged commit `31fb78d` supplies the strict-writer boundaries for BUG-54/58
   and Architecture ID/icon extensions. Quadrant keyword/semicolon labels receive
   grammar-aware quoting and portability warnings. Unsupported styles retain
-  source and native rendering with warnings; typed regeneration is refused.
+  source and rendering with warnings; typed regeneration is refused.
   Architecture extensions use the same source-preserving/refusal distinction.
   The owning agent tests check canonical output against pinned Mermaid and
   retained text/fields through edits. The old “Open” rows above remain dated
   baseline evidence, not current implementation status.
 - The Class header alias and Quadrant statement separators from BUG-56 now
-  use their native family readers. `classDiagram-v2` remains editable and
+  use their built-in family readers. `classDiagram-v2` remains editable and
   exports the canonical `classDiagram` header. Quadrant separates statements
   outside quoted labels and functional styles, including a separator after
   its header; titles keep their entire physical line. Pinned-Mermaid checks
@@ -944,10 +944,10 @@ pin. Invalid XML/control-character values remain outside the writable domain.
 The shipped Mermaid 12.2.0 / parser 2.0.1 rejects in-body Event Modeling
 `title`, `accTitle` and `accDescr`, although the pinned Langium source declares
 those productions. Agentic reads them and retains their meaning. Its writer
-uses one merged YAML title field and the existing native accessibility-comment
+uses one merged YAML title field and the existing accessibility-comment
 transport. Unrelated wrapper fields and comments survive title edits. Mermaid
 accepts that output but currently omits the YAML title from its Event Modeling
-SVG and ignores native accessibility comments; Agentic paints the title and
+SVG and ignores our accessibility comments; Agentic paints the title and
 exposes the accessibility envelope. Verification names the accessibility limit.
 
 Event Modeling data is literal content in both graphical and terminal outputs.
@@ -968,7 +968,7 @@ type rule pinned Mermaid's Event Modeling validator also states; no
 ### Follow-up to #494: generous reads and portable writes
 
 The #548–#552 repairs align direct source rendering with typed admission.
-Ishikawa header comments are classified by its native parser. Standalone
+Ishikawa header comments are classified by our parser. Standalone
 repeated Sankey headers are diagnosed and ignored outside quoted CSV records;
 header-looking lines inside a quoted field remain payload. Canonical exports
 write one header. Malformed CSV data rows still fail explicitly.
@@ -978,20 +978,20 @@ construction. Greedy direction tokens in identities or raw inline members
 have no lossless spelling and remain diagnosed source-only reads. Explicitly
 empty Class labels and quote-requiring
 Quadrant labels starting with a literal backtick have no supported lossless
-token in the pinned grammar. They retain native source rendering and a syntax
+token in the pinned grammar. They retain source rendering and a syntax
 diagnostic, with typed editing and synthesis refused. Absent Class labels,
 nonempty whitespace labels and writable bare Quadrant backticks remain distinct.
 
 Class and C4 can retain an explicitly empty accessibility description, although
 Mermaid 12.2.0 rejects its empty `accDescr` block. Verification names that
-reader extension. Writers carry the empty value in a native JSON metadata
+reader extension. Writers carry the empty value in a JSON metadata
 comment, which our readers restore and Mermaid ignores with its empty default.
 The non-empty mutation-input requirement is unchanged.
 
 Kanban labels and implicit identities can contain literal `%%{` text. Writers
 shield percent signs with entity codes in labels and IDs, and with YAML hex
 escapes in metadata strings, including nested records. The text survives both
-preprocessing and native round trips without becoming an init directive.
+preprocessing and our own round trips without becoming an init directive.
 
 Kanban metadata retains literal private-marker text such as `ﬂ°°35¶ß`,
 including nested keys and values and YAML-escaped spellings. Mermaid's global
@@ -1031,12 +1031,12 @@ C4 reads titles and accessibility fields inside boundaries as global metadata
 and warns that Mermaid requires them at document scope. Portable writes move
 them after the header while preserving containment. Mermaid's C4 grammar maps
 `accTitle` to its visible title rather than its accessibility-title field;
-native Agentic fields remain distinct. Syntactic portability does not remove
+Agentic Mermaid's fields remain distinct. Syntactic portability does not remove
 that upstream accessibility limitation.
 
 Sequence IDs such as `create)` can be declared in the participant-ID lexer
-state but collide with keyword tokens when used as message endpoints. Their
-native message reading remains available with `UNSUPPORTED_SYNTAX`; typed
+state but collide with keyword tokens when used as message endpoints. Our
+message reading remains available with `UNSUPPORTED_SYNTAX`; typed
 editing stays unavailable for those sources. A leading `loop)` already starts
 a block and retains the block-boundary error when no `end` follows. Longer
 ordinary IDs such as `created)` remain writable.
@@ -1052,7 +1052,7 @@ Class title, whose readers keep entity codes literal, so no escape exists;
 `<br>` in a Quadrant title or U+2028 in a Gantt title, which re-read as line
 breaks a single-line title cannot hold. A Sequence edit that removes the
 statement between two preserved segments leaves the one segment a re-read
-builds, and Event Modeling's native accessibility comments are read back
+builds, and Event Modeling's accessibility comments are read back
 decoded, as every other family's are.
 An accepted edit stores what its written source holds, so `am format` of
 that source is a byte-exact fixed point: edge whitespace a grammar drops on
@@ -1091,7 +1091,7 @@ Authored names of those shapes are still read, and verify still reports them.
 
 Starting from a diagram Mermaid 12.2.0 reads, an accepted typed edit writes
 source it reads. Where a field has a portable spelling the writer uses it;
-where none exists the edit is refused, field by field. Deliberate native
+where none exists the edit is refused, field by field. Deliberate Agentic Mermaid
 extensions stay writable and warned (State transition paint as `linkStyle`).
 
 - Class titles are written as the frontmatter `title:`. Mermaid's Class
@@ -1100,7 +1100,7 @@ extensions stay writable and warned (State transition paint as `linkStyle`).
   still read as the title, wins over a frontmatter title as when rendering,
   and verify reports it (`class_title`). A Class diagram with no class is the
   empty scaffold (`EMPTY_DIAGRAM`) whether or not it has a title.
-- Kanban accessibility is written as owned native comments, as Mindmap's is.
+- Kanban accessibility is written as metadata comments, as Mindmap's is.
   Mermaid's Kanban grammar has no accessibility statement: it draws
   `accTitle: …` as a column and rejects braces there. Authored statements are
   still read as metadata and reported (`kanban_accessibility`). A blank
@@ -1163,7 +1163,7 @@ as before.
 
 Mermaid 12.2.0 accepts multiline unquoted square, ellipse and trapezoid labels
 but strips `%%` and the rest of that label line. Agentic retains those
-characters in the native model, SVG and ASCII. The three original
+characters in its model, SVG and ASCII. The three original
 `agentflow-comments.spec.ts` assertions expecting that truncation remain
 intentional reader divergences.
 
@@ -1175,7 +1175,7 @@ remain comments, including any semicolons they contain.
 ### Cynefin retains authored self-transitions
 
 Mermaid 12.2.0 accepts Cynefin self-transitions but drops them from its database,
-including their labels. Agentic retains them in its native model, source maps,
+including their labels. Agentic retains them in its model, source maps,
 SVG, terminal output and checked edits. Each loop has its own routed contacts
 and caption. Canonical exports include the authored loop statements; Mermaid
 accepts that syntax and continues to discard those transitions on its readback.
@@ -1193,7 +1193,7 @@ use the same reserved namespace in layout and source maps.
 
 Reopening a pipeline retains its earlier members; redeclaring the same child
 updates that child without duplicating membership. Mermaid resets the member
-list on each opening. Native exports retain declaration order by reopening
+list on each opening. Our exports retain declaration order by reopening
 scopes when necessary. Mermaid accepts those writes but still exhibits its
 content losses. Dependencies use an unambiguous source name; checked edits
 refuse atomically when no such reference exists, including evolution of a

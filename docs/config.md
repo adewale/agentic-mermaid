@@ -24,7 +24,7 @@ The pinned selector also recognizes names such as `preinit` and repeated
 them into an init/wrap flag. Separated closing delimiters are read generously
 and diagnosed; canonical export emits contiguous `}%%`.
 
-Native effective config is separate from authored layers. Parsed diagrams retain
+Agentic Mermaid's effective config is separate from authored layers. Parsed diagrams retain
 raw YAML in `meta.wrapperSource` and each directive in `meta.initDirectives`;
 `parsed` retains an object's authored scope. When constructing explicit JSON
 config changes, omit `wrapperSource` to request synthesis from `meta.frontmatter`.

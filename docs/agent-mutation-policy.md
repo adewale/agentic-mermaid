@@ -15,7 +15,7 @@ So the rule is:
 
 > Structured mutation is allowed only for modeled syntax. Unknown or lossy syntax must stay source-level/opaque and round-trip through preserved source.
 
-This policy applies to **editing existing diagrams**. For a brand-new diagram, direct Mermaid source authoring is the native path: write source, parse it, verify it, then render or return it. Mutation is a preservation tool, not a required creation ritual.
+This policy applies to **editing existing diagrams**. For a brand-new diagram, direct Mermaid source authoring is the primary path: write source, parse it, verify it, then render or return it. Mutation is a preservation tool, not a required creation ritual.
 
 ## What "mutation exposure" means
 
@@ -69,7 +69,7 @@ rename or removal. A retained source must still match the supplied typed body.
 
 Timeline edits address section, period and event occurrences, so repeated labels
 remain distinct. Header comments and neighboring source survive these edits.
-Continuations retain their native period owner; a reorder that cannot preserve
+Continuations retain their period owner; a reorder that cannot preserve
 that ownership is refused.
 
 TreeView IDs are positional row addresses. After a structural edit, use the
@@ -98,13 +98,13 @@ inputs:
 - Class `remove_member`: remove an unambiguous member that owns one complete
   physical line, without comments or directives. The index follows authored
   member order, including annotations; selecting an annotation is refused.
-- Flowchart `set_label`: append a label override for an existing native node.
+- Flowchart `set_label`: append a label override for an existing parsed node.
 - Flowchart `rename_node`: replace owned lexical node identities in declarations,
   endpoints and group membership. Class assignments, styles, click/href
   dependencies and colliding group identities are refused.
 
 These edits retain bytes outside the owned edit ranges and compare the complete
-native read-back with the requested change before committing. Unsupported or
+read-back by our parser with the requested change before committing. Unsupported or
 ambiguous ownership, dependency changes and semantic mismatches reject the edit
 atomically. A repeated label with no semantic change retains the exact source,
 including its final newline spelling.
