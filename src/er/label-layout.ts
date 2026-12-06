@@ -50,7 +50,7 @@ export function erCandidateCaptionClear(diagram: PositionedErDiagram, index: num
 }
 
 /** Projection and drawing consume the same final coordinates. Programmatic
- * diagrams without a completed native layout can still use the search helper
+ * diagrams without a completed built-in layout can still use the search helper
  * with their actual style; final coordinates are not reusable proof objects. */
 export function retainedErRelationshipLabels(diagram: PositionedErDiagram): Map<PositionedErRelationship, Point> | undefined {
   const positions = new Map<PositionedErRelationship, Point>()

@@ -8,7 +8,7 @@ export function fallbackIconGlyph(icon: string): string {
   return (token[0] ?? '?').toUpperCase()
 }
 
-/** Native primitives and bundled paths do not paint fallback text. */
+/** Built-in icon primitives and bundled paths do not paint fallback text. */
 export function architectureIconFallbackBlock(icon: string | undefined, size: number): PixelTextBlock | undefined {
   if (!icon || resolveArchitectureIcon(icon) || ['cloud', 'database', 'disk', 'internet', 'server'].includes(normalizeIconName(icon))) return undefined
   return preparePixelText(fallbackIconGlyph(icon), { fontSize: Math.max(10, size * 0.56), fontWeight: 700 })

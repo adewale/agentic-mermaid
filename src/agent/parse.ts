@@ -126,11 +126,11 @@ function semanticFamilyLineSource(
   family: FamilyDescriptor | null,
 ): { readonly source: string; readonly authoredHeader: string } {
   let lineStart = Math.max(0, Math.min(source.length, familyLineBoundary))
-  // Native metadata is mutable envelope content, so it need not belong to
+  // Grammar metadata is mutable envelope content, so it need not belong to
   // the immutable wrapper. Select the header through the classified envelope,
   // including multiline config/trivia interleaved with those fields.
   const firstLine = /^[^\r\n]*/.exec(source.slice(lineStart))![0]
-  if (parseAccessibilityDirective([firstLine], 0)?.form === 'native') {
+  if (parseAccessibilityDirective([firstLine], 0)?.form === 'grammar') {
     const grammar = maskAccessibilityDirectivesForSourceMap(source, family)
       .replace(new RegExp(MERMAID_DIRECTIVE_REGEX.source, 'gm'), token => token.replace(/[^\r\n]/g, ' '))
     while (lineStart < source.length) {

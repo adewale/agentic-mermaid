@@ -928,7 +928,7 @@ export interface Accessibility {
 }
 
 export interface ValidDiagramMeta {
-  /** Native effective config view. Captured wrapper/init bytes own authored layers.
+  /** Our effective config view. Captured wrapper/init bytes own authored layers.
    * For explicit JSON config changes, omit wrapperSource when synthesizing. */
   frontmatter?: MermaidFrontmatterMap
   initDirectives: InitDirective[]
@@ -2173,7 +2173,7 @@ export interface RenderedLayoutGroup {
   outline?: 'none'
 }
 export interface RenderedLayout {
-  /** Bounded native paint evidence, included by debug layout projection. */
+  /** Bounded built-in paint evidence, included by debug layout projection. */
   paintCertification?: import('../scene/paint-certification.ts').PaintLayoutCertification
   version: 1
   /** Open family id so registered extensions can expose the same layout envelope. */

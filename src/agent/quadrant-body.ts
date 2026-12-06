@@ -58,7 +58,7 @@ function isCoord(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1
 }
 
-/** Preserve native styles, but admit only values with an exact 12.2 spelling. */
+/** Preserve authored styles, but admit only values with an exact 12.2 spelling. */
 function portableStyleProblem(style: QuadrantPointStyle | undefined): string | undefined {
   if (!style) return
   if (style.radius !== undefined && (!Number.isSafeInteger(style.radius) || style.radius < 0)) return 'radius requires a non-negative integer'
@@ -407,7 +407,7 @@ export function quadrantUnsupportedSyntaxWarnings(canonicalSource: string): Layo
       })
       for (const problem of quadrantWriteProblems(parsed)) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', ...problem, line: index + 1,
-        message: `${problem.message}. Pinned Mermaid rejects this; the source and native rendering are preserved, and typed editing is unavailable.`,
+        message: `${problem.message}. Pinned Mermaid rejects this; the source and rendering are preserved, and typed editing is unavailable.`,
       })
       for (const style of [...parsed.points.map(point => point.style), ...Object.values(parsed.classDefs)]) {
         if (style?.strokeWidth !== undefined && !portableStyleProblem(style) && !/^\d+px$/.test(style.strokeWidth)) warnings.push({

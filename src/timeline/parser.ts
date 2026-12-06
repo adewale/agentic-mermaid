@@ -20,7 +20,7 @@ import {
   unsupportedTimelineHeaderError,
 } from './parse-core.ts'
 
-/** Consumption ownership from the native reader. A section's same-line
+/** Consumption ownership from our reader. A section's same-line
  * continuation can still belong to a period in an earlier section. */
 export interface TimelineSourceStatement {
   kind: 'header' | 'title' | 'section' | 'period' | 'continuation'

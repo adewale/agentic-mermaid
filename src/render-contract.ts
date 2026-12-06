@@ -266,7 +266,7 @@ export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   layoutHints: { typeScript: '{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }', description: 'Relative ranks, sibling adjacency and short-edge preferences.', defaultLabel: 'unset', validationExpectation: 'contain integer ranks, node groups and edge IDs', schema: { type: 'object', additionalProperties: false, properties: { ranks: { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 10000 } }, adjacent: { type: 'array', items: { type: 'array', minItems: 2, items: { type: 'string' } } }, shortEdges: { type: 'array', items: { type: 'string' } } } }, terminal: 'not-applicable', terminalNote: 'not used by terminals', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'swimlane', 'agentflow'] },
   graphLayout: { typeScript: "{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement and bounded quality preferences. Native selection and backend fallback have been removed.', defaultLabel: '`elk`, no fallback', validationExpectation: 'be an ELK graph layout preference object; Native (agentic) is no longer supported', schema: closedObjectSchema({ ...GRAPH_LAYOUT_QUALITY_FIELDS, backend: { type: 'string', const: 'elk' }, fallback: { type: 'string', enum: ['none'] } }, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'selects pixel placement and optional graphical companion evidence, not terminal-cell placement', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
   mergeEdges: { typeScript: 'boolean', description: 'Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain.', defaultLabel: '`true`', validationExpectation: 'be a boolean', schema: booleanSchema('Allow optional post-layout fan-in/fan-out trunks; false does not guarantee disjoint routes.', true), terminal: 'not-applicable', terminalNote: 'terminal cells use their own routing', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'agentflow'] },
-  layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final native layout certificate.' }, terminal: 'consumed' },
+  layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final layout certificate.' }, terminal: 'consumed' },
   bg: { typeScript: 'string', description: 'Background color or CSS variable.', defaultLabel: '`#FFFFFF`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Background color or CSS variable.', '#FFFFFF'), terminal: 'consumed' },
   fg: { typeScript: 'string', description: 'Primary foreground and text color.', defaultLabel: '`#27272A`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Primary foreground and text color.', '#27272A'), terminal: 'consumed' },
   line: { typeScript: 'string', description: 'Connector and secondary-line color.', defaultLabel: 'derived', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Connector and secondary-line color.'), terminal: 'consumed' },
@@ -626,7 +626,7 @@ export interface RenderExecutionResolutionOptions {
   readonly textMeasurement?: TextMeasurementProfile
   /** Internal identity assertion carried by ParsedDiagram adapters. */
   readonly expectedFamilyId?: FamilyId
-  /** Internal source-bound custody from native parsing; public objects cannot forge it. */
+  /** Internal source-bound custody from our parser; public objects cannot forge it. */
   readonly parsedModelHandoff?: ParsedRenderModelHandoff
   /** Internal browser-lazy seam: one already-classified, already-loaded family. */
   readonly familyDescriptor?: FamilyDescriptor
@@ -1464,7 +1464,7 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
   if (key !== undefined && revision === styleRegistryRevision()) {
     const weight = (key.length + JSON.stringify(resolved).length) * 2 + 256
     if (weight <= PREPARED_OPTIONS_MAX_WEIGHT) {
-      // Native cloning owns the retained strings (including sliced parents)
+      // Built-in object cloning (structuredClone) owns the retained strings (including sliced parents)
       // without normalizing optional fields, shared aliases or signed zero.
       const retained = immutableSnapshot(structuredClone(resolved))
       preparedOptions.set(key, retained, weight)

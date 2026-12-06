@@ -19,7 +19,7 @@ import { c4SourceLine } from './projection.ts'
 import { c4BoundaryTitleAnchor } from './routing.ts'
 
 /** C4 cards and frames are typed Scene shapes. Shared graph lowering supplies
- * native routed connectors, marker resources, edge labels and title chrome. */
+ * built-in routed connectors, marker resources, edge labels and title chrome. */
 export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>): DrawingDocument<T> {
   const positioned = ctx.positioned, { body, config, identities } = positioned
   const style = resolveRenderStyle(ctx.resolved.renderOptions, undefined, ctx.resolved.styleFace)

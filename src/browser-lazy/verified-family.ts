@@ -12,7 +12,7 @@ export function deferredTerminalRenderer(loadModule: () => Promise<{ default: { 
   return directTerminalRenderer((context, model) => {
     if (!render) throw new DeferredDependencyError('Terminal renderer', load)
     const artifact = directTerminalArtifact(render, context, model)
-    if (!artifact) throw new Error('Built-in terminal renderer did not retain its native drawing')
+    if (!artifact) throw new Error('Built-in terminal renderer did not retain its direct drawing')
     return artifact
   })
 }

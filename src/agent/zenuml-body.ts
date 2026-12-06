@@ -31,7 +31,7 @@ export const ZENUML_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
     }
   },
   serialize: (body, meta) => {
-    if (body.kind !== 'zenuml') throw Error('Expected native ZenUML')
+    if (body.kind !== 'zenuml') throw Error('Expected a ZenUML body')
     return serializeZenUML(body, meta === undefined || meta.frontmatter?.title !== body.title)
   },
   extractLabels: source => {

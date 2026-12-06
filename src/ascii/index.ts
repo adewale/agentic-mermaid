@@ -252,13 +252,13 @@ export function executeTerminalRender(
       } catch (error) {
         const deferred = deferredDependency(error)
         if (deferred) throw deferred
-        // Optional pixel evidence must not become a native layout dependency.
+        // Optional pixel evidence must not become a terminal layout dependency.
         failed = true
       }
     }
     return projectedStyle = withTerminalConnectorScene(appearance, connectorScene, failed)
   }
-  // Preserve callback ordering. Native output otherwise needs only appearance;
+  // Preserve callback ordering. Direct terminal output otherwise needs only appearance;
   // full receipts evaluate the same
   // graphical evidence on first access and retain it for subsequent accesses.
   if (options.onProjectionDiagnostic) connectorStyle()

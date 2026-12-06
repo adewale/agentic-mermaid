@@ -473,7 +473,7 @@ function union(a: TerminalBounds, b: TerminalBounds): TerminalBounds {
 export class TerminalDocument {
   width: number
   height: number
-  /** A native title policy may deliberately suppress an otherwise valid title. */
+  /** A family's own title policy may deliberately suppress an otherwise valid title. */
   titleHandled = false
   readonly diagnostics: TerminalProjectionDiagnostic[] = []
   readonly metrics = { writes: 0, overlayVisits: 0, outputCells: 0 }
@@ -876,7 +876,7 @@ export class TerminalDocument {
     this.resize(port.x + 1, port.y + 1)
   }
 
-  /** Allocate from the native family model, never infer intent from ink. */
+  /** Allocate from the family model, never infer intent from ink. */
   expectMarkers(owner: TerminalOwner, end: TerminalPort['end'], markers: readonly TerminalMarker[], offset = 0): void {
     const port = this.ports.get(ownerKey(this.remember(owner)!))?.find(port => port.end === end)
     if (!port || port.markers) throw new TypeError(`Terminal endpoint ${owner.id}/${end} must have one allocated marker contract`)
@@ -931,7 +931,7 @@ export class TerminalDocument {
       }
       return found
     }
-    // Owned link summaries and labels are not surfaces. Explicit native card
+    // Owned link summaries and labels are not surfaces. Explicit card
     // allocation wins over inferred ink bounds, which may include annotations.
     for (const [x, y, cell] of this.entries()) {
       visit()
@@ -1991,7 +1991,7 @@ export class TerminalDocument {
     return (this.emittedText = lines.join('\n'))
   }
 
-  /** Retained native evidence. Iterables are consumed only by bounded final certification. */
+  /** Retained cell-document evidence. Iterables are consumed only by bounded final certification. */
   layoutEvidence() {
     const document = this
     return {

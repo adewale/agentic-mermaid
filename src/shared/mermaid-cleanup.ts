@@ -2,7 +2,7 @@ import { decodeXML } from 'entities'
 import { mermaidEntityPrepass } from './mermaid-entities.ts'
 
 export type MermaidCleanupView = 'text' | 'payloadText' | 'authoredPayloadText' | 'lineText' | 'upstreamText' | 'prepassedText'
-export type MermaidCleanupReason = 'line-ending' | 'xml-entity' | 'html-attribute-quotes' | 'style-semicolon' | 'native-accessibility'
+export type MermaidCleanupReason = 'line-ending' | 'xml-entity' | 'html-attribute-quotes' | 'style-semicolon' | 'grammar-accessibility'
 export type MermaidCleanupBias = 'start' | 'end'
 
 /** Locate a physical terminator while a source-preserving grammar scans the
@@ -235,14 +235,14 @@ function changeRecords(value: MappedText, view: MermaidCleanupView, lineStarts: 
 
 /** One shared receipt retains both authored provenance and Mermaid's cleanup
  * quirks. It does not eagerly decode #entity; codes into grammar delimiters. */
-export function cleanupMermaidSource(originalText: string, nativeFields: readonly Replacement[] = []): MermaidCleanup {
+export function cleanupMermaidSource(originalText: string, grammarFields: readonly Replacement[] = []): MermaidCleanup {
   const hasCarriageReturn = originalText.includes('\r')
   const hasXmlEntity = originalText.includes('&')
   const hasQuotedTag = originalText.includes('<') && originalText.includes('="') && originalText.includes('>')
   const hasStyleSemicolon = originalText.includes(';') && (originalText.includes('style') || originalText.includes('classDef'))
-  if (!nativeFields.length && !hasCarriageReturn && !hasXmlEntity && !hasQuotedTag && !hasStyleSemicolon) return identityCleanup(originalText)
+  if (!grammarFields.length && !hasCarriageReturn && !hasXmlEntity && !hasQuotedTag && !hasStyleSemicolon) return identityCleanup(originalText)
   const original: MappedText = { text: originalText, mappings: NO_MAPPINGS, changes: NO_PENDING_CHANGES }
-  const initial = transform(original, nativeFields, 'native-accessibility')
+  const initial = transform(original, grammarFields, 'grammar-accessibility')
   const normalized = normalizeLineEndings(initial)
   const xmlDecoded = hasXmlEntity
     ? transform(initial, matchedReplacements(initial.text, /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, decodeXML), 'xml-entity')

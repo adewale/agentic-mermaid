@@ -610,7 +610,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
   if (accessibilityProblem) wrapperWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_directive_text', message: accessibilityProblem })
   for (const directive of d.meta.initDirectives) if (/\}\s+%%\s*$/.test(directive.raw)) wrapperWarnings.push({
     code: 'UNSUPPORTED_SYNTAX', syntax: 'separated_directive_close',
-    message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Native reading repairs the separated close; canonical serialization emits }%%.',
+    message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
   if (cleanup) return [...wrapperWarnings, ...mermaidCleanupWarnings(cleanup)]
@@ -917,12 +917,12 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
   const familySourceWarnings =
     d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
-  // Native comment metadata is absent from canonical grammar lines. Diagnose
+  // Grammar comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.
   if (['block', 'sankey', 'mindmap', 'ishikawa'].includes(d.kind)
     && (d.meta.accessibility.title !== undefined || d.meta.accessibility.descr !== undefined)
     && !sourceWarnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === `${d.kind}_accessibility`)) {
-    sourceWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: `${d.kind}_accessibility`, message: `${d.kind} accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.` })
+    sourceWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: `${d.kind}_accessibility`, message: `${d.kind} accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.` })
   }
   const bareHeader = hasOnlyHeader(d, authored)
   // The header starts the body, on the line after the authored wrapper.

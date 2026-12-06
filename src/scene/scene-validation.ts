@@ -1,5 +1,5 @@
 /** Full public Scene document admission, including canonical external readback.
- * Incremental/native consumers use the same structural core without retaining
+ * Incremental/direct-drawing consumers use the same structural core without retaining
  * the external document producer and reader. */
 import { buildStyleBlock, svgOpenTag, type DiagramColors } from '../theme.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'

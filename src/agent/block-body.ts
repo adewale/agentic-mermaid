@@ -1,5 +1,5 @@
 export { BLOCK_OP_SCHEMAS, BLOCK_OP_KINDS } from '../block/ops.ts'
-import { appendNativeAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
@@ -94,7 +94,7 @@ const BLOCK_EDGE_MARKERS: readonly string[] = ['arrow_open', 'arrow_point', 'arr
 
 export function renderBlock(body: BlockBody): string {
   const lines = ['block']
-  appendNativeAccessibilityLines(lines, body)
+  appendGrammarAccessibilityLines(lines, body)
   const stack: { node: Block; depth: number; close?: boolean }[] = [{ node: body.root, depth: 0 }]
   while (stack.length) {
     const { node, depth, close } = stack.pop()!,
@@ -285,9 +285,9 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
   if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return []
   const normalized = normalizeMermaidSource(source)
   const warnings: LayoutWarning[] = []
-  if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
+  if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
   try {
     if (source.includes('%%{') && hasDirectiveLabel(parseBlockDiagram(normalized.familyLines))) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_directive_text', message: 'Block labels containing a directive opener are read literally. The writer protects their quoted payloads with entity codes for pinned Mermaid.' })
-  } catch { /* Native syntax failures are diagnosed by the render path. */ }
+  } catch { /* Grammar failures are diagnosed by the render path. */ }
   return warnings
 }

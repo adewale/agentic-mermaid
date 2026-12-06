@@ -558,7 +558,7 @@ export interface RenderOptions {
   graphLayout?: GraphLayoutOptions
   /** Optional graph post-layout fan-in/fan-out trunks (Flowchart, State, Usecase, Agentflow). Default: true. False skips bundling; solver overlaps may remain. */
   mergeEdges?: boolean
-  /** Require complete native layout evidence, or report explicit limitations. */
+  /** Require complete built-in layout evidence, or report explicit limitations. */
   layoutSafety?: 'report' | 'strict'
   /** Background color → CSS variable --bg. Default: '#FFFFFF' */
   bg?: string

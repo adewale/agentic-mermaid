@@ -6,12 +6,12 @@ import { sameSourceMeaning } from './source-mutation.ts'
 import type { VennBody, VennMutationOp } from '../venn/types.ts'
 import { parseVennDiagram, validateVenn, vennRegionId, vennRegionIdentities, vennStatementEnds } from '../venn/parser.ts'
 import { writeGrammarText, readGrammarText, readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
-import { appendNativeAccessibilityLines, accessibilityFields } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { mapObservedSource } from './source-map-spans.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { nativeAccessibilityText } from './accessibility-envelope.ts'
+import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import type { FamilyOperations } from './family-registry.ts'
 import { ok, err, type LayoutWarning, type MutationError, type Result, type VerifyOptions } from './types.ts'
 export { VENN_OP_SCHEMAS, VENN_OP_KINDS } from '../venn/ops.ts'
@@ -20,7 +20,7 @@ const quoted = (value: string): string => `"${writeGrammarText(value, '"[]%', un
 export function renderVenn(body: VennBody): string {
   validateVenn(body)
   const lines = ['venn-beta']
-  appendNativeAccessibilityLines(lines, body)
+  appendGrammarAccessibilityLines(lines, body)
   // The reader takes one pair of wrapping quotes as delimiters, so a title
   // it would unwrap is written inside one more pair and reads back whole.
   if (body.title !== undefined) {
@@ -100,10 +100,10 @@ export function mutateVenn(body: VennBody, op: VennMutationOp): Result<VennBody,
         next.title = op.title ?? undefined
         break
       case 'set_accessibility_title':
-        next.accessibilityTitle = op.title == null ? undefined : nativeAccessibilityText(op.title)
+        next.accessibilityTitle = op.title == null ? undefined : grammarAccessibilityText(op.title)
         break
       case 'set_accessibility_description':
-        next.accessibilityDescription = op.description == null ? undefined : nativeAccessibilityText(op.description)
+        next.accessibilityDescription = op.description == null ? undefined : grammarAccessibilityText(op.description)
         break
       default:
         return err({ code: 'INVALID_OP', message: unknownOpMessage('venn', op) })

@@ -18,7 +18,7 @@ import { visualWidth } from './width.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
 import { observeWork } from '../performance-observations.ts'
 
-/** Native cell-space C4 cards and compound frames. Neither coordinates nor
+/** Directly drawn cell-space C4 cards and compound frames. Neither coordinates nor
  * text lines are reconstructed from a pixel drawing or serialized SVG. */
 export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, targetWidth?: number, c4Config: C4ConfigInput = {}): TerminalArtifact {
   assertC4DiagramWork(body)

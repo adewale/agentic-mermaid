@@ -4,7 +4,7 @@ import { encodeMermaidEntities, toEntityMarkers } from './mermaid-entities.ts'
 import { projectStyleDeclarations, type StyleDeclaration } from './style-props.ts'
 
 /** Class/State delimiters are classified before entities become payload.
- * Native CSS's trailing semicolon on a complete hex paint remains a CSS
+ * CSS grammar's trailing semicolon on a complete hex paint remains a CSS
  * delimiter; writers protect literal entity text so this is unambiguous. */
 function classLikeStyleFields(source: string): string[] {
   const fields: string[] = []

@@ -153,7 +153,7 @@ export function authoredCssPaintDescription(allowNone: boolean): string {
  * style/XML injection or URL-fetching channel.
  */
 export function safeCssPaint(value: unknown): string | undefined {
-  // Native marks predominantly use these derived palette references. Their
+  // Built-in marks predominantly use these derived palette references. Their
   // closed grammar needs neither the color-function parser nor its retry.
   if (typeof value === 'string' && value.length <= 256 && SIMPLE_CUSTOM_PROPERTY_RE.test(value)) return value
   // A safe color function may contain a safe custom-property reference, e.g.

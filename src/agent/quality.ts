@@ -37,7 +37,7 @@ import { measureRenderedLabelConflicts, type LabelConflictCounts } from '../layo
 import { countOpposingRouteOverlaps, countParallelRouteOverlaps, routeClearanceFindings } from '../layout-rubric.ts'
 
 export interface QualityMetrics {
-  /** Evidence from the actual native paint projection, when this layout retains it. */
+  /** Evidence from the actual built-in paint projection, when this layout retains it. */
   paintCertification?: import('../scene/paint-certification.ts').PaintLayoutCertification
   edgeCrossings: number
   labelLegibility: number  // 0..1 — fraction of labels that fit
@@ -162,7 +162,7 @@ export const BOUND_PROVENANCE: Record<
 > = {
   paintCertification: {
     basis: 'derived', severity: 'primary',
-    note: 'Final native paint evidence reports visibility and bounded inspection separately from label fit.',
+    note: 'Final built-in paint evidence reports visibility and bounded inspection separately from label fit.',
   },
   edgeCrossings: {
     basis: 'evidence', severity: 'primary',
@@ -412,7 +412,7 @@ function spacingComparable(kind: RenderedLayout['kind'], a: RenderedLayoutNode, 
     // A bar and line at the same data coordinate deliberately occupy the same
     // plot space. Grouped bars deliberately touch within a category, and two
     // line series may coincide at that category. Keep within-series and
-    // cross-category clearance measurable while excluding those chart-native
+    // cross-category clearance measurable while excluding those chart-specific
     // arrangements from generic box-spacing penalties.
     if (left.type !== right.type) return left.point !== right.point
     return left.series === right.series || left.point !== right.point

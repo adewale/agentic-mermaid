@@ -133,7 +133,7 @@ export const MIX = {
 // Shiki theme extraction
 //
 // Extracts DiagramColors from a Shiki ThemeRegistrationResolved object.
-// This provides native compatibility with any VS Code / TextMate theme.
+// This provides out-of-the-box compatibility with any VS Code / TextMate theme.
 // ============================================================================
 
 /**

@@ -1,4 +1,4 @@
-import { appendNativeAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import type { Accessibility, DiagramBody, FamilyParsedBody, ValidDiagramMeta } from './types.ts'
 import type { FamilyOperations } from './family-registry.ts'
 import { getInstalledFamilyDescriptor } from './family-router.ts'
@@ -12,11 +12,11 @@ export function accessibilitySerializationProblem(source: string, statementEnds?
   if (!source.includes('%%{')) return undefined
   const lines = source.split(/\r?\n/)
   const value = scanAccessibilityDirectives(lines, statementEnds?.(lines)).accessibility
-  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains an init-directive opener. Source is preserved for native reading; remove the literal opener before typed editing or portable export.' : undefined
+  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains an init-directive opener. Source is preserved for our parser; remove the literal opener before typed editing or portable export.' : undefined
 }
 
 /** JSON-comment fields have no physical-line grammar restriction. */
-export function nativeAccessibilityText(value: string): string {
+export function grammarAccessibilityText(value: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new AccessibilityTextError('Accessibility metadata must be non-empty text')
   return value.trim()
 }
@@ -66,9 +66,9 @@ export function appendAccessibilityLines(lines: string[], value: { accessibility
   // independent of the non-empty mutation-input contract above.
   const description = value.accessibilityDescription.trim() ? accessibilityDescriptionText(value.accessibilityDescription) : ''
   if (!description) {
-    // Class and C4 have no empty accDescr production. A native comment retains the
+    // Class and C4 have no empty accDescr production. A grammar comment retains the
     // explicit empty value while external Mermaid keeps its empty default.
-    appendNativeAccessibilityLines(lines, { accessibilityDescription: '' })
+    appendGrammarAccessibilityLines(lines, { accessibilityDescription: '' })
     return
   }
   if (description && !description.includes('\n')) {
@@ -88,7 +88,7 @@ export function ensureAccessibilityLines(source: string, accessibility: Accessib
       .split(/\r?\n/)
       .find(line => line.trim() && !line.trimStart().startsWith('%%'))
       ?.trim() ?? ''
-  const native = /^(?:zenuml|eventmodeling|block(?:-beta)?|sankey(?:-beta)?|mindmap|ishikawa(?:-beta)?|kanban)(?:\s|$)/i.test(header)
+  const usesGrammarFields = /^(?:zenuml|eventmodeling|block(?:-beta)?|sankey(?:-beta)?|mindmap|ishikawa(?:-beta)?|kanban)(?:\s|$)/i.test(header)
   const present = new Set<string>()
   const physical = source.split(/\r?\n/)
   for (let index = 0; index < physical.length; index++) {
@@ -99,7 +99,7 @@ export function ensureAccessibilityLines(source: string, accessibility: Accessib
     }
   }
   const missing: string[] = []
-  const append = native ? appendNativeAccessibilityLines : appendAccessibilityLines
+  const append = usesGrammarFields ? appendGrammarAccessibilityLines : appendAccessibilityLines
   if (accessibility.title !== undefined && !present.has('title')) {
     append(missing, { accessibilityTitle: accessibility.title })
   }

@@ -285,7 +285,7 @@ export interface ConnectorMarkerPaintRegion {
   bounds?: Rectangle
 }
 
-/** Individual marker occurrences from the native connector authority. */
+/** Individual marker occurrences from the typed connector mark. */
 export function connectorMarkerPaintRegions(node: {
   route: Pick<ConnectorMark['route'], 'geometry' | 'closed' | 'contours'>
   stroke: Pick<ConnectorMark['stroke'], 'width'>
@@ -435,7 +435,7 @@ export function connectorInlineLabelVisualBounds(
  * reach left of their advance, and only lines that end with one in
  * `edges[1]` reach right of it (`undefined`: any glyph). `monospace`: the
  * same at 0.6em per character. `natural`: unfitted glyphs of printable ASCII,
- * Latin-1 and Latin Extended-A, as native shaping draws a line holding
+ * Latin-1 and Latin Extended-A, as viewer shaping draws a line holding
  * non-ASCII text. `below`: descent past 0.3em. */
 interface TextInkOverhang {
   readonly fitted: readonly [left: number, right: number]
@@ -483,7 +483,7 @@ function edgeReaches(edges: string | undefined, glyph: string | undefined): bool
 
 /** Horizontal and downward ink allowance for one text node, in px. A line is
  * fitted (textLength) when the writer draws it from its prepared block, it is
- * ASCII, and either it has its own fragments or no line needs native shaping. */
+ * ASCII, and either it has its own fragments or no line needs viewer shaping. */
 function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): { left: number; right: number; below: number } {
   const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
   const face = bundledTextFace(block.fontFamily ?? documentFont)

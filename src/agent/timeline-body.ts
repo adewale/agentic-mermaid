@@ -37,7 +37,7 @@ import { applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-m
  * Mirrors the legacy parser's accepted syntax (src/timeline/parser.ts).
  */
 function normalizeTimelineText(value: string): string {
-  // Match the native parser's trim-before-<br> order so authored boundary
+  // Match our parser's trim-before-<br> order so authored boundary
   // breaks survive, while canonicalizing mutation CRLF/CR before serialization.
   // A space beside a typed break is kept: the writer spells it `#32;`.
   return value.trim().replace(/\r\n?/g, '\n')
@@ -241,7 +241,7 @@ function timelineMeaning(body: Omit<TimelineBody, 'kind'>): unknown {
   }
 }
 
-/** Patch only source owned by the edited occurrence. The native reader gives
+/** Patch only source owned by the edited occurrence. Our reader gives
  * continuation ownership, including continuations after a section change. */
 function timelineSourceEdits(input: TimelineBody, next: TimelineBody, op: TimelineMutationOp): SourceEdit[] {
   const source = input.source!, lines = source.split(/\r?\n/), starts = [...sourceLineStarts(source)]

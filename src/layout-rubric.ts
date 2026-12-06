@@ -753,7 +753,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
       const m = e.labelBlock ?? graphTextBlock(e.label, style, 'edge')
       const allow = (m.height + 16) / 2 + 4
       // A self-loop's label legitimately sits BESIDE the small loop stub (ELK's
-      // native placement), so its CENTRE is a pill-width from the stub while its
+      // own placement), so its CENTRE is a pill-width from the stub while its
       // body touches it. Measure pill-to-route for self-loops; centre-to-route
       // for ordinary edges, where the label is meant to sit ON the line.
       const selfLoop = e.source === e.target

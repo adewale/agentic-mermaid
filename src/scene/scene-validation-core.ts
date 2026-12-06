@@ -751,7 +751,7 @@ export interface ValidationState {
   readonly diagnostics: MutableDiagnostic[]
   readonly external: boolean
   readonly aggregateBudgets: boolean
-  readonly native?: {
+  readonly direct?: {
     readonly artwork: Array<{ id: string; owner: SceneOwner; path: string }>
     readonly enclosures: Map<string, SceneOwner>
   }
@@ -867,7 +867,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
   if (record(value.identity) && typeof value.identity.id === 'string' && typeof value.identity.role === 'string') state.subjects.declare(value.identity.id, value.identity.role)
   if (record(value.owner) && typeof value.owner.id === 'string' && typeof value.owner.role === 'string') state.ownerReferences.push({ handle: state.subjects.handle(value.owner.id, value.owner.role), path: `${path}.owner` })
   validateChannels(value.channels, `${path}.channels`, state.diagnostics, state.external)
-  const serialized = !state.native || kind === 'document'
+  const serialized = !state.direct || kind === 'document'
     ? validateNodeSerialization(value as unknown as SceneNode, path, state)
     : undefined
   if (value.transform !== undefined) {
@@ -892,8 +892,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
 
   if (kind === 'shape') {
     if (value.identity === undefined && typeof value.role === 'string' && hasDomSvgIdentityRole(value.role as SceneRole)) {
-      if (state.native && typeof value.id === 'string' && record(value.owner) && typeof value.owner.id === 'string' && value.owner.role === value.role) {
-        state.native.artwork.push({ id: value.id, owner: { id: value.owner.id, role: value.role as SceneRole }, path: `${path}.identity` })
+      if (state.direct && typeof value.id === 'string' && record(value.owner) && typeof value.owner.id === 'string' && value.owner.role === value.role) {
+        state.direct.artwork.push({ id: value.id, owner: { id: value.owner.id, role: value.role as SceneRole }, path: `${path}.identity` })
       } else if (!enclosing || !record(value.owner) || value.role !== enclosing.role || value.owner.id !== enclosing.id || value.owner.role !== enclosing.role) {
         add(state.diagnostics, 'SCENE_FIDELITY', `${path}.identity`, 'owned artwork without DOM identity must be inside its matching semantic group')
       }
@@ -975,7 +975,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     return
   }
   if (kind === 'group') {
-    if (state.native && typeof value.role === 'string' && hasDomSvgIdentityRole(value.role as SceneRole)
+    if (state.direct && typeof value.role === 'string' && hasDomSvgIdentityRole(value.role as SceneRole)
       && record(value.identity) && typeof value.identity.id === 'string' && value.identity.role === value.role) {
       state.subjects.declare(value.identity.id, value.role, true)
     }
@@ -1022,7 +1022,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       else {
         if (value.markerResources.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many marker resources')
         for (let index = 0; index < Math.min(value.markerResources.length, MAX_SCENE_NODES); index++) {
-          if (state.native && state.markerIds.size >= MAX_SCENE_NODES) {
+          if (state.direct && state.markerIds.size >= MAX_SCENE_NODES) {
             add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many aggregate marker resources')
             return
           }
@@ -1055,7 +1055,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       else {
         if (value.gradientResources.length > LINEAR_GRADIENT_LIMITS.maxResources) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.gradientResources`, `contains more than ${LINEAR_GRADIENT_LIMITS.maxResources} gradient resources`)
         for (let index = 0; index < Math.min(value.gradientResources.length, LINEAR_GRADIENT_LIMITS.maxResources); index++) {
-          if (state.native && state.gradientIds.size >= LINEAR_GRADIENT_LIMITS.maxResources) {
+          if (state.direct && state.gradientIds.size >= LINEAR_GRADIENT_LIMITS.maxResources) {
             add(state.diagnostics, 'SCENE_BOUNDS', `${path}.gradientResources`, `contains more than ${LINEAR_GRADIENT_LIMITS.maxResources} aggregate gradient resources`)
             return
           }
@@ -1307,11 +1307,11 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
     }
   } else add(state.diagnostics, 'SCENE_MARKER', `${path}.markers`, 'must be a typed marker set')
-  // A native mark is transient: its source fields above were checked and
+  // A direct-drawing mark is transient: its source fields above were checked and
   // its derived payload never escapes admission. Only the exact registered
   // getter is trusted; full Scenes and explicit checks materialize it.
   if (!state.external && !state.crossChecks
-    && state.native && deferredTerminalProjectionInput(value) !== undefined) return
+    && state.direct && deferredTerminalProjectionInput(value) !== undefined) return
   if (record(value.terminalProjection)) {
     if (!['native', 'emulated', 'projected', 'lossy', 'unsupported'].includes(String(value.terminalProjection.realization))) {
       add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.terminalProjection.realization`, 'has an unknown realization')
@@ -1514,13 +1514,13 @@ export function createDirectSceneValidator(
 ): DirectSceneValidator {
   const diagnostics: MutableDiagnostic[] = []
   validateSceneHeader(header, false, diagnostics)
-  if (sceneValidationMode(header) === 'external') add(diagnostics, 'SCENE_DOCUMENT', 'scene.family', 'native admission requires a built-in family')
+  if (sceneValidationMode(header) === 'external') add(diagnostics, 'SCENE_DOCUMENT', 'scene.family', 'direct admission requires a built-in family')
   if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
-  const native = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
-  const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), native }
+  const direct = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
+  const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), direct }
   let result: SceneValidationResult | undefined
   const open = (): void => {
-    if (result) throw new Error('Native Scene validation has already finished')
+    if (result) throw new Error('Direct Scene validation has already finished')
     if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
   }
   const depth = (value: number): void => {
@@ -1535,7 +1535,7 @@ export function createDirectSceneValidator(
       open()
       depth(nesting)
       if (node.kind === 'group' && (!Array.isArray(node.children) || node.children.length !== 0)) {
-        add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'native groups must be shallow headers with separately submitted children')
+        add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'direct groups must be shallow headers with separately submitted children')
         throw sceneAdmissionError(diagnostics, true)
       }
       const path = `scene.parts[${state.nodeCount}]`
@@ -1551,12 +1551,12 @@ export function createDirectSceneValidator(
       open()
       boundedString(artworkId, 'scene.enclosure.id', diagnostics, { authored: true })
       boundedString(owner.id, 'scene.enclosure.owner.id', diagnostics, { authored: true })
-      const prior = native.enclosures.get(artworkId)
+      const prior = direct.enclosures.get(artworkId)
       if (prior && (prior.id !== owner.id || prior.role !== owner.role)) {
         add(diagnostics, 'SCENE_FIDELITY', 'scene.enclosure', 'artwork cannot have conflicting semantic enclosures')
-      } else if (native.enclosures.size >= MAX_SCENE_NODES) {
+      } else if (direct.enclosures.size >= MAX_SCENE_NODES) {
         add(diagnostics, 'SCENE_BOUNDS', 'scene.enclosure', 'contains too many semantic enclosure relations')
-      } else native.enclosures.set(artworkId, { id: owner.id, role: owner.role })
+      } else direct.enclosures.set(artworkId, { id: owner.id, role: owner.role })
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
     },
     serialization(svg) {
@@ -1569,8 +1569,8 @@ export function createDirectSceneValidator(
     finish() {
       if (result) return result
       validateAggregateReferences(state)
-      for (const artwork of native.artwork) {
-        const enclosing = native.enclosures.get(artwork.id)
+      for (const artwork of direct.artwork) {
+        const enclosing = direct.enclosures.get(artwork.id)
         if (!enclosing || enclosing.id !== artwork.owner.id || enclosing.role !== artwork.owner.role
           || !state.subjects.group(enclosing.id, enclosing.role)) {
           add(diagnostics, 'SCENE_FIDELITY', artwork.path, 'owned artwork without DOM identity must be inside its matching semantic group')
@@ -1655,7 +1655,7 @@ function validateSceneHeader(value: Record<string, unknown>, external: boolean, 
 }
 
 /** Shared document traversal. Only the full public Scene consumer supplies
- * external document/readback rules; native consumers cannot admit them. */
+ * external document/readback rules; direct-drawing consumers cannot admit them. */
 export interface ExternalSceneDocumentChecks {
   document(value: Record<string, unknown>, state: ValidationState, widthOk: boolean, heightOk: boolean): string | undefined
   canonical(scene: SceneDoc, diagnostics: SceneValidationDiagnostic[]): void

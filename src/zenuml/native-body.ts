@@ -1,5 +1,5 @@
 import { err, ok, type MutationError, type Result } from '../agent/types.ts'
-import { appendNativeAccessibilityLines } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines } from '../shared/accessibility-directives.ts'
 import { accessibilityDescriptionText, accessibilityTitleText } from '../agent/accessibility-envelope.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { unknownOpMessage } from '../agent/mutation-ops.ts'
@@ -85,7 +85,7 @@ export function serializeZenUML(body: ZenUMLBody, includeTitleWrapper = true): s
   validateZenUML(body)
   if (body.unsupportedSource !== undefined) return body.unsupportedSource
   const lines = ['zenuml']
-  appendNativeAccessibilityLines(lines, body)
+  appendGrammarAccessibilityLines(lines, body)
   if (body.title !== undefined && includeTitleWrapper) {
     if (/[\r\n]/.test(body.title)) {
       lines.unshift(`---\ntitle: ${JSON.stringify(body.title)}\n---`)

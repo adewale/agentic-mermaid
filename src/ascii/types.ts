@@ -131,7 +131,7 @@ export interface AsciiEdge {
   startMarker?: EdgeMarker
   /** Marker shape at end when hasArrowEnd=true. Defaults to 'arrow' if undefined. */
   endMarker?: EdgeMarker
-  /** Incompatible heads sharing a face need distinct native cell slots. */
+  /** Incompatible heads sharing a face need distinct cell slots. */
   startPort?: { index: number; count: number }
   endPort?: { index: number; count: number }
   /** Bundle this edge belongs to (if any). Set during bundling analysis. */
@@ -195,7 +195,7 @@ export interface AsciiSubgraph {
 
 /** Configuration for ASCII rendering. */
 export interface AsciiConfig {
-  /** Sanitized frontmatter title; family-native inline titles take precedence. */
+  /** Sanitized frontmatter title; family-grammar inline titles take precedence. */
   title?: string
   /** Resolved display-cell wrapping budget; never applied to Mermaid source. */
   maxWidth?: number

@@ -56,7 +56,7 @@ export interface QuadrantPointStyle {
   color?: string
   strokeColor?: string
   strokeWidth?: string
-  /** Native extension: unknown-but-safe `key: value` entries, verbatim in
+  /** Agentic Mermaid extension: unknown-but-safe `key: value` entries, verbatim in
    * source order. These stay inert and source-preserved; pinned Mermaid
    * rejects them, as verify's quadrant_style_property diagnostic explains. */
   extra?: string[]
@@ -138,7 +138,7 @@ export function parsePointStyleEntries(tail: string, subject = 'quadrant point s
         break
       }
       default: {
-        // Safe native extensions stay preserved and inert. The structured
+        // Safe Agentic Mermaid extensions stay preserved and inert. The structured
         // writer refuses them because pinned Mermaid rejects unknown keys.
         if (!SAFE_EXTRA_VALUE_RE.test(value)) return { ok: false, error: `style property "${key}" has unsupported characters: "${value}"` }
         style.extra = style.extra ?? []

@@ -10,7 +10,7 @@
 // Contract differences from the narrow structured families, kept on purpose:
 //   - parse ERRORS on bad syntax. Readable keyword vertex identities that
 //     cannot be serialized portably keep an opaque source-preserved body;
-//     native rendering still reads their authored identities.
+//     our rendering still reads their authored identities.
 //   - parse consumes the full canonical source (the legacy parser needs the
 //     header) and contributes a SourceMap via the buildSourceMap hook.
 // ============================================================================
@@ -78,7 +78,7 @@ interface SourceStatementSegment {
 const NONPORTABLE_NODE_ID = /^\d*(?:classDef|class|style|linkStyle|graph|flowchart|subgraph|end|interpolate)\b/
 
 // Property-name diagnostics belong to the lexer before value spellability is
-// considered. Native CSS reading remains generous; preserve unspellable source.
+// considered. CSS reading remains generous; preserve unspellable source.
 function portableStyle(props: Record<string, string>, classDefinition = false): boolean {
   checkedFlowchartStyleProps(props)
   return Object.values(props).every(value => flowchartStyleValueCanSerialize(value, classDefinition))
@@ -834,13 +834,13 @@ function renameFlowchartSource(source: string, op: Extract<FlowchartMutationOp, 
   return ok(plan)
 }
 
-/** Edit a label or fully owned identity, preserving both native graph frames. */
+/** Edit a label or fully owned identity, preserving both parser graph frames. */
 export function mutateFlowchartSource(source: string, op: FlowchartMutationOp): Result<readonly SourceEdit[], MutationError> {
   if (op.kind !== 'set_label' && op.kind !== 'rename_node') return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart edits support set_label and owned rename_node only' })
   try {
     const before = readFlowchartSourceViews(source)
     if (op.kind === 'rename_node') return renameFlowchartSource(source, op, before)
-    if (before.some(graph => !graph.nodes.has(op.target))) return err({ code: 'NODE_NOT_FOUND', message: `Source-preserving Flowchart label target "${op.target}" must name an existing native node in both source views` })
+    if (before.some(graph => !graph.nodes.has(op.target))) return err({ code: 'NODE_NOT_FOUND', message: `Source-preserving Flowchart label target "${op.target}" must name an existing parsed node in both source views` })
     const label = op.label.trim()
     if (before.every(graph => graph.nodes.get(op.target)!.label === label)) return ok([])
     const first = mutateFlowchart({ kind: 'flowchart', graph: before[0] }, op)
@@ -852,7 +852,7 @@ export function mutateFlowchartSource(source: string, op: FlowchartMutationOp): 
       if (index === 1 && before[1] === before[0] && after[1] === after[0]) continue
       const result = expected[index]!
       if (!result.ok) return result
-      if (!sameSourceMeaning(result.value.graph, after[index])) return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart label cannot be written without changing the requested value or another native graph field' })
+      if (!sameSourceMeaning(result.value.graph, after[index])) return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart label cannot be written without changing the requested value or another parsed graph field' })
     }
     return ok(edits)
   } catch (error) {

@@ -1633,7 +1633,7 @@ export function isMarkedClassRelationshipCandidate(line: string): boolean {
 
 /** An escaped *endpoint* on a marked link, as opposed to a backtick in its
  * label or quoted cardinality. Failed scanner parses must stay failed in both
- * the native parser and the agent reader. */
+ * our render parser and the agent reader. */
 export function isEscapedMarkedClassRelationshipCandidate(line: string): boolean {
   if (!line.includes('`')) return false
   const operator = findMarkerlessRelationshipOperator(line)

@@ -699,10 +699,10 @@ function applyArchitectureOp(body: ArchitectureBody, op: ArchitectureMutationOp)
 
 // ---- Verifier (FamilyDescriptor.verify hook) --------------------------------
 
-const NATIVE_ARCHITECTURE_ICONS = new Set(['cloud', 'database', 'disk', 'internet', 'server'])
+const BUILTIN_ARCHITECTURE_ICONS = new Set(['cloud', 'database', 'disk', 'internet', 'server'])
 
 function unknownArchitectureIcon(target: string, icon?: string): LayoutWarning | null {
-  return icon && !NATIVE_ARCHITECTURE_ICONS.has(icon.trim().toLowerCase()) && resolveArchitectureIcon(icon) === null
+  return icon && !BUILTIN_ARCHITECTURE_ICONS.has(icon.trim().toLowerCase()) && resolveArchitectureIcon(icon) === null
     ? { code: 'UNKNOWN_SHAPE', node: target, shape: `architecture-icon:${icon}` }
     : null
 }

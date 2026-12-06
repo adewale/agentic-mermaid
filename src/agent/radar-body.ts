@@ -383,7 +383,7 @@ function reorder(len: number, from: unknown, to: unknown, what: string): Result<
 // ---- Verifier (FamilyPlugin.verify hook) ------------------------------------
 
 /** Nonportable identities and conflicting accessibility statements keep their
- * native reading and source-preserved body, with a portability diagnostic. */
+ * our reading and source-preserved body, with a portability diagnostic. */
 export function radarUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
   const source = normalizeMermaidSource(canonicalSource)
   let chart: ReturnType<typeof parseRadarChart>

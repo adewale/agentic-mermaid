@@ -159,7 +159,7 @@ export function stableFamilyLabels(body: StableBody): ExtractedLabel[] {
   }
 }
 
-/** Locate native declarations and mutations, rather than searching every line
+/** Locate parsed declarations and mutations, rather than searching every line
  * for display labels (which need not be unique or appear verbatim in source). */
 function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapContext): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
@@ -363,7 +363,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     return map
   }
 
-  // These native parsers expose the exact consumed statement before each
+  // These parsers expose the exact consumed statement before each
   // record is appended, disambiguated by the actual append identity.
   let statement: ParserObservation | undefined
   withParserObservation(

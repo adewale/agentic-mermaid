@@ -90,7 +90,7 @@ export function zenUMLStatementEnds(lines: readonly string[]): readonly number[]
       while (offset < token.end) if (text[offset++] === '\n') line++
       for (let i = first; i < line; i++) ends[i] = line
     }
-  } catch { /* Malformed grammar is diagnosed by the native parser. */ }
+  } catch { /* Malformed grammar is diagnosed by our parser. */ }
   return ends
 }
 

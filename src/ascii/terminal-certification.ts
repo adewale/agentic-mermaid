@@ -46,7 +46,7 @@ export interface TerminalLayoutCertification {
     projectionsTruncated: boolean
   }>
   readonly issues: readonly TerminalLayoutCertificationIssue[]
-  /** Native representation choices are reported separately from cell-layout correctness. */
+  /** Terminal representation choices are reported separately from cell-layout correctness. */
   readonly projections: readonly Readonly<{ feature: string; message: string }>[]
   readonly limitations: readonly string[]
 }
@@ -58,9 +58,9 @@ export interface TerminalCertificationLimits {
 }
 const limitations = Object.freeze([
   'Checks cover the retained terminal cell projection and its emitted encoding, not pixel geometry, font ink or terminal emulator behavior.',
-  'Identity and membership checks use native declarations; they do not establish complete correspondence with every authored family model.',
+  'Identity and membership checks use the cell document declarations; they do not establish complete correspondence with every authored family model.',
   'Declared route bundles, perpendicular crossings and numeric marks may share cells; composition diagnostics distinguish rejected content from those intentional overlaps.',
-  'Directional owned-ink connectivity is checked only for explicitly connected native routes; other families retain endpoint and marker checks without a complete route proof.',
+  'Directional owned-ink connectivity is checked only for explicitly connected cell-document routes; other families retain endpoint and marker checks without a complete route proof.',
   'A passing cell contract does not certify aesthetic spacing, contrast or the legibility of a particular display.',
 ])
 const identityKeys = new WeakMap<Pick<TerminalOwner, 'id' | 'kind'>, string>()
@@ -120,7 +120,7 @@ function liveOwnedMask(document: TerminalDocument, owner: TerminalOwner, x: numb
   return cell.kind === 'stroke' ? ownMask : cell.kind === 'marker' ? (cell.marker?.direction === 'L' || cell.marker?.direction === 'R' ? 10 : cell.marker?.direction === 'T' || cell.marker?.direction === 'B' ? 5 : 0) : 0
 }
 
-/** Certify final native cells without rerendering, inferring boxes or lowering a pixel Scene. */
+/** Certify the final cell document without rerendering, inferring boxes or lowering a pixel Scene. */
 export function certifyTerminalLayout(document: TerminalDocument | undefined, output: string, colorMode: ColorMode, limits: TerminalCertificationLimits = TERMINAL_CERTIFICATION_LIMITS): TerminalLayoutCertification {
   for (const name of ['maxOperations', 'maxOutputCodeUnits', 'maxIssues'] as const) if (!Number.isSafeInteger(limits[name]) || limits[name] < 0 || limits[name] > TERMINAL_CERTIFICATION_LIMITS[name]) throw new RangeError(`Terminal certification ${name} must be within its bounded default.`)
   const coverage = { cells: 0, graphemes: 0, ownedCells: 0, unownedCells: 0, textAllocations: 0, textClusters: 0, identities: 0, ports: 0, markerContracts: 0 }
@@ -158,7 +158,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
     add('TERMINAL_CERTIFICATION_LIMIT', 'unverified', 'The final encoded output exceeds the bounded certification scan.')
   } else outputDigest = renderContractDigest(output)
   let bounds: TerminalLayoutCertification['bounds']
-  if (!document) add('TERMINAL_DOCUMENT_UNAVAILABLE', 'unverified', 'This renderer returned text without a retained native cell document.')
+  if (!document) add('TERMINAL_DOCUMENT_UNAVAILABLE', 'unverified', 'This renderer returned text without a retained cell document.')
   else if (!exhausted)
     try {
       if (document.hasTerminalPathWitnessState?.()) visit() // newly added witness iterator before evidence allocation
@@ -166,13 +166,13 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       bounds = Object.freeze({ width: evidence.width, height: evidence.height })
       const widths = evidence.emittedWidths
       if (!widths || evidence.emittedText === undefined || evidence.colorMode === undefined) {
-        add('TERMINAL_EMISSION_UNAVAILABLE', 'unverified', 'The native document has no current final serialization evidence.')
+        add('TERMINAL_EMISSION_UNAVAILABLE', 'unverified', 'The cell document has no current final serialization evidence.')
       } else {
         const secured = evidence.colorMode === 'html' ? secureTerminalHtmlOutput(evidence.emittedText) : evidence.emittedText
-        if (evidence.colorMode !== colorMode || secured !== output) add('TERMINAL_OUTPUT_MISMATCH', 'failed', "The returned bytes do not match this native document's final encoding.")
+        if (evidence.colorMode !== colorMode || secured !== output) add('TERMINAL_OUTPUT_MISMATCH', 'failed', "The returned bytes do not match this cell document's final encoding.")
         const plain = terminalOutputPlainText(output, colorMode)
         const lines = widths.length === 0 && plain === '' ? [] : plain.split('\n')
-        if (lines.length !== widths.length) add('TERMINAL_OUTPUT_ROWS', 'failed', 'The emitted row count differs from the native cell projection.')
+        if (lines.length !== widths.length) add('TERMINAL_OUTPUT_ROWS', 'failed', 'The emitted row count differs from the cell projection.')
         for (let y = 0; y < widths.length; y++) {
           visit()
           const width = widths[y]!
@@ -203,7 +203,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         visit()
         if (owner.parent) {
           const parent = owners.get(keyOf(owner.parent))
-          if (!parent) add('TERMINAL_PARENT_UNAVAILABLE', 'unverified', 'A native parent reference has no retained identity declaration.', owner.id)
+          if (!parent) add('TERMINAL_PARENT_UNAVAILABLE', 'unverified', 'A parent reference has no retained identity declaration.', owner.id)
           else if (
             parent.members &&
             !parent.members.some(member => {
@@ -211,31 +211,31 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
               return member === owner.id
             })
           )
-            add('TERMINAL_MEMBERSHIP_MISMATCH', 'failed', 'The declared native parent does not include its child in its explicit membership.', owner.id)
+            add('TERMINAL_MEMBERSHIP_MISMATCH', 'failed', 'The declared parent does not include its child in its explicit membership.', owner.id)
         }
         if (owner.annotationTarget) {
           visit()
-          if (!owners.has(keyOf(owner.annotationTarget))) add('TERMINAL_ANNOTATION_TARGET_UNAVAILABLE', 'unverified', 'A native annotation target reference has no retained identity declaration.', owner.id)
+          if (!owners.has(keyOf(owner.annotationTarget))) add('TERMINAL_ANNOTATION_TARGET_UNAVAILABLE', 'unverified', 'An annotation target reference has no retained identity declaration.', owner.id)
         }
         const members = new Set<string>()
         for (const member of owner.members ?? []) {
           visit()
-          if (members.has(member)) add('TERMINAL_MEMBERSHIP_DUPLICATE', 'failed', `Native member ${member} is declared more than once.`, owner.id)
+          if (members.has(member)) add('TERMINAL_MEMBERSHIP_DUPLICATE', 'failed', `Member ${member} is declared more than once.`, owner.id)
           members.add(member)
           const candidates = byId.get(member)
-          if (!candidates?.length) add('TERMINAL_MEMBER_UNAVAILABLE', 'unverified', `Native member ${member} has no retained identity declaration.`, owner.id)
+          if (!candidates?.length) add('TERMINAL_MEMBER_UNAVAILABLE', 'unverified', `Member ${member} has no retained identity declaration.`, owner.id)
           else if (
             candidates.every(child => {
               visit()
               return child.parent && keyOf(child.parent) !== keyOf(owner)
             })
           )
-            add('TERMINAL_MEMBERSHIP_MISMATCH', 'failed', `Native member ${member} declares a different parent.`, owner.id)
+            add('TERMINAL_MEMBERSHIP_MISMATCH', 'failed', `Member ${member} declares a different parent.`, owner.id)
         }
         for (const endpoint of [owner.from, owner.to])
           if (endpoint !== undefined) {
             visit()
-            if (!byId.has(endpoint)) add('TERMINAL_ENDPOINT_UNAVAILABLE', 'unverified', `Native endpoint ${endpoint} has no retained identity declaration.`, owner.id)
+            if (!byId.has(endpoint)) add('TERMINAL_ENDPOINT_UNAVAILABLE', 'unverified', `Endpoint ${endpoint} has no retained identity declaration.`, owner.id)
           }
       }
       const frames = new Map<string, { x: number; y: number; width: number; height: number }>()
@@ -329,7 +329,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
                           return keyOf(actual) === keyOf(owner)
                         })
                   )
-                    add('TERMINAL_TEXT_OWNER_CHANGED', 'failed', 'Measured text lost its native owner.', owner.id, x, y)
+                    add('TERMINAL_TEXT_OWNER_CHANGED', 'failed', 'Measured text lost its declared owner.', owner.id, x, y)
                 }
               }
               checkOwners(allocation.owners)
@@ -376,11 +376,11 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         visit()
         coverage.cells++
         const visible = cell.kind === 'text' || cell.glyph.trim().length !== 0
-        if (visible && widths && (y >= widths.length || x >= widths[y]!)) add('TERMINAL_CELL_OMITTED', 'failed', 'Visible native content lies outside the emitted cell extent.', cell.owners[0]?.id, x, y)
+        if (visible && widths && (y >= widths.length || x >= widths[y]!)) add('TERMINAL_CELL_OMITTED', 'failed', 'Visible document content lies outside the emitted cell extent.', cell.owners[0]?.id, x, y)
         if (cell.owners.length) coverage.ownedCells++
         else if (visible) {
           coverage.unownedCells++
-          add('TERMINAL_CELL_OWNER_UNAVAILABLE', 'unverified', 'A visible cell has no native semantic ownership.', undefined, x, y)
+          add('TERMINAL_CELL_OWNER_UNAVAILABLE', 'unverified', 'A visible cell has no declared semantic ownership.', undefined, x, y)
         }
         const directionalStroke = cell.kind === 'stroke' && (cell.stroke?.mask ?? terminalCellConnections(cell)) !== 0
         // A large shared cell whose owners all keep one direction set passes
@@ -444,7 +444,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           if (!owners.has(keyOf(owner))) add('TERMINAL_CELL_OWNER_UNKNOWN', 'failed', 'A final cell names an undeclared identity.', owner.id, x, y)
           if (owner.parent && (['group', 'cluster', 'subgraph'].includes(owner.parent.kind) || owner.kind === 'compartment')) {
             const frame = frames.get(keyOf(owner.parent))
-            if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'Owned content escapes its independently allocated native container frame.', owner.id, x, y)
+            if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'Owned content escapes its independently allocated container frame.', owner.id, x, y)
           }
         }
         if (!checked && cell.kind === 'stroke' && cell.owners.length && !terminalStrokeProvenanceMatches(cell, strokeUnion)) add('TERMINAL_STROKE_PROVENANCE_CHANGED', 'failed', 'Final stroke ink disagrees with its original owner contributions.', cell.owners[0]?.id, x, y)
@@ -481,9 +481,9 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         coverage.ports++
         connected.get(keyOf(owner))?.ports.push(port)
         if (port.markers) coverage.markerContracts++
-        else add('TERMINAL_MARKER_CONTRACT_UNAVAILABLE', 'unverified', 'An endpoint has no independent native marker expectation.', owner.id, port.x, port.y)
+        else add('TERMINAL_MARKER_CONTRACT_UNAVAILABLE', 'unverified', 'An endpoint has no independent marker expectation.', owner.id, port.x, port.y)
         const endpoint = port.end === 'start' ? owner.from : owner.to
-        if (endpoint !== undefined && endpoint !== port.nodeId) add('TERMINAL_PORT_ENDPOINT_MISMATCH', 'failed', 'The allocated port disagrees with the native endpoint identity.', owner.id, port.x, port.y)
+        if (endpoint !== undefined && endpoint !== port.nodeId) add('TERMINAL_PORT_ENDPOINT_MISMATCH', 'failed', 'The allocated port disagrees with the declared endpoint identity.', owner.id, port.x, port.y)
         if (!byId.has(port.nodeId)) add('TERMINAL_PORT_TARGET_UNAVAILABLE', 'unverified', 'A port target has no retained identity declaration.', owner.id, port.x, port.y)
         if (port.boundary) {
           const boundaryKey = keyOf(port.boundary),
@@ -660,7 +660,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         document.assertMarkers(visit)
       } catch (error) {
         if (error === budgetExceeded) throw error
-        add('TERMINAL_MARKER_CONTRACT_FAILED', 'failed', error instanceof Error ? error.message : 'Final native marker admission failed.')
+        add('TERMINAL_MARKER_CONTRACT_FAILED', 'failed', error instanceof Error ? error.message : 'Final marker admission failed.')
       }
       for (const diagnostic of document.diagnostics) {
         visit()
@@ -673,7 +673,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       }
     } catch (error) {
       if (error !== budgetExceeded) throw error
-      add('TERMINAL_CERTIFICATION_LIMIT', 'unverified', 'The final native cell inspection exhausted its operation budget.')
+      add('TERMINAL_CERTIFICATION_LIMIT', 'unverified', 'The final cell inspection exhausted its operation budget.')
     }
   return Object.freeze({
     version: 1,

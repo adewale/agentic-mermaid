@@ -530,7 +530,7 @@ export function drawArrow(
     arrowHeadEndCanvas = copyCanvas(graph.canvas)
   }
 
-  // Native ports, not a possibly one-cell first segment, own start attachment.
+  // Allocated ports, not a possibly one-cell first segment, own start attachment.
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
   if (edge.hasArrowStart) arrowHeadStartCanvas.marker(startPoint.x, startPoint.y, graphMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
 

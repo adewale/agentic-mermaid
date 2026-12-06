@@ -473,9 +473,9 @@ function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectur
 
 function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: number, icon: string, compact: boolean, id: string, owner: SceneOwner, fallbackBlock?: PixelTextBlock): T {
   const rawName = icon.trim().toLowerCase()
-  const native = !rawName.includes(':') && !rawName.includes('/')
+  const builtin = !rawName.includes(':') && !rawName.includes('/')
     && ['cloud', 'database', 'disk', 'internet', 'server'].includes(rawName)
-  const resolved = native ? null : resolveArchitectureIcon(icon)
+  const resolved = builtin ? null : resolveArchitectureIcon(icon)
   const metadata = resolved
     ? ` data-icon-source="${resolved.source}" data-icon-license="${resolved.license}"`
     : ''

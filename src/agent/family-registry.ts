@@ -385,7 +385,7 @@ export interface FamilyOperations {
   /** Optional: family-specific structured mutation. */
   mutate?: (body: DiagramBody, op: AnyMutationOp) => Result<DiagramBody, MutationError>
   /** Optional source-preserving edit. Retain bytes outside owned edit ranges and
-   * verify the complete native model against the requested semantic delta.
+   * verify the complete parser model against the requested semantic delta.
    * This does not grant canonical portability or structured-body admission. */
   mutateSource?: (source: string, op: AnyMutationOp) => Result<readonly import('./source-mutation.ts').SourceEdit[], MutationError>
   /** Optional: family-specific verify (Tier 1 + Tier 2). Returns warnings only.
@@ -408,12 +408,12 @@ export interface FamilyOperations {
    */
   projectPositioned?: (ctx: FamilyPositionedProjectionContext) => FamilyPositionedView
   /** Optional extension fallback for descriptors that cannot lower SceneDoc.
-   * Built-ins adapt one typed drawing program to Scene and native crisp output. */
+   * Built-ins adapt one typed drawing program to Scene and direct-drawing crisp output. */
   renderSvg?: (ctx: RenderContext<PositionedDiagram>) => string
   /**
    * Optional: family-specific SceneGraph lowering (SPEC §3.1). Produces the
    * semantic render-mark tree that style backends consume. Styled and extension output
-   * serialize through a registered backend; native crisp uses the same writers.
+   * serialize through a registered backend; direct crisp drawing uses the same writers.
    */
   lowerScene?: (ctx: RenderContext<PositionedDiagram>) => SceneDoc
   /** Optional: family-specific ASCII renderer. */
@@ -465,7 +465,7 @@ export interface FamilyDescriptor extends FamilyOperations {
   readonly collisionPriority: number
   /** Strict public-renderer detector over one normalized logical line. */
   readonly detect: (firstLineLower: string) => boolean
-  /** Agent parser detector for malformed-but-recognizable native headers. */
+  /** Agent parser detector for malformed-but-recognizable family headers. */
   readonly detectLoose?: (firstLineLower: string) => boolean
   readonly config?: FamilyConfigContract
   /** Family-scoped shared RenderOptions consumed by this implementation.
@@ -510,24 +510,24 @@ function builtinFamilyCapabilityEvidence(familyId: BuiltinFamilyId, mutation: bo
   ]
 }
 
-function nativeSceneRole(role: SceneRole, ...primitives: readonly CoreScenePrimitive[]): FamilySceneRolePrimitiveDeclaration {
+function sceneRoleDeclaration(role: SceneRole, ...primitives: readonly CoreScenePrimitive[]): FamilySceneRolePrimitiveDeclaration {
   return { role, primitives }
 }
 
 const SEQUENCE_SCENE_ROLES = [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('actor', 'container', 'shape'),
-      nativeSceneRole('lifeline', 'container', 'connector'),
-      nativeSceneRole('activation', 'container', 'shape'),
-      nativeSceneRole('message', 'container', 'connector'),
-      nativeSceneRole('block', 'container', 'connector', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('note', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('icon', 'container', 'shape', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('actor', 'container', 'shape'),
+      sceneRoleDeclaration('lifeline', 'container', 'connector'),
+      sceneRoleDeclaration('activation', 'container', 'shape'),
+      sceneRoleDeclaration('message', 'container', 'connector'),
+      sceneRoleDeclaration('block', 'container', 'connector', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('note', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('icon', 'container', 'shape', 'text'),
     ]
 
 const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
@@ -551,17 +551,17 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     semanticChannels: [],
     detect: familyDetection.detectsFlowchartFamily,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('edge', 'connector'),
-      nativeSceneRole('edge-label', 'container'),
-      nativeSceneRole('node', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('icon', 'container', 'shape', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
+      sceneRoleDeclaration('edge-label', 'container'),
+      sceneRoleDeclaration('node', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('icon', 'container', 'shape', 'text'),
     ],
     example: 'flowchart TD\n  A[Start] --> B{Ship?}\n  B -->|yes| C[Deploy]\n  B -->|no| D[Fix]',
     editorExample: `flowchart TD
@@ -617,17 +617,17 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsStateFamily,
     detectLoose: familyDetection.detectsStateFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('edge', 'connector'),
-      nativeSceneRole('edge-label', 'container'),
-      nativeSceneRole('node', 'container', 'shape'),
-      nativeSceneRole('note', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
+      sceneRoleDeclaration('edge-label', 'container'),
+      sceneRoleDeclaration('node', 'container', 'shape'),
+      sceneRoleDeclaration('note', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> [*] : approve',
     editorExample: `stateDiagram-v2
@@ -807,15 +807,15 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsTimelineFamily,
     detectLoose: familyDetection.detectsTimelineFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('chrome', 'document'),
-      nativeSceneRole('rail', 'shape'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('section', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('period', 'container', 'shape'),
-      nativeSceneRole('event', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('chrome', 'document'),
+      sceneRoleDeclaration('rail', 'shape'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('section', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('period', 'container', 'shape'),
+      sceneRoleDeclaration('event', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'timeline\n  title Roadmap\n  2025 : Alpha : Beta\n  2026 : GA',
     editorExample: `timeline
@@ -848,18 +848,18 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsClassFamily,
     detectLoose: familyDetection.detectsClassFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape', 'connector'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('class-box', 'container', 'shape'),
-      nativeSceneRole('member', 'text'),
-      nativeSceneRole('relationship', 'connector'),
-      nativeSceneRole('cardinality', 'text'),
-      nativeSceneRole('note', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape', 'connector'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('class-box', 'container', 'shape'),
+      sceneRoleDeclaration('member', 'text'),
+      sceneRoleDeclaration('relationship', 'connector'),
+      sceneRoleDeclaration('cardinality', 'text'),
+      sceneRoleDeclaration('note', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'classDiagram\n  class Account {\n    +id: string\n    +close() void\n  }\n  Account <|-- Savings\n  Account "1" o-- "*" Transaction : logs',
     editorExample: `classDiagram
@@ -897,17 +897,17 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsErFamily,
     detectLoose: familyDetection.detectsErFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'shape'),
-      nativeSceneRole('entity', 'container', 'shape'),
-      nativeSceneRole('attribute', 'container', 'text'),
-      nativeSceneRole('relationship', 'connector'),
-      nativeSceneRole('cardinality', 'container', 'shape'),
-      nativeSceneRole('label', 'container', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'shape'),
+      sceneRoleDeclaration('entity', 'container', 'shape'),
+      sceneRoleDeclaration('attribute', 'container', 'text'),
+      sceneRoleDeclaration('relationship', 'connector'),
+      sceneRoleDeclaration('cardinality', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'container', 'text'),
     ],
     example: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }',
     editorExample: `erDiagram
@@ -973,22 +973,22 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsJourneyFamily,
     detectLoose: familyDetection.detectsJourneyFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('series', 'connector'),
-      nativeSceneRole('grid', 'container', 'connector'),
-      nativeSceneRole('axis', 'text'),
-      nativeSceneRole('rail', 'connector'),
-      nativeSceneRole('legend', 'container', 'text'),
-      nativeSceneRole('actor', 'shape'),
-      nativeSceneRole('section', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('task', 'container', 'shape', 'data-mark'),
-      nativeSceneRole('marker-line', 'connector'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('score', 'container', 'shape', 'data-mark'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('series', 'connector'),
+      sceneRoleDeclaration('grid', 'container', 'connector'),
+      sceneRoleDeclaration('axis', 'text'),
+      sceneRoleDeclaration('rail', 'connector'),
+      sceneRoleDeclaration('legend', 'container', 'text'),
+      sceneRoleDeclaration('actor', 'shape'),
+      sceneRoleDeclaration('section', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('task', 'container', 'shape', 'data-mark'),
+      sceneRoleDeclaration('marker-line', 'connector'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('score', 'container', 'shape', 'data-mark'),
     ],
     example: 'journey\n  title Checkout\n  section Browse\n    Find product: 4: Shopper\n  section Buy\n    Pay: 3: Shopper',
     editorExample: `journey
@@ -1017,17 +1017,17 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsArchitectureFamily,
     detectLoose: familyDetection.detectsArchitectureFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'shape'),
-      nativeSceneRole('icon', 'container', 'shape', 'text'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('service', 'container', 'shape'),
-      nativeSceneRole('junction', 'container', 'shape'),
-      nativeSceneRole('edge', 'connector'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'shape'),
+      sceneRoleDeclaration('icon', 'container', 'shape', 'text'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('service', 'container', 'shape'),
+      sceneRoleDeclaration('junction', 'container', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
     ],
     example: 'architecture-beta\n  group backend(cloud)[Backend]\n  service api(server)[API] in backend\n  service db(database)[Database] in backend\n  service cache(disk)[Cache] in backend\n  api:R --> L:db\n  api:B -[reads]-> T:cache',
     editorExample: `architecture-beta
@@ -1055,17 +1055,17 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     semanticChannels: ['value', 'category'],
     detect: familyDetection.detectsXychartFamily,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('defs', 'document'),
-      nativeSceneRole('chrome', 'container', 'document', 'shape'),
-      nativeSceneRole('grid', 'shape'),
-      nativeSceneRole('bar', 'shape', 'data-mark'),
-      nativeSceneRole('series', 'connector'),
-      nativeSceneRole('point', 'shape', 'data-mark'),
-      nativeSceneRole('axis', 'text', 'shape'),
-      nativeSceneRole('legend', 'container', 'text', 'shape'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('defs', 'document'),
+      sceneRoleDeclaration('chrome', 'container', 'document', 'shape'),
+      sceneRoleDeclaration('grid', 'shape'),
+      sceneRoleDeclaration('bar', 'shape', 'data-mark'),
+      sceneRoleDeclaration('series', 'connector'),
+      sceneRoleDeclaration('point', 'shape', 'data-mark'),
+      sceneRoleDeclaration('axis', 'text', 'shape'),
+      sceneRoleDeclaration('legend', 'container', 'text', 'shape'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'xychart-beta\n  title "Revenue"\n  x-axis [Q1, Q2, Q3]\n  y-axis "USD" 0 --> 100\n  bar [45, 62, 80]',
     editorExample: `xychart
@@ -1090,7 +1090,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     config: { section: 'pie', keys: ['textPosition', 'donutHole', 'legendPosition', 'highlightSlice', 'useMaxWidth', 'useWidth'], noopKeys: ['useMaxWidth', 'useWidth'] },
     semanticChannels: ['value', 'category', 'emphasis'],
     detect: familyDetection.detectsPieFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document', 'shape', 'container'), nativeSceneRole('pie-slice', 'shape', 'data-mark'), nativeSceneRole('legend', 'text', 'shape', 'data-mark'), nativeSceneRole('title', 'text'), nativeSceneRole('label', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document', 'shape', 'container'), sceneRoleDeclaration('pie-slice', 'shape', 'data-mark'), sceneRoleDeclaration('legend', 'text', 'shape', 'data-mark'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('label', 'text')],
     example: 'pie title Plans\n  "Free" : 60\n  "Pro" : 30\n  "Enterprise" : 10',
     editorExample: `pie showData
   title Export requests by format
@@ -1142,14 +1142,14 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsQuadrantFamily,
     detectLoose: familyDetection.detectsQuadrantFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('chrome', 'document', 'shape', 'container'),
-      nativeSceneRole('plate', 'shape'),
-      nativeSceneRole('grid', 'shape'),
-      nativeSceneRole('point', 'shape'),
-      nativeSceneRole('axis', 'text'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('chrome', 'document', 'shape', 'container'),
+      sceneRoleDeclaration('plate', 'shape'),
+      sceneRoleDeclaration('grid', 'shape'),
+      sceneRoleDeclaration('point', 'shape'),
+      sceneRoleDeclaration('axis', 'text'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'quadrantChart\n  title Prioritize\n  x-axis Low Effort --> High Effort\n  y-axis Low Value --> High Value\n  Quick win: [0.2, 0.8]\n  Money pit: [0.8, 0.2]',
     editorExample: `quadrantChart
@@ -1185,18 +1185,18 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     detect: familyDetection.detectsGanttFamily,
     detectLoose: familyDetection.detectsGanttFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'container'),
-      nativeSceneRole('section', 'text', 'shape'),
-      nativeSceneRole('grid', 'shape'),
-      nativeSceneRole('axis', 'text'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('task', 'shape'),
-      nativeSceneRole('milestone', 'shape'),
-      nativeSceneRole('edge', 'connector'),
-      nativeSceneRole('marker-line', 'shape'),
-      nativeSceneRole('title', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'container'),
+      sceneRoleDeclaration('section', 'text', 'shape'),
+      sceneRoleDeclaration('grid', 'shape'),
+      sceneRoleDeclaration('axis', 'text'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('task', 'shape'),
+      sceneRoleDeclaration('milestone', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
+      sceneRoleDeclaration('marker-line', 'shape'),
+      sceneRoleDeclaration('title', 'text'),
     ],
     example: 'gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section Build\n  Implement :a1, 2026-01-05, 5d\n  Review :after a1, 2d',
     editorExample: `gantt
@@ -1227,7 +1227,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     semanticChannels: ['importance', 'category'],
     detect: familyDetection.detectsMindmapFamily,
     detectLoose: familyDetection.detectsMindmapFamilyLoose,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('title', 'text'), nativeSceneRole('chrome', 'document', 'shape'), nativeSceneRole('edge', 'connector'), nativeSceneRole('node', 'container'), nativeSceneRole('icon', 'container', 'shape', 'text'), nativeSceneRole('label', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('chrome', 'document', 'shape'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('node', 'container'), sceneRoleDeclaration('icon', 'container', 'shape', 'text'), sceneRoleDeclaration('label', 'text')],
     example: 'mindmap\n  root((Product))\n    Research\n      Interviews\n      Evidence\n    Delivery\n      Launch',
     editorExample: `mindmap
   root((Agent-native release))
@@ -1267,14 +1267,14 @@ interviews, benchmarks, and Unicode naïve café\`"]
     detect: familyDetection.detectsGitgraphFamily,
     detectLoose: familyDetection.detectsGitgraphFamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('group', 'container'),
-      nativeSceneRole('rail', 'shape'),
-      nativeSceneRole('edge', 'connector'),
-      nativeSceneRole('node', 'container'),
-      nativeSceneRole('label', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('group', 'container'),
+      sceneRoleDeclaration('rail', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
+      sceneRoleDeclaration('node', 'container'),
+      sceneRoleDeclaration('label', 'text'),
     ],
     example: 'gitGraph\n  commit id:"base"\n  branch feature\n  commit id:"work"\n  checkout main\n  commit id:"release"\n  merge feature id:"merge"',
     editorExample: `---
@@ -1319,7 +1319,7 @@ gitGraph LR:
     config: { section: 'radar', keys: ['width', 'height', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'axisScaleFactor', 'axisLabelFactor', 'curveTension', 'useMaxWidth', 'tickLabels', 'useWidth'], noopKeys: ['useWidth'] },
     semanticChannels: ['category'],
     detect: familyDetection.detectsRadarFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('grid', 'shape'), nativeSceneRole('pie-slice', 'shape'), nativeSceneRole('point', 'shape'), nativeSceneRole('axis', 'text'), nativeSceneRole('legend', 'shape', 'text'), nativeSceneRole('title', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('grid', 'shape'), sceneRoleDeclaration('pie-slice', 'shape'), sceneRoleDeclaration('point', 'shape'), sceneRoleDeclaration('axis', 'text'), sceneRoleDeclaration('legend', 'shape', 'text'), sceneRoleDeclaration('title', 'text')],
     example: 'radar-beta\n  title Skills\n  axis speed["Speed"], power["Power"], range["Range"]\n  curve now["Current"]{4, 3, 5}\n  curve goal["Target"]{5, 5, 4}\n  max 5',
     editorExample: `radar-beta
   title Model comparison
@@ -1346,7 +1346,7 @@ gitGraph LR:
     semanticChannels: ['value', 'category'],
     detect: familyDetection.detectsSankeyFamily,
     detectLoose: familyDetection.detectsSankeyFamilyLoose,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('defs', 'document'), nativeSceneRole('edge', 'connector'), nativeSceneRole('bar', 'shape', 'data-mark'), nativeSceneRole('label', 'text'), nativeSceneRole('title', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('defs', 'document'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('bar', 'shape', 'data-mark'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('title', 'text')],
     // Balanced by construction (Electricity grid: in 127.93 = out 71.24 + 56.69):
     // the example agents copy must clear the FLOW_IMBALANCE conservation lint.
     example: 'sankey-beta\n  Coal,Electricity grid,127.93\n  Electricity grid,Industry,71.24\n  Electricity grid,Losses,56.69',
@@ -1374,17 +1374,17 @@ gitGraph LR:
     detect: familyDetection.detectsC4Family,
     detectLoose: familyDetection.detectsC4FamilyLoose,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'),
-      nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'),
-      nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'),
-      nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('edge', 'connector'),
-      nativeSceneRole('edge-label', 'container'),
-      nativeSceneRole('node', 'container', 'shape'),
-      nativeSceneRole('label', 'text'),
-      nativeSceneRole('legend', 'container', 'shape', 'text'),
+      sceneRoleDeclaration('prelude', 'document'),
+      sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'),
+      sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'),
+      sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'),
+      sceneRoleDeclaration('edge-label', 'container'),
+      sceneRoleDeclaration('node', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('legend', 'container', 'shape', 'text'),
     ],
     example: 'C4Context\n  Person(user, "Customer")\n  System(api, "API", "Serves requests")\n  Rel(user, api, "Uses", "HTTPS")',
     editorExample: `C4Container
@@ -1422,7 +1422,7 @@ gitGraph LR:
     editorDiagramType: 'Railroad', editorLabel: 'Railroad grammars',
     editorDescription: 'Grammar sequences, choices, optional branches, repetition tracks and lookahead.', editorExampleId: 'railroad-basic', editorGlyph: 'RR',
     config: { section: 'railroad', keys: ['arcRadius', 'commentFill', 'commentStroke', 'commentTextColor', 'compactMode', 'fontFamily', 'fontSize', 'horizontalSeparation', 'lineColor', 'markerFill', 'markerRadius', 'nonTerminalFill', 'nonTerminalStroke', 'nonTerminalTextColor', 'padding', 'ruleNameColor', 'showMarkers', 'specialFill', 'specialStroke', 'strokeWidth', 'terminalFill', 'terminalStroke', 'terminalTextColor', 'verticalSeparation'], noopKeys: ['arcRadius', 'commentFill', 'commentStroke', 'commentTextColor', 'compactMode', 'fontFamily', 'fontSize', 'horizontalSeparation', 'lineColor', 'markerFill', 'markerRadius', 'nonTerminalFill', 'nonTerminalStroke', 'nonTerminalTextColor', 'padding', 'ruleNameColor', 'showMarkers', 'specialFill', 'specialStroke', 'strokeWidth', 'terminalFill', 'terminalStroke', 'terminalTextColor', 'verticalSeparation'] }, semanticChannels: [], detect: familyDetection.detectsRailroadFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('title', 'text'), nativeSceneRole('group', 'container', 'shape'), nativeSceneRole('node', 'shape'), nativeSceneRole('label', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('group', 'container', 'shape'), sceneRoleDeclaration('node', 'shape'), sceneRoleDeclaration('label', 'text')],
     example: 'railroad-beta\nentry = sequence(terminal("start"), optional(nonterminal("item")));',
     editorExample: 'railroad-ebnf-beta\nentry = "start", [item], {",", item};\nitem = "word" | "number";',
   },
@@ -1432,7 +1432,7 @@ gitGraph LR:
     editorLabel: 'Cynefin domains', editorDescription: 'Decision domains, retained items and directed domain transitions.',
     editorExampleId: 'cynefin-basic', editorGlyph: 'CY', config: { section: 'cynefin', keys: ['boundaryAmplitude', 'height', 'padding', 'seed', 'showDomainDescriptions', 'width'], noopKeys: ['boundaryAmplitude', 'height', 'padding', 'seed', 'showDomainDescriptions', 'width'] },
     semanticChannels: [], detect: familyDetection.detectsCynefinFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('title', 'text'), nativeSceneRole('defs', 'document', 'marker'), nativeSceneRole('group', 'shape'), nativeSceneRole('node', 'container'), nativeSceneRole('label', 'text'), nativeSceneRole('edge', 'connector')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('defs', 'document', 'marker'), sceneRoleDeclaration('group', 'shape'), sceneRoleDeclaration('node', 'container'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('edge', 'connector')],
     example: 'cynefin-beta\ncomplex\n  "Explore"\nclear\n  "Operate"\ncomplex --> clear: "Learn"',
     editorExample: 'cynefin-beta\ncomplex\n  "Explore"\ncomplicated\n  "Analyse"\nclear\n  "Operate"\nchaotic\n  "Stabilise"\nconfusion\n  "Investigate"\ncomplex --> clear: "Learn"',
   },
@@ -1443,7 +1443,7 @@ gitGraph LR:
     editorDescription: 'Agent roles, tool metadata, attachments and directed workflow connections.', editorExampleId: 'agentflow-basic', editorGlyph: 'AF',
     config: { section: 'agentflow', keys: ['diagramPadding', 'look', 'minNodeWidth', 'nodeSpacing', 'rankSpacing', 'theme', 'titleTopMargin', 'wrappingWidth'], noopKeys: ['diagramPadding', 'look', 'minNodeWidth', 'nodeSpacing', 'rankSpacing', 'theme', 'titleTopMargin', 'wrappingWidth'] },
     semanticChannels: [], detect: familyDetection.detectsAgentflowFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document', 'shape'), nativeSceneRole('title', 'text'), nativeSceneRole('node', 'container', 'shape'), nativeSceneRole('label', 'text'), nativeSceneRole('defs', 'document', 'marker'), nativeSceneRole('edge', 'connector'), nativeSceneRole('group', 'container', 'shape'), nativeSceneRole('group-header', 'text', 'shape'), nativeSceneRole('edge-label', 'container')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document', 'shape'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('defs', 'document', 'marker'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('group', 'container', 'shape'), sceneRoleDeclaration('group-header', 'text', 'shape'), sceneRoleDeclaration('edge-label', 'container')],
     example: 'agentflow-beta\n A[Plan]@{ shape: task }\n B[Search]@{ shape: tool }\n A --> B', editorExample: 'agentflow-beta\n A[Plan]@{ shape: task }\n B[Search]@{ shape: tool }\n A --> B',
   },
   {
@@ -1453,7 +1453,7 @@ gitGraph LR:
     editorDescription: 'Actors and use cases inside system boundaries with typed relationships.', editorExampleId: 'usecase-basic', editorGlyph: 'UC',
     config: { section: 'usecase', keys: ['actorFontFamily', 'actorFontSize', 'actorFontWeight', 'colorScheme', 'diagramPadding', 'look', 'minNodeWidth', 'nodeSpacing', 'rankSpacing', 'theme', 'usecaseFontFamily', 'usecaseFontSize', 'usecaseFontWeight', 'wrappingWidth'], noopKeys: ['actorFontFamily', 'actorFontSize', 'actorFontWeight', 'colorScheme', 'diagramPadding', 'look', 'minNodeWidth', 'nodeSpacing', 'rankSpacing', 'theme', 'usecaseFontFamily', 'usecaseFontSize', 'usecaseFontWeight', 'wrappingWidth'] },
     semanticChannels: ['category', 'emphasis'], detect: familyDetection.detectsUsecaseFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document', 'shape'), nativeSceneRole('title', 'text'), nativeSceneRole('node', 'container', 'shape'), nativeSceneRole('label', 'text'), nativeSceneRole('defs', 'document', 'marker'), nativeSceneRole('edge', 'connector'), nativeSceneRole('group', 'container', 'shape')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document', 'shape'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('defs', 'document', 'marker'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('group', 'container', 'shape')],
     example: 'usecase-beta\nactor Customer\nCheckout("Checkout")\nCustomer --> Checkout', editorExample: 'usecase-beta\nactor Customer\nCheckout("Checkout")\nCustomer --> Checkout',
   },
   {
@@ -1463,7 +1463,7 @@ gitGraph LR:
     editorDescription: 'Authored evolution and visibility coordinates, dependencies and pipelines.', editorExampleId: 'wardley-basic', editorGlyph: 'WM',
     config: { section: 'wardley', keys: [], noopKeys: [] },
     semanticChannels: [], detect: familyDetection.detectsWardleyFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('title', 'text'), nativeSceneRole('node', 'container', 'shape'), nativeSceneRole('label', 'text'), nativeSceneRole('defs', 'document', 'marker'), nativeSceneRole('edge', 'connector'), nativeSceneRole('group', 'shape'), nativeSceneRole('rail', 'connector')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('defs', 'document', 'marker'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('group', 'shape'), sceneRoleDeclaration('rail', 'connector')],
     example: 'wardley-beta\ncomponent API [0.8, 0.3]\ncomponent Database [0.3, 0.8]\nAPI -> Database', editorExample: 'wardley-beta\ncomponent API [0.8, 0.3]\ncomponent Database [0.3, 0.8]\nAPI -> Database',
   },
   {
@@ -1473,7 +1473,7 @@ gitGraph LR:
     editorDescription: 'Sets, intersections, exact values and region-owned text.', editorExampleId: 'venn-basic', editorGlyph: 'VN',
     config: { section: 'venn', keys: ['height', 'look', 'padding', 'theme', 'useDebugLayout', 'width'], noopKeys: ['height', 'look', 'padding', 'theme', 'useDebugLayout', 'width'] },
     semanticChannels: ['category'], detect: familyDetection.detectsVennFamily,
-    sceneRoles: [nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'), nativeSceneRole('title', 'text'), nativeSceneRole('node', 'container', 'shape'), nativeSceneRole('label', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('label', 'text')],
     example: 'venn-beta\nset A["Frontend"]:20\nset B["Backend"]:12\nunion A,B["Shared"]:3', editorExample: 'venn-beta\nset A["Frontend"]:20\nset B["Backend"]:12\nunion A,B["Shared"]:3',
   },
   {
@@ -1490,12 +1490,12 @@ gitGraph LR:
     config: { section: 'swimlane', keys: ['automaticLaneOrdering', 'ignoreCrossLaneEdges', 'layout', 'lineHops', 'look', 'optimizeRanksByCrossings', 'theme'] },
     semanticChannels: [], detect: familyDetection.detectsSwimlaneFamily,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'), nativeSceneRole('title', 'text'),
-      nativeSceneRole('defs', 'document', 'marker'), nativeSceneRole('chrome', 'document', 'shape'),
-      nativeSceneRole('group', 'container', 'shape'), nativeSceneRole('group-header', 'text', 'shape'),
-      nativeSceneRole('edge', 'connector'), nativeSceneRole('edge-label', 'container'),
-      nativeSceneRole('node', 'container', 'shape'), nativeSceneRole('label', 'text'),
-      nativeSceneRole('icon', 'container', 'shape', 'text'),
+      sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('title', 'text'),
+      sceneRoleDeclaration('defs', 'document', 'marker'), sceneRoleDeclaration('chrome', 'document', 'shape'),
+      sceneRoleDeclaration('group', 'container', 'shape'), sceneRoleDeclaration('group-header', 'text', 'shape'),
+      sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('edge-label', 'container'),
+      sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('label', 'text'),
+      sceneRoleDeclaration('icon', 'container', 'shape', 'text'),
     ],
     example: 'swimlane-beta LR\n  subgraph customer[Customer]\n    request[Place order]\n  end\n  subgraph team[Team]\n    fulfill[Fulfil order]\n  end\n  request --> fulfill',
     editorExample: 'swimlane-beta LR\n  subgraph customer[Customer]\n    request[Place order]\n    receive[Receive order]\n  end\n  subgraph team[Team]\n    check{In stock?}\n    fulfill[Fulfil order]\n  end\n  request --> check\n  check -->|Yes| fulfill\n  fulfill --> receive',
@@ -1509,8 +1509,8 @@ gitGraph LR:
     config: { section: 'treeView', keys: ['defaultIconPack', 'extensionIcons', 'filenameIcons', 'lineThickness', 'paddingX', 'paddingY', 'rowIndent', 'showIcons'], noopKeys: ['defaultIconPack', 'extensionIcons', 'filenameIcons', 'lineThickness', 'paddingX'] },
     semanticChannels: [], detect: familyDetection.detectsTreeviewFamily,
     sceneRoles: [
-      nativeSceneRole('prelude', 'document'), nativeSceneRole('chrome', 'document'),       nativeSceneRole('title', 'text'), nativeSceneRole('node', 'container', 'shape'),
-      nativeSceneRole('label', 'text'), nativeSceneRole('edge', 'connector'), nativeSceneRole('icon', 'shape', 'text'),
+      sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'),       sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('node', 'container', 'shape'),
+      sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('icon', 'shape', 'text'),
     ],
     example: 'treeView-beta\n  "src/"\n    "index.ts"\n    "parser.ts"',
     editorExample: 'treeView-beta\n  "project/"\n    "src/"\n      "index.ts"\n      "parser.ts"\n    "tests/"\n      "parser.test.ts"\n    "README.md"',

@@ -27,14 +27,14 @@ export interface ZenUMLRenderer {
 
 function captureOptions(input: ZenUMLRenderOptions, defaults: Readonly<RenderOptions> = {}, defaultTimeout = 30_000) {
   if (!input || (typeof input !== 'object' && typeof input !== 'function')) throw new TypeError('ZenUML render options must be an object.')
-  if ('backendURL' in input) throw new TypeError('backendURL belongs to createUpstreamZenUMLRenderer/renderUpstreamZenUMLSVG; native ZenUML needs no backend URL.')
+  if ('backendURL' in input) throw new TypeError('backendURL belongs to createUpstreamZenUMLRenderer/renderUpstreamZenUMLSVG; built-in ZenUML needs no backend URL.')
   // Reading accessors belongs to synchronous admission, after queue reservation.
   const { timeoutMs = defaultTimeout, ...options } = input
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new TypeError('timeoutMs must be positive and finite.')
   return { timeout: timeoutMs, options: captureRenderOptions({ ...defaults, ...options }) }
 }
 
-/** Native Zen sessions serialize rendering and retain no source/SVG results.
+/** Built-in ZenUML sessions serialize rendering and retain no source/SVG results.
  * Named defaults resolve at each request's synchronous admission boundary. */
 export function createZenUMLRenderer(options: ZenUMLOptions = {}): ZenUMLRenderer {
   const defaults = captureOptions(options)

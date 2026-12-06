@@ -28,7 +28,7 @@ export function renderSequenceTerminal(text: string, config: AsciiConfig, colorM
   return renderSequenceDiagramTerminal(diagram, config, colorMode, theme, seqConfig, targetWidth)
 }
 
-/** Native sequence-language adapters share cell layout without a text roundtrip. */
+/** Built-in sequence-language adapters share cell layout without a text roundtrip. */
 export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, seqConfig: ResolvedSequenceConfig = {}, targetWidth?: number): TerminalArtifact {
   targetWidth ??= config.targetWidth ?? config.maxWidth
   const diagram = input.title === undefined && config.title !== undefined ? { ...input, title: normalizeBrTags(config.title) } : input

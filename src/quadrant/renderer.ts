@@ -251,7 +251,7 @@ export function lowerQuadrantDrawing<T>(
     }
 
     if (interactive) {
-      // Hover target + native title + tooltip: pure interaction chrome. The
+      // Hover target + SVG title + tooltip: pure interaction chrome. The
       // tooltip carries the full label even when dense placement hid it.
       const tipText = `${point.label}: [${point.nx}, ${point.ny}]`
       const owner = { id: pointId, role: 'point' as const }

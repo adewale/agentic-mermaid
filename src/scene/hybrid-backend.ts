@@ -1,10 +1,10 @@
 // ============================================================================
 // HybridBackend (SPEC §3.2/§11 phase 4) — rough.js composition plus the
-// native marks rough.js does not provide: pressure-sensitive perfect-freehand
+// marks of its own that rough.js does not provide: pressure-sensitive perfect-freehand
 // ribbons (variable-width filled outlines from a jittered centerline) and
 // watercolor washes (translucent glaze + edge darkening, Curtis '97 in cheap
 // form). Everything else — role policy, halos, marker carriers, defs — is the
-// shared sketch walker from rough-backend.ts; geometries the native marks
+// shared sketch walker from rough-backend.ts; geometries its own marks
 // can't express (arbitrary paths) fall back to rough.js.
 //
 // Deterministic per the §8 substream contract: the centerline sampler and

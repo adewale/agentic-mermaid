@@ -359,7 +359,7 @@ function eventSourceWithoutComments(source: string, track: boolean): { text: str
   return { text: result, offsets, protectedSpans }
 }
 
-/** The envelope and native reader share the same lexical ownership ranges. */
+/** The envelope and grammar reader share the same lexical ownership ranges. */
 export function eventModelingStatementEnds(lines: readonly string[]): number[] {
   const source = lines.join('\n')
   try {

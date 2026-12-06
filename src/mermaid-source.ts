@@ -26,7 +26,7 @@ import {
 } from './shared/json-config-admission.ts'
 import {
   maskMermaidConfigForGrammar,
-  nativeAccessibilityTransportEdits,
+  grammarAccessibilityTransportEdits,
   parseAccessibilityDirective,
   scanAccessibilityDirectives,
   statementEndAt,
@@ -496,7 +496,7 @@ function withoutMermaidInitDirectives(text: string, removed?: (offset: number, l
   }) : text.replace(INIT_DIRECTIVE_REGEX, '')
 }
 
-/** The preserved native grammar payload and its exact authored boundaries.
+/** The preserved family grammar payload and its exact authored boundaries.
  * Sparse directive deletions compose with the shared cleanup receipt. The
  * optional deletion bias controls collapsed init boundaries independently of
  * XML/cleanup bias; the existing enclosing-range defaults remain unchanged. */
@@ -576,7 +576,7 @@ export function mermaidInitDirectiveConfig(raw: string): MermaidFrontmatterMap |
   return match ? (match[1] !== undefined || match[2] !== undefined ? directiveConfig(match[1] ?? match[2]) : /%%\{\s*wrap\s*\}/.test(match[0]) ? { wrap: true } : {}) : undefined
 }
 
-/** Raw layer before native flattening. Single scalar/array init payloads
+/** Raw layer before our config flattening. Single scalar/array init payloads
  * are no-ops; arrays can contribute on the multi-init assignment path.
  * Generous object reads remain repairable as canonical JSON. */
 export function mermaidInitDirectivePayload(raw: string): MermaidFrontmatterValue | undefined {
@@ -656,10 +656,10 @@ export function normalizeMermaidSource(
   view: 'authored' | 'render' = 'authored',
   resolveFamily?: RegisteredFamilyResolver,
 ): NormalizedMermaidSource {
-  // Native JSON before the header owns its encoded line breaks and directive
+  // Grammar JSON before the header owns its encoded line breaks and directive
   // lookalikes. Shield that envelope before discovering a transport-decoded
   // header; family statement scope is applied to the complete source below.
-  const discoveryFields = nativeAccessibilityEdits(text, null)
+  const discoveryFields = grammarAccessibilityEdits(text, null)
   const initialCleanup = cleanupMermaidSource(text, discoveryFields)
   // Detection is executable extension code. Capture its descriptor once, then
   // retain that same owner through cleanup, config and both grammar views.
@@ -667,16 +667,16 @@ export function normalizeMermaidSource(
   const family = resolveFamily
     ? resolveFamily(firstLine, 'loose')
     : detectInstalledFamilyDescriptorFromFirstLine(view === 'authored' ? decodeXML(firstLine) : firstLine, 'loose')
-  const nativeFields = nativeAccessibilityEdits(text, family)
-  const cleanup = discoveryFields.length > 0 || nativeFields.length > 0 ? cleanupMermaidSource(text, nativeFields) : initialCleanup
+  const grammarFields = grammarAccessibilityEdits(text, family)
+  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)
 }
 
-function nativeAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
+function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
   if (!text.includes('%% agentic-mermaid ')) return []
   const start = matchMermaidFrontmatter(text)?.source.length ?? 0
   const body = text.slice(start)
-  return nativeAccessibilityTransportEdits(body, installedFamilyStatementEnds(decodeXML(mermaidFirstLine(text)), maskMermaidConfigForGrammar(body).split(/\r\n?|\n/), family))
+  return grammarAccessibilityTransportEdits(body, installedFamilyStatementEnds(decodeXML(mermaidFirstLine(text)), maskMermaidConfigForGrammar(body).split(/\r\n?|\n/), family))
     .map(edit => ({ ...edit, start: start + edit.start, end: start + edit.end }))
 }
 
@@ -703,9 +703,9 @@ function normalizeSource(
   const accessibilityScan = scanAccessibilityDirectives(
     accessibilityLines,
     statementEnds,
-    // Ordinary fields already passed global XML cleanup; native JSON fields
+    // Ordinary fields already passed global XML cleanup; grammar JSON fields
     // own their transport references and decode them only after classification.
-    view === 'render' ? directive => (directive.form === 'native' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
+    view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
   )
   const envelope = sourceEnvelopeMetadata(semanticText, accessibilityScan.accessibility, family)
   const sharesAuthoredGrammar = semanticText === cleanup.lineText
@@ -847,9 +847,9 @@ function sourceEnvelopeMetadata(text: string, accessibility: MermaidSourceAccess
     if (directive?.index === 0 && directive[0].length > 0) { wrapperEnd += directive[0].length; continue }
     const lineEnd = rest.indexOf('\n')
     const line = lineEnd === -1 ? rest : rest.slice(0, lineEnd)
-    // Native accessibility comments are mutable envelope fields, not immutable
+    // Grammar accessibility comments are mutable envelope fields, not immutable
     // wrapper trivia. Keep them outside the verbatim prefix.
-    if (parseAccessibilityDirective([line], 0)?.form === 'native') break
+    if (parseAccessibilityDirective([line], 0)?.form === 'grammar') break
     // COMMENT_LINE_REGEX accepts a CR terminator while this span retains it.
     if (/^\s*$/.test(line) || COMMENT_LINE_REGEX.test(line)) {
       wrapperEnd += lineEnd === -1 ? rest.length : lineEnd + 1
@@ -871,7 +871,7 @@ export function preprocessMermaidSource(
   baseFrontmatter: MermaidFrontmatterMap = {},
   family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(decodeXML(mermaidFirstLine(text)), 'loose'),
 ): ProcessedMermaidSource {
-  const protectedFields = nativeAccessibilityEdits(text, family)
+  const protectedFields = grammarAccessibilityEdits(text, family)
   for (const edit of protectedFields.toReversed()) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end)
   const frontmatterMatch = matchMermaidFrontmatter(text)
   const yamlFrontmatter = frontmatterMatch ? canonicalizeFrontmatterMap(parseYamlDocument(frontmatterMatch.yaml)) : {}

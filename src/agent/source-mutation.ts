@@ -30,7 +30,7 @@ export function appendSourceStatement(source: string, statement: string): readon
   return [{ start: source.length, end: source.length, text: (/[\r\n]$/.test(source) ? '' : newline) + statement.replace(/\r?\n/g, newline) + newline }]
 }
 
-/** Compare complete native parser values, retaining Map and array order.
+/** Compare complete parser values, retaining Map and array order.
  * Optional record fields may be absent or explicitly undefined. */
 export function sameSourceMeaning(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true

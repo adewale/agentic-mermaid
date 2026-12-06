@@ -4,7 +4,7 @@ import { decodeXML } from 'entities'
 import { escapeAttr } from './multiline-utils.ts'
 
 /** Fallback for opaque family and extension SVG. Typed writers format their
- * own numeric fields before serialization, so ordinary native output skips
+ * own numeric fields before serialization, so ordinary built-in output skips
  * the lexical scan. Authored text and IDs are never numeric fields. */
 export function formatSvgNumbers(svg: string): string {
   if (!SVG_LONG_DECIMAL.test(svg)) return svg

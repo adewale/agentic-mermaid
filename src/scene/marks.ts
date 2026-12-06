@@ -675,7 +675,7 @@ export function pathArtwork(fields: PathArtworkFields): GroupMark {
   return drawPathArtwork({ shape, group }, fields)
 }
 
-/** Share icon lowering with the immediate native writer. */
+/** Share icon lowering with the immediate direct-drawing writer. */
 export function drawPathArtwork<T, G>(factory: {
   shape(fields: Parameters<typeof shape>[0]): T
   group(fields: Omit<Parameters<typeof group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): G

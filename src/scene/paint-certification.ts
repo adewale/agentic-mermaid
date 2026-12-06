@@ -464,7 +464,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   // its full stroke, before allowing a partial owned border contact.
   if (attached) contactWitness = witnesses?.find(witness => work() && outside(geometry, surface.borderWidth ?? 0, shapePaint, true, surface.bounds, witness))
   contactAllowed = contactWitness !== undefined
-  // Native cylinders emit a bare body first, then its left/right side lines.
+  // Directly drawn cylinders emit a bare body first, then its left/right side lines.
   // Other child orders retain uncertainty. Every cap/extra piece stays checked.
   if (contactAllowed && localAnchor && geometry.kind === 'compound'
     && inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])) {
@@ -618,7 +618,7 @@ interface MarkerPieceSource {
 }
 
 export interface MarkerPolygonProof {
-  /** Exact resource and pose after native line/polyline numeric serialization. */
+  /** Exact resource and pose after the SVG writer's line/polyline numeric serialization. */
   readonly repaint: { readonly resource: string; readonly anchor: ScenePoint; readonly geometry: 'polygon' | 'polyline' }
   readonly hull: readonly ScenePoint[]
   readonly strokeWitnesses: readonly ScenePoint[]
@@ -1036,7 +1036,7 @@ const CARD_ROLES = new Set(['node', 'service', 'class-box', 'entity'])
 const ENDPOINT_ROLES = new Set([...CARD_ROLES, 'group', 'note', 'actor', 'junction'])
 
 /** One linear envelope pass, at most one viewport repair, then final checking.
- * The certificate covers retained native geometry, not every antialiased pixel
+ * The certificate covers retained built-in geometry, not every antialiased pixel
  * or arbitrary CSS/backend changes. It never treats path-hull overlap as proof.
  */
 export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
@@ -1045,7 +1045,7 @@ export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLay
 
 export type DirectPaintHeader = Pick<SceneDoc, 'family' | 'width' | 'height' | 'colors'>
 
-/** Certify a native drawing's flat paint evidence without constructing a Scene. */
+/** Certify a direct drawing's flat paint evidence without constructing a Scene. */
 export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
@@ -1064,7 +1064,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   }
   let x0 = 0, y0 = 0, x1 = scene.width, y1 = scene.height, conditional = 0
   for (const primitive of inspection.primitives) {
-    if (!emissionWork && hasDirectEmissionOccurrence(primitive)) outputScope('Native paint occurrences have no bound emission context')
+    if (!emissionWork && hasDirectEmissionOccurrence(primitive)) outputScope('Direct paint occurrences have no bound emission context')
     if (primitive.visibility === 'conditional') { conditional++; continue }
     if (primitive.coverage === 'unmeasured') unmeasuredPaint(primitive.id, primitive.reason ?? 'Paint geometry is unavailable')
     if (primitive.text && primitive.coverage !== 'non-painting' && primitive.text.measurement !== 'prepared') issue({ code: 'UNPREPARED_TEXT', id: primitive.id, message: 'Text was not retained from layout preparation' })
@@ -1072,7 +1072,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
   }
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
-  if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no native final-paint proof')
+  if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   x0 = Math.min(0, x0 + ARITHMETIC_NOISE); y0 = Math.min(0, y0 + ARITHMETIC_NOISE)
   x1 = Math.max(scene.width, x1 - ARITHMETIC_NOISE); y1 = Math.max(scene.height, y1 - ARITHMETIC_NOISE)
   const repaired = x0 < 0 || y0 < 0 || x1 > scene.width || y1 > scene.height
