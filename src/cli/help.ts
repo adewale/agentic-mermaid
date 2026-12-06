@@ -26,8 +26,8 @@ Flags:
   --ascii                For render-markdown: ASCII instead of SVG
   --op <JSON>            For mutate: one MutationOp
   --ops <JSON|file>      For mutate: JSON array of MutationOps
-  --preserve-source      For mutate: keep untouched authored lines; write only the edited statements (default)
-  --canonical            For mutate: re-serialize the whole diagram instead
+  --canonical            For mutate: re-serialize the whole diagram instead of keeping
+                         untouched authored lines (the default)
   --output <FILE>        Write render/preview output to FILE instead of stdout
   --open                 For preview: open generated HTML in browser
   --force                For init-agent: refresh generated skill/MCP files
@@ -79,8 +79,6 @@ ${cliRenderFormatHelpLines()}
                     projection. See: am styles
   --options <JSON|file> Shared advanced RenderOptions object; convenience
                     flags override its fields
-  --graph-layout <elk>        ELK graph placement (default)
-  --graph-layout-fallback <none> Compatibility spelling; no second graph engine
   --seed <N>        Re-roll ink wobble of styled looks; never moves layout
   --font-dirs <DIRS> PNG only: extra font directories (comma-separated) for
                     scripts the bundled Inter/DejaVu/Noto Emoji fonts don't
@@ -117,15 +115,14 @@ too. Stack them with render --style (e.g. --style hand-drawn,dracula) and
 re-roll ink with --seed. Custom styles are JSON records (docs/style-authoring.md);
 pass a .json file path anywhere a name is accepted.
 With --json: [{ name, canonicalId, kind: look|palette, isDefault, backend, intent?, blurb }].`,
-  verify: `am verify <file|-> [--markdown] [--summary | --full] [--suppress A,B] [--label-cap N] [--style NAMES|file]
+  verify: `am verify <file|-> [--markdown] [--full] [--suppress A,B] [--label-cap N] [--style NAMES|file]
 Always emits JSON. By default it emits the MCP verify payload: {ok, family,
 summary, warnings, checks, layout: {bounds, nodes, edges}} (parse failures:
 {ok:false, errors, warnings, family?, example?}).
-  --summary         That compact payload (the default)
   --full            The full result instead: {ok, warnings[], checks, layout},
                     with the complete layout (~10x larger)
 With --markdown: verify top-level Mermaid fences and emit {ok,file,blocks[]}
-(already compact; --summary/--full do not apply).
+(already compact; --full does not apply).
 Nested list/blockquote fences require host extraction; HTML examples are skipped.
 Warnings use physical document lines; lineIsBlockStart marks a fallback when
 no precise source line is available. Backtick and tilde fences are supported.
@@ -149,28 +146,24 @@ Pipe to 'am serialize' to round-trip.`,
   serialize: `am serialize  (reads ValidDiagram JSON on stdin)
 Emits canonical Mermaid source. Accepts the JSON shape that 'am parse' emits;
 rebuilds the diagram via synthesizeFromGraph without re-parsing source.`,
-  mutate: `am mutate <file|-> (--op '<JSON>' | --ops '<JSON array|file.json>') [--preserve-source | --canonical] [--json [--summary | --full]]
+  mutate: `am mutate <file|-> (--op '<JSON>' | --ops '<JSON array|file.json>') [--canonical] [--json [--full]]
 Applies one or more MutationOps, verifies the final diagram, then emits source.
 With --json, emits {ok, family, source, verify, mode?, preservation?}.
-  --preserve-source Write the edit as a local change (the default): every
-                    authored line the ops do not touch (comments, blank lines,
-                    indentation, quoting, :::classes, directives) is kept byte
-                    for byte and new statements are written in portable Mermaid
-                    next to related ones. The result must read back as the
-                    same diagram as the canonical edit; when no local change
-                    does, the canonical source is emitted, a note goes to
-                    stderr and --json carries preservation:{method:"canonical",
-                    reason} (method "local" otherwise). Opaque Class/Flowchart
-                    bodies accept only their bounded source operations.
+By default the edit is written as a local change: every authored line the ops
+do not touch (comments, blank lines, indentation, quoting, :::classes,
+directives) is kept byte for byte and new statements are written in portable
+Mermaid next to related ones. The result must read back as the same diagram as
+the canonical edit; when no local change does, the canonical source is emitted,
+a note goes to stderr and --json carries preservation:{method:"canonical",
+reason} (method "local" otherwise). Opaque Class/Flowchart bodies accept only
+their bounded source operations.
   --canonical       Re-serialize the whole diagram canonically instead, as
                     serializeMermaid writes it (no preservation field).
-  --summary         With --json --canonical, verify is the compact MCP verify
-                    payload {ok, family, summary, warnings, checks, layout:
-                    {bounds, nodes, edges}} (the default); source-preserving
-                    edits always embed the compact {ok, warnings, checks}
-  --full            With --json --canonical, verify is verify's full result;
-                    --canonical --json --full is the whole-diagram envelope
-                    with the full verification
+  --full            With --json --canonical, verify is verify's full result
+                    instead of the compact MCP verify payload {ok, family,
+                    summary, warnings, checks, layout: {bounds, nodes, edges}};
+                    source-preserving edits always embed the compact
+                    {ok, warnings, checks}
 Registered families with mutationOps have typed mutation; discover the live roster,
 narrowers, and op names with 'am capabilities --json'. On opaque-fallback diagrams
 (unmodeled syntax) an op outside the bounded source operations returns a structured
@@ -213,7 +206,9 @@ editPolicy is "structured-when-narrowed" or "source-level-only". Then run
     outputFormats: ${JSON.stringify(CLI_RENDER_FORMATS)} }`,
   batch: `am batch [--jsonl]  (reads JSONL from stdin; --jsonl names that mode)
 Each line: { op: "render"|"verify"|"parse"|"serialize"|"mutate", source: string,
-options?: {}, mutation?: MutationOp, mutations?: MutationOp[] }. Emits one JSON
+options?: {}, mutation?: MutationOp, mutations?: MutationOp[],
+preserveSource?: boolean }. A mutate line keeps untouched authored lines, as
+am mutate does; preserveSource: false rewrites the whole diagram. Emits one JSON
 envelope per nonblank line, in order, without waiting for EOF:
 { ok, op, data?, error? }. Malformed JSON or unknown ops surface as ok:false;
 the batch continues and exits 0 even if lines errored. Input/output failures

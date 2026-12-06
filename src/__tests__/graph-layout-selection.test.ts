@@ -492,16 +492,18 @@ describe('checked graph layout selection', () => {
     expect(rendered.receipt.diagnostics).toContainEqual(expect.objectContaining({ code: 'RENDER_OPTION_NOT_APPLICABLE', feature: 'render-option:graphLayout' }))
   })
 
-  test('CLI convenience flags use the same checked graph option and receipt', () => {
+  test('CLI refuses the graph-layout flags removed in 0.6.0 and still reports ELK', () => {
     const dir = mkdtempSync(join(tmpdir(), 'am-layout-'))
     const path = join(dir, 'diagram.mmd')
     try {
       writeFileSync(path, SOURCE)
-      const result = captureCli(() => runCli(['render', path, '--graph-layout', 'elk', '--json']))
+      const result = captureCli(() => runCli(['render', path, '--json', '--options', JSON.stringify({ graphLayout: { quality: 'balanced' } })]))
       expect(result.code).toBe(0)
       expect(JSON.parse(result.out).receipt.layoutDecisions[0]).toMatchObject({ requested: 'elk', selected: 'elk' })
-      const invalid = captureCli(() => runCli(['render', path, '--graph-layout', 'elk', '--graph-layout-fallback', 'elk']))
-      expect(invalid.code).toBe(2)
+      for (const flags of [['--graph-layout', 'elk'], ['--graph-layout-fallback', 'none']]) {
+        const removed = captureCli(() => runCli(['render', path, ...flags]))
+        expect({ code: removed.code, hint: removed.err.includes(`${flags[0]} was removed in 0.6.0`) }).toEqual({ code: 2, hint: true })
+      }
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })

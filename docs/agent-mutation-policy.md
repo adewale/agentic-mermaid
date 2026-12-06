@@ -269,9 +269,9 @@ The same mode, for structured and opaque bodies, is available through the
 workflow surfaces:
 
 - Library batches: `applyOps({ source, ops, mode: 'source-preserving' })`.
-- CLI: `am mutate diagram.mmd --op '<JSON>'` edits source-preserving by default
-  (`--preserve-source` names it); JSONL mutation requests use
-  `preserveSource: true`.
+- CLI: `am mutate diagram.mmd --op '<JSON>'` and `am batch` mutation lines edit
+  source-preserving by default; `--canonical` and `preserveSource: false`
+  select the whole-diagram rewrite.
 - Declarative MCP `mutate`: source-preserving by default for `source` and
   `ops` (`mode: 'source-preserving'` names it).
 - Code Mode: `mermaid.mutatePreservingSource(diagram, op)` returns the same

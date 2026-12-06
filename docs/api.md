@@ -231,7 +231,7 @@ placement needs it. Payload reports include that selected solver and its dynamic
 dependencies; there is no secondary graph solver to load.
 The synchronous `agentic-mermaid/browser` entry remains an all-in-one bundle.
 
-The CLI accepts `am render diagram.mmd --graph-layout elk`. Mermaid source configuration is preserved and is
+`am render --options` accepts the same `graphLayout` object. Mermaid source configuration is preserved and is
 not an alias for these options. Terminal-cell placement retains its family
 rules; optional graphical companions and Architecture's pixel placement honor
 these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for

@@ -1,4 +1,4 @@
-import { parseArgs, flagEnabled, flagValue, FLAG_SPECS, COMMAND_FLAGS, COMMAND_POSITIONALS, type ParsedArgs } from './args.ts'
+import { parseArgs, flagEnabled, flagValue, FLAG_SPECS, COMMAND_FLAGS, COMMAND_POSITIONALS, REMOVED_FLAG_HINTS, type ParsedArgs } from './args.ts'
 import { cliDeadlineMs } from './deadline.ts'
 import { GLOBAL_USAGE, COMMAND_HELP } from './help.ts'
 import { AGENT_INSTRUCTIONS } from './agent-instructions.ts'
@@ -54,6 +54,10 @@ export function preflightCli(argv: string[]): { exitCode: number } | PreparedCli
   // bug class: `--gantt-toady 2024-01-05` used to exit 0 with no marker and no
   // complaint). FLAG_SPECS is the single source of truth for what exists.
   const unknownFlags = Object.keys(args.flags).filter(name => !(name in FLAG_SPECS))
+  const removed = unknownFlags.filter(name => Object.hasOwn(REMOVED_FLAG_HINTS, name))
+  if (removed.length > 0) {
+    return { exitCode: argError(removed.map(name => `Flag --${name} was removed in 0.6.0: ${REMOVED_FLAG_HINTS[name]}.`).join(' ')) }
+  }
   if (unknownFlags.length > 0) {
     const message = `Unknown flag${unknownFlags.length > 1 ? 's' : ''}: ${unknownFlags.map(f => `--${f}`).join(', ')}. Run \`am --help\` or \`am ${args.command} --help\` for the flag list.`
     return { exitCode: argError(message) }
@@ -67,7 +71,9 @@ export function preflightCli(argv: string[]): { exitCode: number } | PreparedCli
   const allowed = new Set(COMMAND_FLAGS[args.command as keyof typeof COMMAND_FLAGS] ?? ['help'])
   const inapplicable = Object.keys(args.flags).filter(name => !allowed.has(name))
   if (inapplicable.length > 0) {
-    return { exitCode: argError(`Flag${inapplicable.length > 1 ? 's' : ''} ${inapplicable.map(name => `--${name}`).join(', ')} ${inapplicable.length > 1 ? 'are' : 'is'} not valid for am ${args.command}.`) }
+    const summaryHint = inapplicable.includes('summary') && (args.command === 'verify' || args.command === 'mutate')
+      ? ' The compact view is the default since 0.6.0; --full selects the complete output.' : ''
+    return { exitCode: argError(`Flag${inapplicable.length > 1 ? 's' : ''} ${inapplicable.map(name => `--${name}`).join(', ')} ${inapplicable.length > 1 ? 'are' : 'is'} not valid for am ${args.command}.${summaryHint}`) }
   }
   const positionalContract = COMMAND_POSITIONALS[args.command as keyof typeof COMMAND_POSITIONALS]
   if (positionalContract && (args.positional.length < positionalContract.min || args.positional.length > positionalContract.max)) {

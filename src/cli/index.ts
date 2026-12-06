@@ -208,20 +208,6 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
       throw new CliArgumentError(`am render --options: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  const graphLayout = flagValue(args, 'graph-layout')
-  const graphLayoutFallback = flagValue(args, 'graph-layout-fallback')
-  if (graphLayout !== undefined || graphLayoutFallback !== undefined) {
-    const candidate = {
-      backend: graphLayout ?? advancedOptions.graphLayout?.backend ?? 'elk',
-      ...(graphLayoutFallback !== undefined || advancedOptions.graphLayout?.fallback !== undefined
-        ? { fallback: graphLayoutFallback ?? advancedOptions.graphLayout?.fallback } : {}),
-    }
-    const problems = validateSerializableRenderOptions({ graphLayout: candidate })
-    if (problems.length) {
-      throw new CliArgumentError(`am render: ${problems.join('; ')}`)
-    }
-    advancedOptions = { ...advancedOptions, graphLayout: candidate as NonNullable<RenderOptions['graphLayout']> }
-  }
   if (targetWidth !== undefined && (!Number.isInteger(targetWidth) || targetWidth <= 0)) {
     throw new CliArgumentError('am render --target-width expects a positive integer number of terminal cells')
   }
@@ -569,7 +555,7 @@ function renderPngSync(source: string, opts: PngOptions, outFile: string, json: 
 }
 
 function cmdVerify(args: ParsedArgs): number {
-  const summary = summaryViewRequested(args, 'verify')
+  const summary = !flagEnabled(args, 'full')
   const source = readSourceArg(args.positional[0])
   const suppressFlag = flagValue(args, 'suppress')
   let suppress: WarningCode[] | undefined
@@ -735,8 +721,7 @@ function cmdMutate(args: ParsedArgs, json: boolean): number {
   if (!ops.ok) {
     throw new CliArgumentError(`mutate: ${ops.error.message}`)
   }
-  if (args.flags['preserve-source'] === true && args.flags.canonical === true) throw new CliArgumentError('mutate: pass either --preserve-source or --canonical, not both')
-  const verifyView = summaryViewRequested(args, 'mutate') ? 'summary' : 'full'
+  const verifyView = flagEnabled(args, 'full') ? 'full' : 'summary'
   // Source-preserving is the default; --canonical selects the whole-diagram rewrite.
   return emitMutationRun(mutateSource(source, ops.value, args.flags.canonical !== true, verifyView), json)
 }
@@ -1116,12 +1101,12 @@ export function capabilitiesForFamilies(capabilities: CapabilitiesEnvelope, ids:
   return { ...capabilities, families: [...new Set(ids)].map(id => byId.get(id)!) }
 }
 
-/** `--summary` and `--full` choose the view; without either, the command's
- * default applies (the compact summary unless the caller says otherwise). */
-function summaryViewRequested(args: ParsedArgs, command: string, summaryByDefault = true): boolean {
+/** `am capabilities`: `--summary` and `--full` choose the view; without
+ * either, the index unless `--family` asks for those families' full entries. */
+function capabilitiesSummaryRequested(args: ParsedArgs, summaryByDefault: boolean): boolean {
   const summary = flagEnabled(args, 'summary')
   const full = flagEnabled(args, 'full')
-  if (summary && full) throw new CliArgumentError(`am ${command}: --summary and --full are mutually exclusive`)
+  if (summary && full) throw new CliArgumentError('am capabilities: --summary and --full are mutually exclusive')
   return summary || (!full && summaryByDefault)
 }
 
@@ -1129,7 +1114,7 @@ function cmdCapabilities(args: ParsedArgs): number {
   const familyFlag = flagValue(args, 'family')
   // --family asks for the named families' detail (opFields, example), so it
   // keeps their full entries unless --summary is explicit.
-  const summary = summaryViewRequested(args, 'capabilities', familyFlag === undefined)
+  const summary = capabilitiesSummaryRequested(args, familyFlag === undefined)
   let capabilities = buildCapabilities()
   if (familyFlag !== undefined) capabilities = capabilitiesForFamilies(capabilities, familyFlag.split(',').map(id => id.trim()).filter(Boolean))
   process.stdout.write(JSON.stringify(summary ? capabilitiesSummary(capabilities) : capabilities) + '\n')
@@ -1506,7 +1491,8 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         const ops = (hasMutations ? parsed.mutations : [parsed.mutation]) as Parameters<typeof mutateSource>[1]
         if (ops.length === 0) return { ok: false, op, error: { code: 'INVALID_OP', message: 'mutate batch line mutations must be a non-empty array' } }
         if (parsed.preserveSource !== undefined && typeof parsed.preserveSource !== 'boolean') return { ok: false, op, error: { code: 'INVALID_OP', message: 'preserveSource must be boolean' } }
-        const r = mutateSource(parsed.source, ops, parsed.preserveSource === true)
+        // Source-preserving by default, like `am mutate`; `preserveSource: false` rewrites canonically.
+        const r = mutateSource(parsed.source, ops, parsed.preserveSource !== false)
         if (!r.ok)
           return {
             ok: false,
@@ -1520,7 +1506,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
             },
             ...(r.verify ? { verify: JSON.parse(JSON.stringify(r.verify, replacer)) } : {}),
           }
-        return { ok: true, op, data: { family: r.family, source: r.source, verify: JSON.parse(JSON.stringify(r.verify, replacer)), ...(r.mode ? { mode: r.mode } : {}) } }
+        return { ok: true, op, data: { family: r.family, source: r.source, verify: JSON.parse(JSON.stringify(r.verify, replacer)), ...(r.mode ? { mode: r.mode } : {}), ...(r.preservation ? { preservation: r.preservation } : {}) } }
       }
       default:
         return { ok: false, op, error: { code: 'UNKNOWN_OP', message: `unknown op: ${op}` } }

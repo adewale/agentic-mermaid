@@ -16,11 +16,16 @@ read **Breaking changes** before upgrading.
   `am verify`, `am mutate --json` and `am capabilities` print their compact
   views; pass `--full` for the previous output. `am capabilities --family <id>`
   still returns those families' full entries.
-- **Source-preserving edits are the default for `am mutate` and MCP
-  `mutate`.** Lines the ops do not touch keep their authored bytes. Pass
-  `am mutate --canonical` or `mode: "structured"` to re-serialize the whole
-  diagram. The library (`mutate`, `applyOps`), Code Mode and `am batch` keep
-  structured mode.
+- **Source-preserving edits are the default for `am mutate`, `am batch` and
+  MCP `mutate`.** Lines the ops do not touch keep their authored bytes. Pass
+  `am mutate --canonical`, `preserveSource: false` on an `am batch` mutation
+  line, or `mode: "structured"` to re-serialize the whole diagram. The library
+  (`mutate`, `applyOps`) and Code Mode keep structured mode.
+- **CLI flags that only named a default are gone.** `am mutate
+  --preserve-source`, `--summary` on `am verify` and `am mutate`, and
+  `am render --graph-layout` / `--graph-layout-fallback` now exit 2 with a
+  hint: omit them. `am render --options '{"graphLayout":{...}}'` still sets
+  graph-layout preferences, and `am capabilities --summary` remains.
 - **Extensions must declare a range that admits 0.6.0.** A `0.x` caret range
   is minor-bounded, so an extension, style, backend or resource declaring
   `compatibility: { core: '^0.5.0' }` is refused. Declare `'^0.6.0'`, or

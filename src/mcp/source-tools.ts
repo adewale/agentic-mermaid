@@ -61,7 +61,7 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
 /**
  * The compact verification of a parsed diagram: verify's findings with the
  * layout reduced to its bounds and element counts. MCP verify returns it, and
- * `am verify --summary` / `am mutate --json --summary` print it, from this one
+ * `am verify` and `am mutate --json --canonical` print it by default, from this one
  * function so the surfaces cannot drift.
  */
 export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
@@ -73,7 +73,7 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   return { ok: v.ok, family: diagram.kind, summary: mcpVerificationSummary(diagram), warnings: v.warnings, checks: v.checks, layout: { bounds: v.layout.bounds, nodes: v.layout.nodes.length, edges: v.layout.edges.length } }
 }
 
-/** The MCP verify payload for source; `am verify --summary` prints the same
+/** The MCP verify payload for source; `am verify` prints the same
  * payload, passing its own verify options. */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}): { ok: boolean } & Record<string, unknown> {
   const parsed = parseRegisteredMermaid(source)
