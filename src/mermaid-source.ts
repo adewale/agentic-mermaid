@@ -1396,7 +1396,6 @@ function unescapeQuotedString(valueText: string): string {
   }
 }
 
-/** Compatibility alias: routing now accepts installed, namespaced families too. */
 /**
  * Return the logical Mermaid lines after frontmatter/init/comment normalization.
  * This is a thin wrapper around the richer source preprocessing used by the
