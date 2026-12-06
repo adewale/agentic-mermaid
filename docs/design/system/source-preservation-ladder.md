@@ -48,6 +48,23 @@ modeled subset. Silent loss is never an acceptable level.
 | gitgraph | L3 replayed structured history with distinct repeated-label occurrences; invalid replay and duplicate merge ids fail loud at L0 | Partial L4: commit/parent projection and deterministic regions |
 | radar | L3 structured body with opaque fallback | Partial L4: axes/curves source map + containment certs |
 | sankey | L3 structured body with opaque fallback | Partial L4: per-row link source map |
+| c4 | L3 structured body that keeps every statement's raw source in order; an unknown statement stays in place, reports `UNSUPPORTED_SYNTAX`, and blocks rendering and typed edits | Partial L4: elements/boundaries/relationships source map, route certs, link action records, region MVP |
+| packet | L3 structured body with opaque fallback | Partial L4: field source map and regions |
+| kanban | L3 structured body with opaque fallback | Partial L4: columns/tasks source map with metadata key/value spans, ticket action records, regions |
+| requirement | L3 structured body with opaque fallback | Partial L4: requirement/element/field and relation source map, regions |
+| treemap | L3 structured body with opaque fallback | Partial L4: section/leaf source map, compartment regions |
+| ishikawa | L3 indentation-sensitive structured tree | Partial L4: effect/cause source map and regions |
+| block | L3 structured body with opaque fallback | Partial L4: block/connector source map and regions |
+| eventmodeling | L3 structured body with opaque fallback | Partial L4: timeframe/relation source map, lane regions |
+| zenuml | L3 structured body; any unmodelled statement makes the whole body L1 opaque, and rendering requires a fully modelled body | Partial L4: participant/message/scope source map, route certs, regions |
+| railroad | L3 structured body with opaque fallback | Partial L4: rule/expression source map and regions |
+| cynefin | L3 structured body with opaque fallback | Partial L4: domain/item/transition source map and regions |
+| agentflow | L3 structured body with opaque fallback | Partial L4: node/flow/link source map, route certs, regions |
+| usecase | L3 structured body with opaque fallback | Partial L4: actor/use-case/boundary/relationship source map and regions |
+| wardley | L3 structured body with opaque fallback | Partial L4: component/pipeline/dependency source map and regions |
+| venn | L3 structured body with opaque fallback | Partial L4: set/region/text source map and regions |
+| swimlane | L3 for modeled graph syntax (shared flowchart grammar); L1 for unsupported metadata forms | Partial L4: lanes/nodes/edges/labels source map and regions |
+| treeview | L3 structured body with opaque fallback | Partial L4: entry source map and regions |
 
 ## Reviewer rule
 

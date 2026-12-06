@@ -187,7 +187,10 @@ legend labels wrap with reserved rows (R3). Renders and tests in §3.
 ## 5. Every family reviewed against the union
 
 `✅` present/strong · `⚠️` partial or degrades · `❌` absent (and would help) ·
-`N/A` no referent for this family. Columns are the union concerns (L-numbers from §1).
+`N/A` no referent for this family · `—` not yet reviewed. Columns are the union concerns (L-numbers from §1).
+Rows from **c4** down record only what the code shows: Scene roles, palette calls, the
+§6 ledger's N/A rules, and the descriptor's declared and no-op config keys. Their
+other concerns have not been reviewed yet.
 
 <!-- complete: family-ids -->
 | Family | L1 sig-shape sketch | L2 scaffold recedes | L3 shared hue | L4 translucent + bead | L5+R label discipline | L6 one-scale | L7 wire-or-warn | L8 ASCII parity | Top opportunity |
@@ -207,6 +210,23 @@ legend labels wrap with reserved rows (R3). Renders and tests in §3.
 | **er** | ✅ except **crow's-foot** | ✅ header band | ❌ mono (by convention) | ✅ zero-circle bead / ❌ opaque | ✅✅ **active de-collision** | N/A | ✅ classDef | ✅ | **Sketch/exempt crow's-foot** (`renderer.ts:639`) |
 | **sankey** | ✅ bar/edge via shared roles | N/A (no scaffold — bars + ribbons only) | ✅ shared categorical (SVG **and** terminal bars) | ✅ 0.5-α ribbons held to **composited** floors; typed source→target gradients use safe local refs; Mermaid multiply on light pages, normal compositing on dark pages where multiply cannot produce contrast | ✅ label flip + canvas growth (never clips) | ✅ Mermaid-aligned `d3-sankey` layout; 1px projection floors grow only affected nodes/layers | ✅ 11 wired + `useMaxWidth` declared no-op | ✅ same palette by target node | Drive tracked `sankeyCrossings` down without diverging from d3-sankey ordering |
 | **class** | ✅ except **`<defs>` markers** | ✅ compartments | ❌ mono (by convention) | ❌ opaque / semantic markers | ✅ box; ⚠️ static cardinality offset | N/A | ✅ classDef | ✅ | **Sketch UML markers** (`renderer.ts:159`); adopt ER de-collision |
+| **c4** | ✅ node/group | — | — | N/A (boxes) | — | N/A | ✅ 103 wired + 49 declared no-op | — | — |
+| **packet** | ✅ node (field cells) | — | — | N/A (no overlap) | — | — | ✅ 7 wired + `useMaxWidth` declared no-op | — | — |
+| **kanban** | ✅ node/group/group-header | — | — | N/A (cards) | — | N/A | ✅ 3 wired + `useMaxWidth` declared no-op | — | — |
+| **requirement** | ✅ node/relationship | — | — | N/A (boxes) | — | N/A | ✅ 12 wired + 3 declared no-op | — | — |
+| **treemap** | ✅ bar/group | — | ✅ shared categorical | N/A (no overlap) | — | — | ✅ 9 wired + `useMaxWidth` declared no-op | ⚠️ terminal is an indented hierarchy with exact values: no category color, no area (`TERMINAL_FAMILY_PROJECTION`) | — |
+| **ishikawa** | ✅ node + `rail` spine + `edge` bones | — | — | N/A (tree) | — | N/A | ✅ `diagramPadding` wired + `useMaxWidth` declared no-op | — | — |
+| **block** | ✅ node/edge | — | — | N/A (boxes) | — | N/A | ✅ `padding` wired + `useMaxWidth` declared no-op | — | — |
+| **eventmodeling** | ✅ node/group/edge | — | — | N/A (boxes) | — | N/A | ✅ 2 wired + 5 declared no-op | — | — |
+| **zenuml** | ✅ actor/activation/block/message | — | N/A (no series) | — | — | N/A | ✅ none wired; every key warns | — | — |
+| **railroad** | ✅ node; tracks on `group` | — | — | N/A (boxes) | — | N/A | ✅ all 24 declared no-op | — | — |
+| **cynefin** | ✅ group/edge | — | — | — | — | N/A (categorical domains) | ✅ all 6 declared no-op | — | — |
+| **agentflow** | ✅ node/group/edge | — | — | N/A (boxes) | — | N/A | ✅ all 8 declared no-op | — | — |
+| **usecase** | ✅ node/group/edge | — | — | N/A (boxes) | — | N/A | ✅ all 14 declared no-op | — | — |
+| **wardley** | ✅ node/edge | ⚠️ axes and stage lines on `rail` (sketched; stage lines at 0.4 α) | — | — | — | — | ✅ none wired; every key warns | — | — |
+| **venn** | ✅ node circles | — | ❌ one accent for every set | ✅ 0.16-α set fills | — | — | ✅ all 6 declared no-op | — | — |
+| **swimlane** | ✅ node/group/edge | — | — | N/A (boxes) | — | N/A | ✅ 7 wired | — | — |
+| **treeview** | ✅ except **icons (raw)** | — | — | N/A (tree) | — | N/A | ✅ 3 wired + 5 declared no-op | — | — |
 
 **The single recurring L1 gap across the boxed/graph families is identical:** each
 sketches its boxes and connectors but leaves one class of *small semantic glyph* opted

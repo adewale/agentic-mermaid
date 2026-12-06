@@ -258,9 +258,27 @@ review, or human inspection.
   | gitgraph      | commits                            | parent links | —                    |
   | radar         | curve vertices (one ring per axis) | —            | axis spokes/grid     |
   | sankey        | node rectangles | ribbon links (from/to) | —                    |
+  | c4            | element cards (person/system/container/component) | relationships, one per interaction | boundaries, including deployment nodes (nested) |
+  | packet        | field fragments, one per word row  | —            | —                    |
+  | kanban        | task cards                         | —            | columns              |
+  | requirement   | requirement + element boxes        | relations    | —                    |
+  | treemap       | valued leaf rectangles             | —            | sections (nested compartments) |
+  | ishikawa      | effect head + cause labels         | bones (cause → parent) | —          |
+  | block         | blocks (spaces omitted)            | connectors   | composite blocks (nested) |
+  | eventmodeling | timeframe boxes                    | timeframe relations (authored + implied) | lanes |
+  | zenuml        | participant boxes                  | messages + replies | control scopes  |
+  | railroad      | terminal, nonterminal, special and any-character boxes | —            | rules                |
+  | cynefin       | domain items                       | transitions  | the five domains     |
+  | agentflow     | flow steps, documents + connectors | links        | flows                |
+  | usecase       | actors + use-case ellipses         | relationships | system boundaries   |
+  | wardley       | components + anchors               | dependencies + evolve arrows | pipelines |
+  | venn          | set circles + region/text labels   | —            | —                    |
+  | swimlane      | graph nodes                        | graph edges  | lanes                |
+  | treeview      | entry rows                         | guides (parent → child) | —         |
 
-  Families with no structural relations (pie/quadrant/xychart/journey/gantt/radar) carry an
-  honestly-empty `edges` array. Bounds is the family layout's canvas size.
+  Families with no structural relations (pie/quadrant/xychart/journey/gantt/radar/packet/kanban/treemap/venn)
+  carry an honestly-empty `edges` array. Railroad's tracks branch and loop rather than join
+  two endpoints, so they stay in the drawing and `edges` is empty. Bounds is the family layout's canvas size.
 - **No font-substitution check.** Quality checks consume retained prepared pixel
   text and renderer anchors; they do not guess width from character count.
   `labelMeasurement` reports measured, unmeasured, hidden and semantic-only
