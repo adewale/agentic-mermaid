@@ -84,7 +84,7 @@ function resolveTarget(root: string, adapter: ParserTarget['adapter'], node: str
   assertBenchmarkToolVersion(pkg.name, pkg.version, join(actualRoot, 'package.json'))
   assertBenchmarkToolVersion(project, pkg.version, join(actualRoot, 'package.json'))
   const specifier = adapter === 'agentic' ? 'agentic-mermaid/agent/core' : expected
-  const entry = fileURLToPath(execFileSync(node, ['--experimental-import-meta-resolve', '--input-type=module', '-e', 'process.stdout.write(import.meta.resolve(process.argv[1], process.argv[2]))', specifier, pathToFileURL(join(actualRoot, 'package.json')).href], { encoding: 'utf8', timeout: 10_000 }).trim())
+  const entry = fileURLToPath(execFileSync(node, ['--experimental-import-meta-resolve', fileURLToPath(new URL('resolve-from-package.mjs', import.meta.url)), specifier, pathToFileURL(join(actualRoot, 'package.json')).href], { encoding: 'utf8', timeout: 10_000 }).trim())
   return {
     project,
     adapter,

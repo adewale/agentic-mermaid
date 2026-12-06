@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import mermaid from 'mermaid'
 import { asEr, mutate, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
 import { parseErDiagram } from '../er/parser.ts'
@@ -200,12 +201,7 @@ describe('ER multiple-class shorthand (Mermaid 11.16.0)', () => {
 
     // Bun permits larger call-argument lists than Node; exercise the shared
     // parser in the supported Node runtime as well.
-    const parserUrl = new URL('../er/parser.ts', import.meta.url).href
-    const script = `import { parseErDiagram } from ${JSON.stringify(parserUrl)};
-      const classes = 'hot,'.repeat(200000) + 'hot';
-      const chart = parseErDiagram(['erDiagram', 'A ||--o{ B : x', 'class A vip', 'class A ' + classes]);
-      if (chart.entities[0]?.className?.split(' ').length !== 200002) process.exit(1);`
-    const node = spawnSync('node', ['--input-type=module', '-e', script], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
+    const node = spawnSync('node', [join(import.meta.dir, 'children', 'er-multi-class-fidelity', 'large-class-list-under-node.ts')], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
     expect(node.status).toBe(0)
   })
 })

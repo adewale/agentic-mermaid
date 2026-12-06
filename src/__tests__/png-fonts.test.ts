@@ -349,21 +349,7 @@ function renderWithSystemFonts(
   const root = temp.dir('am-system-fonts-')
   const config = join(root, 'fonts.conf')
   writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
-  const child = spawnSync(process.execPath, ['--eval', `
-    const { createHash } = await import('node:crypto')
-    const { renderMermaidPNGWithReceipt } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
-    const results = {}
-    for (const [name, options] of Object.entries(${JSON.stringify(renders)})) {
-      const warnings = []
-      try {
-        const { png, runtime } = renderMermaidPNGWithReceipt(${JSON.stringify(source)}, { ...options, onWarning: w => { if (w.code === 'PNG_FONT_COVERAGE') warnings.push(w) } })
-        results[name] = { sha: createHash('sha256').update(png).digest('hex'), warnings, fontSources: runtime.fontSources, reproducibility: runtime.reproducibility }
-      } catch (error) {
-        results[name] = { error: String(error) }
-      }
-    }
-    process.stdout.write(JSON.stringify(results))
-  `], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
+  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(renders), source], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
   expect(child.status, child.stderr).toBe(0)
   return JSON.parse(child.stdout)
 }

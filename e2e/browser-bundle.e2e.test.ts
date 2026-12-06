@@ -52,24 +52,7 @@ const runSourceChild = useTestChildren(30_000)
 type SourceSVG = ReturnType<typeof import('../src/index.ts').renderMermaidSVGWithReceipt>
 type SourceSVGResult = { rendered: SourceSVG; diagnostics: unknown[] } | { error: unknown }
 async function sourceSVGsWithReceipts(inputs: readonly { source: string; options?: Omit<RenderOptions, 'onConfigDiagnostic'> }[]): Promise<SourceSVGResult[]> {
-  const child = await runSourceChild(process.execPath, ['--eval', `
-    const { serialize } = await import('node:v8')
-    const { deflateRawSync } = await import('node:zlib')
-    const { renderMermaidSVGWithReceipt } = await import('./src/index.ts')
-    const inputs = JSON.parse(await Bun.stdin.text())
-    const output = inputs.map(({ source, options }) => {
-      try {
-        const diagnostics = []
-        const rendered = renderMermaidSVGWithReceipt(source, {
-          ...options, onConfigDiagnostic: value => diagnostics.push(value),
-        })
-        return { rendered, diagnostics }
-      } catch (error) {
-        return { error, errorFields: error instanceof Error ? { ...error, name: error.name } : undefined }
-      }
-    })
-    process.stdout.write(deflateRawSync(serialize(output)).toString('base64'))
-  `], { cwd: REPO, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(inputs) })
+  const child = await runSourceChild(process.execPath, [join(REPO, 'src', '__tests__', 'children', 'browser-bundle.e2e', 'source-svgs-with-receipts.ts')], { cwd: REPO, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(inputs) })
   expect(child.status, child.stderr).toBe(0)
   expect(child.signal).toBeNull()
   // Keep optional undefined fields and full-precision numbers in the reference.

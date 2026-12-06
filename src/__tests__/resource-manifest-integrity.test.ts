@@ -127,18 +127,10 @@ describe('content-addressed installed resource manifest', () => {
     expect(build.success, build.logs.map(log => log.message).join('\n')).toBe(true)
     const resolverUrl = pathToFileURL(build.outputs[0]!.path).href
     const packageRoot = join(import.meta.dir, '..', '..')
-    const script = `
-      const { NodeResourceResolver } = await import(${JSON.stringify(resolverUrl)});
-      const result = new NodeResourceResolver(
-        ${JSON.stringify(packageRoot)},
-        ${JSON.stringify(RESOURCE_MANIFEST)}
-      ).verifyInstalled();
-      process.stdout.write(JSON.stringify({
-        resources: result.resources.length,
-        diagnostics: result.diagnostics.length,
-      }));
-    `
-    const run = spawnSync(node, ['--input-type=module', '-e', script], SPAWN_BOUND)
+    const run = spawnSync(node, [
+      join(import.meta.dir, 'children', 'resource-manifest-integrity', 'verify-installed-under-node.mjs'),
+      resolverUrl, packageRoot, JSON.stringify(RESOURCE_MANIFEST),
+    ], SPAWN_BOUND)
     expect({ status: run.status, signal: run.signal, error: run.error?.message }, run.stderr)
       .toEqual({ status: 0, signal: null, error: undefined })
     expect(JSON.parse(run.stdout)).toEqual({

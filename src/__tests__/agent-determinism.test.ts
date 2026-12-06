@@ -18,6 +18,7 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
+const program = (name: string): string => join(import.meta.dir, 'children', 'agent-determinism', name)
 
 function findNodeBinary(): string | null {
   const candidates = [process.env.NODE_BINARY, 'node', '/opt/node22/bin/node'].filter((x): x is string => Boolean(x))
@@ -232,8 +233,7 @@ describe('determinism — locale-independent ordering authority', () => {
       expect(built.success).toBe(true)
       expect(built.outputs).toHaveLength(1)
       const moduleUrl = pathToFileURL(built.outputs[0]!.path).href
-      const script = `import { canonicalizeSceneNodeSerialization as canonicalize } from ${JSON.stringify(moduleUrl)}; process.stdout.write(canonicalize('<svg data-z="1" data-ä="2"></svg>'))`
-      const run = (lang: string) => spawnSync(NODE!, ['--input-type=module', '-e', script], { timeout: 20_000, killSignal: 'SIGKILL',
+      const run = (lang: string) => spawnSync(NODE!, [program('canonicalize-shell.mjs'), moduleUrl], { timeout: 20_000, killSignal: 'SIGKILL',
         encoding: 'utf8',
         env: { ...process.env, LANG: lang, LC_ALL: lang },
       })
@@ -309,10 +309,7 @@ describe('determinism — cross-runtime (bun vs node)', () => {
   ]) {
     fn(`bun layout ≡ node layout for: ${src.slice(0, 30).replace(/\n/g, ' ')}…`, () => {
       const bunLayout = verifyMermaid(src).layout
-      const nodeOut = spawnSync(NODE!, ['-e', `
-        const { verifyMermaid } = require('${DIST}')
-        process.stdout.write(JSON.stringify(verifyMermaid(${JSON.stringify(src)}).layout))
-      `], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
+      const nodeOut = spawnSync(NODE!, [program('dist-verify-layout.cjs'), DIST, src], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
       expect(nodeOut.status).toBe(0)
       // Compare structurally (parsed JSON), immune to whitespace differences.
       const nodeLayout = JSON.parse(nodeOut.stdout)
@@ -354,13 +351,7 @@ describe('determinism — cross-runtime PNG (Loop 8)', () => {
     const bunHash = require('node:crypto').createHash('sha256').update(bunBytes).digest('hex')
 
     // Same warm-up pattern in the node subprocess.
-    const script = `
-      const m = require('${DIST}');
-      m.renderMermaidPNG(${JSON.stringify(src)});  // warm-up
-      const png = m.renderMermaidPNG(${JSON.stringify(src)});
-      process.stdout.write(require('node:crypto').createHash('sha256').update(png).digest('hex'))
-    `
-    const r = spawnSync(NODE!, ['-e', script], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
+    const r = spawnSync(NODE!, [program('dist-png-hash.cjs'), DIST, src], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
     expect(r.status).toBe(0)
     const nodeHash = r.stdout.trim()
 
@@ -393,12 +384,7 @@ describe('determinism — cross-runtime ASCII (Loop 9 M7)', () => {
       const bunAscii = renderMermaidASCII(src)
       const bunHash = require('node:crypto').createHash('sha256').update(bunAscii).digest('hex')
 
-      const script = `
-        const m = require('${DIST}');
-        const ascii = m.renderMermaidASCII(${JSON.stringify(src)});
-        process.stdout.write(require('node:crypto').createHash('sha256').update(ascii).digest('hex'))
-      `
-      const r = spawnSync(NODE!, ['-e', script], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
+      const r = spawnSync(NODE!, [program('dist-ascii-hash.cjs'), DIST, src], { timeout: 20_000, killSignal: 'SIGKILL', encoding: 'utf8' })
       expect(r.status, JSON.stringify({ stderr: r.stderr, error: r.error?.message, signal: r.signal })).toBe(0)
       const nodeHash = r.stdout.trim()
       // Any divergence fails and is a determinism bug to fix.

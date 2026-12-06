@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
@@ -12,32 +13,11 @@ import * as elk from '../elk-instance.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
+const program = (name: string): string => join(import.meta.dir, 'children', 'performance-observations', name)
 const GANTT_SOURCE = 'gantt\n  dateFormat YYYY-MM-DD\n  title Delivery\n  section Build\n    Design :a1, 2026-01-01, 3d\n    Implement :after a1, 4d'
 
 test('capability reuse reports hits, bounded capacity and oversized bypass without retaining a different tuple', async () => {
-  const child = await runChild(process.execPath, ['-e', `
-    import './src/index.ts'
-    import { getFamily, replaceFamilyForTest } from './src/agent/families.ts'
-    import { resolveRenderRequest } from './src/render-contract.ts'
-    import { withPerformanceObserver } from './src/performance-observations.ts'
-    const original = getFamily('flowchart')
-    const source = 'flowchart LR\\n PrivateCapabilitySource --> End'
-    const capture = version => {
-      const restore = replaceFamilyForTest('flowchart', {
-        ...original, identity: Object.freeze({ ...original.identity, version }),
-      })
-      const events = []
-      try {
-        const request = withPerformanceObserver(event => {
-          if (event.kind === 'cache' && event.owner === 'capability-decision') events.push(event)
-        }, () => resolveRenderRequest(source))
-        const row = request.capabilityDecision.resolutions.find(value => value.id === original.identity.id)
-        return { events, correct: row?.version === version && row.range === version && row.status === 'selected' }
-      } finally { restore() }
-    }
-    const filled = Array.from({length: 40}, (_, index) => capture('1.0.' + (100 + index)))
-    console.log(JSON.stringify({ filled, first: capture('1.0.100'), last: capture('1.0.139'), huge: capture('1.0.' + '1'.repeat(5000)) }))
-  `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env } })
+  const child = await runChild(process.execPath, [program('capability-reuse-observations.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env } })
   expect(child.status, child.stderr).toBe(0)
   expect(child.stderr).toBe('')
   const result = JSON.parse(child.stdout) as {
@@ -99,31 +79,7 @@ test('positioned cache reports real lookup results and an uncached uncloneable a
 })
 
 test('a rotation larger than the positioned cache keeps hitting, without losing immediate reuse or a new working set', async () => {
-  const child = await runChild(process.execPath, ['-e', `
-    import { cachedPositioned, retainPositioned } from './src/experimental/position-cache.ts'
-    const family = {}
-    const use = key => {
-      if (cachedPositioned(family, key)) return 1
-      retainPositioned(family, key, { positioned: { width: 1, height: 1, label: key + 'x'.repeat(key.startsWith('heavy') ? 1_000_000 : key.startsWith('light') ? 40_000 : 0) } })
-      return 0
-    }
-    const pass = keys => keys.reduce((hits, key) => hits + use(key), 0)
-    const keys = (prefix, count) => Array.from({ length: count }, (_, index) => prefix + index)
-    // A few heavy layouts fill the weight budget; medium ones fit only by displacing them.
-    const mixed = [...keys('heavy-', 12), ...keys('light-', 100)]
-    const mixedPasses = [pass(mixed), pass(mixed), pass(mixed)]
-    // A larger rotation then replaces that working set.
-    const rotation = keys('rotation-', 200)
-    const rotationPasses = Array.from({ length: 6 }, () => pass(rotation))
-    // Render then verify of new text while the cache is saturated.
-    use('fresh')
-    const immediate = cachedPositioned(family, 'fresh') !== undefined
-    const afterImmediate = pass(rotation)
-    // New text reused after other layouts were stored joins the cache.
-    use('working'); use('other'); const reused = use('working')
-    for (const key of keys('later-', 5)) use(key)
-    console.log(JSON.stringify({ mixedPasses, rotationPasses, immediate, afterImmediate, reused, working: use('working'), other: use('other') }))
-  `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env } })
+  const child = await runChild(process.execPath, [program('rotation-larger-than-positioned-cache.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env } })
   expect(child.status, child.stderr).toBe(0)
   const result = JSON.parse(child.stdout)
   // Lighter layouts displace heavy ones instead of thrashing behind them.
@@ -136,20 +92,7 @@ test('a rotation larger than the positioned cache keeps hitting, without losing 
 }, 20_000)
 
 test('a diagram repeated while the positioned cache is hot reuses its drawing', async () => {
-  const child = await runChild(process.execPath, ['-e', `
-    import { renderMermaidSVG } from './src/index.ts'
-    import { cachedPositioned, retainPositioned } from './src/experimental/position-cache.ts'
-    import { withPerformanceObserver } from './src/performance-observations.ts'
-    const filler = {}
-    for (let index = 0; index < 128; index++) retainPositioned(filler, 'filler-' + index, { positioned: { width: 1, height: 1 } })
-    for (let index = 0; index < 128; index++) cachedPositioned(filler, 'filler-' + index)
-    const outcomes = Array.from({ length: 3 }, () => {
-      const events = []
-      withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') events.push(event.outcome) }, () => renderMermaidSVG('flowchart LR\\n  Hot --> Repeat'))
-      return events
-    })
-    console.log(JSON.stringify(outcomes))
-  `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
+  const child = await runChild(process.execPath, [program('hot-repeat-reuses-drawing.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.status, child.stderr).toBe(0)
   const outcomes = JSON.parse(child.stdout) as string[][]
   expect(outcomes.at(-1)).toContain('hit')
@@ -251,47 +194,7 @@ test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real deg
 })
 
 test('the installed-compatible symbol observes actual ELK and native cache hits under production admission', async () => {
-  const child = await runChild(process.execPath, ['-e', `
-    import { renderMermaidSVG } from './src/index.ts'
-    import { clearElkLayoutCache, elkLayoutSync } from './src/elk-instance.ts'
-    import { resolveRenderRequestForExecution } from './src/render-contract.ts'
-    import { positionResolvedFamily } from './src/positioning.ts'
-    import { retainedDirectDrawing, retainedPositionedScene } from './src/scene/positioned.ts'
-    const events = []
-    const symbol = Symbol.for('agentic-mermaid.performance-observer.v1')
-    globalThis[symbol] = event => events.push(event)
-    const graph = () => ({ id: 'root', layoutOptions: { 'elk.algorithm': 'layered' },
-      children: [{ id: 'A', width: 40, height: 30 }, { id: 'B', width: 40, height: 30 }],
-      edges: [{ id: 'e', sources: ['A'], targets: ['B'] }] })
-    clearElkLayoutCache()
-    elkLayoutSync(graph()); elkLayoutSync(graph())
-    const source = 'sequenceDiagram\\n TelemetryAlice->>TelemetryBob: Hello'
-    const request = resolveRenderRequestForExecution(source, {}, 'svg')
-    const layout = positionResolvedFamily('sequence', request)
-    retainedDirectDrawing(request, layout); retainedDirectDrawing(request, layout)
-    retainedPositionedScene(request, layout); retainedPositionedScene(request, layout)
-    const strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
-    retainedDirectDrawing(strict, layout)
-    renderMermaidSVG(source)
-    const lookups = []
-    const captureLookup = callback => {
-      const start = events.length
-      callback()
-      lookups.push(events.slice(start).filter(event => event.kind === 'cache' && event.owner === 'positioned-layout').map(event => event.outcome))
-    }
-    const countedSource = 'sequenceDiagram\\n CountedAlice->>CountedBob: one logical lookup'
-    captureLookup(() => renderMermaidSVG(countedSource))
-    captureLookup(() => renderMermaidSVG(countedSource))
-    let publicPosition
-    captureLookup(() => {
-      const request = resolveRenderRequestForExecution(countedSource, {}, 'svg')
-      publicPosition = positionResolvedFamily('sequence', request)
-    })
-    publicPosition.positioned.width = NaN
-    captureLookup(() => renderMermaidSVG(countedSource))
-    delete globalThis[symbol]
-    console.log(JSON.stringify({ events, lookups }))
-  `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
+  const child = await runChild(process.execPath, [program('installed-symbol-observes-cache-hits.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.status).toBe(0)
   expect(child.stderr).toBe('')
   const { events, lookups } = JSON.parse(child.stdout) as { events: PerformanceObservation[]; lookups: string[][] }

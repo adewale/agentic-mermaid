@@ -12,6 +12,7 @@ import { EDITOR_EXAMPLES } from '../../editor/examples.ts'
 import { editorExamplesDataJs } from '../../scripts/site/editor-example-data.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const program = (name: string): string => join(import.meta.dir, 'children', 'browser-runtime-metadata-projection', name)
 const temporary = mkdtempSync(join(tmpdir(), 'mermaid-runtime-metadata-'))
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -284,13 +285,7 @@ test('compacted ESM preserves live bindings, observable getters, arity and recip
     const entryOutput = Object.entries(result.metafile!.outputs).find(([, value]) => value.entryPoint && resolve(temporary, value.entryPoint) === entry)![0]
     // A fresh consumer sees the completed artifact without the build process's
     // directory-resolution cache, which can predate newly written chunks.
-    const consumed = Bun.spawnSync([process.execPath, '--eval', `
-      const consumer = await import(${JSON.stringify(pathToFileURL(resolve(temporary, entryOutput)).href)});
-      const initial = { count: consumer.count, arity: consumer.arity.length, result: consumer.arity(7,8), observations: consumer.observe() };
-      consumer.step(); const stepped = consumer.count;
-      const peer = (await consumer.peer()).advance();
-      console.log(JSON.stringify({initial,stepped,peer,count:consumer.count,observations:consumer.observe()}));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const consumed = Bun.spawnSync([process.execPath, program('consume-compacted-esm.ts'), pathToFileURL(resolve(temporary, entryOutput)).href], { stdout: 'pipe', stderr: 'pipe' })
     expect({ status: consumed.exitCode, error: new TextDecoder().decode(consumed.stderr) }).toEqual({ status: 0, error: '' })
     expect(JSON.parse(new TextDecoder().decode(consumed.stdout))).toEqual({
       initial: { count: 0, arity: 2, result: 7, observations: ['read'] }, stepped: 1, peer: 2, count: 2, observations: ['read', 'read'],
@@ -320,11 +315,7 @@ test('Bun-hosted compaction keeps lazy imports, module identity and recipe-addre
     expect(result.success).toBe(true)
     await compactBunBrowserModules(result.outputs)
     const entryOutput = result.outputs.find(output => output.kind === 'entry-point' && basename(output.path).startsWith('entry-'))!
-    const consumed = Bun.spawnSync([process.execPath, '--eval', `
-      const module = await import(${JSON.stringify(pathToFileURL(entryOutput.path).href)});
-      const initial = module.count; module.step(); const [peer,error] = (await module.peer()).advance();
-      console.log(JSON.stringify({initial,peer,count:module.count,owned:error instanceof module.OwnedError,arity:module.arity.length,value:module.arity(7,8),reads:module.observe()}));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const consumed = Bun.spawnSync([process.execPath, program('consume-bun-compacted-esm.ts'), pathToFileURL(entryOutput.path).href], { stdout: 'pipe', stderr: 'pipe' })
     expect({ status: consumed.exitCode, error: new TextDecoder().decode(consumed.stderr) }).toEqual({ status: 0, error: '' })
     expect(JSON.parse(new TextDecoder().decode(consumed.stdout))).toEqual({ initial: 0, peer: 2, count: 2, owned: true, arity: 2, value: 7, reads: 1 })
     names.push(result.outputs.map(output => basename(output.path)).sort())

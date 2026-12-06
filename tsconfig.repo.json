@@ -9,6 +9,7 @@
     "e2e/**/*.ts",
     "editor/**/*.ts",
     "eval/**/*.ts",
+    "eval/benchmark/unified/resolve-from-package.mjs",
     "examples/**/*.ts",
     "website/**/*.ts",
     "tsup.config.ts",

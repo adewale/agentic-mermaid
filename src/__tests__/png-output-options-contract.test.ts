@@ -40,25 +40,8 @@ describe('canonical PNG output-option authority', () => {
   test('initializes the hosted styled PNG adapter in a fresh process', async () => {
     ensureWebsiteBuilt()
     const adapter = join(import.meta.dir, '..', '..', 'website', 'src', 'png-wasm.ts')
-    const probe = `
-      import { readFileSync } from 'node:fs'
-      Bun.plugin({ name: 'worker-resources', setup(build) {
-        build.onLoad({ filter: /\\.(?:ttf|wasm)$/ }, ({ path }) => {
-          const file = readFileSync(path)
-          const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
-          return { loader: 'object', exports: {
-            default: path.endsWith('.wasm') ? new WebAssembly.Module(bytes) : bytes,
-          } }
-        })
-      } })
-      const { renderMermaidPNGWasm } = await import(${JSON.stringify(adapter)})
-      const artifact = await renderMermaidPNGWasm('flowchart LR\\n A --> B', {
-        style: 'hand-drawn', scale: 0.1, minLabelPx: 0,
-      })
-      console.log(JSON.stringify({ bytes: artifact.png.byteLength,
-        backend: artifact.receipt.executionDecision.backend.selectedId }))
-    `
-    const result = await runChild(process.execPath, ['--eval', probe])
+    const probe = join(import.meta.dir, 'children', 'png-output-options-contract', 'hosted-styled-png-adapter.ts')
+    const result = await runChild(process.execPath, [probe, adapter])
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout)).toMatchObject({ backend: 'backend:rough' })
     expect(JSON.parse(result.stdout).bytes).toBeGreaterThan(0)

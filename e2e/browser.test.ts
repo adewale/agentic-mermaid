@@ -31,19 +31,7 @@ const runSourceChild = useTestChildren(30_000)
  * intentionally forces Scene assertions in this parent; changing its env now
  * cannot undo assertion modules that have already been imported. */
 async function sourcePreviews(examples: readonly { source: string; options: RenderOptions }[]): Promise<Pick<PreviewArtifact, 'svg' | 'receipt' | 'verification'>[]> {
-  const child = await runSourceChild(process.execPath, ['--eval', `
-    const { serialize } = await import('node:v8')
-    await import('./src/index.ts')
-    const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
-    const examples = JSON.parse(await Bun.stdin.text())
-    const results = examples.map(({ source, options }) => {
-      const result = renderAndVerifyMermaid(source, { ...options, security: 'strict', embedFontImport: false })
-      return { svg: result.svg, receipt: result.receipt, verification: {
-        ok: result.verification.ok, warnings: result.verification.warnings, checks: result.verification.checks,
-      } }
-    })
-    process.stdout.write(serialize(results).toString('base64'))
-  `], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(examples) })
+  const child = await runSourceChild(process.execPath, [join(ROOT, 'src', '__tests__', 'children', 'browser', 'source-previews.ts')], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(examples) })
   expect(child.status, child.stderr).toBe(0)
   expect(child.signal).toBeNull()
   // Preserve optional undefined fields as well as every receipt value. JSON

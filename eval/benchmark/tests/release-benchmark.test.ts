@@ -493,12 +493,8 @@ test('archive acquisition pins the frozen runtime closure without changing shipp
     })
     expect(strictLegacy.status).not.toBe(0)
     expect(strictLegacy.stderr).toContain('declared runtime roots differ from frozen policy')
-    const normalize = async (version: string, integrity: string, label: string) => runChild(process.execPath, ['-e', `
-      import { installNormalizedNpmBaseline, frozenRuntimePolicy } from './eval/benchmark/release-baseline.ts'
-      const acquired = installNormalizedNpmBaseline(${JSON.stringify({ requested: 'latest', version, integrity })},
-        ${JSON.stringify(join(dir, label))}, frozenRuntimePolicy(${JSON.stringify(source)}), ${JSON.stringify(join(evidence, label))}, 'baseline')
-      console.log(JSON.stringify(acquired))
-    `], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.port}`, npm_config_cache: join(dir, 'npm-cache') } })
+    const normalize = async (version: string, integrity: string, label: string) => runChild(process.execPath, [join(import.meta.dir, '../../../src/__tests__/children/release-benchmark/normalize-npm-baseline.ts'),
+      JSON.stringify({ requested: 'latest', version, integrity }), join(dir, label), source, join(evidence, label)], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.port}`, npm_config_cache: join(dir, 'npm-cache') } })
     const normalized = await normalize('0.0.2', legacy.integrity, 'normalized-legacy')
     expect({ status: normalized.status, stderr: normalized.stderr }).toEqual({ status: 0, stderr: '' })
     const legacyReceipt = JSON.parse(normalized.stdout).runtime as RuntimeReceipt

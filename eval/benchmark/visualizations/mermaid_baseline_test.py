@@ -32,8 +32,8 @@ class BaselineControls(unittest.TestCase):
         source.mkdir()
         output = source / 'summary.json'
         expected = {'title': 'Trident λ漢', 'rows': [{'samplesMs': [1.25, 2.5]}]}
-        script = f'import {{writeBenchmarkDocument}} from {json.dumps(str(module))};writeBenchmarkDocument({json.dumps(str(output))},{json.dumps(expected)});'
-        subprocess.run([os.environ.get('NODE_BIN', 'node'), '--input-type=module', '-e', script], check=True, capture_output=True, text=True)
+        writer = Path(__file__).resolve().parent / 'write-benchmark-document.ts'
+        subprocess.run([os.environ.get('NODE_BIN', 'node'), str(writer), str(module), str(output), json.dumps(expected)], check=True, capture_output=True, text=True)
         copied = self.root / 'copied'
         copied.mkdir()
         for name in ('summary.json', 'summary.json.gz'):
