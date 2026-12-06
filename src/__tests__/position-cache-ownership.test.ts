@@ -339,7 +339,7 @@ test('native drawing admission retains only certified artifacts without burdenin
     const repeatedLayout = borrowedPositioned(family, 'private', repeated).result
     assert.equal(repeatedLayout.positioned, layout.positioned)
     retainDirectDrawing(repeated, repeatedLayout, drawing)
-    assert.ok(events.some(event => event.owner === 'native-drawing' && event.outcome === 'store-skipped' && event.reason === 'weight-limit'))
+    assert.ok(events.some(event => event.owner === 'direct-drawing' && event.outcome === 'store-skipped' && event.reason === 'weight-limit'))
     const next = {}
     const nextLayout = borrowedPositioned(family, 'private', next).result
     assert.equal(nextLayout.positioned, layout.positioned)
@@ -480,7 +480,7 @@ test('repeated private native drawings preserve receipts, policy and final secur
         assert.deepEqual(actual, reference)
         assert.equal(policies, priorPolicies + 1)
         const observed = events.slice(start)
-        reuse.push(observed.filter(event => event.kind === 'cache' && event.owner === 'native-drawing' && event.detail === 'positioned-owner').length)
+        reuse.push(observed.filter(event => event.kind === 'cache' && event.owner === 'direct-drawing' && event.detail === 'positioned-owner').length)
         finalSecurity.push(observed.filter(event => event.kind === 'cache' && event.owner === 'svg-inspection' && event.detail === 'final-security').length)
         assert.ok(observed.some(event => event.kind === 'cache' && event.owner === 'paint-certification' && event.outcome === (index >= 2 ? 'hit' : 'miss')))
       }
@@ -546,14 +546,14 @@ test('a producer changed between drawing and certification cannot publish a reta
     assert.deepEqual(changedProducer.result, warm.result)
     inheritDirectDrawing(originalSource, lower)
     const restoredMiss = render(() => renderMermaidSVGWithReceipt(source))
-    assert.equal(restoredMiss.events.filter(event => event.owner === 'native-drawing' && event.detail === 'positioned-owner').length, 0,
+    assert.equal(restoredMiss.events.filter(event => event.owner === 'direct-drawing' && event.detail === 'positioned-owner').length, 0,
       'the interval render must not publish after its producer changes')
     const restoredHit = render(() => renderMermaidSVGWithReceipt(source))
-    assert.equal(restoredHit.events.filter(event => event.owner === 'native-drawing' && event.detail === 'positioned-owner').length, 1)
+    assert.equal(restoredHit.events.filter(event => event.owner === 'direct-drawing' && event.detail === 'positioned-owner').length, 1)
     let switchedOnHit = false
     globalThis[symbol] = event => {
       events.push(event)
-      if (!switchedOnHit && event.owner === 'native-drawing' && event.detail === 'positioned-owner') {
+      if (!switchedOnHit && event.owner === 'direct-drawing' && event.detail === 'positioned-owner') {
         switchedOnHit = true
         inheritDirectDrawing(customSource, lower)
       }
@@ -562,7 +562,7 @@ test('a producer changed between drawing and certification cannot publish a reta
     const hitRace = render(() => renderMermaidSVGWithReceipt(source))
     assert.equal(switchedOnHit, true)
     assert.equal(customCalls, callsBeforeHitRace + 1, 'a producer changed by the hit observer must construct its own drawing')
-    assert.ok(hitRace.events.some(event => event.owner === 'native-drawing' && event.outcome === 'bypass' && event.reason === 'changed-producer'))
+    assert.ok(hitRace.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'bypass' && event.reason === 'changed-producer'))
     inheritDirectDrawing(originalSource, lower)
     assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
     for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
@@ -595,7 +595,7 @@ test('a producer changed between drawing and certification cannot publish a reta
     const beforeInvalidCalls = customCalls
     let invalidHitProbes = 0
     globalThis[symbol] = event => {
-      if (event.owner === 'native-drawing' && event.outcome === 'hit' && event.detail === undefined) {
+      if (event.owner === 'direct-drawing' && event.outcome === 'hit' && event.detail === undefined) {
         invalidHitProbes++
         inheritDirectDrawing(customSource, lower)
       }

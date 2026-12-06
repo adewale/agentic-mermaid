@@ -15,7 +15,7 @@ import { parseZenUML } from '../zenuml/parser.ts'
 import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
 
-const checkout = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')
+const checkout = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8')
 
 test('native Zen retains caller direction, lexical branches and created participants in public geometry and owned Scene ink', () => {
   const options = { embedFontImport: false }

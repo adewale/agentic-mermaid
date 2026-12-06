@@ -102,7 +102,7 @@ semantic('ZenUML official sources, canonical writes and checked edits use the re
     expect(am.renderMermaidSVG(changed.value)).toContain('Qualified ZenUML')
     syntaxQualifications.push({ family: 'zenuml', id: input.id, source: input.source, reference, canonical, canonicalReference, checkedSource, checkedReference })
   }
-  const source = readFileSync(join(ROOT, 'eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')
+  const source = readFileSync(join(ROOT, 'eval/layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8')
   const parsed = am.parseRegisteredMermaid(source)
   if (!parsed.ok || parsed.value.body.kind !== 'zenuml') throw Error('Built-in ZenUML Checkout required')
   const changed = am.mutateChecked(parsed.value, { kind: 'rename_participant', id: 'Stock', newId: 'Inventory' })

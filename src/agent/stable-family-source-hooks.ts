@@ -428,7 +428,7 @@ function sourceAdapter<K extends StableBody['kind']>(
     readSource,
     serialize,
     operations: {
-      bodyAccessibility: ownBodyAccessibility(kind, kind === 'block' || kind === 'ishikawa' ? 'native' : 'statement'),
+      bodyAccessibility: ownBodyAccessibility(kind, kind === 'block' || kind === 'ishikawa' ? 'grammar' : 'statement'),
       parse: ctx => {
         const body = parseSource ? parseSource(ctx.source.familyBody, ctx.source, ctx.meta.accessibility) : parse(headerLines(ctx.source.familyBody), ctx.meta.accessibility)
         if (body && ownsAccessibility) {

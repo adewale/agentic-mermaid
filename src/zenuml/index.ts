@@ -7,10 +7,10 @@ export { UPSTREAM_ZENUML_CAPABILITIES,ZenUMLBackendError,createUpstreamZenUMLRen
 export type { UpstreamZenUMLOptions,UpstreamZenUMLRenderOptions,UpstreamZenUMLRenderer } from './upstream.ts'
 
 export const ZENUML_CAPABILITIES = Object.freeze({
-  maturity: 'experimental', sourcePreservation: true, nativeParse: true,
-  typedEditing: true, rendering: 'native-scene', asynchronous: true,
+  maturity: 'experimental', sourcePreservation: true, builtinParse: true,
+  typedEditing: true, rendering: 'builtin-scene', asynchronous: true,
   terminal: true, node: true, cli: true, mcp: true,
-  backend: 'native-sequence-scene', nativeScene: true, styles: true,
+  backend: 'builtin-sequence-scene', builtinScene: true, styles: true,
   palettes: true, rolePaints: true, reusableSession: true,
 })
 

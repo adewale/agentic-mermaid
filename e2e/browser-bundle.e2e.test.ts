@@ -321,7 +321,7 @@ describe('directly served optional ZenUML ESM', () => {
     page.on('request', request => requests.push(new URL(request.url()).pathname))
     page.on('pageerror', error => failures.push(error.message))
     await page.goto(base)
-    const source = readFileSync(join(REPO, 'eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')
+    const source = readFileSync(join(REPO, 'eval/layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8')
     const styles = [
       ['patent-drawing', 'github-light'],
       ['hand-drawn', 'dracula'],
@@ -343,7 +343,7 @@ describe('directly served optional ZenUML ESM', () => {
         let invalid = false
         try { await renderer.render('zenuml\nif (') } catch { invalid = true }
         const recovered = await renderer.render('zenuml\nA->B: recovered')
-        return { svgs, invalid, recovered: recovered.includes('recovered'), frames: document.querySelectorAll('iframe').length, native: api.ZENUML_CAPABILITIES.nativeScene }
+        return { svgs, invalid, recovered: recovered.includes('recovered'), frames: document.querySelectorAll('iframe').length, native: api.ZENUML_CAPABILITIES.builtinScene }
       } finally { renderer.dispose() }
     }, { source, styles })
     expect(result.svgs).toEqual(expected)

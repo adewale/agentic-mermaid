@@ -145,7 +145,7 @@ test('a diagram repeated while the positioned cache is hot reuses its drawing', 
     for (let index = 0; index < 128; index++) cachedPositioned(filler, 'filler-' + index)
     const outcomes = Array.from({ length: 3 }, () => {
       const events = []
-      withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'native-drawing') events.push(event.outcome) }, () => renderMermaidSVG('flowchart LR\\n  Hot --> Repeat'))
+      withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') events.push(event.outcome) }, () => renderMermaidSVG('flowchart LR\\n  Hot --> Repeat'))
       return events
     })
     console.log(JSON.stringify(outcomes))
@@ -296,10 +296,10 @@ test('the installed-compatible symbol observes actual ELK and native cache hits 
   expect(child.stderr).toBe('')
   const { events, lookups } = JSON.parse(child.stdout) as { events: PerformanceObservation[]; lookups: string[][] }
   expect(lookups).toEqual([['miss'], ['hit'], ['hit'], ['hit']])
-  for (const owner of ['elk-layout', 'positioned-layout', 'native-drawing', 'positioned-scene'] as const) {
+  for (const owner of ['elk-layout', 'positioned-layout', 'direct-drawing', 'positioned-scene'] as const) {
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'miss' })
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'hit' })
   }
-  expect(events).toContainEqual({ version: 1, kind: 'fallback', owner: 'native-drawing', reason: 'scene-assertions' })
+  expect(events).toContainEqual({ version: 1, kind: 'fallback', owner: 'direct-drawing', reason: 'scene-assertions' })
   expect(events).toContainEqual({ version: 1, kind: 'scope', owner: 'graphical' })
 })

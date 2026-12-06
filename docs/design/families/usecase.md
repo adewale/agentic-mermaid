@@ -43,13 +43,13 @@ unconstrained forests; the Native forest producer was removed on 2026-11-17.
 
 ## Executable evidence
 
-The [storefront scenario](../../../eval/layout-compare/fixtures/usecase-native.mmd)
+The [storefront scenario](../../../eval/layout-compare/fixtures/usecase-basic.mmd)
 combines a customer actor, system boundary, two use cases and an include
 relationship. The [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert node kinds, boundary membership and relation types before and after a
 direction edit.
 
-[UseCase tests](../../../src/__tests__/usecase-native.test.ts) independently
+[UseCase tests](../../../src/__tests__/usecase.test.ts) independently
 check ellipse-outline contacts for parallel and reciprocal links, retained JSON
 property order, atomic edits and visible dashed dependency paint. The
 [architectural-plan golden](../../../src/__tests__/testdata/styled/usecase-basic.architectural-plan.svg)

@@ -305,20 +305,13 @@ gone from code and current docs. Dated documents may keep old words.
   body, serializers, SDK declarations and MCP schemas, so it is a versioned
   change; reading the old spellings generously would keep existing callers
   working.
-- [ ] **TRANS-2 — Retire legacy "native" values** (`owner-decision`). Code now
-  uses "native" only for the capability state and Native PNG. These values keep
-  the old word because consumers read them: receipt `scope: 'native-scene'`,
-  `ZENUML_CAPABILITIES` keys `nativeParse`/`nativeScene` and values
-  `'native-scene'`/`'native-sequence-scene'`, the `performance-observer.v1`
-  labels `native-drawing`/`no-native-producer` and detail `native`, the public
-  `FamilyOperations.bodyAccessibility` result `syntax: 'native'`, and policy
-  JSON `agenticStatus: 'native'`. Each needs a versioned change. Repository
-  keys also keep the word: the nine `eval/layout-compare/fixtures/*-native.mmd`
-  fixtures (read by goldens and `layout-geometry-baseline.json`), benchmark case
-  ids compared across revisions (`native-family:*`,
-  `scene:native-snapshot-points300`, `nativeAdmission`,
-  `native-structured-model`), and the `nativeSemantic` key shared with the
-  trident module. Rename each together with its readers.
+- [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
+  0.6.0 renamed the public values and repository keys that kept the old word
+  (see the CHANGELOG). One remains because another repository reads it: the
+  stable-support benchmark row's `nativeSemantic` field, defined by the
+  `trident` module (`trident/unified/stable-support.ts`) and written by
+  `eval/benchmark/unified/stable-support-{run.ts,worker.mjs}`. Rename it in
+  trident first, then here.
 - [ ] **TRANS-3 — "Stable" family files are not a maturity level** (`todo`).
   `src/agent/stable-family-*.ts` and the browser generator's six "stable" ids
   name a group of families with the maturity word `stable`, but the metadata

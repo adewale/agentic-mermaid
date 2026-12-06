@@ -39,13 +39,13 @@ and does not establish readability at arbitrary density.
 
 ## Executable evidence
 
-The [decision scenario](../../../eval/layout-compare/fixtures/cynefin-native.mmd)
+The [decision scenario](../../../eval/layout-compare/fixtures/cynefin-basic.mmd)
 combines all five domains and two transitions. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert domain membership, item containment and exact transition endpoints before
 and after an item edit.
 
-[Cynefin tests](../../../src/__tests__/cynefin-native.test.ts) independently
+[Cynefin tests](../../../src/__tests__/cynefin.test.ts) independently
 check label-box separation, unrelated-domain avoidance, retained loop labels and
 large confusion-domain containment. The [chalkboard golden](../../../src/__tests__/testdata/styled/cynefin-basic.chalkboard.svg)
 shows the styled domain metaphor.

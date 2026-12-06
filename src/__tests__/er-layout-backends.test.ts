@@ -166,7 +166,7 @@ describe('ER layout backends', () => {
     expect(stages).toContain('elk')
     const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: { backend: 'elk' } })
     const nativeProof = rendered.receipt.layoutCertification!, referenceProof = reference.receipt.layoutCertification!
-    if (nativeProof.scope !== 'native-scene' || referenceProof.scope !== 'native-scene') throw new Error('SVG must retain native Scene evidence')
+    if (nativeProof.scope !== 'builtin-scene' || referenceProof.scope !== 'builtin-scene') throw new Error('SVG must retain native Scene evidence')
     const expectedLabels = ['Accounts and orders with retained measured headers', 'Customer records', 'Audit trail and records', 'CUSTOMER', 'ORDER', 'AUDIT', 'RECORD', 'Stable customer id', 'places', 'records', 'exchanges', 'logs']
     expect(missingSvgLabels(rendered.svg, expectedLabels)).toEqual([])
     expect(missingSvgLabels(reference.svg, expectedLabels)).toEqual([])

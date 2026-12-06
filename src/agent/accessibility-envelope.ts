@@ -41,7 +41,7 @@ export function accessibilityDescriptionText(value: string): string {
 /** Canonicalize the same physical lines the envelope parser consumes before
  * publishing a mutated body or deriving comments and source locations. */
 export function normalizeBodyAccessibility<T extends DiagramBody>(body: T, retainEmptyTitle = false): T {
-  if (bodyAccessibility(body)?.syntax === 'native') return body
+  if (bodyAccessibility(body)?.syntax === 'grammar') return body
   const fields = accessibilityFromBody(body)
   if (!fields) return body
   // An unrelated edit can retain a parsed empty title; a title setter still
@@ -142,7 +142,7 @@ type AccessibilityBody<B = DiagramBody> = B extends DiagramBody ? 'accessibility
 
 /** Declare ownership where the family's reader and writer are assembled. The
  * kind is constrained to body types that actually expose both fields. */
-export function ownBodyAccessibility<K extends AccessibilityBody['kind']>(kind: K, syntax: 'statement' | 'native' = 'statement'): NonNullable<FamilyOperations['bodyAccessibility']> {
+export function ownBodyAccessibility<K extends AccessibilityBody['kind']>(kind: K, syntax: 'statement' | 'grammar' = 'statement'): NonNullable<FamilyOperations['bodyAccessibility']> {
   return body => body.kind === kind ? { fields: body as Extract<AccessibilityBody, { kind: K }>, syntax } : undefined
 }
 

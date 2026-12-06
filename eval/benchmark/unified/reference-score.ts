@@ -21,7 +21,7 @@ type Reply = ReferenceReply & {
 }
 interface Criterion {
   id: string
-  kind: 'acceptance' | 'native' | 'text'
+  kind: 'acceptance' | 'structured' | 'text'
   expected?: string
 }
 interface UnscoredCriterion {
@@ -86,7 +86,7 @@ function worker(command: string[], cwd: string) {
 function criteriaFor(input: ReviewedUpstreamCase): { criteria: Criterion[]; unscored: UnscoredCriterion[] } {
   const criteria: Criterion[] = [{ id: 'parse-acceptance', kind: 'acceptance' }],
     unscored: UnscoredCriterion[] = []
-  if (input.assertions.expectStructured === true) criteria.push({ id: 'native-structured-model', kind: 'native' })
+  if (input.assertions.expectStructured === true) criteria.push({ id: 'structured-model', kind: 'structured' })
   else if (input.assertions.expectStructured === false) unscored.push({ id: 'expectStructured:false', reason: 'Agentic opaque-body expectation is not a pinned Mermaid public-parser representation contract.' })
   for (const field of ['nodeCount', 'edgeCount', 'groupCount', 'minNodes', 'minEdges', 'minGroups'] as const)
     if (input.assertions[field] !== undefined) unscored.push({ id: field, reason: 'Historical assertion uses public pixel-layout envelope counts. Candidate owner suite executes it; parser semantic/DB counts use different units.' })
@@ -110,7 +110,7 @@ function score(reply: Reply, engine: 'agentic' | 'mermaid', criteria: Criterion[
     outcomes = criteria.map(criterion => {
       let passed = false
       if (criterion.kind === 'acceptance') passed = parseAccepted
-      else if (criterion.kind === 'native') passed = reply.ok && (engine === 'mermaid' || !['opaque', 'preserved', 'extension'].includes(reply.representation ?? 'preserved'))
+      else if (criterion.kind === 'structured') passed = reply.ok && (engine === 'mermaid' || !['opaque', 'preserved', 'extension'].includes(reply.representation ?? 'preserved'))
       else passed = reply.ok && values.includes(criterion.expected!)
       if (!passed) findings.push(`${criterion.id}: ${criterion.kind === 'text' ? `declared semantic text not observed: ${JSON.stringify(criterion.expected)}` : parseAccepted ? 'Agentic model/projection unavailable' : reply.ok ? 'parse not accepted' : reply.error}`)
       return passed
@@ -271,11 +271,11 @@ export async function runReferenceScoreSuite(options: UnifiedRunOptions): Promis
             declaredCriteria: universe.criteria.length + universe.unscored.length,
             unscoredCriteria: universe.unscored.length,
             parseAccepted: reply.parseOk ?? reply.ok,
-            nativeStructured: reply.ok && engine === 'agentic' ? !['opaque', 'preserved', 'extension'].includes(reply.representation ?? '') : null,
+            structuredModel: reply.ok && engine === 'agentic' ? !['opaque', 'preserved', 'extension'].includes(reply.representation ?? '') : null,
             firstMs: reply.timing?.firstMs ?? null,
             referenceVersion: provenance.version,
             boundary: 'public parser API attempts including rejections; semantic projections, assertions and IPC outside clock',
-            scope: 'same fixed accepted/native-model/text-field criteria on both implementations; exact text equality, no narrated-fact or canonical-source matches',
+            scope: 'same fixed accepted/structured-model/text-field criteria on both implementations; exact text equality, no narrated-fact or canonical-source matches',
           },
         })
       }

@@ -139,7 +139,7 @@ export const VENN_SOURCE_HOOKS: FamilyOperations = {
   canonicalSource: 'preserved',
   statementEnds: vennStatementEnds,
   bodyMeta: ownExistingBodyTitle('venn'),
-  bodyAccessibility: ownBodyAccessibility('venn', 'native'),
+  bodyAccessibility: ownBodyAccessibility('venn', 'grammar'),
   parse: ctx => {
     try {
       const body = parseVennDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)

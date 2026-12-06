@@ -25,7 +25,7 @@ describe('editor family diagnostics are registry-derived', () => {
   test('every registry-classified non-native Mermaid header gets the unsupported-family card', () => {
     const card = editorErrorCard()
     const nonNative = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers
-      .filter(header => header.agenticStatus !== 'native')
+      .filter(header => header.agenticStatus !== 'builtin')
       .map(header => ({ family: family.id, header: header.value, status: header.agenticStatus })))
     expect(nonNative.length).toBeGreaterThan(0)
     for (const entry of nonNative) {

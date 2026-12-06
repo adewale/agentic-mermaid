@@ -149,8 +149,8 @@ test('the public ER custody boundary selects immutable Scene proof before native
         const rendered=withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options));
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
-          preflight:events.some(e=>e.kind==='cache'&&e.owner==='native-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
-          nativeAttempt:events.some(e=>e.kind==='cache'&&e.owner==='native-drawing'&&e.outcome==='miss')});
+          preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
+          nativeAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss')});
         previous=rendered.svg;
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');

@@ -67,19 +67,19 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
   let producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
-  if (!producer) bypass ??= 'no-native-producer'
+  if (!producer) bypass ??= 'no-direct-producer'
   if (bypass) {
-    observeCache('native-drawing', 'bypass', bypass)
-    observeFallback('native-drawing', bypass)
+    observeCache('direct-drawing', 'bypass', bypass)
+    observeFallback('direct-drawing', bypass)
     return undefined
   }
   let requests = direct.get(layout)
   if (!requests) { requests = new WeakMap(); direct.set(layout, requests) }
   const prior = requests.get(request)
   if (prior) {
-    observeCache('native-drawing', 'hit')
+    observeCache('direct-drawing', 'hit')
     if (prior.producer === directDrawingOf(plan.family.lowerScene)) return prior.drawing
-    observeCache('native-drawing', 'bypass', 'changed-producer')
+    observeCache('direct-drawing', 'bypass', 'changed-producer')
     requests.delete(request)
   }
   // Reading conformance proves the same default writer capability as render().
@@ -90,7 +90,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   producer = directDrawingOf(plan.family.lowerScene)
   const cached = cachedDirectDrawing(request, layout, producer === originalDirectDrawingOf(plan.family.lowerScene))
   if (cached) {
-    observeCache('native-drawing', 'hit', undefined, 'positioned-owner')
+    observeCache('direct-drawing', 'hit', undefined, 'positioned-owner')
     const cachedProducer = producer
     if (cachedProducer && cachedProducer === directDrawingOf(plan.family.lowerScene) && cachedProducer === originalDirectDrawingOf(plan.family.lowerScene)) {
       requests.set(request, { drawing: cached, producer: cachedProducer, certification: cached.certification })
@@ -98,15 +98,15 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     }
     // An observation callback changed the producer after the lookup. Revoke
     // this operation's proof and construct from the producer now installed.
-    observeCache('native-drawing', 'bypass', 'changed-producer')
+    observeCache('direct-drawing', 'bypass', 'changed-producer')
     cachedDirectDrawing(request, layout, false)
     producer = directDrawingOf(plan.family.lowerScene)
   }
-  observeCache('native-drawing', 'miss')
+  observeCache('direct-drawing', 'miss')
   producer = directDrawingOf(plan.family.lowerScene)
   if (!producer) {
-    observeCache('native-drawing', 'bypass', 'no-native-producer')
-    observeFallback('native-drawing', 'no-native-producer')
+    observeCache('direct-drawing', 'bypass', 'no-direct-producer')
+    observeFallback('direct-drawing', 'no-direct-producer')
     return undefined
   }
   const drawingProducer = producer
@@ -131,7 +131,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   const drawing = existing?.drawing ?? retainedDirectDrawing(request, layout)
   if (drawing) {
     const entry = direct.get(layout)!.get(request)!
-    observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'native')
+    observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
     const evidence = entry.evidence!
     const certification = withGeometryCertification(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), layout)
@@ -140,7 +140,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
     if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) retainDirectDrawing(request, layout, retained)
     else {
-      observeCache('native-drawing', 'store-skipped', 'changed-producer')
+      observeCache('direct-drawing', 'store-skipped', 'changed-producer')
       cachedDirectDrawing(request, layout, false)
     }
     return certification

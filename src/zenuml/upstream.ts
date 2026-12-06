@@ -17,7 +17,7 @@ export class ZenUMLBackendError extends Error {
 export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
   maturity: 'experimental',
   sourcePreservation: true,
-  nativeParse: false,
+  builtinParse: false,
   typedEditing: false,
   rendering: 'optional-browser-iframe',
   asynchronous: true,
@@ -26,7 +26,7 @@ export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
   cli: false,
   mcp: false,
   backend: '@zenuml/core@3.47.9',
-  nativeScene: false,
+  builtinScene: false,
   styles: false,
   palettes: true,
   rolePaints: true,

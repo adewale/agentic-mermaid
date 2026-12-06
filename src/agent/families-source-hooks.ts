@@ -1342,7 +1342,7 @@ export const ARCHITECTURE_SOURCE_HOOKS = {
 // ---- Mindmap ---------------------------------------------------------------
 export const MINDMAP_SOURCE_HOOKS = {
   canonicalSource: 'preserved',
-  bodyAccessibility: ownBodyAccessibility('mindmap', 'native'),
+  bodyAccessibility: ownBodyAccessibility('mindmap', 'grammar'),
   renderSource: () => 'serialized',
   extractLabels: extractLabelsGeneric,
   parse: ({ source, opaqueSource, meta }) => {

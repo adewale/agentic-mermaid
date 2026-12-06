@@ -1083,7 +1083,7 @@ test.each((['TD', 'LR', 'BT', 'RL'] as const).flatMap(direction => [false, true]
 // edge to edge, perpendicularly and beside the painted title. The agent-usage
 // rename of this fixture once drew a route jog inside the OPERATIONS band.
 test.each(['LR', 'RL', 'TD', 'BT'] as const)('Swimlane %s routes cross the painted lane headers only perpendicularly, beside their titles', direction => {
-  const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/swimlane-native.mmd', import.meta.url), 'utf8')
+  const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/swimlane-basic.mmd', import.meta.url), 'utf8')
   const nested = `swimlane-beta LR
 subgraph customer[CUSTOMER]
   request[Request order]

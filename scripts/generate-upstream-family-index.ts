@@ -15,7 +15,7 @@ interface PolicyFamily {
   id: string
   source: 'core' | 'external-first-party'
   upstreamDetectorIds: string[]
-  headers: Array<{ value: string; agenticStatus: 'native' | 'unsupported' | 'inventory-only' }>
+  headers: Array<{ value: string; agenticStatus: 'builtin' | 'unsupported' | 'inventory-only' }>
 }
 
 if (!existsSync(PACKAGE_JSON_PATH)) throw new Error('Install dependencies before generating the upstream family index')

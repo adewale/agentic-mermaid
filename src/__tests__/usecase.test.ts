@@ -263,7 +263,7 @@ test('actors retain one measured wrapped label through layout, projection and SV
 })
 
 test('UseCase title edits survive the benchmark parse/edit/export/reparse strict-render path', async () => {
-  const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/usecase-native.mmd', import.meta.url), 'utf8')
+  const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/usecase-basic.mmd', import.meta.url), 'utf8')
   for (const source of [fixture, '---\n# Keep the wrapper configuration\ntitle: Old family title\nconfig:\n  theme: default\n---\n' + fixture]) {
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error('Expected UseCase fixture')

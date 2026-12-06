@@ -259,7 +259,7 @@ export function familyDetectionDiagnostic(
 
   const { family, header } = classification.match
   const preservationClass = header.agenticStatus === 'inventory-only' ? 'inventory-only' : 'unsupported'
-  const builtinMismatch = header.agenticStatus === 'native'
+  const builtinMismatch = header.agenticStatus === 'builtin'
   return {
     code: builtinMismatch ? 'FAMILY_DESCRIPTOR_MISMATCH' : 'UNSUPPORTED_FAMILY',
     message: builtinMismatch

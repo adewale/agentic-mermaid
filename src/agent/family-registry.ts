@@ -312,7 +312,7 @@ export interface PrematureStatement {
 export interface FamilyOperations {
   /** Body-owned accessibility fields and their writer's text transport. The
    * shared envelope mirrors only bodies admitted by this family authority. */
-  bodyAccessibility?: (body: DiagramBody) => { fields: { accessibilityTitle?: string; accessibilityDescription?: string }; syntax: 'statement' | 'native' } | undefined
+  bodyAccessibility?: (body: DiagramBody) => { fields: { accessibilityTitle?: string; accessibilityDescription?: string }; syntax: 'statement' | 'grammar' } | undefined
   /** Synchronize body-owned wrapper fields before save or mutation commit. */
   bodyMeta?: (body: DiagramBody, meta: ValidDiagramMeta, previousBody?: DiagramBody) => ValidDiagramMeta
 

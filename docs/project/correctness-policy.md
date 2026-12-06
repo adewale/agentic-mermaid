@@ -178,8 +178,8 @@ The review found defects beyond the first blocked benchmark assertion:
   emulate Mermaid's diagnostic database.
 
 The regression owners are [Mindmap](../../src/__tests__/mindmap-agent-ops.test.ts),
-[Ishikawa](../../src/__tests__/ishikawa-native.test.ts),
-[TreeView](../../src/__tests__/treeview-native.test.ts),
+[Ishikawa](../../src/__tests__/ishikawa.test.ts),
+[TreeView](../../src/__tests__/treeview.test.ts),
 [Railroad](../../src/__tests__/railroad.test.ts),
 [AgentFlow](../../src/__tests__/agentflow.test.ts) and
 [shared accessibility](../../src/__tests__/renderer-accessibility.test.ts).

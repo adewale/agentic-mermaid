@@ -13,7 +13,7 @@ import { serializeEventModeling } from '../eventmodeling/body.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { ok, type LayoutWarning } from './types.ts'
 export const EVENTMODELING_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
-  bodyAccessibility: ownBodyAccessibility('eventmodeling', 'native'),
+  bodyAccessibility: ownBodyAccessibility('eventmodeling', 'grammar'),
   bodyMeta: (body, meta) => body.kind === 'eventmodeling' ? withBodyTitleMeta(body.title, meta) : meta,
   parse: ctx => {
     try {

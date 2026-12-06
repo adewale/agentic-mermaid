@@ -536,7 +536,7 @@ function agentflowMetadataCases(): MicroCase[] {
 function builtinFamilyCases(): MicroCase[] {
   const families = ['swimlane', 'treeview', 'usecase', 'agentflow', 'wardley', 'cynefin', 'railroad', 'venn'] as const
   return families.flatMap(family => (['render', 'edit'] as const).map(operation => ({
-    id: `native-family:${operation}-${family}`,
+    id: `builtin-family:${operation}-${family}`,
     description: operation === 'render'
       ? `Public strict SVG with serialized receipt and UTF-8 consumption, ${family}`
       : `Typed family edit, serialize, reparse and public strict SVG with consumed receipt, ${family}`,
@@ -570,7 +570,7 @@ function builtinFamilyCases(): MicroCase[] {
           if (!(image.width > 0 && image.height > 0) || !value.receipt.includes('requestDigest')) throw Error('Incomplete public render')
           if (operation === 'edit' && !svg.includes('Edited family title')) throw Error('Edited family text was omitted')
         },
-        evidence: { family, operation, source, security: 'strict', output: 'UTF-8 SVG and JSON receipt', nativeAdmission: true },
+        evidence: { family, operation, source, security: 'strict', output: 'UTF-8 SVG and JSON receipt', builtinAdmission: true },
       }
     },
   })))
@@ -615,7 +615,7 @@ export function microCases(): readonly MicroCase[] {
       },
     },
     {
-      id: 'scene:native-snapshot-points300',
+      id: 'scene:direct-snapshot-points300',
       description: 'Direct-drawing emission capture of 300 mutable numeric point records, without result reuse',
       async setup() {
         const { createDirectPaintEmission } = await src.emission()

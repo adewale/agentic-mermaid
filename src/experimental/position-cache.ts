@@ -462,10 +462,10 @@ export function retainDirectDrawing(request: object, layout: FamilyLayoutResult,
   const entry = directOwners.get(layout)
   if (!entry || entry.request !== request || residentPositioned(entry.key) !== entry.snapshot) return
   const residency = directResidency.get(entry.snapshot)!
-  if (residency.oversized) { observeCache('native-drawing', 'store-skipped', 'weight-limit'); return }
+  if (residency.oversized) { observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return }
   const lowerBound = residency.drawingWeight ?? entry.key.length * 2 + drawing.svg.length * 4 + 1024
   if (!drawingMayEnter(entry.key, lowerBound, residency)) {
-    observeCache('native-drawing', 'store-skipped', 'drawing-budget'); return
+    observeCache('direct-drawing', 'store-skipped', 'drawing-budget'); return
   }
   const retained = { owner: entry.snapshot, drawing }
   // The certified artifact deliberately excludes construction paint and its
@@ -475,10 +475,10 @@ export function retainDirectDrawing(request: object, layout: FamilyLayoutResult,
   residency.drawingWeight = weight
   if (weight > DRAWING_WEIGHT) {
     residency.oversized = true
-    observeCache('native-drawing', 'store-skipped', 'weight-limit'); return
+    observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return
   }
   if (!drawingMayEnter(entry.key, weight, residency)) {
-    observeCache('native-drawing', 'store-skipped', 'drawing-budget'); return
+    observeCache('direct-drawing', 'store-skipped', 'drawing-budget'); return
   }
   drawings.set(entry.key, retained, weight)
   drawingEntries.set(drawing, { key: entry.key, weight })
@@ -512,7 +512,7 @@ export function retainFinishedDirectDrawing(drawing: object, finished: FinishedD
   const weight = owner.weight + estimatedResidency(finished, DRAWING_WEIGHT)
   // Finished output is attached on reuse, under the same admission as the drawing.
   if (weight > DRAWING_WEIGHT || !drawingMayEnter(owner.key, weight, directResidency.get(current.owner)!)) {
-    observeCache('native-drawing', 'store-skipped', 'finished-budget'); return
+    observeCache('direct-drawing', 'store-skipped', 'finished-budget'); return
   }
   drawings.set(owner.key, current, weight)
   finishedDrawings.set(current.drawing, finished)

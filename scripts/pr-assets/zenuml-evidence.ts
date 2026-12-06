@@ -90,7 +90,7 @@ try {
     writeFileSync(join(out, `checkout-${role}.svg`), result.svg)
     await page.locator('#output > svg').screenshot({ path: join(out, `checkout-${role}.png`) })
   }
-  const checkoutSource = readFileSync(join(root, 'eval/layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8')
+  const checkoutSource = readFileSync(join(root, 'eval/layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8')
   const builtinCheckout: Record<string, unknown> = { source: checkoutSource, outcomes: {} }
   const combinations = [['patent-drawing', 'github-light'], ['hand-drawn', 'dracula'], ['watercolor', 'solarized-light']]
   for (const style of combinations) {

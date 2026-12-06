@@ -82,7 +82,7 @@ describe('pinned Mermaid public-family index', () => {
   test('native header claims are exactly the headers claimed by built-in descriptors', () => {
     const nativeFamilies = new Set<string>()
     for (const family of UPSTREAM_MERMAID_FAMILY_INDEX.families) {
-      for (const header of family.headers.filter(candidate => candidate.agenticStatus === 'native')) {
+      for (const header of family.headers.filter(candidate => candidate.agenticStatus === 'builtin')) {
         nativeFamilies.add(family.id)
         expect(detectDiagramTypeFromFirstLine(header.value)).toBe(family.id as FamilyId)
       }
@@ -93,7 +93,7 @@ describe('pinned Mermaid public-family index', () => {
 
 describe('forward-compatible family classification', () => {
   test('every official unsupported dialect is classified and never routed to Flowchart', () => {
-    const unsupported = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers.filter(header => header.agenticStatus !== 'native').map(header => ({ family, header })))
+    const unsupported = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers.filter(header => header.agenticStatus !== 'builtin').map(header => ({ family, header })))
     for (const { family, header } of unsupported) {
       const source = `${header.value}\n  preserved payload`
       expect(detectRegisteredFamilyFromFirstLine(header.value, 'loose')).toBeNull()

@@ -48,7 +48,7 @@ for forests; the Native forest producer was removed on 2026-11-17.
 
 ## Executable evidence
 
-The [publishing workflow](../../../eval/layout-compare/fixtures/agentflow-native.mmd)
+The [publishing workflow](../../../eval/layout-compare/fixtures/agentflow-basic.mmd)
 combines a task, tool, action, connector and global reference document. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert the tool's connector reference, exact scope membership and all three

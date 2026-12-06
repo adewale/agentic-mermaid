@@ -38,13 +38,13 @@ so a stored fraction times 100 prints as authored (55%, not 55.00000000000001%).
 
 ## Executable evidence
 
-The [platform-evolution scenario](../../../eval/layout-compare/fixtures/wardley-native.mmd)
+The [platform-evolution scenario](../../../eval/layout-compare/fixtures/wardley-basic.mmd)
 combines a value chain, pipeline, decorators, annotations and an evolution
 arrow. The [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert exact component coordinates, pipeline membership, dependency direction
 and annotation content before and after an evolution edit.
 
-[Wardley tests](../../../src/__tests__/wardley-native.test.ts) protect
+[Wardley tests](../../../src/__tests__/wardley.test.ts) protect
 pipeline visibility, complete builder-value round-trips, negative authored label
 offsets, dense caption separation without coordinate changes, and dashed
 relationship paint, visible directional arrowheads, legend clearance and short

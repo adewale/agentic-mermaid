@@ -197,7 +197,7 @@ export function architectureSvgMetrics(svg: string, layout: RenderedLayout, pain
     const own = carriers.findLastIndex(carrier => carrier.start < pill.start)
     for (const [j, route] of routes.entries()) if (j !== own && route.slice(1).some((p, k) => crosses(route[k]!, p, box))) labelPillConflicts++
   }
-  if (!paint) throw new Error('Missing native-scene paint certificate coverage')
+  if (!paint) throw new Error('Missing builtin-scene paint certificate coverage')
   return {
     markerEndpoints: carriers.map(carrier => ({
       start: carrier.attrs['marker-start'] ?? null,

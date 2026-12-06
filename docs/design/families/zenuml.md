@@ -28,7 +28,7 @@ built-in rendering and editing do not require it.
 
 ## Executable evidence
 
-The [checkout scenario](../../../eval/layout-compare/fixtures/zenuml-native-checkout.mmd)
+The [checkout scenario](../../../eval/layout-compare/fixtures/zenuml-checkout.mmd)
 combines a starter, an alias, an assigned nested call, conditional returns and
 object creation. Its [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert participant identities, ordered directed interactions and branch ownership
@@ -38,7 +38,7 @@ before and after a participant rename.
 actual callers and return destinations, lexical scope order, empty branches,
 assignments, object creation and canonical read-back. [Rendering tests](../../../src/__tests__/zenuml-render.test.ts)
 check the resulting graphical and terminal paths. The
-[hand-drawn Dracula golden](../../../src/__tests__/testdata/styled/zenuml-native-checkout.hand-drawn.dracula.svg)
+[hand-drawn Dracula golden](../../../src/__tests__/testdata/styled/zenuml-checkout.hand-drawn.dracula.svg)
 shows the representative scenario with a composed look and palette.
 
 For shared style/configuration rules and cross-output checks, see the

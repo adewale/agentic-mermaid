@@ -181,7 +181,7 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
           expect(marker.attrs.overflow).not.toBe('visible')
           expect([0, Number(marker.attrs.markerWidth)]).toContain(Number(marker.attrs.refX))
         }
-        expect(result.receipt.layoutCertification?.scope).toBe('native-scene')
+        expect(result.receipt.layoutCertification?.scope).toBe('builtin-scene')
         expect(result.receipt.layoutCertification?.status).toBe('passed')
       })
     }
