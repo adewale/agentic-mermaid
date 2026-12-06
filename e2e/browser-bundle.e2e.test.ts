@@ -396,8 +396,9 @@ describe('directly served optional ZenUML ESM', () => {
     const result = await page.evaluate(async inlineStyle => {
       const entry = '/dist/zenuml.js', api = await import(entry)
       const renderer = api.createUpstreamZenUMLRenderer({ backendURL: '/dist/zenuml-frame.global.js' })
-      const backgrounds: string[] = []
-      const source = 'zenuml\nAlice->Bob: hello'
+      const backgrounds: string[] = [], unpainted: string[] = []
+      let embedded = false
+      const source = 'zenuml\n<<service>> Alice\ntry {\n  Alice->Bob: hello\n} catch {\n  Bob->Alice: sorry\n}'
       try {
         await api.renderUpstreamZenUMLSVG(source, { backendURL: '/dist/zenuml-frame.global.js' })
         const initialPaletteRequests = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/zenuml/chunks/appearance-')).length
@@ -405,13 +406,21 @@ describe('directly served optional ZenUML ESM', () => {
         try { await renderer.render(source, { style: 'palette:test/zenuml-host' }) }
         catch (error) { separateRegistration = (error as { code: string }).code }
         for (const style of ['github-light', 'dracula', inlineStyle]) {
-          document.getElementById('output')!.innerHTML = await renderer.render(source, { style })
-          backgrounds.push(getComputedStyle(document.querySelector('.frame-border-inner')!).fill)
+          const svg = await renderer.render(source, { style })
+          embedded ||= /@font-face|data:/.test(svg)
+          document.getElementById('output')!.innerHTML = svg
+          const fill = (selector: string) => getComputedStyle(document.querySelector(selector)!).fill
+          backgrounds.push(fill('.frame-border-inner'))
+          // A palette paints every part of a role: a stereotype with its
+          // participant's label, a section label's backing with the canvas.
+          for (const [part, role] of [['.stereotype-label', '.participant-label'], ['.fragment-section-bg', '.frame-border-inner']]) if (fill(part!) !== fill(role!)) unpainted.push(part!)
         }
-        return { backgrounds, initialPaletteRequests, separateRegistration, text: document.getElementById('output')!.textContent, frames: document.querySelectorAll('iframe').length }
+        return { backgrounds, unpainted, embedded, initialPaletteRequests, separateRegistration, text: document.getElementById('output')!.textContent, frames: document.querySelectorAll('iframe').length }
       } finally { renderer.dispose() }
     }, inlineStyle)
     expect(result.backgrounds).toEqual(['rgb(255, 255, 255)', 'rgb(40, 42, 54)', 'rgb(18, 52, 86)'])
+    expect(result.unpainted).toEqual([])
+    expect(result.embedded).toBe(false)
     expect(result.text).toContain('hello')
     expect(result.initialPaletteRequests).toBe(0)
     expect(result.separateRegistration).toBe('UNSUPPORTED_APPEARANCE')

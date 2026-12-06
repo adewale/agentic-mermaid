@@ -264,6 +264,18 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Changed
 
+- The optional upstream ZenUML backend (`createUpstreamZenUMLRenderer`,
+  `renderUpstreamZenUMLSVG`, `dist/zenuml-frame.global.js`) bundles
+  `@zenuml/core` 4.15.2 instead of 3.47.9, which removes the DOMPurify 3.3.1
+  copy the old core carried. Its drawings change with upstream's: 1px strokes,
+  open arrowheads, numbered badges, small-caps fragment labels, regular-weight
+  titles and slightly different bounds. Upstream's embedded IBM Plex Sans face
+  is removed from every returned SVG, so results still carry no embedded
+  resource; text falls back to Helvetica or Verdana unless IBM Plex Sans is
+  installed. Palettes
+  now also paint stereotypes, self-calls, fragment icons, guard keywords and
+  the `catch`/`finally` labels, which dark palettes previously left unreadable.
+  The native `renderZenUMLSVG` path is unchanged.
 - Native PNG output falls back to installed system fonts automatically, so
   CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
   YaHei) instead of as empty boxes. Bundled faces are tried first and decide

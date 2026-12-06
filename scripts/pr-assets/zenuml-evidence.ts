@@ -124,7 +124,7 @@ try {
         revision,
         browser: browser.version(),
         candidate: 'Native Zen semantics projected through shared Sequence layout and Scene',
-        upstreamControl: '@zenuml/core@3.47.9 in explicit isolated backend',
+        upstreamControl: '@zenuml/core@4.15.2 in explicit isolated backend',
         reference: 'mermaid@12.2.0 + @mermaid-js/mermaid-zenuml@1.0.1 + @zenuml/core@3.47.9',
         denominator: corpus.occurrenceCount,
         zenumlOccurrences: inputs.length,

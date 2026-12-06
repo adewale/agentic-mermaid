@@ -1,10 +1,14 @@
 // Reference-only syntax and rendered-text boundaries. The addon parser is a no-op;
 // acceptance must also come from the real pinned public ZenUml.parse API.
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 export function resolveZenUMLReferenceModules() {
   const addonURL = import.meta.resolve('@mermaid-js/mermaid-zenuml');
-  const coreURL = import.meta.resolve('@zenuml/core');
+  // The addon accepts only core 3.x. The syntax control is the copy the addon
+  // itself resolves, not the newer core bundled into the product backend.
+  const coreURL = new URL('zenuml.esm.mjs', pathToFileURL(createRequire(addonURL).resolve('@zenuml/core'))).href;
   for (const [url, name, version] of [[addonURL, '@mermaid-js/mermaid-zenuml', '1.0.1'], [coreURL, '@zenuml/core', '3.47.9']]) {
     const metadata = JSON.parse(readFileSync(new URL('../package.json', url), 'utf8'));
     if (metadata.name !== name || metadata.version !== version) throw Error(`ZenUML reference requires ${name}@${version}; installed ${metadata.name}@${metadata.version}`);
@@ -20,7 +24,7 @@ export function createZenUMLReference(mermaid, mermaidVersion) {
     addon: '@mermaid-js/mermaid-zenuml@1.0.1',
     parser: '@zenuml/core@3.47.9',
     api: 'public ZenUml.parse: pass/errorDetails only',
-    packageSource: 'exact project devDependencies, not the reference installation transitive range',
+    packageSource: 'the project addon devDependency and its locked core, not the reference installation transitive range',
   };
   const load = () => loaded ??= (async () => {
     const { addonURL, coreURL } = resolveZenUMLReferenceModules();

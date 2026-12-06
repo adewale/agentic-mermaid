@@ -25,7 +25,7 @@ export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
   node: false,
   cli: false,
   mcp: false,
-  backend: '@zenuml/core@3.47.9',
+  backend: '@zenuml/core@4.15.2',
   nativeScene: false,
   styles: false,
   palettes: true,

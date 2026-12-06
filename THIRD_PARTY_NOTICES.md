@@ -110,7 +110,7 @@ It has no diagram parser, renderer or DOM implementation. Regenerate it with
 
 ## Optional ZenUML browser backend
 
-`dist/zenuml-frame.global.js` bundles **@zenuml/core 3.47.9** and its
+`dist/zenuml-frame.global.js` bundles **@zenuml/core 4.15.2** and its
 transitive browser dependencies. It is loaded only by the explicit asynchronous
 `agentic-mermaid/zenuml` API in a disposable iframe. The default SVG, agent,
 terminal and browser entries do not import it.
@@ -118,9 +118,15 @@ terminal and browser entries do not import it.
 - Source: <https://github.com/mermaid-js/zenuml-core>
 - License: **MIT**, reproduced in `LICENSES/zenuml-core-MIT.txt`.
 - Dependency notices are retained in the separately built browser script.
+- That core carries IBM Plex Sans (Latin-1 subset) as embedded font data, so
+  the script does too. The frame removes the face from every SVG it returns.
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"; **SIL Open Font
+  License 1.1**, reproduced in `LICENSES/IBM-Plex-OFL-1.1.txt`.
 
 The development-only Mermaid ZenUML addon 1.0.1 is the configured positive
-control; the product backend calls the same core native SVG API directly.
+control. The addon accepts only core 3.x and resolves its own locked
+**@zenuml/core 3.47.9**; the product backend calls the newer core's native SVG
+API directly.
 Event Modeling tests and syntax investigation use the pinned Mermaid reference
 identified above. Its layout, text measurement and drawing implementation are
 Agentic Mermaid's.

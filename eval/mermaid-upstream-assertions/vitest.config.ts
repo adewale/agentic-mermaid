@@ -33,7 +33,7 @@ export default defineConfig({
       if (isBuiltin(source)) return
       // Original addon specs live outside this checkout and may have no installed
       // dependencies. Resolve their unchanged vi.mock/import pair to the same
-      // exact project pin as the real syntax oracle, never a transitive range.
+      // locked core as the real syntax oracle, never a transitive range.
       if (source === '@zenuml/core') return zenUMLCore ??= fileURLToPath(resolveZenUMLReferenceModules().coreURL)
       if (!source.startsWith('.') && !source.startsWith('/') && !source.startsWith('node:') && source !== 'vitest') {
         try { return referenceRequire.resolve(source) } catch { /* Vite reports unavailable external dependencies. */ }

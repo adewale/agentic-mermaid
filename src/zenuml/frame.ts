@@ -19,18 +19,20 @@ function applyAppearance(svg: Element, appearance: ZenUMLAppearance): void {
     .frame-header-line,.lifeline { stroke:${a.groupBorder} }
     .frame-title { fill:${a.foreground} }
     .participant-box,.occurrence { fill:${a.nodeFill};stroke:${a.nodeBorder} }
-    .participant-label { fill:${a.nodeText} }
+    .participant-label,.stereotype-label { fill:${a.nodeText} }
     .participant-icon { color:${a.nodeText} }
     .participant-icon [fill="currentColor"]:not([stroke]) { stroke:${a.nodeBorder} }
-    .message-line,.return-line,.return-arrow,.arrow-head,.arrow-head path { stroke:${a.edge} }
+    .message-line,.self-call-line,.return-line,.return-arrow,.arrow-head,.arrow-head path { stroke:${a.edge} }
     .arrow-head:not(.arrow-open),.arrow-head:not(.arrow-open) path,.return-icon { fill:${a.edge} }
     .message-label,.return-label { fill:${a.edgeText} }
     .fragment-border,.group-outline { stroke:${a.groupBorder} }
     .fragment svg path { stroke:${a.groupText} }
+    .fragment-icon { color:${a.groupText} }
+    .fragment-section-bg { fill:${a.background} }
     .fragment-header,.group-title-bg,.divider-bg { fill:${a.groupFill} }
     .fragment-label,.fragment-condition,.fragment-section-label,.group-title-text,.divider-label { fill:${a.groupText} }
     .divider-line,.divider-bg,.fragment-separator { stroke:${a.groupBorder} }
-    .comment-text,.seq-number { fill:${a.muted} }
+    .comment-text,.seq-number,.fragment-number,.guard-keyword,.message-number-bg,.fragment-number-bg { fill:${a.muted} }
   `
   svg.querySelector('defs')!.append(style)
 }
@@ -76,8 +78,12 @@ window.addEventListener('message', async event => {
       return
     }
     const result = renderToSvg(source, { theme: 'theme-mermaid' })
-    if (!verifyNoExternalRefs(result.svg).ok) throw Error('ZenUML returned external SVG resources.')
-    const svg = new DOMParser().parseFromString(result.svg, 'image/svg+xml').documentElement
+    // Upstream embeds its typeface as a data: font. This frame never loads it,
+    // so text is measured with the fallback stack; drop the face so the result
+    // is drawn with that same stack and carries no embedded resource.
+    const vendorSvg = result.svg.replace(/@font-face\s*\{[^}]*\}/g, '')
+    if (!verifyNoExternalRefs(vendorSvg).ok) throw Error('ZenUML returned external SVG resources.')
+    const svg = new DOMParser().parseFromString(vendorSvg, 'image/svg+xml').documentElement
     const bounds = result.viewBox.split(/[\s,]+/).map(Number)
     if (svg.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg' || bounds.length !== 4 || !bounds.every(Number.isFinite) || bounds[2]! <= 0 || bounds[3]! <= 0 || !(result.width > 0 && result.height > 0)) throw Error('ZenUML returned invalid SVG bounds.')
     // Only native SVG is supported. External resources and executable content
