@@ -1,6 +1,7 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import { c4LabelRect, c4MarkerRectangles } from './pixel-labels.ts'
 import { orthogonalRunsCross } from '../layout/geometry.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 type Axis = 'x' | 'y'
 /** What the compaction keeps apart, in pixels. Each is asked only as far as
@@ -109,7 +110,7 @@ export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: 
 export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
   const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
-  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number) => ({ x: box.x - by, y: box.y - by, width: box.width + by * 2, height: box.height + by * 2 })
+  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
   const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
   // How often a route's runs cross each other relationship, by relationship.
   const crossings = (points: readonly Point[], self: PositionedEdge) => {

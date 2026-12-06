@@ -3,6 +3,7 @@ import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
+import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 
 /** Boundary consumed by routing. `envelope` is an explicit conservative
  * contract for open/decorated Bezier symbols; it is never presented as the
@@ -254,8 +255,8 @@ function boundaryCardinalPoint(boundary: ShapeRoutingBoundary, side: PortSide): 
 function crossBounds(boundary: Exclude<ShapeRoutingBoundary, { kind: 'none' }>, side: PortSide): [number, number] {
   const bounds = routingBounds(boundary)!
   return side === 'E' || side === 'W'
-    ? [bounds.y, bounds.y + bounds.height]
-    : [bounds.x, bounds.x + bounds.width]
+    ? [bounds.y, bounds.bottom]
+    : [bounds.x, bounds.right]
 }
 
 function dynamicSideSpan(
@@ -279,8 +280,8 @@ function dynamicSideSpan(
   const bounds = routingBounds(boundary)!
   const mainAxis = side === 'E' || side === 'W' ? 'x' : 'y'
   const extreme = mainAxis === 'x'
-    ? (side === 'E' ? bounds.x + bounds.width : bounds.x)
-    : (side === 'S' ? bounds.y + bounds.height : bounds.y)
+    ? (side === 'E' ? bounds.right : bounds.x)
+    : (side === 'S' ? bounds.bottom : bounds.y)
   const flat: Array<[number, number]> = []
   for (let index = 0; index < boundary.points.length; index++) {
     const first = boundary.points[index]!
@@ -311,30 +312,30 @@ function insetSpan(lo: number, hi: number, margin: number): { lo: number; hi: nu
   return hi - lo > margin * 2 ? { lo: lo + margin, hi: hi - margin } : null
 }
 
-function isCardinalDiamond(points: readonly Point[], bounds: { x: number; y: number; width: number; height: number }): boolean {
+function isCardinalDiamond(points: readonly Point[], bounds: Rectangle): boolean {
   const cx = bounds.x + bounds.width / 2
   const cy = bounds.y + bounds.height / 2
   const expected = [
-    { x: cx, y: bounds.y }, { x: bounds.x + bounds.width, y: cy },
-    { x: cx, y: bounds.y + bounds.height }, { x: bounds.x, y: cy },
+    { x: cx, y: bounds.y }, { x: bounds.right, y: cy },
+    { x: cx, y: bounds.bottom }, { x: bounds.x, y: cy },
   ]
   return points.every(point => expected.some(candidate =>
     Math.abs(point.x - candidate.x) < 1e-8 && Math.abs(point.y - candidate.y) < 1e-8))
 }
 
-function routingBounds(boundary: ShapeRoutingBoundary): { x: number; y: number; width: number; height: number } | null {
+function routingBounds(boundary: ShapeRoutingBoundary): Rectangle | null {
   switch (boundary.kind) {
     case 'rect':
-    case 'envelope': return { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height }
-    case 'ellipse': return { x: boundary.cx - boundary.rx, y: boundary.cy - boundary.ry, width: boundary.rx * 2, height: boundary.ry * 2 }
-    case 'stadium': return { x: boundary.cx - boundary.halfWidth, y: boundary.cy - boundary.radius, width: boundary.halfWidth * 2, height: boundary.radius * 2 }
-    case 'cylinder': return { x: boundary.cx - boundary.width / 2, y: boundary.y, width: boundary.width, height: boundary.height }
+    case 'envelope': return rectangleFromSize(boundary.x, boundary.y, boundary.width, boundary.height)
+    case 'ellipse': return rectangleFromSize(boundary.cx - boundary.rx, boundary.cy - boundary.ry, boundary.rx * 2, boundary.ry * 2)
+    case 'stadium': return rectangleFromSize(boundary.cx - boundary.halfWidth, boundary.cy - boundary.radius, boundary.halfWidth * 2, boundary.radius * 2)
+    case 'cylinder': return rectangleFromSize(boundary.cx - boundary.width / 2, boundary.y, boundary.width, boundary.height)
     case 'polygon': {
       if (boundary.points.length === 0) return null
       const xs = boundary.points.map(point => point.x)
       const ys = boundary.points.map(point => point.y)
       const x = Math.min(...xs), y = Math.min(...ys)
-      return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
+      return rectangleFromSize(x, y, Math.max(...xs) - x, Math.max(...ys) - y)
     }
     case 'none': return null
   }

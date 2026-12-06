@@ -14,6 +14,7 @@ import { renderMermaidASCII } from '../ascii/index.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { mutateChecked, renderMermaidSVG as renderAgentSVG } from '../agent/core.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 
 const lines = (source: string) => source.split('\n').map(line => line.trim()).filter(Boolean)
 
@@ -491,7 +492,7 @@ describe('Class header bypass carrier ownership', () => {
     const rel = (from: string, to: string, points: import('../types.ts').Point[]): import('../class/types.ts').PositionedClassRelationship => ({ from, to, type: 'link-solid', markerAt: 'none', points })
     const crossing = [rel('A', 'B', [{ x: 10, y: 50 }, { x: 90, y: 50 }]), rel('C', 'D', [{ x: 50, y: 10 }, { x: 50, y: 90 }])]
     expect(classHeaderPeerClear(crossing[0]!.points, 0, crossing, style, charge)).toBe(true)
-    const candidates = classHeaderDetourCandidates({ header: { x: 40, y: 40, width: 20, height: 20 }, a: crossing[0]!.points[0]!, b: crossing[0]!.points[1]!, owner: 0, relationships: crossing, width: 120, height: 120, style, gap: 4, escape: 8, charge })
+    const candidates = classHeaderDetourCandidates({ header: rectangleFromSize(40, 40, 20, 20), a: crossing[0]!.points[0]!, b: crossing[0]!.points[1]!, owner: 0, relationships: crossing, width: 120, height: 120, style, gap: 4, escape: 8, charge })
     const first = candidates.next().value!, cached = first.peerContext
     expect(first.peerProof.clear(crossing[0]!.points)).toBe(true)
     const forged = Object.create(Object.getPrototypeOf(first.peerProof)) as typeof first.peerProof
@@ -592,7 +593,7 @@ describe('final Class header numeric snapshots', () => {
       { from: 'A', to: 'B', type: 'link-solid', markerAt: 'none', points: [{ x: 10, y: 30 }, { x: 90, y: 30 }] },
       { from: 'C', to: 'D', type: 'link-solid', markerAt: 'none', points: [{ x: 50, y: 10 }, { x: 50, y: 90 }] },
     ]
-    const candidates = api.classHeaderDetourCandidates({ header: { x: 40, y: 20, width: 20, height: 20 }, a: relationships[0]!.points[0]!, b: relationships[0]!.points[1]!, owner: 0, relationships, width: 120, height: 120, style, gap: 4, escape: 8, charge: () => true })
+    const candidates = api.classHeaderDetourCandidates({ header: rectangleFromSize(40, 20, 20, 20), a: relationships[0]!.points[0]!, b: relationships[0]!.points[1]!, owner: 0, relationships, width: 120, height: 120, style, gap: 4, escape: 8, charge: () => true })
     const context = candidates.next().value!.peerContext
     candidates.return(undefined)
     const capture = {}

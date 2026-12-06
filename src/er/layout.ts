@@ -35,7 +35,7 @@ import { segmentThroughShape } from '../layout-rubric.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { simplifyPolyline } from '../route-contracts.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
-import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { erCandidateCaptionClear, erRelationshipBlock, erRelationshipStyle, finalizeErRelationshipLabels, retainedErRelationshipLabels, separateRelationshipLabels } from './label-layout.ts'
 export { erRelationshipBlock } from './label-layout.ts'
 export { erCommentText } from './text.ts'
@@ -377,9 +377,9 @@ function erSelfLoopReach(entities: readonly PositionedErEntity[], diagram: ErDia
 }
 
 /** A card's box together with its planned self-relationship arches. */
-function erOccupied(entity: PositionedErEntity, reach: ReadonlyMap<string, ErReach>): { x: number; y: number; width: number; height: number } {
+function erOccupied(entity: PositionedErEntity, reach: ReadonlyMap<string, ErReach>): Rectangle {
   const extra = reach.get(entity.id)
-  return extra ? { x: entity.x - extra.left, y: entity.y - extra.top, width: entity.width + extra.left + extra.right, height: entity.height + extra.top + extra.bottom } : entity
+  return extra ? rectangleFromSize(entity.x - extra.left, entity.y - extra.top, entity.width + extra.left + extra.right, entity.height + extra.top + extra.bottom) : rectangleFromSize(entity.x, entity.y, entity.width, entity.height)
 }
 
 /** The frames, innermost first, that hold `content` with each frame's own
@@ -1237,10 +1237,10 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
  * repair by the number of siblings; no convergence/retry loop is needed. */
 function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], style: ResolvedRenderStyle, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap = 20, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErReach> = new Map()): boolean {
   if (groups.length === 0) return false
-  type Box = { x: number; y: number; width: number; height: number }
   // A group item's box is its drawn frame, which ELK never saw: it keeps
   // every non-member at least the sibling gap away, like a card does.
-  type Item = { box: Box; ids: Set<string>; move: (dx: number, dy: number) => void; frame?: true }
+  // `move` translates the item's members and replaces its box.
+  type Item = { box: Rectangle; ids: Set<string>; move: (dx: number, dy: number) => void; frame?: true }
   const byId = new Map(groups.map(group => [group.id, group]))
   const modelById = new Map(diagram.groups.map(group => [group.id, group]))
   const children = new Map<string | undefined, typeof groups>()
@@ -1396,9 +1396,9 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
           const reserved = clearances.get(item)?.get(other)
           const itemInk = terminalInk(item), otherInk = terminalInk(other)
           const itemHalf = itemBorder(item), otherHalf = itemBorder(other)
-          const entersBox = (piece: typeof itemInk[number], box: Box, half: number) => { erCharge(work); return piece.x < box.x + box.width + half && piece.right > box.x - half && piece.y < box.y + box.height + half && piece.bottom > box.y - half }
+          const entersBox = (piece: typeof itemInk[number], box: Rectangle, half: number) => { erCharge(work); return piece.x < box.x + box.width + half && piece.right > box.x - half && piece.y < box.y + box.height + half && piece.bottom > box.y - half }
           const glyphCollision = itemInk.some(piece => entersBox(piece, other.box, otherHalf)) || otherInk.some(piece => entersBox(piece, item.box, itemHalf))
-          const outward = (ink: typeof itemInk, box: Box, high: boolean, foreignBorder: number) => Math.max(0, ...ink.map(piece => {
+          const outward = (ink: typeof itemInk, box: Rectangle, high: boolean, foreignBorder: number) => Math.max(0, ...ink.map(piece => {
             erCharge(work)
             const excess = high ? (horizontal ? piece.bottom : piece.right) - box[cross] - box[span] : box[cross] - (horizontal ? piece.y : piece.x)
             return excess > 0 ? excess + piece.overhead + foreignBorder : 0
@@ -1446,15 +1446,21 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
       }
       const occupied = component.map(member => erOccupied(member, loopReach))
       const x = Math.min(...occupied.map(member => member.x)), y = Math.min(...occupied.map(member => member.y))
-      const box = { x, y, width: Math.max(...occupied.map(member => member.x + member.width)) - x, height: Math.max(...occupied.map(member => member.y + member.height)) - y }
-      components.push({ box, ids: new Set(component.map(member => member.id)), move: (dx, dy) => {
-        box.x += dx; box.y += dy
+      const item: Item = { box: rectangleFromSize(x, y, Math.max(...occupied.map(member => member.x + member.width)) - x, Math.max(...occupied.map(member => member.y + member.height)) - y), ids: new Set(component.map(member => member.id)), move: (dx, dy) => {
+        item.box = rectangleFromSize(item.box.x + dx, item.box.y + dy, item.box.width, item.box.height)
         for (const member of component) { member.x += dx; member.y += dy }
-      } })
+      } }
+      components.push(item)
     }
     const items: Item[] = [
       ...components,
-      ...childGroups.map(group => ({ box: group, ids: idsWithin(group), move: (dx: number, dy: number) => moveGroup(group, dx, dy), frame: true as const })),
+      ...childGroups.map(group => {
+        const item: Item = { box: rectangleFromSize(group.x, group.y, group.width, group.height), ids: idsWithin(group), move: (dx, dy) => {
+          moveGroup(group, dx, dy)
+          item.box = rectangleFromSize(group.x, group.y, group.width, group.height)
+        }, frame: true }
+        return item
+      }),
     ]
     pack(items, direction)
     if (parent === undefined || items.length === 0) return

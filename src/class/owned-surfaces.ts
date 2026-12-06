@@ -644,12 +644,12 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
   if (!diagram.notes.length) return
   const ledger=work??createClassMarkerAdmissionWork(), pay=()=>{if(!chargeClassMarkerAdmissionWork(ledger))throw new LayoutCertificationError([{strategy:'class-owned-note',violations:['Class note proof work limit']}])},
     titleBlock=diagram.title?(diagram.title.block??diagramTitleBand(diagram.title.text,style)?.block):undefined,
-    minimumTop=Math.max(padding,diagram.title&&titleBlock?diagram.title.y+titleBlock.height/2+DIAGRAM_TITLE_GAP:padding),
-    headers=diagram.namespaces.map(ns=>{pay();return{x:ns.x,y:ns.y,width:ns.width,height:ns.headerHeight}})
+    minimumTop=Math.max(padding,diagram.title&&titleBlock?diagram.title.y+titleBlock.height/2+DIAGRAM_TITLE_GAP:padding)
+  let headers=diagram.namespaces.map(ns=>{pay();return rectangleFromSize(ns.x,ns.y,ns.width,ns.headerHeight)})
   let paint=classRelationshipPaintBoxes(diagram,style,true,pay,false)
-  const interfaceLabels=diagram.classes.filter(node=>{pay();return node.isInterface}).map(node=>{
+  let interfaceLabels=diagram.classes.filter(node=>{pay();return node.isInterface}).map(node=>{
     pay();const block=node.labelBlock
-    return block?{x:node.x+(node.width-block.width)/2,y:node.y+node.headerHeight/2-block.height/2,width:block.width,height:block.height}:{x:node.x,y:node.y,width:node.width,height:node.height}
+    return block?rectangleFromSize(node.x+(node.width-block.width)/2,node.y+node.headerHeight/2-block.height/2,block.width,block.height):rectangleFromSize(node.x,node.y,node.width,node.height)
   })
   const safe=(note:PositionedClassNote,index:number,leading=false):boolean=>{
     pay()
@@ -727,8 +727,8 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
       for(const ns of diagram.namespaces){pay();ns.x+=dx;ns.y+=dy}
       for(const n of diagram.notes){pay();n.x+=dx;n.y+=dy;if(n.targetX!==undefined)n.targetX+=dx;if(n.targetY!==undefined)n.targetY+=dy;if(n.noteX!==undefined)n.noteX+=dx;if(n.noteY!==undefined)n.noteY+=dy}
       for(const rel of diagram.relationships){pay();for(const p of rel.points){pay();p.x+=dx;p.y+=dy}for(const p of[rel.labelPosition,rel.fromCardinalityPosition,rel.toCardinalityPosition])if(p){pay();p.x+=dx;p.y+=dy}}
-      for(const h of headers){pay();h.x+=dx;h.y+=dy}
-      for(const label of interfaceLabels){pay();label.x+=dx;label.y+=dy}
+      headers=headers.map(h=>{pay();return rectangleFromSize(h.x+dx,h.y+dy,h.width,h.height)})
+      interfaceLabels=interfaceLabels.map(label=>{pay();return rectangleFromSize(label.x+dx,label.y+dy,label.width,label.height)})
       diagram.width+=dx;diagram.height+=dy
       for(const{note:n,node,side}of anchors){
         pay();const high=side==='E'||side==='S',axis=side==='E'||side==='W'?'x':'y',origin=node[axis],extent=axis==='x'?node.width:node.height,source=high?addClassSvgNumbers(origin,extent):emitted(origin),sink=high?emitted(n[axis]):addClassSvgNumbers(n[axis],axis==='x'?n.width:n.height)

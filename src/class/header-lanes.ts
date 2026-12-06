@@ -46,7 +46,7 @@ export function captureClassHeaderNumericContext(capture: ClassHeaderNumericCapt
   capture[numericContext] = context
 }
 export interface ClassHeaderLaneOptions {
-  header: { x: number; y: number; width: number; height: number }
+  header: Rectangle
   a: Point
   b: Point
   owner: number

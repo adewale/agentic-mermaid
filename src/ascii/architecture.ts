@@ -34,6 +34,7 @@ import { TERMINAL_CERTIFICATION_LIMITS } from './terminal-limits.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import type { RenderOptions } from '../types.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface CellBox {
   id: string
@@ -592,7 +593,7 @@ function buildGroupBoxes(
 /** Resolve integer-cell growth in the containment tree before any ink is emitted. */
 function settleArchitectureBoxes(boxes: CellBox[]): void {
   const children = (parentId?: string) => boxes.filter(box => box.parentId === parentId)
-  const envelope = (box: CellBox): CellBox => ({ ...box, x: box.x - (box.clearance?.L ?? 0), y: box.y - (box.clearance?.T ?? 0), width: box.width + (box.clearance?.L ?? 0) + (box.clearance?.R ?? 0), height: box.height + (box.clearance?.T ?? 0) + (box.clearance?.B ?? 0) })
+  const envelope = (box: CellBox): Rectangle => rectangleFromSize(box.x - (box.clearance?.L ?? 0), box.y - (box.clearance?.T ?? 0), box.width + (box.clearance?.L ?? 0) + (box.clearance?.R ?? 0), box.height + (box.clearance?.T ?? 0) + (box.clearance?.B ?? 0))
   const move = (box: CellBox, dy: number): void => {
     box.y += dy
     if (box.kind === 'group') for (const child of children(box.id)) move(child, dy)
@@ -609,7 +610,7 @@ function settleArchitectureBoxes(boxes: CellBox[]): void {
       for (;;) {
         // Port envelopes may meet, but two frames never share or abut a line:
         // a frame touching its sibling reads as one merged border.
-        const blockers = placed.filter(other => boxesOverlap(envelope(box), envelope(other)) || boxesOverlap({ ...box, x: box.x - 1, y: box.y - 1, width: box.width + 2, height: box.height + 2 }, other))
+        const blockers = placed.filter(other => boxesOverlap(envelope(box), envelope(other)) || boxesOverlap(rectangleFromSize(box.x - 1, box.y - 1, box.width + 2, box.height + 2), cellRectangle(other)))
         if (!blockers.length) break
         move(box, Math.max(...blockers.map(other => bottom(other) + Math.max(BOX_GAP, (other.clearance?.B ?? 0) + (box.clearance?.T ?? 0)) + 1)) - box.y)
       }
@@ -685,13 +686,13 @@ function reserveLabelColumns(boxes: CellBox[], runs: readonly LabelledRun[]): vo
 function placeEdgeLabel(text: string, path: GridCoord[], boxes: CellBox[], routeInk: ReadonlySet<string>): GridCoord {
   const width = visualWidth(text)
   // A label may sit inside a group; only the group's frame is in its way.
-  const obstacles = boxes.flatMap(box => box.kind === 'group' ? groupFrame(box) : [box])
+  const obstacles = boxes.flatMap(box => box.kind === 'group' ? groupFrame(box) : [cellRectangle(box)])
   // A blank column on each side keeps the brackets from reading as a card,
   // frame or line glyph; a tight seat gives it up before moving further out.
   const clear = (x: number, y: number, pad: number): boolean => {
     if (x < 0 || y < 0) return false
     for (let column = x - pad; column < x + width + pad; column++) if (routeInk.has(gridKey({ x: column, y }))) return false
-    const candidate: CellBox = { id: '', kind: 'junction', x: x - pad, y, width: width + 2 * pad, height: 1, labelLines: [], depth: 0 }
+    const candidate = rectangleFromSize(x - pad, y, width + 2 * pad, 1)
     return obstacles.every(obstacle => !boxesOverlap(candidate, obstacle))
   }
   const cells: GridCoord[] = []
@@ -733,20 +734,22 @@ function preferredDirection(side: ArchitectureEndpoint['side']): Direction {
 }
 
 /** The four one-cell sides of a group box. */
-function groupFrame(box: CellBox): CellBox[] {
-  const side = (x: number, y: number, width: number, height: number): CellBox => ({ ...box, x, y, width, height })
+function groupFrame(box: CellBox): Rectangle[] {
   return [
-    side(box.x, box.y, box.width, Math.max(1, box.labelLines.length)),
-    side(box.x, bottom(box), box.width, 1),
-    side(box.x, box.y, 1, box.height),
-    side(right(box), box.y, 1, box.height),
+    rectangleFromSize(box.x, box.y, box.width, Math.max(1, box.labelLines.length)),
+    rectangleFromSize(box.x, bottom(box), box.width, 1),
+    rectangleFromSize(box.x, box.y, 1, box.height),
+    rectangleFromSize(right(box), box.y, 1, box.height),
   ]
 }
 
 function right(box: CellBox): number { return box.x + box.width - 1 }
 function bottom(box: CellBox): number { return box.y + box.height - 1 }
 
-function boxesOverlap(a: CellBox, b: CellBox): boolean {
-  return a.x <= right(b) && b.x <= right(a) && a.y <= bottom(b) && b.y <= bottom(a)
+function cellRectangle(box: CellBox): Rectangle { return rectangleFromSize(box.x, box.y, box.width, box.height) }
+
+/** Cell ranges share at least one cell: the last cell is `x + width - 1`. */
+function boxesOverlap(a: Rectangle, b: Rectangle): boolean {
+  return a.x <= b.x + b.width - 1 && b.x <= a.x + a.width - 1 && a.y <= b.y + b.height - 1 && b.y <= a.y + a.height - 1
 }
 

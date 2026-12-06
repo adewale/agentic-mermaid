@@ -39,6 +39,7 @@ import type { RenderContext } from '../types.ts'
 import { ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
 import type { GanttLayoutResult } from './types.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 const GS = {
   barRadius: 3,
@@ -163,7 +164,7 @@ function textMark<T>(marks: DrawingFactory<T>, id: string, role: SceneNode['role
 
 /** The boxes the task labels are drawn in, from the anchors and measured
  * blocks the label marks use, padded by 2px: grid rules stop at them. */
-function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderStyle): Array<{ x0: number; x1: number; y0: number; y1: number }> {
+function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderStyle): Rectangle[] {
   const pad = 2
   return layout.bars.map(bar => {
     const block = bar.labelBlock ?? preparePixelText(bar.label, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
@@ -171,7 +172,7 @@ function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderSty
     const lineHeight = block.lineHeight, lines = layout.compact ? 1 : Math.max(1, block.lines.length, bar.labelLines?.length ?? 0)
     const anchor = layout.compact ? position.anchor : 'start'
     const x0 = anchor === 'start' ? position.x : position.x - block.width
-    return { x0: x0 - pad, x1: x0 + block.width + pad, y0: position.y - lineHeight / 2 - pad, y1: position.y + (lines - 0.5) * lineHeight + pad }
+    return rectangleFromEdges(x0 - pad, position.y - lineHeight / 2 - pad, x0 + block.width + pad, position.y + (lines - 0.5) * lineHeight + pad)
   })
 }
 
@@ -316,9 +317,9 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   for (const tick of layout.ticks) {
     const spans: Array<[number, number]> = []
     let top = plot.y
-    for (const box of labelBoxes.filter(box => box.x0 <= tick.x && box.x1 >= tick.x && box.y1 > plot.y && box.y0 < plotBottom).sort((a, b) => a.y0 - b.y0)) {
-      if (box.y0 > top) spans.push([top, box.y0])
-      top = Math.max(top, box.y1)
+    for (const box of labelBoxes.filter(box => box.x <= tick.x && box.right >= tick.x && box.bottom > plot.y && box.y < plotBottom).sort((a, b) => a.y - b.y)) {
+      if (box.y > top) spans.push([top, box.y])
+      top = Math.max(top, box.bottom)
     }
     if (top < plotBottom) spans.push([top, plotBottom])
     const x = r(tick.x)
