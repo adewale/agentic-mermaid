@@ -302,7 +302,7 @@ describe('terminal text security boundary', () => {
 })
 
 describe('canonical terminal output policy', () => {
-  test('native terminal rendering does not depend on optional graphical hooks', () => {
+  test('terminal cell rendering does not depend on optional graphical hooks', () => {
     const descriptor = getFamily('flowchart')!
     const originalAscii = descriptor.renderAscii!
     const restore = replaceFamilyForTest('flowchart', {
@@ -320,7 +320,7 @@ describe('canonical terminal output policy', () => {
       expect(rendered.terminalStyle.diagnostics).toContainEqual({
         code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
         feature: 'connectors',
-        message: 'Optional Scene connector projection failed; native terminal rendering continued independently.',
+        message: 'Optional Scene connector projection failed; the terminal cell renderer continued independently.',
       })
       expect(rendered.terminalStyle.connectorProjection.evidence).toBe('unavailable')
     } finally {

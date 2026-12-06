@@ -1,5 +1,5 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { c4LabelRect, c4MarkerRectangles } from './pixel-labels.ts'
+import { c4LabelBox, c4MarkerRectangles } from './pixel-labels.ts'
 import { orthogonalRunsCross } from '../layout/geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -154,7 +154,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
       return inside === 1 && near({ x: titleLo, y: frame.y, width: titleHi - titleLo, height: header }, ROUTE_TO_TITLE)
     })) continue
     if (edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[along] - other.points[at - 1]![along]) < .5 && Math.abs(point[along] - line) < ROUTE_TO_ROUTE - EPS && Math.max(point[across], other.points[at - 1]![across]) > Math.min(start[across], end[across]) && Math.min(point[across], other.points[at - 1]![across]) < Math.max(start[across], end[across]))
-      || c4MarkerRectangles(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelRect(other))))) continue
+      || c4MarkerRectangles(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelBox(other))))) continue
     const bent = crossings(points, edge)
     if ([...crossings([start, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
     // The caption takes the clear seat on the run nearest its middle, the
@@ -162,11 +162,11 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
     const length = Math.abs(end[across] - start[across]), sign = Math.sign(end[across] - start[across])
     const seated = (shift: number) => ({ ...edge, points: [start, end], labelPosition: edge.labelPosition && { ...start, [across]: (start[across] + end[across]) / 2 + shift * sign } })
     const clear = (straight: PositionedEdge) => {
-      const caption = c4LabelRect(straight)
+      const caption = c4LabelBox(straight)
       if (!caption) return true
       const room = inflate(caption, CAPTION), within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
       if (Math.abs(end[across] - start[across]) < caption[extent(across)] + CAPTION_INSET * 2 || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
-      return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(c4LabelRect(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+      return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(c4LabelBox(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
         && ![...edges.filter(other => other !== edge), straight].some(other => c4MarkerRectangles(other, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head)))
     }
     let straight: PositionedEdge | undefined
@@ -267,7 +267,7 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   // A caption rides the run its halo is nearest: rigidly across the run, and
   // along it between the run's ends.
   const captions = edges.map((edge, route) => {
-    const rect = c4LabelRect(edge)
+    const rect = c4LabelBox(edge)
     if (!rect) return undefined
     let ridden = 0, nearest = Infinity
     for (let at = 0; at + 1 < edge.points.length; at++) { const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }

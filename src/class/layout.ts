@@ -679,8 +679,8 @@ function publicClassCertificationError(error: unknown): unknown {
 
 function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: ClassDiagram, options: RenderOptions, styleFace?: Readonly<InternalStyleFace>, paintBackendId?: string): PositionedClassDiagram {
   const style = resolveRenderStyle(options, CLASS_STYLE_DEFAULTS, styleFace)
-  // These first-party marker overlays are canonical. Sketch notes can extend
-  // outside the native note envelope, so they cannot prove final non-restoration.
+  // Marker overlays from the default backends are canonical. Sketch notes can
+  // extend outside the crisp note envelope, so they cannot prove final non-restoration.
   const canonicalMarkers = paintBackendId === undefined || paintBackendId === 'backend:default' || ((paintBackendId === 'backend:rough' || paintBackendId === 'backend:hybrid') && diagram.notes.length === 0)
   // Resolve once from the canonical request options.
   const hasMarkers = diagram.relationships.some(rel => rel.markerAt !== 'none')

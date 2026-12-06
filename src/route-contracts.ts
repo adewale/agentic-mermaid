@@ -188,7 +188,7 @@ export function applyRouteContracts(
       cert.invariant = feedbackDetourKind(edge, cert.routeClass, source, target, ctx.axis) ?? 'unverified-shape'
       return { applied: false, mutated: false }
     }
-    // A valid native contact need not move to a preferred diamond vertex.
+    // A valid contact, as produced, need not move to a preferred diamond vertex.
     // Preserve its straight lane only after checking current obstacles and
     // actual endpoint approaches; blocked or invalid routes still need repair.
     if (options?.preserveStraightRoutes && edge.points.length === 2) {
@@ -811,7 +811,7 @@ export function applyRouteContracts(
         retained = node && first && last && next && previous && Math.hypot(first.x - last.x, first.y - last.y) >= 8
           && outwardSide(first, next) === outwardSide(last, previous) ? outwardSide(first, next) : undefined
       }
-      // Native placement reserves the arc and its label before positioning.
+      // The self-loop router reserves the arc and its label before positioning.
       // Retain that proposal; the same final occupancy/outline auditor still
       // proves it, including distinct contacts and clearance from every loop.
       loopMarkerBlockers.length = 0

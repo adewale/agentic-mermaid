@@ -310,8 +310,9 @@ gone from code and current docs. Dated documents may keep old words.
   the old word because consumers read them: receipt `scope: 'native-scene'`,
   `ZENUML_CAPABILITIES` keys `nativeParse`/`nativeScene` and values
   `'native-scene'`/`'native-sequence-scene'`, the `performance-observer.v1`
-  labels `native-drawing`/`no-native-producer`, and policy JSON
-  `agenticStatus: 'native'`. Each needs a versioned change.
+  labels `native-drawing`/`no-native-producer` and detail `native`, the public
+  `FamilyOperations.bodyAccessibility` result `syntax: 'native'`, and policy
+  JSON `agenticStatus: 'native'`. Each needs a versioned change.
 - [ ] **TRANS-3 — "Stable" family files are not a maturity level** (`todo`).
   `src/agent/stable-family-*.ts` and the browser generator's six "stable" ids
   name a group of families with the maturity word `stable`, but the metadata

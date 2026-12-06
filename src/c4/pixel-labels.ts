@@ -13,7 +13,7 @@ function labelBox(edge: PositionedEdge): Rectangle | undefined {
 }
 /** The exact opaque halo emitted by the C4 Scene adapter. The adapter spreads
  * it into Scene geometry, so it carries the size fields only. */
-export function c4LabelRect(edge: PositionedEdge): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> | undefined {
+export function c4LabelBox(edge: PositionedEdge): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> | undefined {
   const box = labelBox(edge)
   return box && { x: box.x, y: box.y, width: box.width, height: box.height }
 }

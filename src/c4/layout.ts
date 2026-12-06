@@ -14,7 +14,7 @@ import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
-import { c4LabelRect, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
+import { c4LabelBox, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
 import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
 
@@ -142,14 +142,14 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
     lead: (edge, end) => { const length = graphEdgeTerminalClearance(edge, style)[end]; return Math.max(C4_PORT_LEAD, length ? length + (style.edgeBendRadius ?? 0) : 0) },
   })
   // A relationship without a caption keeps its label anchor on its route.
-  for (const edge of edges) if (edge.labelPosition && !c4LabelRect(edge) && edge.points.length > 1) edge.labelPosition = calculatePathMidpoint(edge.points)
+  for (const edge of edges) if (edge.labelPosition && !c4LabelBox(edge) && edge.points.length > 1) edge.labelPosition = calculatePathMidpoint(edge.points)
   certifyC4Routes(drawnBoxes(), edges, graph)
   if ([...hidden()].some(key => !routed.hidden.has(key))) {
     for (const { box, ...at } of routed.boxes) Object.assign(box, at)
     edges.forEach((edge, index) => Object.assign(edge, routed.edges[index]))
   }
   const paintBoxes = (): PositionedNode[] => [
-    ...edges.flatMap(edge => { const box = c4LabelRect(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
+    ...edges.flatMap(edge => { const box = c4LabelBox(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
     ...edges.flatMap(edge => c4MarkerRectangles(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
   ]
   // The canvas fits what is drawn, a margin from every side and below the

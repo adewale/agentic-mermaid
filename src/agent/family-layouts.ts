@@ -115,7 +115,7 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
     throw new Error(`Resolved request planned family ${descriptor.id}, not ${d.kind}`)
   }
   if (!descriptor.layout || !descriptor.projectPositioned) return null
-  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires native Scene evidence'))
+  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
   let result: ReturnType<typeof positionResolvedFamily>
   try {
     result = positionResolvedFamily(d.kind, request, request.source, options)
@@ -143,7 +143,7 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
 export function assertFamilyLayoutProjection(request: ResolvedRenderRequest): void {
   const descriptor = resolvedRenderExecutionPlanOf(request).family
   if (!descriptor.layout || !descriptor.projectPositioned) throw new Error(`No public layout projection registered for Mermaid family "${descriptor.id}"`)
-  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires native Scene evidence'))
+  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
 }
 
 /** Project the exact render result without another request or layout. Borrowed

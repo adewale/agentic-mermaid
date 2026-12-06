@@ -31,7 +31,7 @@ import { arrowheadDirection } from './shared/relation-direction.ts'
 // ============================================================================
 // SVG renderer — converts a PositionedGraph into an SVG string.
 //
-// One typed lowering draws native crisp fragments or the Scene tree consumed
+// One typed lowering draws direct crisp fragments or the Scene tree consumed
 // by styled backends, verification and inspection. Both use the same primitive
 // fields and writers without re-parsing SVG.
 //
