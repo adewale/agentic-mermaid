@@ -64,7 +64,7 @@ function diagnosticFrom(callable: () => unknown): ReturnType<typeof projectRende
 }
 
 async function svgArtifacts(source: string, options: RenderOptions = OPTIONS): Promise<Record<string, { svg: string; receipt: unknown }>> {
-  const hosted = payloadOf(await handleHostedRequest(call('render_svg', { source, options }), hostedContext()))
+  const hosted = payloadOf(await handleHostedRequest(call('render_svg', { source, options, receipt: 'full' }), hostedContext()))
   return {
     library: renderMermaidSVGWithReceipt(source, options),
     cli: (() => {

@@ -457,7 +457,7 @@ describe('op-boundary fuzz: typed text edits round-trip or are refused', () => {
       const envelope = applyOps({ source, ops: [op] })
       const declarative = envelope.ok ? { ok: true, source: envelope.source } : { ok: false, code: envelope.error.code, message: envelope.error.message }
       if (!(direct.ok && !envelope.ok && envelope.error.code === 'VERIFY_FAILED')) expect(declarative).toEqual(direct)
-      const response = await handleHostedRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op] } } } as JsonRpcRequest, ctx)
+      const response = await handleHostedRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op], mode: 'structured' } } } as JsonRpcRequest, ctx)
       const payload = JSON.parse(((response as { result: { content: Array<{ text: string }> } }).result.content[0]!.text))
       expect(payload.ok ? { ok: true, source: payload.source } : { ok: false, code: payload.error.code, message: payload.error.message }).toEqual(declarative)
     }), fcParameters({ numRuns: 300, examples: EXAMPLES.map(([[family, ops]]) => [[family, ops.slice(0, 1)]] as [[MutableFamilyId, Array<Record<string, unknown>>]]) }))
