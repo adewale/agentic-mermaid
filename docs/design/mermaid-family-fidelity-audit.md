@@ -1,6 +1,7 @@
 # Mermaid 11.16 family-fidelity audit
 
-Status: complete for every family in the checked registry. Audited: 2026-07-10.
+Status: complete for the 16 families registered on 2026-07-10, the audit date.
+It does not cover families registered since.
 
 This ledger records the Mermaid 11.16 audit at that date. The current syntax
 target and source revision live in
@@ -28,7 +29,6 @@ Parser acceptance alone does not count. Source preservation alone does not count
 
 ## Audit result
 
-<!-- complete: family-ids -->
 | Family | Mermaid 11.16 syntax authority | Domain convention | Required visual signature | Executable evidence | Renderer evidence |
 |---|---|---|---|---|---|
 | Flowchart | [Mermaid Flowchart](https://mermaid.js.org/syntax/flowchart.html) | [Wikipedia: Flowchart](https://en.wikipedia.org/wiki/Flowchart) | Directed node-link topology, semantically distinct shapes, exposed endpoints and arrowheads. | `flowchart-parser-conformance.test.ts`, `flowchart-v11-shapes.test.ts`, `closing-the-gap.test.ts` | [`flowchart-v11-shapes-after.png`](./families/flowchart-v11-shapes-after.png) |
@@ -48,16 +48,16 @@ Parser acceptance alone does not count. Source preservation alone does not count
 | Radar | [Mermaid Radar](https://mermaid.js.org/syntax/radar.html) | [Wikipedia: Radar chart](https://en.wikipedia.org/wiki/Radar_chart) | Equi-angular spokes radiating from a shared center with one closed translucent area per entity, dot vertices on the data points, and radial axis labels; circle vs polygon graticule and smooth vs straight edges. | `radar-parser.test.ts`, `radar-integration.test.ts`, `radar-renderer.test.ts`, `agent-radar.test.ts`, `closing-the-gap.test.ts` | [`radar-demo.png`](./families/radar-demo.png) |
 | Sankey | [Mermaid Sankey](https://mermaid.js.org/syntax/sankey.html) | [Wikipedia: Sankey diagram](https://en.wikipedia.org/wiki/Sankey_diagram) | Layered node columns joined by value-proportional ribbon links whose widths conserve flow between stages (conservation checked by the `FLOW_IMBALANCE` lint); default ribbons use typed source-to-target user-space gradients, node labels flip sides at the canvas midline, and justify/center/left/right alignment policies govern sinks and orphans. Mermaid-compatible quoted multiline labels, edge-whitespace identity, exponent/trailing-decimal values, all-zero graphs, and incompatible width/nodeWidth configurations have discriminating regressions. Known domain divergences, deliberate and ledgered in `eval/mermaid-sankey-bench/harvest.json`: no return/recirculation flows (cycles reject loudly at parse, matching upstream Mermaid but not the broader Sankey tradition), left-to-right flow only, proactive cycle diagnostics, non-clipping canvas growth, composited-visibility compensation for derived colors, and a 1px node visibility floor. | `sankey-parser.test.ts`, `sankey-integration.test.ts`, `sankey-renderer.test.ts`, `sankey-rubric-properties.test.ts`, `agent-sankey.test.ts`, `closing-the-gap.test.ts` | [`sankey-demo.png`](./families/sankey-demo.png) |
 
-## Review rules carried forward
+## Where the review rules live now
 
-A future family cannot satisfy citizenship by adding a parser and a rectangle renderer. Before registration it must:
-
-- pin the Mermaid syntax page/version and account for every documented construct;
-- harvest upstream examples/tests and maintain an executable divergence ledger;
-- state the family’s domain visual hallmark using Mermaid plus a Wikipedia/domain reference;
-- add independent geometry/semantic assertions for that hallmark;
-- commit a representative renderer artifact as the family's `fidelity.visualArtifact` (the citizenship test requires it) and attach captioned renders to the PR;
-- demonstrate at least one discriminating red→green or revert probe;
-- avoid claiming compatibility for syntax that is merely accepted, preserved, flattened or warned.
-
-The checked enforcement lives in `diagram-family-citizenship.test.ts`, the two matrix surfaces `mermaidSyntaxParity` and `familyVisualMetaphor`, and the contributor definition of done in `adding-diagram-types.md`.
+The registration rules this audit established are maintained in
+[`adding-diagram-types.md`](../contributing/adding-diagram-types.md): pin the
+syntax page and account for every documented construct, state the domain
+hallmark with a domain reference, prove it with independent assertions, commit
+a representative render, show a discriminating red→green probe, and claim
+nothing for syntax that is only accepted or preserved. Families registered
+after this audit record their syntax target, domain reference and hallmark in
+their [design notes](./families/README.md). The `mermaidSyntaxParity` and
+`familyVisualMetaphor` matrix surfaces and the descriptor `fidelity.visualArtifact`
+field this audit relied on have since been retired;
+`diagram-family-citizenship.test.ts` checks behavioral citizenship.
