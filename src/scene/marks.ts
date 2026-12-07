@@ -647,6 +647,8 @@ export function documentOpen(fields: {
   font: string
   hasMonoFont: boolean
   extraCss?: string
+  /** The root's `max-width` cap (`SvgOpenTagOverrides.maxWidth`), if written. */
+  maxWidth?: number
 }, svg: string): DocumentMark {
   return attachSceneNodeSerialization({
     kind: 'document',

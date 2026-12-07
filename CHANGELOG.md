@@ -359,6 +359,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Paint certification on the direct-drawing path (the default outside tests)
+  no longer reports XY chart, or Quadrant, Radar and Journey with
+  `useMaxWidth`, as unverified: the root `max-width` cap is declared on the
+  retained document evidence. Timeline and Architecture write paint on each
+  mark instead of through group or root CSS custom properties, so they certify
+  too, and a timeline with several colour families now colours each period in
+  its own family; colour inlining used to give every period the last family's
+  paint. Timeline palette values that could fetch or break out of an attribute
+  are rejected.
 - Repeating an identical layout request (`layoutMermaidWithReceipt`,
   `verifyMermaid`) reports the same receipt as the first call. A warm
   position-cache hit used to raise `layoutCertification.checks.operations`

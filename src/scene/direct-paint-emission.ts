@@ -177,7 +177,9 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       return Object.freeze(retained)
     },
     uncertain(): void { uncertain = true },
-    header(header: Omit<SceneDoc, 'parts'>, svg: string): Omit<SceneDoc, 'parts'> {
+    /** `maxWidth` is the producer's declared root cap. Only with a viewBox
+     * does it scale the whole drawing uniformly instead of cropping it. */
+    header(header: Omit<SceneDoc, 'parts'>, svg: string, maxWidth?: unknown): Omit<SceneDoc, 'parts'> {
       if (!pay(svg.length * 8 + 128)) return header
       const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
       if (!root) { uncertain = true; return header }
@@ -193,6 +195,8 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
       const colors = header.colors as unknown as Readonly<Record<string, unknown>>
       const style = decodedSvgAttributeValue(root, 'style')
+      const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
+      if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain = true
       if (style === undefined) return captured
       const seen = new Set<string>()
       for (const declaration of style.split(';')) {
@@ -203,12 +207,14 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
         if (colon < 0 || seen.has(name)) { uncertain = true; continue }
         seen.add(name)
         if (name === 'background' && value === 'var(--bg)') continue
+        if (name === 'max-width' && cap !== undefined && value === cap) continue
         if (name === '--font') {
           if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain = true
           continue
         }
         if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain = true
       }
+      if (cap !== undefined && !seen.has('max-width')) uncertain = true
       return captured
     },
     group(shell: Extract<SceneNode, { kind: 'group' }>, original?: object) {

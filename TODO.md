@@ -318,6 +318,13 @@ gone from code and current docs. Dated documents may keep old words.
   `BuiltinFamilyMutationOps` narrows `MutationOpForFamily` for 8 of 33 families;
   the other 25 accept any op at compile time and rely on `validateOp` at run
   time.
+- [ ] **TRANS-6 — Group custom-property paint admission has no built-in user**
+  (`todo`). Timeline and Architecture now write paint on each mark, so no
+  built-in family declares CSS custom properties on a group or the root. The
+  admission for them in `assertInertGroup` (`src/scene/group-emission.ts`) and
+  the conditional-descendant handling that inspection keeps for it remain.
+  Remove both, or keep them only if an extension family needs them and say so
+  in the extension docs.
 
 ## Contribution governance backlog
 

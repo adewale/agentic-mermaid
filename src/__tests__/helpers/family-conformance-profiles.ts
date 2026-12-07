@@ -556,7 +556,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'timeline-vertical-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['event', 'section', 'group-header'] },
+    outlines: { kind: 'none', reason: 'Event cards, section frames and bands are outlined in their color family line (the theme line by default), written on each mark; they do not use the shared automatic node outline.' },
     textStressSource: 'timeline\n  title 東京 café 👩‍💻\n  section שלום é\n    2026 : مرحبا بالعالم : 長いイベント',
   },
   class: {

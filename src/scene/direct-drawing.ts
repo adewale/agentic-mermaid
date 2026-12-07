@@ -108,7 +108,7 @@ export function drawDirect(
       const captured = emission.snapshot(fields)
       if (captured) {
         emittedHeader = Object.freeze({ family, width: captured.width, height: captured.height, colors: captured.colors, transparent: captured.transparent })
-        emittedHeader = emission.header(emittedHeader, svg)
+        emittedHeader = emission.header(emittedHeader, svg, captured.maxWidth)
       }
       else emission.uncertain()
       return leaf(marks.documentOpen(fields, svg))

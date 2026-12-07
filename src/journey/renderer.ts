@@ -134,6 +134,7 @@ export function lowerJourneyDrawing<T>(
       font,
       hasMonoFont: false,
       ...(journeyCss ? { extraCss: journeyCss } : {}),
+      ...(appearance.useMaxWidth ? { maxWidth: diagram.width } : {}),
     },
     openJourneySvgTag(diagram, colors, transparent, accessibility, titleId, descId, appearance.useMaxWidth),
   ))
@@ -242,7 +243,7 @@ function openJourneySvgTag(
   // Mermaid's useMaxWidth contract (same shape as the xychart renderer):
   // a responsive width capped at the natural size, viewBox preserving aspect.
   return svgOpenTag(diagram.width, diagram.height, colors, transparent, {
-    ...(useMaxWidth ? { width: '100%', height: '100%', style: `max-width:${diagram.width}px` } : {}),
+    ...(useMaxWidth ? { width: '100%', height: '100%', maxWidth: diagram.width } : {}),
     attrs: buildAccessibilityAttrs(accessibility.title, accessibility.description, titleId, descId, 'user journey'),
   })
 }

@@ -116,19 +116,43 @@ test('zero-candidate union gaps abandon broad traversal before sparse text queri
   expect(proof.checks.operations).toBeLessThan(100000)
 })
 
-test('public cold built-in Timeline keeps its unsupported scoped paint unverified', () => {
+// Direct drawing is the default outside the unit-test preload, which turns on
+// Scene assertions; only a child process sees the emitted document context
+// and family paint the direct capture retains. Beside every registry example,
+// each row exercises a root or scoped paint context that a family writes.
+const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<string, unknown>?]> = [
+  ['xychart useWidth cap', '---\nconfig:\n  xyChart:\n    useWidth: 512.5\n---\nxychart-beta horizontal\n  title "Sales"\n  x-axis [a, b, c]\n  y-axis "Revenue" 0 --> 10\n  bar [1, 5, 9]\n  line [2, 4, 8]'],
+  ['quadrant useMaxWidth', '%%{init: {"quadrantChart": {"useMaxWidth": true}}}%%\nquadrantChart\n  title Reach\n  A: [0.3, 0.6]'],
+  ['radar useMaxWidth', '---\nconfig:\n  radar:\n    useMaxWidth: true\n---\nradar-beta\n  axis a, b, c\n  curve x{1, 2, 3}'],
+  ['journey useMaxWidth', '---\nconfig:\n  journey:\n    useMaxWidth: true\n---\njourney\n  title Day\n  section Go\n    Wake: 5: Me'],
+  ['timeline color families', '%%{init: {"themeVariables": {"cScale0": "#ff0000", "cScale1": "#0000ff", "cScaleLabel1": "#ffffff"}}}%%\ntimeline\n  title History\n  section 2002-2004\n    2002 : LinkedIn\n    2004 : Facebook : Google\n  section 2005-2006\n    2005 : YouTube'],
+  ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
+]
+
+test('public cold direct drawing certifies every built-in family and the document context it emits', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
-  const probe = paintTemp.file('timeline-scoped-paint.ts', `
+  const probe = paintTemp.file('direct-drawing-contexts.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
-    import {getFamily} from ${entry('../agent/families.ts')};
-    console.log(JSON.stringify(renderMermaidSVGWithReceipt(getFamily('timeline').example).receipt.layoutCertification));
+    import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
+    import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
+    import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
+    const rows = [...knownBuiltinFamilies().map(family => [family, getFamily(family).example]), ...${JSON.stringify(DIRECT_DRAWING_CONTEXTS)}];
+    const proof = certification => ({status: certification?.status, issues: (certification?.issues ?? []).map(issue => issue.code + ': ' + issue.message)});
+    console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
+      const events = [];
+      const svg = withPerformanceObserver(event => events.push(event), () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
+      const drawing = events.filter(event => event.kind === 'cache' && event.owner === 'direct-drawing').map(event => event.outcome);
+      return {name, drawing, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
+    })));
   `)
   const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
   expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
-  const proof = JSON.parse(new TextDecoder().decode(result.stdout))
-  expect(proof.status).toBe('unverified')
-  expect(proof.issues.some((issue: { code: string }) => issue.code === 'OUTPUT_SCOPE')).toBe(true)
-})
+  const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
+  expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
+  const passed = { status: 'passed', issues: [] }
+  // One list names every row whose direct drawing or proof differs.
+  expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawing: ['miss'], svg: passed, layout: passed }))).toEqual([])
+}, 30000)
 
 test('the public ER custody boundary selects immutable Scene proof before direct-drawing capture', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -471,13 +495,11 @@ test('missing preparation, opaque content and conditional output remain unverifi
 test('built-in families expose request-bound graphical, verification, layout and quality proof', () => {
   for (const family of knownBuiltinFamilies()) {
     const source = getFamily(family)!.example
-    const scoped = family === 'timeline'
-    const renderOptions = scoped ? {} : { layoutSafety: 'strict' as const }
-    const expectedStatus = scoped ? 'unverified' : 'passed'
+    const renderOptions = { layoutSafety: 'strict' as const }
+    const expectedStatus = 'passed'
     const rendered = renderMermaidSVGWithReceipt(source, renderOptions)
     const proof = rendered.receipt.layoutCertification
     expect(proof?.status, family).toBe(expectedStatus)
-    if (scoped) expect(proof?.issues.some(issue => issue.code === 'CONDITIONAL_PAINT'), family).toBe(true)
     expect(proof?.outputDigest, family).toBe(renderedSvgDigest(rendered.svg))
     if (proof?.unit === 'px') {
       const actual = rendered.svg.match(/viewBox="([^"]+)"/)![1]!.split(/\s+/).map(Number)

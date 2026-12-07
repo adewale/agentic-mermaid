@@ -73,7 +73,7 @@ architecture-beta
 
     const svg = renderMermaidSVG('architecture-beta\n  service api(server)[API]', { architecture: { visual } })
     expect(svg).toContain('rx="17" ry="17"')
-    expect(svg).toContain('--arch-service-fill:#AABBCC')
+    expect(svg).toMatch(/<rect class="architecture-service-card"[^>]* fill="#AABBCC"/)
   })
 
   it('validates cross-field invariants after sparse overrides merge with resolved defaults', () => {

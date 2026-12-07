@@ -83,6 +83,7 @@ export function lowerXYChartDrawing<T>(
       font,
       hasMonoFont: false,
       extraCss: chartStyle,
+      ...(svgMeta.maxWidth !== undefined ? { maxWidth: svgMeta.maxWidth } : {}),
     },
     svgTag + '\n' +
     buildStyleBlock(font, false, colors.shadow, colors.embedFontImport) + '\n' +
@@ -658,6 +659,7 @@ function r(value: number): string {
 
 
 function buildSvgMetadata(chart: PositionedXYChart): {
+  maxWidth?: number
   openTag: Parameters<typeof svgOpenTag>[4]
   title?: string
   description?: string
@@ -670,13 +672,14 @@ function buildSvgMetadata(chart: PositionedXYChart): {
   const height = chart.config.useMaxWidth
     ? '100%'
     : String(Math.round(chart.height * (responsiveWidth / Math.max(1, chart.width))))
-  const style = chart.config.useMaxWidth ? `max-width:${responsiveWidth}px` : undefined
+  const maxWidth = chart.config.useMaxWidth ? responsiveWidth : undefined
 
   return {
+    maxWidth,
     openTag: {
       width,
       height,
-      style,
+      maxWidth,
       attrs: {
         id: svgId,
         class: 'xychart',

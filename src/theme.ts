@@ -387,6 +387,17 @@ export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boo
   ].join('\n')
 }
 
+/** Root overrides. `maxWidth` is Mermaid's `useMaxWidth` cap; a family that
+ * writes it declares the same number on its `documentOpen` mark, the evidence
+ * direct-drawing paint certification compares with the emitted root. */
+export interface SvgOpenTagOverrides {
+  width?: string
+  height?: string
+  style?: string
+  maxWidth?: number
+  attrs?: Record<string, string | undefined>
+}
+
 /**
  * Build the SVG opening tag with CSS variables set as inline styles.
  * Only includes optional variables that are actually provided — unset ones
@@ -399,12 +410,7 @@ export function svgOpenTag(
   height: number,
   colors: DiagramColors,
   transparent?: boolean,
-  extra?: Record<string, string> | {
-    width?: string
-    height?: string
-    style?: string
-    attrs?: Record<string, string | undefined>
-  },
+  extra?: Record<string, string> | SvgOpenTagOverrides,
 ): string {
   // The safe spelling is single-quoted, so it cannot close the style attribute.
   const font = colors.font === undefined ? undefined : requireSafeCssFontFamily(colors.font)
@@ -429,7 +435,8 @@ export function svgOpenTag(
   const bgStyle = transparent ? '' : ';background:var(--bg)'
   const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
   const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
-  const style = `${vars}${bgStyle}${overrides?.style ? `;${overrides.style}` : ''}`
+  const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
+  const style = `${vars}${bgStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
   const extraAttrs = Object.entries(attrs)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}="${value}"`)
@@ -795,20 +802,10 @@ function resolveSvgColors(svg: string, resolution: NonNullable<ReturnType<typeof
 }
 
 function isSvgOpenTagOverrides(
-  value: Record<string, string> | {
-    width?: string
-    height?: string
-    style?: string
-    attrs?: Record<string, string | undefined>
-  } | undefined,
-): value is {
-  width?: string
-  height?: string
-  style?: string
-  attrs?: Record<string, string | undefined>
-} {
+  value: Record<string, string> | SvgOpenTagOverrides | undefined,
+): value is SvgOpenTagOverrides {
   return Boolean(
     value &&
-    ('width' in value || 'height' in value || 'style' in value || 'attrs' in value),
+    ('width' in value || 'height' in value || 'style' in value || 'maxWidth' in value || 'attrs' in value),
   )
 }
