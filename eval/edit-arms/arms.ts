@@ -32,7 +32,7 @@ Do not use Agentic Mermaid's typed editing surfaces for this task: no \`am mutat
   if (arm === 'B') {
     return `Make the edit through Agentic Mermaid's typed editing path — parse, narrow to the diagram family, mutate, verify, serialize — using the checkout at ${ctx.repo} (run commands from there):
 
-- CLI: \`bun run bin/am.ts mutate <file> --ops '<JSON array of operations>'\` applies typed operations, verifies the result and prints the source; add \`--preserve-source\` to keep untouched source text where the operation supports it. \`bun run bin/am.ts capabilities --json\` lists each family's operations and fields, and \`bun run bin/am.ts <command> --help\` explains flags.
+- CLI: \`bun run bin/am.ts mutate <file> --ops '<JSON array of operations>'\` applies typed operations, verifies the result and prints the source, keeping untouched lines as authored; add \`--canonical\` to re-serialize the whole diagram instead. \`bun run bin/am.ts capabilities --json\` lists each family's operations and fields, and \`bun run bin/am.ts <command> --help\` explains flags.
 - Library, from a Bun script: \`import { parseRegisteredMermaid, mutate, mutatePreservingSource, verifyMermaid, serializeMermaid } from '${ctx.repo}/src/agent/index.ts'\` plus the family narrower (\`asFlowchart\`, \`asSequence\`, \`asClass\`, \`asState\`, \`asEr\`, \`asGantt\`, …).
 - Operating guide: \`bun run bin/am.ts --agent-instructions\`.
 
