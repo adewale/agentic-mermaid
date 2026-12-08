@@ -160,12 +160,8 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(result.layout.edges.map(edge => [edge.from, edge.to])).toEqual([['Animal', 'Duck'], ['Animal', 'Fish'], ['Animal', 'Zebra']])
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
-    const proof = renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification!
-    if (direction === 'RL') {
-      // Existing ELK output retains this unresolved note/card contact.
-      expect(proof.status).toBe('unverified')
-      expect(proof.issues).toEqual([expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'class-note:0:connector', by: 'class:Fish:box' })])
-    } else expect(proof.status).toBe('passed')
+    // In RL the dashed note connector slants past Fish's card; the certifier must prove that clearance too.
+    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('retains member compartments, notes, cardinalities and relationship meaning in %s', direction => {
