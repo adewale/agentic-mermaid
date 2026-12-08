@@ -400,6 +400,50 @@ it('solid and stacked symbols paint their whole body and hide what lies behind',
   expect(seen).toEqual(Object.fromEntries(Object.entries(VISIBLE_EDGES).map(([shape, edges]) => [shape, { ...edges, bare: false }])))
 })
 
+// Symbols whose conventional form (ISO 5807 / data-flow notation) is told by
+// their sides. Read as drawn: on each side, the rows where the drawing
+// reaches furthest out — at the middle only (a point or a convex curve), at
+// the top and bottom only (a concave side, or the ends of open lines), or
+// down most of the side (a straight edge). Plus ink runs along the centre row
+// (an open-ended symbol has none) and down the upper half of the centre column.
+it('symbols with a conventional form draw it', () => {
+  const FORMS: Record<string, { left: string; right: string; row?: number; upperColumn?: number }> = {
+    'datastore': { left: 'ends', right: 'ends', row: 0 }, // two parallel lines, open sides
+    'bow-rect': { left: 'middle', right: 'ends' }, // convex left, right curving the same way
+    'curv-trap': { left: 'middle', right: 'middle' }, // pointed left, curved right
+    'notch-pent': { left: 'side', right: 'side' }, // a box with its top corners cut
+    'lin-cyl': { left: 'side', right: 'side', upperColumn: 3 }, // top rim's two arcs, then the band
+  }
+  const drawn: Record<string, { left: string; right: string; row?: number; upperColumn?: number }> = {}
+  for (const [shape, form] of Object.entries(FORMS)) {
+    const raster = renderSvgPixels(renderMermaidSVG(`flowchart LR\n  A@{ shape: ${shape}, label: "" }`))
+    const inked = (px: number, py: number) => raster.pixels[(py * raster.width + px) * 4]! < 230
+    const rows: Array<{ y: number; left: number; right: number }> = []
+    for (let py = 0; py < raster.height; py++) {
+      let left = -1, right = -1
+      for (let px = 0; px < raster.width; px++) if (inked(px, py)) { if (left < 0) left = px; right = px }
+      if (left >= 0) rows.push({ y: py, left, right })
+    }
+    const top = rows[0]!.y, height = rows.at(-1)!.y - top + 1
+    const side = (reach: (row: typeof rows[number]) => number) => {
+      const furthest = Math.max(...rows.map(reach))
+      const at = rows.filter(row => reach(row) >= furthest - 1).map(row => (row.y - top) / height)
+      if (at.length >= height / 2) return 'side'
+      if (at.every(f => f > .25 && f < .75)) return 'middle'
+      if (at.every(f => f <= .25 || f >= .75)) return 'ends'
+      return 'other'
+    }
+    const runs = (values: boolean[]) => values.map(v => v ? '#' : ' ').join('').match(/#+/g)?.length ?? 0
+    const cy = top + Math.floor(height / 2), cx = Math.floor(raster.width / 2)
+    drawn[shape] = {
+      left: side(row => -row.left), right: side(row => row.right),
+      ...(form.row !== undefined ? { row: runs(Array.from({ length: raster.width }, (_, px) => inked(px, cy))) } : {}),
+      ...(form.upperColumn !== undefined ? { upperColumn: runs(Array.from({ length: cy - top }, (_, i) => inked(cx, top + i))) } : {}),
+    }
+  }
+  expect(drawn).toEqual(FORMS)
+})
+
 describe('v11 shapes — SVG + ops', () => {
   it('the SVG names the semantic shape alongside the drawn geometry', () => {
     const svg = renderMermaidSVG(metaSource('manual-input'))

@@ -468,7 +468,13 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       return openPath(node, `M${tip} ${y}C${right} ${y} ${bend} ${cy} ${right} ${cy}C${bend} ${cy} ${right} ${bottom} ${tip} ${bottom}`, paint)
     }
     case 'braces': return openPath(node, `M${x + w * .25} ${y}C${x} ${y} ${x + w * .15} ${cy} ${x} ${cy}C${x + w * .15} ${cy} ${x} ${bottom} ${x + w * .25} ${bottom}M${x + w * .75} ${y}C${right} ${y} ${x + w * .85} ${cy} ${right} ${cy}C${x + w * .85} ${cy} ${right} ${bottom} ${x + w * .75} ${bottom}`, paint)
-    case 'datastore': return openPath(node, `M${x + 8} ${y}H${right}V${bottom}H${x + 8}M${x + 8} ${y}C${x - 2} ${y + h * .2} ${x - 2} ${bottom - h * .2} ${x + 8} ${bottom}`, paint)
+    // The data-flow data store: two parallel lines, open at both ends.
+    case 'datastore': return {
+      geometry: { kind: 'compound', children: [{ kind: 'line', x1: x, y1: y, x2: right, y2: y }, { kind: 'line', x1: x, y1: bottom, x2: right, y2: bottom }] },
+      paint: outline(paint),
+      childPaints: [outline(paint), outline(paint)],
+      routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'open symbol routes to its layout envelope' },
+    }
     case 'delay': return path(node, `M${x} ${y}H${right - h / 2}A${h / 2} ${h / 2} 0 0 1 ${right - h / 2} ${bottom}H${x}Z`, paint)
     // A cylinder on its side, painted back to front: the far cap, the body
     // that hides the cap's inner half, the body's rims, then the near cap.
@@ -488,7 +494,25 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       }
     }
     case 'lin-cyl': return diskStorage(node, paint)
-    case 'curv-trap': return path(node, `M${x + 12} ${y}Q${cx} ${y + 8} ${right - 12} ${y}L${right} ${bottom}Q${cx} ${bottom - 8} ${x} ${bottom}Z`, paint)
+    // The display symbol: pointed on the left, a curved end on the right.
+    // The end cap is painted first; the body's fill hides its inner half, and
+    // the body's four straight edges are drawn on top.
+    case 'curv-trap': {
+      const tip = x + DISPLAY_POINT, end = right - DISPLAY_END
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'ellipse', cx: end, cy, rx: DISPLAY_END, ry: h / 2 },
+          { kind: 'polygon', points: [{ x, y: cy }, { x: tip, y }, { x: end, y }, { x: end, y: bottom }, { x: tip, y: bottom }] },
+          { kind: 'line', x1: tip, y1: y, x2: end, y2: y },
+          { kind: 'line', x1: tip, y1: bottom, x2: end, y2: bottom },
+          { kind: 'line', x1: x, y1: cy, x2: tip, y2: y },
+          { kind: 'line', x1: x, y1: cy, x2: tip, y2: bottom },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), outline(paint), outline(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'a display symbol uses a conservative routing envelope' },
+      }
+    }
     case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
     case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
     case 'tri': return polygon([{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
@@ -516,7 +540,8 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
         routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
       }
     }
-    case 'notch-pent': return polygon([{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }], paint)
+    // The loop limit: a box with its two top corners cut.
+    case 'notch-pent': return polygon([{ x: x + LOOP_LIMIT_CUT, y }, { x: right - LOOP_LIMIT_CUT, y }, { x: right, y: y + LOOP_LIMIT_CUT }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + LOOP_LIMIT_CUT }], paint)
     case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
     // Stacked sheets are painted back to front, so each front sheet's fill
     // hides the lines of the sheets behind it.
@@ -557,7 +582,11 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
         routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
       }
     }
-    case 'bow-rect': return path(node, `M${x} ${y}Q${x + 12} ${cy} ${x} ${bottom}H${right}Q${right - 12} ${cy} ${right} ${y}Z`, paint)
+    // Stored data: a convex left side and a right side curving the same way.
+    case 'bow-rect': {
+      const k = STORED_DATA_CURVE
+      return path(node, `M${x + k} ${y}H${right}Q${right - k * 2} ${cy} ${right} ${bottom}H${x + k}Q${x - k} ${cy} ${x + k} ${y}Z`, paint)
+    }
     case 'tag-doc': return path(node, `M${x + 10} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 8}V${y + 10}ZM${x} ${y + 10}L${x + 10} ${y}`, paint)
     // A process box carrying a triangular tag in its bottom-right corner.
     case 'tag-rect': return {
@@ -675,6 +704,13 @@ const DOCUMENT_WAVE = 6
 /** cylinder()'s cap radius, and how far below the top rim a disk's band runs. */
 const CYLINDER_CAP = 7
 const DISK_BAND = 6
+/** How far a stored-data symbol's sides curve, and a display's point and
+ * curved end reach, in from the box. */
+const STORED_DATA_CURVE = 10
+const DISPLAY_POINT = 16
+const DISPLAY_END = 14
+/** The loop limit's cut top corners. */
+const LOOP_LIMIT_CUT = 10
 /** Space between a symbol and the label beside it. */
 export const SYMBOL_LABEL_GAP = 6
 /** A triangle's label row sits this far inside its wide edge. */
@@ -703,6 +739,12 @@ const LABEL_ROOM: Readonly<Record<string, ShapeLabelRoom>> = {
   'docs': inset(DOCUMENT_STACK_OFFSET * 2, DOCUMENT_STACK_OFFSET * 2, DOCUMENT_WAVE, 0),
   // Below the top cap and the disk's band, above the bottom cap's front.
   'lin-cyl': inset(CYLINDER_CAP * 2 + DISK_BAND, 0, CYLINDER_CAP, 0),
+  // Symbols drawn on a box, not on their stand-in geometry (a cylinder, a
+  // hexagon, a rounded box): sized as one.
+  'datastore': inset(0, 0, 0, 0),
+  'bow-rect': inset(0, STORED_DATA_CURVE, 0, STORED_DATA_CURVE),
+  'curv-trap': inset(0, DISPLAY_END, 0, DISPLAY_POINT),
+  'notch-pent': inset(0, 0, 0, 0),
   'hourglass': symbol(30, 30),
   'bolt': symbol(24, 36),
   'sm-circ': symbol(14, 14),

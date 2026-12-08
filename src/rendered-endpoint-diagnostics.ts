@@ -114,7 +114,7 @@ function semanticPolygonVertices(node: PositionedNode): Point[] | null {
       return [{ x: left + 12.84, y: top }, { x: left + 5.64, y: cy }, { x: left + 11.16, y: cy }, { x: left + 8.04, y: top + 36 }, { x: left + 18.36, y: top + 14.4 }, { x: left + 12.84, y: top + 14.4 }]
     }
     case 'tri': return [{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }]
-    case 'notch-pent': return [{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }]
+    case 'notch-pent': return [{ x: x + 10, y }, { x: right - 10, y }, { x: right, y: y + 10 }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
     case 'flip-tri': return [{ x, y }, { x: right, y }, { x: cx, y: bottom }]
     case 'sl-rect': return [{ x, y: y + 12 }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }]
     default: return null
