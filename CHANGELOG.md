@@ -359,6 +359,14 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Flowchart shapes no longer draw their own outline, rule or brace through the label. Small marks (hourglass, bolt, small, filled, crossed and framed circle, fork) put the label beside the symbol, and enclosing shapes (divided and window-pane rectangles, braces, horizontal cylinder, triangles, cloud) grow to hold it.
+- Manual input (`sl-rect`), framed stop (`fr-circ`), lined process (`lin-rect`) and tagged process (`tag-rect`) draw their own symbols instead of duplicating the parallelogram, double circle, subroutine and card.
+- Stacked rectangles, stacked documents, disk storage and horizontal cylinders hide the layers behind them and fill evenly.
+- Data store, stored data (`bow-rect`), display (`curv-trap`), loop limit (`notch-pent`) and the disk-storage band use their conventional flowchart forms.
+- Sequence boundary, entity, database, collections and queue participants keep their glyph's size at any label length instead of stretching to the label's width. The boundary's bar joins its circle with a stem, the entity's circle rests on a line tangent to it, the queue is a horizontal cylinder instead of a pill with a line through it, and the control's arrowhead sits on its circle's rim.
+- gitGraph branch names and tags are centred in their pills with equal padding (left-to-right branch names used to touch the pill's right border), and top-to-bottom and bottom-to-top commit labels no longer cover their commit mark.
+- Mindmap `)cloud(` nodes are drawn as a scalloped cloud instead of an ellipse, and circle, cloud and `))bang((` nodes grow to keep long or multi-line labels inside their outline.
+- Terminal output (unicode and ascii) draws a flowchart database `A[("…")]` with rims inside its rounded ends, so it no longer looks like a rounded node; block `b[("…")]` databases use the same drawing as C4 databases, and an ellipse `A(-…-)` is drawn differently from a circle.
 - Database cylinders are painted back to front, so a filled cylinder shows its whole top rim and only the near arc of its base. Flowchart and block cylinders drew the base's far rim across the body; C4 database cards did too since their outline was split for paint certification, where it crossed the last label line; the sequence `database` participant was drawn upside down, with the full ellipse at the base and a bare arc on top.
 - Wardley dependencies and evolution arrows no longer run through the marks of components they do not attach to when authored points lie in line; they turn around each mark with 4px clearance, and pipeline frames grow to hold the turn. Paint certification now proves slanted and dashed straight connector segments clear of cards, so diagonal Wardley links no longer leave the certificate unverified.
 - C4 database cards (`ContainerDb`, `SystemDb`, `ComponentDb`) are drawn as a
