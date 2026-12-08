@@ -43,7 +43,10 @@ binds the proof to the secured SVG digest also used for PNG rasterization.
 Paint order determines occlusion. A later opaque rectangle that contains a
 whole occupied text region proves that text is hidden. Conservative path
 envelopes, rotated empty corners and partial intersections do not prove hidden
-ink; an unresolved candidate remains unverified. Tree visits and primitive
+ink; an unresolved candidate remains unverified. A straight connector segment,
+slanted or dashed, is proved clear of a card when its half-width body and its
+cap and join neighbourhoods miss the card's painted box; proving that it
+crosses the card also needs solid ink and owned endpoints. Tree visits and primitive
 comparisons share a 400,000-operation budget, in addition to the 100,000-pair
 limit. The count is the work the final drawing needs. Frozen prepared text
 counts as one visit, in a cached layout as in a fresh one, so a repeated

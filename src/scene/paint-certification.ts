@@ -97,11 +97,33 @@ function orderedPaintQuery<T extends { bounds: Rectangle; index: number }>(items
   }
 }
 
-/** A straight orthogonal stroke is contained by its half-width body and
- * endpoint neighborhoods bounded by the original cap/join extent. The latter
- * retain every possible miter; they need not inflate the distant body. Only
- * translation preserves these world-space widths without additional proof. */
-function separatedOrthogonalStroke(
+/** Euclidean distance from a segment to a closed rectangle; 0 where they
+ * meet. Apart, the nearest pair has a segment end or a rectangle corner. */
+function segmentRectangleDistance(a: ScenePoint, b: ScenePoint, rect: Rectangle): number {
+  const dx = b.x - a.x, dy = b.y - a.y
+  let first = 0, last = 1, meets = true
+  for (const [p, q] of [[-dx, a.x - rect.x], [dx, rect.right - a.x], [-dy, a.y - rect.y], [dy, rect.bottom - a.y]] as const) {
+    if (p === 0) { if (q < 0) { meets = false; break } continue }
+    const r = q / p
+    if (p < 0) first = Math.max(first, r); else last = Math.min(last, r)
+    if (first > last) { meets = false; break }
+  }
+  if (meets) return 0
+  const length = dx * dx + dy * dy
+  const toRectangle = (p: Point2D) => Math.hypot(Math.max(rect.x - p.x, 0, p.x - rect.right), Math.max(rect.y - p.y, 0, p.y - rect.bottom))
+  const toSegment = (p: Point2D) => { const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)); return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) }
+  return Math.min(toRectangle(a), toRectangle(b), ...boxCorners(rect).map(toSegment))
+}
+
+/** A straight stroke is contained by its half-width body and endpoint
+ * neighborhoods bounded by the original cap/join extent. The latter retain
+ * every possible miter; they need not inflate the distant body. An
+ * orthogonal body is a rectangle; a slanted one is every point within half
+ * the width of the segment, so it is apart from the surface when the segment
+ * is farther than that. A dash pattern paints a subset of the same ink, its
+ * dash caps inside the body or an endpoint neighborhood. Only translation
+ * preserves these world-space widths without additional proof. */
+function separatedStraightStroke(
   line: readonly [ScenePoint, ScenePoint], surface: Rectangle,
   stroke: DirectConnectorPaintSource['stroke'], width: number, extent: number,
   matrix: readonly number[], work: () => boolean,
@@ -111,12 +133,15 @@ function separatedOrthogonalStroke(
     || !['miter', 'round', 'bevel'].includes(stroke.lineJoin ?? 'miter') || !Number.isFinite(width) || width <= 0
     || !Number.isFinite(extent) || extent < width / 2) return false
   const [first, last] = line
-  if (![first.x, first.y, last.x, last.y].every(Number.isFinite)
-    || first.x !== last.x && first.y !== last.y || first.x === last.x && first.y === last.y) return false
+  if (![first.x, first.y, last.x, last.y].every(Number.isFinite) || first.x === last.x && first.y === last.y) return false
   const half = width / 2
-  const body = rectangleFromEdges(Math.min(first.x, last.x) - half, Math.min(first.y, last.y) - half,
-    Math.max(first.x, last.x) + half, Math.max(first.y, last.y) + half)
-  if (!work() || ![body.x, body.y, body.right, body.bottom].every(Number.isFinite) || overlaps(body, surface)) return false
+  if (first.x !== last.x && first.y !== last.y) {
+    if (!work() || !(segmentRectangleDistance(first, last, surface) > half)) return false
+  } else {
+    const body = rectangleFromEdges(Math.min(first.x, last.x) - half, Math.min(first.y, last.y) - half,
+      Math.max(first.x, last.x) + half, Math.max(first.y, last.y) + half)
+    if (!work() || ![body.x, body.y, body.right, body.bottom].every(Number.isFinite) || overlaps(body, surface)) return false
+  }
   for (const point of line) {
     if (!work()) return false
     const end = rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent)
@@ -1205,7 +1230,10 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     }
     const alpha = strokeAlpha.get(node.stroke.color)
     if (alpha === 0) continue
-    const exactInk = options.outputSupported !== false && !scene.family.startsWith('family:') && !!node.endpoints?.from && !!node.endpoints.to && alpha !== undefined && alpha > 0 && width > 0 && opacity > 0 && !node.stroke.dash
+    // Known stroke geometry and paint can prove the shaft apart from a card;
+    // proving a crossing also needs solid ink and owned endpoints.
+    const knownStroke = options.outputSupported !== false && !scene.family.startsWith('family:') && alpha !== undefined && alpha > 0 && width > 0 && opacity > 0
+    const exactInk = knownStroke && !!node.endpoints?.from && !!node.endpoints.to && !node.stroke.dash
     const matrix = scenePrimitiveMatrix(primitive)!
     const [a, b, c, d, e, f] = matrix
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
@@ -1229,7 +1257,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
           if ((!CARD_ROLES.has(surface.primitive.role) && !noteCore) || surface.primitive.owner.id === primitive.owner.id && surface.primitive.owner.role === primitive.owner.role || !overlaps(surface.bounds, bounds)) continue
           const relation = endpointRelation(node, surface.primitive.owner)
           if (relation === 'attached') continue
-          if (exactInk && line && separatedOrthogonalStroke(line, surface.bounds, node.stroke, width, extent, matrix, work)) continue
+          if (knownStroke && line && separatedStraightStroke(line, surface.bounds, node.stroke, width, extent, matrix, work)) continue
           if (exactInk && relation === 'unrelated' && line && surface.interiors?.some(interior => work() && lineCrossesInterior(line, interior))) issue({ code: 'CONNECTOR_CARD_CROSSING', id: primitive.id, by: surface.primitive.id, message: `Final connector shaft crosses opaque artwork owned by unrelated ${noteCore ? 'note' : 'card'} ${surface.primitive.owner.id}` }, true)
           else potentialOcclusion(primitive.id, surface.primitive.id, noteCore ? 'Final connector envelope intersects unrelated filled note artwork; actual route/note crossing is unverified' : 'Final connector envelope intersects unrelated filled card artwork; actual route/card crossing is unverified')
         }

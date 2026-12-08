@@ -1260,17 +1260,20 @@ test('closed, bent and path connectors retain conservative painted bounds and ca
   const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', x: 40, y: 10, width: 10, height: 10 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } })
   // Width 1 and miter limit 4 retain a 2 px envelope. The quadratic's control
   // hull reaches y=20; sampled endpoint count never replaces its curve bound.
+  // The straight dashed runs at y=8 keep their half-width body 1px above the
+  // card's painted top and their joins and caps 29px or more from it, so
+  // those runs are proved apart; the curve's envelope stays a warning.
   const cases = [
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: rectangleFromEdges(8, 0, 92, 10) },
-    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22) },
-    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 10) },
-    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22) },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90 V2 H10 Z', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 2 }, { x: 10, y: 2 }] }, closed: true, bounds: rectangleFromEdges(8, 0, 92, 10), straight: true },
+    { geometry: { kind: 'polyline' as const, points: [{ x: 10, y: 8 }, { x: 90, y: 8 }, { x: 90, y: 20 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22), straight: true },
+    { geometry: { kind: 'path' as const, d: 'M10 8 H90', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 10), straight: true },
+    { geometry: { kind: 'path' as const, d: 'M10 8 Q50 20 90 8', points: [{ x: 10, y: 8 }, { x: 90, y: 8 }] }, closed: false, bounds: rectangleFromEdges(8, 6, 92, 22), straight: false },
   ]
-  for (const { geometry, closed, bounds } of cases) {
+  for (const { geometry, closed, bounds, straight } of cases) {
     const edge = marks.connector({ id: 'conservative', role: 'relationship', lineStyle: 'dashed', geometry, route: { closed },
       paint: { stroke: '#111', strokeWidth: '1', strokeDasharray: '6 4' }, endpoints: { from: 'A', to: 'B' } })
     expect(nodePaintBounds(edge)).toEqual(bounds)
-    expect(certifyScenePaint(scene([edge, card]))).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'conservative', by: 'C' })] })
+    expect(certifyScenePaint(scene([edge, card]))).toMatchObject(straight ? { status: 'passed', issues: [] } : { status: 'unverified', issues: [expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'conservative', by: 'C' })] })
   }
 })
 
@@ -1412,12 +1415,18 @@ test('nested compound paint indices cannot provide an emitted border-band proof'
   expect(certifyScenePaint(scene([edge, card])).status).toBe('unverified')
 })
 
-test.each(['clear-body', 'body-crossing', 'join-reach', 'square-cap', 'affine', 'non-scaling', 'unsupported-join', 'unknown-color'] as const)('orthogonal stroke union retains exact body/cap/join authority for %s', mode => {
+// A slanted shaft's box covers the card's painted box; the shaft itself
+// passes the box's corner 2.3px (slanted-clear) or 0.18px (slanted-reach) away,
+// against a 0.5px half width. Wardley dependencies are slanted and its
+// evolution arrows dashed (docs/diagram-families.md's Wardley example).
+test.each(['clear-body', 'slanted-clear', 'dashed-clear', 'body-crossing', 'join-reach', 'slanted-reach', 'square-cap', 'affine', 'non-scaling', 'unsupported-join', 'unknown-color'] as const)('straight stroke union retains exact body/cap/join authority for %s', mode => {
   const context = { positioned: { width: 200, height: 160 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
     const points = mode === 'square-cap' ? [{ x: 10, y: 40 }, { x: 40, y: 40 }]
-      : [{ x: 52, y: 70 }, { x: 52, y: 10 }, { x: 80, y: 10 }]
-    const edge = factory.connector({ id: 'route', role: 'edge', lineStyle: 'solid', endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'polyline', points },
+      : mode === 'slanted-clear' ? [{ x: 34, y: 70 }, { x: 94, y: 10 }]
+        : mode === 'slanted-reach' ? [{ x: 31, y: 70 }, { x: 91, y: 10 }]
+          : [{ x: 52, y: 70 }, { x: 52, y: 10 }, { x: 80, y: 10 }]
+    const edge = factory.connector({ id: 'route', role: 'edge', lineStyle: mode === 'dashed-clear' ? 'dashed' : 'solid', endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'polyline', points },
       ...(mode === 'affine' ? { transform: { kind: 'matrix' as const, a: 0.99, b: 0, c: 0, d: 0.99, e: 0, f: 0 } } : {}),
       paint: { stroke: mode === 'unknown-color' ? 'var(--host)' : '#111', strokeWidth: mode === 'square-cap' ? '8' : '1', strokeLinecap: mode === 'square-cap' ? 'square' : 'butt',
         strokeLinejoin: mode === 'unsupported-join' ? 'miter-clip' : 'miter', strokeMiterlimit: '4', ...(mode === 'non-scaling' ? { vectorEffect: 'non-scaling-stroke' } : {}) } })
@@ -1431,13 +1440,14 @@ test.each(['clear-body', 'body-crossing', 'join-reach', 'square-cap', 'affine', 
   }
   const doc = producer(marks, context), drawing = drawDirect(producer, context, 'flowchart')
   for (const proof of [certifyScenePaint(doc), certifyDirectPaint(drawing.header, drawing.paint)]) {
-    expect(proof.status).toBe(mode === 'clear-body' ? 'passed' : mode === 'body-crossing' ? 'failed' : 'unverified')
-    if (mode === 'clear-body') expect(proof.issues).toEqual([])
+    const clear = mode === 'clear-body' || mode === 'slanted-clear' || mode === 'dashed-clear'
+    expect(proof.status).toBe(clear ? 'passed' : mode === 'body-crossing' ? 'failed' : 'unverified')
+    if (clear) expect(proof.issues).toEqual([])
     else expect(proof.issues).toContainEqual(expect.objectContaining({ code: mode === 'body-crossing' ? 'CONNECTOR_CARD_CROSSING' : 'POTENTIAL_OCCLUSION', id: 'route', by: 'foreign' }))
   }
 })
 
-test('orthogonal stroke union leaves nonfinite geometry unmeasured', () => {
+test('straight stroke union leaves nonfinite geometry unmeasured', () => {
   const edge = marks.connector({ id: 'nonfinite-route', role: 'edge', lineStyle: 'solid', endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'polyline', points: [{ x: 52, y: 70 }, { x: 52, y: 10 }, { x: 80, y: 10 }] }, paint: { stroke: '#111', strokeWidth: '1' } })
   const raw: SceneNode = { ...edge, route: { ...edge.route, geometry: { kind: 'polyline', points: [{ x: 52, y: Number.POSITIVE_INFINITY }, { x: 52, y: 10 }] } } }
   const proof = certifyScenePaint(scene([raw, surface()]))
