@@ -470,8 +470,24 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
     case 'braces': return openPath(node, `M${x + w * .25} ${y}C${x} ${y} ${x + w * .15} ${cy} ${x} ${cy}C${x + w * .15} ${cy} ${x} ${bottom} ${x + w * .25} ${bottom}M${x + w * .75} ${y}C${right} ${y} ${x + w * .85} ${cy} ${right} ${cy}C${x + w * .85} ${cy} ${right} ${bottom} ${x + w * .75} ${bottom}`, paint)
     case 'datastore': return openPath(node, `M${x + 8} ${y}H${right}V${bottom}H${x + 8}M${x + 8} ${y}C${x - 2} ${y + h * .2} ${x - 2} ${bottom - h * .2} ${x + 8} ${bottom}`, paint)
     case 'delay': return path(node, `M${x} ${y}H${right - h / 2}A${h / 2} ${h / 2} 0 0 1 ${right - h / 2} ${bottom}H${x}Z`, paint)
-    case 'h-cyl': return path(node, `M${x + H_CYL_CAP} ${y}H${right - H_CYL_CAP}A${H_CYL_CAP} ${h / 2} 0 0 1 ${right - H_CYL_CAP} ${bottom}H${x + H_CYL_CAP}A${H_CYL_CAP} ${h / 2} 0 0 1 ${x + H_CYL_CAP} ${y}Z M${right - H_CYL_CAP} ${y}A${H_CYL_CAP} ${h / 2} 0 0 0 ${right - H_CYL_CAP} ${bottom}`, paint)
-    case 'lin-cyl': return path(node, `M${x} ${y + 8}A${w / 2} 8 0 0 1 ${right} ${y + 8}V${bottom - 8}A${w / 2} 8 0 0 1 ${x} ${bottom - 8}Z M${x} ${y + 8}A${w / 2} 8 0 0 0 ${right} ${y + 8}M${x} ${bottom - 16}A${w / 2} 8 0 0 0 ${right} ${bottom - 16}`, paint)
+    // A cylinder on its side, painted back to front: the far cap, the body
+    // that hides the cap's inner half, the body's rims, then the near cap.
+    case 'h-cyl': {
+      const ry = h / 2
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'ellipse', cx: x + H_CYL_CAP, cy, rx: H_CYL_CAP, ry },
+          { kind: 'rect', x: x + H_CYL_CAP, y, width: w - H_CYL_CAP * 2, height: h },
+          { kind: 'line', x1: x + H_CYL_CAP, y1: y, x2: right - H_CYL_CAP, y2: y },
+          { kind: 'line', x1: x + H_CYL_CAP, y1: bottom, x2: right - H_CYL_CAP, y2: bottom },
+          { kind: 'ellipse', cx: right - H_CYL_CAP, cy, rx: H_CYL_CAP, ry },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'a horizontal cylinder uses a conservative routing envelope' },
+      }
+    }
+    case 'lin-cyl': return diskStorage(node, paint)
     case 'curv-trap': return path(node, `M${x + 12} ${y}Q${cx} ${y + 8} ${right - 12} ${y}L${right} ${bottom}Q${cx} ${bottom - 8} ${x} ${bottom}Z`, paint)
     case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
     case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
@@ -502,8 +518,30 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
     }
     case 'notch-pent': return polygon([{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }], paint)
     case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
-    case 'docs': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${x + w * .45} ${bottom - 8}Q${x + w * .22} ${bottom - 16} ${x + 8} ${bottom - 8}ZM${x} ${y + 8}H${x + 8}M${x} ${y + 8}V${bottom}`, paint)
-    case 'st-rect': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}H${x + 8}ZM${x} ${y + 8}H${right - 8}V${bottom}H${x}Z`, paint)
+    // Stacked sheets are painted back to front, so each front sheet's fill
+    // hides the lines of the sheets behind it.
+    case 'docs': {
+      const o = DOCUMENT_STACK_OFFSET, sheetW = w - o * 2, sheetH = h - o * 2
+      const sheet = (left: number, top: number): Geometry => {
+        const r = left + sheetW, b = top + sheetH
+        return { kind: 'path', d: `M${left} ${top}H${r}V${b - 8}Q${left + sheetW * .75} ${b + 2} ${left + sheetW / 2} ${b - 8}Q${left + sheetW * .25} ${b - 18} ${left} ${b - 8}Z` }
+      }
+      return {
+        geometry: { kind: 'compound', children: [sheet(x + o * 2, y), sheet(x + o, y + o), sheet(x, y + o * 2)] },
+        paint: surface(paint),
+        childPaints: [surface(paint), surface(paint), surface(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked documents use a conservative routing envelope' },
+      }
+    }
+    case 'st-rect': return {
+      geometry: { kind: 'compound', children: [
+        { kind: 'rect', x: x + STACK_OFFSET, y, width: w - STACK_OFFSET, height: h - STACK_OFFSET },
+        { kind: 'rect', x, y: y + STACK_OFFSET, width: w - STACK_OFFSET, height: h - STACK_OFFSET },
+      ] },
+      paint: surface(paint),
+      childPaints: [surface(paint), surface(paint)],
+      routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked rectangles use a conservative routing envelope' },
+    }
     case 'flag': return path(node, `M${x} ${y + 6}Q${x + w * .25} ${y - 4} ${cx} ${y + 6}Q${x + w * .75} ${y + 16} ${right} ${y + 6}V${bottom - 6}Q${x + w * .75} ${bottom + 4} ${cx} ${bottom - 6}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 6}Z`, paint)
     case 'sm-circ': return circle(cx, cy, (LABEL_ROOM['sm-circ'] as { width: number }).width / 2, paint)
     case 'cross-circ': {
@@ -565,6 +603,24 @@ function cylinder(x: number, y: number, w: number, h: number, paint: Paint): Ren
   const ry = 7, cx = x + w / 2, bodyTop = y + ry, bodyH = h - 2 * ry
   return { geometry: { kind: 'compound', children: [{ kind: 'ellipse', cx, cy: y + h - ry, rx: w / 2, ry }, { kind: 'rect', x, y: bodyTop, width: w, height: bodyH }, { kind: 'line', x1: x, y1: bodyTop, x2: x, y2: bodyTop + bodyH }, { kind: 'line', x1: x + w, y1: bodyTop, x2: x + w, y2: bodyTop + bodyH }, { kind: 'ellipse', cx, cy: bodyTop, rx: w / 2, ry }] }, paint: surface(paint), childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)], routing: { kind: 'cylinder', cx, y, width: w, height: h, capRadiusY: ry } }
 }
+/** A cylinder with a band just below its top rim. The band is the front
+ * half of an ellipse: a fill-only strip painted over its back half (inset by
+ * half a stroke so the walls stay whole) hides that half before the top cap. */
+function diskStorage(node: PositionedNode, paint: Paint): RenderedShapeOutline {
+  const base = cylinder(node.x, node.y, node.width, node.height, paint)
+  if (base.geometry.kind !== 'compound' || base.routing.kind !== 'cylinder') return base
+  const pieces = base.geometry.children, paints = base.childPaints!
+  const { cx, capRadiusY: ry } = base.routing
+  const rimY = node.y + ry, half = (Number.parseFloat(paint.strokeWidth) || 1) / 2
+  const band: Geometry = { kind: 'ellipse', cx, cy: rimY + DISK_BAND, rx: node.width / 2, ry }
+  const cover: Geometry = { kind: 'rect', x: node.x + half, y: rimY, width: node.width - half * 2, height: DISK_BAND }
+  return {
+    ...base,
+    geometry: { kind: 'compound', children: [...pieces.slice(0, -1), band, cover, pieces.at(-1)!] },
+    childPaints: [...paints.slice(0, -1), { ...outline(paint), fill: 'none' }, { fill: paint.fill, stroke: 'none' }, paints.at(-1)!],
+    routing: { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'disk storage uses a conservative routing envelope' },
+  }
+}
 function stateStart(cx: number, cy: number, r: number): RenderedShapeOutline {
   return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: 'var(--_text)', stroke: 'none' }, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
@@ -612,6 +668,13 @@ const MANUAL_INPUT_RISE = 12
 const LINED_RULE = 8
 /** The tagged process's corner tag. */
 const PROCESS_TAG = 12
+/** Each sheet behind a stacked shape is offset by this much up and right. */
+const STACK_OFFSET = 8
+const DOCUMENT_STACK_OFFSET = 5
+const DOCUMENT_WAVE = 6
+/** cylinder()'s cap radius, and how far below the top rim a disk's band runs. */
+const CYLINDER_CAP = 7
+const DISK_BAND = 6
 /** Space between a symbol and the label beside it. */
 export const SYMBOL_LABEL_GAP = 6
 /** A triangle's label row sits this far inside its wide edge. */
@@ -634,6 +697,12 @@ const LABEL_ROOM: Readonly<Record<string, ShapeLabelRoom>> = {
   // The far cap shows only its outer half; the near cap shows whole.
   'h-cyl': inset(0, H_CYL_CAP * 2, 0, H_CYL_CAP),
   'sl-rect': inset(MANUAL_INPUT_RISE, 0, 0, 0),
+  // The label sits on the front sheet.
+  'st-rect': inset(STACK_OFFSET, STACK_OFFSET, 0, 0),
+  // ...above the front sheet's wavy foot, which dips into the sheet.
+  'docs': inset(DOCUMENT_STACK_OFFSET * 2, DOCUMENT_STACK_OFFSET * 2, DOCUMENT_WAVE, 0),
+  // Below the top cap and the disk's band, above the bottom cap's front.
+  'lin-cyl': inset(CYLINDER_CAP * 2 + DISK_BAND, 0, CYLINDER_CAP, 0),
   'hourglass': symbol(30, 30),
   'bolt': symbol(24, 36),
   'sm-circ': symbol(14, 14),

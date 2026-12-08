@@ -372,6 +372,34 @@ it('every documented shape draws a symbol of its own', () => {
   expect({ alike: [...drawings.values()].filter(names => names.length > 1), mirrored }).toEqual({ alike: [], mirrored: [] })
 })
 
+// A solid symbol's body is painted throughout, and a sheet in front hides
+// the lines of the sheets behind it. Read as drawn along the centre row and
+// column of an unlabelled node: the edges a reader sees there (run count),
+// and no bare page between the outermost edges.
+it('solid and stacked symbols paint their whole body and hide what lies behind', () => {
+  const VISIBLE_EDGES: Record<string, { row: number; column: number }> = {
+    'cyl': { row: 2, column: 3 }, // walls; top rim, its front arc, bottom
+    'lin-cyl': { row: 2, column: 4 }, // ...plus the band under the rim
+    'h-cyl': { row: 3, column: 2 }, // far end, near cap's inner arc, near end; rims
+    'st-rect': { row: 3, column: 3 }, // front sheet's two sides and the back sheet's
+    'docs': { row: 4, column: 4 }, // each of three sheets' far edge, the front's near edge
+  }
+  const seen: Record<string, { row: number; column: number; bare: boolean }> = {}
+  for (const shape of Object.keys(VISIBLE_EDGES)) {
+    const raster = renderSvgPixels(renderMermaidSVG(`flowchart LR\n  A@{ shape: ${shape}, label: "" }`))
+    const tone = (px: number, py: number) => raster.pixels[(py * raster.width + px) * 4]!
+    const read = (values: number[]) => {
+      const marks = values.map(value => value < 230 ? '#' : value === 255 ? ' ' : '.').join('').replace(/^ +| +$/g, '')
+      return { runs: marks.match(/#+/g)?.length ?? 0, bare: marks.includes(' ') }
+    }
+    const cx = Math.floor(raster.width / 2), cy = Math.floor(raster.height / 2)
+    const row = read(Array.from({ length: raster.width }, (_, px) => tone(px, cy)))
+    const column = read(Array.from({ length: raster.height }, (_, py) => tone(cx, py)))
+    seen[shape] = { row: row.runs, column: column.runs, bare: row.bare || column.bare }
+  }
+  expect(seen).toEqual(Object.fromEntries(Object.entries(VISIBLE_EDGES).map(([shape, edges]) => [shape, { ...edges, bare: false }])))
+})
+
 describe('v11 shapes — SVG + ops', () => {
   it('the SVG names the semantic shape alongside the drawn geometry', () => {
     const svg = renderMermaidSVG(metaSource('manual-input'))
