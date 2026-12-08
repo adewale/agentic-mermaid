@@ -235,6 +235,21 @@ describe('resolved SVG values', () => {
     expect(marker.matrix[3]).toBeCloseTo(dx / length, 12)
   })
 
+  test('samples a bent route\'s end marker along the whole route, as Chromium does', () => {
+    // Chromium SVGGeometryElement measures this polyline as 259.9544677734375
+    // long, and returns its end (733.739990234375,250.0500030517578) and the
+    // point 0.1 units before it (733.6403198242188,250.05841064453125).
+    const primitives = resolve(`<svg><defs><marker id="tip" orient="auto"
+      markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="0" refY="0">
+      <path d="M0 0L8 4L0 8Z" />
+    </marker></defs><polyline points="474.630621141,250.866998717 588.89,260.5 609.79,260.5 733.74,250.05" marker-end="url(#tip)" /></svg>`)
+    const marker = primitives[1]!
+    const dx = 733.739990234375 - 733.6403198242188, dy = 250.0500030517578 - 250.05841064453125
+    const length = Math.hypot(dx, dy)
+    expect(marker.matrix[0]).toBeCloseTo(dx / length, 12)
+    expect(marker.matrix[1]).toBeCloseTo(dy / length, 12)
+  })
+
   test('matches Chromium marker orientation for nearly vertical fractional routes', () => {
     const primitives = resolve(`<svg><defs><marker id="tip" orient="auto-start-reverse">
       <path d="M0 0L12 5L0 10Z" />
