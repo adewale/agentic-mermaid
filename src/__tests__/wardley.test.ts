@@ -7,6 +7,7 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
@@ -193,15 +194,24 @@ test('Wardley separates ordinary dense component captions without changing map c
 // "API Gateway" through the authored "Web App" caption; the pipeline frame
 // ran through the authored "Service" caption. Authored offsets and component
 // coordinates stay exact; dependencies turn around authored captions. The
-// high-contrast look's larger labels claim more of the map.
-test('Wardley labels are clear of other labels, marks and lines that do not belong to them', () => {
+// high-contrast look's larger labels claim more of the map. No dependency or
+// evolution arrow passes through the mark of a component it does not attach
+// to, and no leader meets another component's line: authored points in line
+// drew #5's Customer -> Service through Business, #18's Customer -> "Web App"
+// through "Mobile App" and "API Gateway" -> Database through "Auth Service",
+// and a pipeline's evolution arrow through its own Utility member.
+test('Wardley labels and lines are clear of labels, marks and lines that do not belong to them', () => {
   for (const [example, text] of [
     ...extractOfficialCorpus().filter(fence => fence.family === 'wardley').map(fence => [fence.id, fence.source] as const),
     ['authored offset on a passing dependency', 'wardley-beta\ncomponent A [0.80, 0.85]\ncomponent B [0.75, 0.80] label [-60, 10]\ncomponent C [0.70, 0.65]\nA -> C\nA -> B'],
     ['authored caption across its pipeline frame', source],
+    ['evolution along its pipeline (docs/diagram-families.md)', 'wardley-beta\ntitle Platform evolution\nanchor Customer [0.95, 0.1]\ncomponent Service [0.6, 0.5]\npipeline Service {\n  component Custom [0.3]\n  component Utility [0.7]\n}\nCustomer -> Service\nevolve Service 0.9'],
+    ['a dependency along a row of marks in line', 'wardley-beta\ncomponent A [0.9, 0.1]\ncomponent B [0.7, 0.3]\ncomponent C [0.5, 0.5]\ncomponent D [0.3, 0.7]\ncomponent E [0.1, 0.9]\nA -> E\nA -> B'],
+    ['evolution along three pipeline members', 'wardley-beta\ncomponent P [0.5, 0.2]\npipeline P {\n  component M1 [0.4]\n  component M2 [0.6]\n  component M3 [0.8]\n}\nevolve P 0.95'],
   ] as const) for (const style of [undefined, 'accessible-high-contrast']) {
     const name = style ? `${example} (${style})` : example, options: RenderOptions = style ? { style: [style] } : {}
-    const body = parseWardleyBody(text), chart = layoutWardley(body, options, resolveStyleStackWithFace(options.style).face)
+    const face = resolveStyleStackWithFace(options.style).face
+    const body = parseWardleyBody(text), chart = layoutWardley(body, options, face)
     const byId = new Map(chart.nodes.map(node => [node.id, node]))
     const p = chart.plot
     const lines = [
@@ -255,6 +265,33 @@ test('Wardley labels are clear of other labels, marks and lines that do not belo
     for (const tag of chart.labels.filter(label => label.id.startsWith('strategy:'))) {
       const node = byId.get(tag.id.slice('strategy:'.length))!
       expect(Math.hypot(tag.x - node.x, tag.y - node.y), `${name}: ${tag.id} distance`).toBeLessThan(tag.block.width / 2 + 40)
+    }
+    // Line ink clears every other component's painted mark (the outer ring of
+    // an inertia mark, the corner of a pipeline square), and a leader, part of
+    // its component's artwork, meets no other component's line.
+    const { nodeLineWidth, lineWidth, groupLineWidth } = resolveRenderStyle(options, undefined, face)
+    // A line turning inside a pipeline frame keeps the 4px route clearance
+    // from the frame's border rather than running along it.
+    for (const edge of chart.edges) for (const turn of edge.points.slice(1, -1)) for (const frame of chart.pipelines) {
+      if (turn.x < frame.x || turn.x > frame.x + frame.width || turn.y < frame.y || turn.y > frame.y + frame.height) continue
+      expect(Math.min(turn.y - frame.y, frame.y + frame.height - turn.y) - (lineWidth + groupLineWidth) / 2, `${name}: ${edge.id} turns against ${frame.id}`).toBeGreaterThanOrEqual(4 - 1e-9)
+    }
+    const toSegment = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+      return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y)
+    }
+    const side = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x))
+    for (const edge of chart.edges) for (let k = 1; k < edge.points.length; k++) {
+      const a = edge.points[k - 1]!, b = edge.points[k]!
+      for (const node of chart.nodes) {
+        if (node.id === edge.from || node.id === edge.to) continue
+        const reach = (node.node.inertia ? 9 : node.node.isPipelineParent ? 6 * Math.SQRT2 : node.node.className === 'anchor' ? 7 : 5) + nodeLineWidth / 2 + lineWidth / 2
+        expect(toSegment(node, a, b), `${name}: ${edge.id} passes through ${node.id}`).toBeGreaterThan(reach)
+        if (node.leader) {
+          const [c, d] = node.leader as [{ x: number; y: number }, { x: number; y: number }]
+          expect(side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0, `${name}: ${node.id}'s leader meets ${edge.id}`).toBe(false)
+        }
+      }
     }
     // A turned dependency still leaves and reaches its own component marks.
     for (const edge of chart.edges.filter(edge => !edge.trend)) {
