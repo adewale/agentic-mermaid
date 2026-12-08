@@ -87,7 +87,7 @@
     },
     "gitgraph": {
       "requests": 33,
-      "raw": 682000,
+      "raw": 719000,
       "gzip": 234000,
       "brotli": 200000
     },
@@ -107,7 +107,7 @@
       "requests": 36,
       "raw": 936000,
       "gzip": 302000,
-      "brotli": 258000
+      "brotli": 273000
     },
     "packet": {
       "requests": 32,
