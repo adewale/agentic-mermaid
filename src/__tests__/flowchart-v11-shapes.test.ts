@@ -16,13 +16,18 @@
  *  - undocumented shape names keep the opaque fallback + flowchart_node_metadata
  *    lint; icon metadata is typed, round-trips canonically, and renders as typed marks.
  */
-import { describe, it, expect } from 'bun:test'
+import { beforeAll, describe, it, expect } from 'bun:test'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { asFlowchart, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { renderSvgPixels } from './helpers/raster.ts'
+import { measureRenderedText, renderedTextReady, requiredContrast } from './helpers/rendered-text.ts'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { geometryBounds } from '../scene/bounds.ts'
+import { shapeOutline } from '../shape-outline.ts'
 
 function parseAgent(source: string) {
   const parsed = parseMermaid(source)
@@ -274,6 +279,64 @@ describe('v11 shapes — structured agent body + authored round-trip', () => {
     expect(serializeMermaid(parseAgent(canonical))).toBe(canonical)
     expect(renderMermaidSVG(source)).toContain('class="flowchart-icon')
     expect(verifyMermaid(source).warnings).not.toContainEqual(expect.objectContaining({ syntax: 'flowchart_node_metadata' }))
+  })
+})
+
+// A node's label is drawn content: its own outline, decoration and attached
+// edges must leave it legible. Measured as drawn — the label's glyphs from a
+// raster of the SVG, then a raster with that label removed must show nothing
+// darker than the page or node fill under them.
+describe('v11 shapes — drawn label', () => {
+  beforeAll(() => renderedTextReady())
+  const LABELS = ['Validate order<br>and stock', 'Validate the order and its stock']
+  const ink = (r: number, g: number, b: number) => (r + g + b) / 3 < 225
+
+  function labelDefects(shape: string, direction: string, label: string): string[] {
+    const svg = renderMermaidSVG(`flowchart ${direction}\n  A[Source] --> B@{ shape: ${shape}, label: "${label}" } --> C[Target]`)
+    const content = label.replace('<br>', ' ')
+    const text = measureRenderedText(svg).texts.find(candidate => candidate.content === content)
+    if (!text?.box) return ['label not drawn']
+    const defects: string[] = []
+    if (text.offCanvasPixels > 0) defects.push(`${text.offCanvasPixels} glyph pixels off the canvas`)
+    if (text.contrast !== undefined && text.contrast < requiredContrast(text)) defects.push(`${text.ink} on ${text.surround} is ${text.contrast.toFixed(2)}:1`)
+    const start = svg.indexOf('data-id="B"')
+    const textStart = svg.indexOf('<text', start)
+    const without = svg.slice(0, textStart) + svg.slice(svg.indexOf('</text>', textStart) + '</text>'.length)
+    const raster = renderSvgPixels(without)
+    const scale = raster.width / Number(svg.match(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+)/)![1])
+    const { x, y, width, height } = text.box
+    let foreign = 0
+    for (let py = Math.ceil((y + .5) * scale); py < (y + height - .5) * scale; py++) {
+      for (let px = Math.ceil((x + .5) * scale); px < (x + width - .5) * scale; px++) {
+        const offset = (py * raster.width + px) * 4
+        if (ink(raster.pixels[offset]!, raster.pixels[offset + 1]!, raster.pixels[offset + 2]!)) foreign++
+      }
+    }
+    if (foreign > 0) defects.push(`${foreign} foreign ink pixels under the label`)
+    return defects
+  }
+
+  it('no outline, decoration or attached edge crosses a label, and every label reads against what it sits on', () => {
+    const failures: string[] = []
+    for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) for (const direction of ['LR', 'TD']) for (const label of LABELS) {
+      for (const defect of labelDefects(shape, direction, label)) failures.push(`${shape} ${direction} "${label}": ${defect}`)
+    }
+    expect(failures).toEqual([])
+  }, 120_000)
+
+  // An empty label takes no room: the node is its drawing, or the padded
+  // box an unlabelled process gets, whichever is larger.
+  it('an unlabelled node reserves no room for a label', () => {
+    const failures: string[] = []
+    const unlabelled = (shape: string, direction: string) => layoutGraphSync(parseGraph(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "" }`)).nodes[0]!
+    for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) for (const direction of ['LR', 'TD']) {
+      const node = unlabelled(shape, direction), process = unlabelled('rect', direction)
+      const drawn = geometryBounds(shapeOutline(node, { fill: '#fff', stroke: '#000', strokeWidth: '1' }).geometry)!
+      if (node.width > Math.max(drawn.width, process.width) + .5 || node.height > Math.max(drawn.height, process.height) + .5) {
+        failures.push(`${shape} ${direction}: ${node.width}x${node.height} around a ${drawn.width}x${drawn.height} drawing`)
+      }
+    }
+    expect(failures).toEqual([])
   })
 })
 

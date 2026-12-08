@@ -156,7 +156,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const placementSizes = loops.size ? new Map(nodeSizes) : nodeSizes
   for (const [id, plan] of loops) {
     const node = graph.nodes.get(id)!
-    const size = nodeSizes?.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock)
+    const size = nodeSizes?.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, undefined, node.semanticShape)
     const reach = selfLoopGeometry(plan, size.width, size.height, style, stubGap).reach
     const across = horizontal ? Math.max(reach.N, reach.S) : Math.max(reach.E, reach.W)
     const reserve = horizontal ? { ...reach, N: across, S: across } : { ...reach, E: across, W: across }
@@ -835,7 +835,7 @@ function occurrenceNodeSizes(graph: MermaidGraph, pairs: ReadonlyMap<string, Pos
     for (const id of first.source === first.target ? [first.source] : [first.source, first.target]) {
       const node = graph.nodes.get(id)
       if (!node || node.shape !== 'rectangle' || node.semanticShape) continue
-      const size = { ...sizes.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock) }
+      const size = { ...sizes.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, undefined, node.semanticShape) }
       let grown = false
       for (const cross of crosses) if (size[cross] < minimum) { size[cross] = minimum; grown = true }
       if (grown) sizes.set(id, size)

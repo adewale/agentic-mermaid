@@ -10,6 +10,7 @@ import { toFinite } from './types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { flowchartImagePlacement } from '../flowchart-image.ts'
+import { shapeLabelCenter } from '../shape-outline.ts'
 import { edgeEndpointSelectors, edgeSelectorIndices } from '../shared/edge-selectors.ts'
 
 export function retainedLabelBounds(block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle'): RenderedLabelBounds | undefined {
@@ -31,8 +32,11 @@ function node(n: PositionedNode): RenderedLayoutNode {
   // Nodes, routes, and retained text share positioned precision so public and
   // internal quality predicates use the same physical evidence.
   // An image or icon node's label sits beside its reserved media area, not centred.
-  const labelY = (n.image || n.icon) && n.imageFrame && n.labelBlock ? flowchartImagePlacement(n, n.imageFrame, n.labelBlock).labelCenterY : n.y + n.height / 2
-  return { id: n.id, x: toFinite(n.x), y: toFinite(n.y), w: toFinite(n.width), h: toFinite(n.height), shape: n.shape, label: n.label, ...retainedLabelGeometry(n.labelBlock, n.x + n.width / 2, labelY, n) }
+  // Other shapes centre it in the region their own drawing leaves free.
+  const at = !n.labelBlock ? { x: n.x + n.width / 2, y: n.y + n.height / 2 }
+    : (n.image || n.icon) && n.imageFrame ? { x: n.x + n.width / 2, y: flowchartImagePlacement(n, n.imageFrame, n.labelBlock).labelCenterY }
+      : shapeLabelCenter(n, n.labelBlock)
+  return { id: n.id, x: toFinite(n.x), y: toFinite(n.y), w: toFinite(n.width), h: toFinite(n.height), shape: n.shape, label: n.label, ...retainedLabelGeometry(n.labelBlock, at.x, at.y, n) }
 }
 
 function edge(e: PositionedEdge, id: string, debug: boolean): RenderedLayoutEdge {

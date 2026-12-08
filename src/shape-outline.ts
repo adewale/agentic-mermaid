@@ -446,35 +446,69 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       return { x: cx + Math.cos(angle) * w / 2 * radius, y: cy + Math.sin(angle) * h / 2 * radius }
     }), paint)
     case 'notch-rect': return polygon([{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }], paint)
-    case 'cloud': return path(node, `M${x + w * .18} ${bottom}C${x - 4} ${bottom} ${x - 4} ${cy} ${x + w * .12} ${cy}C${x + w * .08} ${y + h * .15} ${x + w * .38} ${y - 4} ${x + w * .48} ${y + h * .18}C${x + w * .65} ${y - 5} ${right} ${y + h * .16} ${x + w * .88} ${cy}C${right + 5} ${cy} ${right + 5} ${bottom} ${x + w * .72} ${bottom}Z`, paint)
-    case 'hourglass': return polygon([{ x, y }, { x: right, y }, { x: x + w * .62, y: cy }, { x: right, y: bottom }, { x, y: bottom }, { x: x + w * .38, y: cy }], paint)
-    case 'bolt': return polygon([{ x: x + w * .55, y }, { x: x + w * .25, y: cy }, { x: x + w * .48, y: cy }, { x: x + w * .35, y: bottom }, { x: x + w * .78, y: y + h * .4 }, { x: x + w * .55, y: y + h * .4 }], paint)
-    case 'brace': return openPath(node, `M${right} ${y}C${x + w * .4} ${y} ${x + w * .7} ${cy} ${x} ${cy}C${x + w * .7} ${cy} ${x + w * .4} ${bottom} ${right} ${bottom}`, paint)
-    case 'brace-r': return openPath(node, `M${x} ${y}C${x + w * .6} ${y} ${x + w * .3} ${cy} ${right} ${cy}C${x + w * .3} ${cy} ${x + w * .6} ${bottom} ${x} ${bottom}`, paint)
+    case 'cloud': return path(node, `M${x + w * .18} ${bottom}C${x - 4} ${bottom} ${x - 4} ${cy} ${x + w * CLOUD_SIDE} ${cy}C${x + w * .08} ${y + h * .15} ${x + w * .38} ${y - 4} ${x + w * .48} ${y + h * .18}C${x + w * .65} ${y - 5} ${right} ${y + h * .16} ${x + w * (1 - CLOUD_SIDE)} ${cy}C${right + 5} ${cy} ${right + 5} ${bottom} ${x + w * .72} ${bottom}Z`, paint)
+    case 'hourglass': {
+      const m = symbolBox(node, LABEL_ROOM.hourglass as { width: number; height: number })
+      const r = m.x + m.width, b = m.y + m.height
+      return polygon([{ x: m.x, y: m.y }, { x: r, y: m.y }, { x: m.x + m.width * .62, y: cy }, { x: r, y: b }, { x: m.x, y: b }, { x: m.x + m.width * .38, y: cy }], paint)
+    }
+    case 'bolt': {
+      const m = symbolBox(node, LABEL_ROOM.bolt as { width: number; height: number })
+      const at = (fx: number, fy: number): Point => ({ x: m.x + m.width * fx, y: m.y + m.height * fy })
+      // Its extremes balance about the box centre, where straight routes run.
+      return polygon([at(.535, 0), at(.235, .5), at(.465, .5), at(.335, 1), at(.765, .4), at(.535, .4)], paint)
+    }
+    // A comment brace stands in its own strip beside the text it annotates.
+    case 'brace': {
+      const tip = x + BRACE_DEPTH, bend = x + BRACE_DEPTH * .6
+      return openPath(node, `M${tip} ${y}C${x} ${y} ${bend} ${cy} ${x} ${cy}C${bend} ${cy} ${x} ${bottom} ${tip} ${bottom}`, paint)
+    }
+    case 'brace-r': {
+      const tip = right - BRACE_DEPTH, bend = right - BRACE_DEPTH * .6
+      return openPath(node, `M${tip} ${y}C${right} ${y} ${bend} ${cy} ${right} ${cy}C${bend} ${cy} ${right} ${bottom} ${tip} ${bottom}`, paint)
+    }
     case 'braces': return openPath(node, `M${x + w * .25} ${y}C${x} ${y} ${x + w * .15} ${cy} ${x} ${cy}C${x + w * .15} ${cy} ${x} ${bottom} ${x + w * .25} ${bottom}M${x + w * .75} ${y}C${right} ${y} ${x + w * .85} ${cy} ${right} ${cy}C${x + w * .85} ${cy} ${right} ${bottom} ${x + w * .75} ${bottom}`, paint)
     case 'datastore': return openPath(node, `M${x + 8} ${y}H${right}V${bottom}H${x + 8}M${x + 8} ${y}C${x - 2} ${y + h * .2} ${x - 2} ${bottom - h * .2} ${x + 8} ${bottom}`, paint)
     case 'delay': return path(node, `M${x} ${y}H${right - h / 2}A${h / 2} ${h / 2} 0 0 1 ${right - h / 2} ${bottom}H${x}Z`, paint)
-    case 'h-cyl': return path(node, `M${x + 10} ${y}H${right - 10}A10 ${h / 2} 0 0 1 ${right - 10} ${bottom}H${x + 10}A10 ${h / 2} 0 0 1 ${x + 10} ${y}Z M${right - 10} ${y}A10 ${h / 2} 0 0 0 ${right - 10} ${bottom}`, paint)
+    case 'h-cyl': return path(node, `M${x + H_CYL_CAP} ${y}H${right - H_CYL_CAP}A${H_CYL_CAP} ${h / 2} 0 0 1 ${right - H_CYL_CAP} ${bottom}H${x + H_CYL_CAP}A${H_CYL_CAP} ${h / 2} 0 0 1 ${x + H_CYL_CAP} ${y}Z M${right - H_CYL_CAP} ${y}A${H_CYL_CAP} ${h / 2} 0 0 0 ${right - H_CYL_CAP} ${bottom}`, paint)
     case 'lin-cyl': return path(node, `M${x} ${y + 8}A${w / 2} 8 0 0 1 ${right} ${y + 8}V${bottom - 8}A${w / 2} 8 0 0 1 ${x} ${bottom - 8}Z M${x} ${y + 8}A${w / 2} 8 0 0 0 ${right} ${y + 8}M${x} ${bottom - 16}A${w / 2} 8 0 0 0 ${right} ${bottom - 16}`, paint)
     case 'curv-trap': return path(node, `M${x + 12} ${y}Q${cx} ${y + 8} ${right - 12} ${y}L${right} ${bottom}Q${cx} ${bottom - 8} ${x} ${bottom}Z`, paint)
-    case 'div-rect': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x} ${cy}H${right}`, paint)
+    case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
     case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
     case 'tri': return polygon([{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
-    case 'fork': return solidRect(x, cy - 4, w, 8, paint.stroke, paint.strokeWidth)
-    case 'win-pane': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + w * .28} ${y}V${bottom}M${x} ${y + h * .32}H${right}`, paint)
-    case 'f-circ': return solidCircle(cx, cy, Math.min(w, h) / 2, paint.stroke, paint.strokeWidth)
+    case 'fork': {
+      const m = symbolBox(node, LABEL_ROOM.fork as { width: number; height: number })
+      return solidRect(m.x, m.y, m.width, m.height, paint.stroke, paint.strokeWidth)
+    }
+    case 'win-pane': return decoratedRect(node, [
+      { kind: 'line', x1: x + PANE_BAND, y1: y, x2: x + PANE_BAND, y2: bottom },
+      { kind: 'line', x1: x, y1: y + PANE_BAND, x2: right, y2: y + PANE_BAND },
+    ], paint)
+    case 'f-circ': return solidCircle(cx, cy, (LABEL_ROOM['f-circ'] as { width: number }).width / 2, paint.stroke, paint.strokeWidth)
     case 'lin-doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}ZM${x + 8} ${y + 8}H${right - 8}`, paint)
-    case 'lin-rect': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + 6} ${y}V${bottom}M${right - 6} ${y}V${bottom}`, paint)
+    case 'lin-rect': {
+      const value = path(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + 6} ${y}V${bottom}M${right - 6} ${y}V${bottom}`, paint)
+      value.routing = { kind: 'rect', x, y, width: w, height: h }
+      return value
+    }
     case 'notch-pent': return polygon([{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }], paint)
     case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
     case 'docs': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${x + w * .45} ${bottom - 8}Q${x + w * .22} ${bottom - 16} ${x + 8} ${bottom - 8}ZM${x} ${y + 8}H${x + 8}M${x} ${y + 8}V${bottom}`, paint)
     case 'st-rect': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}H${x + 8}ZM${x} ${y + 8}H${right - 8}V${bottom}H${x}Z`, paint)
     case 'flag': return path(node, `M${x} ${y + 6}Q${x + w * .25} ${y - 4} ${cx} ${y + 6}Q${x + w * .75} ${y + 16} ${right} ${y + 6}V${bottom - 6}Q${x + w * .75} ${bottom + 4} ${cx} ${bottom - 6}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 6}Z`, paint)
-    case 'sm-circ': return circle(cx, cy, Math.min(w, h) * .22, paint)
+    case 'sm-circ': return circle(cx, cy, (LABEL_ROOM['sm-circ'] as { width: number }).width / 2, paint)
     case 'cross-circ': {
-      const outline = path(node, `M${cx} ${y}A${w / 2} ${h / 2} 0 1 1 ${cx - .01} ${y}M${x + w * .28} ${y + h * .28}L${x + w * .72} ${y + h * .72}M${x + w * .72} ${y + h * .28}L${x + w * .28} ${y + h * .72}`, paint)
-      outline.routing = { kind: 'ellipse', cx, cy, rx: w / 2, ry: h / 2 }
-      return outline
+      const r = (LABEL_ROOM['cross-circ'] as { width: number }).width / 2, arm = r * Math.SQRT1_2
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'circle', cx, cy, r },
+          { kind: 'line', x1: cx - arm, y1: cy - arm, x2: cx + arm, y2: cy + arm },
+          { kind: 'line', x1: cx + arm, y1: cy - arm, x2: cx - arm, y2: cy + arm },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), outline(paint), outline(paint)],
+        routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
+      }
     }
     case 'bow-rect': return path(node, `M${x} ${y}Q${x + 12} ${cy} ${x} ${bottom}H${right}Q${right - 12} ${cy} ${right} ${y}Z`, paint)
     case 'tag-doc': return path(node, `M${x + 10} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 8}V${y + 10}ZM${x} ${y + 10}L${x + 10} ${y}`, paint)
@@ -527,6 +561,152 @@ function stateBar(x: number, y: number, w: number, h: number): RenderedShapeOutl
 function solidRect(x: number, y: number, w: number, h: number, color: string, strokeWidth: string): RenderedShapeOutline {
   return { geometry: { kind: 'rect', x, y, width: w, height: h }, paint: { fill: color, stroke: color, strokeWidth }, routing: { kind: 'rect', x, y, width: w, height: h } }
 }
+// ============================================================================
+// Label room: where a shape's own drawing leaves its label
+// ============================================================================
+
+/** How a semantic shape keeps its own ink off its label. Node sizing, the
+ * outline and label placement all read this one declaration, so the label
+ * region a shape is sized for is the region its decoration leaves free.
+ *  - `inset`: decoration occupies bands along the box edges; the label is
+ *    centred in what remains, and sizing adds the bands to the padded label.
+ *  - `symbol`: a fixed-size symbol too small (or too intricate) to hold text
+ *    sits at the box centre; the label sits beside it, across the flow so no
+ *    attached edge runs through it, with the mirror-image space reserved on
+ *    the other side so the symbol stays on the box centre that routes align to.
+ *  - `triangle`: the label rides along the wide edge, and the triangle grows
+ *    until its slanted sides clear the label's far corners.
+ *  - `scaled`: the outline's sides reach in by a share of the width (a
+ *    cloud's lobes); the box widens until the label clears that share. */
+export type ShapeLabelRoom =
+  | { kind: 'inset'; top: number; right: number; bottom: number; left: number }
+  | { kind: 'scaled'; side: number }
+  | { kind: 'symbol'; width: number; height: number }
+  | { kind: 'triangle'; apex: 'top' | 'bottom' }
+
+const DIVIDED_BAND = 12
+const PANE_BAND = 10
+const BRACE_DEPTH = 12
+const H_CYL_CAP = 10
+/** Space between a symbol and the label beside it. */
+export const SYMBOL_LABEL_GAP = 6
+/** A triangle's label row sits this far inside its wide edge. */
+const TRIANGLE_LABEL_PAD_Y = 10
+/** Clearance between a label and a slanted or curved side reaching in. */
+const LABEL_CLEARANCE = 8
+/** A cloud's side lobes meet this share of its width in from each side. */
+const CLOUD_SIDE = .12
+/** The label row's share of the triangle's height. */
+const TRIANGLE_LABEL_SHARE = 0.4
+
+const inset = (top: number, right: number, bottom: number, left: number): ShapeLabelRoom => ({ kind: 'inset', top, right, bottom, left })
+const symbol = (width: number, height: number): ShapeLabelRoom => ({ kind: 'symbol', width, height })
+
+const LABEL_ROOM: Readonly<Record<string, ShapeLabelRoom>> = {
+  'div-rect': inset(DIVIDED_BAND, 0, 0, 0),
+  'win-pane': inset(PANE_BAND, 0, 0, PANE_BAND),
+  'brace': inset(0, 0, 0, BRACE_DEPTH),
+  'brace-r': inset(0, BRACE_DEPTH, 0, 0),
+  // The far cap shows only its outer half; the near cap shows whole.
+  'h-cyl': inset(0, H_CYL_CAP * 2, 0, H_CYL_CAP),
+  'hourglass': symbol(30, 30),
+  'bolt': symbol(24, 36),
+  'sm-circ': symbol(14, 14),
+  'f-circ': symbol(14, 14),
+  'cross-circ': symbol(24, 24),
+  'fork': symbol(70, 8),
+  'cloud': { kind: 'scaled', side: CLOUD_SIDE },
+  'tri': { kind: 'triangle', apex: 'top' },
+  'flip-tri': { kind: 'triangle', apex: 'bottom' },
+}
+
+export function shapeLabelRoom(node: Pick<PositionedNode, 'semanticShape'>): ShapeLabelRoom | undefined {
+  return node.semanticShape === undefined ? undefined : LABEL_ROOM[node.semanticShape]
+}
+
+/** An empty label (`label: ""`) measures one blank line; it takes no room. */
+const drawnLabel = (label: { width: number; height: number }) => label.width > 0 ? label : { width: 0, height: 0 }
+
+/** The node box a shape with declared label room needs for a measured label,
+ * or undefined when the shape keeps the geometry's own sizing. `padding` is
+ * the Style's padding around a label inside an enclosing outline. */
+export function shapeLabelRoomSize(
+  node: Pick<PositionedNode, 'semanticShape'>,
+  measured: { width: number; height: number },
+  padding: { x: number; y: number },
+  direction: string,
+): { width: number; height: number } | undefined {
+  const room = shapeLabelRoom(node)
+  if (!room) return undefined
+  const label = drawnLabel(measured)
+  switch (room.kind) {
+    case 'inset': return {
+      width: Math.max((label.width ? label.width + padding.x * 2 : 0) + room.left + room.right, 60),
+      height: Math.max(label.height + padding.y * 2 + room.top + room.bottom, 36),
+    }
+    case 'scaled': return {
+      width: Math.max(Math.ceil((label.width + LABEL_CLEARANCE * 2) / (1 - room.side * 2)), 60),
+      height: Math.max(label.height + padding.y * 2, 36),
+    }
+    case 'symbol': {
+      if (label.width === 0) return { width: room.width, height: room.height }
+      return direction === 'LR' || direction === 'RL'
+        ? { width: Math.max(room.width, label.width), height: room.height + 2 * (SYMBOL_LABEL_GAP + label.height) }
+        : { width: room.width + 2 * (SYMBOL_LABEL_GAP + label.width), height: Math.max(room.height, label.height) }
+    }
+    case 'triangle': {
+      if (label.width === 0) return { width: 40, height: 30 }
+      // Never taller than wide: a short label keeps a recognisable triangle.
+      const height = Math.ceil((label.height + TRIANGLE_LABEL_PAD_Y) / TRIANGLE_LABEL_SHARE)
+      return { width: Math.max(Math.ceil((label.width + LABEL_CLEARANCE * 2) / (1 - TRIANGLE_LABEL_SHARE)), height), height }
+    }
+  }
+}
+
+/** Which side of a symbol its label sits on. Sizing reserves the room below a
+ * symbol in a horizontal flow and beside it in a vertical one; the positioned
+ * box says which was reserved, so placement needs no flow direction. */
+function symbolLabelSide(node: Pick<PositionedNode, 'height'>, room: { height: number }, label: { width: number; height: number }): 'below' | 'right' | 'none' {
+  if (label.width === 0) return 'none'
+  return node.height + 1e-6 >= room.height + 2 * (SYMBOL_LABEL_GAP + label.height) ? 'below' : 'right'
+}
+
+/** Centre of a node's label: the middle of the region its shape leaves free. */
+export function shapeLabelCenter(
+  node: Pick<PositionedNode, 'semanticShape' | 'x' | 'y' | 'width' | 'height'>,
+  measured: { width: number; height: number },
+): Point {
+  const { x, y, width: w, height: h } = node
+  const room = shapeLabelRoom(node)
+  const centre = { x: x + w / 2, y: y + h / 2 }
+  if (!room) return centre
+  const label = drawnLabel(measured)
+  switch (room.kind) {
+    case 'inset': return { x: x + room.left + (w - room.left - room.right) / 2, y: y + room.top + (h - room.top - room.bottom) / 2 }
+    case 'scaled': return centre
+    case 'symbol': {
+      const side = symbolLabelSide(node, room, label)
+      if (side === 'below') return { x: centre.x, y: centre.y + room.height / 2 + SYMBOL_LABEL_GAP + label.height / 2 }
+      if (side === 'right') return { x: centre.x + room.width / 2 + SYMBOL_LABEL_GAP + label.width / 2, y: centre.y }
+      return centre
+    }
+    case 'triangle': return {
+      x: centre.x,
+      y: room.apex === 'top' ? y + h - TRIANGLE_LABEL_PAD_Y - label.height / 2 : y + TRIANGLE_LABEL_PAD_Y + label.height / 2,
+    }
+  }
+}
+
+/** Whether a node's label sits beside its symbol, on whatever lies beneath. */
+export function labelOutsideShape(node: Pick<PositionedNode, 'semanticShape'>): boolean {
+  return shapeLabelRoom(node)?.kind === 'symbol'
+}
+
+/** The box a symbol occupies: centred in its node box. */
+function symbolBox(node: PositionedNode, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  return { x: node.x + (node.width - room.width) / 2, y: node.y + (node.height - room.height) / 2, width: room.width, height: room.height }
+}
+
 /** Shapes whose outline does not paint the node's fill, so a label drawn in
  * them sits on something else: text blocks and open symbols (drawn with
  * `openPath`) leave it on whatever lies beneath, and the solid marks (the fork
@@ -546,8 +726,13 @@ function openPath(node: PositionedNode, d: string, paint: Paint): RenderedShapeO
   value.routing = { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'open symbol routes to its layout envelope' }
   return value
 }
-function decoratedRect(node: PositionedNode, d: string, paint: Paint): RenderedShapeOutline {
-  const value = path(node, d, paint)
-  value.routing = { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height }
-  return value
+/** A rectangle with interior rules: the box, then its rules painted on it. */
+function decoratedRect(node: PositionedNode, rules: Geometry[], paint: Paint): RenderedShapeOutline {
+  const { x, y, width, height } = node
+  return {
+    geometry: { kind: 'compound', children: [{ kind: 'rect', x, y, width, height }, ...rules] },
+    paint: surface(paint),
+    childPaints: [surface(paint), ...rules.map(() => outline(paint))],
+    routing: { kind: 'rect', x, y, width, height },
+  }
 }

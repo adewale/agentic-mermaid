@@ -36,19 +36,13 @@ export function renderedEndpointContact(
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const minRadius = Math.min(node.width, node.height) / 2
+  // Fixed-size symbols sit at the box centre; their labels sit beside them.
   if (node.semanticShape === 'fork') {
-    return { policy: 'exact', onBoundary: onRect(point, node.x, cy - 4, node.width, 8, tolerance) }
+    return { policy: 'exact', onBoundary: onRect(point, cx - 35, cy - 4, 70, 8, tolerance) }
   }
-  if (node.semanticShape === 'sm-circ') {
-    const radius = Math.min(node.width, node.height) * .22
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, radius, radius, tolerance) }
-  }
-  if (node.semanticShape === 'cross-circ') {
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, node.width / 2, node.height / 2, tolerance) }
-  }
-  if (node.semanticShape === 'f-circ') {
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, minRadius, minRadius, tolerance) }
-  }
+  const symbolRadius = node.semanticShape === 'sm-circ' || node.semanticShape === 'f-circ' ? 7
+    : node.semanticShape === 'cross-circ' ? 12 : undefined
+  if (symbolRadius !== undefined) return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, symbolRadius, symbolRadius, tolerance) }
 
   switch (node.shape) {
     case 'diamond':
@@ -110,8 +104,14 @@ function semanticPolygonVertices(node: PositionedNode): Point[] | null {
       return { x: cx + Math.cos(angle) * w / 2 * radius, y: cy + Math.sin(angle) * h / 2 * radius }
     })
     case 'notch-rect': return [{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
-    case 'hourglass': return [{ x, y }, { x: right, y }, { x: x + w * .62, y: cy }, { x: right, y: bottom }, { x, y: bottom }, { x: x + w * .38, y: cy }]
-    case 'bolt': return [{ x: x + w * .55, y }, { x: x + w * .25, y: cy }, { x: x + w * .48, y: cy }, { x: x + w * .35, y: bottom }, { x: x + w * .78, y: y + h * .4 }, { x: x + w * .55, y: y + h * .4 }]
+    case 'hourglass': {
+      const left = cx - 15, top = cy - 15
+      return [{ x: left, y: top }, { x: left + 30, y: top }, { x: left + 18.6, y: cy }, { x: left + 30, y: top + 30 }, { x: left, y: top + 30 }, { x: left + 11.4, y: cy }]
+    }
+    case 'bolt': {
+      const left = cx - 12, top = cy - 18
+      return [{ x: left + 12.84, y: top }, { x: left + 5.64, y: cy }, { x: left + 11.16, y: cy }, { x: left + 8.04, y: top + 36 }, { x: left + 18.36, y: top + 14.4 }, { x: left + 12.84, y: top + 14.4 }]
+    }
     case 'tri': return [{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }]
     case 'notch-pent': return [{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }]
     case 'flip-tri': return [{ x, y }, { x: right, y }, { x: cx, y: bottom }]

@@ -177,11 +177,12 @@ describe('canonical shape outline authority', () => {
         expect(outline.routing.points, semanticShape).toEqual(outline.geometry.points)
       }
     }
+    // Symbols keep their own size at the box centre; the box also holds the label.
     const small = shapeOutline(node('circle', 'sm-circ'), PAINT)
-    expect(small.geometry).toEqual({ kind: 'circle', cx: 60, cy: 40, r: 8.8 })
-    expect(small.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 8.8, ry: 8.8 })
+    expect(small.geometry).toEqual({ kind: 'circle', cx: 60, cy: 40, r: 7 })
+    expect(small.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 7, ry: 7 })
     const crossed = shapeOutline(node('circle', 'cross-circ'), PAINT)
-    expect(crossed.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 50, ry: 20 })
+    expect(crossed.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 12, ry: 12 })
   })
 
   test('state start/end clipping uses the painted outer radius, not the layout box', () => {
@@ -248,11 +249,12 @@ describe('canonical shape outline authority', () => {
   })
 
   test('polygon clipping repairs a contact whose shaft re-enters a concave outline', () => {
-    const hourglass = { ...node(FLOWCHART_V11_SHAPES.hourglass!.geometry, 'hourglass'), x: 0, y: 0, width: 100, height: 60 }
+    // An unlabelled hourglass: the 30x30 symbol fills its box.
+    const hourglass = { ...node(FLOWCHART_V11_SHAPES.hourglass!.geometry, 'hourglass'), label: '', x: 0, y: 0, width: 30, height: 30 }
     for (const [contact, adjacent, expected] of [
-      [{ x: 81, y: 15 }, { x: 81, y: 160 }, { x: 81, y: 60 }],
-      [{ x: 81, y: 45 }, { x: 81, y: -100 }, { x: 81, y: 0 }],
-      [{ x: 81, y: 15 }, { x: 90, y: 160 }, { x: 81, y: 60 }],
+      [{ x: 24, y: 5 }, { x: 24, y: 160 }, { x: 24, y: 30 }],
+      [{ x: 24, y: 25 }, { x: 24, y: -100 }, { x: 24, y: 0 }],
+      [{ x: 24, y: 5 }, { x: 27, y: 160 }, { x: 24, y: 30 }],
     ]) {
       expect(clipEdgeToShape([contact!, adjacent!], hourglass, true)[0]).toEqual(expected)
       expect(clipEdgeToShape([adjacent!, contact!], hourglass, false)[1]).toEqual(expected)
@@ -289,7 +291,7 @@ describe('canonical shape outline authority', () => {
   test('small-circle clipping cannot fall back to its full-size circle geometry', () => {
     const small = node('circle', 'sm-circ')
     const clipped = clipEdgeToShape([{ x: 110, y: 40 }, { x: 140, y: 40 }], small, true)[0]!
-    expect(clipped.x).toBeCloseTo(68.8, 8)
+    expect(clipped.x).toBeCloseTo(67, 8)
     expect(clipped.y).toBe(40)
   })
 
@@ -297,7 +299,7 @@ describe('canonical shape outline authority', () => {
     const graph = layoutGraphSync(parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }'))
     const target = graph.nodes.find(candidate => candidate.id === 'B')!
     const endpoint = graph.edges[0]!.points.at(-1)!
-    expect(endpoint.x).toBeCloseTo(target.x + target.width / 2 - target.height * .22, 8)
+    expect(endpoint.x).toBeCloseTo(target.x + target.width / 2 - 7, 8)
     expect(endpoint.y).toBeCloseTo(target.y + target.height / 2, 8)
   })
 
@@ -305,10 +307,8 @@ describe('canonical shape outline authority', () => {
     const source = parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }')
     const positioned = structuredClone(layoutGraphSync(source))
     const target = positioned.nodes.find(candidate => candidate.id === 'B')!
-    positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = {
-      x: target.x,
-      y: target.y + target.height / 2,
-    }
+    // The unlabelled symbol fills its box, so the box corner is off the circle.
+    positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = { x: target.x, y: target.y }
     expect(auditRouteContracts(positioned, source)).toContainEqual({
       code: 'ROUTE_SHAPE_MISANCHOR',
       edge: 'A->B#0',

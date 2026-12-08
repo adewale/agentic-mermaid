@@ -22,7 +22,7 @@ import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
-import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { labelOutsideShape, paintsNodeFill, pointOnRoutingBoundary, shapeLabelCenter, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import type { Rectangle } from './shared/rectangle.ts'
@@ -799,10 +799,10 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
 
 /** The ink for a node's label and media: the author's color, black or white
  * on the author's fill, the Style's text color, or else the theme tone inked
- * for the node fill it sits on (a shape that paints no fill leaves its label
- * on the page). */
+ * for the node fill it sits on (a shape that paints no fill, or a symbol whose
+ * label sits beside it, leaves its label on the page). */
 function nodeTextInk(node: PositionedNode, style: ResolvedRenderStyle, colors: DiagramColors): string {
-  const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node)
+  const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node) || labelOutsideShape(node)
     ? 'var(--_text)'
     : toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors))
   return resolveInlineNodeTextColor(node.inlineStyle, onNode)
@@ -817,8 +817,9 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
 
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text
-  const cx = node.x + node.width / 2
-  const cy = (node.image || node.icon) && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
+  const { x: cx, y: cy } = (node.image || node.icon) && node.imageFrame
+    ? { x: node.x + node.width / 2, y: flowchartImagePlacement(node, node.imageFrame, block).labelCenterY }
+    : shapeLabelCenter(node, block)
 
   return marks.text({
     id: `node-label:${node.id}`,

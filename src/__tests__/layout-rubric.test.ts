@@ -160,7 +160,8 @@ describe('rubric ratchets — endpoint outline regressions', () => {
       id: 'small', label: '', shape: 'circle', semanticShape: 'sm-circ',
       x: 0, y: 0, width: 40, height: 40,
     } as const
-    expect(onShapeOutline(node, { x: 28.8, y: 20 })).toBe(true)
+    // The 14px symbol sits at the box centre.
+    expect(onShapeOutline(node, { x: 27, y: 20 })).toBe(true)
     expect(onShapeOutline(node, { x: 40, y: 20 })).toBe(false)
 
     const graph = parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }')
@@ -171,7 +172,8 @@ describe('rubric ratchets — endpoint outline regressions', () => {
     const circle = { id: 'c', label: '', shape: 'circle', x: 0, y: 0, width: 80, height: 40 } as const
     expect(onShapeOutline(circle, { x: 40, y: 0 })).toBe(true)
     expect(onShapeOutline(circle, { x: 80, y: 20 })).toBe(false)
-    expect(onShapeOutline({ ...circle, semanticShape: 'cross-circ' }, { x: 80, y: 20 })).toBe(true)
+    expect(onShapeOutline({ ...circle, semanticShape: 'cross-circ' }, { x: 52, y: 20 })).toBe(true)
+    expect(onShapeOutline({ ...circle, semanticShape: 'cross-circ' }, { x: 80, y: 20 })).toBe(false)
 
     const choice = { id: 'q', label: '', shape: 'state-choice', x: 0, y: 0, width: 40, height: 20 } as const
     expect(onShapeOutline(choice, { x: 30, y: 5 })).toBe(true)
