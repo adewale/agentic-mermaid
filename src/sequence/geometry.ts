@@ -176,8 +176,16 @@ export function sequenceIconGlyph(type: Actor['type'], x: number, y: number, hei
         { geometry: { kind: 'line', x1: bar, y1: cy, x2: cx - r, y2: cy } },
       ]
     }
-    case 'control':
-      return [{ geometry: { kind: 'circle', cx: x, cy, r } }, { geometry: { kind: 'path', d: `M${x - 4} ${top + 4}L${x + 4} ${top}L${x + 2} ${top + 8}` }, box: { x0: x - 4, y0: top, x1: x + 4, y1: top + 8 } }]
+    case 'control': {
+      // A circle with a solid arrowhead on its rim at the top, pointing
+      // along the rim to the left: its tip and the middle of its base lie on
+      // the rim.
+      const rim = (dx: number) => cy - Math.sqrt(r * r - dx * dx)
+      return [
+        { geometry: { kind: 'circle', cx: x, cy, r } },
+        { geometry: { kind: 'polygon', points: [{ x: x - 5, y: rim(-5) }, { x: x + 3, y: rim(3) - 4 }, { x: x + 3, y: rim(3) + 4 }] }, ink: true },
+      ]
+    }
     default:
       return [{ geometry: { kind: 'circle', cx: x, cy, r } }]
   }

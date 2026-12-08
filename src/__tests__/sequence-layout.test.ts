@@ -1518,7 +1518,7 @@ describe('sequence layout – complete painted bounds (#385)', () => {
   // two-line label and for a header narrower than the glyph, inside the
   // header's bounds, with the pieces the symbol joins touching. Read from the
   // drawn SVG pieces.
-  type GlyphPiece = { kind: string; n: (name: string) => number; box: { x0: number; y0: number; x1: number; y1: number } }
+  type GlyphPiece = { kind: string; n: (name: string) => number; paint: (name: string) => string | undefined; points: ReadonlyArray<readonly [number, number]>; box: { x0: number; y0: number; x1: number; y1: number } }
   function glyphPieces(svg: string, type: string): GlyphPiece[] {
     const group = svg.match(new RegExp(`<g class="sequence-actor-glyph sequence-actor-${type}">([^]*?)</g>`))![1]!
     return [...group.matchAll(/<(\w+)\b([^>]*?)\s*\/>/g)].map(([, kind, attrs]) => {
@@ -1545,7 +1545,8 @@ describe('sequence layout – complete painted bounds (#385)', () => {
         }
       }
       const xs = points.map(p => p[0]), ys = points.map(p => p[1])
-      return { kind: kind!, n, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } }
+      const paint = (name: string) => attrs!.match(new RegExp(` ${name}="([^"]+)"`))?.[1]
+      return { kind: kind!, n, paint, points, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } }
     })
   }
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
@@ -1568,6 +1569,20 @@ describe('sequence layout – complete painted bounds (#385)', () => {
       expect(line.box.x0).toBeGreaterThanOrEqual(cx - r - 1e-6)
       expect(line.box.x1).toBeLessThanOrEqual(cx + r + 1e-6)
       expect(line.box.x1 - line.box.x0).toBeGreaterThan(r)
+    },
+    // A solid arrowhead on the circle's rim at the top: its tip on the rim,
+    // its base straddling it, pointing along it.
+    control: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!, head = pieces.find(p => p.kind !== 'circle')!
+      const [cx, cy, r] = [circle.n('cx'), circle.n('cy'), circle.n('r')]
+      expect(head.kind).toBe('polygon')
+      expect(head.paint('fill')).toBe(head.paint('stroke'))
+      const distance = (p: readonly [number, number]) => Math.hypot(p[0] - cx, p[1] - cy)
+      const tip = head.points.find(p => near(distance(p), r))!
+      expect(tip[1]).toBeLessThan(cy - r / 2)
+      const base = head.points.filter(p => p !== tip)
+      expect(base.map(p => Math.sign(distance(p) - r)).sort()).toEqual([-1, 1])
+      expect(Math.abs(base[0]![0] - base[1]![0])).toBeLessThan(Math.abs(base[0]![1] - base[1]![1]))
     },
     // A pipe on its side: a body as tall as the near end's whole rim,
     // painted last, running from that rim's centre out to the far end, whose
