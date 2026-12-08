@@ -21,7 +21,7 @@ import { determineDirection, dirEquals } from './edge-routing.ts'
 import { gridToDrawingCoord, lineToDrawing } from './grid.ts'
 import { splitLines } from './multiline-utils.ts'
 import { visualWidth } from './width.ts'
-import { getCorners } from './shapes/corners.ts'
+import { cylinderRimRows, getCorners } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
@@ -137,7 +137,8 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
  * the entire allocated grid space.
  *
  * All shapes are rendered as rectangles with distinctive corner characters
- * (defined in corners.ts) to indicate shape type.
+ * (defined in corners.ts) to indicate shape type; a cylinder adds its rims.
+ * This is the only painter of flowchart and state node cues.
  */
 function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const gc = node.gridCoord!
@@ -191,12 +192,16 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     if (standard || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
     else box.put(x, y, glyph, { role: 'border', kind: 'marker' })
   }
+  // A database shares rounded ends; its rims are what tell it apart.
+  const rims = node.shape === 'cylinder' ? cylinderRimRows(from.y, to.y) : undefined
+  if (rims) for (const y of rims) for (let x = from.x + 1; x < to.x; x++) box.stroke(x, y, 10, border)
 
-  // Center the multi-line display label inside the box
+  // Center the multi-line display label inside the box, between any rims
   const label = node.displayLabel
   const lines = splitLines(label)
-  const textCenterY = from.y + Math.floor(h / 2)
-  const startY = textCenterY - Math.floor((lines.length - 1) / 2)
+  const startY = rims
+    ? rims[0] + 1 + Math.floor((rims[1] - rims[0] - 1 - lines.length) / 2)
+    : from.y + Math.floor(h / 2) - Math.floor((lines.length - 1) / 2)
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!

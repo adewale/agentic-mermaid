@@ -8,7 +8,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { paintTerminalCylinder, paintTerminalFrame } from './terminal-geometry.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, BOX_ROUTE_APPROACH_DISTANCE, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, type BoxRelation } from './class-like-layout.ts'
 import { frontmatterTitle, type MermaidFrontmatterMap } from '../mermaid-source.ts'
 
@@ -31,8 +31,9 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
   const make = (block: Block, parentId?: string): BlockCell => {
     const text = block.label ?? (block.type === 'composite' ? '' : block.id),
       rows = wrapText(blockDisplayText(text), width ? Math.max(1, Math.floor((width - 8) / cols) - 6) : undefined),
-      head = block.type === 'composite' && text ? rows.length + 2 : 0
-    return { block, lines: rows, parentId, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space: block.type === 'space', head, nw: Math.max(6, ...rows.map(s => visualWidth(s) + 4)), nh: Math.max(5, rows.length + 2), col: 0, row: 0, cols: 0, heights: [], x: 0, y: 0, w: 0, h: 0 }
+      head = block.type === 'composite' && text ? rows.length + 2 : 0,
+      rims = block.type === 'cylinder' ? 2 : 0
+    return { block, lines: rows, parentId, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space: block.type === 'space', head, nw: Math.max(6, ...rows.map(s => visualWidth(s) + 4)), nh: Math.max(5, rows.length + 2 + rims), col: 0, row: 0, cols: 0, heights: [], x: 0, y: 0, w: 0, h: 0 }
   }
   const root = make(model.root),
     all = [root]
@@ -129,8 +130,10 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
   for (const box of boxes.filter(b => !b.container)) {
     const owner: TerminalOwner = { id: box.id, kind: 'node', parent: box.parentId ? { id: box.parentId, kind: 'cluster' } : undefined }
     paintTerminalFrame(doc, box, owner, config.useAscii, true)
-    doc.textBlock(box.x + 2, box.y + 1, box.lines, { owner })
-    if (!['na', 'square'].includes(box.block.type ?? 'na')) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: `Block shape ${box.block.type} is represented by a terminal frame.` })
+    // A database carries the terminal cylinder cue; its label sits between the rims.
+    const textTop = box.block.type === 'cylinder' ? paintTerminalCylinder(doc, box, owner, config.useAscii)[0] + 1 : box.y + 1
+    doc.textBlock(box.x + 2, textTop, box.lines, { owner })
+    if (!['na', 'square', 'cylinder'].includes(box.block.type ?? 'na')) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: `Block shape ${box.block.type} is represented by a terminal frame.` })
     if (box.block.type === 'block_arrow') {
       doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.directions`, message: `Block arrow directions ${(box.block.directions ?? []).join(', ')} are written beside its terminal frame.` })
       doc.text(box.x + 1, box.y + box.height - 2, (box.block.directions ?? []).join(','), { owner, role: 'text' })

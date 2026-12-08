@@ -58,9 +58,10 @@ export const SHAPE_CORNERS: Record<AsciiNodeShape, ShapeCorners> = {
     unicode: { tl: '◯', tr: '◯', bl: '◯', br: '◯' },
     ascii: { tl: 'o', tr: 'o', bl: 'o', br: 'o' },
   },
+  // Ellipse is authored apart from circle `((text))`, so its cue differs.
   ellipse: {
-    unicode: { tl: '◯', tr: '◯', bl: '◯', br: '◯' },
-    ascii: { tl: 'o', tr: 'o', bl: 'o', br: 'o' },
+    unicode: { tl: '⬭', tr: '⬭', bl: '⬭', br: '⬭' },
+    ascii: { tl: 'O', tr: 'O', bl: 'O', br: 'O' },
   },
   doublecircle: {
     unicode: { tl: '◎', tr: '◎', bl: '◎', br: '◎' },
@@ -91,7 +92,8 @@ export const SHAPE_CORNERS: Record<AsciiNodeShape, ShapeCorners> = {
     ascii: { tl: '|', tr: '|', bl: '|', br: '|' },
   },
 
-  // Cylinder/database
+  // Cylinder/database: rounded ends like `rounded`, told apart by the rims
+  // (cylinderRimRows) every terminal cylinder paints inside them.
   cylinder: {
     unicode: { tl: '╭', tr: '╮', bl: '╰', br: '╯' },
     ascii: { tl: '.', tr: '.', bl: "'", br: "'" },
@@ -167,4 +169,16 @@ export const SHAPE_CORNERS: Record<AsciiNodeShape, ShapeCorners> = {
 export function getCorners(shape: AsciiNodeShape, useAscii: boolean): CornerChars {
   const corners = SHAPE_CORNERS[shape] ?? SHAPE_CORNERS.rectangle
   return useAscii ? corners.ascii : corners.unicode
+}
+
+/**
+ * Rows of a terminal cylinder's two rims for a box whose borders are the rows
+ * `top` and `bottom`: directly inside each border, spanning the interior
+ * columns. Every terminal database (flowchart nodes in draw.ts, block cells
+ * and C4 databases through paintTerminalCylinder) paints these with the
+ * cylinder corners, so one vocabulary marks a database and keeps it
+ * distinct from `rounded`.
+ */
+export function cylinderRimRows(top: number, bottom: number): readonly [number, number] {
+  return [top + 1, bottom - 1]
 }

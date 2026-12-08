@@ -15,6 +15,10 @@ export const graphEndpointOf = (edge: AsciiEdge, start: boolean): Endpoint => st
   ? edge.attachFromSubgraph ?? edge.fromSubgraph ?? edge.from
   : edge.attachToSubgraph ?? edge.toSubgraph ?? edge.to
 const membersOf = (endpoint: Endpoint): readonly AsciiNode[] => isGroup(endpoint) ? endpoint.nodes : [endpoint]
+/** Cells a side face keeps clear at each end, inside its corners: a
+ * database's rims (cylinderRimRows) are painted ink a contact must not join. */
+const sideFaceRimInset = (endpoint: Endpoint, horizontal: boolean): number =>
+  horizontal && !isGroup(endpoint) && endpoint.shape === 'cylinder' ? 1 : 0
 
 /** A relative face allocation projects from the current complete envelope.
  * Capacity reservation and painting must use the same physical contact. */
@@ -22,8 +26,9 @@ export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rect
   const endpoint = graphEndpointOf(edge, start), direction = start ? edge.startDir : edge.endDir
   const offset = start ? edge.cellAllocation!.startOffset : edge.cellAllocation!.endOffset
   const horizontal = direction.x !== 1, available = horizontal ? bounds.bottom - bounds.y : bounds.right - bounds.x
-  const minimum = isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1
-  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available) return undefined
+  const rim = sideFaceRimInset(endpoint, horizontal)
+  const minimum = (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1) + rim
+  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available - rim) return undefined
   return horizontal ? { x: direction.x === 0 ? bounds.x : bounds.right, y: bounds.y + offset }
     : { x: bounds.x + offset, y: direction.y === 0 ? bounds.y : bounds.bottom }
 }
@@ -110,7 +115,8 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   const parentFor = new Map(graph.subgraphs.flatMap(group => group.nodes.map(node => [node, group] as const)))
   const slot = (endpoint: Endpoint, face: Direction, demand: number): number => {
     const perFace = faces.get(endpoint) ?? new Map<Direction, { extent: number; count: number }>()
-    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && (face === Left || face === Right) ? lineCount(endpoint.name) : 0), count: 0 }
+    const horizontal = face === Left || face === Right
+    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + sideFaceRimInset(endpoint, horizontal), count: 0 }
     perFace.set(face, { extent: before.extent + demand + 2, count: before.count + 1 }); faces.set(endpoint, perFace)
     return before.extent + Math.floor(demand / 2)
   }

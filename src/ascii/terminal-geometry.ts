@@ -1,4 +1,5 @@
 import type { TerminalBounds, TerminalDocument, TerminalOwner } from './terminal-document.ts'
+import { cylinderRimRows, getCorners } from './shapes/corners.ts'
 
 export type TerminalSide = 'T' | 'R' | 'B' | 'L'
 export type FaceDemand = Readonly<Record<TerminalSide, number>>
@@ -31,6 +32,20 @@ export function allocateFacePort(box: TerminalBounds, side: TerminalSide, index:
     : { x: box.x + box.width, y: box.y + along }
   if (!Number.isSafeInteger(point.x) || point.x < 0 || !Number.isSafeInteger(point.y) || point.y < 0) throw new RangeError('Terminal port must have nonnegative integer coordinates')
   return Object.freeze({ ...point, side })
+}
+
+/** The terminal database cue over a frame painted by paintTerminalFrame:
+ * cylinder corners and a rim directly inside the top and bottom borders.
+ * Returns the rim rows; a label belongs between them. */
+export function paintTerminalCylinder(document: TerminalDocument, box: TerminalBounds, owner: TerminalOwner, ascii: boolean): readonly [number, number] {
+  const corners = getCorners('cylinder', ascii), right = box.x + box.width - 1, bottom = box.y + box.height - 1
+  for (const [x, y, mask, glyph] of [[box.x, box.y, 6, corners.tl], [right, box.y, 12, corners.tr], [box.x, bottom, 3, corners.bl], [right, bottom, 9, corners.br]] as const) {
+    if (ascii) document.put(x, y, glyph, { owner, role: 'border', kind: 'mark' })
+    else document.stroke(x, y, mask, { owner, role: 'border', ascii, rounded: true })
+  }
+  const rims = cylinderRimRows(box.y, bottom)
+  for (const y of rims) for (let x = box.x + 1; x < right; x++) document.stroke(x, y, 10, { owner, role: 'border', ascii })
+  return rims
 }
 
 /** Frames share occupied geometry; headers and containment remain family-owned. */

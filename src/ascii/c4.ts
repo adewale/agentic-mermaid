@@ -3,9 +3,8 @@ import type { C4Body } from '../c4/types.ts'
 import { TerminalDocument, measuredText, type TerminalOwner, type TerminalMarker } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { prepareCellText, type CellTextBlock } from './prepared-text.ts'
-import { getCorners } from './shapes/corners.ts'
 import { paintTerminalRoute } from './terminal-route.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { paintTerminalCylinder, paintTerminalFrame } from './terminal-geometry.ts'
 import { allocateChannelledBoxRoutes, boxFaceSizes, paintBoxRoute, paintBoxText, type BoxRelation } from './class-like-layout.ts'
 import { placeC4Boxes, type C4Box } from '../c4/placement.ts'
 import { c4Direction, c4ElementText, c4BoundaryText, c4RelationshipText, c4SourceLine, projectC4Graph } from '../c4/projection.ts'
@@ -133,15 +132,9 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
       for (const [dy, line] of [' O ', '/|\\', '/ \\'].entries()) for (const [dx, glyph] of [...line].entries()) if (glyph !== ' ') doc.put(x - 1 + dx, box.y + 1 + dy, glyph, { owner: itemOwner, role: 'border', kind: 'mark' })
       y = box.y + 4
     } else if (shape === 'database') {
-      // Reuse the terminal cylinder vocabulary: rounded/quoted ends and two
-      // rims, with every cell still owned by this authored database card.
-      const corners = getCorners('cylinder', ascii)
-      for (const [x, row, mask, glyph] of [[box.x, box.y, 6, corners.tl], [box.x + box.width - 1, box.y, 12, corners.tr], [box.x, box.y + box.height - 1, 3, corners.bl], [box.x + box.width - 1, box.y + box.height - 1, 9, corners.br]] as const) {
-        if (ascii) doc.put(x, row, glyph, { owner: itemOwner, role: 'border', kind: 'mark' })
-        else doc.stroke(x, row, mask, { owner: itemOwner, role: 'border', ascii, rounded: true })
-      }
-      for (const row of [box.y + 1, box.y + box.height - 2]) for (let x = box.x + 1; x < box.x + box.width - 1; x++) doc.stroke(x, row, 10, { owner: itemOwner, role: 'border', ascii })
-      y = box.y + 2
+      // The terminal cylinder vocabulary, every cell owned by this card.
+      const rims = paintTerminalCylinder(doc, box, itemOwner, ascii)
+      y = rims[0] + 1
     } else if (shape === 'queue') {
       for (const x of [box.x + 2, box.x + box.width - 3]) for (let row = box.y + 1; row < box.y + box.height - 1; row++) doc.stroke(x, row, 5, { owner: itemOwner, role: 'border', ascii })
     }
