@@ -582,6 +582,67 @@ describe('GitGraph full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
+  // Every badge (branch name, tag, commit label) holds its text with equal
+  // padding on both sides and its glyph band inside, and a commit's badges
+  // stay off its own mark. The LR branch pill ended where its text ended, so
+  // names sat on the right border; a tag's pill was 4px/6px off centre; a
+  // TB/BT commit label's pill began 2px from its commit's centre and covered
+  // the mark's right half. Read from the rendered SVG: each background rect
+  // and the fitted text painted after it, in the frame they share.
+  test.each(['LR', 'TB', 'BT'] as const)('%s badges centre their text and keep clear of their commit mark', direction => {
+    const source = [
+      `gitGraph ${direction}:`,
+      '  commit id:"a" tag:"W"',
+      '  branch x',
+      '  commit id:"機能ブランチの説明" type:HIGHLIGHT tag:"v1.0.0-release-candidate-十"',
+      '  branch feature/very-long-branch-name-x',
+      '  commit',
+      '  branch 機能ブランチ',
+      '  commit tag:"🚀"',
+      '  checkout main',
+      '  merge 機能ブランチ id:"m" tag:"merged"',
+    ].join('\n')
+    const svg = renderMermaidSVG(source)
+    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+    const findings: string[] = []
+    let badges = 0
+    for (const [, group] of svg.matchAll(/<g class="git-(?:branch|commit)[^>]*>([\s\S]*?)<\/g>/g)) {
+      const tags = [...group!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+      const mark = tags[0]!.startsWith('<circle') ? { x: num(tags[0]!, 'cx'), y: num(tags[0]!, 'cy'), reach: num(tags[0]!, 'r') + num(tags[0]!, 'stroke-width') / 2 } : undefined
+      tags.forEach((rect, index) => {
+        const kind = rect.match(/^<rect class="git-([a-z-]+)-background"/)?.[1]
+        if (!kind) return
+        // Its text is the next text painted (a branch's rail lies between).
+        const at = tags.findIndex((tag, i) => i > index && tag.startsWith('<text')), text = tags[at]!
+        const name = `${kind} ${group!.slice(group!.indexOf(text)).split('</text>')[0]!.replace(/<[^>]+>/g, '')}`
+        expect(text.match(/transform="([^"]+)"/)?.[1], `${name} shares its pill's frame`).toBe(rect.match(/transform="([^"]+)"/)?.[1])
+        badges++
+        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(attr => num(rect, attr))
+        const [tx, ty, dy, size, length] = ['x', 'y', 'dy', 'font-size', 'textLength'].map(attr => num(text, attr))
+        const anchor = text.match(/text-anchor="([^"]+)"/)?.[1]
+        // Text with wide or emoji glyphs is one centred fragment: the text's
+        // anchored edge and the fragment's centre give its extent.
+        const fragment = tags[at + 1]!.startsWith('<tspan') ? { x: num(tags[at + 1]!, 'x'), y: num(tags[at + 1]!, 'y') } : undefined
+        const width = fragment ? (anchor === 'middle' ? 0 : 2 * Math.abs(fragment.x - tx!)) : length!
+        const start = anchor === 'middle' ? (fragment?.x ?? tx!) - width / 2 : anchor === 'end' ? tx! - width : tx!
+        const left = start - x!, right = x! + w! - (start + width)
+        const baseline = fragment ? fragment.y : ty! + dy!
+        if ((anchor !== 'middle' || !fragment) && Math.min(left, right) < 4) findings.push(`${direction} ${name}: padding ${left.toFixed(2)} left, ${right.toFixed(2)} right`)
+        else if (Math.abs(left - right) > 0.5) findings.push(`${direction} ${name}: padding ${left.toFixed(2)} left, ${right.toFixed(2)} right`)
+        if (baseline - 0.75 * size! < y! + 0.5 || baseline + 0.25 * size! > y! + h! - 0.5) findings.push(`${direction} ${name}: glyph band outside its pill`)
+        if (!mark) return
+        // The mark's centre in the pill's own (possibly turned) frame.
+        const [angle, cx, cy] = rect.match(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/)?.slice(1).map(Number) ?? [0, 0, 0]
+        const t = (-angle! * Math.PI) / 180, u = mark.x - cx!, v = mark.y - cy!
+        const px = cx! + u * Math.cos(t) - v * Math.sin(t), py = cy! + u * Math.sin(t) + v * Math.cos(t)
+        const gap = Math.hypot(Math.max(x! - px, 0, px - x! - w!), Math.max(y! - py, 0, py - y! - h!))
+        if (gap < mark.reach + 0.75) findings.push(`${direction} ${name}: pill over its commit mark (${gap.toFixed(2)} from its centre)`)
+      })
+    }
+    expect(badges).toBe(13)
+    expect(findings).toEqual([])
+  })
+
   // A connector leaving a commit bends 14-36px beside it, where the turned
   // label runs down and away; such a label runs down and back instead when
   // that side is free. In these official examples every turned pill crossed

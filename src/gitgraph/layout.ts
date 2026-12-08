@@ -1,7 +1,7 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { orthogonalFallback, routeOrthogonal, type RouterDirection } from '../layout/orthogonal-router.ts'
 import type { LayoutCertificationViolation } from '../layout/uncertified-layout.ts'
-import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../shared/prepared-text.ts'
@@ -24,6 +24,38 @@ export function gitTagOffset(tags: readonly PixelTextBlock[], index: number): nu
   return -6 - tags[index]!.fontSize - tags.slice(0, index).reduce((sum, block) => sum + block.height + 5, 0) - (tags[index]!.height - tags[index]!.lineHeight) / 2
 }
 
+/** Horizontal inset on each side of a branch-name or tag pill. */
+const GITGRAPH_BADGE_PADDING_X = 5
+/** How far a branch name's pill ends before its LR rail. */
+const BRANCH_LABEL_RAIL_GAP = 10
+/** Where a tag's pill starts, right of its commit's centre. */
+const TAG_PILL_OFFSET_X = 10
+
+/** A branch-name or tag pill and the text it holds: one box for layout's
+ * bounds and collisions and for the renderer's background and text anchor,
+ * so the measured text is centred with GITGRAPH_BADGE_PADDING_X each side. */
+export interface GitBadge {
+  box: Rectangle
+  textX: number
+  baseline: number
+  anchor: 'start' | 'middle' | 'end'
+}
+
+/** LR names end BRANCH_LABEL_RAIL_GAP before their rail; TB/BT names sit
+ * centred above it. */
+export function gitBranchBadge(branch: Pick<PositionedGitGraphBranch, 'x1' | 'y1'> & { labelBlock?: PixelTextBlock; name: string }, direction: GitGraphDiagram['direction']): GitBadge {
+  const block = branch.labelBlock ?? gitGraphText(branch.name, 12, 600), extra = block.height - block.lineHeight
+  const width = block.width + 2 * GITGRAPH_BADGE_PADDING_X, baseline = direction === 'LR' ? branch.y1 : branch.y1 - 16
+  const x = direction === 'LR' ? branch.x1 - BRANCH_LABEL_RAIL_GAP - width : branch.x1 - width / 2
+  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, width, block.fontSize + 6 + extra), textX: direction === 'LR' ? x + width - GITGRAPH_BADGE_PADDING_X : branch.x1, baseline, anchor: direction === 'LR' ? 'end' : 'middle' }
+}
+
+/** A commit's tags stack above and right of it, relative to the commit. */
+export function gitTagBadge(tags: readonly PixelTextBlock[], index: number, commitX = 0, commitY = 0): GitBadge {
+  const block = tags[index]!, extra = block.height - block.lineHeight, baseline = commitY + gitTagOffset(tags, index), x = commitX + TAG_PILL_OFFSET_X
+  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, block.width + 2 * GITGRAPH_BADGE_PADDING_X, block.fontSize + 5 + extra), textX: x + GITGRAPH_BADGE_PADDING_X, baseline, anchor: 'start' }
+}
+
 export function gitCommitLabelY(block: PixelTextBlock, direction: GitGraphDiagram['direction']): number {
   const extra = block.height - block.lineHeight
   // Preserve the established single-line baseline when theme font sizes
@@ -38,20 +70,24 @@ const COMMIT_LABEL_COMMIT_CLEARANCE = 16
 /** Half the branch rail's 3px stroke, plus a 2px gap. */
 const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
 /** A label turned back runs toward its rail's branch label, whose 12px text
- * and background reach about 5.2px below the rail (paintedLabelBox): its
+ * and background reach about 5.2px below the rail (paintedBadge): its
  * pill's box, outline included, starts clear of that. */
 const COMMIT_LABEL_BRANCH_LABEL_CLEARANCE = 7
+/** Where a TB/BT commit label's pill starts, right of its commit's centre:
+ * past a MERGE circle's 10px radius and outline, with a 3px gap. */
+const COMMIT_LABEL_BESIDE_MARK = 14
 
 /** Where a commit's label is drawn, from the commit: its baseline anchor
  * point, text anchor and turn about that point. LR labels sit under the
- * commit, TB/BT labels to its right. Turned 45deg (rotateCommitLabel), a
+ * commit, TB/BT labels to its right, their pill starting clear of the
+ * mark (COMMIT_LABEL_BESIDE_MARK). Turned 45deg (rotateCommitLabel), a
  * label starts beside its commit and runs down and away: its pill's near
  * end (the label's own x = -padding) is clear of the rail and the commit
  * mark, and the rest of it runs on from there. On the `before` side it is
  * the mirror image, running down and back: text anchored at its end, turned
  * -45deg, and starting a little lower, clear of the branch label's text. */
 export function gitCommitLabelPlacement(block: PixelTextBlock, direction: GitGraphDiagram['direction'], rotate: boolean, side: 'after' | 'before' = 'after'): { dx: number; dy: number; anchor: 'start' | 'middle' | 'end'; angle: number } {
-  if (direction !== 'LR') return { dx: 14, dy: gitCommitLabelY(block, direction), anchor: 'start', angle: 0 }
+  if (direction !== 'LR') return { dx: COMMIT_LABEL_BESIDE_MARK + GITGRAPH_COMMIT_LABEL_PADDING_X, dy: gitCommitLabelY(block, direction), anchor: 'start', angle: 0 }
   if (!rotate) return { dx: 0, dy: gitCommitLabelY(block, direction), anchor: 'middle', angle: 0 }
   const extra = block.height - block.lineHeight
   // Turned 45deg, the pill's top corner sits (padding + font size + half the
@@ -96,14 +132,8 @@ function chooseCommitLabelSides(commits: PositionedGitGraphCommit[], edges: read
   const marks = commits.map(commit => boxOutline(rectangleFromEdges(commit.x, commit.y, commit.x, commit.y), COMMIT_LABEL_COMMIT_CLEARANCE))
   // Branch labels and tags as painted: background and text with its ink.
   const labels = [
-    ...(branchLabels.length === 0 ? [] : branches).map((branch, index) => {
-      const block = branch.labelBlock!, extra = block.height - block.lineHeight, x = branch.x1 - 10
-      return paintedLabelBox(branchLabels[index]!, block, rectangleFromEdges(x - block.width - 10, branch.y1 - block.fontSize - 1 - extra / 2, x, branch.y1 + 5 + extra / 2))
-    }),
-    ...commits.flatMap(commit => commit.tags.map((_, index) => {
-      const block = commit.tagBlocks![index]!, extra = block.height - block.lineHeight, x = commit.x + 14, y = commit.y + gitTagOffset(commit.tagBlocks!, index)
-      return paintedLabelBox(measuredTextBounds(block, x, y, 10, 600, 'start', 0), block, rectangleFromEdges(x - 4, y - block.fontSize - 1 - extra / 2, x + block.width + 6, y + 4 + extra / 2))
-    })),
+    ...(branchLabels.length === 0 ? [] : branches).map(branch => paintedBadge(branch.labelBlock!, gitBranchBadge(branch, direction))),
+    ...commits.flatMap(commit => commit.tags.map((_, index) => paintedBadge(commit.tagBlocks![index]!, gitTagBadge(commit.tagBlocks!, index, commit.x, commit.y)))),
   ]
   const pills = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after') : undefined)
   const outlines = commits.map(commit => commit.labelBlock ? commitLabelPill(commit, direction, rotate, 'after', COMMIT_LABEL_OUTLINE_REACH) : undefined)
@@ -132,9 +162,9 @@ const COMMIT_LABEL_OUTLINE_REACH = 1
 /** A label's painted box: its background, and its text band with the most
  * glyph ink a bundled face draws past the advance box (up to 0.58em beyond
  * the end, 0.25em before the start, 0.13em below a 0.3em descent). */
-function paintedLabelBox(text: Rectangle, block: PixelTextBlock, background: Rectangle): Point[] {
-  const em = block.fontSize
-  return boxOutline(unionBox(background, rectangleFromEdges(text.x - 0.25 * em, text.y, text.right + 0.6 * em, text.bottom + 0.15 * em)))
+function paintedBadge(block: PixelTextBlock, badge: GitBadge): Point[] {
+  const em = block.fontSize, text = measuredTextBounds(block, badge.textX, badge.baseline, block.fontSize, 600, badge.anchor, 0)
+  return boxOutline(unionBox(badge.box, rectangleFromEdges(text.x - 0.25 * em, text.y, text.right + 0.6 * em, text.bottom + 0.15 * em)))
 }
 
 function unionBox(a: Rectangle, b: Rectangle): Rectangle {
@@ -323,12 +353,12 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
   // Canvas bounds follow the text the renderer actually displays (message
   // fallback to id), including LR's 45° rotation. The old id-only estimate
   // clipped long authored messages even though their commit marks were inside.
-  const branchLabelBounds = showBranches ? branches.map(branch => measuredTextBounds(branch.labelBlock!, diagram.direction === 'LR' ? branch.x1 - 10 : branch.x1, diagram.direction === 'LR' ? branch.y1 : branch.y1 - 16, 12, 600, diagram.direction === 'LR' ? 'end' : 'middle', 0)) : []
+  const branchLabelBounds = showBranches ? branches.map(branch => gitBranchBadge(branch, diagram.direction).box) : []
   if (showCommitLabel) chooseCommitLabelSides(commits, edges, branches, branchLabelBounds, diagram.direction, rotateCommitLabel)
   const textBounds = [
     ...commits.flatMap(commit => [
       ...(showCommitLabel ? [commitLabelBounds(commit, diagram.direction, rotateCommitLabel, commitLabelFontSize)] : []),
-      ...commit.tags.map((tag, index) => measuredTextBounds(commit.tagBlocks![index]!, commit.x + 14, commit.y + gitTagOffset(commit.tagBlocks!, index), 10, 600, 'start', 0)),
+      ...commit.tags.map((_, index) => gitTagBadge(commit.tagBlocks!, index, commit.x, commit.y).box),
     ]),
     ...branchLabelBounds,
   ]
@@ -711,9 +741,9 @@ function relativeCommitTextBounds(commit: GitGraphDiagram['commits'][number] & {
     bounds.push(commitLabelBackgroundBounds(label, place.dx, place.dy, fontSize, place.anchor, place.angle))
   }
   const tagBlocks = commit.tagBlocks ?? commit.tags.map(tag => gitGraphText(tag, 10, 600))
-  for (const [index, tag] of commit.tags.entries()) {
-    const tagBounds = measuredTextBounds(tagBlocks[index]!, 14, gitTagOffset(tagBlocks, index), 10, 600, 'start', 0)
-    bounds.push(rectangleFromEdges(tagBounds.x - 4, tagBounds.y - 2, tagBounds.right + 6, tagBounds.bottom + 2))
+  for (const index of commit.tags.keys()) {
+    const tagBounds = gitTagBadge(tagBlocks, index).box
+    bounds.push(rectangleFromEdges(tagBounds.x, tagBounds.y - 1, tagBounds.right, tagBounds.bottom + 1))
   }
   return rectangleFromEdges(
     Math.min(...bounds.map(bound => bound.x)),

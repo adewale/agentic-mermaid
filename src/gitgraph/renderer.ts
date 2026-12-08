@@ -11,7 +11,7 @@ import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
 import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitCommitLabelPlacement, gitGraphText, gitTagOffset } from './layout.ts'
+import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitBranchBadge, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -88,12 +88,8 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
     for (const branch of diagram.branches) {
       const branchId = branchIds.get(branch.name)!
       const branchPaint = paints.branches.get(branch.name)!
-      const labelX = r(diagram.direction === 'LR' ? branch.x1 - 10 : branch.x1)
-      const labelY = r(diagram.direction === 'LR' ? branch.y1 : branch.y1 - 16)
       const block = branch.labelBlock ?? gitGraphText(branch.name, 12, 600)
-      const extraHeight = block.height - block.lineHeight
-      const labelWidth = r(block.width + 10)
-      const labelBackgroundX = r(diagram.direction === 'LR' ? labelX - labelWidth : labelX - labelWidth / 2)
+      const badge = gitBranchBadge(branch, diagram.direction)
       parts.push(
         marks.group({
           id: branchId,
@@ -106,7 +102,7 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
               node: marks.shape({
                 id: semanticChildId(branchId, 'label-bg'),
                 role: 'chrome',
-                geometry: { kind: 'rect', x: labelBackgroundX, y: r(labelY - block.fontSize - 1 - extraHeight / 2), width: labelWidth, height: r(block.fontSize + 6 + extraHeight), rx: 4, ry: 4 },
+                geometry: { kind: 'rect', x: r(badge.box.x), y: r(badge.box.y), width: r(badge.box.width), height: r(badge.box.height), rx: 4, ry: 4 },
                 paint: { fill: branchPaint.labelBackground, stroke: branchPaint.line, strokeWidth: '1' },
                 attributes: { className: 'git-branch-label-background' },
               }),
@@ -129,10 +125,10 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
                 role: 'label',
                 text: block.text,
                 block,
-                x: labelX,
-                y: labelY - block.fontSize * 0.35,
+                x: r(badge.textX),
+                y: r(badge.baseline) - block.fontSize * 0.35,
                 fontSize: block.fontSize,
-                anchor: diagram.direction === 'LR' ? 'end' : 'middle',
+                anchor: badge.anchor,
                 paint: { fill: branchPaint.label },
                 channels: { category: branch.name },
                 attributes: { className: 'git-branch-label', data: { branch: branch.name } },
@@ -212,21 +208,18 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
   const tagBlocks = commit.tagBlocks ?? commit.tags.map(tag => gitGraphText(tag, 10, 600))
   commit.tags.forEach((tag, index) => {
     const block = tagBlocks[index]!
-    const extraHeight = block.height - block.lineHeight
-    const x = commit.x + 14
-    const y = commit.y + gitTagOffset(tagBlocks, index)
-    const width = r(block.width + 10)
+    const badge = gitTagBadge(tagBlocks, index, commit.x, commit.y)
     children.push({
       node: marks.shape({
         id: semanticChildId(commit.id, 'tag-bg', index),
         role: 'chrome',
-        geometry: { kind: 'rect', x: r(x - 4), y: r(y - block.fontSize - 1 - extraHeight / 2), width, height: r(block.fontSize + 5 + extraHeight), rx: 4, ry: 4 },
+        geometry: { kind: 'rect', x: r(badge.box.x), y: r(badge.box.y), width: r(badge.box.width), height: r(badge.box.height), rx: 4, ry: 4 },
         paint: { fill: branchPaint.labelBackground, stroke: branchPaint.line, strokeWidth: '0.75' },
         attributes: { className: 'git-tag-background' },
       }),
       indent: 2,
     })
-    children.push({ node: marks.text({ id: semanticChildId(commit.id, 'tag', index), role: 'label', text: block.text, block, x, y: y - block.fontSize * 0.35, fontSize: block.fontSize, anchor: 'start', paint: { fill: branchPaint.label }, attributes: { className: 'git-tag' } }), indent: 2 })
+    children.push({ node: marks.text({ id: semanticChildId(commit.id, 'tag', index), role: 'label', text: block.text, block, x: badge.textX, y: badge.baseline - block.fontSize * 0.35, fontSize: block.fontSize, anchor: badge.anchor, paint: { fill: branchPaint.label }, attributes: { className: 'git-tag' } }), indent: 2 })
   })
   return marks.group({
     id: commit.id,
