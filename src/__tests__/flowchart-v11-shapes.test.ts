@@ -340,6 +340,38 @@ describe('v11 shapes — drawn label', () => {
   })
 })
 
+// Each documented name is a distinct flowchart symbol; drawing two of them
+// alike loses the distinction the author wrote. Compared as drawn: the
+// raster of an unlabelled node, cropped to its ink. A handed symbol (the
+// lined process's single rule on the left) is not its own mirror image, as
+// the subroutine's pair of rules is.
+const HANDED = ['lin-rect', 'tag-rect', 'sl-rect']
+it('every documented shape draws a symbol of its own', () => {
+  const drawings = new Map<string, string[]>()
+  const mirrored: string[] = []
+  for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) {
+    const raster = renderSvgPixels(renderMermaidSVG(`flowchart LR\n  A@{ shape: ${shape}, label: "" }`))
+    const inked = (px: number, py: number) => {
+      const offset = (py * raster.width + px) * 4
+      return raster.pixels[offset]! + raster.pixels[offset + 1]! + raster.pixels[offset + 2]! < 3 * 230
+    }
+    let left = raster.width, top = raster.height, right = -1, bottom = -1
+    for (let py = 0; py < raster.height; py++) for (let px = 0; px < raster.width; px++) if (inked(px, py)) {
+      left = Math.min(left, px); right = Math.max(right, px); top = Math.min(top, py); bottom = Math.max(bottom, py)
+    }
+    const rows: string[] = []
+    for (let py = top; py <= bottom; py++) {
+      let row = ''
+      for (let px = left; px <= right; px++) row += inked(px, py) ? '#' : '.'
+      rows.push(row)
+    }
+    const key = rows.join('\n')
+    drawings.set(key, [...drawings.get(key) ?? [], shape])
+    if (HANDED.includes(shape) && rows.every(row => row === [...row].reverse().join(''))) mirrored.push(shape)
+  }
+  expect({ alike: [...drawings.values()].filter(names => names.length > 1), mirrored }).toEqual({ alike: [], mirrored: [] })
+})
+
 describe('v11 shapes — SVG + ops', () => {
   it('the SVG names the semantic shape alongside the drawn geometry', () => {
     const svg = renderMermaidSVG(metaSource('manual-input'))

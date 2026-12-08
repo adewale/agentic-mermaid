@@ -486,10 +486,19 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
     ], paint)
     case 'f-circ': return solidCircle(cx, cy, (LABEL_ROOM['f-circ'] as { width: number }).width / 2, paint.stroke, paint.strokeWidth)
     case 'lin-doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}ZM${x + 8} ${y + 8}H${right - 8}`, paint)
-    case 'lin-rect': {
-      const value = path(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + 6} ${y}V${bottom}M${right - 6} ${y}V${bottom}`, paint)
-      value.routing = { kind: 'rect', x, y, width: w, height: h }
-      return value
+    // One rule down the left side; the subroutine has a pair.
+    case 'lin-rect': return decoratedRect(node, [{ kind: 'line', x1: x + LINED_RULE, y1: y, x2: x + LINED_RULE, y2: bottom }], paint)
+    // A quadrilateral whose top edge slopes up from left to right.
+    case 'sl-rect': return polygon([{ x, y: y + MANUAL_INPUT_RISE }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
+    // A ring around a filled disc: the framed stop point.
+    case 'fr-circ': {
+      const r = (LABEL_ROOM['fr-circ'] as { width: number }).width / 2
+      return {
+        geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r }, { kind: 'circle', cx, cy, r: r - 4 }] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.stroke, stroke: 'none' }],
+        routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
+      }
     }
     case 'notch-pent': return polygon([{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }], paint)
     case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
@@ -512,7 +521,16 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
     }
     case 'bow-rect': return path(node, `M${x} ${y}Q${x + 12} ${cy} ${x} ${bottom}H${right}Q${right - 12} ${cy} ${right} ${y}Z`, paint)
     case 'tag-doc': return path(node, `M${x + 10} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 8}V${y + 10}ZM${x} ${y + 10}L${x + 10} ${y}`, paint)
-    case 'tag-rect': return polygon([{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }], paint)
+    // A process box carrying a triangular tag in its bottom-right corner.
+    case 'tag-rect': return {
+      geometry: { kind: 'compound', children: [
+        { kind: 'rect', x, y, width: w, height: h },
+        { kind: 'polygon', points: [{ x: right - PROCESS_TAG, y: bottom }, { x: right, y: bottom - PROCESS_TAG }, { x: right, y: bottom }] },
+      ] },
+      paint: surface(paint),
+      childPaints: [surface(paint), surface(paint)],
+      routing: { kind: 'rect', x, y, width: w, height: h },
+    }
     case 'text': return { geometry: { kind: 'path', d: `M${x} ${y}` }, paint: { fill: 'none', stroke: 'none' }, routing: { kind: 'none', reason: 'text blocks have no painted enclosure' } }
     default: return null
   }
@@ -588,6 +606,12 @@ const DIVIDED_BAND = 12
 const PANE_BAND = 10
 const BRACE_DEPTH = 12
 const H_CYL_CAP = 10
+/** How far a manual input's top edge rises from left to right. */
+const MANUAL_INPUT_RISE = 12
+/** The lined process's single rule, in from its left side. */
+const LINED_RULE = 8
+/** The tagged process's corner tag. */
+const PROCESS_TAG = 12
 /** Space between a symbol and the label beside it. */
 export const SYMBOL_LABEL_GAP = 6
 /** A triangle's label row sits this far inside its wide edge. */
@@ -609,10 +633,12 @@ const LABEL_ROOM: Readonly<Record<string, ShapeLabelRoom>> = {
   'brace-r': inset(0, BRACE_DEPTH, 0, 0),
   // The far cap shows only its outer half; the near cap shows whole.
   'h-cyl': inset(0, H_CYL_CAP * 2, 0, H_CYL_CAP),
+  'sl-rect': inset(MANUAL_INPUT_RISE, 0, 0, 0),
   'hourglass': symbol(30, 30),
   'bolt': symbol(24, 36),
   'sm-circ': symbol(14, 14),
   'f-circ': symbol(14, 14),
+  'fr-circ': symbol(18, 18),
   'cross-circ': symbol(24, 24),
   'fork': symbol(70, 8),
   'cloud': { kind: 'scaled', side: CLOUD_SIDE },

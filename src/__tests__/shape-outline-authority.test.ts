@@ -169,7 +169,7 @@ describe('canonical shape outline authority', () => {
   })
 
   test('exact polygon/circle paint geometry is the routing geometry', () => {
-    for (const semanticShape of ['bang', 'notch-rect', 'hourglass', 'bolt', 'tri', 'notch-pent', 'flip-tri', 'tag-rect']) {
+    for (const semanticShape of ['bang', 'notch-rect', 'hourglass', 'bolt', 'tri', 'notch-pent', 'flip-tri', 'sl-rect']) {
       const outline = shapeOutline(node(FLOWCHART_V11_SHAPES[semanticShape]!.geometry, semanticShape), PAINT)
       expect(outline.geometry.kind, semanticShape).toBe('polygon')
       expect(outline.routing.kind, semanticShape).toBe('polygon')

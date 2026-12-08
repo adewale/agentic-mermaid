@@ -41,7 +41,8 @@ export function renderedEndpointContact(
     return { policy: 'exact', onBoundary: onRect(point, cx - 35, cy - 4, 70, 8, tolerance) }
   }
   const symbolRadius = node.semanticShape === 'sm-circ' || node.semanticShape === 'f-circ' ? 7
-    : node.semanticShape === 'cross-circ' ? 12 : undefined
+    : node.semanticShape === 'fr-circ' ? 9
+      : node.semanticShape === 'cross-circ' ? 12 : undefined
   if (symbolRadius !== undefined) return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, symbolRadius, symbolRadius, tolerance) }
 
   switch (node.shape) {
@@ -115,7 +116,7 @@ function semanticPolygonVertices(node: PositionedNode): Point[] | null {
     case 'tri': return [{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }]
     case 'notch-pent': return [{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }]
     case 'flip-tri': return [{ x, y }, { x: right, y }, { x: cx, y: bottom }]
-    case 'tag-rect': return [{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
+    case 'sl-rect': return [{ x, y: y + 12 }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }]
     default: return null
   }
 }
