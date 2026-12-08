@@ -10,7 +10,7 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import type { Direction, FlowchartImageFrame, MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
 import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { flowchartImageContent } from '../flowchart-image.ts'
-import { shapeLabelRoomSize } from '../shape-outline.ts'
+import { shapeLabelRoomSize } from '../shape-label-room.ts'
 
 // ============================================================================
 // Graph node sizing

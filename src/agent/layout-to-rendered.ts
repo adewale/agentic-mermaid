@@ -10,7 +10,7 @@ import { toFinite } from './types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { flowchartImagePlacement } from '../flowchart-image.ts'
-import { shapeLabelCenter } from '../shape-outline.ts'
+import { shapeLabelCenter } from '../shape-label-room.ts'
 import { edgeEndpointSelectors, edgeSelectorIndices } from '../shared/edge-selectors.ts'
 
 export function retainedLabelBounds(block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle'): RenderedLabelBounds | undefined {
