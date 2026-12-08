@@ -13,7 +13,9 @@ import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
-import type { ShapeMark } from '../scene/ir.ts'
+import type { Geometry, ShapeMark } from '../scene/ir.ts'
+import { knownStyleDescriptors } from '../scene/style-registry.ts'
+import { geometryBounds } from '../scene/bounds.ts'
 import '../index.ts'
 
 describe('styled backend paint fallback', () => {
@@ -184,5 +186,80 @@ describe('paint margin', () => {
     const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number)
     const ink = inkBox(svg, { x: x!, y: y!, w: w!, h: h! }, PAINT_MARGIN * 4)
     expect({ left: ink.x0 >= x!, top: ink.y0 >= y!, right: ink.x1 <= x! + w!, bottom: ink.y1 <= y! + h! }).toEqual({ left: true, top: true, right: true, bottom: true })
+  })
+})
+
+// A compound shape is painted back to front: a later filled piece (a
+// cylinder's body, a stack's front sheet) hides the ink of earlier pieces under
+// it. Looks whose fills do not hide (hachure, glaze, open boxes) must still
+// not draw that ink. Measured as drawn: the outline is authored in pure red,
+// and no red may appear where an earlier piece's outline (widened for sketch
+// wobble) lies well inside a later filled piece of the same shape.
+describe('hidden ink of compound shapes', () => {
+  const RED = '#ff0000', WOBBLE = 3, INSET = 5, SCALE = 2
+  const cases: Array<{ name: string; family: BuiltinFamilyId; id: string; source: string }> = [
+    { name: 'flowchart cylinder', family: 'flowchart', id: 'A', source: `flowchart LR\n  A[(A database label)]\n  style A stroke:${RED}` },
+    { name: 'block cylinder', family: 'block', id: 'b', source: `block-beta\n  b[("A database label")]\n  style b stroke:${RED}` },
+    { name: 'C4 database', family: 'c4', id: 'db', source: `C4Container\nContainerDb(db, "Database", "Postgres", "Stores things")\nUpdateElementStyle(db, $borderColor="${RED}")` },
+    { name: 'C4 external database', family: 'c4', id: 'db', source: `C4Container\nContainerDb_Ext(db, "External DB", "MySQL", "Legacy")\nUpdateElementStyle(db, $borderColor="${RED}")` },
+    ...['h-cyl', 'lin-cyl', 'curv-trap', 'st-rect', 'docs'].map(shape => ({ name: shape, family: 'flowchart' as const, id: 'A', source: `flowchart LR\n  A@{ shape: ${shape}, label: "A longer label" }\n  style A stroke:${RED}` })),
+  ]
+  const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look').map(descriptor => descriptor.inputName)
+
+  const element = (geometry: Geometry, attrs: string): string => {
+    switch (geometry.kind) {
+      case 'rect': return `<rect x="${geometry.x}" y="${geometry.y}" width="${geometry.width}" height="${geometry.height}" rx="${geometry.rx ?? 0}" ry="${geometry.ry ?? geometry.rx ?? 0}" ${attrs}/>`
+      case 'ellipse': return `<ellipse cx="${geometry.cx}" cy="${geometry.cy}" rx="${geometry.rx}" ry="${geometry.ry}" ${attrs}/>`
+      case 'circle': return `<circle cx="${geometry.cx}" cy="${geometry.cy}" r="${geometry.r}" ${attrs}/>`
+      case 'line': return `<line x1="${geometry.x1}" y1="${geometry.y1}" x2="${geometry.x2}" y2="${geometry.y2}" ${attrs}/>`
+      case 'polygon': return `<polygon points="${geometry.points.map(p => `${p.x},${p.y}`).join(' ')}" ${attrs}/>`
+      case 'path': return `<path d="${geometry.d}" ${attrs}/>`
+      default: throw new Error(`unexpected piece ${geometry.kind}`)
+    }
+  }
+
+  test.each(cases.flatMap(entry => looks.map(look => ({ ...entry, look }))))('a filled $name shows no hidden ink in the $look look', ({ family, id, source, look }) => {
+    const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
+    const request = resolveRenderRequestForExecution(source, options, 'svg')
+    const scene = getFamily(family)!.lowerScene!({ positioned: positionResolvedFamily(family, request).positioned, colors: request.appearance.colors, resolved: { renderOptions: request.renderOptions, styleFace: request.appearance.face, familyConfig: request.familyConfig, familyAppearance: request.appearance.family } })
+    let shape: ShapeMark | undefined
+    visitSceneNodes(scene.parts, node => {
+      if (!shape && node.kind === 'shape' && node.geometry.kind === 'compound' && (node.owner?.id === id || node.identity?.id === id)) shape = node
+    })
+    expect(shape?.transform).toBeUndefined()
+    const pieces = shape!.geometry.kind === 'compound' ? shape!.geometry.children : []
+    const paints = pieces.map((_, i) => shape!.childPaints?.[i] ?? shape!.paint)
+
+    // Every raster views just the shape, on one pixel grid.
+    const box = geometryBounds(shape!.geometry)!
+    const [x, y, w, h] = [Math.floor(box.x) - 10, Math.floor(box.y) - 10, Math.ceil(box.width) + 20, Math.ceil(box.height) + 20]
+    const view = `width="${w * SCALE}" height="${h * SCALE}" viewBox="${x} ${y} ${w} ${h}"`
+    const frame = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" ${view}>${body}</svg>`
+    const raster = (doc: string) => new Resvg(doc, { background: '#ffffff', font: { loadSystemFonts: false } }).render().pixels
+    const svg = renderMermaidSVG(source, options)
+    const open = svg.match(/<svg\b[^>]*>/)![0]
+    const drawn = raster(svg.replace(open, open.replace(/\s(?:width|height|viewBox)="[^"]*"/g, '').replace('<svg', `<svg ${view}`)))
+
+    let probed = 0, shown = 0
+    for (let i = 0; i < pieces.length; i++) {
+      if (!paints[i]!.stroke || paints[i]!.stroke === 'none') continue
+      // Where piece i's outline could be drawn: its outline, widened by the wobble.
+      const outline = raster(frame(element(pieces[i]!, `fill="none" stroke="#000" stroke-width="${WOBBLE * 2}"`)))
+      // Nearer pieces' own outlines are rightly drawn there.
+      const nearer = raster(frame(pieces.slice(i + 1).map((piece, k) => paints[i + 1 + k]!.stroke && paints[i + 1 + k]!.stroke !== 'none'
+        ? element(piece, `fill="none" stroke="#000" stroke-width="${INSET * 2}"`) : '').join('')))
+      for (let j = i + 1; j < pieces.length; j++) {
+        if (!paints[j]!.fill || paints[j]!.fill === 'none' || pieces[j]!.kind === 'line') continue
+        // Well inside piece j: its fill, less a band along its edge.
+        const inside = raster(frame(element(pieces[j]!, `fill="#000" stroke="#fff" stroke-width="${INSET * 2}"`)))
+        for (let p = 0; p < outline.length; p += 4) {
+          if (outline[p]! > 64 || inside[p]! > 64 || nearer[p]! < 192) continue
+          probed++
+          if (drawn[p]! - Math.max(drawn[p + 1]!, drawn[p + 2]!) > 80) shown++
+        }
+      }
+    }
+    expect(probed).toBeGreaterThan(0)
+    expect({ shown, probed }).toEqual({ shown: 0, probed })
   })
 })

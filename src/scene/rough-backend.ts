@@ -43,6 +43,7 @@ import { sceneRoleTraits } from './roles.ts'
 import { graphicalBackendCapabilityClaims } from './capabilities.ts'
 import { admitBackendSceneDocument } from './external-data-snapshot.ts'
 import { sceneNodeSerialization } from './serialization.ts'
+import { hideOccludedInk, occluderOf, type Occluder } from './sketch-occlusion.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import { contrastRatio, WCAG_AA_LARGE_TEXT_CONTRAST, WCAG_AA_TEXT_CONTRAST } from '../shared/color-math.ts'
 import { resolvedColorValue, type DiagramColors } from '../theme.ts'
@@ -91,6 +92,15 @@ function elementOpacity(attrs: ReadonlyMap<string, string>, paint: MarkPaint): S
   if (whole === undefined && fill === undefined && stroke === undefined) return undefined
   const combine = (part: string | undefined) => part === undefined ? whole : whole === undefined ? part : Number(whole) * Number(part)
   return { fill: combine(fill), stroke: combine(stroke) }
+}
+
+/** Whether an element of a shape's serialization paints a fill that hides
+ * what is under it. */
+function opaqueFill(attrs: ReadonlyMap<string, string>, paint: MarkPaint): boolean {
+  const fill = attrOrPaint(attrs.get('fill'), paint.fill)
+  if (fill === undefined || fill === 'none' || fill === 'transparent') return false
+  const opacity = elementOpacity(attrs, paint)?.fill
+  return opacity === undefined || Number(opacity) >= 1
 }
 
 /** A pluggable geometry renderer: return null to fall back to rough.js.
@@ -390,6 +400,14 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
   // Multi-element crisps in this codebase place one element per line.
   const crispLines = sourceSvg.split('\n')
   const crispElementOf = (i: number) => (crispLines.length === 1 && i === 0 ? sourceSvg : crispLines[i] ?? '')
+  // A compound is painted back to front: a piece with an opaque fill hides
+  // the ink of earlier pieces under it. Sketch fills do not hide, and open
+  // boxes have none, so that ink is cut away instead.
+  const regions = geoms.map((geom, i) => i > 0 && opaqueFill(els[i]!.attrs, node.paint) ? occluderOf(geom) : undefined)
+  const hideBehind = (i: number, sketched: string): string => {
+    const later = regions.slice(i + 1).filter((region): region is Occluder => region !== undefined)
+    return later.length === 0 ? sketched : hideOccludedInk(sketched, later).split('\n').filter(Boolean).join('\n')
+  }
   const out: string[] = []
   for (let i = 0; i < geoms.length; i++) {
     const el = els[i]!
@@ -420,7 +438,7 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
       if (wantFill) {
         const sketchedFill = sketchGeometryVia(walk, geoms[i]!, seed, 'none', 0, wantFill, dash, undefined, opacity)
         if (sketchedFill) {
-          out.push(transformedStyledGeometry(sketchedFill, node.transform))
+          out.push(transformedStyledGeometry(hideBehind(i, sketchedFill), node.transform))
           continue
         }
       }
@@ -436,7 +454,7 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
     if (hasFill && p.fill === 'none' && !isBoxFill(fill!)) {
       out.push(suppressStroke(crispElementOf(i), el.tag))
     }
-    out.push(transformedStyledGeometry(sketched, node.transform))
+    out.push(transformedStyledGeometry(hideBehind(i, sketched), node.transform))
   }
   const serialized = out.filter(Boolean).join('\n')
   return node.identity && !/\sdata-id=/.test(serialized)
