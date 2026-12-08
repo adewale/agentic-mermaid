@@ -1569,6 +1569,16 @@ describe('sequence layout – complete painted bounds (#385)', () => {
       expect(line.box.x1).toBeLessThanOrEqual(cx + r + 1e-6)
       expect(line.box.x1 - line.box.x0).toBeGreaterThan(r)
     },
+    // A pipe on its side: a body as tall as the near end's whole rim,
+    // painted last, running from that rim's centre out to the far end, whose
+    // outline is all that shows of it.
+    queue: pieces => {
+      expect(pieces.map(p => p.kind)).toEqual(['path', 'ellipse'])
+      const [body, rim] = pieces as [GlyphPiece, GlyphPiece]
+      expect(near(body.box.y0, rim.box.y0) && near(body.box.y1, rim.box.y1)).toBe(true)
+      expect(near(body.box.x1, rim.n('cx'))).toBe(true)
+      expect(body.box.x1 - body.box.x0).toBeGreaterThan(rim.box.y1 - rim.box.y0)
+    },
   }
   it.each(['boundary', 'control', 'entity', 'database', 'collections', 'queue'])('draws a %s glyph at its own size, centred on its lifeline, at any label width', type => {
     const spans: number[][] = []

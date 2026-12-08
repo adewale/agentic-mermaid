@@ -149,8 +149,18 @@ export function sequenceIconGlyph(type: Actor['type'], x: number, y: number, hei
         { geometry: { kind: 'rect', x: left, y: top + 6, width: w - 6, height: h - 6 } },
       ]
     }
-    case 'queue':
-      return [{ geometry: { kind: 'rect', x: x - h, y: top, width: 2 * h, height: h, rx: h / 2 } }, { geometry: { kind: 'line', x1: x - h + 8, y1: cy, x2: x + h - 8, y2: cy } }]
+    case 'queue': {
+      // A pipe lying on its side, its near end on the right. Back to front,
+      // as a database: the body, its walls and the far end's outer arc, then
+      // the whole near rim. The walls meet the arc where it is horizontal, so
+      // a round join changes no ink. The body's box bounds it where a
+      // creation message meets the far end.
+      const ry = h / 2 - 6, rx = 5, far = x - h / 2 - 6 + rx, nearEnd = x + h / 2 + 6 - rx
+      return [
+        { geometry: { kind: 'path', d: `M${nearEnd} ${cy - ry}H${far}A${rx} ${ry} 0 0 0 ${far} ${cy + ry}H${nearEnd}` }, roundJoin: true, box: { x0: far - rx, y0: cy - ry, x1: nearEnd, y1: cy + ry } },
+        { geometry: { kind: 'ellipse', cx: nearEnd, cy, rx, ry } },
+      ]
+    }
     case 'entity':
       // A circle resting on a line tangent to its bottom, as wide as it is.
       return [

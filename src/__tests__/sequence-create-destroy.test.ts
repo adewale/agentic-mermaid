@@ -158,12 +158,19 @@ describe('sequence create/destroy layout', () => {
         const y1 = attr(tag, 'y1'), y2 = attr(tag, 'y2')
         if (y >= Math.min(y1, y2) - half && y <= Math.max(y1, y2) + half) reaches.push(Math.max(side * (attr(tag, 'x1') - x), side * (attr(tag, 'x2') - x)) + half)
       } else {
-        // The database's walls run vertically between the path's points
-        // (M, L, V and A commands; an arc ends at its last two numbers).
+        // A database's walls and a queue's far end run between the path's
+        // points (M, L, H, V and A commands; an arc ends at its last two
+        // numbers, and one whose chord is an axis of its ellipse bulges by
+        // the other radius, to the chord's left for a sweep flag of 1).
         const points: Array<readonly [number, number]> = []
-        for (const [, command, args] of tag.match(/ d="([^"]+)"/)![1]!.matchAll(/([MLVA])([^MLVA]*)/g)) {
-          const n = args!.trim().split(/[\s,]+/).map(Number)
-          points.push(command === 'V' ? [points.at(-1)![0], n[0]!] : [n.at(-2)!, n.at(-1)!])
+        for (const [, command, args] of tag.match(/ d="([^"]+)"/)![1]!.matchAll(/([MLHVA])([^MLHVA]*)/g)) {
+          const n = args!.trim().split(/[\s,]+/).map(Number), [px, py] = points.at(-1) ?? [0, 0]
+          const next: readonly [number, number] = command === 'H' ? [n[0]!, py] : command === 'V' ? [px, n[0]!] : [n.at(-2)!, n.at(-1)!]
+          if (command === 'A') {
+            const dx = Math.sign(next[0] - px), dy = Math.sign(next[1] - py), turn = n[4] === 1 ? 1 : -1
+            if (dx === 0 || dy === 0) points.push([(px + next[0]) / 2 + turn * dy * n[0]!, (py + next[1]) / 2 - turn * dx * n[1]!])
+          }
+          points.push(next)
         }
         if (y >= Math.min(...points.map(point => point[1])) && y <= Math.max(...points.map(point => point[1]))) reaches.push(Math.max(...points.map(point => side * (point[0] - x))) + half)
       }
@@ -212,7 +219,7 @@ describe('sequence create/destroy layout', () => {
     [type, create, 'D->>+D: self<br/>second line\nD-->>-A: done', true],
     [type, create, 'D-x()D: self', false],
     [type, create, 'A->>+D: make\nD-->>-A: done', true],
-  ] as const).filter(([type]) => ['participant', 'actor', 'database', 'entity', 'boundary'].includes(type)))('a creating message keeps clear of the created %s header: %s / %s', (type, create, body, activates) => {
+  ] as const).filter(([type]) => ['participant', 'actor', 'database', 'entity', 'boundary', 'queue'].includes(type)))('a creating message keeps clear of the created %s header: %s / %s', (type, create, body, activates) => {
     const source = `sequenceDiagram\nparticipant A\n${create.replace(' C', ' D')}\n${body}\nA->>D: later`
     const p = layoutSequenceDiagram(parse(source))
     const message = p.messages[0]!, header = p.actors.find(actor => actor.id === 'D')!
