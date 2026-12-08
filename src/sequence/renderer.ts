@@ -8,7 +8,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue, type 
 import { FONT_SIZES, FONT_WEIGHTS, STROKE_WIDTHS, TEXT_BASELINE_SHIFT, applyTextTransform, resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { SEQUENCE_STYLE_DEFAULTS } from './layout.ts'
-import { SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyphFrame, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
+import { SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyph, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { escapeAttr, escapeDisplayAttr, escapeXml } from '../multiline-utils.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../scene/ir.ts'
@@ -401,41 +401,14 @@ function renderActor<T>(
       }),
     })
   } else if (type !== 'participant') {
-    const { left, top, w, h } = sequenceIconGlyphFrame(x, y, width, height)
-    const glyphs: T[] = []
     const owner = { id, role: 'actor' as const }
-    const paint: MarkPaint = { fill: rawFillColor, stroke: roleStyle?.borderColor ?? style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(lineWidth) }
+    const stroke = roleStyle?.borderColor ?? style.edgeStrokeColor ?? 'var(--_line)'
+    const paint: MarkPaint = { fill: rawFillColor, stroke, strokeWidth: String(lineWidth) }
     // Each glyph piece carries the paint; the group holds the hook classes.
-    const add = (geometry: Geometry, piecePaint = paint): void => {
-      glyphs.push(marks.shape({ id: semanticChildId(`actor:${id}:icon`, 'part', glyphs.length), role: 'icon', owner, geometry, paint: piecePaint }))
-    }
-    const path = (d: string): void => add({ kind: 'path', d })
-    const circle = (cx: number, cy: number, r: number): void => add({ kind: 'circle', cx, cy, r })
-    const line = (x1: number, y1: number, x2: number, y2: number): void => add({ kind: 'line', x1, y1, x2, y2 })
-    const rect = (x: number, y: number, width: number, height: number, rx?: number): void => add({ kind: 'rect', x, y, width, height, ...(rx === undefined ? {} : { rx }) })
-    if (type === 'database') {
-      // Back to front: the body with the near arc of its base, then the whole
-      // top rim. The walls meet the arc where it is vertical, so a round join
-      // changes no ink; it lets paint certification bound the walls by their
-      // half-width, where a creation message's head meets them.
-      add({ kind: 'path', d: `M${left} ${top + 5}V${top + h - 5}A${w / 2} 5 0 0 0 ${left + w} ${top + h - 5}V${top + 5}` }, { ...paint, strokeLinejoin: 'round' })
-      add({ kind: 'ellipse', cx: x, cy: top + 5, rx: w / 2, ry: 5 })
-    } else if (type === 'collections') {
-      rect(left + 6, top, w - 6, h - 6)
-      rect(left, top + 6, w - 6, h - 6)
-    } else if (type === 'queue') {
-      rect(left, top, w, h, h / 2)
-      line(left + 8, top + h / 2, left + w - 8, top + h / 2)
-    } else if (type === 'entity') {
-      circle(x, top + h / 2 - 3, Math.min(w, h) / 2 - 3)
-      line(left + 5, top + h, left + w - 5, top + h)
-    } else if (type === 'boundary') {
-      circle(x + 3, top + h / 2, Math.min(w, h) / 2 - 3)
-      line(left + 3, top + 2, left + 3, top + h - 2)
-    } else if (type === 'control') {
-      circle(x, top + h / 2, Math.min(w, h) / 2 - 3)
-      path(`M${x - 4} ${top + 4}L${x + 4} ${top}L${x + 2} ${top + 8}`)
-    } else circle(x, top + h / 2, Math.min(w, h) / 2 - 3)
+    const glyphs = sequenceIconGlyph(type, x, y, height).map((piece, index) => marks.shape({
+      id: semanticChildId(`actor:${id}:icon`, 'part', index), role: 'icon', owner, geometry: piece.geometry,
+      paint: { ...paint, ...(piece.roundJoin ? { strokeLinejoin: 'round' } : {}), ...(piece.ink ? { fill: stroke } : {}) },
+    }))
     children.push({ indent: 2, node: marks.group({ id: `actor:${id}:icon`, role: 'icon', owner, channels: { category: id },
       open: `<g class="sequence-actor-glyph sequence-actor-${type}">`,
       close: '</g>', join: '', children: glyphs.map(node => ({ node, indent: 0 })),

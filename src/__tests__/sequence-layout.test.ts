@@ -1513,6 +1513,83 @@ describe('sequence layout – complete painted bounds (#385)', () => {
     }
   })
 
+  // An icon participant's glyph is a symbol, not a box around its label: the
+  // same drawing, centred on the lifeline, for a one-letter, a long or a
+  // two-line label and for a header narrower than the glyph, inside the
+  // header's bounds, with the pieces the symbol joins touching. Read from the
+  // drawn SVG pieces.
+  type GlyphPiece = { kind: string; n: (name: string) => number; box: { x0: number; y0: number; x1: number; y1: number } }
+  function glyphPieces(svg: string, type: string): GlyphPiece[] {
+    const group = svg.match(new RegExp(`<g class="sequence-actor-glyph sequence-actor-${type}">([^]*?)</g>`))![1]!
+    return [...group.matchAll(/<(\w+)\b([^>]*?)\s*\/>/g)].map(([, kind, attrs]) => {
+      const n = (name: string) => Number(attrs!.match(new RegExp(` ${name}="([-\\d.]+)"`))?.[1])
+      const points: Array<readonly [number, number]> = []
+      if (kind === 'rect') points.push([n('x'), n('y')], [n('x') + n('width'), n('y') + n('height')])
+      else if (kind === 'circle' || kind === 'ellipse') {
+        const rx = kind === 'circle' ? n('r') : n('rx'), ry = kind === 'circle' ? n('r') : n('ry')
+        points.push([n('cx') - rx, n('cy') - ry], [n('cx') + rx, n('cy') + ry])
+      } else if (kind === 'line') points.push([n('x1'), n('y1')], [n('x2'), n('y2')])
+      else if (kind === 'polygon') for (const [, x, y] of attrs!.match(/ points="([^"]+)"/)![1]!.matchAll(/([-\d.]+)[ ,]([-\d.]+)/g)) points.push([Number(x), Number(y)])
+      else {
+        // M, L, H, V and A commands; an arc whose chord is one of its
+        // ellipse's axes bulges by the other radius, to the chord's left for
+        // a sweep flag of 1 (y runs down).
+        for (const [, command, args] of attrs!.match(/ d="([^"]+)"/)![1]!.matchAll(/([MLHVA])([^MLHVAZ]*)/g)) {
+          const v = args!.trim().split(/[\s,]+/).map(Number), [px, py] = points.at(-1) ?? [0, 0]
+          const next: readonly [number, number] = command === 'H' ? [v[0]!, py] : command === 'V' ? [px, v[0]!] : [v.at(-2)!, v.at(-1)!]
+          if (command === 'A') {
+            const dx = Math.sign(next[0] - px), dy = Math.sign(next[1] - py), turn = v[4] === 1 ? 1 : -1
+            if (dx === 0 || dy === 0) points.push([(px + next[0]) / 2 + turn * dy * v[0]!, (py + next[1]) / 2 - turn * dx * v[1]!])
+          }
+          points.push(next)
+        }
+      }
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+      return { kind: kind!, n, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } }
+    })
+  }
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  const glyphJoins: Record<string, (pieces: GlyphPiece[]) => void> = {
+    // A bar joined to the circle by a horizontal stem.
+    boundary: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!
+      const bar = pieces.find(p => p.kind === 'line' && near(p.n('x1'), p.n('x2')))!
+      const stem = pieces.find(p => p.kind === 'line' && near(p.n('y1'), p.n('y2')))!
+      expect(near(stem.box.x0, bar.n('x1'))).toBe(true)
+      expect(stem.n('y1')).toBeGreaterThan(bar.box.y0)
+      expect(stem.n('y1')).toBeLessThan(bar.box.y1)
+      expect(near(Math.hypot(stem.box.x1 - circle.n('cx'), stem.n('y1') - circle.n('cy')), circle.n('r'))).toBe(true)
+    },
+    // A circle resting on a line tangent to its bottom, no wider than it.
+    entity: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!, line = pieces.find(p => p.kind === 'line')!
+      const [cx, cy, r] = [circle.n('cx'), circle.n('cy'), circle.n('r')]
+      expect(near(line.n('y1'), cy + r) && near(line.n('y2'), cy + r)).toBe(true)
+      expect(line.box.x0).toBeGreaterThanOrEqual(cx - r - 1e-6)
+      expect(line.box.x1).toBeLessThanOrEqual(cx + r + 1e-6)
+      expect(line.box.x1 - line.box.x0).toBeGreaterThan(r)
+    },
+  }
+  it.each(['boundary', 'control', 'entity', 'database', 'collections', 'queue'])('draws a %s glyph at its own size, centred on its lifeline, at any label width', type => {
+    const spans: number[][] = []
+    for (const [label, config] of [['B', {}], ['Boundary service gateway', {}], ['Support<br/>Engineer', {}], ['B', { width: 10 }]] as const) {
+      const source = `sequenceDiagram\nparticipant A@{ "type": "${type}" } as ${label}\nparticipant Z\nA->>Z: hi`
+      const init = 'width' in config ? `%%{init: {"sequence": {"width": ${config.width}}}}%%\n` : ''
+      const actor = layoutSequenceDiagram(parseSequenceDiagram(source.split('\n')), {}, config).actors[0]!
+      const pieces = glyphPieces(renderMermaidSVG(init + source), type)
+      const x0 = Math.min(...pieces.map(p => p.box.x0)), x1 = Math.max(...pieces.map(p => p.box.x1))
+      const y0 = Math.min(...pieces.map(p => p.box.y0)), y1 = Math.max(...pieces.map(p => p.box.y1))
+      spans.push([x0 - actor.x, x1 - actor.x, y0 - actor.y, y1 - actor.y])
+      expect(near(x0 - actor.x, actor.x - x1), label).toBe(true)
+      expect(x0, label).toBeGreaterThanOrEqual(actor.bounds.x)
+      expect(x1, label).toBeLessThanOrEqual(actor.bounds.x + actor.bounds.width)
+      expect(y0, label).toBeGreaterThanOrEqual(actor.bounds.y)
+      expect(y1, label).toBeLessThanOrEqual(actor.labelPosition.bounds.y)
+      glyphJoins[type]?.(pieces)
+    }
+    for (const span of spans) expect(span.map((value, index) => near(value, spans[0]![index]!))).toEqual([true, true, true, true])
+  })
+
   it('uses resolved metrics for custom font size, weight, tracking, uppercase capitalization, and padding', () => {
     const source = `sequenceDiagram
       actor A as Support<br/>Engineer

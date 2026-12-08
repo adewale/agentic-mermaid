@@ -6,7 +6,7 @@ import { concatDisplayText, prepareDisplayText, resolveLabelContent, type LabelC
 import { ARROW_HEAD, type ResolvedRenderStyle } from '../styles.ts'
 import { LINE_HEIGHT_RATIO, type MultilineMetrics } from '../text-metrics.ts'
 import type { resolveRoleStyle } from '../scene/style-registry.ts'
-import type { MarkerDescriptor } from '../scene/ir.ts'
+import type { Geometry, MarkerDescriptor } from '../scene/ir.ts'
 import { markerBoundsAt } from '../scene/bounds.ts'
 
 /** A terminal marker's painted envelope at unit carrier width around its
@@ -111,44 +111,121 @@ export function sequenceActorIconScale(height: number): number {
   return (height / 24) * 0.9
 }
 
-/** The frame an icon participant's glyph is drawn in (all but `participant`
- * and the stick-figure `actor`): from 2 below the header's top, at least 24
- * high, across the header's width. */
-export function sequenceIconGlyphFrame(x: number, y: number, width: number, height: number): { left: number; top: number; w: number; h: number } {
-  return { left: x - width / 2, top: y + 2, w: width, h: Math.max(24, height - 4) }
+/** One piece of an icon participant's glyph, in paint order. `roundJoin`
+ * rounds a path's corners; `ink` fills the piece with the outline colour. A
+ * path carries the box it is drawn in, which bounds it where a creation
+ * message meets it. */
+export interface SequenceIconGlyphPiece {
+  geometry: Geometry
+  roundJoin?: true
+  ink?: true
+  box?: { x0: number; y0: number; x1: number; y1: number }
+}
+
+/** The pieces of an icon participant's glyph (all but `participant` and the
+ * stick-figure `actor`), centred on `x` in a frame from 2 below the header's
+ * top `y`, at least 24 high. Every size comes from the frame's height, never
+ * from the header's width, which its label sets: the glyph is the same at any
+ * label length, and its pieces meet where the symbol joins them. */
+export function sequenceIconGlyph(type: Actor['type'], x: number, y: number, height: number): SequenceIconGlyphPiece[] {
+  const top = y + 2, h = Math.max(24, height - 4), cy = top + h / 2, r = h / 2 - 3
+  switch (type) {
+    case 'database': {
+      const w = h, left = x - w / 2
+      // Back to front: the body with the near arc of its base, then the whole
+      // top rim. The walls meet the arc where it is vertical, so a round join
+      // changes no ink; it lets paint certification bound the walls by their
+      // half-width, where a creation message's head meets them.
+      return [
+        { geometry: { kind: 'path', d: `M${left} ${top + 5}V${top + h - 5}A${w / 2} 5 0 0 0 ${left + w} ${top + h - 5}V${top + 5}` }, roundJoin: true, box: { x0: left, y0: top + 5, x1: left + w, y1: top + h } },
+        { geometry: { kind: 'ellipse', cx: x, cy: top + 5, rx: w / 2, ry: 5 } },
+      ]
+    }
+    case 'collections': {
+      // Two cards, the back one up and to the right of the front one.
+      const w = h + 6, left = x - w / 2
+      return [
+        { geometry: { kind: 'rect', x: left + 6, y: top, width: w - 6, height: h - 6 } },
+        { geometry: { kind: 'rect', x: left, y: top + 6, width: w - 6, height: h - 6 } },
+      ]
+    }
+    case 'queue':
+      return [{ geometry: { kind: 'rect', x: x - h, y: top, width: 2 * h, height: h, rx: h / 2 } }, { geometry: { kind: 'line', x1: x - h + 8, y1: cy, x2: x + h - 8, y2: cy } }]
+    case 'entity':
+      // A circle resting on a line tangent to its bottom, as wide as it is.
+      return [
+        { geometry: { kind: 'circle', cx: x, cy: cy - 3, r } },
+        { geometry: { kind: 'line', x1: x - r, y1: cy - 3 + r, x2: x + r, y2: cy - 3 + r } },
+      ]
+    case 'boundary': {
+      // A bar joined to the circle's side by a short stem, centred as a whole.
+      const stem = 6, cx = x + stem / 2, bar = cx - r - stem
+      return [
+        { geometry: { kind: 'circle', cx, cy, r } },
+        { geometry: { kind: 'line', x1: bar, y1: cy - r, x2: bar, y2: cy + r } },
+        { geometry: { kind: 'line', x1: bar, y1: cy, x2: cx - r, y2: cy } },
+      ]
+    }
+    case 'control':
+      return [{ geometry: { kind: 'circle', cx: x, cy, r } }, { geometry: { kind: 'path', d: `M${x - 4} ${top + 4}L${x + 4} ${top}L${x + 2} ${top + 8}` }, box: { x0: x - 4, y0: top, x1: x + 4, y1: top + 8 } }]
+    default:
+      return [{ geometry: { kind: 'circle', cx: x, cy, r } }]
+  }
+}
+
+/** A glyph piece's horizontal span on rows within `band` of row 0, without
+ * its stroke, or undefined when the piece paints nothing on those rows. */
+function glyphPieceSpan(piece: SequenceIconGlyphPiece, band: number, half: number): readonly [number, number] | undefined {
+  const g = piece.geometry
+  const crosses = (y0: number, y1: number) => y0 - half <= band && y1 + half >= -band
+  switch (g.kind) {
+    case 'circle':
+    case 'ellipse': {
+      const rx = (g.kind === 'circle' ? g.r : g.rx) + half, ry = (g.kind === 'circle' ? g.r : g.ry) + half
+      const dy = Math.max(0, Math.abs(g.cy) - band)
+      if (dy > ry) return undefined
+      const reach = Math.max(0, rx * Math.sqrt(1 - (dy / ry) ** 2) - half)
+      return [g.cx - reach, g.cx + reach]
+    }
+    case 'rect':
+      return crosses(g.y, g.y + g.height) ? [g.x, g.x + g.width] : undefined
+    case 'line':
+      return crosses(Math.min(g.y1, g.y2), Math.max(g.y1, g.y2)) ? [Math.min(g.x1, g.x2), Math.max(g.x1, g.x2)] : undefined
+    case 'polygon':
+      return crosses(Math.min(...g.points.map(p => p.y)), Math.max(...g.points.map(p => p.y))) ? [Math.min(...g.points.map(p => p.x)), Math.max(...g.points.map(p => p.x))] : undefined
+    default:
+      return piece.box && crosses(piece.box.y0, piece.box.y1) ? [piece.box.x0, piece.box.x1] : undefined
+  }
+}
+
+/** How far an icon participant's glyph reaches either side of its lifeline,
+ * without its outline stroke: the stick figure's outer circle, or the widest
+ * piece of the glyph. Its header is at least this wide. */
+export function sequenceIconGlyphHalfWidth(type: Actor['type'], height: number): number {
+  if (type === 'participant') return 0
+  if (type === 'actor') return 9 * sequenceActorIconScale(height)
+  return Math.max(...sequenceIconGlyph(type, 0, 0, height).map(piece => {
+    const span = glyphPieceSpan(piece, Infinity, 0)!
+    return Math.max(-span[0], span[1])
+  }))
 }
 
 /** How far from its centre a created header's painted outline reaches on
  * `side` (-1 left, 1 right) within `band` of its middle row, where the
  * message creating it arrives with ink that far across the row, out to the
  * outline stroke's edge: a card's side, the stick figure's outer circle, or
- * the glyph piece of an icon participant that the band meets first (a
- * database's wall, a queue's rounded end, the circle of an entity, control
- * or boundary, a boundary's bar on its left). */
+ * the farthest glyph piece of an icon participant on those rows, from the
+ * pieces the renderer draws. */
 function sequenceCreatedOutline(type: Actor['type'], spec: Pick<SequenceActorGeometrySpec, 'width' | 'height'>, outlineWidth: number, side: -1 | 1, band: number): number {
   const half = outlineWidth / 2
   if (type === 'participant') return spec.width / 2 + half
   if (type === 'actor') return 9 * sequenceActorIconScale(spec.height) + half
   // Glyph coordinates relative to the header's centre and middle row.
-  const { left, top, w, h } = sequenceIconGlyphFrame(0, -spec.height / 2, spec.width, spec.height)
-  const r = Math.min(w, h) / 2 - 3
-  // A stroked circle at (cx, cy) as far as the band crosses it.
-  const circle = (cx: number, cy: number, radius: number) => side * cx + Math.sqrt(Math.max(0, (radius + half) ** 2 - Math.max(0, Math.abs(cy) - band) ** 2))
-  switch (type) {
-    case 'database':
-    case 'collections':
-      // The row crosses both side walls (a database's, each card's outer one).
-      return w / 2 + half
-    case 'queue':
-      // A rect rounded by half its height: its ends are semicircles.
-      return Math.max(0, w / 2 - h / 2) + circle(0, top + h / 2, Math.min(w, h) / 2)
-    case 'entity':
-      return circle(0, top + h / 2 - 3, r)
-    case 'boundary':
-      return side < 0 ? -(left + 3) + half : circle(3, top + h / 2, r)
-    default:
-      return circle(0, top + h / 2, r)
-  }
+  const reaches = sequenceIconGlyph(type, 0, -spec.height / 2, spec.height).flatMap(piece => {
+    const span = glyphPieceSpan(piece, band, half)
+    return span ? [Math.max(side * span[0], side * span[1]) + half] : []
+  })
+  return Math.max(0, ...reaches)
 }
 
 /** How far from a created participant's lifeline the message creating it
@@ -280,8 +357,10 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
   const block = preparePixelText(resolveLabelContent(actor.label, actor.labelContent), { transform, fontSize, fontWeight, letterSpacing, ...(actor.wrap ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })
   const displayLabel = block.text
   const labelMetrics = block
-  const width = Math.max(labelMetrics.width + paddingX * 2, minActorWidth)
   const height = actor.type === 'participant' ? Math.max(baseActorHeight, Math.ceil(labelMetrics.height + paddingY * 2)) : baseActorHeight
+  // An icon header is as wide as its label or its stroked glyph, whichever is wider.
+  const glyphWidth = actor.type === 'participant' ? 0 : 2 * sequenceIconGlyphHalfWidth(actor.type, height) + (roleStyle?.lineWidth ?? style.nodeLineWidth)
+  const width = Math.max(labelMetrics.width + paddingX * 2, minActorWidth, glyphWidth)
 
   return {
     fontSize,
