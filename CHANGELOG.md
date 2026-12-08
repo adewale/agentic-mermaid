@@ -359,6 +359,7 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Database cylinders are painted back to front, so a filled cylinder shows its whole top rim and only the near arc of its base. Flowchart and block cylinders drew the base's far rim across the body; C4 database cards did too since their outline was split for paint certification, where it crossed the last label line; the sequence `database` participant was drawn upside down, with the full ellipse at the base and a bare arc on top.
 - Wardley dependencies and evolution arrows no longer run through the marks of components they do not attach to when authored points lie in line; they turn around each mark with 4px clearance, and pipeline frames grow to hold the turn. Paint certification now proves slanted and dashed straight connector segments clear of cards, so diagonal Wardley links no longer leave the certificate unverified.
 - C4 database cards (`ContainerDb`, `SystemDb`, `ComponentDb`) are drawn as a
   body, side walls and two caps, like Flowchart cylinders, instead of one

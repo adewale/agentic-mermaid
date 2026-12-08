@@ -414,12 +414,12 @@ function renderActor<T>(
     const line = (x1: number, y1: number, x2: number, y2: number): void => add({ kind: 'line', x1, y1, x2, y2 })
     const rect = (x: number, y: number, width: number, height: number, rx?: number): void => add({ kind: 'rect', x, y, width, height, ...(rx === undefined ? {} : { rx }) })
     if (type === 'database') {
-      add({ kind: 'ellipse', cx: x, cy: top + 5, rx: w / 2, ry: 5 })
-      // The walls meet the arc where it is vertical, so a round join changes
-      // no ink; it lets paint certification bound the walls by their
+      // Back to front: the body with the near arc of its base, then the whole
+      // top rim. The walls meet the arc where it is vertical, so a round join
+      // changes no ink; it lets paint certification bound the walls by their
       // half-width, where a creation message's head meets them.
       add({ kind: 'path', d: `M${left} ${top + 5}V${top + h - 5}A${w / 2} 5 0 0 0 ${left + w} ${top + h - 5}V${top + 5}` }, { ...paint, strokeLinejoin: 'round' })
-      add({ kind: 'ellipse', cx: x, cy: top + h - 5, rx: w / 2, ry: 5 })
+      add({ kind: 'ellipse', cx: x, cy: top + 5, rx: w / 2, ry: 5 })
     } else if (type === 'collections') {
       rect(left + 6, top, w - 6, h - 6)
       rect(left, top + 6, w - 6, h - 6)

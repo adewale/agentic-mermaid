@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
+import { renderMermaidSVG } from '../index.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { applyRouteContracts, auditRouteContracts, shapePorts } from '../route-contracts.ts'
@@ -52,8 +53,30 @@ describe('canonical shape outline authority', () => {
   test('compound outlines dash each stroked piece and leave the fill-only body intact', () => {
     const positioned = node('cylinder')
     const paints = shapeOutline(positioned, { ...PAINT, strokeDasharray: '5 2' }).childPaints!
-    expect(paints[0]).toEqual({ fill: '#fff', stroke: 'none' })
-    for (const piece of paints.slice(1)) expect(piece.strokeDasharray).toBe('5 2')
+    const bodies = paints.filter(piece => piece.stroke === 'none')
+    expect(bodies).toEqual([{ fill: '#fff', stroke: 'none' }])
+    for (const piece of paints) if (piece.stroke !== 'none') expect(piece.strokeDasharray).toBe('5 2')
+  })
+
+  // A filled cylinder is opaque: its base shows the near arc only. A full
+  // ellipse painted over the body draws the far rim through the label.
+  test.each([
+    ['flowchart', 'flowchart LR\n  A[(Store)]', /<g class="node" data-id="A"[^]*?<\/g>/],
+    ['C4', 'C4Container\nContainerDb(db,"Store","SQL","Keeps rows")', /<g class="node c4-container" data-id="db"[^]*?<\/g>/],
+    ['sequence', 'sequenceDiagram\n  participant D@{ "type": "database" }\n  D->>D: Tick', /<g class="sequence-actor-glyph[^]*?<\/g>/],
+  ] as const)('a filled %s database shows its whole top rim and only the near arc of its base', (_family, source, group) => {
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1])
+    const pieces = [...renderMermaidSVG(source).match(group)![0].matchAll(/<(rect|line|ellipse|path)\b[^>]*>/g)].map(([tag, kind]) => ({ tag, kind }))
+    const rim = pieces.at(-1)!
+    expect(rim.kind).toBe('ellipse')
+    const caps = pieces.flatMap((piece, index) => piece.kind === 'ellipse' && index < pieces.length - 1 ? [{ index, cx: number(piece.tag, 'cx'), cy: number(piece.tag, 'cy'), rx: number(piece.tag, 'rx'), ry: number(piece.tag, 'ry') }] : [])
+    for (const cap of caps) {
+      expect(cap.cy).toBeGreaterThan(number(rim.tag, 'cy'))
+      // A later fill covers the cap's far half, from its top down to its centre line.
+      expect(pieces.slice(cap.index + 1).some(({ tag, kind }) => kind === 'rect' && !/\bfill="none"/.test(tag)
+        && number(tag, 'x') <= cap.cx - cap.rx && number(tag, 'x') + number(tag, 'width') >= cap.cx + cap.rx
+        && number(tag, 'y') <= cap.cy - cap.ry && number(tag, 'y') + number(tag, 'height') >= cap.cy)).toBe(true)
+    }
   })
 
   test('authored rectangle radii govern paint, curved contact, straight attachment spans and cache invalidation', () => {

@@ -489,19 +489,20 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   // its full stroke, before allowing a partial owned border contact.
   if (attached) contactWitness = witnesses?.find(witness => work() && outside(geometry, surface.borderWidth ?? 0, shapePaint, true, surface.bounds, witness))
   contactAllowed = contactWitness !== undefined
-  // Directly drawn cylinders emit a bare body first, then its left/right side lines.
-  // Other child orders retain uncertainty. Every cap/extra piece stays checked.
+  // Directly drawn cylinders emit a bare body, then its left/right side lines,
+  // after the bottom cap the body hides the far half of. Other child orders
+  // retain uncertainty. Every cap/extra piece stays checked.
   if (contactAllowed && localAnchor && geometry.kind === 'compound'
     && inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])) {
-    const body = geometry.children[0]
-    if (work() && body?.kind === 'rect' && !body.rx && !body.ry && surface.partFilled?.[0]
-      && paintedStrokeExtent(childPaints?.[0] ?? shapePaint, false) === 0) {
-      const index = localAnchor.x === body.x ? 1 : localAnchor.x === body.x + body.width ? 2 : 0
+    const first = geometry.children[0]?.kind === 'ellipse' ? 1 : 0, body = geometry.children[first]
+    if (work() && body?.kind === 'rect' && !body.rx && !body.ry && surface.partFilled?.[first]
+      && paintedStrokeExtent(childPaints?.[first] ?? shapePaint, false) === 0) {
+      const index = localAnchor.x === body.x ? first + 1 : localAnchor.x === body.x + body.width ? first + 2 : 0
       const line = geometry.children[index], width = surface.partOwnBorderWidths?.[index] ?? 0
       if (index && line?.kind === 'line' && width > 0 && line.x1 === line.x2 && line.x1 === localAnchor.x
         && Math.min(line.y1, line.y2) === body.y && Math.max(line.y1, line.y2) === body.y + body.height
         && localAnchor.y > body.y && localAnchor.y < body.y + body.height
-        && corners.every(point => work() && (index === 1 ? -1 : 1) * (point.x - line.x1) >= margin - width / 2)) sideContact = [body, line]
+        && corners.every(point => work() && (index === first + 1 ? -1 : 1) * (point.x - line.x1) >= margin - width / 2)) sideContact = [body, line]
     }
   }
   return outside(geometry)

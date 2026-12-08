@@ -70,9 +70,8 @@ describe('C4 presentation', () => {
     expect(palette).toMatch(/<rect\b[^>]*fill="#172554"[^>]*stroke="#3b82f6"[^>]*data-id="c4:a:surface"/)
     const source = 'C4Container\nSystem_Boundary(app,"Application") {\nPerson(user,"User")\nContainerDb_Ext(db,"Store","SQL")\n}\nRel(user,db,"Reads")'
     const svg = renderMermaidSVG(source, { style: { colors: { bg: '#ffffff', fg: '#111827', surface: '#eff6ff', border: '#2563eb' }, roles: { node: { fillColor: '#dbeafe', borderColor: '#1d4ed8', lineWidth: 2 }, group: { fillColor: '#f8fafc', headerFillColor: '#e2e8f0', borderColor: '#64748b' }, edge: { strokeColor: '#7c3aed', lineWidth: 3 } } } })
-    // The database: its body, a wall and its bottom cap.
-    expect(svg).toMatch(/<rect\b[^>]*fill="#dbeafe"[^>]*data-id="c4:db:surface"[^>]*\/>\s*<line\b[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"/)
-    expect(svg).toMatch(/<ellipse\b[^>]*fill="#dbeafe"[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"/)
+    // The database: its bottom cap, its body and a wall.
+    expect(svg).toMatch(/<ellipse\b[^>]*fill="#dbeafe"[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"[^>]*data-id="c4:db:surface"[^>]*\/>\s*<rect\b[^>]*fill="#dbeafe"[^>]*stroke="none"[^>]*\/>\s*<line\b[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"/)
     expect(svg).toMatch(/<rect\b[^>]*fill="#f8fafc"[^>]*stroke="#64748b"/)
     expect(svg).toMatch(/<path\b[^>]*fill="#e2e8f0"/)
     expect(svg).toMatch(/<polyline\b[^>]*stroke="#7c3aed"[^>]*stroke-width="3"/)

@@ -156,24 +156,25 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   return { ...base, family: 'c4', parts }
 }
 
-/** A database cylinder drawn as flowchart cylinders are (shape-outline.ts): an
- * unstroked body, its two side walls, then the bottom and top caps. Every
- * piece is a rect, line or ellipse, so paint certification can prove an
- * arrowhead that meets a wall or cap clear of the body it is painted under; it
- * cannot measure an elliptical-arc outline path. */
+/** A database cylinder drawn as flowchart cylinders are (shape-outline.ts),
+ * back to front: the bottom cap, the unstroked body that hides the cap's far
+ * half, the two side walls, then the top cap. Every piece is a rect, line or
+ * ellipse, so paint certification can prove an arrowhead that meets a wall or
+ * cap clear of the body it is painted under; it cannot measure an
+ * elliptical-arc outline path. */
 function c4Cylinder(x: number, y: number, width: number, height: number, ry: number, paint: MarkPaint, rim: MarkPaint): { geometry: Geometry; paint: MarkPaint; childPaints: MarkPaint[] } {
   const cx = x + width / 2, top = y + ry, bottom = y + height - ry
   const wall: MarkPaint = { stroke: paint.stroke, strokeWidth: paint.strokeWidth, ...(paint.strokeDasharray ? { strokeDasharray: paint.strokeDasharray } : {}) }
   return {
     geometry: { kind: 'compound', children: [
+      { kind: 'ellipse', cx, cy: bottom, rx: width / 2, ry },
       { kind: 'rect', x, y: top, width, height: bottom - top },
       { kind: 'line', x1: x, y1: top, x2: x, y2: bottom },
       { kind: 'line', x1: x + width, y1: top, x2: x + width, y2: bottom },
-      { kind: 'ellipse', cx, cy: bottom, rx: width / 2, ry },
       { kind: 'ellipse', cx, cy: top, rx: width / 2, ry },
     ] },
     paint,
-    childPaints: [{ fill: paint.fill, stroke: 'none' }, wall, wall, paint, rim],
+    childPaints: [paint, { fill: paint.fill, stroke: 'none' }, wall, wall, rim],
   }
 }
 
