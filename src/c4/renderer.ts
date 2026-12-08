@@ -40,11 +40,9 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     const fill = appearance.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke = appearance.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', color = appearance.text ?? resolveInlineNodeTextColor(appearance.fill ? { fill: appearance.fill } : undefined, style.nodeTextColor ?? toneOnFill('var(--_text)', fill, ctx.colors)), lineWidth = String(style.nodeLineWidth)
     const paint: MarkPaint = { fill, stroke, strokeWidth: lineWidth, ...(appearance.dashed ? { strokeDasharray: '5 3' } : {}) }
     const children: Array<{ node: T; indent: number }> = [], add = (mark: T) => children.push({ node: mark, indent: 2 })
-    if (renderedShape === 'database') {
-      const ry = 8, d = `M ${x} ${y + ry} A ${width / 2} ${ry} 0 0 1 ${x + width} ${y + ry} L ${x + width} ${y + height - ry} A ${width / 2} ${ry} 0 0 1 ${x} ${y + height - ry} Z`
-      add(shape(item.id, 'surface', { kind: 'path', d }, paint))
-      add(shape(item.id, 'database-rim', { kind: 'ellipse', cx: x + width / 2, cy: y + ry, rx: width / 2, ry }, { fill: 'none', stroke, strokeWidth: '1' }))
-    } else {
+    // The 8px caps match the cylinder ports in routing.ts.
+    if (renderedShape === 'database') add(marks.shape({ id: id(item.id, 'surface'), role: 'node', ...c4Cylinder(x, y, width, height, 8, paint, { fill, stroke, strokeWidth: '1' }) }))
+    else {
       add(shape(item.id, 'surface', { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 }, paint))
       if (renderedShape === 'queue') for (const [index, lx] of [x + 8, x + width - 8].entries()) add(shape(item.id, `queue-end:${index}`, { kind: 'line', x1: lx, y1: y, x2: lx, y2: y + height }, { stroke, strokeWidth: '1' }))
       if (renderedShape === 'person') {
@@ -137,11 +135,8 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
       const sx = legend.x + 10, sw = 18, sh = block.height
       const swatch = (feature: string, geometry: Geometry) => children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', geometry, paint }) })
       if (entry.kind === 'relationship') swatch('legend-swatch', { kind: 'line', x1: sx, y1: cy, x2: sx + sw, y2: cy })
-      else if (entry.shape === 'database') {
-        const ry = Math.min(3, sh / 4), d = `M ${sx} ${y + ry} A 9 ${ry} 0 0 1 ${sx + sw} ${y + ry} L ${sx + sw} ${y + sh - ry} A 9 ${ry} 0 0 1 ${sx} ${y + sh - ry} Z`
-        swatch('legend-swatch', { kind: 'path', d })
-        swatch('legend-rim', { kind: 'ellipse', cx: sx + 9, cy: y + ry, rx: 9, ry })
-      } else if (entry.shape === 'person') {
+      else if (entry.shape === 'database') children.push({ indent: 2, node: marks.shape({ id: id(entry.id, 'legend-swatch'), role: 'legend', ...c4Cylinder(sx, y, sw, sh, Math.min(3, sh / 4), paint, paint) }) })
+      else if (entry.shape === 'person') {
         const r = Math.min(3, sh / 5), cx = sx + 9
         swatch('legend-head', { kind: 'circle', cx, cy: y + r, r })
         const d = `M ${sx + 3} ${y + sh} Q ${sx + 3} ${y + r * 2.5} ${cx} ${y + r * 2.5} Q ${sx + 15} ${y + r * 2.5} ${sx + 15} ${y + sh} Z`
@@ -159,6 +154,27 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     parts.splice(parts.length - 1, 0, marks.group({ id: id('legend', 'container'), role: 'legend', open: '<g class="c4-legend">', close: '</g>', children }))
   }
   return { ...base, family: 'c4', parts }
+}
+
+/** A database cylinder drawn as flowchart cylinders are (shape-outline.ts): an
+ * unstroked body, its two side walls, then the bottom and top caps. Every
+ * piece is a rect, line or ellipse, so paint certification can prove an
+ * arrowhead that meets a wall or cap clear of the body it is painted under; it
+ * cannot measure an elliptical-arc outline path. */
+function c4Cylinder(x: number, y: number, width: number, height: number, ry: number, paint: MarkPaint, rim: MarkPaint): { geometry: Geometry; paint: MarkPaint; childPaints: MarkPaint[] } {
+  const cx = x + width / 2, top = y + ry, bottom = y + height - ry
+  const wall: MarkPaint = { stroke: paint.stroke, strokeWidth: paint.strokeWidth, ...(paint.strokeDasharray ? { strokeDasharray: paint.strokeDasharray } : {}) }
+  return {
+    geometry: { kind: 'compound', children: [
+      { kind: 'rect', x, y: top, width, height: bottom - top },
+      { kind: 'line', x1: x, y1: top, x2: x, y2: bottom },
+      { kind: 'line', x1: x + width, y1: top, x2: x + width, y2: bottom },
+      { kind: 'ellipse', cx, cy: bottom, rx: width / 2, ry },
+      { kind: 'ellipse', cx, cy: top, rx: width / 2, ry },
+    ] },
+    paint,
+    childPaints: [{ fill: paint.fill, stroke: 'none' }, wall, wall, paint, rim],
+  }
 }
 
 export const lowerC4Scene = sceneLowering<PositionedC4Diagram>(lowerC4Drawing)

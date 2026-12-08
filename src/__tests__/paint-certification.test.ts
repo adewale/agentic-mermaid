@@ -126,6 +126,7 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['radar useMaxWidth', '---\nconfig:\n  radar:\n    useMaxWidth: true\n---\nradar-beta\n  axis a, b, c\n  curve x{1, 2, 3}'],
   ['journey useMaxWidth', '---\nconfig:\n  journey:\n    useMaxWidth: true\n---\njourney\n  title Day\n  section Go\n    Wake: 5: Me'],
   ['timeline color families', '%%{init: {"themeVariables": {"cScale0": "#ff0000", "cScale1": "#0000ff", "cScaleLabel1": "#ffffff"}}}%%\ntimeline\n  title History\n  section 2002-2004\n    2002 : LinkedIn\n    2004 : Facebook : Google\n  section 2005-2006\n    2005 : YouTube'],
+  ['c4 database curved caps', 'C4Container\n  UpdateLayoutConfig($c4ShapeInRow="1")\n  Container(api, "API")\n  ContainerDb(db, "DB")\n  Container(worker, "Worker")\n  Rel(api, db, "Writes")\n  Rel(api, db, "Reads")\n  Rel(db, worker, "Feeds")\n  BiRel(worker, db, "Syncs")'],
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 

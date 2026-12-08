@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { renderMermaidSVG, layoutMermaid, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import type { FamilyDescriptor } from '../agent/families.ts'
@@ -31,10 +31,12 @@ function painted(svg: string) {
     routes: tags.filter(tag => tag.name === 'polyline' && tag.attrs['data-c4-macro']).map(tag => ({ id: tag.attrs['data-id']!, points: tag.attrs.points!.split(' ').map(pair => pair.split(',').map(Number) as [number, number]), start: tag.attrs['data-arrow-start'] === 'true', end: tag.attrs['data-arrow-end'] === 'true' })),
   }
 }
-function emittedMarkerBoxes(svg: string): Box[] {
+/** Each emitted arrowhead's polygon in page coordinates, the half width of its
+ * round-joined stroke, and the element its tip touches. */
+function emittedMarkerInk(svg: string): Array<{ element: string; polygon: Array<[number, number]>; pad: number }> {
   const tags = scanSvgStartTags(svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
   const resources = new Map(tags.flatMap((tag, index) => tag.name === 'marker' && tags[index + 1]?.name === 'polygon' ? [[tag.attrs.id!, { attrs: tag.attrs, polygon: tags[index + 1]!.attrs }] as const] : []))
-  const boxes: Box[] = []
+  const ink: Array<{ element: string; polygon: Array<[number, number]>; pad: number }> = []
   for (const tag of tags.filter(tag => tag.name === 'polyline' && tag.attrs['data-c4-macro'])) {
     const points = tag.attrs.points!.split(' ').map(pair => pair.split(',').map(Number) as [number, number])
     for (const end of ['start', 'end'] as const) {
@@ -49,12 +51,17 @@ function emittedMarkerBoxes(svg: string): Box[] {
         const x = (values[index]! - Number(marker.attrs.refX ?? 0)) * scale, y = (values[index + 1]! - Number(marker.attrs.refY ?? 0)) * scale
         transformed.push([tip[0] + x * Math.cos(angle) - y * Math.sin(angle), tip[1] + x * Math.sin(angle) + y * Math.cos(angle)])
       }
-      const pad = Number(marker.polygon['stroke-width'] ?? 0) * scale / 2, xs = transformed.map(point => point[0]), ys = transformed.map(point => point[1])
-      const x = Math.min(...xs) - pad, y = Math.min(...ys) - pad
-      boxes.push({ x, y, width: Math.max(...xs) + pad - x, height: Math.max(...ys) + pad - y })
+      ink.push({ element: tag.attrs[end === 'start' ? 'data-from' : 'data-to']!, polygon: transformed, pad: Number(marker.polygon['stroke-width'] ?? 0) * scale / 2 })
     }
   }
-  return boxes
+  return ink
+}
+function emittedMarkerBoxes(svg: string): Box[] {
+  return emittedMarkerInk(svg).map(({ polygon, pad }) => {
+    const xs = polygon.map(point => point[0]), ys = polygon.map(point => point[1])
+    const x = Math.min(...xs) - pad, y = Math.min(...ys) - pad
+    return { x, y, width: Math.max(...xs) + pad - x, height: Math.max(...ys) + pad - y }
+  })
 }
 const ANCESTOR = 'C4Deployment\nNode(parent,"Parent","Cloud") {\nContainer(child,"Child","JS")\n}\nRel(child,parent,"Reports up")'
 const PARALLEL = 'C4Deployment\nNode(parent,"Parent","Cloud") {\nContainer(child,"Child","JS")\n}\nRel(parent,child,"Deploys")\nRel(child,parent,"Reports")\nBiRel(parent,child,"Coordinates")\nRel(parent,parent,"Maintains")'
@@ -539,6 +546,51 @@ describe('C4 measured pixel layout quality', () => {
     for (const id of ['bigbankdb01', 'oracle']) {
       const frame = layout.groups.find(group => group.id === id)!, title = layout.labels!.find(label => label.id === `boundary-label:${id}`)!.bounds!
       expect(title.x).toBeCloseTo(frame.x + 16, 0)
+    }
+  })
+
+  // docs/diagram-families.md's C4 example: the arrowhead on the Orders
+  // database's side wall reached the wall's stroke band as every attached
+  // arrowhead does, but the database was one elliptical-arc outline path, so
+  // paint certification could not prove the later-painted body clear of it
+  // (POTENTIAL_OCCLUSION). Each row puts arrowheads on another face of a
+  // database; the caps are curved, so ports off their centre sit inside the box.
+  test.each([
+    ['a side wall inside a boundary', 'C4Container\n  Person(customer, "Customer")\n  System_Boundary(shop, "Online shop") {\n    Container(api, "API", "TypeScript", "Accepts orders")\n    ContainerDb(db, "Orders", "PostgreSQL")\n  }\n  Rel(customer, api, "Places order", "HTTPS")\n  Rel(api, db, "Stores order", "SQL")', 1],
+    ['the top cap, two parallel and one reciprocal', 'C4Container\n  UpdateLayoutConfig($c4ShapeInRow="1")\n  Container(api, "API")\n  ContainerDb(db, "DB")\n  Rel(api, db, "Writes")\n  Rel(api, db, "Reads")\n  Rel(db, api, "Notifies")', 2],
+    ['the bottom cap, two parallel and one reciprocal', 'C4Container\n  UpdateLayoutConfig($c4ShapeInRow="1")\n  ContainerDb(db, "DB")\n  Container(api, "API")\n  Rel(api, db, "Writes")\n  Rel(api, db, "Reads")\n  Rel(db, api, "Notifies")', 2],
+    ['a bidirectional start marker', 'C4Context\n  SystemDb(db, "Store")\n  System(app, "App")\n  BiRel(db, app, "Syncs")', 1],
+  ] as const)('an arrowhead on %s of a database stays in its outline band and certifies', (_name, source, count) => {
+    const { receipt, svg } = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    expect(receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+    expect(layout.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+    const db = layout.layout.nodes.find(node => node.id === 'db')!
+    // The cylinder with the routing's 8px caps: its body, and its outline as
+    // segments (the caps sampled finely). Ink inside the cylinder farther from
+    // the outline than the 0.375px half width of the default 0.75px outline
+    // is over the fill, beyond the band the outline paints.
+    const half = 0.375, cx = db.x + db.w / 2, rx = db.w / 2, top = db.y + 8, bottom = db.y + db.h - 8
+    type Point = readonly [number, number]
+    const cap = (cy: number, from: number): Point[] => Array.from({ length: 2049 }, (_, k) => [cx + rx * Math.cos(from + k * Math.PI / 2048), cy + 8 * Math.sin(from + k * Math.PI / 2048)] as const)
+    const outline: Array<readonly [Point, Point]> = [[[db.x, top], [db.x, bottom]], [[db.x + db.w, top], [db.x + db.w, bottom]],
+      ...[cap(top, Math.PI), cap(top, 0), cap(bottom, 0)].flatMap(points => points.slice(1).map((point, k) => [points[k]!, point] as const))]
+    const distance = ([px, py]: [number, number]) => Math.min(...outline.map(([[ax, ay], [bx, by]]) => {
+      const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
+      return Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay))
+    }))
+    const inside = ([px, py]: [number, number]) => px > db.x && px < db.x + db.w && py >= top && py <= bottom || [top, bottom].some(cy => ((px - cx) / rx) ** 2 + ((py - cy) / 8) ** 2 < 1)
+    const within = (point: [number, number], inset: number) => inside(point) && distance(point) > inset + 1e-6
+    const markers = emittedMarkerInk(svg).filter(marker => marker.element === 'db')
+    expect(markers).toHaveLength(count)
+    for (const { polygon, pad } of markers) {
+      // The polygon's edges, swept by the round-joined stroke.
+      const ink = polygon.flatMap((a, i) => {
+        const b = polygon[(i + 1) % polygon.length]!
+        return Array.from({ length: 17 }, (_, t) => [a[0] + (b[0] - a[0]) * t / 16, a[1] + (b[1] - a[1]) * t / 16] as const)
+      }).flatMap(([x, y]) => Array.from({ length: 16 }, (_, k) => [x + pad * Math.cos(k * Math.PI / 8), y + pad * Math.sin(k * Math.PI / 8)] as [number, number]))
+      expect(ink.filter(point => within(point, half))).toEqual([])
+      // The tip meets the outline rather than stopping short of it.
+      expect(ink.some(point => within(point, 0))).toBe(true)
     }
   })
 

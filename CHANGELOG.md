@@ -359,6 +359,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- C4 database cards (`ContainerDb`, `SystemDb`, `ComponentDb`) are drawn as a
+  body, side walls and two caps, like Flowchart cylinders, instead of one
+  elliptical-arc path. Paint certification can now prove an arrowhead ending
+  on a database's wall or cap clear of its fill, so those diagrams certify
+  instead of reporting `POTENTIAL_OCCLUSION`. The bottom cap's back arc is now
+  drawn.
 - Paint certification on the direct-drawing path (the default outside tests)
   no longer reports XY chart, or Quadrant, Radar and Journey with
   `useMaxWidth`, as unverified: the root `max-width` cap is declared on the
