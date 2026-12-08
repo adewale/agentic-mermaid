@@ -254,6 +254,108 @@ describe('Mindmap full-family citizenship', () => {
     })
   })
 
+  // Read from the rendered SVG: a node's outline is the union of its shape
+  // pieces, each grown by half its stroke (the outer edge of its ink). A
+  // `)cloud(` was one ellipse, so the author's cloud read as an ellipse; a
+  // long `))bang((` label ran past the burst's inner points. Every label keeps
+  // 1.5px of outline ink plus a 2px gap inside its outline, and every branch
+  // ends in the outline's ink.
+  const SHAPES = { default: (t: string) => t, rect: (t: string) => `[${t}]`, rounded: (t: string) => `(${t})`, circle: (t: string) => `((${t}))`, cloud: (t: string) => `)${t}(`, bang: (t: string) => `))${t}((`, hexagon: (t: string) => `{{${t}}}` }
+  test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
+    const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
+    const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
+    const svg = renderMermaidSVG(source)
+    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+    type P = { x: number; y: number }
+    const ring = (n: number, at: (t: number) => P) => Array.from({ length: n }, (_, k) => at((2 * Math.PI * k) / n))
+    // Each piece: a point-inside test for its grown region and samples of that region's edge.
+    const piece = (tag: string) => {
+      const grow = tag.includes('stroke-width') && !/stroke="none"/.test(tag) && / stroke="/.test(tag) ? num(tag, 'stroke-width') / 2 : 0
+      if (tag.startsWith('<circle') || tag.startsWith('<ellipse')) {
+        const cx = num(tag, 'cx'), cy = num(tag, 'cy'), rx = tag.startsWith('<circle') ? num(tag, 'r') : num(tag, 'rx'), ry = tag.startsWith('<circle') ? rx : num(tag, 'ry')
+        const edge = ring(720, t => {
+          const nx = Math.cos(t) / rx, ny = Math.sin(t) / ry, n = Math.hypot(nx, ny)
+          return { x: cx + rx * Math.cos(t) + (grow * nx) / n, y: cy + ry * Math.sin(t) + (grow * ny) / n }
+        })
+        return { edge, inside: (p: P, shrink = 0) => ((p.x - cx) / (rx + grow - shrink)) ** 2 + ((p.y - cy) / (ry + grow - shrink)) ** 2 <= 1 }
+      }
+      const corners = tag.startsWith('<rect')
+        ? [[num(tag, 'x'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y') + num(tag, 'height')], [num(tag, 'x'), num(tag, 'y') + num(tag, 'height')]].map(([x, y]) => ({ x: x!, y: y! }))
+        : tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => ({ x: Number(pair.split(',')[0]), y: Number(pair.split(',')[1]) }))
+      // A rect's rounded corners are cut back by its radius, to their arcs.
+      const radius = tag.startsWith('<rect') ? num(tag, 'rx') || 0 : 0
+      const centreLine = corners.flatMap((a, i) => {
+        const b = corners[(i + 1) % corners.length]!, length = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / length, uy = (b.y - a.y) / length
+        const straight = Array.from({ length: Math.ceil(length - 2 * radius) * 4 + 1 }, (_, k) => ({ x: a.x + ux * (radius + k / 4), y: a.y + uy * (radius + k / 4) }))
+        const c = { x: b.x - ux * radius - uy * radius, y: b.y - uy * radius + ux * radius }
+        const start = Math.atan2(-ux, uy)
+        return [...straight, ...(radius ? Array.from({ length: 90 }, (_, k) => ({ x: c.x + radius * Math.cos(start + (k / 90) * (Math.PI / 2)), y: c.y + radius * Math.sin(start + (k / 90) * (Math.PI / 2)) })) : [])]
+      })
+      const inPolygon = (p: P) => {
+        let odd = false
+        for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) if ((corners[i]!.y > p.y) !== (corners[j]!.y > p.y) && p.x < ((corners[j]!.x - corners[i]!.x) * (p.y - corners[i]!.y)) / (corners[j]!.y - corners[i]!.y) + corners[i]!.x) odd = !odd
+        return odd
+      }
+      const nearLine = (p: P, reach: number) => centreLine.some(q => Math.hypot(p.x - q.x, p.y - q.y) <= reach)
+      const inside = (p: P, shrink = 0) => (inPolygon(p) && (radius === 0 || !cutCorner(p))) || nearLine(p, grow - shrink)
+      const cutCorner = (p: P) => corners.some((corner, i) => {
+        const prev = corners[(i + corners.length - 1) % corners.length]!, next = corners[(i + 1) % corners.length]!
+        const toward = (q: P) => ({ x: (q.x - corner.x) / Math.hypot(q.x - corner.x, q.y - corner.y), y: (q.y - corner.y) / Math.hypot(q.x - corner.x, q.y - corner.y) })
+        const u = toward(prev), v = toward(next), du = (p.x - corner.x) * u.x + (p.y - corner.y) * u.y, dv = (p.x - corner.x) * v.x + (p.y - corner.y) * v.y
+        return du < radius && dv < radius && Math.hypot(du - radius, dv - radius) > radius
+      })
+      // Grown outward: each centre-line sample pushed `grow` away from the inside.
+      const edge = grow === 0 ? centreLine : centreLine.flatMap(q => ring(8, t => ({ x: q.x + grow * Math.cos(t), y: q.y + grow * Math.sin(t) }))).filter(p => !inPolygon(p) || (radius > 0 && cutCorner(p)))
+      return { edge, inside }
+    }
+    const nodes = new Map<string, { inside: (p: P) => boolean; edge: P[]; pieces: number }>()
+    const findings: string[] = []
+    // Each node's markup runs to the next node (an icon nests its own group).
+    for (const [, id, body] of svg.matchAll(/<g class="mindmap-node[^"]*" data-id="([^"]+)"[^>]*>([\s\S]*?)(?=<g class="mindmap-node|<\/svg>)/g)) {
+      const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+      const pieces = tags.slice(0, tags.findIndex(tag => !/^<(?:circle|ellipse|rect|polygon)\b/.test(tag))).map(piece)
+      const inside = (p: P) => pieces.some(item => item.inside(p))
+      // The outline: piece edges not inside another piece.
+      const edge = pieces.flatMap((item, i) => item.edge.filter(p => !pieces.some((other, j) => j !== i && other.inside(p, 0.3))))
+      nodes.set(id!, { inside, edge, pieces: pieces.length })
+      if (id === 'root') continue
+      // The label's glyph band: each line its fitted width, from 0.8em above its baseline to 0.25em below.
+      const text = tags.find(tag => tag.startsWith('<text'))!, size = num(text, 'font-size'), x = num(text, 'x')
+      let baseline = num(text, 'y') + (num(text, 'dy') || 0)
+      const lines = tags.filter(tag => tag.startsWith('<tspan')).map(tag => ({ width: num(tag, 'textLength'), dy: num(tag, 'dy') }))
+      const boxes = (lines.length ? lines : [{ width: num(text, 'textLength'), dy: 0 }]).map(line => {
+        baseline += line.dy || 0
+        return { x0: x - line.width / 2, x1: x + line.width / 2, y0: baseline - 0.8 * size, y1: baseline + 0.25 * size }
+      })
+      const samples = boxes.flatMap(b => [...Array.from({ length: 41 }, (_, k) => [{ x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y0 }, { x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y1 }]).flat(), ...Array.from({ length: 9 }, (_, k) => [{ x: b.x0, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }, { x: b.x1, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }]).flat()])
+      const outside = samples.filter(p => !inside(p)).length
+      const gap = Math.min(...samples.map(p => Math.min(...edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))))
+      if (outside || gap < 3.5) findings.push(`${id}: label ${outside ? `${outside} samples outside its outline` : `${gap.toFixed(2)}px from its outline`}`)
+    }
+    for (const [, d, from, to] of svg.matchAll(/<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"/g)) {
+      const values = d!.match(/-?[\d.]+/g)!.map(Number)
+      for (const [id, p] of [[from!, { x: values[0]!, y: values[1]! }], [to!, { x: values.at(-2)!, y: values.at(-1)! }]] as const) {
+        const node = nodes.get(id)!, depth = Math.min(...node.edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))
+        // In the outline's ink: inside its outer edge and within its 1.5px stroke.
+        if (!node.inside(p) || depth > 1.75) findings.push(`${from}->${to}: ends ${node.inside(p) ? `${depth.toFixed(2)}px inside` : 'outside'} ${id}'s outline`)
+      }
+    }
+    if (shape === 'cloud') {
+      // A cloud's outline is scalloped: a ring of lobes, each bulging out
+      // between the dips where it meets its neighbours, so it is not convex.
+      for (const [id, node] of nodes) {
+        if (id === 'root') continue
+        const xs = node.edge.map(p => p.x), ys = node.edge.map(p => p.y), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2
+        const angle = (p: P) => Math.atan2(p.y - cy, p.x - cx)
+        // Outline distance from the centre at 360 bearings; count its dips.
+        const reach = Array.from({ length: 360 }, (_, k) => Math.max(0, ...node.edge.filter(p => Math.abs(((angle(p) - (k * Math.PI) / 180 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < Math.PI / 360).map(p => Math.hypot(p.x - cx, p.y - cy) / Math.hypot((Math.max(...xs) - cx) * Math.cos(angle(p)), (Math.max(...ys) - cy) * Math.sin(angle(p))))))
+        const dips = reach.filter((value, k) => value > 0 && value < reach[(k + 359) % 360]! && value <= reach[(k + 1) % 360]! && value < Math.max(...Array.from({ length: 21 }, (_, j) => reach[(k + j + 350) % 360]!)) - 0.02).length
+        if (dips < 8) findings.push(`${id}: cloud outline has ${dips} dips, not a scalloped ring`)
+      }
+    }
+    expect(findings).toEqual([])
+  })
+
   test('supports typed tree edits with cycle and duplicate guards', () => {
     const parsed = parseMermaid('mindmap\n  root\n    Alpha\n    Beta')
     expect(parsed.ok).toBe(true)

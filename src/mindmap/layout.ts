@@ -3,7 +3,7 @@ import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import type { MindmapDiagram, MindmapNode, PositionedMindmapDiagram, PositionedMindmapEdge, PositionedMindmapNode } from './types.ts'
 import { diagramTitleBand, positionDiagramTitle } from '../styles.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import { mindmapHorizontalBoundaryX } from './geometry.ts'
+import { mindmapHorizontalBoundaryX, mindmapOutlineHolds } from './geometry.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 
 export interface MindmapLayoutOptions {
@@ -18,6 +18,9 @@ export interface MindmapLayoutOptions {
 
 const FONT_SIZE = 13
 const FONT_WEIGHT = 500
+/** Least room between a label and the outline of a circle, burst or cloud:
+ * the outline's half stroke and a gap. */
+const OUTLINE_LABEL_CLEARANCE = 4
 
 export function layoutMindmap(diagram: MindmapDiagram, options: MindmapLayoutOptions = {}): PositionedMindmapDiagram {
   const padding = finite(options.padding, 32)
@@ -41,6 +44,16 @@ function measureNodes(root: MindmapNode, maxNodeWidth: number, style: MindmapLay
     let height = Math.max(34, metrics.height + 18 + (node.icon ? 14 : 0))
     if (node.shape === 'circle') width = height = Math.max(width, height, 54)
     if (node.shape === 'bang' || node.shape === 'cloud') { width += 18; height += 10 }
+    // A circle, burst or cloud grows about its centre until its painted
+    // outline holds the label (drawn 5px lower under an icon) with
+    // OUTLINE_LABEL_CLEARANCE to spare.
+    const labelBox = (w: number, h: number) => ({ x0: (w - metrics.width) / 2, y0: (h - metrics.height) / 2 + (node.icon ? 5 : 0), x1: (w + metrics.width) / 2, y1: (h + metrics.height) / 2 + (node.icon ? 5 : 0) })
+    for (let scale = 1, w = width, h = height; scale <= 4; scale += 0.02, w = width * scale, h = height * scale) {
+      if (!mindmapOutlineHolds(node.shape, { x: 0, y: 0, width: w, height: h }, labelBox(w, h), OUTLINE_LABEL_CLEARANCE)) continue
+      width = w
+      height = h
+      break
+    }
     entries.set(node.id, {
       id: node.id, label, labelBlock,
       iconFallbackBlock: node.icon && !resolveMindmapIcon(node.icon) ? preparePixelText(iconFallbackToken(node.icon), { fontSize: 9, fontWeight: 400 }) : undefined,
