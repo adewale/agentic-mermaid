@@ -1,16 +1,17 @@
 // ============================================================================
-// XY Chart — shared color palette
+// Series colors — monochromatic shades of the theme accent
 //
-// Generates monochromatic shades from the theme accent color.
 // Series 0 = accent (or blue fallback). Series 1+ are darker/lighter
 // shades of the same hue with subtle hue drift to stay in the same
 // color family (like navy ↔ cyan from blue).
 //
-// Used by both the SVG and ASCII renderers.
+// Used by the chart families (xychart, pie, journey), the categorical
+// palette, and both the SVG and ASCII renderers.
 // ============================================================================
 
+import { parseHex, toHex, mixHex, isSixDigitHex } from './color-math.ts'
+
 /** Default accent for charts when the theme doesn't provide one. */
-import { parseHex, toHex, mixHex, isSixDigitHex } from '../shared/color-math.ts'
 export const CHART_ACCENT_FALLBACK = '#3b82f6' // blue-500
 
 // ---------------------------------------------------------------------------

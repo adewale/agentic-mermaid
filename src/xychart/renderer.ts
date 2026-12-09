@@ -6,7 +6,7 @@ import { TEXT_BASELINE_SHIFT, applyTextTransform, estimateTextWidth, STROKE_WIDT
 import type { RenderStyleDefaults } from '../styles.ts'
 import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE, XY_DOT_RADIUS, XY_STYLE_DEFAULTS } from './layout.ts'
 import { escapeXml } from '../multiline-utils.ts'
-import { CHART_ACCENT_FALLBACK } from './colors.ts'
+import { CHART_ACCENT_FALLBACK } from '../shared/series-colors.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { contrastTextColor } from '../color-resolver.ts'
 import { toHex, tryParseCssColor } from '../shared/color-math.ts'

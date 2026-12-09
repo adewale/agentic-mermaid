@@ -24,7 +24,7 @@ import {
   type AsciiRenderOptions,
 } from './ascii/index.ts'
 import { STYLE_COLOR_TOKEN_DESCRIPTORS, knownStyles, knownStyleDescriptors, getStyle } from './scene/style-registry.ts'
-import { getSeriesColor, CHART_ACCENT_FALLBACK } from './xychart/colors.ts'
+import { getSeriesColor, CHART_ACCENT_FALLBACK } from './shared/series-colors.ts'
 import { renderMermaidPNGInBrowserWithReceipt } from './browser-png.ts'
 import { resolveEditorRenderOptions } from './editor-render-options.ts'
 

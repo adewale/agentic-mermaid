@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { pieSliceColors } from '../pie/palette.ts'
-import { getSeriesColor } from '../xychart/colors.ts'
+import { getSeriesColor } from '../shared/series-colors.ts'
 import { mixHex, toHex, tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
 import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
 
