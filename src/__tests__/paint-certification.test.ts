@@ -1091,6 +1091,10 @@ test('shaft checking distinguishes proved straight crossings, uncertain curves a
   expect(certifyScenePaint(scene([path, surface()])).issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', id: 'route', by: 'cover' }))
   const curved = marks.connector({ ...fields, geometry: { kind: 'path', d: 'M5 5 C5 75 95 75 95 5', points: [{ x: 5, y: 5 }, { x: 50, y: 57.5 }, { x: 95, y: 5 }] } })
   expect(certifyScenePaint(scene([curved, surface()]))).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'route' })] })
+  // Its first control point lies inside the card, but the curve itself stays
+  // at x >= 93.15 beside the card's right side at x=90.
+  const beside = marks.connector({ ...fields, geometry: { kind: 'path', d: 'M95 0 C85 20 120 60 95 100', points: [{ x: 95, y: 0 }, { x: 95, y: 100 }] } })
+  expect(certifyScenePaint(scene([beside, surface()])).status).toBe('passed')
   const detour = marks.connector({ ...fields, geometry: { kind: 'polyline', points: [{ x: 5, y: 5 }, { x: 95, y: 5 }, { x: 95, y: 75 }] } })
   expect(certifyScenePaint(scene([detour, surface()])).status).toBe('passed')
   expect(certifyScenePaint(scene([straight, surface('rgba(255,255,255,0.5)')])).status).toBe('passed')

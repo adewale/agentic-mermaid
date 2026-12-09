@@ -150,6 +150,38 @@ function separatedStraightStroke(
   return true
 }
 
+/** Whether a cubic stroke paints apart from a surface rectangle. As for a
+ * straight stroke, caps and joins stay within `extent` of the segment's two
+ * ends and the body within half the width of the curve. A Bézier lies inside
+ * its control hull, so the body is apart when every piece of a bounded
+ * halving has a hull box that, grown by half the width, misses the surface.
+ * The same translation-only and known-cap/join conditions apply. */
+function separatedCubicStroke(
+  cubic: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint], surface: Rectangle,
+  stroke: DirectConnectorPaintSource['stroke'], width: number, extent: number,
+  matrix: readonly number[], work: () => boolean,
+): boolean {
+  if (!work() || !matrix.every(Number.isFinite) || matrix[0] !== 1 || matrix[1] !== 0 || matrix[2] !== 0 || matrix[3] !== 1
+    || stroke.nonScaling || !['butt', 'round', 'square'].includes(stroke.lineCap ?? 'butt')
+    || !['miter', 'round', 'bevel'].includes(stroke.lineJoin ?? 'miter') || !Number.isFinite(width) || width <= 0
+    || !Number.isFinite(extent) || extent < width / 2 || !cubic.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return false
+  const half = width / 2
+  for (const point of [cubic[0], cubic[3]]) {
+    if (!work() || overlaps(rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent), surface)) return false
+  }
+  const apart = (piece: readonly ScenePoint[], depth: number): boolean => {
+    if (!work()) return false
+    const xs = piece.map(point => point.x), ys = piece.map(point => point.y)
+    if (!overlaps(rectangleFromEdges(Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half), surface)) return true
+    if (depth === 0) return false
+    const mid = (a: ScenePoint, b: ScenePoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+    const [p0, p1, p2, p3] = piece as [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
+    const a = mid(p0, p1), b = mid(p1, p2), c = mid(p2, p3), d = mid(a, b), e = mid(b, c), f = mid(d, e)
+    return apart([p0, a, d, f], depth - 1) && apart([f, e, c, p3], depth - 1)
+  }
+  return apart(cubic, 6)
+}
+
 function possibleShapeFill(piece: Geometry, paint: MarkPaint): boolean {
   const opacity = sceneGroupOpacity(paint.opacity), fillOpacity = sceneGroupOpacity(paint.fillOpacity)
   const knownFill = paint.fill ? tryParseCssColor(paint.fill) : null
@@ -1246,6 +1278,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         ? expandSceneBounds(transformedBounds(part.bounds, transform)!, extent)
         : transformedBounds(expandSceneBounds(part.bounds, extent), transform)!
       const line = part.line?.map(point => transformPoint(point, matrix)) as [ScenePoint, ScenePoint] | undefined
+      const cubic = part.cubic?.map(point => transformPoint(point, matrix)) as [ScenePoint, ScenePoint, ScenePoint, ScenePoint] | undefined
       const walk = (branch: Tree | undefined): void => {
         if (exhausted || !work() || !branch || !overlaps(branch.bounds, bounds)) return
         if (!branch.leaves) { walk(branch.left); walk(branch.right); return }
@@ -1259,6 +1292,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
           const relation = endpointRelation(node, surface.primitive.owner)
           if (relation === 'attached') continue
           if (knownStroke && line && separatedStraightStroke(line, surface.bounds, node.stroke, width, extent, matrix, work)) continue
+          if (knownStroke && cubic && separatedCubicStroke(cubic, surface.bounds, node.stroke, width, extent, matrix, work)) continue
           if (exactInk && relation === 'unrelated' && line && surface.interiors?.some(interior => work() && lineCrossesInterior(line, interior))) issue({ code: 'CONNECTOR_CARD_CROSSING', id: primitive.id, by: surface.primitive.id, message: `Final connector shaft crosses opaque artwork owned by unrelated ${noteCore ? 'note' : 'card'} ${surface.primitive.owner.id}` }, true)
           else potentialOcclusion(primitive.id, surface.primitive.id, noteCore ? 'Final connector envelope intersects unrelated filled note artwork; actual route/note crossing is unverified' : 'Final connector envelope intersects unrelated filled card artwork; actual route/card crossing is unverified')
         }
