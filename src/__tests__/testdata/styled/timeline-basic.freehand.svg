@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="731.072" height="335.8" viewBox="0 0 731.072 335.8" style="--bg:#fbfaf7;--fg:#16161a;--line:#1d1d22;--accent:#1d1d22;--border:#1d1d22;--font:Architects Daughter;background:#fbfaf7" aria-labelledby="tl-lnfrja-title" role="img" class="am-0v1an400vun96p">
+<svg xmlns="http://www.w3.org/2000/svg" width="731.072" height="335.8" viewBox="0 0 731.072 335.8" style="--bg:#fbfaf7;--fg:#16161a;--line:#1d1d22;--accent:#1d1d22;--border:#1d1d22;--font:Architects Daughter;background:#fbfaf7" aria-labelledby="tl-lnfrja-title" role="img" class="am-0485lze1jvezpt">
 <style>
-  svg.am-0v1an400vun96p { font-family: var(--font, 'Architects Daughter'), system-ui, sans-serif; }
-  svg.am-0v1an400vun96p {
+  svg.am-0485lze1jvezpt { font-family: var(--font, 'Architects Daughter'), system-ui, sans-serif; }
+  svg.am-0485lze1jvezpt {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #16161a;
     --_text-sec:      #48484b;
@@ -33,7 +33,7 @@
   <path d="M380.81 76.5 C496.61 74.13, 613.75 74.17, 699.95 74.17 M699.84 75.19 C699.06 84.05, 699.5 95.72, 699.5 108.05 M698.47 109.21 C628.89 108.24, 556.24 108.55, 381.8 109.78 M382.4 110.74 C380.6 98.01, 380.52 88.27, 380.54 74.66" fill="none" stroke="#1d1d22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
   <text paint-order="stroke" stroke="#fbfaf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="392.832" y="92.2" class="timeline-section-label" data-literal-text="true" text-anchor="start" font-size="12" font-weight="600" fill="#16161a" data-prepared-text="true" dy="4.2" textLength="42.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Growth</text>
 </g>
-<line class="timeline-rail" x1="114" y1="180.6" x2="615.952" y2="180.6" stroke="#1d1d22" stroke-width="1.5" stroke-linecap="round" />
+<path class="timeline-rail" d="M122 180.6 L260.416 180.6 M276.416 180.6 L454.832 180.6 M470.832 180.6 L607.952 180.6" stroke="#1d1d22" stroke-width="1.5" stroke-linecap="round" />
 <g class="timeline-period" data-id="period-0" data-label="2002" data-section="Early" data-family="0" data-role="period">
   <path d="M113.3 189.18 C113.6 192.9, 114.04 195.15, 113.59 198.06" fill="none" stroke="#1d1d22" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 4" data-id="period-stem:period-0" data-role="period" />
   <rect style="stroke:none" class="timeline-period-pill" x="78" y="123" width="72" height="35.6" rx="0" ry="0" fill="#ebebe8" stroke="#cfcecc" stroke-width="1" data-id="period-pill:period-0" data-role="period" />

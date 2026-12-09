@@ -140,11 +140,21 @@ describe('vertical (TD) timeline layout invariants', () => {
       const d = positionResolvedFamily('timeline', resolveRenderRequestForExecution(source, options, 'svg')).positioned as PositionedTimelineDiagram
       const runs = railRuns(renderMermaidSVG(source, options))
       const periods = d.sections.flatMap(section => section.periods)
-      expect(runs[0]!.y1).toBeCloseTo(periods[0]!.markerY, 1)
-      expect(runs.at(-1)!.y2).toBeCloseTo(periods.at(-1)!.markerY, 1)
-      expect(runs.length).toBe(d.sections.length)
+      // The rail runs from ring to ring: a marker's ring (radius 8) lies across
+      // it, so the rail is not drawn inside it.
+      const ring = 8
+      expect(runs[0]!.y1).toBeCloseTo(periods[0]!.markerY + ring, 1)
+      expect(runs.at(-1)!.y2).toBeCloseTo(periods.at(-1)!.markerY - ring, 1)
       for (const section of d.sections) for (const run of runs) {
         expect(run.y2 <= section.y + 0.05 || run.y1 >= section.y + section.headerHeight - 0.05, `${style ?? 'default'}: rail run ${run.y1}..${run.y2} crosses header ${section.label}`).toBe(true)
+      }
+      for (const period of periods) for (const run of runs) {
+        expect(run.y2 <= period.markerY - ring + 0.05 || run.y1 >= period.markerY + ring - 0.05, `${style ?? 'default'}: rail run ${run.y1}..${run.y2} enters marker ${period.label}`).toBe(true)
+      }
+      // Within a section, consecutive markers stay joined.
+      for (const section of d.sections) for (let i = 1; i < section.periods.length; i++) {
+        const [a, b] = [section.periods[i - 1]!, section.periods[i]!]
+        expect(runs.some(run => Math.abs(run.y1 - (a.markerY + ring)) < 0.05 && Math.abs(run.y2 - (b.markerY - ring)) < 0.05), `${style ?? 'default'}: ${a.label} → ${b.label}`).toBe(true)
       }
     }
   })

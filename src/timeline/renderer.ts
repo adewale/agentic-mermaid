@@ -142,12 +142,12 @@ export function lowerTimelineDrawing<T>(
   }
 
   // The rail segment is horizontal in LR (y1 === y2) and vertical in TD
-  // (x1 === x2) — the crisp emits the positioned endpoints either way, as
-  // runs between the section header bands where TD interrupts it.
+  // (x1 === x2), drawn as the runs between the markers and section header
+  // bands that lie across it.
   parts.push(marks.shape({
     id: 'rail',
     role: 'rail',
-    geometry: railGeometry(diagram.rail),
+    geometry: railGeometry(diagram.rail, diagram.sections.flatMap(section => section.periods)),
     paint: paints.rail,
     attributes: { className: 'timeline-rail' },
   }))
@@ -184,15 +184,29 @@ export function lowerTimelineDrawing<T>(
   return { family: 'timeline', width: diagram.width, height: diagram.height, colors, transparent, parts }
 }
 
-function railGeometry(rail: TimelineRail) {
-  if (!rail.gaps?.length) return { kind: 'line' as const, x1: rail.x1, y1: rail.y1, x2: rail.x2, y2: rail.y2 }
+/** The rail's visible runs. It is not drawn where something lies across it:
+ *  a TD section header band, or a period marker, whose ring hides the rail
+ *  only while its fill is opaque. Sketch looks hatch or glaze that fill, so the
+ *  hidden run is left out rather than painted over. */
+function railGeometry(rail: TimelineRail, periods: readonly PositionedTimelinePeriod[]) {
+  const vertical = rail.x1 === rail.x2
+  const [start, end] = vertical ? [rail.y1, rail.y2] : [rail.x1, rail.x2]
+  const hidden = [
+    ...(rail.gaps ?? []),
+    ...periods.map(period => {
+      const center = vertical ? period.markerY : period.markerX
+      return { start: center - TL.markerOuterRadius, end: center + TL.markerOuterRadius }
+    }),
+  ].sort((a, b) => a.start - b.start)
   const n = formatSvgNumber, runs: string[] = []
-  let from = rail.y1
-  for (const gap of rail.gaps) {
-    runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(gap.start)}`)
-    from = gap.end
+  const point = (main: number) => vertical ? `${n(rail.x1)} ${n(main)}` : `${n(main)} ${n(rail.y1)}`
+  let from = start
+  for (const gap of hidden) {
+    if (gap.start > from) runs.push(`M${point(from)} L${point(Math.min(gap.start, end))}`)
+    from = Math.max(from, gap.end)
+    if (from >= end) break
   }
-  runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(rail.y2)}`)
+  if (from < end) runs.push(`M${point(from)} L${point(end)}`)
   return { kind: 'path' as const, d: runs.join(' ') }
 }
 
