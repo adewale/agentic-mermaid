@@ -23,7 +23,7 @@ export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions =
       const icon = node.icon ? preparePixelText(`[${node.icon}]`, { fontSize: Math.min(10, style.nodeLabelFontSize), fontWeight: style.nodeLabelFontWeight, display: 'literal' }) : undefined
       nodeSizes.set(node.id, { width: Math.max(70, block.width + style.nodePaddingX * 2, (icon?.width ?? 0) + style.nodePaddingX * 2), height: block.height + (icon ? 76 : 60) + style.nodePaddingY * 2 })
     } else if (node.shape === 'ellipse') {
-      graph.nodes.get(node.id)!.shape = 'rectangle'
+      graph.nodes.get(node.id)!.shape = 'ellipse'
       nodeSizes.set(node.id, { width: Math.max(80, block.width * 1.5 + style.nodePaddingX * 2), height: Math.max(48, block.height * 1.5 + style.nodePaddingY * 2) })
     }
   }
