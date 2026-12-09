@@ -169,7 +169,18 @@ trimmed to its first usable boundary crossing, retaining the existing exterior
 subpath and then reallocating physical ports. This does not erase an exterior
 excursion, re-anchor an outside stale endpoint, or remove a self-loop return.
 Unrepaired inward or tangent shafts fail the hard `endpointApproaches` metric;
-conservative envelopes retain their explicitly weaker policy. Feedback
+conservative envelopes retain their explicitly weaker policy. An end that
+draws a marker on a curved outline (ellipse, circle, stadium end, cylinder
+cap) must also arrive within `MAX_ARRIVAL_ANGLE` (40°) of the painted normal,
+so the arrowhead meets the curve rather than lying along a flank; bare ends
+keep the outward-only rule. `isOutwardShapeApproach` owns this test and every
+consumer reaches it through `invalidEndpointApproaches`. The post-freeze
+`repairInwardEndpointApproaches` moves a failing end to its own side, a
+cardinal port, or a seat a slot pitch along a face, and keeps a seat only when
+it lands apart from (or merged with) the node's other ends and adds no
+crossing, no shared or touching run, no run under a group title and no other
+caption conflict. Where no seat passes, the end keeps its flank seat: a wide
+ellipse's flank seats about one arrival within the angle. Feedback
 tightening also proves both proposed terminal approaches before it can remove a
 valid exterior stub. These are local contact proofs, not proofs that the rest
 of an edge never re-enters either incident node.

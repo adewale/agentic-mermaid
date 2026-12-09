@@ -166,7 +166,11 @@ export function invalidEndpointApproaches(edge: PositionedEdge, source?: Positio
     const dx = adjacent.x - end.x,
       dy = adjacent.y - end.y
     if (Math.abs(dx) > EPS && Math.abs(dy) > EPS) continue // the diagonal metric owns this case
-    if (!isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE)) invalid++
+    // A marked end meets a curve within the arrival angle. A self-loop's two
+    // ends stand a loop apart on one face, which a small symbol's curve
+    // cannot hold within it; its owner (route-self-loops) keeps the outward rule.
+    const marked = edge.source !== edge.target && (start ? edge.hasArrowStart : edge.hasArrowEnd)
+    if (!isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE, marked)) invalid++
   }
   return invalid
 }

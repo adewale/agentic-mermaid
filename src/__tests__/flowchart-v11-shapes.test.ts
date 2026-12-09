@@ -33,6 +33,7 @@ import { shapeOutline } from '../shape-outline.ts'
 import { sourceEmissionPort } from '../layout/passes/shared.ts'
 import { alignPortLaneCandidate } from '../layout/passes/port-lanes.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 
 function parseAgent(source: string) {
   const parsed = parseMermaid(source)
@@ -718,4 +719,117 @@ describe('v11 shapes — SVG + ops', () => {
     expect(node.semanticShape).toBe('sl-rect')
     expect(serializeMermaid(shaped.value)).toContain('A@{ shape: manual-input, label: "X" }')
   })
+})
+
+describe('v11 shapes — arrivals on curved faces', () => {
+  // An arrowhead meets a curved face within 40 degrees of its outward normal;
+  // past that it lies along the curve (a wide ellipse's flank). The normal is
+  // read from the painted outline, not from the routing boundary.
+  const MAX_DEGREES = 40
+  type Point = { x: number; y: number }
+  type Geometry = ReturnType<typeof shapeOutline>['geometry']
+  /** Distance from `p` and normal (up to sign) of each piece of the painted
+   * outline; the nearest piece owns the contact. */
+  const pieces = (geometry: Geometry, p: Point): Array<{ gap: number; normal: Point }> => {
+    const ellipse = (cx: number, cy: number, rx: number, ry: number) => {
+      const t = Math.atan2((p.y - cy) / ry, (p.x - cx) / rx), on = { x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) }
+      return { gap: Math.hypot(p.x - on.x, p.y - on.y), normal: { x: Math.cos(t) / rx, y: Math.sin(t) / ry } }
+    }
+    if (geometry.kind === 'circle') return [ellipse(geometry.cx, geometry.cy, geometry.r, geometry.r)]
+    if (geometry.kind === 'ellipse') return [ellipse(geometry.cx, geometry.cy, geometry.rx, geometry.ry)]
+    if (geometry.kind === 'line') {
+      const vertical = Math.abs(geometry.x1 - geometry.x2) < 1e-6
+      return [{ gap: vertical ? Math.abs(p.x - geometry.x1) : Math.abs(p.y - geometry.y1), normal: vertical ? { x: 1, y: 0 } : { x: 0, y: 1 } }]
+    }
+    if (geometry.kind === 'compound') return geometry.children.flatMap(child => pieces(child, p))
+    if (geometry.kind !== 'rect') return []
+    const { x, y, width, height } = geometry
+    const rx = Math.min(geometry.rx ?? 0, width / 2), ry = Math.min(geometry.ry ?? 0, height / 2)
+    if (rx && ry && (p.x < x + rx || p.x > x + width - rx) && (p.y < y + ry || p.y > y + height - ry))
+      return [ellipse(Math.max(x + rx, Math.min(x + width - rx, p.x)), Math.max(y + ry, Math.min(y + height - ry, p.y)), rx, ry)]
+    return [
+      { gap: Math.abs(p.x - x), normal: { x: 1, y: 0 } }, { gap: Math.abs(p.x - x - width), normal: { x: 1, y: 0 } },
+      { gap: Math.abs(p.y - y), normal: { x: 0, y: 1 } }, { gap: Math.abs(p.y - y - height), normal: { x: 0, y: 1 } },
+    ]
+  }
+  const SHAPES: Record<string, string> = {
+    circle: 'B((Stored data))',
+    'double circle': 'B(((Stored data)))',
+    'wide ellipse': 'B(-A very long stored data label-)',
+    stadium: 'B([A long stored data label])',
+    cylinder: 'B[(A long stored data label)]',
+  }
+  const ARROWS = ['-->', '-.->', '==>', '-->']
+
+  it('every arrival meets a curved face near its normal, on the outline, and apart from or merged with its neighbours', () => {
+    const failures: string[] = []
+    for (const [name, target] of Object.entries(SHAPES)) for (const direction of ['TD', 'BT', 'LR', 'RL']) for (let count = 1; count <= 4; count++) {
+      // A wide ellipse's flank seats about one arrival within the angle. Of
+      // four unlike arrivals stacked beside it, the middle ones reach the
+      // top or bottom face only across another route, and the repair adds
+      // no crossing: that arrival keeps its flank seat.
+      if (name === 'wide ellipse' && count === 4 && (direction === 'LR' || direction === 'RL')) continue
+      const lines = [`flowchart ${direction}`, `  ${target}`]
+      for (let i = 0; i < count; i++) lines.push(`  S${i}[Source number ${i}] ${ARROWS[i]} B`)
+      const chart = layoutGraphSync(parseGraph(lines.join('\n')))
+      const node = chart.nodes.find(candidate => candidate.id === 'B')!
+      const outline = shapeOutline(node, { fill: '#fff', stroke: '#000', strokeWidth: '1' }).geometry
+      const tips: Point[] = []
+      for (const edge of chart.edges) {
+        const end = edge.points.at(-1)!, before = edge.points.at(-2)!
+        const owner = pieces(outline, end).sort((a, b) => a.gap - b.gap)[0]!
+        const at = `${name} ${direction} ×${count} ${edge.source}`
+        if (owner.gap > 1.25) failures.push(`${at}: ${owner.gap.toFixed(1)}px from the outline`)
+        const shaft = { x: before.x - end.x, y: before.y - end.y }
+        const cos = Math.abs(owner.normal.x * shaft.x + owner.normal.y * shaft.y) / Math.hypot(owner.normal.x, owner.normal.y) / Math.hypot(shaft.x, shaft.y)
+        const degrees = Math.acos(Math.min(1, cos)) * 180 / Math.PI
+        if (degrees > MAX_DEGREES) failures.push(`${at}: ${degrees.toFixed(1)}° from the normal`)
+        tips.push(end)
+      }
+      // A default arrowhead is 5px across: two either share one tip or stand
+      // clear of each other with a pixel between.
+      for (let i = 0; i < tips.length; i++) for (let j = i + 1; j < tips.length; j++) {
+        const gap = Math.hypot(tips[i]!.x - tips[j]!.x, tips[i]!.y - tips[j]!.y)
+        if (gap > 1e-6 && gap < 6) failures.push(`${name} ${direction} ×${count}: arrowheads ${gap.toFixed(1)}px apart`)
+      }
+    }
+    expect(failures).toEqual([])
+  }, 120_000)
+
+  // Moving an end to meet the rule redraws its route: every caption must
+  // still sit on its own route, never beside a run another repair took.
+  it('every caption touches its own route when labelled arrivals and replies meet circles', () => {
+    const style = resolveRenderStyle()
+    const failures: string[] = []
+    const sources: Array<[string, string]> = []
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) for (let count = 1; count <= 4; count++) for (const target of ['B((Hub service))', 'B(-A wide hub service-)']) {
+      const lines = [`flowchart ${direction}`, `  ${target}`, '  C((Peer))', '  B -->|to peer| C', '  C -->|reply| B']
+      for (let i = 0; i < count; i++) lines.push(`  S${i}((Source ${i})) -->|${i}. request number ${i}| B`, `  B -->|${i}. answer| S${i}`)
+      sources.push([`${direction} ×${count} ${target.slice(0, 3)}`, lines.join('\n')])
+    }
+    // Reduced from mermaid-rs-renderer#29: a repaired route drawn through
+    // another edge's caption seat left that caption to settle beside its run.
+    sources.push(['rs-29', ['flowchart LR', 'LocalDB[(Database File)]', 'User[User]', 'Baldr((Baldr API))',
+      'Forseti --> |1. Prompt to authorise sync| User', 'Forseti --> |2. Check connectivity & compatibility| Baldr',
+      'Baldr --> |3. Fetch stored elements for OPAQUE| ServerDB', 'Baldr --> |4. Sends challenge| Forseti', 'Ke1((GenerateKE1 Function))',
+      'Forseti --> |6. Password| Ke1', 'Forseti --> |8. Ke1| Baldr', 'Ke2((GenerateKE2 Function))',
+      'Baldr --> |9. self_identity, self_private_key, self_public_key, client_record, credential_identifier, oprf_seed, ke1| Ke2',
+      'Baldr --> |11. Ke2| Forseti', 'Forseti --> |12. self_identity, server_identity, ke2| Ke3', 'Forseti --> |14. Ke3| Baldr',
+      'ServerFinish((ServerFinish Function))', 'Baldr --> |15. Ke3| ServerFinish', 'ServerFinish --> |16. session_key| Baldr'].join('\n')])
+    for (const [name, source] of sources) {
+      const chart = layoutGraphSync(parseGraph(source))
+      for (const edge of chart.edges) {
+        const pill = edge.label ? labelRectangle(edge, style) : null
+        if (!pill) continue
+        const touches = edge.points.some((point, index) => {
+          if (!index) return false
+          const previous = edge.points[index - 1]!
+          return Math.max(previous.x, point.x) >= pill.x - 1 && Math.min(previous.x, point.x) <= pill.x + pill.width + 1
+            && Math.max(previous.y, point.y) >= pill.y - 1 && Math.min(previous.y, point.y) <= pill.y + pill.height + 1
+        })
+        if (!touches) failures.push(`${name} ${edge.source}->${edge.target} "${edge.label}"`)
+      }
+    }
+    expect(failures).toEqual([])
+  }, 120_000)
 })

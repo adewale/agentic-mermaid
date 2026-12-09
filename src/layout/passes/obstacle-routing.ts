@@ -6,11 +6,14 @@ import { seatCaption, type SeatGraph } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes } from './shared.ts'
-import { invalidEndpointApproaches, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
-import { shapeRoutingProfile } from '../../shape-outline.ts'
+import { invalidEndpointApproaches, PORT_TOLERANCE, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
-import { ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
+import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
+import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
+import { measureLabelConflicts } from '../label-conflicts.ts'
+import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
@@ -563,7 +566,7 @@ const TERMINAL_STUB = 12
  * terminals are repaired, and also tries a halfway jog that keeps the clear
  * point's own arrival axis (the point may be the far endpoint).
  */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE): number {
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges)): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
   const outsideBox = (point: Point, node: PositionedNode): boolean =>
@@ -584,19 +587,60 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       if (!node || invalidEndpointApproaches({ ...edge, points }, start ? node : undefined, start ? undefined : node) === 0) continue
       const oriented = start ? points : points.toReversed()
       const end = oriented[0]!
-      const ports = shapeRoutingProfile(node).sides
+      const profile = shapeRoutingProfile(node), ports = profile.sides
       const own = nearestSide(node, end)
       const candidates: Array<{ port: Point; side: keyof typeof normals }> = [{ port: end, side: own }]
       for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
         const port = ports[side].preferred
         if (!candidates.some(candidate => candidate.port.x === port.x && candidate.port.y === port.y)) candidates.push({ port, side })
       }
+      // When the cardinal ports are taken, a seat a slot pitch or more along
+      // a face, where an end still meets the outline within the approach
+      // rule, nearest the end first.
+      const spread: typeof candidates = []
+      for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
+        const port = ports[side].preferred, across: 'x' | 'y' = side === 'N' || side === 'S' ? 'x' : 'y'
+        for (let step = 1; step <= 4; step++) for (const sign of [-1, 1]) {
+          const seat = pointOnRoutingBoundary(profile.boundary, side, port[across] + sign * step * ARRIVAL_SLOT_PITCH)
+          if (!seat || isOutwardShapeApproach(node, seat, { x: seat.x + normals[side].x * TERMINAL_STUB, y: seat.y + normals[side].y * TERMINAL_STUB }, PORT_TOLERANCE, start ? edge.hasArrowStart : edge.hasArrowEnd) === false) continue
+          if (!candidates.some(candidate => Math.abs(candidate.port.x - seat.x) < 0.5 && Math.abs(candidate.port.y - seat.y) < 0.5)) spread.push({ port: seat, side })
+        }
+      }
+      spread.sort((a, b) => Math.hypot(a.port.x - end.x, a.port.y - end.y) - Math.hypot(b.port.x - end.x, b.port.y - end.y))
+      candidates.push(...spread)
+      const endKind = start ? 'start' as const : 'end' as const
+      const marked = (other: PositionedEdge) => start ? other.hasArrowStart : other.hasArrowEnd
+      // Another end on this node it may not share keeps a slot pitch apart:
+      // two arrowheads (or an arrowhead and a bare end) stay distinct.
+      const landsApart = (seat: Point): boolean => edges.every(other => {
+        if (other === edge || other.style === 'invisible' || other.points.length < 2) return true
+        return [[other.source, other.points[0]!, 'start'], [other.target, other.points.at(-1)!, 'end']].every(([id, point, otherEnd]) => {
+          if (id !== node.id) return true
+          const gap = Math.hypot((point as Point).x - seat.x, (point as Point).y - seat.y)
+          if (gap >= MIN_ARRIVAL_SLOT_PITCH) return true
+          return gap < 0.5 && otherEnd === endKind && (marked(edge) && marked(other) ? terminals.shares(edge, other, endKind) : other.source === edge.source && other.target === edge.target)
+        })
+      })
+      const crossingsOf = (route: Point[]): number => countEdgeCrossings(edges.map(other => other === edge ? { ...other, points: route } : other), new Set([edges.indexOf(edge)]))
+      // A seat is kept only when the rubric finds nothing new against it: no
+      // added crossing, no shared or touching run with another route, no run
+      // under a group's title, and no other caption newly met by the route.
+      const contactsOf = (route: Point[]) => routeContactFindings(edges, edge, route, nodes, groups, style)
+      const before = contactsOf(points), crossingsBefore = crossingsOf(points)
       const others = new Set([start ? edge.target : edge.source])
       let repaired: Point[] | undefined
-      search: for (const { port, side } of candidates) {
+      // The end's own point re-entered square is kept whenever it works;
+      // otherwise every seat is tried and the route with the fewest crossings
+      // wins, a cardinal port before a spread seat.
+      let best: { route: Point[]; crossings: number; length: number } | undefined
+      const cardinal = candidates.length - spread.length
+      const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
+      for (const [index, { port, side }] of candidates.entries()) {
+        if (index === 1 && best) break
+        if (!landsApart(port)) continue
         const normal = normals[side], along: 'x' | 'y' = normal.x === 0 ? 'y' : 'x', cross: 'x' | 'y' = along === 'x' ? 'y' : 'x'
         const sign = normal[along]
-        for (let j = 1; j < oriented.length; j++) {
+        tailSearch: for (let j = 1; j < oriented.length; j++) {
           const beyond = oriented[j]!
           if (!outsideBox(beyond, node)) continue
           const at = (main: number, side_: number): Point => (along === 'x' ? { x: main, y: side_ } : { x: side_, y: main })
@@ -614,11 +658,24 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
             if (nodes.some(other => other.id !== edge.source && other.id !== edge.target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, other)))) continue
             if (!routeClearsTitleBands(route, groups)) continue
             if (invalidEndpointApproaches({ ...edge, points: route }, source, target) >= invalid) continue
-            repaired = route
-            break search
+            // A tail ending at the far endpoint re-draws its arrival too: that
+            // arrival must then meet the approach rule, never trade one bad
+            // end for another (a shaft from inside the far card).
+            const far = start ? target : source, farEnd = trial.at(-1)!, farNext = trial.at(-2)!, oldNext = oriented.at(-2)!
+            if (far && j === oriented.length - 1 && (farNext.x !== oldNext.x || farNext.y !== oldNext.y)
+              && invalidEndpointApproaches({ ...edge, points: [farNext, farEnd] }, undefined, far) > 0) continue
+            // Among cardinal ports, their order (own side first); among spread
+            // seats, the shortest route.
+            const contacts = contactsOf(route)
+            if (contacts.routes > before.routes || contacts.titles > before.titles || contacts.captions > before.captions) continue
+            const crossings = crossingsOf(route), length = index < cardinal ? index : 1e6 + routeLength(route)
+            if (crossings > crossingsBefore) continue
+            if (!best || crossings < best.crossings || crossings === best.crossings && length < best.length - 1e-6) best = { route, crossings, length }
+            break tailSearch
           }
         }
       }
+      repaired = best?.route
       if (!repaired) continue
       points = repaired
       invalid = invalidEndpointApproaches({ ...edge, points }, source, target)
@@ -631,6 +688,31 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     repairs++
   }
   return repairs
+}
+
+/** The rubric's contact findings when `edge` takes `route`: route pairs that
+ * share or touch a run (measureRouteContacts), this route's runs under a
+ * group title (compactnessFindings), and caption conflicts other than this
+ * edge's own caption, which is re-seated after a repair (measureLabelConflicts). */
+function routeContactFindings(edges: readonly PositionedEdge[], edge: PositionedEdge, route: Point[], nodes: readonly PositionedNode[], groups: readonly PositionedGroup[], style: LabelMetricsStyle): { routes: number; titles: number; captions: number } {
+  const staged = edges.map(other => other === edge ? { ...other, points: route, label: undefined, labelPosition: undefined } : other)
+  const contacts = measureRouteContacts(staged.map(other => ({ points: other.points, visible: other.style !== 'invisible', ends: [other.source, other.target] })))
+  const flat: CompactnessGroup[] = []
+  const visit = (group: PositionedGroup, parentId?: string) => {
+    const inside = (node: PositionedNode) => node.x >= group.x && node.y >= group.y && node.x + node.width <= group.x + group.width && node.y + node.height <= group.y + group.height
+    const nested = new Set(group.children.flatMap(child => nodes.filter(node => node.x >= child.x && node.y >= child.y && node.x + node.width <= child.x + child.width && node.y + node.height <= child.y + child.height).map(node => node.id)))
+    flat.push({ id: group.id, x: group.x, y: group.y, w: group.width, h: group.height, parentId, headerHeight: group.headerHeight ?? 0,
+      members: group.nodeIds ?? nodes.filter(node => inside(node) && !nested.has(node.id)).map(node => node.id) })
+    for (const child of group.children) visit(child, group.id)
+  }
+  for (const group of groups) visit(group)
+  const id = `${edges.indexOf(edge)}`
+  const titles = compactnessFindings({
+    nodes: nodes.map(node => ({ id: node.id, x: node.x, y: node.y, w: node.width, h: node.height })),
+    edges: [{ id, from: edge.source, to: edge.target, path: route.map(point => [point.x, point.y] as const) }],
+    groups: flat,
+  }).titleStripRoutes.length
+  return { routes: contacts.overlaps + contacts.touches, titles, captions: measureLabelConflicts({ nodes: [...nodes], edges: staged, groups }, style).total }
 }
 
 const JOG_LEVEL_GAP = 6

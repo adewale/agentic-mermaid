@@ -1,15 +1,25 @@
 import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingBoundary } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
+/** The widest angle, in degrees, between an end's shaft and the outward
+ * normal of a curved outline at its contact. Past it an arrowhead lies along
+ * the curve instead of meeting it (a wide ellipse's flank). */
+export const MAX_ARRIVAL_ANGLE = 40
+
 /** Exact-outline contact must carry an outward shaft, not merely a point on
- * the far side of the node. Envelopes deliberately make no such claim. */
-export function isOutwardShapeApproach(node: PositionedNode, endpoint: Point, adjacent: Point, tolerance = 1e-6): boolean | undefined {
+ * the far side of the node. A `marked` end (one drawing an arrowhead or
+ * other marker) on a curve must also lie within MAX_ARRIVAL_ANGLE of the
+ * outline normal, so its marker meets the curve instead of lying along it.
+ * This is the one approach rule: invalidEndpointApproaches asks it for every
+ * route the passes, contracts and rubric judge, and the post-freeze approach
+ * repair moves an end that fails it. Envelopes make no such claim. */
+export function isOutwardShapeApproach(node: PositionedNode, endpoint: Point, adjacent: Point, tolerance = 1e-6, marked = false): boolean | undefined {
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind === 'envelope' || boundary.kind === 'none') return undefined
-  return outwardContact(boundary, endpoint, adjacent, tolerance)
+  return outwardContact(boundary, endpoint, adjacent, tolerance, marked ? MAX_ARRIVAL_ANGLE : 90)
 }
 
-function outwardContact(boundary: ShapeRoutingBoundary, endpoint: Point, adjacent: Point, tolerance: number): boolean {
+function outwardContact(boundary: ShapeRoutingBoundary, endpoint: Point, adjacent: Point, tolerance: number, maxDegrees = 90): boolean {
   const dx = adjacent.x - endpoint.x, dy = adjacent.y - endpoint.y
   const length = Math.hypot(dx, dy)
   if (length <= 1e-9 || Math.abs(dx) > tolerance && Math.abs(dy) > tolerance) return false
@@ -42,7 +52,8 @@ function outwardContact(boundary: ShapeRoutingBoundary, endpoint: Point, adjacen
     }
   } else return true
   const normal = Math.hypot(nx, ny)
-  return normal > 0 && Number.isFinite(normal) && (nx * (dx / length) + ny * (dy / length)) / normal > 0
+  const cos = maxDegrees >= 90 ? 0 : Math.cos(maxDegrees * Math.PI / 180)
+  return normal > 0 && Number.isFinite(normal) && (nx * (dx / length) + ny * (dy / length)) / normal > cos
 }
 
 function onOrInsideBoundary(boundary: ShapeRoutingBoundary, point: Point): boolean {
