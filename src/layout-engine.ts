@@ -1450,7 +1450,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     id: 'alignPortLanes', doc: 'slide one endpoint node so a floating-straight edge becomes port-exact (Ruegg GD15)',
     after: ['equalizePeerNodeDimensions'], mutates: ['positions', 'edges'],
     mayChangeMetrics: { straight: 'improve-only', portRate: 'improve-only', bends: 'improve-only' },
-    run: c => { alignPortLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.style, c.terminals) },
+    run: c => { alignPortLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.style, c.terminals, stateNoteRoom(c.nodes, c.groups, c.graph, c.style, c.stateNoteMargin)) },
   },
   {
     id: 'centerPeerBarycenters', proposal: true, doc: 'center peer fan-in/fan-out trunks over their peer barycenters (#57/#61)',
@@ -1604,6 +1604,52 @@ const NOTE_PADDING_X = 10
 const NOTE_PADDING_Y = 8
 /** Vertical step between the seats a note tries beside its state. */
 const NOTE_SEAT_STEP = 4
+const reservesStateNoteRoom = (graph: MermaidGraph): boolean =>
+  !!graph.stateNotes?.length && (graph.direction === 'TB' || graph.direction === 'TD' || graph.direction === 'BT')
+const stateNoteWidth = (spec: NonNullable<MermaidGraph['stateNotes']>[number], style: ResolvedRenderStyle): number =>
+  graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note').width + NOTE_PADDING_X * 2
+
+/** The reserved room as boxes beside the placed states, for the passes that
+ * slide nodes after ELK (alignPortLanes) to keep free. */
+function stateNoteRoom(nodes: readonly PositionedNode[], groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): Rectangle[] {
+  if (!reservesStateNoteRoom(graph)) return []
+  const frames: PositionedGroup[] = []
+  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
+  flatten(groups)
+  return graph.stateNotes!.flatMap(spec => {
+    const anchor = nodes.find(n => n.id === spec.target) ?? frames.find(g => g.id === spec.target)
+    if (!anchor) return []
+    const width = stateNoteWidth(spec, style) + noteGap
+    return [spec.side === 'left' ? rectangleFromSize(anchor.x - width, anchor.y, width, anchor.height) : rectangleFromSize(anchor.x + anchor.width, anchor.y, width, anchor.height)]
+  })
+}
+
+/**
+ * Room beside each noted state, reserved before ELK places the graph. In a
+ * top-to-bottom (or bottom-to-top) diagram a note's side faces the state's
+ * neighbours in its layer, and an inner fork branch can sit closer to its
+ * sibling than a note is wide, with the edges into both closing the gap
+ * above and below: no seat after layout would join the note to its state.
+ * The noted state asks ELK for in-layer spacing of the note's width plus a
+ * gap on each side (individual spacing applies to both sides). Left-to-right
+ * layers run across the note's side, where placeStateNotes finds seats above
+ * and below the state's row.
+ */
+function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): ElkGraphNode {
+  if (!reservesStateNoteRoom(graph)) return elkGraph
+  const room = new Map<string, number>()
+  for (const spec of graph.stateNotes!) room.set(spec.target, Math.max(room.get(spec.target) ?? 0, stateNoteWidth(spec, style) + noteGap * 2))
+  const visit = (node: ElkGraphNode): void => {
+    for (const child of node.children ?? []) {
+      const width = room.get(child.id)
+      if (width !== undefined) (child as ElkGraphNode & { individualSpacings?: Record<string, string> }).individualSpacings = { 'elk.spacing.nodeNode': String(width), 'elk.spacing.edgeNode': String(width) }
+      visit(child)
+    }
+  }
+  visit(elkGraph)
+  return elkGraph
+}
+
 /**
  * Place every `note left|right of X` box beside its target's FINAL geometry,
  * on the declared side, overlapping no node box, group box, edge segment,
@@ -2056,7 +2102,9 @@ function layoutCandidate(
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  const elkGraph = mermaidToElk(graph, opts, style)
+  const noteMargin = stateVisual?.noteMargin ?? 18
+  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(graph, opts, style), graph, style, noteMargin)
+  const elkGraph = toElk()
   const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
@@ -2096,7 +2144,7 @@ function layoutCandidate(
   let attemptNumber = 0
   for (const overrides of degradations) {
     if (++attemptNumber > 1) observeFallback('elk-degradation', degradationReason, attemptNumber)
-    const attempt = Object.keys(overrides).length === 0 ? elkGraph : mermaidToElk(graph, opts, style)
+    const attempt = Object.keys(overrides).length === 0 ? elkGraph : toElk()
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
@@ -2122,7 +2170,6 @@ function layoutCandidate(
   }
   if (!result) throw lastError
   const elkResult = result
-  const noteMargin = stateVisual?.noteMargin ?? 18
   return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 

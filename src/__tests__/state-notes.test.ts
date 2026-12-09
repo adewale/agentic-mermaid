@@ -304,13 +304,20 @@ describe('state notes — beside their own state with a connector, in every dire
     return false
   }
   const thin = (a: P, b: P, reach: number): Box => ({ x: Math.min(a.x, b.x) - reach, y: Math.min(a.y, b.y) - reach, width: Math.abs(a.x - b.x) + 2 * reach, height: Math.abs(a.y - b.y) + 2 * reach })
-  // Open gap: in TB/BT the fork's sibling B sits 28px from C's left side and
-  // the edges into and out of both close the gap above and below, so no seat
-  // beside C has a clear connector until layout reserves room for notes. The
-  // note keeps its side and stays clear, and draws no connector across B.
-  const OPEN: Record<string, string[]> = { 'TB fork': ['left of C: no dashed connector'], 'BT fork': ['left of C: no dashed connector'] }
-  const cases = (['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED]].map(([name, body]) => ({ direction, name: name!, body: body! })))
-  test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
+  // In TB/BT the fork's inner branch C sits beside its sibling B, with the
+  // edges into and out of both closing the gap above and below: layout
+  // reserves the note's width there before ELK places the row.
+  // Self-loops on a state's declared side enclose it; the note sits above or
+  // below them and its connector leaves the top or bottom face instead.
+  const LOOPS = `  [*] --> Idle
+  Idle --> Ready
+  Ready --> Ready : tick
+  Ready --> Ready : tock
+  Ready --> Done
+  Done --> [*]
+  note right of Ready : watches the clock`
+  const cases = (['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! })))
+  test.each(cases)('$direction $name', ({ direction, body }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
     const p = layoutGraphSync(parseLegacy(src))
     const svg = renderMermaidSVG(src)
@@ -336,7 +343,11 @@ describe('state notes — beside their own state with a connector, in every dire
       const points = raw.trim().split(/\s+/).map(pair => { const [x, y] = pair.split(',').map(Number); return { x: x!, y: y! } })
       const first = points[0]!, last = points.at(-1)!
       const sideX = note.side === 'right' ? anchor.x + anchor.width : anchor.x, noteX = note.side === 'right' ? note.x : note.x + note.width
-      if (Math.abs(first.x - sideX) > 0.5 || first.y <= anchor.y || first.y >= anchor.y + anchor.height) findings.push(`${name}: connector does not leave the state's ${note.side} side`)
+      // It leaves the declared side, or (for a note wholly above or below)
+      // the top or bottom face within the corner's 12px on that side.
+      const fromSide = Math.abs(first.x - sideX) <= 0.5 && first.y > anchor.y && first.y < anchor.y + anchor.height
+      const fromFace = (Math.abs(first.y - anchor.y) <= 0.5 || Math.abs(first.y - anchor.y - anchor.height) <= 0.5) && Math.abs(first.x - sideX) <= 12.5 && first.x > anchor.x && first.x < anchor.x + anchor.width
+      if (!fromSide && !fromFace) findings.push(`${name}: connector does not leave the state's ${note.side} side`)
       if (Math.abs(last.x - noteX) > 0.5 || last.y <= note.y || last.y >= note.y + note.height) findings.push(`${name}: connector does not reach the note`)
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1]!, b = points[i]!
@@ -348,7 +359,7 @@ describe('state notes — beside their own state with a connector, in every dire
         for (const other of p.notes!) if (other !== note && segmentInBox(a, b, other)) findings.push(`${name}: connector through another note`)
       }
     }
-    expect([...new Set(findings)]).toEqual(OPEN[`${direction} ${caseName}`] ?? [])
+    expect(findings).toEqual([])
   })
 })
 

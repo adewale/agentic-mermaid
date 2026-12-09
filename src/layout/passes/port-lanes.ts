@@ -183,6 +183,7 @@ export function alignPortLanes(
   direction: Direction,
   style: PortLaneStyle,
   terminals: TerminalAssignment = terminalAssignment(edges),
+  reservedRoom: readonly Rectangle[] = [],
 ): void {
   if (!withinPortLaneBudget(nodes, edges, groups)) return
   const { nodes: candidateNodes, edges: candidateEdges } = portLaneCandidate(nodes, edges)
@@ -217,6 +218,10 @@ export function alignPortLanes(
   // No later pass separates arrivals left on one arrowhead that cannot
   // stand for both; such a candidate is not published.
   if (misleadingSharedArrivals(candidateEdges) > misleadingSharedArrivals(edges)) return
+  // Room layout reserved beside a node (a state note's seat) stays free: a
+  // slide may not move another node into it.
+  const enters = (node: PositionedNode, room: Rectangle): boolean => node.x < room.right && node.x + node.width > room.x && node.y < room.bottom && node.y + node.height > room.y
+  if (reservedRoom.some(room => candidateNodes.some((node, index) => enters(node, room) && !enters(nodes[index]!, room)))) return
   publishPortLaneCandidate(nodes, edges, candidateNodes, candidateEdges)
 }
 
