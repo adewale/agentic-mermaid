@@ -29,6 +29,9 @@ export interface RenderedShapeOutline {
    * (a cylinder's body and caps) also gives one paint per piece. */
   paint: MarkPaint
   childPaints?: MarkPaint[]
+  /** The symbol means by being filled (a pseudostate's dot or bar, a fork
+   * bar, a stop circle), so every look paints its filled pieces solid. */
+  solid?: true
   routing: ShapeRoutingBoundary
 }
 
@@ -637,6 +640,7 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
         geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r }, { kind: 'circle', cx, cy, r: r - 4 }] },
         paint: surface(paint),
         childPaints: [surface(paint), { fill: paint.stroke, stroke: 'none' }],
+        solid: true,
         routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
       }
     }
@@ -716,7 +720,7 @@ function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeO
   return { geometry: { kind: 'circle', cx, cy, r }, paint: surface(paint), routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function solidCircle(cx: number, cy: number, r: number, color: string, strokeWidth: string): RenderedShapeOutline {
-  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: color, stroke: color, strokeWidth }, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
+  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: color, stroke: color, strokeWidth }, solid: true, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function doubleCircle(cx: number, cy: number, outerR: number, paint: Paint): RenderedShapeOutline {
   const innerR = Math.max(0, outerR - 5)
@@ -751,18 +755,18 @@ function diskStorage(node: PositionedNode, paint: Paint): RenderedShapeOutline {
   }
 }
 function stateStart(cx: number, cy: number, r: number): RenderedShapeOutline {
-  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: 'var(--_text)', stroke: 'none' }, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
+  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: 'var(--_text)', stroke: 'none' }, solid: true, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function stateEnd(cx: number, cy: number, outerR: number): RenderedShapeOutline {
   const innerR = Math.max(0, outerR - 4)
-  return { geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r: outerR }, { kind: 'circle', cx, cy, r: innerR }] }, paint: { fill: 'var(--_text)', stroke: 'var(--_text)' }, childPaints: [{ fill: 'none', stroke: 'var(--_text)', strokeWidth: String(STROKE_WIDTHS.innerBox * 2) }, { fill: 'var(--_text)', stroke: 'none' }], routing: { kind: 'ellipse', cx, cy, rx: outerR, ry: outerR } }
+  return { geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r: outerR }, { kind: 'circle', cx, cy, r: innerR }] }, paint: { fill: 'var(--_text)', stroke: 'var(--_text)' }, childPaints: [{ fill: 'none', stroke: 'var(--_text)', strokeWidth: String(STROKE_WIDTHS.innerBox * 2) }, { fill: 'var(--_text)', stroke: 'none' }], solid: true, routing: { kind: 'ellipse', cx, cy, rx: outerR, ry: outerR } }
 }
 function stateBar(x: number, y: number, w: number, h: number): RenderedShapeOutline {
   const r = Math.min(w, h) / 2
-  return { geometry: { kind: 'rect', x, y, width: w, height: h, rx: r, ry: r }, paint: { fill: 'var(--_text)', stroke: 'none' }, routing: { kind: 'rect', x, y, width: w, height: h } }
+  return { geometry: { kind: 'rect', x, y, width: w, height: h, rx: r, ry: r }, paint: { fill: 'var(--_text)', stroke: 'none' }, solid: true, routing: { kind: 'rect', x, y, width: w, height: h } }
 }
 function solidRect(x: number, y: number, w: number, h: number, color: string, strokeWidth: string): RenderedShapeOutline {
-  return { geometry: { kind: 'rect', x, y, width: w, height: h }, paint: { fill: color, stroke: color, strokeWidth }, routing: { kind: 'rect', x, y, width: w, height: h } }
+  return { geometry: { kind: 'rect', x, y, width: w, height: h }, paint: { fill: color, stroke: color, strokeWidth }, solid: true, routing: { kind: 'rect', x, y, width: w, height: h } }
 }
 
 /** The lined process's single rule, in from its left side. */

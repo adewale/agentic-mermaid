@@ -792,7 +792,7 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
 }
 
 function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
-  const { x, y, width, height, shape, inlineStyle } = node
+  const { inlineStyle } = node
 
   // Resolve fill and stroke — inline styles (from mermaid `style` directives)
   // override the CSS variable defaults. When no inline style is present, the
@@ -808,13 +808,9 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
     geometry: piece.geometry,
     paint: piece.paint,
     ...(piece.childPaints ? { childPaints: piece.childPaints } : {}),
-    ...(SOLID_SYMBOLS.has(node.semanticShape ?? shape) ? { solidFill: true } : {}),
+    ...(piece.solid ? { solidFill: true } : {}),
   })
 }
-
-/** Symbols that mean by being filled: the state pseudostates' dots and bars,
- * the fork bar and the filled and framed stop circles. */
-const SOLID_SYMBOLS: ReadonlySet<string> = new Set(['state-start', 'state-end', 'state-fork', 'state-join', 'fork', 'f-circ', 'fr-circ'])
 
 // ============================================================================
 // Node label rendering
