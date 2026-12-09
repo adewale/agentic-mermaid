@@ -28,7 +28,7 @@ import { measuredText, terminalCellConnections, type MeasuredTerminalText, type 
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
-import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, type GraphEndpoint } from './graph-capacity.ts'
+import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, layoutBandInsets, type GraphEndpoint } from './graph-capacity.ts'
 
 /** Protect admitted headers and cards before routing in terminal cells. The
  * grid router cannot see text measured inside a container's header band. */
@@ -1086,7 +1086,13 @@ function getNodeAttachmentPoint(
     const point = allocateFacePort({ x: baseCoord.x + 1, y: baseCoord.y + 1, width: w + 1, height: h + 1 }, side, slot.index, slot.count)
     return { x: point.x - 1 - (dir.x - 1), y: point.y - 1 - (dir.y - 1) }
   }
-  return getShapeAttachmentPoint(node.shape, dir, gridDimensions, baseCoord)
+  const point = getShapeAttachmentPoint(node.shape, dir, gridDimensions, baseCoord)
+  // A side contact that would meet a band (a short box's document foot)
+  // moves to the middle of the rows between the bands, where the label is.
+  const bands = layoutBandInsets(node, graph.config.flippedVertically)
+  const onBand = (bands.top && point.y === baseCoord.y + 1) || (bands.bottom && point.y === baseCoord.y + h - 1)
+  if ((dirEquals(dir, Left) || dirEquals(dir, Right)) && onBand) point.y = baseCoord.y + Math.floor((h + 1 + bands.top - bands.bottom) / 2)
+  return point
 }
 
 function clamp(n: number, min: number, max: number): number {

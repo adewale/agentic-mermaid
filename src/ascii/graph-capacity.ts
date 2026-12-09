@@ -16,6 +16,14 @@ export const graphEndpointOf = (edge: AsciiEdge, start: boolean): Endpoint => st
   ? edge.attachFromSubgraph ?? edge.fromSubgraph ?? edge.from
   : edge.attachToSubgraph ?? edge.toSubgraph ?? edge.to
 const membersOf = (endpoint: Endpoint): readonly AsciiNode[] => isGroup(endpoint) ? endpoint.nodes : [endpoint]
+/** A node cue's interior bands as the layout sees them: in a flipped (BT)
+ * graph the node's drawing stays upright, so its top band lies at the bottom
+ * of the logical box and its bottom band at the top. */
+export function layoutBandInsets(node: AsciiNode, flipped: boolean | undefined): Readonly<{ top: number; bottom: number; left: number }> {
+  const bands = terminalBandInsets(terminalShapeCue(node.shape, node.semanticShape))
+  return flipped ? { top: bands.bottom, bottom: bands.top, left: bands.left } : bands
+}
+
 /** Cells a face keeps clear at each end, inside its corners: a node cue's
  * interior bands (a database's rims, a document's foot, a lined process's
  * rule) are painted ink a contact must not join. Both ends are kept, as a

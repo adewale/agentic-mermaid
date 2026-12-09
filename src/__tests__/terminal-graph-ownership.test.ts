@@ -411,6 +411,30 @@ for (const useAscii of [false, true]) {
   })
 }
 
+/** Shapes with an interior band (a wave, a rule) at one end of a side face. */
+const bandedShapes = ['doc', 'tag-doc', 'docs', 'div-rect', 'win-pane']
+for (const useAscii of [false, true]) {
+  test.each((['LR', 'RL'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`a link on a banded shape's side face in %s with padding %d never meets a band (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    for (const name of bandedShapes) {
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt([`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]'].join('\n'), { useAscii, boxBorderPadding, colorMode: 'none' }))!
+      const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === 'A' && owner.kind === 'node'))
+      const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
+      const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
+      // A band row carries ink across the inside of the box; the label rows
+      // carry its text.
+      const inside = (y: number) => Array.from({ length: right - left - 3 }, (_, index) => doc.get(left + 2 + index, y))
+      const bandRows = Array.from({ length: bottom - top - 1 }, (_, index) => top + 1 + index).filter(y => inside(y).every(glyph => /[~─-]/.test(glyph)))
+      const labelRows = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim()).map(([, y]) => y)
+      expect(bandRows.length, `${name} has a band`).toBe(1)
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A')) {
+        expect(bandRows, `${name} ${port.side} port row`).not.toContain(port.y)
+        // The tightest box has no free row but its label's.
+        if (boxBorderPadding === 0) expect(labelRows, `${name} ${port.side} port on the label row`).toContain(port.y)
+      }
+    }
+  })
+}
+
 /** The terminal database: rounded ends with a full rim directly inside the
  * top and bottom borders, its label between the rims, and every link
  * attached on the border away from the rims. */
