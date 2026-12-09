@@ -5,7 +5,7 @@ import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXAC
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
-import { positionedEdgeForwardish } from './shared.ts'
+import { isCardinalDiamond, positionedEdgeForwardish } from './shared.ts'
 import { symmetricFanout } from './fanout.ts'
 import { seatMeetingArrivals } from './arrival-slots.ts'
 import { misleadingSharedArrivals, ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
@@ -686,7 +686,9 @@ export function alignPortLaneCandidate(
   // both edges become port-to-port STRAIGHT instead of floating at arbitrary
   // facet positions. This is the natural extension of the cardinal port-lane
   // slide to facet-mid lanes: the source's two designated facet points pair
-  // with the targets' facing cardinal ports. Proof-gated by moveSafe.
+  // with the targets' facing cardinal ports. Proof-gated by moveSafe. Only a
+  // cardinal diamond has those points on its outline: the hourglass shares
+  // the base shape but paints a small symbol, far from the box's facets.
   const facetAligned = new Set<PositionedEdge>()
   if (!layoutEnvFlag('APL_NO_FACET')) {
     // The facet pair adjoining the flow-exit side, ordered (upper, lower) by
@@ -697,7 +699,7 @@ export function alignPortLaneCandidate(
       return sign > 0 ? ['SW', 'SE'] : ['NW', 'NE'] // upper=smaller x first
     }
     for (const src of nodes) {
-      if (src.shape !== 'diamond' || frozen.has(src.id) || inGroup(src)) continue
+      if (!isCardinalDiamond(src) || frozen.has(src.id) || inGroup(src)) continue
       // Exactly two forward edges, both leaving src for distinct PORT_EXACT
       // targets, none labeled-feedback, and src emits nothing else forward.
       const out = edges.filter(e => e.source === src.id && e.target !== src.id &&

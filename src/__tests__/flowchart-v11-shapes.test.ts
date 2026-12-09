@@ -31,6 +31,8 @@ import { layoutGraphSync } from '../layout-engine.ts'
 import { geometryBounds } from '../scene/bounds.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import { sourceEmissionPort } from '../layout/passes/shared.ts'
+import { alignPortLaneCandidate } from '../layout/passes/port-lanes.ts'
+import { resolveRenderStyle } from '../styles.ts'
 
 function parseAgent(source: string) {
   const parsed = parseMermaid(source)
@@ -635,6 +637,49 @@ describe('v11 shapes — attached edges', () => {
           return Math.hypot(port.x - corner.x - dx * t, port.y - corner.y - dy * t)
         }))
         if (gap > 0.5) failures.push(`${shape} ${direction} ${index + 1}/${count}: (${port.x.toFixed(1)}, ${port.y.toFixed(1)}) is ${gap.toFixed(1)}px off the outline`)
+      }
+    }
+    expect(failures).toEqual([])
+  })
+
+  // The port-lane pass re-anchors a two-way fan-out onto lanes it picks from
+  // the source's ports; each lane's start must be on the drawn polygon.
+  it('port-lane fan-out starts lie on the polygon a shape draws', () => {
+    const failures: string[] = []
+    const style = resolveRenderStyle()
+    for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
+      const source = layoutGraphSync(parseGraph(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "A long card label" } --> B`)).nodes.find(found => found.id === 'A')!
+      const geometry = shapeOutline(source, { fill: '#fff', stroke: '#000', strokeWidth: '1' }).geometry
+      if (geometry.kind !== 'polygon') continue
+      const horizontal = direction === 'LR' || direction === 'RL', sign = direction === 'TD' || direction === 'LR' ? 1 : -1
+      // Two narrow children spread wide of the source, one flow step away.
+      const cx = source.x + source.width / 2, cy = source.y + source.height / 2
+      const far = (horizontal ? source.width : source.height) / 2 + 100
+      const child = (id: string, offset: number) => horizontal
+        ? { id, label: id, shape: 'rectangle' as const, x: cx + sign * far - 20, y: cy + offset - 15, width: 40, height: 30 }
+        : { id, label: id, shape: 'rectangle' as const, x: cx + offset - 20, y: cy + sign * far - 15, width: 40, height: 30 }
+      const nodes = [{ ...source }, child('B', -90), child('C', 90)]
+      const exit = sourceEmissionPort(nodes[0]!, direction, 0, 1)
+      const edges = nodes.slice(1).map(target => {
+        const entry = horizontal ? { x: target.x + (sign > 0 ? 0 : target.width), y: target.y + 15 } : { x: target.x + 20, y: target.y + (sign > 0 ? 0 : target.height) }
+        const mid = horizontal ? (exit.x + entry.x) / 2 : (exit.y + entry.y) / 2
+        const points = horizontal
+          ? [exit, { x: mid, y: exit.y }, { x: mid, y: entry.y }, entry]
+          : [exit, { x: exit.x, y: mid }, { x: entry.x, y: mid }, entry]
+        return { source: 'A', target: target.id, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: true, points }
+      })
+      alignPortLaneCandidate(nodes, edges, [], direction, style)
+      const corners = shapeOutline(nodes[0]!, { fill: '#fff', stroke: '#000', strokeWidth: '1' }).geometry
+      if (corners.kind !== 'polygon') continue
+      for (const edge of edges) {
+        const port = edge.points[0]!
+        const gap = Math.min(...corners.points.map((corner, i) => {
+          const next = corners.points[(i + 1) % corners.points.length]!
+          const dx = next.x - corner.x, dy = next.y - corner.y
+          const t = Math.max(0, Math.min(1, ((port.x - corner.x) * dx + (port.y - corner.y) * dy) / (dx * dx + dy * dy || 1)))
+          return Math.hypot(port.x - corner.x - dx * t, port.y - corner.y - dy * t)
+        }))
+        if (gap > 0.5) failures.push(`${shape} ${direction} A->${edge.target}: (${port.x.toFixed(1)}, ${port.y.toFixed(1)}) is ${gap.toFixed(1)}px off the outline`)
       }
     }
     expect(failures).toEqual([])
