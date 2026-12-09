@@ -36,6 +36,19 @@ it.each([
   }
 })
 
+// A semantic polygon is an obstacle where it paints, not where its base
+// shape's polygon would: a sloped card fills the corner a parallelogram
+// leaves empty, and the space beside a triangle is open page.
+it.each([
+  { base: 'lean-r', semanticShape: 'sl-rect', y: 45, from: 88, to: 94, through: true },
+  { base: 'hexagon', semanticShape: 'notch-pent', y: 50, from: 91, to: 94, through: true },
+  { base: 'trapezoid', semanticShape: 'tri', y: 20, from: 20, to: 25, through: false },
+  { base: 'trapezoid', semanticShape: undefined, y: 20, from: 20, to: 25, through: true },
+] as const)('a run at y=$y from x=$from to $to passes through a $semanticShape $base: $through', ({ base, semanticShape, y, from, to, through }) => {
+  const node = { id: 'B', label: 'B', shape: base, ...(semanticShape ? { semanticShape } : {}), x: 0, y: 0, width: 100, height: 60 }
+  expect(segmentThroughShape({ x: from, y }, { x: to, y }, node)).toBe(through)
+})
+
 it('peer topology preserves direction and cycles across reused traversal storage', () => {
   const reaches = graphReachability([
     { source: 'A', target: 'B' }, { source: 'B', target: 'C' },

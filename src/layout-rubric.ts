@@ -20,7 +20,7 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGr
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
-import { symbolPaintBox } from './shape-outline.ts'
+import { shapeRoutingProfile, symbolPaintBox } from './shape-outline.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from './styles.ts'
@@ -256,7 +256,15 @@ export function segmentThroughShape(a: Point, b: Point, node: PositionedNode): b
     case 'lean-l':
     case 'asymmetric': {
       let count: number
-      if (node.shape === 'diamond') {
+      // A semantic polygon (a triangle, a notched pentagon, a sloped card)
+      // paints its own outline over the base shape's box, not the base
+      // polygon: test the painted vertices, which may reach corners the base
+      // polygon leaves empty.
+      const painted = node.semanticShape === undefined ? undefined : shapeRoutingProfile(node).boundary
+      if (painted?.kind === 'polygon' && painted.points.length <= polygonXs.length) {
+        painted.points.forEach((point, index) => vertex(index, point.x, point.y))
+        count = painted.points.length
+      } else if (node.shape === 'diamond') {
         vertex(0, cx, node.y); vertex(1, node.x + node.width, cy)
         vertex(2, cx, node.y + node.height); vertex(3, node.x, cy)
         count = 4
