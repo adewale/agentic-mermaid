@@ -19,6 +19,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
+import { symbolPaintBox } from './shape-outline.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from './styles.ts'
@@ -220,6 +221,10 @@ export function segmentThroughShape(a: Point, b: Point, node: PositionedNode): b
   const inBbox = xHi > node.x + inset && xLo < node.x + node.width - inset &&
     yHi > node.y + inset && yLo < node.y + node.height - inset
   if (!inBbox) return false
+  // A fixed-size symbol with its label beside it fills its box with symbol
+  // and text, whatever outline its base shape names: the box is the footprint.
+  const symbol = symbolPaintBox(node)
+  if (symbol && (symbol.width < node.width - 1 || symbol.height < node.height - 1)) return true
 
   // For curved/pointed shapes, occlusion means penetrating DEEPER than the
   // stroke width (2px): a route that grazes a diamond tip or a circle's rim

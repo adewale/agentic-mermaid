@@ -31,6 +31,7 @@ import { certifyScenePaint } from '../scene/paint-certification.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
+import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { clonePositioned } from '../experimental/position-cache.ts'
@@ -295,6 +296,19 @@ describe('route proposal crossing consistency', () => {
     expect(auditRouteContracts({ nodes: [card], edges: [edge], groups: [] }, graph).some(
       finding => finding.code === 'ROUTE_STALE_AFTER_NODE_MOVE' && finding.node === 'C')).toBe(false)
   })
+
+  // A labelled symbol's box holds the symbol and its label beside it; its
+  // base shape's outline (an ellipse or diamond across the box) leaves the
+  // label's corners out. Unlabelled, the box is the symbol and keeps the
+  // curved graze policy at its corners.
+  it.each(([['sm-circ', 'circle'], ['f-circ', 'circle'], ['cross-circ', 'circle'], ['fr-circ', 'doublecircle'], ['hourglass', 'diamond']] as const)
+    .flatMap(([semanticShape, shape]) => [{ semanticShape, shape, labelled: true }, { semanticShape, shape, labelled: false }]))(
+    'scores a shaft through the corner of a $semanticShape box (labelled: $labelled)', ({ semanticShape, shape, labelled }) => {
+      const room = LABEL_ROOM[semanticShape] as { width: number; height: number }
+      const width = labelled ? 160 : room.width, height = labelled ? 40 : room.height
+      const card: PositionedNode = { id: 'C', label: labelled ? 'Node label' : '', shape, semanticShape, x: 100, y: 100, width, height }
+      expect(segmentThroughShape({ x: 101, y: 90 }, { x: 101, y: 100 + height + 10 }, card)).toBe(labelled)
+    })
 
   it.each(['LR', 'TB', 'BT'] as const)('uses live group headers in %s lane prediction, production and hitch closure', direction => {
     const horizontal = direction === 'LR', ancestor = direction === 'BT'
