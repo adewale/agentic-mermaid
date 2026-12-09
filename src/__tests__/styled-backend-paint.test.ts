@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { Resvg } from '@resvg/resvg-js'
+import { renderAsync } from '@resvg/resvg-js'
 import * as marks from '../scene/marks.ts'
 import type { StyleBackend } from '../scene/backend.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
@@ -104,16 +104,24 @@ describe('styled backend paint fallback', () => {
 
 })
 
+/** A document's pixels, on `background` when given. Rasterized
+ * asynchronously: under Bun a synchronous resvg render keeps its image's
+ * memory for the life of the process. */
+async function rasterize(doc: string, background?: string) {
+  const { width, height, pixels } = await renderAsync(doc, { ...(background ? { background } : {}), font: { loadSystemFonts: false } })
+  return { width, height, pixels }
+}
+
 // Rasterized ink, read back by resvg rather than from the emitted path data.
 // The view grows by `grow` user units on every side so ink past the original
 // box is drawn, not clipped; the box is in the original user space.
-function inkBox(svg: string, view: { x: number; y: number; w: number; h: number }, grow: number) {
+async function inkBox(svg: string, view: { x: number; y: number; w: number; h: number }, grow: number) {
   const scale = 2, open = svg.match(/<svg\b[^>]*>/)![0]
   const grown = svg.replace(open, open.replace(/\s(?:width|height|viewBox)="[^"]*"/g, '')
     .replace('<svg', `<svg width="${(view.w + 2 * grow) * scale}" height="${(view.h + 2 * grow) * scale}" viewBox="${view.x - grow} ${view.y - grow} ${view.w + 2 * grow} ${view.h + 2 * grow}"`))
     // The page backdrop and root background fill the canvas by design.
     .replace(/<rect\b[^>]*data-backdrop="page"[^>]*\/>/g, '')
-  const { width, height, pixels } = new Resvg(grown, { font: { loadSystemFonts: false } }).render()
+  const { width, height, pixels } = await rasterize(grown)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (pixels[(y * width + x) * 4 + 3]! < 8) continue
@@ -135,7 +143,7 @@ describe('paint margin', () => {
     ['rough', RoughBackend, { stroke: 'jittered', roughness: 1.25, bowing: 1.2, passes: 2 }],
     ['hybrid', HybridBackend, { stroke: 'freehand', roughness: 1.25, bowing: 1.2, passes: 2 }],
   ]
-  test.each(sketches.flatMap(([name, backend, style]) => large.map(mark => ({ name, backend, style, mark }))))('a $name sketch of a large $mark.identity.id mark inks within the margin of its canonical paint', ({ backend, style, mark }) => {
+  test.each(sketches.flatMap(([name, backend, style]) => large.map(mark => ({ name, backend, style, mark }))))('a $name sketch of a large $mark.identity.id mark inks within the margin of its canonical paint', async ({ backend, style, mark }) => {
     const geometry = mark.geometry as { kind: 'rect'; x: number; y: number; width: number; height: number } | { kind: 'circle'; cx: number; cy: number; r: number }
     const canonical = geometry.kind === 'rect'
       ? { x0: geometry.x, y0: geometry.y, x1: geometry.x + geometry.width, y1: geometry.y + geometry.height }
@@ -143,7 +151,7 @@ describe('paint margin', () => {
     const view = { x: 0, y: 0, w: canonical.x1 + 40, h: canonical.y1 + 40 }
     for (const seed of [1, 2, 3]) {
       const body = backend.drawNode(mark, { seed, style: { ...style, strokeWidth } })
-      const ink = inkBox(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`, view, 40)
+      const ink = await inkBox(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`, view, 40)
       // Sketch strokes may be up to twice the canonical width.
       const allowed = PAINT_MARGIN + strokeWidth * 2
       expect([canonical.x0 - ink.x0, canonical.y0 - ink.y0, ink.x1 - canonical.x1, ink.y1 - canonical.y1].every(stray => stray <= allowed)).toBe(true)
@@ -168,10 +176,10 @@ describe('paint margin', () => {
   // Layout reserves the margin, so no backend inks past the canvas, even when
   // the author asks for no canvas padding at all.
   const backends = [['default', undefined], ['rough', 'excalidraw'], ['hybrid', 'freehand']] as const
-  test.each(BUILTIN_FAMILY_METADATA.flatMap(family => backends.flatMap(([backend, style]) => [undefined, 0].map(padding => ({ family: family.id, example: family.example, backend, style, padding })))))('$family example stays on its canvas under the $backend backend (padding $padding)', ({ example, style, padding }) => {
+  test.each(BUILTIN_FAMILY_METADATA.flatMap(family => backends.flatMap(([backend, style]) => [undefined, 0].map(padding => ({ family: family.id, example: family.example, backend, style, padding })))))('$family example stays on its canvas under the $backend backend (padding $padding)', async ({ example, style, padding }) => {
     const svg = renderMermaidSVG(example, { embedFontImport: false, ...(style ? { style } : {}), ...(padding === undefined ? {} : { padding }) })
     const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number)
-    const ink = inkBox(svg, { x: x!, y: y!, w: w!, h: h! }, PAINT_MARGIN * 4)
+    const ink = await inkBox(svg, { x: x!, y: y!, w: w!, h: h! }, PAINT_MARGIN * 4)
     expect({ left: ink.x0 >= x!, top: ink.y0 >= y!, right: ink.x1 <= x! + w!, bottom: ink.y1 <= y! + h! }).toEqual({ left: true, top: true, right: true, bottom: true })
   })
 
@@ -182,11 +190,11 @@ describe('paint margin', () => {
     ['architecture', 'architecture:\n    padding: 0'],
     ['c4', 'c4:\n    diagramMarginX: 0\n    diagramMarginY: 0'],
   ]
-  test.each(configured.flatMap(([family, config]) => backends.map(([backend, style]) => ({ family, config, backend, style }))))('$family with a zero configured margin stays on its canvas under the $backend backend', ({ family, config, style }) => {
+  test.each(configured.flatMap(([family, config]) => backends.map(([backend, style]) => ({ family, config, backend, style }))))('$family with a zero configured margin stays on its canvas under the $backend backend', async ({ family, config, style }) => {
     const source = `---\nconfig:\n  ${config}\n---\n${getFamily(family)!.example}`
     const svg = renderMermaidSVG(source, { embedFontImport: false, ...(style ? { style } : {}) })
     const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number)
-    const ink = inkBox(svg, { x: x!, y: y!, w: w!, h: h! }, PAINT_MARGIN * 4)
+    const ink = await inkBox(svg, { x: x!, y: y!, w: w!, h: h! }, PAINT_MARGIN * 4)
     expect({ left: ink.x0 >= x!, top: ink.y0 >= y!, right: ink.x1 <= x! + w!, bottom: ink.y1 <= y! + h! }).toEqual({ left: true, top: true, right: true, bottom: true })
   })
 })
@@ -217,14 +225,57 @@ function familyScene(family: BuiltinFamilyId, source: string, options: RenderOpt
  * on white. A rendered document is re-viewed onto the box. */
 function boxRaster(box: { x: number; y: number; w: number; h: number }, scale: number) {
   const view = `width="${box.w * scale}" height="${box.h * scale}" viewBox="${box.x} ${box.y} ${box.w} ${box.h}"`
-  const raster = (doc: string) => new Resvg(doc, { background: '#ffffff', font: { loadSystemFonts: false } }).render().pixels
+  const raster = async (doc: string) => (await rasterize(doc, '#ffffff')).pixels
   return {
     pieces: (body: string) => raster(`<svg xmlns="http://www.w3.org/2000/svg" ${view}>${body}</svg>`),
-    document: (svg: string) => {
+    document: async (svg: string) => {
       const open = svg.match(/<svg\b[^>]*>/)![0]
       return raster(svg.replace(open, open.replace(/\s(?:width|height|viewBox)="[^"]*"/g, '').replace('<svg', `<svg ${view}`)))
     },
   }
+}
+
+/** A rendered document rastered whole at `scale` pixels per unit, on white,
+ * with probes rastered on its pixel grid over just the region they need.
+ * resvg cannot re-view every document onto a small box (its markers), so
+ * the document is rastered whole; a canvas is reused while consecutive
+ * rows ask for the same document, so only one is held at a time. */
+let lastCanvas: { svg: string; scale: number; canvas: Awaited<ReturnType<typeof rasterCanvas>> } | undefined
+async function canvasOf(svg: string, scale: number) {
+  if (lastCanvas?.svg !== svg || lastCanvas.scale !== scale) lastCanvas = { svg, scale, canvas: await rasterCanvas(svg, scale) }
+  return lastCanvas.canvas
+}
+async function rasterCanvas(svg: string, scale: number) {
+  const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number) as [number, number, number, number]
+  // Whole pixels, so the canvas's grid is exactly `scale` per unit.
+  const width = Math.ceil(w * scale), height = Math.ceil(h * scale)
+  const raster = async (doc: string, view: string) => {
+    const open = doc.match(/<svg\b[^>]*>/)![0]
+    return (await rasterize(doc.replace(open, open.replace(/\s(?:width|height|viewBox)="[^"]*"/g, '').replace('<svg', `<svg ${view}`)), '#ffffff')).pixels
+  }
+  const pixels = await raster(svg, `width="${width}" height="${height}" viewBox="${x} ${y} ${width / scale} ${height / scale}"`)
+  return {
+    pixels,
+    /** Offsets into `pixels` (of each pixel's red channel) where `body`,
+     * painted black on white within `region`, is dark. */
+    async inside(body: string, region: { x: number; y: number; width: number; height: number }): Promise<number[]> {
+      const left = Math.max(0, Math.floor((region.x - x) * scale)), top = Math.max(0, Math.floor((region.y - y) * scale))
+      const right = Math.min(width, Math.ceil((region.x + region.width - x) * scale)), bottom = Math.min(height, Math.ceil((region.y + region.height - y) * scale))
+      if (right <= left || bottom <= top) return []
+      const piece = await raster(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`, `width="${right - left}" height="${bottom - top}" viewBox="${x + left / scale} ${y + top / scale} ${(right - left) / scale} ${(bottom - top) / scale}"`)
+      const offsets: number[] = []
+      for (let row = 0; row < bottom - top; row++) for (let column = 0; column < right - left; column++) {
+        if (piece[(row * (right - left) + column) * 4]! <= 64) offsets.push(((top + row) * width + left + column) * 4)
+      }
+      return offsets
+    },
+  }
+}
+
+/** A geometry's bounds grown by `margin` on every side. */
+function grownBounds(geometry: Geometry, margin: number) {
+  const box = geometryBounds(geometry)!
+  return { x: box.x - margin, y: box.y - margin, width: box.width + 2 * margin, height: box.height + 2 * margin }
 }
 
 // A compound shape is painted back to front: a later filled piece (a
@@ -242,7 +293,7 @@ describe('hidden ink of compound shapes', () => {
     { name: 'C4 external database', family: 'c4', id: 'db', source: `C4Container\nContainerDb_Ext(db, "External DB", "MySQL", "Legacy")\nUpdateElementStyle(db, $borderColor="${RED}")` },
     ...['h-cyl', 'lin-cyl', 'curv-trap', 'st-rect', 'docs'].map(shape => ({ name: shape, family: 'flowchart' as const, id: 'A', source: `flowchart LR\n  A@{ shape: ${shape}, label: "A longer label" }\n  style A stroke:${RED}` })),
   ]
-  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('a filled $name shows no hidden ink in the $look look', ({ family, id, source, look }) => {
+  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('a filled $name shows no hidden ink in the $look look', async ({ family, id, source, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
     const { scene } = familyScene(family, source, options)
     let shape: ShapeMark | undefined
@@ -256,20 +307,20 @@ describe('hidden ink of compound shapes', () => {
     // Every raster views just the shape, on one pixel grid.
     const box = geometryBounds(shape!.geometry)!
     const raster = boxRaster({ x: Math.floor(box.x) - 10, y: Math.floor(box.y) - 10, w: Math.ceil(box.width) + 20, h: Math.ceil(box.height) + 20 }, SCALE)
-    const drawn = raster.document(renderMermaidSVG(source, options))
+    const drawn = await raster.document(renderMermaidSVG(source, options))
 
     let probed = 0, shown = 0
     for (let i = 0; i < pieces.length; i++) {
       if (!paints[i]!.stroke || paints[i]!.stroke === 'none') continue
       // Where piece i's outline could be drawn: its outline, widened by the wobble.
-      const outline = raster.pieces(element(pieces[i]!, `fill="none" stroke="#000" stroke-width="${WOBBLE * 2}"`))
+      const outline = await raster.pieces(element(pieces[i]!, `fill="none" stroke="#000" stroke-width="${WOBBLE * 2}"`))
       // Nearer pieces' own outlines are rightly drawn there.
-      const nearer = raster.pieces(pieces.slice(i + 1).map((piece, k) => paints[i + 1 + k]!.stroke && paints[i + 1 + k]!.stroke !== 'none'
+      const nearer = await raster.pieces(pieces.slice(i + 1).map((piece, k) => paints[i + 1 + k]!.stroke && paints[i + 1 + k]!.stroke !== 'none'
         ? element(piece, `fill="none" stroke="#000" stroke-width="${INSET * 2}"`) : '').join(''))
       for (let j = i + 1; j < pieces.length; j++) {
         if (!paints[j]!.fill || paints[j]!.fill === 'none' || pieces[j]!.kind === 'line') continue
         // Well inside piece j: its fill, less a band along its edge.
-        const inside = raster.pieces(element(pieces[j]!, `fill="#000" stroke="#fff" stroke-width="${INSET * 2}"`))
+        const inside = await raster.pieces(element(pieces[j]!, `fill="#000" stroke="#fff" stroke-width="${INSET * 2}"`))
         for (let p = 0; p < outline.length; p += 4) {
           if (outline[p]! > 64 || inside[p]! > 64 || nearer[p]! < 192) continue
           probed++
@@ -312,7 +363,8 @@ describe('solid marks in every look', () => {
     { name: 'C4 legend person head', family: 'c4', source: c4, mark: node => node.id.endsWith(':legend-head'), piece: 0 },
     { name: 'C4 legend person shoulders', family: 'c4', source: c4, mark: node => node.id.endsWith(':legend-shoulders'), piece: 0 },
   ]
-  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('a $name stays solid in the $look look', ({ family, source, mark, piece, look }) => {
+  // Look by look, so rows that share a diagram share its raster.
+  test.each(LOOKS.flatMap(look => cases.map(entry => ({ ...entry, look }))))('a $name stays solid in the $look look', async ({ family, source, mark, piece, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
     const { request, scene } = familyScene(family, source, options)
     let shape: ShapeMark | undefined
@@ -322,16 +374,10 @@ describe('solid marks in every look', () => {
     const fill = resolvedColorValue((shape!.childPaints?.[piece] ?? shape!.paint).fill!, request.appearance.colors)!
     const ink = [1, 3, 5].map(at => parseInt(fill.slice(at, at + 2), 16))
 
-    // The whole canvas is rastered: resvg cannot re-view every document onto
-    // a box this small.
-    const svg = renderMermaidSVG(source, options)
-    const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number)
-    const raster = boxRaster({ x: x!, y: y!, w: w!, h: h! }, SCALE)
-    const inside = raster.pieces(element(geometry, `fill="#000" stroke="#fff" stroke-width="${EDGE * 2}"`))
-    const drawn = raster.document(svg)
+    const canvas = await canvasOf(renderMermaidSVG(source, options), SCALE), drawn = canvas.pixels
+    const inside = await canvas.inside(element(geometry, `fill="#000" stroke="#fff" stroke-width="${EDGE * 2}"`), grownBounds(geometry, EDGE))
     let probed = 0, covered = 0
-    for (let p = 0; p < inside.length; p += 4) {
-      if (inside[p]! > 64) continue
+    for (const p of inside) {
       probed++
       if (ink.every((channel, k) => Math.abs(drawn[p + k]! - channel) <= COLOR_TOLERANCE)) covered++
     }
@@ -363,7 +409,7 @@ describe('lines hidden behind markers', () => {
     // over its left part.
     { name: 'nested activation under its outer activation', family: 'sequence', source: 'sequenceDiagram\n  A->>+B: one\n  B->>+B: self\n  B->>+C: deep\n  C-->>-B: back\n  B-->>-B: done\n  B-->>-A: ret', line: /<g\b[^>]*data-id="activation:B#0"[^>]*>[\s\S]*?<\/g>/g, marker: markerId('activation:B#1') },
   ]
-  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('the $name does not show through in the $look look', ({ family, source, line, marker, look }) => {
+  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('the $name does not show through in the $look look', async ({ family, source, line, marker, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
     const { scene } = familyScene(family, source, options)
     const markers: Geometry[] = []
@@ -374,8 +420,7 @@ describe('lines hidden behind markers', () => {
     expect(without).not.toBe(svg)
     const viewBox = (doc: string) => doc.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!
     expect(viewBox(without)).toBe(viewBox(svg))
-    const [x, y, w, h] = viewBox(svg).split(/[\s,]+/).map(Number)
-    const raster = boxRaster({ x: x!, y: y!, w: w!, h: h! }, SCALE)
+    const canvas = await canvasOf(svg, SCALE), drawn = canvas.pixels, bare = (await rasterCanvas(without, SCALE)).pixels
     // Inside each marker: its area, less the marker's own stroke band (and,
     // at a box's edge, the wobble of a sketched line ending there).
     const interior = (shape: Geometry) => {
@@ -383,11 +428,9 @@ describe('lines hidden behind markers', () => {
       if (shape.kind === 'rect') return element({ ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }, 'fill="#000"')
       throw new Error(`unexpected marker ${shape.kind}`)
     }
-    const inside = raster.pieces(markers.map(interior).join(''))
-    const drawn = raster.document(svg), bare = raster.document(without)
+    const inside = new Set((await Promise.all(markers.map(shape => canvas.inside(interior(shape), grownBounds(shape, 0))))).flat())
     let probed = 0, shown = 0
-    for (let p = 0; p < inside.length; p += 4) {
-      if (inside[p]! > 64) continue
+    for (const p of inside) {
       probed++
       if ([0, 1, 2].some(k => Math.abs(drawn[p + k]! - bare[p + k]!) > INK)) shown++
     }
