@@ -10,7 +10,7 @@ import { STROKE_WIDTHS } from '../styles.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { measureRouteContacts } from '../shared/edge-crossings.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
-import { clearanceBoxes, routeClearanceFindings } from '../layout-rubric.ts'
+import { clearanceBoxes, routeClearanceFindings } from '../route-clearance.ts'
 
 /**
  * ELK's feedbackEdges routing can wrap a loop around the source's forward

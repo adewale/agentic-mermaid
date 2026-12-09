@@ -13,6 +13,7 @@ import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import * as rubric from '../layout-rubric.ts'
+import * as routeClearance from '../route-clearance.ts'
 const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } = rubric
 import { resolveRenderStyle } from '../styles.ts'
 import { labelRectangle } from '../route-contracts.ts'
@@ -1097,7 +1098,7 @@ describe('the finished positioned graph', () => {
 describe('layer alignment keeps the route clearance', () => {
   test.each(['mermaid-4458', 'zombie-mermaid-2110'])('%s: no border run or short terminal shaft', name => {
     const positioned = layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
-    const findings = rubric.routeClearanceFindings(positioned.edges, rubric.clearanceBoxes(positioned))
+    const findings = routeClearance.routeClearanceFindings(positioned.edges, routeClearance.clearanceBoxes(positioned))
     expect(findings.filter(finding => finding.kind !== 'cornerEnd').map(finding => finding.detail)).toEqual([])
   })
 })
@@ -1108,6 +1109,6 @@ describe('layer alignment keeps the route clearance', () => {
 // its side, clear of the corner.
 test.each(['zombie-mermaid-2110', 'mermaid-2793'])('%s: edges from a group leave its side, not a corner', name => {
   const positioned = layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
-  const findings = rubric.routeClearanceFindings(positioned.edges, rubric.clearanceBoxes(positioned))
+  const findings = routeClearance.routeClearanceFindings(positioned.edges, routeClearance.clearanceBoxes(positioned))
   expect(findings.filter(finding => finding.kind === 'cornerEnd').map(finding => finding.detail)).toEqual([])
 })

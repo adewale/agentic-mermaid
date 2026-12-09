@@ -34,7 +34,8 @@ import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { countPolylineCrossings, measureRouteContacts, type RouteContacts } from '../shared/edge-crossings.ts'
 import { measureRenderedLabelConflicts, type LabelConflictCounts } from '../layout/label-conflicts.ts'
-import { countOpposingRouteOverlaps, countParallelRouteOverlaps, routeClearanceFindings } from '../layout-rubric.ts'
+import { countOpposingRouteOverlaps, countParallelRouteOverlaps } from '../layout-rubric.ts'
+import { routeClearanceFindings } from '../route-clearance.ts'
 
 export interface QualityMetrics {
   /** Evidence from the actual built-in paint projection, when this layout retains it. */

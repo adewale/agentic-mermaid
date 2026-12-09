@@ -1,6 +1,7 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { setLabelAxis, shiftRoute, shiftTerminalRun } from '../route-values.ts'
-import { countEdgeCrossings, portEndpointRate, segmentThroughShape } from '../../layout-rubric.ts'
+import { countEdgeCrossings, portEndpointRate } from '../../layout-rubric.ts'
+import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'

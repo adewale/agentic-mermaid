@@ -10,7 +10,7 @@ import { ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintReg
 import { nodePaintBounds, paintedStrokeExtent } from '../scene/bounds.ts'
 import { outermostInk, pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile, symbolPaintBox } from '../shape-outline.ts'
 import { shapeLabelCenter } from '../shape-label-room.ts'
-import { segmentThroughShape } from '../layout-rubric.ts'
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../styles.ts'
 import { labelPaintInputsStable, labelShafts } from './graph-paint-support.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'

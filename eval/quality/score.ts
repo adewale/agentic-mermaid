@@ -288,7 +288,7 @@ function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reac
 }
 
 /** Route clearance and the shortest run beside a border that counts, as in
- * routeClearanceFindings (src/layout-rubric.ts). */
+ * routeClearanceFindings (src/route-clearance.ts). */
 const BORDER_CLEARANCE = 4, BORDER_RUN = 6
 
 /** Routes with a run along one of their own ends' borders, other than the

@@ -20,7 +20,6 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGr
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
-import { shapeRoutingProfile, symbolPaintBox } from './shape-outline.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from './styles.ts'
@@ -32,7 +31,8 @@ import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
-import { rectangleFromEdges, type Rectangle } from './shared/rectangle.ts'
+import { pointToSegmentDistanceXY, routeBounds, routeMissesShapeBox, segmentThroughShape, segmentToSegmentDistance } from './shape-footprint-crossing.ts'
+import { clearanceBoxes, routeClearanceFindings, type InkEdge } from './route-clearance.ts'
 
 /**
  * Evidence-based impact rank for a violation, mirroring the QualityBounds
@@ -155,175 +155,6 @@ export function onShapeOutline(node: PositionedNode, p: Point, tol = 1.5): boole
   return contact.policy === 'none' || contact.onBoundary
 }
 
-/**
- * Rendered polygon outlines of the slanted shapes, restated from the
- * renderer's geometry (shear = w * 0.15 for the trapezoid/parallelogram
- * family; the asymmetric flag indents its left point by 12px).
- */
-function slantedPolygonVertices(node: PositionedNode): number {
-  const { x, y, width: w, height: h } = node
-  const inset = w * 0.15
-  switch (node.shape) {
-    case 'trapezoid': // wider bottom
-      vertex(0, x + inset, y); vertex(1, x + w - inset, y); vertex(2, x + w, y + h); vertex(3, x, y + h); return 4
-    case 'trapezoid-alt': // wider top
-      vertex(0, x, y); vertex(1, x + w, y); vertex(2, x + w - inset, y + h); vertex(3, x + inset, y + h); return 4
-    case 'lean-r': // parallelogram leaning right
-      vertex(0, x + inset, y); vertex(1, x + w, y); vertex(2, x + w - inset, y + h); vertex(3, x, y + h); return 4
-    case 'lean-l': // parallelogram leaning left
-      vertex(0, x, y); vertex(1, x + w - inset, y); vertex(2, x + w, y + h); vertex(3, x + inset, y + h); return 4
-    default: // asymmetric: flag with a pointed left edge
-      vertex(0, x + 12, y); vertex(1, x + w, y); vertex(2, x + w, y + h); vertex(3, x + 12, y + h); vertex(4, x, y + h / 2); return 5
-  }
-}
-
-// Scratch vertices for segmentThroughShape. The predicate is synchronous and
-// never re-entered, so one buffer serves every call without allocation.
-const polygonXs = new Float64Array(6), polygonYs = new Float64Array(6)
-function vertex(index: number, x: number, y: number): void { polygonXs[index] = x; polygonYs[index] = y }
-
-/**
- * Whether an axis-aligned segment passes through a node's rendered footprint
- * (not merely its bbox — a route grazing the empty corner outside a circle's
- * disk or a diamond's facet is legal). Plain and explicitly decorated full
- * rectangles use their open interior; curved shapes retain the tolerance.
- */
-/** A route's bounds. segmentThroughShape is false whenever a segment's box
- * misses the node's box, and every segment lies inside its route's bounds, so
- * a scan may skip a node the whole route misses without changing any result. */
-export function routeBounds(points: readonly Point[]): Rectangle {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-  for (const point of points) {
-    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x)
-    minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y)
-  }
-  return rectangleFromEdges(minX, minY, maxX, maxY)
-}
-/** True only when no segment of the route can pass through the node (NaN never skips). */
-export function routeMissesShapeBox(bounds: Rectangle, node: PositionedNode): boolean {
-  return bounds.right <= node.x || bounds.x >= node.x + node.width || bounds.bottom <= node.y || bounds.y >= node.y + node.height
-}
-
-export function segmentThroughShape(a: Point, b: Point, node: PositionedNode): boolean {
-  const cx = node.x + node.width / 2
-  const cy = node.y + node.height / 2
-  const hw = node.width / 2
-  const hh = node.height / 2
-  const xLo = Math.min(a.x, b.x), xHi = Math.max(a.x, b.x)
-  const yLo = Math.min(a.y, b.y), yHi = Math.max(a.y, b.y)
-  // Independently restate the renderer's classic cylinder core (cap ry = 7).
-  // Its curved caps keep the existing graze policy; their empty corners do
-  // not justify a tolerance inside the core's straight, fully painted sides.
-  if (node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl')
-    && node.height > 14 && xHi > node.x && xLo < node.x + node.width
-    && yHi > node.y + 7 && yLo < node.y + node.height - 7) return true
-  const rectangularBody = (node.shape === 'rectangle' || node.shape === 'subroutine')
-    && (node.semanticShape === undefined || node.semanticShape === 'rect' || node.semanticShape === 'fr-rect'
-      || node.semanticShape === 'lin-rect' || node.semanticShape === 'div-rect' || node.semanticShape === 'win-pane')
-  const inset = rectangularBody ? 0 : 0.5
-  const inBbox = xHi > node.x + inset && xLo < node.x + node.width - inset &&
-    yHi > node.y + inset && yLo < node.y + node.height - inset
-  if (!inBbox) return false
-  // A fixed-size symbol with its label beside it fills its box with symbol
-  // and text, whatever outline its base shape names: the box is the footprint.
-  const symbol = symbolPaintBox(node)
-  if (symbol && (symbol.width < node.width - 1 || symbol.height < node.height - 1)) return true
-
-  // For curved/pointed shapes, occlusion means penetrating DEEPER than the
-  // stroke width (2px): a route that grazes a diamond tip or a circle's rim
-  // by a hairline is not a legible defect, and dense corridors sometimes
-  // provably admit nothing better. Rectangles stay strict: any interior
-  // incursion is visible against a straight side.
-  const GRAZE = 2.5
-  switch (node.shape) {
-    case 'ellipse':
-    case 'circle':
-    case 'doublecircle':
-    case 'state-start':
-    case 'state-end': {
-      // Scale to a unit circle so ellipses work too, then test segment distance.
-      return pointToSegmentDistanceXY(0, 0, (a.x - cx) / hw, (a.y - cy) / hh, (b.x - cx) / hw, (b.y - cy) / hh) < 1 - GRAZE / Math.min(hw, hh)
-    }
-    case 'stadium': {
-      const r = hh
-      return segmentToSegmentDistanceXY(a.x, a.y, b.x, b.y, cx - (hw - r), cy, cx + (hw - r), cy) < r - GRAZE
-    }
-    case 'diamond':
-    case 'hexagon':
-    case 'trapezoid':
-    case 'trapezoid-alt':
-    case 'lean-r':
-    case 'lean-l':
-    case 'asymmetric': {
-      let count: number
-      // A semantic polygon (a triangle, a notched pentagon, a sloped card)
-      // paints its own outline over the base shape's box, not the base
-      // polygon: test the painted vertices, which may reach corners the base
-      // polygon leaves empty.
-      const painted = node.semanticShape === undefined ? undefined : shapeRoutingProfile(node).boundary
-      if (painted?.kind === 'polygon' && painted.points.length <= polygonXs.length) {
-        painted.points.forEach((point, index) => vertex(index, point.x, point.y))
-        count = painted.points.length
-      } else if (node.shape === 'diamond') {
-        vertex(0, cx, node.y); vertex(1, node.x + node.width, cy)
-        vertex(2, cx, node.y + node.height); vertex(3, node.x, cy)
-        count = 4
-      } else if (node.shape === 'hexagon') {
-        const hexInset = node.height / 4
-        vertex(0, node.x + hexInset, node.y); vertex(1, node.x + node.width - hexInset, node.y)
-        vertex(2, node.x + node.width, cy); vertex(3, node.x + node.width - hexInset, node.y + node.height)
-        vertex(4, node.x + hexInset, node.y + node.height); vertex(5, node.x, cy)
-        count = 6
-      } else count = slantedPolygonVertices(node)
-      const shrink = Math.max(0, 1 - GRAZE / Math.min(hw, hh))
-      for (let i = 0; i < count; i++) vertex(i, cx + (polygonXs[i]! - cx) * shrink, cy + (polygonYs[i]! - cy) * shrink)
-      return segmentThroughConvexPolygon(a, b, count)
-    }
-    default:
-      return true // rect-like (and cylinder, whose footprint is its bbox)
-  }
-}
-
-/** Tests against the first `count` scratch vertices. */
-function segmentThroughConvexPolygon(a: Point, b: Point, count: number): boolean {
-  if (insideScratchPolygon(a.x, a.y, count) || insideScratchPolygon(b.x, b.y, count)
-    || insideScratchPolygon((a.x + b.x) / 2, (a.y + b.y) / 2, count)) return true
-  for (let i = 0; i < count; i++) {
-    const j = (i + 1) % count
-    if (segmentsIntersectXY(a.x, a.y, b.x, b.y, polygonXs[i]!, polygonYs[i]!, polygonXs[j]!, polygonYs[j]!)) return true
-  }
-  return false
-}
-
-function insideScratchPolygon(px: number, py: number, count: number): boolean {
-  for (let i = 0; i < count; i++) {
-    const j = (i + 1) % count
-    const v1x = polygonXs[i]!, v1y = polygonYs[i]!, v2x = polygonXs[j]!, v2y = polygonYs[j]!
-    if ((v2x - v1x) * (py - v1y) - (v2y - v1y) * (px - v1x) < -0.5) return false
-  }
-  return true
-}
-
-function segmentToSegmentDistance(a: Point, b: Point, c: Point, d: Point): number {
-  return segmentToSegmentDistanceXY(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)
-}
-
-function segmentToSegmentDistanceXY(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): number {
-  if (segmentsIntersectXY(ax, ay, bx, by, cx, cy, dx, dy)) return 0
-  return Math.min(
-    pointToSegmentDistanceXY(ax, ay, cx, cy, dx, dy), pointToSegmentDistanceXY(bx, by, cx, cy, dx, dy),
-    pointToSegmentDistanceXY(cx, cy, ax, ay, bx, by), pointToSegmentDistanceXY(dx, dy, ax, ay, bx, by),
-  )
-}
-
-function segmentsIntersectXY(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
-  const det = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx)
-  if (Math.abs(det) < 1e-9) return false
-  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / det
-  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / det
-  return t > 0.001 && t < 0.999 && u > 0.001 && u < 0.999
-}
-
 /** Shared visible-route predicate, also used by public quality measurement. */
 export function countEdgeCrossings(edges: readonly PositionedEdge[], involved?: ReadonlySet<number>): number {
   return countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
@@ -331,8 +162,6 @@ export function countEdgeCrossings(edges: readonly PositionedEdge[], involved?: 
 
 /** Same-endpoint parallel routes sharing visible collinear ink cannot be
  * distinguished along that span. Endpoint distance alone does not prove this. */
-type InkEdge = Pick<PositionedEdge, 'source' | 'target' | 'style' | 'points'>
-
 export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?: ReadonlySet<number>): number {
   const pairs = new Map<string, Array<{ edge: InkEdge; index: number }>>()
   edges.forEach((edge, index) => {
@@ -357,125 +186,6 @@ export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?:
   return overlaps
 }
 
-/** Distance a route keeps from every border it does not attach to, the
- * length an end's shaft runs straight out of its face, and the distance an
- * end keeps from a corner: the graph router's lane clearance. */
-export const ROUTE_BORDER_CLEARANCE = 4
-/** A run beside a border shorter than this is a corner graze, not a run. */
-const BORDER_RUN = 6
-/** Slack under the clearance for rounding in published coordinates. */
-const CLEARANCE_SLACK = 0.02
-/** An end this close to a box side line lies on that side. */
-const ON_SIDE = 1
-
-/** A node or group box, by the id edges use for their ends. */
-export interface ClearanceBox { readonly id: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly group?: boolean }
-
-export interface RouteClearanceFinding {
-  /** `borderRun`: a run within the clearance of a border the route does not
-   * attach to (outside a node; on either side of a group frame).
-   * `terminalShaft`: an end whose straight shaft out of its face is shorter
-   * than the clearance or runs along that face, so its marker lies along the
-   * border or across the next bend. `cornerEnd`: an end within the
-   * clearance of a box corner, where its face cannot be read. */
-  readonly kind: 'borderRun' | 'terminalShaft' | 'cornerEnd'
-  readonly edge: number
-  readonly box: string
-  readonly detail: string
-}
-
-/**
- * Route-to-border clearance over final geometry. A route drawn on or beside
- * a box it does not attach to reads as attached to it (E→F along node I's top
- * reads as E→I), and an arrival lying along its target's border or into its
- * corner hides which face it enters. Boxes are measured by their bounds.
- */
-export function routeClearanceFindings(edges: readonly InkEdge[], boxes: readonly ClearanceBox[]): RouteClearanceFinding[] {
-  const findings: RouteClearanceFinding[] = []
-  const limit = ROUTE_BORDER_CLEARANCE - CLEARANCE_SLACK
-  const byId = new Map<string, ClearanceBox>()
-  for (const box of boxes) if (!byId.has(box.id) || !box.group) byId.set(box.id, box)
-  edges.forEach((edge, index) => {
-    if (edge.style === 'invisible' || edge.points.length < 2) return
-    const name = `${edge.source}->${edge.target}`
-    const bounds = routeBounds(edge.points)
-    for (const box of boxes) {
-      if (box.id === edge.source || box.id === edge.target) continue
-      if (bounds.right < box.x - limit || bounds.x > box.x + box.width + limit || bounds.bottom < box.y - limit || bounds.y > box.y + box.height + limit) continue
-      for (let i = 1; i < edge.points.length; i++) {
-        const a = edge.points[i - 1]!, b = edge.points[i]!
-        const horizontal = Math.abs(a.y - b.y) <= 0.01, vertical = Math.abs(a.x - b.x) <= 0.01
-        if (horizontal === vertical) continue
-        const at = horizontal ? a.y : a.x, lo = horizontal ? box.y : box.x, hi = lo + (horizontal ? box.height : box.width)
-        const from = horizontal ? box.x : box.y, to = from + (horizontal ? box.width : box.height)
-        const run = Math.min(Math.max(horizontal ? a.x : a.y, horizontal ? b.x : b.y), to) - Math.max(Math.min(horizontal ? a.x : a.y, horizontal ? b.x : b.y), from)
-        if (run <= BORDER_RUN) continue
-        // Inside a node is a route through it (edgeThroughNode owns that);
-        // inside a group a run along its frame still reads as the frame.
-        const gap = at <= lo ? lo - at : at >= hi ? at - hi : box.group ? Math.min(at - lo, hi - at) : Infinity
-        if (gap >= limit) continue
-        findings.push({ kind: 'borderRun', edge: index, box: box.id, detail: `${name} runs ${gap.toFixed(1)}px from ${box.id}'s border for ${run.toFixed(0)}px` })
-        break
-      }
-    }
-    // Ends of orthogonal routes only: a diagonal or curved family route has
-    // no axis shaft, and a self-loop's arc is drawn beside its own corner.
-    if (edge.source === edge.target) return
-    for (const [id, points] of [[edge.source, edge.points], [edge.target, [...edge.points].reverse()]] as const) {
-      const box = byId.get(id)
-      if (!box) continue
-      const end = points[0]!
-      let k = 1
-      while (k < points.length && Math.hypot(points[k]!.x - end.x, points[k]!.y - end.y) <= 0.01) k++
-      if (k === points.length) continue
-      const first = points[k]!, length = Math.hypot(first.x - end.x, first.y - end.y)
-      if (Math.abs(first.x - end.x) > 0.01 && Math.abs(first.y - end.y) > 0.01) continue
-      const sides = [
-        { gap: Math.abs(end.x - box.x), normal: { x: -1, y: 0 }, along: end.y, from: box.y, to: box.y + box.height },
-        { gap: Math.abs(end.x - box.x - box.width), normal: { x: 1, y: 0 }, along: end.y, from: box.y, to: box.y + box.height },
-        { gap: Math.abs(end.y - box.y), normal: { x: 0, y: -1 }, along: end.x, from: box.x, to: box.x + box.width },
-        { gap: Math.abs(end.y - box.y - box.height), normal: { x: 0, y: 1 }, along: end.x, from: box.x, to: box.x + box.width },
-      ].filter(side => side.gap <= ON_SIDE && side.along >= side.from - ON_SIDE && side.along <= side.to + ON_SIDE)
-      // An end off its box's bounds (a curved outline, a lifeline) has no face to measure.
-      const face = sides[0]
-      if (!face) continue
-      const verb = id === edge.source ? 'leaves' : 'enters'
-      const fromCorner = Math.min(face.along - face.from, face.to - face.along)
-      if (fromCorner < limit) {
-        findings.push({ kind: 'cornerEnd', edge: index, box: id, detail: `${name} ${verb} ${id} ${fromCorner.toFixed(1)}px from its corner` })
-        continue
-      }
-      const direction = { x: (first.x - end.x) / length, y: (first.y - end.y) / length }
-      let shaft = length
-      for (let j = k + 1; j < points.length; j++) {
-        const p = points[j - 1]!, q = points[j]!, span = Math.hypot(q.x - p.x, q.y - p.y)
-        if (span <= 0.01) continue
-        if (Math.abs((q.x - p.x) / span - direction.x) > 1e-6 || Math.abs((q.y - p.y) / span - direction.y) > 1e-6) break
-        shaft += span
-      }
-      // A shaft into the box (a lollipop's stem) is the outline checks' case.
-      const outward = direction.x * face.normal.x + direction.y * face.normal.y
-      if (outward < -1e-6) continue
-      const tangent = outward < 1 - 1e-6
-      if (tangent || shaft < limit) {
-        findings.push({ kind: 'terminalShaft', edge: index, box: id, detail: `${name} ${verb} ${id} ${tangent ? 'along its face' : `with a ${shaft.toFixed(1)}px shaft`}` })
-      }
-    }
-  })
-  return findings
-}
-
-
-/** Every node and (nested) group of a positioned graph as a clearance box. */
-export function clearanceBoxes(positioned: Pick<PositionedGraph, 'nodes' | 'groups'>): ClearanceBox[] {
-  const boxes: ClearanceBox[] = positioned.nodes.map(node => ({ id: node.id, x: node.x, y: node.y, width: node.width, height: node.height }))
-  const visit = (groups: readonly PositionedGroup[]): void => {
-    for (const group of groups) { boxes.push({ id: group.id, x: group.x, y: group.y, width: group.width, height: group.height, group: true }); visit(group.children) }
-  }
-  visit(positioned.groups)
-  return boxes
-}
-
 export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'edges'>, visibleOnly = false): number {
   const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
   let measured = 0, attached = 0
@@ -493,15 +203,6 @@ export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'ed
 
 function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
   return pointToSegmentDistanceXY(p.x, p.y, a.x, a.y, b.x, b.y)
-}
-
-function pointToSegmentDistanceXY(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax
-  const dy = by - ay
-  const lenSq = dx * dx + dy * dy
-  if (lenSq === 0) return Math.hypot(px - ax, py - ay)
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 }
 
 /**
