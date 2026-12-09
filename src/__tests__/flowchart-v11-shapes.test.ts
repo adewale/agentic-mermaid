@@ -465,6 +465,10 @@ describe('v11 shapes — attached edges', () => {
     // Three edges arrive on one side, merged where a bar takes them; a short
     // label leaves a symbol's box taller than the symbol.
     'fan-in': shape => `C[One] --> B@{ shape: ${shape}, label: "Node" }\n  E[Two] --> B\n  F[Three] --> B\n  B --> D[Out]`,
+    // A loop on its own: a fixed-size symbol paints only the middle of its
+    // box, its label beside it, so both ends must find the symbol.
+    loop: shape => `B@{ shape: ${shape}, label: "Node" }\n  B --> B`,
+    'unlabelled loop': shape => `B@{ shape: ${shape}, label: "" }\n  B --> B`,
   }
   // A loop and three exits crowd one node: ELK bends an exit inside the box
   // before it leaves.
@@ -530,7 +534,12 @@ describe('v11 shapes — attached edges', () => {
           continue
         }
         // Walk on from the end, the way the edge was going, to the label.
-        const text = svg.match(/data-id="B" data-label="([^"]+)"/)![1]!
+        // With no label there is no open side to reach: the end missed.
+        const text = svg.match(/data-id="B" data-label="([^"]+)"/)?.[1]
+        if (!text) {
+          ends.push({ edge: `${from}->${to}`, inkGap })
+          continue
+        }
         label ??= measureRenderedText(svg).texts.find(found => found.content === text)!.box!
         const dx = Math.sign(end.x - next.x), dy = Math.sign(end.y - next.y)
         const near = dx > 0 ? label.x : dx < 0 ? label.x + label.width : dy > 0 ? label.y : label.y + label.height
@@ -550,13 +559,16 @@ describe('v11 shapes — attached edges', () => {
     for (const fixture of Object.keys(FIXTURES)) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
       const text = endsAtB(fixture, 'text', direction)
       for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) {
+        // An unlabelled text block draws nothing for a loop to end on.
+        if (shape === 'text' && fixture === 'unlabelled loop') continue
         const refused = verifyMermaid(`flowchart ${direction}\n  ${FIXTURES[fixture]!(shape)}`).warnings
-          .filter(warning => warning.code === 'ROUTE_SHAPE_MISANCHOR' || warning.code === 'LAYOUT_UNCERTIFIED')
+          .filter(warning => warning.code.startsWith('ROUTE_') || warning.code === 'LAYOUT_UNCERTIFIED')
         if (refused.length) failures.push(`${fixture} ${direction} ${shape}: ${refused.map(warning => warning.code).join(', ')}`)
         endsAtB(fixture, shape, direction).forEach((end, index) => {
           if (end.inkGap <= 1.25) return
           const clearance = text[index]!.labelGap!
-          if (end.open && Math.abs(end.labelGap! - clearance) <= 1) return
+          // A loop's seat on an open side is the box, beside its label.
+          if (end.open && (fixture.endsWith('loop') || Math.abs(end.labelGap! - clearance) <= 1)) return
           failures.push(`${fixture} ${direction} ${shape} ${end.edge}: ${end.inkGap.toFixed(1)}px from ink`
             + (end.open ? `, ${end.labelGap!.toFixed(1)}px from the label (a text block: ${clearance.toFixed(1)})` : ', with ink between it and the label'))
         })

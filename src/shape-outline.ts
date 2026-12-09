@@ -749,6 +749,13 @@ const PROCESS_TAG = 12
 /** The loop limit's cut top corners. */
 const LOOP_LIMIT_CUT = 10
 
+/** The box a fixed-size symbol paints in (its label sits beside it, inside the
+ * node box), or undefined for a shape drawn across its whole box. */
+export function symbolPaintBox(node: PositionedNode): { x: number; y: number; width: number; height: number } | undefined {
+  const room = node.semanticShape === undefined ? undefined : LABEL_ROOM[node.semanticShape]
+  return room?.kind === 'symbol' ? symbolBox(node, room) : undefined
+}
+
 /** The box a symbol occupies: centred in its node box. */
 function symbolBox(node: PositionedNode, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
   return { x: node.x + (node.width - room.width) / 2, y: node.y + (node.height - room.height) / 2, width: room.width, height: room.height }

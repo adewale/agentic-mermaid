@@ -820,9 +820,14 @@ side, a data store's ends) it ends at the box, the label's padded edge, as at a
 text block. A bar drawn inside its box (the fork/join bar) seats the same way.
 The ink is shared with routing, so the audit is not independent of it: it
 checks that the routed end rests on that footprint, or on exposed ink (no ink
-beyond it on its axis), or on the box at an open side. A self-loop end on such
-a shape may sit on the box side or on the ink of its loop side; routing
-prefers a side where the two coincide when that costs no crossing.
+beyond it on its axis), or on the box at an open side. A self-loop end on any
+shape may sit on the box side or where its lane first meets the shape's
+outline from the loop side; routing prefers a side where the two coincide
+when that costs no crossing. A fixed-size symbol whose label sits beside it
+(fork, the small circles, bolt, hourglass) takes its loop on the symbol's own
+box, never on the label's side, preferring the side where the symbol reaches
+its box (a bolt's flank before its spike). An unlabelled open symbol has
+nothing on its open side, so its loop takes a side with ink.
 Unenclosed text explicitly declares no boundary, so it is not misreported as
 exact painted contact.
 
