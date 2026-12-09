@@ -13,6 +13,7 @@ import { terminalIds } from './identity.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
 import { faceSize, paintTerminalFrame } from './terminal-geometry.ts'
+import { TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
@@ -454,9 +455,10 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   const paintedBuses = new Set<string>()
   for (const route of routes) {
     const rel = relationshipById.get(route.relation.id)
+    // Every allocated route without a relationship is a note's connector.
     if (!rel) {
       const owner = { id: route.relation.id, kind: 'edge' as const, route: 'connected' as const, from: route.relation.from, to: route.relation.to }
-      paintBoxRoute(doc, route, owner, ascii)
+      paintBoxRoute(doc, route, owner, ascii, TERMINAL_NOTE_CONNECTOR_STYLE)
       doc.expectMarkers(owner, 'start', [])
       doc.expectMarkers(owner, 'end', [])
       continue

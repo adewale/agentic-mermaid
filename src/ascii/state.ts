@@ -9,7 +9,7 @@ import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { flipCanvasVertically } from './canvas.ts'
 import { getPath } from './pathfinder.ts'
-import { allocateTerminalRoute, paintTerminalRoute } from './terminal-route.ts'
+import { allocateTerminalRoute, paintTerminalRoute, TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { TerminalDocument, TerminalOwner } from './terminal-document.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -168,7 +168,7 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     const path = free(start) && free(end) ? getPath(occupancy, start, end, right ? Right : Left, canStep) : null
     if (!path || !path.every(free)) continue
     const route = allocateTerminalRoute(owner.id, port, destination, path)
-    if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, 'dotted')) return
+    if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, TERMINAL_NOTE_CONNECTOR_STYLE)) return
     break
   }
   layer.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${owner.to}`, cell: { column: source.x, row: source.y }, message: `No complete terminal attachment route could be allocated from ${owner.from} to ${owner.to}. The note remains visible without an attached connector.` })

@@ -78,6 +78,11 @@ function admitRouteOwner(document: TerminalDocument, route: TerminalRoute, owner
   return document.element(owner)
 }
 
+/** A note's connector to the element it annotates. The SVG dashes it more
+ * finely than a dashed relationship; the terminal draws it dotted (`┄`/`┆`),
+ * apart from every solid and dashed (`╌`/`┊`) relationship line. */
+export const TERMINAL_NOTE_CONNECTOR_STYLE: TerminalLineStyle = 'dotted'
+
 /** Publish declared ports only after the complete route passes stroke admission. */
 export function paintTerminalRoute(document: TerminalDocument, route: TerminalRoute, owner: TerminalOwner, ascii: boolean, style: TerminalLineStyle = 'solid'): boolean {
   owner = admitRouteOwner(document, route, owner)

@@ -5,7 +5,7 @@ import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from 
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
-import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalLineStyle, type TerminalOwner } from './terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalBus, paintTerminalRoute, type TerminalRoute } from './terminal-route.ts'
 import { drawMultiBox } from './draw.ts'
 import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
@@ -904,10 +904,11 @@ export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes
 }
 
 /** Paint each route's own ports; the compositor owns compatible intersections. */
-export function paintBoxRoute(doc: TerminalDocument, route: BoxRoute, owner: TerminalOwner, ascii: boolean, dashed = false): void {
+/** `dashed` is a relationship's dashed flag, or an explicit line style. */
+export function paintBoxRoute(doc: TerminalDocument, route: BoxRoute, owner: TerminalOwner, ascii: boolean, dashed: boolean | TerminalLineStyle = false): void {
   if (!allocatedRoutes.has(route)) throw new TypeError('Terminal routes must come from box allocation')
   if (owner.kind !== 'edge' || owner.id !== route.relation.id || owner.from !== route.relation.from || owner.to !== route.relation.to) throw new TypeError('Terminal route identity must match its allocated endpoints')
-  if (!paintTerminalRoute(doc, route.path, owner, ascii, dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal route ${owner.id} conflicts with admitted geometry`)
+  if (!paintTerminalRoute(doc, route.path, owner, ascii, typeof dashed === 'string' ? dashed : dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal route ${owner.id} conflicts with admitted geometry`)
 }
 
 /** Paint a bus's member routes together; each keeps its own identity. */

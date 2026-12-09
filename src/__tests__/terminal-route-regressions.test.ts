@@ -221,6 +221,33 @@ test.each([false, true])('built-in families retain typed endpoint meaning across
   }
 })
 
+// A note's connector is dotted, as the SVG dashes it, so it never reads as a
+// relationship. Each family's relationship lines are listed by the straight
+// glyphs they may own: [unicode, ascii].
+const NOTE_CONNECTOR_GLYPHS = [['┄', '┆'], ['.', ':']] as const
+test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('note connectors are dotted, apart from relationships (%s, ASCII=%p)', (direction, useAscii) => {
+  for (const [source, relationships] of [
+    [`classDiagram\ndirection ${direction}\nDuck -- Pond\nDuck .. Lake\nnote for Duck "a note"`, { 'relationship:0': [['─', '│'], ['-', '|']], 'relationship:1': [['╌', '┊'], ['.', ':']] }],
+    [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'edge#0:A->B': [['─', '│'], ['-', '|']] }],
+  ] as const) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification.status, source).toBe('passed')
+    const doc = terminalDocumentOf(result)!, regions = doc.regions()
+    const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
+    const connector = regions.find(region => region.kind === 'edge' && (region.to === note.id || region.from === note.id))!
+    // Straight cells an edge owns; corners and junctions keep the solid box set.
+    const straight = (id: string) => [...doc.entries()].flatMap(([, , cell]) => cell.stroke && (cell.stroke.mask === 5 || cell.stroke.mask === 10) && cell.owners.some(owner => owner.kind === 'edge' && owner.id === id) ? [cell.glyph] : [])
+    const glyphs = straight(connector.id)
+    expect(glyphs.length, source).toBeGreaterThan(0)
+    for (const glyph of glyphs) expect(NOTE_CONNECTOR_GLYPHS[useAscii ? 1 : 0], source).toContain(glyph)
+    for (const [id, allowed] of Object.entries(relationships)) {
+      const owned = straight(id)
+      expect(owned.length, id).toBeGreaterThan(0)
+      for (const glyph of owned) expect(allowed[useAscii ? 1 : 0], `${source}\n${id}`).toContain(glyph)
+    }
+  }
+})
+
 test.each([false, true])('different Flowchart marker meanings receive distinct physical ports, including self routes (ASCII=%s)', useAscii => {
   for (const direction of ['TB', 'BT', 'LR', 'RL']) for (const target of ['B', 'A']) {
     const { doc } = render(`flowchart ${direction}\nA o--o ${target}\nA x--x ${target}\nA <--> ${target}`, useAscii)
