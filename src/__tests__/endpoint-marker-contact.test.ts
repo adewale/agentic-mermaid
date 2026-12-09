@@ -20,7 +20,13 @@ function routePoints(tag: Tag): Point[] {
 
 /** Independent SVG placement math. It reads final public markup, never the
  * production clipper, marker bounds or Scene terminal projection. */
-function visibleContact(svg: Tag[], route: Tag, end: 'start' | 'end', contact: Point): Point {
+function visibleContact(svg: Tag[], authored: Tag, end: 'start' | 'end', contact: Point): Point {
+  // A sketch look draws a route's markers from an invisible copy of the route
+  // painted after its strokes. Read the element that draws the marker.
+  const geometry = (tag: Tag) => ['points', 'd', 'x1', 'y1', 'x2', 'y2', 'transform'].map(name => tag.attrs[name]).join('|')
+  const route = authored.attrs[`marker-${end}`] !== undefined
+    ? authored
+    : svg.find(tag => tag.attrs[`marker-${end}`] !== undefined && tag.name === authored.name && geometry(tag) === geometry(authored))!
   const resource = route.attrs[`marker-${end}`]?.match(/^url\(#(.+)\)$/)?.[1]
   const marker = svg.find(tag => tag.name === 'marker' && tag.attrs.id === resource)!.attrs
   const points = routePoints(route), start = end === 'start'
