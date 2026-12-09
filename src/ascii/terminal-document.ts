@@ -6,7 +6,7 @@ import { sanitizeTerminalText } from '../terminal-security.ts'
 import type { TerminalProjectionDiagnostic } from '../terminal-style.ts'
 import { colorizeLine, colorizeText, DEFAULT_ASCII_THEME } from './ansi.ts'
 import { TERMINAL_CERTIFICATION_LIMITS, TERMINAL_OWNER_COMPOSITION_LIMIT, TERMINAL_SHARED_CELL_OWNERS, TerminalWorkLimitError } from './terminal-limits.ts'
-import { terminalPathAdmission } from './terminal-route.ts'
+import { snapshotTerminalPort, terminalPathAdmission } from './terminal-route.ts'
 import type { AsciiTheme, CharRole, ColorMode } from './types.ts'
 import { charVisualWidth, visualWidth, WIDE_CHAR_CONTINUATION } from './width.ts'
 
@@ -181,14 +181,6 @@ export interface TerminalPort {
   markerProjection?: string
   /** Sequence contacts a participant lifeline, not its header-card frame. */
   surface?: 'frame' | 'lifeline'
-}
-
-/** Ports retain independent immutable marker definitions across allocation and import. */
-export function snapshotTerminalPort<T extends TerminalPort>(port: T): T {
-  const snapshot = { ...port }
-  if (snapshot.boundary) snapshot.boundary = Object.freeze({ ...snapshot.boundary })
-  if (snapshot.markers) snapshot.markers = Object.freeze(snapshot.markers.map(marker => Object.freeze({ ...marker })))
-  return snapshot
 }
 
 export interface TerminalRegion {

@@ -1,7 +1,14 @@
 import type { GridCoord } from './types.ts'
 import { gridKey } from './types.ts'
 import type { TerminalDocument, TerminalLineStyle, TerminalOwner, TerminalPort, TerminalSide } from './terminal-document.ts'
-import { snapshotTerminalPort } from './terminal-document.ts'
+
+/** Ports retain independent immutable marker definitions across allocation and import. */
+export function snapshotTerminalPort<T extends TerminalPort>(port: T): T {
+  const snapshot = { ...port }
+  if (snapshot.boundary) snapshot.boundary = Object.freeze({ ...snapshot.boundary })
+  if (snapshot.markers) snapshot.markers = Object.freeze(snapshot.markers.map(marker => Object.freeze({ ...marker })))
+  return snapshot
+}
 
 const allocated = new WeakSet<object>()
 interface PathAdmission { readonly route: TerminalRoute; readonly owner: TerminalOwner; readonly width: number; readonly height: number }
