@@ -294,6 +294,7 @@ describe('solid marks in every look', () => {
   const flowchart = 'flowchart LR\n  a@{ shape: fork }\n  b@{ shape: f-circ }\n  c@{ shape: fr-circ }\n  a --> b --> c'
   const journey = 'journey\n  section S\n    Task: 1: Me, You'
   const timeline = 'timeline\n  2002 : LinkedIn\n  2004 : Facebook'
+  const c4 = 'C4Context\n  Person(u, "User")\n  System(s, "Shop")\n  Rel(u, s, "Uses")'
   const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; mark: (node: ShapeMark) => boolean; piece: number }> = [
     { name: 'state start dot', family: 'state', source: state, mark: node => node.id === 'node-shape:_start', piece: 0 },
     { name: 'state fork bar', family: 'state', source: state, mark: node => node.id === 'node-shape:f', piece: 0 },
@@ -305,6 +306,11 @@ describe('solid marks in every look', () => {
     { name: 'journey task actor dot', family: 'journey', source: journey, mark: node => node.id.startsWith('actor-dot') && node.channels?.category === 'You', piece: 0 },
     { name: 'journey legend actor dot', family: 'journey', source: journey, mark: node => node.id.startsWith('actor-legend-dot') && node.channels?.category === 'Me', piece: 0 },
     { name: 'timeline period core', family: 'timeline', source: timeline, mark: node => node.id.startsWith('period-marker-core'), piece: 0 },
+    // Two element kinds give the diagram a type legend with a person swatch.
+    { name: 'C4 person head', family: 'c4', source: c4, mark: node => node.id.endsWith(':person-head'), piece: 0 },
+    { name: 'C4 person shoulders', family: 'c4', source: c4, mark: node => node.id.endsWith(':person-shoulders'), piece: 0 },
+    { name: 'C4 legend person head', family: 'c4', source: c4, mark: node => node.id.endsWith(':legend-head'), piece: 0 },
+    { name: 'C4 legend person shoulders', family: 'c4', source: c4, mark: node => node.id.endsWith(':legend-shoulders'), piece: 0 },
   ]
   test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('a $name stays solid in the $look look', ({ family, source, mark, piece, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }

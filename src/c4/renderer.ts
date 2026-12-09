@@ -52,8 +52,7 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
         // Config padding alone can disagree with a style's node padding.
         const cx = x + width / 2, labelTop = y + height / 2 + 19 - node.labelBlock!.height / 2, cy = labelTop - 31
         const figure = personFigure(cx, cy, 1), figurePaint = { fill: color, stroke: color, strokeWidth: '1' }
-        add(shape(item.id, 'person-head', figure.head, figurePaint))
-        add(shape(item.id, 'person-shoulders', figure.shoulders, figurePaint))
+        for (const [feature, piece] of [['person-head', figure.head], ['person-shoulders', figure.shoulders]] as const) add(marks.shape({ id: id(item.id, feature), role: 'node', ...piece, paint: figurePaint }))
       }
     }
     const block = node.labelBlock!, cx = x + width / 2, cy = y + height / 2 + (renderedShape === 'person' ? 19 : renderedShape === 'database' ? 4 : 0)
@@ -149,8 +148,7 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
           const scale = (sh * 0.7) / 33, figure = personFigure(sx + sw / 2, y + sh * 0.15 + 7 * scale, scale)
           const ink = cardInk(fill, entry.style.bgColor, entry.style.fontColor ?? entry.style.textColor)
           const figurePaint = { fill: ink, stroke: ink, strokeWidth: String(Math.min(1, Math.round(scale * 200) / 100)) }
-          swatch('legend-head', figure.head, figurePaint)
-          swatch('legend-shoulders', figure.shoulders, figurePaint)
+          for (const [feature, piece] of [['legend-head', figure.head], ['legend-shoulders', figure.shoulders]] as const) children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', ...piece, paint: figurePaint }) })
         }
       }
       // Legend labels sit on the page; node/tag font colors describe the
@@ -172,12 +170,13 @@ function c4RelationshipDash(lineStyle: string | undefined): string | undefined {
 }
 
 /** A person card's figure (head and shoulders) around head centre `cx, cy`;
- * scale 1 is the card's 33px figure. */
-function personFigure(cx: number, cy: number, scale: number): { head: Geometry; shoulders: Geometry } {
+ * scale 1 is the card's 33px figure. The figure means by its silhouette, so
+ * every look paints both pieces solid, on the card and in the legend. */
+function personFigure(cx: number, cy: number, scale: number): Record<'head' | 'shoulders', { geometry: Geometry; solidFill: true }> {
   const left = cx - 16 * scale, right = cx + 16 * scale, top = cy + 11 * scale, bottom = cy + 26 * scale
   return {
-    head: { kind: 'circle', cx, cy, r: 7 * scale },
-    shoulders: { kind: 'path', d: `M ${left} ${bottom} Q ${left} ${top} ${cx} ${top} Q ${right} ${top} ${right} ${bottom} Z` },
+    head: { geometry: { kind: 'circle', cx, cy, r: 7 * scale }, solidFill: true },
+    shoulders: { geometry: { kind: 'path', d: `M ${left} ${bottom} Q ${left} ${top} ${cx} ${top} Q ${right} ${top} ${right} ${bottom} Z` }, solidFill: true },
   }
 }
 
