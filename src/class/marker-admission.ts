@@ -1,34 +1,16 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { connectorMarkerPaintRegions } from '../scene/bounds.ts'
 import { connector } from '../scene/marks.ts'
-import { compareMarkerStrokeInk, MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, type MarkerPolygonProof, prepareMarkerPolygonInk } from '../scene/paint-certification.ts'
+import { compareMarkerStrokeInk, MAX_OCCLUSION_PAIRS, type MarkerPolygonProof, prepareMarkerPolygonInk } from '../scene/paint-certification.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../theme.ts'
 import type { Point } from '../types.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classRelationshipPaintBoxes } from './owned-surfaces.ts'
 import { classMarkerResources, getMarkerDefId } from './relationship-paint.ts'
 import type { PositionedClassDiagram } from './types.ts'
-
-export interface ClassMarkerAdmissionWork {
-  operations: number
-  pairs: number
-  exhausted: boolean
-}
-export function createClassMarkerAdmissionWork(): ClassMarkerAdmissionWork {
-  return { operations: 0, pairs: 0, exhausted: false }
-}
-
-/** Shared by reservation and final proof; a backend retry never restores work. */
-export function chargeClassMarkerAdmissionWork(ledger: ClassMarkerAdmissionWork): boolean {
-  if (ledger.exhausted || ledger.operations >= MAX_OCCLUSION_OPERATIONS) {
-    ledger.exhausted = true
-    return false
-  }
-  ledger.operations++
-  return true
-}
 
 interface MarkerInk {
   readonly owner: string

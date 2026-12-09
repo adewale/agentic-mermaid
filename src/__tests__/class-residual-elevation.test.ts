@@ -433,7 +433,7 @@ describe('Class header bypass carrier ownership', () => {
   test.each(['vertical', 'horizontal'] as const)('keeps unrelated %s header detours visually distinct', async direction => {
     const { repairClassHeaderRoutes, classOwnedSurfaceViolations } = await import('../class/owned-surfaces.ts')
     const { finalClassHeaderNumericSeed } = await import('../class/header-lanes.ts')
-    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const card = (id: string, x: number, y: number) => ({ id, label: id, x, y, width: 120, height: 60, headerHeight: 40, attrHeight: 10, methodHeight: 10, attributes: [], methods: [] })
@@ -485,7 +485,7 @@ describe('Class header bypass carrier ownership', () => {
 
   test('retains proper crossings and common endpoint contacts without sharing positive stems', async () => {
     const { classHeaderPeerClear, classHeaderDetourCandidates } = await import('../class/header-lanes.ts')
-    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), work = createClassMarkerAdmissionWork(), charge = () => chargeClassMarkerAdmissionWork(work)
@@ -534,7 +534,7 @@ describe('final served Class sharp contact admission', () => {
   const parallel = (): import('../class/types.ts').PositionedClassDiagram => ({ width: 140, height: 60, notes: [], namespaces: [], classes: [card('S', -10, -10), card('T', 100, -10)], relationships: [rel('S', 'T', [{ x: 0, y: 2e-11 }, { x: 100, y: 2e-11 }]), rel('S', 'T', [{ x: 0, y: 1.00000000002 }, { x: 100, y: 1.00000000002 }])] })
   test('rechecks all final served rows after a common Number translation creates positive ink', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const { formatSvgNumber } = await import('../shared/svg-number.ts')
     const style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }, scene = parallel(), work = createClassMarkerAdmissionWork()
@@ -552,7 +552,7 @@ describe('final served Class sharp contact admission', () => {
   })
   test('keeps proper crossings and a legitimate common physical corner contact', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }
     const crossed: import('../class/types.ts').PositionedClassDiagram = { width: 140, height: 140, notes: [], namespaces: [], classes: [card('A', -10, 45, 10, 10), card('B', 100, 45, 10, 10), card('C', 45, -10, 10, 10), card('D', 45, 100, 10, 10)], relationships: [rel('A', 'B', [{ x: 0, y: 50 }, { x: 100, y: 50 }]), rel('C', 'D', [{ x: 50, y: 0 }, { x: 50, y: 100 }])] }
@@ -566,7 +566,7 @@ describe('final served Class sharp contact admission', () => {
   })
   test('retains rounded geometry scope and spends only the existing request work', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { MAX_OCCLUSION_OPERATIONS } = await import('../scene/paint-certification.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const scene = parallel(), style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }

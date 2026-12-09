@@ -1,7 +1,7 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } from './marker-admission.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { compareClassSvgSum } from './owned-surfaces.ts'
 import { classMarkerPieces, classMarkerResources, getMarkerDefId } from './relationship-paint.ts'
 import type { PositionedClassDiagram } from './types.ts'

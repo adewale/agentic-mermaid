@@ -12,9 +12,11 @@ import { repairClassAnnotationSeats } from './annotation-seats.ts'
 import { type ClassRectangleContact, assertClassElkSelfContactsClear, constructClassElkSelfContacts, projectClassRectangleContacts, retainClassRectangleContacts } from './elk-contacts.ts'
 import { assertClassHeaderPeersClear, finalClassHeaderNumericSeed, type ClassHeaderNumericCapture } from './header-lanes.ts'
 import { classInterfaceMarker } from './interface-occurrences.ts'
-import { assertClassMarkerMeaning, type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission.ts'
+import { assertClassMarkerMeaning } from './marker-admission.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classElkMarkerMinimums } from './marker-port-capacity.ts'
 import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
+import { classTextBlock } from './text-block.ts'
 import { memberToString } from './text.ts'
 
 export { memberToString } from './text.ts'
@@ -111,14 +113,6 @@ export function resolveClassRenderOptions(frontmatter: MermaidFrontmatterMap | u
     layerSpacing: options.layerSpacing ?? rankSpacing,
     ...(hierarchicalNamespaces !== undefined ? { class: { ...options.class, hierarchicalNamespaces } } : {}),
   }
-}
-
-export function classTextBlock(text: DisplayTextInput, style: ResolvedRenderStyle, role: 'node' | 'edge' | 'group', maxWidth?: number): PixelTextBlock {
-  return role === 'node'
-    ? preparePixelText(text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth })
-    : role === 'edge'
-      ? preparePixelText(text, { transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth })
-      : preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth })
 }
 
 export function classMemberBlock(member: ClassMember): PixelTextBlock {

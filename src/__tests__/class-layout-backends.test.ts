@@ -10,10 +10,11 @@ import { lowerClassDrawing } from '../class/renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
-import { CLASS_STYLE_DEFAULTS, classTextBlock, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
+import { CLASS_STYLE_DEFAULTS, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
+import { classTextBlock } from '../class/text-block.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { assertClassElkSelfContactsClear, constructClassElkSelfContacts } from '../class/elk-contacts.ts'
-import { createClassMarkerAdmissionWork } from '../class/marker-admission.ts'
+import { type ClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from '../class/marker-admission-work.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -1152,7 +1153,7 @@ describe('Class marker meaning before producer selection', () => {
   test('resolves palette once and debits the same request ledger before the final marker proof', () => {
     const producer = controlled(20),
       decisions: any[] = [],
-      proofCalls: { ledger: classMarkerAdmission.ClassMarkerAdmissionWork; before: number; after: number }[] = []
+      proofCalls: { ledger: ClassMarkerAdmissionWork; before: number; after: number }[] = []
     const originalAdmission = classMarkerAdmission.assertClassMarkerMeaning,
       proof = spyOn(classMarkerAdmission, 'assertClassMarkerMeaning').mockImplementation((diagram, style, colors, ledger) => {
         const call = { ledger: ledger!, before: ledger!.operations, after: ledger!.operations }
@@ -1216,7 +1217,7 @@ describe('ELK Class measured marker face capacity', () => {
     const p = placed(48.9, [relation(110, true), relation(120, true), relation(130, false), relation(135, false)]),
       style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS),
       before = structuredClone(p),
-      work = classMarkerAdmission.createClassMarkerAdmissionWork(),
+      work = createClassMarkerAdmissionWork(),
       first = classElkMarkerMinimums(p, style, work)
     expect(first.get('ns:Domain')!.height).toBeGreaterThan(p.classes[0]!.height)
     expect(first.has('T')).toBe(false)
@@ -1242,7 +1243,7 @@ describe('ELK Class measured marker face capacity', () => {
   test('retains a clear nonuniform mixed-marker face instead of imposing a common pitch', () => {
     const p = placed(60, [relation(110, true), relation(122, true), ...Array.from({ length: 8 }, (_, index) => relation(136 + 2 * index, false))]),
       before = structuredClone(p),
-      work = classMarkerAdmission.createClassMarkerAdmissionWork()
+      work = createClassMarkerAdmissionWork()
     // Both diamond outlines fit within six pixels of their actual anchors;
     // the remaining half-pixel stems have disjoint, deliberately denser seats.
     expect(classElkMarkerMinimums(p, resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), work).size).toBe(0)
