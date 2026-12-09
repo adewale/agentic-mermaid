@@ -183,7 +183,7 @@
     },
     "wardley": {
       "requests": 31,
-      "raw": 683000,
+      "raw": 720000,
       "gzip": 233000,
       "brotli": 199000
     },
