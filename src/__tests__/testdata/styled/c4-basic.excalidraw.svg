@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="552.918" height="680.4" viewBox="0 0 552.918 680.4" style="--bg:#ffffff;--fg:#1e1e1e;--line:#1e1e1e;--accent:#4263eb;--surface:#f1f3f5;--font:Caveat;background:#ffffff" role="img" aria-label="C4 architecture diagram" class="am-1tb4pjs1cgx415">
+<svg xmlns="http://www.w3.org/2000/svg" width="552.918" height="680.4" viewBox="0 0 552.918 680.4" style="--bg:#ffffff;--fg:#1e1e1e;--line:#1e1e1e;--accent:#4263eb;--surface:#f1f3f5;--font:Caveat;background:#ffffff" role="img" aria-label="C4 architecture diagram" class="am-1t4r3po11y1xgd">
 <style>
-  svg.am-1tb4pjs1cgx415 { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-1tb4pjs1cgx415 {
+  svg.am-1t4r3po11y1xgd { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-1t4r3po11y1xgd {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #1e1e1e;
     --_text-sec:      #505050;
@@ -78,16 +78,17 @@
 </g>
 <g class="c4-legend">
   <text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="36" y="563.05" text-anchor="start" font-size="13" font-weight="600" fill="#1e1e1e" data-prepared-text="true" dy="4.55" textLength="50.31" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Legend</text>
-  <circle cx="43" cy="586.36" r="2.86" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="1" />
-  <path d="M 37 597.8 Q 37 590.65 43 590.65 Q 49 590.65 49 597.8 Z" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="1" />
+  <rect x="34" y="583.5" width="18" height="14.3" fill="#f1f3f5" stroke="#949494" stroke-width="1" />
+  <circle cx="43" cy="587.768333333" r="2.12333333333" fill="#1e1e1e" stroke="#1e1e1e" stroke-width="0.61" />
+  <path d="M 38.1466666667 595.655 Q 38.1466666667 591.105 43 591.105 Q 47.8533333333 591.105 47.8533333333 595.655 Z" fill="#1e1e1e" stroke="#1e1e1e" stroke-width="0.61" />
   <text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="62" y="590.65" text-anchor="start" font-size="11" font-weight="400" fill="#1e1e1e" data-prepared-text="true" dy="3.85" textLength="37.29" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Person</text>
-  <rect x="34" y="607.8" width="18" height="14.3" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="1" />
+  <rect x="34" y="607.8" width="18" height="14.3" fill="#f1f3f5" stroke="#949494" stroke-width="1" />
   <text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="62" y="614.95" text-anchor="start" font-size="11" font-weight="400" fill="#1e1e1e" data-prepared-text="true" dy="3.85" textLength="47.982" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Container</text>
-  <ellipse cx="43" cy="643.4" rx="9" ry="3" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="1" />
+  <ellipse cx="43" cy="643.4" rx="9" ry="3" fill="#f1f3f5" stroke="#949494" stroke-width="1" />
   <rect x="34" y="635.1" width="18" height="8.3" fill="#f1f3f5" stroke="none" />
-  <line x1="34" y1="635.1" x2="34" y2="643.4" stroke="#1e1e1e" stroke-width="1" />
-  <line x1="52" y1="635.1" x2="52" y2="643.4" stroke="#1e1e1e" stroke-width="1" />
-  <ellipse cx="43" cy="635.1" rx="9" ry="3" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="1" />
+  <line x1="34" y1="635.1" x2="34" y2="643.4" stroke="#949494" stroke-width="1" />
+  <line x1="52" y1="635.1" x2="52" y2="643.4" stroke="#949494" stroke-width="1" />
+  <ellipse cx="43" cy="635.1" rx="9" ry="3" fill="#f1f3f5" stroke="#949494" stroke-width="1" />
   <text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="62" y="639.25" text-anchor="start" font-size="11" font-weight="400" fill="#1e1e1e" data-prepared-text="true" dy="3.85" textLength="99.66" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Container / Database</text>
 </g>
 </svg>
