@@ -14,11 +14,27 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, countParallelRouteOverlaps, hardViolations, onShapeOutline, routeBounds, routeClearanceFindings, measureRouteReadability, routeMissesShapeBox, segmentThroughShape, type ClearanceBox } from '../layout-rubric.ts'
+import { assessLayout, countParallelRouteOverlaps, portEndpointRate, hardViolations, onShapeOutline, routeBounds, routeClearanceFindings, measureRouteReadability, routeMissesShapeBox, segmentThroughShape, type ClearanceBox } from '../layout-rubric.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { graphReachability } from '../layout/geometry.ts'
 import { shapePorts, diamondFacetPorts } from '../route-contracts.ts'
+
+// Facet ports belong to a diamond drawn across its box; an hourglass on a
+// diamond base seats only its cardinal ports, labelled or not, so an end at a
+// box facet point is not on a designated port.
+it.each([
+  { semanticShape: undefined, width: 80, height: 80, attached: true },
+  { semanticShape: 'hourglass', width: 30, height: 30, attached: false },
+  { semanticShape: 'hourglass', width: 160, height: 30, attached: false },
+] as const)('an end at a facet point of a $semanticShape diamond box ($width wide) is on a port: $attached', ({ semanticShape, width, height, attached }) => {
+  const node = { id: 'B', label: 'B', shape: 'diamond' as const, semanticShape, x: 100, y: 100, width, height }
+  const graph = parseMermaid('flowchart LR\nA-->B')
+  for (const facet of Object.values(diamondFacetPorts(node))) {
+    const edge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 0, y: facet.y }, facet] }
+    expect(portEndpointRate({ nodes: [node], edges: [edge] })).toBe(attached ? 1 : 0)
+  }
+})
 
 it('peer topology preserves direction and cycles across reused traversal storage', () => {
   const reaches = graphReachability([

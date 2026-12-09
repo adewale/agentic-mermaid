@@ -19,6 +19,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
+import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { symbolPaintBox } from './shape-outline.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
@@ -143,7 +144,9 @@ export interface RubricResult {
 function onDesignatedPort(node: PositionedNode, p: Point): boolean {
   const near = (q: Point) => Math.abs(q.x - p.x) <= 0.5 && Math.abs(q.y - p.y) <= 0.5
   if ((Object.values(shapePorts(node)) as Point[]).some(near)) return true
-  if (node.shape === 'diamond' && (Object.values(diamondFacetPorts(node)) as Point[]).some(near)) return true
+  // Facet ports exist where portAt seats them: a diamond drawn across its
+  // box, not a symbol on a diamond base (the hourglass).
+  if (hasFacetAttachments(node) && (Object.values(diamondFacetPorts(node)) as Point[]).some(near)) return true
   return false
 }
 
