@@ -154,7 +154,7 @@
     "zenuml": {
       "requests": 34,
       "raw": 740000,
-      "gzip": 238000,
+      "gzip": 250000,
       "brotli": 204000
     },
     "railroad": {
