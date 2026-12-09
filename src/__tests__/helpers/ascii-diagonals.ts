@@ -5,8 +5,8 @@
  * including diagonal line detection to ensure orthogonal-only routing.
  */
 
-import { graphemes } from '../shared/graphemes.ts'
-import { visualWidth } from './width.ts'
+import { graphemes } from '../../shared/graphemes.ts'
+import { visualWidth } from '../../ascii/width.ts'
 
 /**
  * Characters that represent diagonal lines in ASCII and Unicode modes.
