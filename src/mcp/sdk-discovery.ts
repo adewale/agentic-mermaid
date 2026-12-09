@@ -1,7 +1,7 @@
 import { RESOLVED_SCENE_CAPABILITY } from '../scene/resolved-types.ts'
 import { DEFAULT_EXECUTE_OUTPUT_LIMITS } from './execute-limits.ts'
 import { SDK_COMMON_CORE_DECLARATIONS, SDK_RESOLVED_SCENE_DECLARATIONS } from './generated/sdk-types.ts'
-import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import { describeOps, opSignatures, type OpFamily } from '../agent/op-schema.ts'
 import { CODE_MODE_RESOLVED_SCENE_SUMMARY_DECLARATION, CODE_MODE_CORE_RENDER_OPTION_DECLARATIONS, CODE_MODE_LAYOUT_SUMMARY_DECLARATION, compactSdkDeclaration } from './sdk-decl.ts'
 import { PURE_COMPUTE_ANNOTATIONS, type McpToolDefinition } from './tool-surface.ts'

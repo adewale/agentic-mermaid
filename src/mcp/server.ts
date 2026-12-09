@@ -31,7 +31,7 @@ import {
 import { SDK_CORE_DECLARATION, createDescribeSdkTool, describeSdkPayload } from './sdk-discovery.ts'
 import { slimMcpTool, type McpToolProfile } from './slim-tools.ts'
 import { createArtifactStore, type ArtifactRecord, type ArtifactStore } from './artifacts.ts'
-import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { ProtocolEra } from './protocol-versions.ts'
 import { admitMcpMessage, type AdmittedMcpMessage, type McpAdmissionResult } from './admission.ts'

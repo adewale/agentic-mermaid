@@ -44,7 +44,7 @@ import { JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { FamilyConfigColorError, RenderOptionColorError, ThemeVariableColorError } from '../theme-color-admission.ts'
-import { FamilyConformanceError } from './families.ts'
+import { FamilyConformanceError } from './family-registry.ts'
 import type { WarningOrigin } from './types.ts'
 
 type ErrorClass = abstract new (...args: never[]) => Error

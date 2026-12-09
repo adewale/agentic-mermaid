@@ -1,7 +1,7 @@
 import { parseRegisteredMermaid } from '../agent/parse.ts'
 import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../agent/core.ts'
-import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import { verifyNoExternalRefs } from '../output-security.ts'
 import { projectMcpRenderOptions } from './tool-surface.ts'
 import { mcpDescribePayload, mcpVerificationSummary } from './describe-payload.ts'

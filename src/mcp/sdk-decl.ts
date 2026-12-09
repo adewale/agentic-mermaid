@@ -1,4 +1,4 @@
-import { BUILTIN_FAMILY_METADATA, type BuiltinFamilyMetadata } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA, type BuiltinFamilyMetadata } from '../agent/family-registry.ts'
 import { architectureVisualOverridesTypeScriptDeclaration, RENDER_CONTRACT_VERSION, RENDER_OUTPUT_DESCRIPTORS, sharedRenderOptionsTypeScriptDeclaration } from '../render-contract.ts'
 import { RESOLVED_SCENE_VERSION } from '../scene/resolved-types.ts'
 import { styleSpecTypeScriptDeclaration } from '../scene/style-spec.ts'
