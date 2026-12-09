@@ -4,7 +4,7 @@ import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/geometry.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
-import { familyRoutingRevision } from './agent/family-router.ts'
+import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
 // Canonical render-request waist.
 //

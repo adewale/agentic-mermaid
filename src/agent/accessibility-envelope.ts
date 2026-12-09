@@ -1,7 +1,7 @@
 import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import type { Accessibility, DiagramBody, FamilyParsedBody, ValidDiagramMeta } from './types.ts'
 import type { FamilyOperations } from './family-registry.ts'
-import { getInstalledFamilyDescriptor } from './family-router.ts'
+import { getInstalledFamilyDescriptor } from '../shared/family-router.ts'
 
 export class AccessibilityTextError extends Error {}
 

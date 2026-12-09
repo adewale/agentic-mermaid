@@ -3,7 +3,7 @@ export { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spa
 import { isMermaidConfigDirective } from './shared/pinned-mermaid-config/directive-types.ts'
 import { decodeXML } from 'entities'
 import type { FamilyDescriptor } from './agent/families.ts'
-import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './agent/family-router.ts'
+import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './shared/family-router.ts'
 import type {
   FamilyId,
   PreservedDiagramBody,

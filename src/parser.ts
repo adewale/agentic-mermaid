@@ -28,7 +28,7 @@ import {
 import type { Direction, EdgeMarker, EdgeStyle, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape } from './types.ts'
 
 export { parseStyleProps } from './shared/style-props.ts'
-import { detectCompatibilityGraphFamilyFromFirstLine } from './agent/family-router.ts'
+import { detectCompatibilityGraphFamilyFromFirstLine } from './shared/family-router.ts'
 import { classifyMermaidFamilyFromFirstLine } from './family-detection.ts'
 import { checkedFlowchartStyleProps, coalesceFlowchartLines, flowchartGroupPosition, type FlowchartLineGroup, commaInNodeId, continuesNodeId, findTextArrow, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartNodeIdLength, flowchartRegionAt, flowchartStatementSpans, labelReferencesAsEntityCodes, labelTextHoldsDelimiter, matchFlowchartLink, matchTextArrow, subgraphTitleUnreadable } from './flowchart-lexer.ts'
 import { consumeClassShorthandPrefix,

@@ -1,5 +1,5 @@
 // argv: family id, then the diagram source.
-import { getInstalledFamilyDescriptor } from '../../../agent/family-router.ts'
+import { getInstalledFamilyDescriptor } from '../../../shared/family-router.ts'
 import { normalizeMermaidSource } from '../../../mermaid-source.ts'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
 const unloaded = getInstalledFamilyDescriptor(process.argv[2]!) === undefined

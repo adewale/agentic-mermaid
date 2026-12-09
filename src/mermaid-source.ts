@@ -16,7 +16,7 @@ import { pinnedMermaidDiagramType } from './shared/pinned-mermaid-diagram-type.t
 import { scanStateComments } from './state/source-comments.ts'
 import { readAuthoredGrammarAccessibility, readGrammarAccessibility } from './shared/grammar-text.ts'
 import { DeferredDependencyError } from './layout/certification-error.ts'
-import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFromFirstLine, installedFamilyStatementEnds, type RegisteredFamilyResolver } from './agent/family-router.ts'
+import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFromFirstLine, installedFamilyStatementEnds, type RegisteredFamilyResolver } from './shared/family-router.ts'
 import type { FamilyDescriptor } from './agent/families.ts'
 import type { FamilyId } from './agent/types.ts'
 import {

@@ -5,11 +5,11 @@
 // the render contract instead, so source normalization and the common SVG core
 // do not need to import every family hook merely to identify a header.
 
-import { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } from '../shared/builtin-family-detection.ts'
-export { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } from '../shared/builtin-family-detection.ts'
-import type { FamilyDescriptor } from './families.ts'
-import type { FamilyId } from './types.ts'
-import { compareCodePointStrings } from '../shared/deterministic-order.ts'
+import { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } from './builtin-family-detection.ts'
+export { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } from './builtin-family-detection.ts'
+import type { FamilyDescriptor } from '../agent/families.ts'
+import type { FamilyId } from '../agent/types.ts'
+import { compareCodePointStrings } from './deterministic-order.ts'
 import { normalizeFamilyDetectionLine } from '../mermaid-source-wrapper.ts'
 export { normalizeFamilyDetectionLine } from '../mermaid-source-wrapper.ts'
 

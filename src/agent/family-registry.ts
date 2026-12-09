@@ -33,7 +33,7 @@ import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { C4_CONFIG_KEYS, C4_NOOP_CONFIG_KEYS } from '../c4/config.ts'
-import { installRegisteredFamilyByIdResolver, installRegisteredFamilyResolver, noteFamilyRoutingChange } from './family-router.ts'
+import { installRegisteredFamilyByIdResolver, installRegisteredFamilyResolver, noteFamilyRoutingChange } from '../shared/family-router.ts'
 import { normalizeFamilyDetectionLine } from '../mermaid-source-wrapper.ts'
 export { extractLabelsGeneric } from './family-labels.ts'
 
