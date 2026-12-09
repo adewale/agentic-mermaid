@@ -41,7 +41,7 @@ import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clipEdgeToShape } from './shape-clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
-import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
@@ -1601,16 +1601,72 @@ function measureLayoutPass(context: LayoutPassContext, requested: readonly Rubri
 const NOTE_CLEARANCE = 6
 const NOTE_PADDING_X = 10
 const NOTE_PADDING_Y = 8
+/** Vertical step between the seats a note tries beside its state. */
+const NOTE_SEAT_STEP = 4
+/** How far a note's connector keeps from its state's and note's corners. */
+const NOTE_CONNECTOR_CORNER_INSET = 12
+const NOTE_CONNECTOR_NOTE_INSET = 4
 
 /**
- * Place every `note left|right of X` box beside its target's FINAL geometry.
- * Correct by construction: the x-band starts adjacent to the target on the
- * declared side and only ever moves OUTWARD (away from the target), stepping
- * past any node box, group box, edge segment, edge-label pill, or previously
- * placed note it would overlap — so "sits on the declared side" and "overlaps
- * nothing" hold simultaneously and deterministically. Runs after the freeze
- * as a translate-only pass: when a note lands at negative coordinates the
- * whole graph (notes included) shifts uniformly.
+ * The dashed connector from a state (or composite) to its note: it leaves
+ * the state's declared side and enters the note's facing side. Straight when
+ * the two sides share a horizontal band clear of both boxes' corners;
+ * otherwise it leaves the state near the corner on the note's side, runs to
+ * the middle of the gap and turns along it to the note's middle. Layout
+ * checks it against obstacles and the renderer draws it, from this one rule.
+ */
+export function stateNoteConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side'>, anchor: { x: number; y: number; width: number; height: number }): Point[] {
+  const right = note.side === 'right'
+  const fromX = right ? anchor.x + anchor.width : anchor.x
+  const toX = right ? note.x : note.x + note.width
+  const inset = Math.min(anchor.height / 2, NOTE_CONNECTOR_CORNER_INSET)
+  const low = Math.max(anchor.y + inset, note.y + NOTE_CONNECTOR_NOTE_INSET)
+  const high = Math.min(anchor.y + anchor.height - inset, note.y + note.height - NOTE_CONNECTOR_NOTE_INSET)
+  if (low <= high) {
+    const y = (low + high) / 2
+    return [{ x: fromX, y }, { x: toX, y }]
+  }
+  const noteY = note.y + note.height / 2
+  const fromY = noteY < anchor.y ? anchor.y + inset : anchor.y + anchor.height - inset
+  const midX = (fromX + toX) / 2
+  return [{ x: fromX, y: fromY }, { x: midX, y: fromY }, { x: midX, y: noteY }, { x: toX, y: noteY }]
+}
+
+/**
+ * The connector to draw for a placed note, or none when no clear seat was
+ * found and it would run through another state or an unrelated frame: an
+ * unowned line across a card would claim a relation the diagram lacks.
+ */
+export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | 'groups'>, note: PositionedStateNote): Point[] | undefined {
+  const frames: PositionedGroup[] = []
+  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
+  flatten(graph.groups)
+  const anchor = graph.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
+  if (!anchor) return undefined
+  const points = stateNoteConnector(note, anchor)
+  const inside = (box: { x: number; y: number; width: number; height: number }): boolean =>
+    box.x <= anchor.x && box.y <= anchor.y && box.x + box.width >= anchor.x + anchor.width && box.y + box.height >= anchor.y + anchor.height
+  const others = [...graph.nodes, ...frames].filter(box => box.id !== note.target && !inside(box))
+  const crosses = points.slice(1).some((b, i) => {
+    const a = points[i]!
+    return others.some(o => Math.min(a.x, b.x) < o.x + o.width && Math.max(a.x, b.x) > o.x && Math.min(a.y, b.y) < o.y + o.height && Math.max(a.y, b.y) > o.y)
+  })
+  return crosses ? undefined : points
+}
+
+/**
+ * Place every `note left|right of X` box beside its target's FINAL geometry,
+ * on the declared side, overlapping no node box, group box, edge segment,
+ * edge-label pill or earlier note, with its connector (stateNoteConnector)
+ * crossing none of them but the frames that enclose the target. Seats start
+ * adjacent to the target, centred on it, and step up and down beside it; at
+ * each height the note moves only OUTWARD past what it would overlap. The
+ * seat nearest the adjacent centred one (outward distance plus vertical
+ * offset) wins, earlier seats winning ties, so placement is deterministic.
+ * In a left-to-right diagram a state's sides carry its own edges, so a note
+ * sits above or below them instead of past every later node on the row.
+ * Runs after the freeze as a translate-only pass: when a note lands at
+ * negative coordinates the whole graph (notes included) shifts uniformly.
  */
 function placeStateNotes(
   nodes: PositionedNode[],
@@ -1632,24 +1688,26 @@ function placeStateNotes(
 
   // Fixed-order obstacle set: nodes, groups, edge segments (inflated), edge
   // label pills. Placed notes are appended as they land.
-  const obstacles: Rectangle[] = []
-  for (const n of nodes) obstacles.push(rectangleFromSize(n.x, n.y, n.width, n.height))
-  for (const g of flatGroups) obstacles.push(rectangleFromSize(g.x, g.y, g.width, g.height))
+  const obstacles: Array<{ box: Rectangle; owner?: string }> = []
+  for (const n of nodes) obstacles.push({ box: rectangleFromSize(n.x, n.y, n.width, n.height), owner: n.id })
+  for (const g of flatGroups) obstacles.push({ box: rectangleFromSize(g.x, g.y, g.width, g.height), owner: g.id })
   for (const e of edges) {
     if (e.style === 'invisible') continue
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      obstacles.push(rectangleFromSize(
+      obstacles.push({ box: rectangleFromSize(
         Math.min(a.x, b.x) - 2, Math.min(a.y, b.y) - 2,
         Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
-      ))
+      ) })
     }
     const pill = e.label ? labelRectangle(e, style) : null
-    if (pill) obstacles.push(pill)
+    if (pill) obstacles.push({ box: pill })
   }
 
   const intersects = (a: Rectangle, b: Rectangle): boolean =>
     a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
+  const encloses = (outer: Rectangle, inner: Rectangle): boolean =>
+    outer.x <= inner.x && outer.y <= inner.y && outer.right >= inner.right && outer.bottom >= inner.bottom
 
   const placed: PositionedStateNote[] = []
   for (const spec of specs) {
@@ -1658,25 +1716,58 @@ function placeStateNotes(
     const group = node ? undefined : flatGroups.find(g => g.id === spec.target)
     const anchor = node ?? group
     if (!anchor) continue
+    const anchorBox = rectangleFromSize(anchor.x, anchor.y, anchor.width, anchor.height)
 
     const metrics = graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note')
     const w = metrics.width + NOTE_PADDING_X * 2
     const h = metrics.height + NOTE_PADDING_Y * 2
-    const y = anchor.y + (anchor.height - h) / 2
-    let x = spec.side === 'left' ? anchor.x - noteGap - w : anchor.x + anchor.width + noteGap
+    const x0 = spec.side === 'left' ? anchor.x - noteGap - w : anchor.x + anchor.width + noteGap
+    const centredY = anchor.y + (anchor.height - h) / 2
+    const blockers = [...obstacles.map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height))]
+    // The connector leaves the target and the frames enclosing it (a note
+    // for a nested state sits outside them); it may cross no other obstacle.
+    const crossable = new Set(obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
+    const connectorBlockers = blockers.filter(box => !crossable.has(box))
 
-    // Push outward past obstacles (monotone, hence terminating). The anchor's
-    // own box lies behind the starting position by construction (noteGap >
-    // NOTE_CLEARANCE), so it never registers as a hit.
-    for (let guard = 0; guard < obstacles.length + placed.length + 4; guard++) {
-      const box = rectangleFromSize(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-      const hit = obstacles.find(o => intersects(box, o))
-        ?? placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)).find(o => intersects(box, o))
-      if (!hit) break
-      x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
+    // Push outward past obstacles at one height (monotone, hence
+    // terminating). The anchor's own box lies behind the starting position
+    // by construction (noteGap > NOTE_CLEARANCE), so it never registers.
+    const pushed = (y: number): number => {
+      let x = x0
+      for (let guard = 0; guard < blockers.length + 4; guard++) {
+        const box = rectangleFromSize(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
+        const hit = blockers.find(o => intersects(box, o))
+        if (!hit) break
+        x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
+      }
+      return x
+    }
+    const connectorClear = (x: number, y: number): boolean => {
+      const points = stateNoteConnector({ x, y, width: w, height: h, side: spec.side }, anchor)
+      return points.slice(1).every((b, i) => {
+        const a = points[i]!
+        const run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
+        return !connectorBlockers.some(o => intersects(run, o))
+      })
     }
 
-    placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x, y, width: w, height: h })
+    // A side hemmed in by a sibling and the edges into both (an inner fork
+    // branch) has no clear seat; the note then keeps the adjacent height,
+    // pushed outward, and draws no connector (drawnStateNoteConnector).
+    const reach = anchor.height + h + noteGap * 2
+    let best: { x: number; y: number; cost: number } | undefined
+    for (let step = 0; step * NOTE_SEAT_STEP <= reach; step++) {
+      for (const dy of step === 0 ? [0] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) {
+        const y = centredY + dy
+        const x = pushed(y)
+        const cost = Math.abs(x - x0) + Math.abs(dy)
+        if (best && cost >= best.cost) continue
+        if (connectorClear(x, y)) best = { x, y, cost }
+      }
+    }
+    const seat = best ?? { x: pushed(centredY), y: centredY }
+
+    placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: seat.x, y: seat.y, width: w, height: h })
   }
 
   // Uniform shift when any note went negative (left-side notes beside the

@@ -3,7 +3,7 @@ import { prepareDisplayText, resolveLabelContent } from './shared/display-text.t
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
-import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, RenderContext, RenderOptions } from './types.ts'
+import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { compositeCssColor, toHex } from './shared/color-math.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
@@ -26,6 +26,7 @@ import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
+import { drawnStateNoteConnector } from './layout-engine.ts'
 import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
 
@@ -167,7 +168,9 @@ export function lowerGraphDrawing<T>(
 
   // 5. State-diagram notes (placed by the layout pass on their declared side)
   for (const note of graph.notes ?? []) {
-    parts.push(renderStateNote(marks, note, font, style))
+    const anchor = graph.nodes.some(node => node.id === note.target) ? 'node' : 'group'
+    const connector = drawnStateNoteConnector(graph, note)
+    parts.push(renderStateNote(marks, note, font, style, connector ? { points: connector, role: anchor } : undefined))
   }
 
   parts.push(marks.documentClose())
@@ -437,7 +440,7 @@ function regionSeparators(group: PositionedGroup, headerHeight: number): RegionS
 // on the declared side of its state by placeStateNotes.
 // ============================================================================
 
-function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote, font: string, style: ResolvedRenderStyle): T {
+function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote, font: string, style: ResolvedRenderStyle, connector?: { points: Point[]; role: 'node' | 'group' }): T {
   void font
   const { x, y, width: w, height: h } = note
   const rawFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
@@ -453,6 +456,20 @@ function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote,
     open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`,
     close: '</g>',
     children: [
+      // The dashed connector joins the note to its own state, the meaning
+      // the terminal's dashed leader carries.
+      ...(connector ? [{
+        indent: 2,
+        node: marks.connector({
+          id: `${sceneId}:connector`,
+          role: 'edge',
+          geometry: { kind: 'polyline', points: connector.points },
+          lineStyle: 'dashed',
+          paint: { stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox), strokeDasharray: '4 3' },
+          endpoints: { from: note.target, to: sceneId, start: { owner: { id: note.target, role: connector.role } }, end: { owner: { id: sceneId, role: 'note' } } },
+          attributes: { className: 'state-note-connector' },
+        }),
+      }] : []),
       {
         indent: 2,
         node: marks.shape({

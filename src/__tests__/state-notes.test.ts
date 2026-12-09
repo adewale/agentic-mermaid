@@ -258,6 +258,100 @@ describe('state notes — layout anchoring invariants', () => {
   })
 })
 
+// A note sits beside its own state on the authored side, and a dashed
+// connector joins the two, as the terminal's dashed leader does. In LR the
+// note was pushed along the row past every later state (it landed beyond the
+// end state) and the SVG drew no connector, so nothing said whose note it
+// was. Geometry comes from the layout; the connector is read from the SVG.
+describe('state notes — beside their own state with a connector, in every direction', () => {
+  type Box = { x: number; y: number; width: number; height: number }
+  type P = { x: number; y: number }
+  const FORK = `  [*] --> A
+  A --> fork1
+  state fork1 <<fork>>
+  fork1 --> B
+  fork1 --> C
+  state join1 <<join>>
+  B --> join1
+  C --> join1
+  join1 --> [*]
+  note right of A : a note on A
+  note left of C : a note on C`
+  const NESTED = `  [*] --> Idle
+  Idle --> Running : start
+  Running --> Done : finish
+  Done --> [*]
+  state Running {
+    [*] --> Loading
+    Loading --> Ready
+    Ready --> [*]
+  }
+  note right of Idle : waits for a job
+  note left of Done
+    archived after
+    thirty days
+  end note
+  note right of Loading : fetches inputs
+  note left of Running : composite note`
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const encloses = (outer: Box, inner: Box): boolean => outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height
+  // Does segment a-b pass through the open box?
+  const segmentInBox = (a: P, b: P, box: Box): boolean => {
+    for (let k = 0; k <= 100; k++) {
+      const x = a.x + ((b.x - a.x) * k) / 100, y = a.y + ((b.y - a.y) * k) / 100
+      if (x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height) return true
+    }
+    return false
+  }
+  const thin = (a: P, b: P, reach: number): Box => ({ x: Math.min(a.x, b.x) - reach, y: Math.min(a.y, b.y) - reach, width: Math.abs(a.x - b.x) + 2 * reach, height: Math.abs(a.y - b.y) + 2 * reach })
+  // Open gap: in TB/BT the fork's sibling B sits 28px from C's left side and
+  // the edges into and out of both close the gap above and below, so no seat
+  // beside C has a clear connector until layout reserves room for notes. The
+  // note keeps its side and stays clear, and draws no connector across B.
+  const OPEN: Record<string, string[]> = { 'TB fork': ['left of C: no dashed connector'], 'BT fork': ['left of C: no dashed connector'] }
+  const cases = (['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED]].map(([name, body]) => ({ direction, name: name!, body: body! })))
+  test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
+    const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
+    const p = layoutGraphSync(parseLegacy(src))
+    const svg = renderMermaidSVG(src)
+    const groups: Array<Box & { id: string }> = []
+    const walk = (gs: typeof p.groups): void => { for (const g of gs) { groups.push(g); walk(g.children) } }
+    walk(p.groups)
+    const pills: Box[] = p.edges.flatMap(e => e.labelPosition && e.labelBlock ? [{ x: e.labelPosition.x - e.labelBlock.width / 2, y: e.labelPosition.y - e.labelBlock.height / 2, width: e.labelBlock.width, height: e.labelBlock.height }] : [])
+    const findings: string[] = []
+    expect(p.notes!.map(n => n.target).sort()).toEqual([...body.matchAll(/note (?:left|right) of (\w+)/g)].map(m => m[1]!).sort())
+    for (const note of p.notes!) {
+      const anchor: Box = p.nodes.find(n => n.id === note.target) ?? groups.find(g => g.id === note.target)!
+      const name = `${note.side} of ${note.target}`
+      if (note.side === 'right' ? note.x < anchor.x + anchor.width : note.x + note.width > anchor.x) findings.push(`${name}: not on its side`)
+      for (const n of p.nodes) if (overlaps(note, n)) findings.push(`${name}: over node ${n.id}`)
+      for (const g of groups) if (overlaps(note, g)) findings.push(`${name}: over group ${g.id}`)
+      for (const pill of pills) if (overlaps(note, pill)) findings.push(`${name}: over an edge label`)
+      for (const e of p.edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
+      for (const other of p.notes!) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
+      // The drawn connector, inside this note's group.
+      const group = svg.match(new RegExp(`<g class="state-note" data-id="${note.id}" data-target="${note.target}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ?? ''
+      const raw = group.match(/<polyline class="state-note-connector" points="([^"]+)"/)?.[1]
+      if (!raw || !/stroke-dasharray=/.test(group)) { findings.push(`${name}: no dashed connector`); continue }
+      const points = raw.trim().split(/\s+/).map(pair => { const [x, y] = pair.split(',').map(Number); return { x: x!, y: y! } })
+      const first = points[0]!, last = points.at(-1)!
+      const sideX = note.side === 'right' ? anchor.x + anchor.width : anchor.x, noteX = note.side === 'right' ? note.x : note.x + note.width
+      if (Math.abs(first.x - sideX) > 0.5 || first.y <= anchor.y || first.y >= anchor.y + anchor.height) findings.push(`${name}: connector does not leave the state's ${note.side} side`)
+      if (Math.abs(last.x - noteX) > 0.5 || last.y <= note.y || last.y >= note.y + note.height) findings.push(`${name}: connector does not reach the note`)
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!, b = points[i]!
+        if (a.x !== b.x && a.y !== b.y) findings.push(`${name}: diagonal connector segment`)
+        for (const n of p.nodes) if (n.id !== note.target && segmentInBox(a, b, n)) findings.push(`${name}: connector through node ${n.id}`)
+        for (const g of groups) if (g.id !== note.target && !encloses(g, anchor) && segmentInBox(a, b, g)) findings.push(`${name}: connector through group ${g.id}`)
+        for (const pill of pills) if (segmentInBox(a, b, pill)) findings.push(`${name}: connector through an edge label`)
+        for (const e of p.edges) for (let j = 1; j < e.points.length; j++) if (segmentInBox(a, b, thin(e.points[j - 1]!, e.points[j]!, 1))) findings.push(`${name}: connector across edge ${e.source}->${e.target}`)
+        for (const other of p.notes!) if (other !== note && segmentInBox(a, b, other)) findings.push(`${name}: connector through another note`)
+      }
+    }
+    expect([...new Set(findings)]).toEqual(OPEN[`${direction} ${caseName}`] ?? [])
+  })
+})
+
 // ---------------------------------------------------------------------------
 describe('state notes — SVG rendering', () => {
   test('note text renders, tagged with target and side', () => {
