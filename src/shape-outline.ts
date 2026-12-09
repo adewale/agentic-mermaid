@@ -200,6 +200,27 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
 export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
   if (cached && sameRevision(cached.revision, node)) return cached.profile
+  // A node revised in a field the outline does not read (a label, a route
+  // hint) or a copy of a node keeps the same outline: share its profile, and
+  // with it the flattened ink and the ink queries remembered on it.
+  const key = `${node.shape}|${node.semanticShape}|${node.x}|${node.y}|${node.width}|${node.height}|${node.borders}|${node.inlineStyle?.rx}|${node.inlineStyle?.ry}`
+  let profile = PROFILE_BY_OUTLINE.get(key)
+  if (!profile) {
+    profile = buildRoutingProfile(node)
+    if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
+    PROFILE_BY_OUTLINE.set(key, profile)
+  }
+  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
+  return profile
+}
+
+/** Profiles by the node fields the outline reads, oldest dropped first past
+ * the limit. Each is a pure function of its key, so what is remembered never
+ * changes a result. */
+const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
+const PROFILE_BY_OUTLINE_LIMIT = 4096
+
+function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
   const fallback = boxCardinalPorts(node)
   const sides = {} as Record<PortSide, ShapeSideAttachment>
@@ -219,9 +240,7 @@ export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
       ? { kind: 'dynamic', ...dynamic, preferred }
       : { kind: 'port', point: preferred, preferred }
   }
-  const profile = { boundary, sides }
-  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
-  return profile
+  return { boundary, sides }
 }
 
 /** Cardinal-point projection used by ELK and certificate metadata. For
@@ -455,9 +474,11 @@ export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' |
   // A pure function of its arguments, remembered per ink: routing and its
   // audit ask the same lanes many times.
   let memo = OUTERMOST_INK.get(ink)
-  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => ['x', 'y'].map(k => [Math.min(...line.map(p => p[k as 'x'])), Math.max(...line.map(p => p[k as 'x']))])), known: new Map() })
-  const key = `${mainAxis}${positive ? '+' : '-'}${cross},${centre}`
-  const known = memo.known.get(key)
+  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => ['x', 'y'].map(k => [Math.min(...line.map(p => p[k as 'x'])), Math.max(...line.map(p => p[k as 'x']))])), known: [new Map(), new Map(), new Map(), new Map()] })
+  const byCentre = memo.known[(mainAxis === 'x' ? 0 : 2) + (positive ? 1 : 0)]!
+  let byCross = byCentre.get(centre)
+  if (!byCross) byCentre.set(centre, byCross = new Map())
+  const known = byCross.get(cross)
   if (known !== undefined) return known
   const spans = memo.spans, across = mainAxis === 'x' ? 1 : 0
   const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9 ? inkCrossings(line, mainAxis, lane) : [])
@@ -468,10 +489,12 @@ export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' |
     const under = [own, ...[-1, -.5, .5, 1].map(step => met(cross + step * MARKER_REACH))].flat()
     rest = positive ? Math.max(...under) : Math.min(...under)
   }
-  memo.known.set(key, rest)
+  byCross.set(cross, rest)
   return rest
 }
-const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<string, number | null> }>()
+/** Per ink: each line's extent on both axes, and the answers by axis and
+ * side, then by centre, then by lane (Map keys compare numbers by value). */
+const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<number, Map<number, number | null>>[] }>()
 
 /** Curves and ellipses are flattened in this many steps: under 0.1px from
  * the curve at node sizes. */
