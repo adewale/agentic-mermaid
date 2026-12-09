@@ -457,18 +457,18 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const element = doc.element({ id: message.id ?? generated(`message:${positioned.index}`), kind: 'edge', parent: positioned.parentId === undefined ? undefined : { id: positioned.parentId, kind: 'compartment' }, from: message.from, to: message.to })
     const style = message.lineStyle === 'dashed' ? 'dashed' : 'solid'
     const y = positioned.arrowY, from = positioned.fromX, to = positioned.toX
+    // The endpoint's markers run from the lifeline contact into the line:
+    // a central circle on the lifeline, then the head beside it.
     const endpoint = (x: number, row: number, start: boolean, right: boolean): void => {
-      const semantic = sequenceMarker(start ? message.startHead : message.endHead, right, ascii, start ? message.centralStart : message.centralEnd)
-      if (semantic) doc.marker(x, row, semantic, { owner: element, role: 'arrow' })
+      sequenceMarkers(start ? message.startHead : message.endHead, right, ascii, start ? message.centralStart : message.centralEnd)
+        .forEach((semantic, index) => doc.marker(x + (right ? -index : index), row, semantic, { owner: element, role: 'arrow' }))
     }
     // A creation message meets the created card's side, not its lifeline.
     const loop = positioned.loopX ?? from, creates = diagram.actors[actorIndex.get(message.to)!]!.createMessageIndex === positioned.index
     doc.port(element, { nodeId: message.from, x: loop, y, side: self || from < to ? 'R' : 'L', end: 'start', surface: loop === from ? 'lifeline' : 'frame' })
     doc.port(element, { nodeId: message.to, x: to, y: self ? y + positioned.lines.length + 1 : y, side: self || from > to ? 'R' : 'L', end: 'end', surface: creates && !self ? 'frame' : 'lifeline' })
-    const startMarker = sequenceMarker(message.startHead, !self && from > to, ascii, message.centralStart)
-    const endMarker = sequenceMarker(message.endHead, !self && from < to, ascii, message.centralEnd)
-    doc.expectMarkers(element, 'start', startMarker ? [startMarker] : [])
-    doc.expectMarkers(element, 'end', endMarker ? [endMarker] : [])
+    doc.expectMarkers(element, 'start', sequenceMarkers(message.startHead, !self && from > to, ascii, message.centralStart))
+    doc.expectMarkers(element, 'end', sequenceMarkers(message.endHead, !self && from < to, ascii, message.centralEnd))
     if (self) {
       // The loop leaves its lifeline, or the side of the card it creates.
       const corner = loop === from ? from + 4 : loop + 3
@@ -518,9 +518,10 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   return terminalArtifact(doc, { colorMode, theme })
 }
 
-function sequenceMarker(head: SequenceMessageHead, right: boolean, ascii: boolean, central?: boolean): TerminalMarker | undefined {
-  if (central) return { shape: 'circle', ascii }
-  if (head === 'none') return undefined
-  return { shape: head === 'filled' ? 'triangle' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }
+/** A `()` central connection keeps its head, as the SVG draws it: the circle
+ * sits on the lifeline and the head points into it from the next cell. */
+function sequenceMarkers(head: SequenceMessageHead, right: boolean, ascii: boolean, central?: boolean): TerminalMarker[] {
+  const arrow: TerminalMarker[] = head === 'none' ? [] : [{ shape: head === 'filled' ? 'triangle' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }]
+  return central ? [{ shape: 'circle', ascii }, ...arrow] : arrow
 }
 

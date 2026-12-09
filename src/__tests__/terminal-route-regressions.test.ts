@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { AsciiWidthError, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidWithActions } from '../agent/index.ts'
 import { terminalDocumentOf, terminalOwnedStrokeMask, type TerminalDocument, type TerminalMarker, type TerminalRegion } from '../ascii/terminal-document.ts'
@@ -404,22 +404,56 @@ A --> B : edge`)
   expect(doc.diagnostics.filter(diagnostic => /COLLISION|OVERLAP/.test(diagnostic.code))).toEqual([])
 })
 
-test.each([false, true])('Sequence selects central endpoint markers before painting (ASCII=%s)', useAscii => {
-  const { doc } = render(`sequenceDiagram
-A->>()B: central end
-B() ->>A: central start
-A() <<->>()B: both ends
-A->>()A: self end`, useAscii)
-  const edges = doc.regions().filter(region => region.kind === 'edge')
-  for (const [index, ends] of [[0, ['end']], [1, ['start']], [2, ['start', 'end']], [3, ['end']]] as const) {
-    const edge = edges.find(region => region.id === `message:${index}`)!
-    for (const end of ends) {
-      const port = edge.ports!.find(port => port.end === end)!
-      expect(doc.cell(port.x, port.y)?.glyph).toBe(useAscii ? 'o' : '○')
-      expect(doc.cell(port.x, port.y)?.owners.some(owner => owner.id === edge.id)).toBe(true)
+// Every arrow keeps its head beside a `()` central circle, as the SVG draws
+// it: the circle sits on the lifeline contact and the head points into it
+// from the next cell along the message. Glyphs are [unicode, ascii] for a head
+// pointing right and left.
+const SEQUENCE_HEAD_GLYPHS = {
+  filled: { R: ['▶', '>'], L: ['◀', '<'] },
+  open: { R: ['▷', '>'], L: ['◁', '<'] },
+  cross: { R: ['X', 'X'], L: ['X', 'X'] },
+  'half-top': { R: ['◜', '/'], L: ['◝', '\\'] },
+  'half-bottom': { R: ['◟', '\\'], L: ['◞', '/'] },
+  'stick-top': { R: ['/', '/'], L: ['\\', '\\'] },
+  'stick-bottom': { R: ['\\', '\\'], L: ['/', '/'] },
+} as const
+type SequenceHead = keyof typeof SEQUENCE_HEAD_GLYPHS | 'none'
+describe.each([false, true])('Sequence central connections keep their heads (ASCII=%p)', useAscii => {
+  test.each([
+    ['->>', 'none', 'filled'], ['-)', 'none', 'open'], ['-x', 'none', 'cross'], ['-|\\', 'none', 'half-top'], ['-|/', 'none', 'half-bottom'],
+    ['-\\\\', 'none', 'stick-top'], ['-//', 'none', 'stick-bottom'], ['/|-', 'half-bottom', 'none'], ['\\\\-', 'stick-top', 'none'],
+    ['<<->>', 'filled', 'filled'], ['->', 'none', 'none'],
+  ] as const)('%s', (arrow, startHead: SequenceHead, endHead: SequenceHead) => {
+    // Central end, start and both; left-to-right, right-to-left and self.
+    const placements = [['', '()'], ['()', ''], ['()', '()']] as const
+    const pairs = [['A', 'B'], ['B', 'A'], ['A', 'A']] as const
+    const lines = placements.flatMap(([before, after]) => pairs.map(([from, to]) => `${from}${before}${arrow}${after}${to}: m`))
+    const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nparticipant A\nparticipant B\n${lines.join('\n')}`, { useAscii, colorMode: 'none' })
+    const doc = terminalDocumentOf(result)!
+    expect(result.receipt.layoutCertification.status).toBe('passed')
+    let index = 0
+    for (const [before, after] of placements) for (const [from, to] of pairs) {
+      const id = `message:${index++}`
+      const edge = doc.regions().find(region => region.id === id)!
+      for (const [end, central, head] of [['start', before === '()', startHead], ['end', after === '()', endHead]] as const) {
+        const port = edge.ports!.find(item => item.end === end)!
+        const label = `${from}${before}${arrow}${after}${to} ${end}`
+        // The next cell along the message from the lifeline contact.
+        const step = port.side === 'R' ? 1 : -1
+        const cells: string[] = central ? [useAscii ? 'o' : '○'] : []
+        if (head !== 'none') cells.push(SEQUENCE_HEAD_GLYPHS[head][port.side === 'R' ? 'L' : 'R'][useAscii ? 1 : 0])
+        cells.forEach((glyph, offset) => {
+          const cell = doc.cell(port.x + step * offset, port.y)
+          expect(cell?.glyph, label).toBe(glyph)
+          expect(cell?.kind, label).toBe('marker')
+          expect(cell?.owners.some(owner => owner.id === edge.id), label).toBe(true)
+        })
+        // Beyond the endpoint's marks the message runs on as its line.
+        expect(doc.cell(port.x + step * cells.length, port.y)?.kind, label).not.toBe('marker')
+      }
     }
-  }
-  expect(doc.diagnostics.filter(diagnostic => /COLLISION|OVERLAP/.test(diagnostic.code))).toEqual([])
+    expect(doc.diagnostics.filter(diagnostic => /COLLISION|OVERLAP/.test(diagnostic.code))).toEqual([])
+  })
 })
 
 test.each(['LR', 'RL'])('shared %s trunk junction belongs to each route traversing it', direction => {
