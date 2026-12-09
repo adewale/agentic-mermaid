@@ -7,7 +7,7 @@ import { seatCaption, type SeatGraph } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes } from './shared.ts'
-import { invalidEndpointApproaches, PORT_TOLERANCE, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
+import { invalidEndpointApproaches, PORT_TOLERANCE, steepArrivals, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
@@ -568,7 +568,7 @@ const TERMINAL_STUB = 12
  * terminals are repaired, and also tries a halfway jog that keeps the clear
  * point's own arrival axis (the point may be the far endpoint).
  */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges)): number {
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
   const outsideBox = (point: Point, node: PositionedNode): boolean =>
@@ -577,25 +577,40 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     const gaps = [['N', Math.abs(point.y - node.y)], ['S', Math.abs(point.y - node.y - node.height)], ['W', Math.abs(point.x - node.x)], ['E', Math.abs(point.x - node.x - node.width)]] as const
     return [...gaps].sort((a, b) => a[1] - b[1])[0]![0]
   }
+  // With merging turned off (mergeEdges: false), an arrowhead drawn on
+  // another edge's end at the same point is a merge nobody asked for: the
+  // end is moved to a seat of its own like a too-steep one.
+  const coSeated = (edge: PositionedEdge, points: readonly Point[], source?: PositionedNode, target?: PositionedNode): number => mergeEdges ? 0
+    : ([[source, true], [target, false]] as const).filter(([node, start]) => {
+      if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd)) return false
+      const end = start ? points[0]! : points.at(-1)!
+      return edges.some(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2
+        && [[other.source, other.points[0]!], [other.target, other.points.at(-1)!]].some(([id, point]) => id === node.id && Math.hypot((point as Point).x - end.x, (point as Point).y - end.y) < 0.5))
+    }).length
+  // A too-steep or co-seated end: a seating fault, not a broken approach.
+  const seatFaults = (edge: PositionedEdge, points: readonly Point[], source?: PositionedNode, target?: PositionedNode): number =>
+    steepArrivals({ ...edge, points: [...points] }, source, target) + coSeated(edge, points, source, target)
   let repairs = 0
   for (const edge of edges) {
     if (edge.source === edge.target || edge.style === 'invisible' || edge.points.length < 2 || skipEdge(edge)) continue
     const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
-    let invalid = invalidEndpointApproaches(edge, source, target)
-    if (invalid === 0) continue
+    let invalid = invalidEndpointApproaches(edge, source, target), faults = seatFaults(edge, edge.points, source, target)
+    if (invalid === 0 && faults === 0) continue
     let points = edge.points
     for (const start of [true, false]) {
       const node = start ? source : target
-      if (!node || invalidEndpointApproaches({ ...edge, points }, start ? node : undefined, start ? undefined : node) === 0) continue
+      const one = { ...edge, points }, alone: [PositionedNode | undefined, PositionedNode | undefined] = start ? [node, undefined] : [undefined, node]
+      if (!node || invalidEndpointApproaches(one, ...alone) === 0 && seatFaults(edge, points, ...alone) === 0) continue
       const oriented = start ? points : points.toReversed()
       const end = oriented[0]!
       const profile = shapeRoutingProfile(node), ports = profile.sides
       const own = nearestSide(node, end)
-      // An end that is only too steep (it meets the outline outward, past
-      // the arrival angle) is the arrival rule's to move, onto a seat that
-      // adds nothing the rubric counts. An end from inside, along the border
-      // or off the outline keeps the original repair: its own point re-entered
-      // square, else the first cardinal port in order that works.
+      // An end that only has a seating fault (it meets the outline outward,
+      // past the arrival angle or on another arrowhead) is the arrival rule's
+      // to move, onto a seat that adds nothing the rubric counts. An end from
+      // inside, along the border or off the outline keeps the original
+      // repair: its own point re-entered square, else the first cardinal
+      // port in order that works.
       const steepOnly = isOutwardShapeApproach(node, end, oriented[1]!, PORT_TOLERANCE) === true
       const candidates: Array<{ port: Point; side: keyof typeof normals }> = [{ port: end, side: own }]
       for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
@@ -619,14 +634,15 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       const endKind = start ? 'start' as const : 'end' as const
       const marked = (other: PositionedEdge) => start ? other.hasArrowStart : other.hasArrowEnd
       // Another end on this node it may not share keeps a slot pitch apart:
-      // two arrowheads (or an arrowhead and a bare end) stay distinct.
+      // two arrowheads (or an arrowhead and a bare end) stay distinct. With
+      // merging turned off (mergeEdges: false) no two ends share a seat.
       const landsApart = (seat: Point): boolean => edges.every(other => {
         if (other === edge || other.style === 'invisible' || other.points.length < 2) return true
         return [[other.source, other.points[0]!, 'start'], [other.target, other.points.at(-1)!, 'end']].every(([id, point, otherEnd]) => {
           if (id !== node.id) return true
           const gap = Math.hypot((point as Point).x - seat.x, (point as Point).y - seat.y)
           if (gap >= MIN_ARRIVAL_SLOT_PITCH) return true
-          return gap < 0.5 && otherEnd === endKind && (marked(edge) && marked(other) ? terminals.shares(edge, other, endKind) : other.source === edge.source && other.target === edge.target)
+          return mergeEdges && gap < 0.5 && otherEnd === endKind && (marked(edge) && marked(other) ? terminals.shares(edge, other, endKind) : other.source === edge.source && other.target === edge.target)
         })
       })
       const crossingsOf = (route: Point[]): number => countEdgeCrossings(edges.map(other => other === edge ? { ...other, points: route } : other), new Set([edges.indexOf(edge)]))
@@ -668,13 +684,16 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
             // No seat may run the route along its own ends' borders or wrap
             // it round its own card (the audit's edge-along-own-border).
             if (runsAlongOwnBorder(route, source, target)) continue
-            if (invalidEndpointApproaches({ ...edge, points: route }, source, target) >= invalid) continue
+            // A broken end must leave fewer broken ends; an end with a seating
+            // fault may break none and must leave fewer seating faults.
+            const trialInvalid = invalidEndpointApproaches({ ...edge, points: route }, source, target)
+            if (steepOnly ? trialInvalid > invalid || seatFaults(edge, route, source, target) >= faults : trialInvalid >= invalid) continue
             // A tail ending at the far endpoint re-draws its arrival too: that
             // arrival must then meet the approach rule, never trade one bad
             // end for another (a shaft from inside the far card).
             const far = start ? target : source, farEnd = trial.at(-1)!, farNext = trial.at(-2)!, oldNext = oriented.at(-2)!
             if (far && j === oriented.length - 1 && (farNext.x !== oldNext.x || farNext.y !== oldNext.y)
-              && invalidEndpointApproaches({ ...edge, points: [farNext, farEnd] }, undefined, far) > 0) continue
+              && invalidEndpointApproaches({ ...edge, points: [farNext, farEnd] }, undefined, far) + steepArrivals({ ...edge, points: [farNext, farEnd] }, undefined, far) > 0) continue
             // Among cardinal ports, their order (own side first); among spread
             // seats, the shortest route.
             if (before) {
@@ -692,6 +711,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       if (!repaired) continue
       points = repaired
       invalid = invalidEndpointApproaches({ ...edge, points }, source, target)
+      faults = seatFaults(edge, points, source, target)
     }
     if (points === edge.points) continue
     const savedCert = edge.routeCertificate

@@ -166,13 +166,34 @@ export function invalidEndpointApproaches(edge: PositionedEdge, source?: Positio
     const dx = adjacent.x - end.x,
       dy = adjacent.y - end.y
     if (Math.abs(dx) > EPS && Math.abs(dy) > EPS) continue // the diagonal metric owns this case
-    // A marked end meets a curve within the arrival angle. A self-loop's two
-    // ends stand a loop apart on one face, which a small symbol's curve
-    // cannot hold within it; its owner (route-self-loops) keeps the outward rule.
-    const marked = edge.source !== edge.target && (start ? edge.hasArrowStart : edge.hasArrowEnd)
-    if (!isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE, marked)) invalid++
+    if (!isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE)) invalid++
   }
   return invalid
+}
+
+/** Count marked ends whose orthogonal shaft meets an exact outline outward
+ * but past the arrival angle (MAX_ARRIVAL_ANGLE), so the arrowhead lies
+ * along a curved flank. This is a seating goal, not a contract: the endpoint
+ * repair (repairInwardEndpointApproaches) owns it and moves such an end only
+ * to a seat that adds nothing the rubric counts; where no seat exists the
+ * end stays, which certification and the audits accept. A self-loop's two
+ * ends stand a loop apart on one face, which a small symbol's curve cannot
+ * hold within the angle; its owner (route-self-loops) keeps the outward rule. */
+export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+  if (edge.source === edge.target) return 0
+  let steep = 0
+  for (const [node, start] of [
+    [source, true],
+    [target, false],
+  ] as const) {
+    if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd)) continue
+    const points = start ? edge.points : [...edge.points].reverse()
+    const end = points[0]
+    const adjacent = end && points.find(point => Math.hypot(point.x - end.x, point.y - end.y) > EPS)
+    if (!end || !adjacent || Math.abs(adjacent.x - end.x) > EPS && Math.abs(adjacent.y - end.y) > EPS) continue
+    if (isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE) === true && isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE, true) === false) steep++
+  }
+  return steep
 }
 
 /** Remove a shaft that runs along its own node border before leaving it.
