@@ -110,6 +110,12 @@ describe('canonical shape outline authority', () => {
       const point = clipEdgeToShape([{ x: 60, y: 40 }, target], ellipse, true)[0]!
       expect(((point.x - 60) / 50) ** 2 + ((point.y - 40) / 20) ** 2).toBeCloseTo(1, 8)
     }
+    // The independent endpoint audit judges contact on the same ellipse, not its box.
+    for (const angle of [Math.PI / 4, Math.PI * 0.8, -Math.PI / 3]) {
+      const point = { x: 60 + 50 * Math.cos(angle), y: 40 + 20 * Math.sin(angle) }
+      expect(renderedEndpointContact(ellipse, point, .5)).toEqual({ policy: 'exact', onBoundary: true })
+    }
+    expect(renderedEndpointContact(ellipse, { x: 110, y: 22 }, .5).onBoundary).toBe(false)
     const positioned = layoutGraphSync(parseMermaid('flowchart LR\nA(-a wide ellipse label-) --> B[Done]'), { graphLayout: {} })
     const source = positioned.nodes.find(candidate => candidate.id === 'A')!
     expect(positioned.edges[0]!.points[0]).toEqual(shapePorts(source).E)

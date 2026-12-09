@@ -58,6 +58,8 @@ export function renderedEndpointContact(
     case 'doublecircle':
     case 'state-history':
       return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, minRadius, minRadius, tolerance) }
+    case 'ellipse':
+      return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, node.width / 2, node.height / 2, tolerance) }
     case 'state-start':
     case 'state-end': {
       const radius = Math.max(0, minRadius - 2)
