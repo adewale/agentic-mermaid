@@ -22,6 +22,7 @@ import { Resvg } from '@resvg/resvg-wasm'
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { asFlowchart, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
+import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { renderSvgPixels } from './helpers/raster.ts'
@@ -29,6 +30,7 @@ import { measureRenderedText, renderedTextReady, requiredContrast } from './help
 import { layoutGraphSync } from '../layout-engine.ts'
 import { geometryBounds } from '../scene/bounds.ts'
 import { shapeOutline } from '../shape-outline.ts'
+import { sourceEmissionPort } from '../layout/passes/shared.ts'
 
 function parseAgent(source: string) {
   const parsed = parseMermaid(source)
@@ -446,8 +448,8 @@ it('symbols with a conventional form draw it', () => {
 })
 
 // An attached edge ends where its shape is drawn, on whichever side it
-// meets: the drawn end (arrow tip, or line start) lies on the shape's own
-// ink, rasterised in a colour nothing else uses. A side the shape leaves open
+// meets: the drawn end (arrow tip, or line start) meets the shape's own ink
+// under an arrowhead's width, rasterised in a colour nothing else uses. A side the shape leaves open
 // (a brace's text side, a data store's ends, a text block) has no ink across
 // the edge's path to the label; there the end keeps the clearance a text block
 // gives its label. Bracket forms draw the same geometries as these names.
@@ -460,50 +462,76 @@ describe('v11 shapes — attached edges', () => {
     chain: shape => `A[Source] --> B@{ shape: ${shape}, label: "${LABEL}" } --> C[Target]`,
     // Two edges leave one side, off its middle.
     'fan-out': shape => `A[Source] --> B@{ shape: ${shape}, label: "${LABEL}" }\n  B --> C[Target]\n  B --> E[More]`,
+    // Three edges arrive on one side, merged where a bar takes them; a short
+    // label leaves a symbol's box taller than the symbol.
+    'fan-in': shape => `C[One] --> B@{ shape: ${shape}, label: "Node" }\n  E[Two] --> B\n  F[Three] --> B\n  B --> D[Out]`,
   }
+  // A loop and three exits crowd one node: ELK bends an exit inside the box
+  // before it leaves.
+  const DETOUR = (shape: string) => `X[Up] --> B@{ shape: ${shape}, label: "${LABEL}" }\n  B --> C[One]\n  B --> E[Two]\n  B -.-> D\n  B ==> B`
   type Point = { x: number; y: number }
   type End = { edge: string; inkGap: number; labelGap?: number; open?: boolean }
 
-  function endsAtB(fixture: string, shape: string, direction: string): End[] {
-    const svg = renderMermaidSVG(`flowchart ${direction}\n  ${FIXTURES[fixture]!(shape)}\n  style B stroke:#ff0000`)
+  // B's outline in red and its fill in blue, colours nothing else uses.
+  function rasterB(svg: string) {
     const renderer = new Resvg(svg, { background: '#ffffff', fitTo: { mode: 'zoom', value: ZOOM } })
     const image = renderer.render()
     const { width, height } = image, pixels = image.pixels
-    const ink = new Uint8Array(width * height)
-    for (let i = 0; i < ink.length; i++) ink[i] = pixels[i * 4]! - Math.max(pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) > 80 ? 1 : 0
+    const ink = new Uint8Array(width * height), body = new Uint8Array(width * height)
+    for (let i = 0; i < ink.length; i++) {
+      const r = pixels[i * 4]!, g = pixels[i * 4 + 1]!, b = pixels[i * 4 + 2]!
+      ink[i] = r - Math.max(g, b) > 80 ? 1 : 0
+      body[i] = b - Math.max(r, g) > 80 || ink[i] ? 1 : 0
+    }
     image.free()
     renderer.free()
-    const inked = (x: number, y: number) => {
+    const at = (mask: Uint8Array) => (x: number, y: number) => {
       const px = Math.floor(x * ZOOM), py = Math.floor(y * ZOOM)
-      return px >= 0 && py >= 0 && px < width && py < height && ink[py * width + px] === 1
+      return px >= 0 && py >= 0 && px < width && py < height && mask[py * width + px] === 1
     }
-    const gapToInk = (end: Point) => {
+    return { width, height, ink, inked: at(ink), inBody: at(body) }
+  }
+  const polylines = (svg: string) => [...svg.matchAll(/<polyline [^>]*>/g)].map(([tag]) => ({
+    from: tag.match(/data-from="([^"]+)"/)?.[1], to: tag.match(/data-to="([^"]+)"/)?.[1],
+    points: tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => {
+      const [x, y] = pair.split(',').map(Number)
+      return { x: x!, y: y! }
+    }),
+  }))
+
+  function endsAtB(fixture: string, shape: string, direction: string): End[] {
+    const svg = renderMermaidSVG(`flowchart ${direction}\n  ${FIXTURES[fixture]!(shape)}\n  style B stroke:#ff0000`)
+    const { width, height, ink, inked } = rasterB(svg)
+    // Along the edge's last run, the distance to ink under an arrowhead's
+    // width (3px either side): an arrowhead meeting a notch rests on the
+    // outline either side of it, not in it.
+    const gapToInk = (end: Point, next: Point) => {
       let best = Infinity
+      const length = Math.hypot(end.x - next.x, end.y - next.y) || 1
+      const ux = (end.x - next.x) / length, uy = (end.y - next.y) / length
       const reach = 8 * ZOOM, cx = Math.floor(end.x * ZOOM), cy = Math.floor(end.y * ZOOM)
       for (let py = Math.max(0, cy - reach); py <= Math.min(height - 1, cy + reach); py++) {
         for (let px = Math.max(0, cx - reach); px <= Math.min(width - 1, cx + reach); px++) {
-          if (ink[py * width + px]) best = Math.min(best, Math.hypot((px + .5) / ZOOM - end.x, (py + .5) / ZOOM - end.y))
+          if (!ink[py * width + px]) continue
+          const dx = (px + .5) / ZOOM - end.x, dy = (py + .5) / ZOOM - end.y
+          if (Math.abs(dx * uy - dy * ux) <= 3) best = Math.min(best, Math.abs(dx * ux + dy * uy))
         }
       }
       return best
     }
     let label: { x: number; y: number; width: number; height: number } | undefined
     const ends: End[] = []
-    for (const [tag] of svg.matchAll(/<polyline [^>]*>/g)) {
-      const from = tag.match(/data-from="([^"]+)"/)?.[1], to = tag.match(/data-to="([^"]+)"/)?.[1]
-      const points = tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => {
-        const [x, y] = pair.split(',').map(Number)
-        return { x: x!, y: y! }
-      })
+    for (const { from, to, points } of polylines(svg)) {
       for (const [atB, end, next] of [[to === 'B', points.at(-1)!, points.at(-2)!], [from === 'B', points[0]!, points[1]!]] as const) {
         if (!atB) continue
-        const inkGap = gapToInk(end)
+        const inkGap = gapToInk(end, next)
         if (inkGap <= 1.25) {
           ends.push({ edge: `${from}->${to}`, inkGap })
           continue
         }
         // Walk on from the end, the way the edge was going, to the label.
-        label ??= measureRenderedText(svg).texts.find(text => text.content === LABEL)!.box!
+        const text = svg.match(/data-id="B" data-label="([^"]+)"/)![1]!
+        label ??= measureRenderedText(svg).texts.find(found => found.content === text)!.box!
         const dx = Math.sign(end.x - next.x), dy = Math.sign(end.y - next.y)
         const near = dx > 0 ? label.x : dx < 0 ? label.x + label.width : dy > 0 ? label.y : label.y + label.height
         const labelGap = dx !== 0 ? (near - end.x) * dx : (near - end.y) * dy
@@ -532,6 +560,83 @@ describe('v11 shapes — attached edges', () => {
           failures.push(`${fixture} ${direction} ${shape} ${end.edge}: ${end.inkGap.toFixed(1)}px from ink`
             + (end.open ? `, ${end.labelGap!.toFixed(1)}px from the label (a text block: ${clearance.toFixed(1)})` : ', with ink between it and the label'))
         })
+      }
+    }
+    expect(failures).toEqual([])
+  }, 240_000)
+
+  // Seating an end on ink inside the box must keep the side the route left
+  // by: no run of an edge may cross the middle of its own node's fill, which
+  // is where an end read from a bend inside the box would start.
+  it('no edge at a shape runs across the middle of that shape\'s fill', () => {
+    const failures: string[] = []
+    const sources = { ...FIXTURES, detour: DETOUR }
+    for (const [fixture, make] of Object.entries(sources)) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+      for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) {
+        const svg = renderMermaidSVG(`flowchart ${direction}\n  ${make(shape)}\n  style B stroke:#ff0000,fill:#0000ff`)
+        const { inBody, width, height } = rasterB(svg)
+        // The middle of B's painted body: the centre of its coloured pixels.
+        let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+        for (let py = 0; py < height; py += 2) for (let px = 0; px < width; px += 2) {
+          if (!inBody((px + .5) / ZOOM, (py + .5) / ZOOM)) continue
+          left = Math.min(left, px / ZOOM); right = Math.max(right, px / ZOOM); top = Math.min(top, py / ZOOM); bottom = Math.max(bottom, py / ZOOM)
+        }
+        const middle = { x: (left + right) / 2, y: (top + bottom) / 2 }
+        for (const { from, to, points } of polylines(svg)) {
+          if (from !== 'B' && to !== 'B') continue
+          for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1]!, b = points[i]!, length = Math.hypot(b.x - a.x, b.y - a.y)
+            if (length < 1e-9) continue
+            const nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length
+            const axis = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'x' : 'y'
+            const sides = new Set<number>()
+            for (let t = 0; t <= length; t += 1 / ZOOM) {
+              const p = { x: a.x + (b.x - a.x) * t / length, y: a.y + (b.y - a.y) * t / length }
+              if (i === 1 && t < 2.5 || i === points.length - 1 && length - t < 2.5) continue
+              if (!inBody(p.x + nx * 3, p.y + ny * 3) || !inBody(p.x - nx * 3, p.y - ny * 3)) continue
+              if (Math.abs(p[axis] - middle[axis]) > 1) sides.add(Math.sign(p[axis] - middle[axis]))
+            }
+            if (sides.size === 2) failures.push(`${fixture} ${direction} ${shape} ${from}->${to}: segment ${i} crosses the fill`)
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([])
+  }, 240_000)
+
+  // Fan-out ports are built before the route exists, so they are checked at
+  // their producer against the polygon each shape draws: a diamond's facets
+  // are ports only on a drawn diamond, not on a notched or flat-sided card.
+  it('fan-out emission ports lie on the polygon a shape draws', () => {
+    const failures: string[] = []
+    for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
+      const node = layoutGraphSync(parseGraph(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "Card" } --> B\n  A --> C`)).nodes.find(found => found.id === 'A')!
+      const geometry = shapeOutline(node, { fill: '#fff', stroke: '#000', strokeWidth: '1' }).geometry
+      if (geometry.kind !== 'polygon') continue
+      const corners = geometry.points
+      for (const count of [2, 3]) for (let index = 0; index < count; index++) {
+        const port = sourceEmissionPort(node, direction, index, count)
+        const gap = Math.min(...corners.map((corner, i) => {
+          const next = corners[(i + 1) % corners.length]!
+          const dx = next.x - corner.x, dy = next.y - corner.y
+          const t = Math.max(0, Math.min(1, ((port.x - corner.x) * dx + (port.y - corner.y) * dy) / (dx * dx + dy * dy || 1)))
+          return Math.hypot(port.x - corner.x - dx * t, port.y - corner.y - dy * t)
+        }))
+        if (gap > 0.5) failures.push(`${shape} ${direction} ${index + 1}/${count}: (${port.x.toFixed(1)}, ${port.y.toFixed(1)}) is ${gap.toFixed(1)}px off the outline`)
+      }
+    }
+    expect(failures).toEqual([])
+  })
+
+  // A loop's ends land square on a side of its own shape, not over the
+  // shape's label. Paint certification, not routing, judges the marker.
+  it('a self-loop\'s marker stays clear of its shape\'s label', () => {
+    const failures: string[] = []
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) {
+      const source = `flowchart ${direction}\n  A[Source] --> B@{ shape: ${shape}, label: "Node" }\n  B --> B`
+      const issues = layoutMermaidWithReceipt(source, { debug: true }).layout.paintCertification?.issues ?? []
+      for (const issue of issues) {
+        if (issue.by === 'node-label:B' || issue.id === 'node-label:B' || issue.code === 'MARKER_OCCLUDED') failures.push(`${direction} ${shape}: ${issue.code} ${issue.id} by ${issue.by}`)
       }
     }
     expect(failures).toEqual([])

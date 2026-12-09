@@ -1,14 +1,14 @@
 import { resolveLabelContent } from '../shared/display-text.ts'
 import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { clipEdgeToShape } from '../shape-clipping.ts'
+import { clipEdgeToShape, seatsInsideBox } from '../shape-clipping.ts'
 import { LABEL_PILL_PADDING, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { EPS, type LaneContext, setRoutePoints, opposite, routesCrossOrOverlap, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES } from './route-geometry.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measureLabelConflicts } from './label-conflicts.ts'
 import { ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { nodePaintBounds, paintedStrokeExtent } from '../scene/bounds.ts'
-import { shapeOutline } from '../shape-outline.ts'
+import { pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile } from '../shape-outline.ts'
 import { segmentThroughShape } from '../layout-rubric.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../styles.ts'
 import { labelPaintInputsStable, labelShafts } from './graph-paint-support.ts'
@@ -249,7 +249,14 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       }
       return fit
     }
-    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
+    // An envelope's ink, or a bar's, can lie inside its box, where a seated
+    // end would put its marker over the shape's own fill or beside its label.
+    // A side whose ink meets the box takes the loop square. With no such side
+    // an envelope's loop is seated inside the box; a bar's loop stays on the
+    // box, since the bar's label sits beside it, in reach of the seat.
+    const boundary = shapeRoutingProfile(node).boundary
+    const inset = seatsInsideBox(boundary, node)
+    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }, seatInside = true): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
       const fit = captionFitDepth(side)
       let depth = Math.max(Math.min(g.desired, g.clear), 8)
       if (fit < depth && fit >= Math.min(g.desired, 14)) depth = fit
@@ -288,7 +295,11 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       })()
       // Clip both endpoints onto non-rectangular outlines before measuring
       // the actual marker pose. Failed seats leave all live routes unchanged.
-      const clipped = clipEdgeToShape(clipEdgeToShape(points, node, true), node, false)
+      const clipped = seatInside && inset && boundary.kind === 'rect' ? points : clipEdgeToShape(clipEdgeToShape(points, node, true), node, false)
+      if (!seatInside && inset && [points[0]!, points.at(-1)!].some(end => {
+        const ink = pointOnRoutingBoundary(boundary, side, side === 'N' || side === 'S' ? end.x : end.y)
+        return !ink || Math.hypot(ink.x - end.x, ink.y - end.y) > 0.5
+      })) return null
       if ([...reserved].some(other => other !== edge && routesCrossOrOverlap(clipped, other.points))) return null
       // A sibling loop on this node not yet rebuilt still holds ELK's stub;
       // its stale marker cannot block the seat it is about to give up. When
@@ -359,17 +370,20 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       return { pairs, introduced, owners }
     }
     let bestCrossings = Infinity, bestConflicts = Infinity, bestMasks: ReturnType<typeof masks>
-    for (const side of allocatedOrder) {
+    for (const [pass, seatInside] of (inset ? [false, true] : [true]).entries()) for (const side of allocatedOrder) {
+      if (pass > 0 && chosen) break
       if (!sideHasSlot(side)) continue
       const g = pickGeometry(side)
       if (g.clear < Math.min(g.desired, 14)) continue
-      const candidate = candidateFor(side, g)
+      const candidate = candidateFor(side, g, seatInside)
       if (!candidate) continue
       let crossings = 0, conflicts = 0, masked: ReturnType<typeof masks>
       if (compare) {
         if (edge.style !== 'invisible') for (const other of ctx.edges) {
           if (other !== edge && other.style !== 'invisible') crossings += countPointPairCrossings(candidate.points, other.points)
         }
+        // A square seat is preferred only while it costs no crossing.
+        if (!seatInside && crossings > 0) continue
         const previousNew = bestMasks?.introduced ?? Infinity
         if (crossings > bestCrossings && (!preferExisting || previousNew === 0)) continue
         if (preferExisting) masked = masks(candidate.labels, candidate.points)
