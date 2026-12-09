@@ -9,7 +9,7 @@
 import type { AsciiNode, AsciiNodeShape, DrawingCoord, Direction } from '../types.ts'
 import type { ShapeRenderer, ShapeDimensions, ShapeRenderOptions, ShapeRegistry } from './types.ts'
 
-import { SEMANTIC_SHAPE_CUES, terminalBandInsets } from './corners.ts'
+import { SEMANTIC_SHAPE_CUES, terminalNodeBandInsets } from './corners.ts'
 import { getBoxDimensions, rectangleRenderer } from './rectangle.ts'
 import { stateStartRenderer, stateEndRenderer } from './state.ts'
 import { stadiumRenderer } from './stadium.ts'
@@ -79,9 +79,10 @@ export function getShapeDimensions(
 
 /**
  * Dimensions of a node's terminal cue (terminalShapeCue): its geometry's own
- * metrics, or for a v11 shape's cue the box plus a row or column for each
- * interior band. A top band belongs to the top grid row and a bottom band to
- * the middle row, as the database's rims do (special.ts).
+ * metrics, or for a v11 shape's cue the box plus the rows and column its
+ * bands keep (terminalNodeBandInsets: a row at both ends for a band at
+ * either). The top row belongs to the top grid row and the bottom row to the
+ * middle row, as the database's rims do (special.ts).
  */
 export function getNodeDimensions(
   node: Pick<AsciiNode, 'shape' | 'semanticShape'>,
@@ -90,7 +91,7 @@ export function getNodeDimensions(
 ): ShapeDimensions {
   if (node.semanticShape === undefined || !SEMANTIC_SHAPE_CUES[node.semanticShape]) return getShapeDimensions(node.shape, label, options)
   const box = getBoxDimensions(label, options)
-  const { top, bottom, left } = terminalBandInsets(SEMANTIC_SHAPE_CUES[node.semanticShape]!)
+  const { top, bottom, left } = terminalNodeBandInsets(SEMANTIC_SHAPE_CUES[node.semanticShape]!)
   return {
     width: box.width + left,
     height: box.height + top + bottom,

@@ -273,6 +273,16 @@ export function terminalBandInsets(cue: TerminalShapeCue): Readonly<{ top: numbe
   return { top: cue.bands?.top ? 1 : 0, bottom: cue.bands?.bottom ? 1 : 0, left: cue.bands?.left ? 1 : 0 }
 }
 
+/** Rows a graph node keeps at each end of its box for its cue's bands, and
+ * the column for a left band. A band at one end (a document's foot, a
+ * divided process's rule) keeps a row at the other end too, so the label sits
+ * on the box's centre row, where a plain neighbour's side contact meets it,
+ * and no centre-row side contact can meet a band. */
+export function terminalNodeBandInsets(cue: TerminalShapeCue): Readonly<{ top: number; bottom: number; left: number }> {
+  const bands = terminalBandInsets(cue), end = Math.max(bands.top, bands.bottom)
+  return { top: end, bottom: end, left: bands.left }
+}
+
 /**
  * Rows of a terminal cylinder's two rims for a box whose borders are the rows
  * `top` and `bottom`: directly inside each border, spanning the interior

@@ -414,25 +414,50 @@ for (const useAscii of [false, true]) {
 }
 
 /** Shapes with an interior band (a wave, a rule) at one end of a side face. */
-const bandedShapes = ['doc', 'tag-doc', 'docs', 'div-rect', 'win-pane']
+const bandedShapes = ['doc', 'tag-doc', 'docs', 'lin-doc', 'flag', 'div-rect', 'win-pane']
+/** A banded box's band rows (ink across its inside) and label rows. */
+function bandAndLabelRows(doc: TerminalDocument, id: string) {
+  const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+  const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
+  const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
+  const inside = (y: number) => Array.from({ length: right - left - 3 }, (_, index) => doc.get(left + 2 + index, y))
+  const bandRows = Array.from({ length: bottom - top - 1 }, (_, index) => top + 1 + index).filter(y => inside(y).every(glyph => /[~─-]/.test(glyph)))
+  const labelRows = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim()).map(([, y]) => y)
+  return { bandRows, labelRows }
+}
 for (const useAscii of [false, true]) {
-  test.each((['LR', 'RL'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`a link on a banded shape's side face in %s with padding %d never meets a band (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+  // A chain through a banded box runs straight: the box's label row is its
+  // plain neighbours' contact row, at any padding.
+  test.each((['LR', 'RL'] as const).flatMap(direction => [0, 1, 2].map(padding => [direction, padding] as const)))(`a chain through a banded shape's side faces in %s with padding %d runs straight along its label row (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
     for (const name of bandedShapes) {
-      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt([`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]'].join('\n'), { useAscii, boxBorderPadding, colorMode: 'none' }))!
-      const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === 'A' && owner.kind === 'node'))
-      const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
-      const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
-      // A band row carries ink across the inside of the box; the label rows
-      // carry its text.
-      const inside = (y: number) => Array.from({ length: right - left - 3 }, (_, index) => doc.get(left + 2 + index, y))
-      const bandRows = Array.from({ length: bottom - top - 1 }, (_, index) => top + 1 + index).filter(y => inside(y).every(glyph => /[~─-]/.test(glyph)))
-      const labelRows = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim()).map(([, y]) => y)
-      expect(bandRows.length, `${name} has a band`).toBe(1)
-      for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A')) {
+      const result = renderMermaidASCIIWithReceipt([`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]'].join('\n'), { useAscii, boxBorderPadding, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, name).toBe('passed')
+      const doc = terminalDocumentOf(result)!
+      const { bandRows, labelRows } = bandAndLabelRows(doc, 'A')
+      expect(bandRows.length, `${name} has a band`).toBeGreaterThan(0)
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) {
+        const [start, end] = edge.ports!
+        expect(start!.y, `${name} ${edge.id} runs straight`).toBe(end!.y)
+        const port = edge.ports!.find(item => item.nodeId === 'A')!
         expect(bandRows, `${name} ${port.side} port row`).not.toContain(port.y)
-        // The tightest box has no free row but its label's.
-        if (boxBorderPadding === 0) expect(labelRows, `${name} ${port.side} port on the label row`).toContain(port.y)
+        expect(labelRows, `${name} ${port.side} port on the label row`).toContain(port.y)
       }
+    }
+  })
+
+  // Side contacts in a vertical graph, default and allocated, keep off the
+  // bands whichever end a flip carries them to.
+  test.each((['TD', 'BT'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`side contacts on a banded shape in %s with padding %d never meet a band (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    for (const name of bandedShapes) {
+      const source = [`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]', 'T --> S', 'A --> S', 'T --> A'].join('\n')
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, boxBorderPadding, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, name).toBe('passed')
+      const doc = terminalDocumentOf(result)!
+      const { bandRows } = bandAndLabelRows(doc, 'A')
+      expect(bandRows.length, `${name} has a band`).toBeGreaterThan(0)
+      const sides = doc.regions().filter(item => item.kind === 'edge').flatMap(edge => edge.ports!.filter(item => item.nodeId === 'A' && (item.side === 'L' || item.side === 'R')))
+      expect(sides.length, `${name} has a side contact`).toBeGreaterThan(0)
+      for (const port of sides) expect(bandRows, `${name} ${port.side} port row`).not.toContain(port.y)
     }
   })
 

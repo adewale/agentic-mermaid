@@ -21,14 +21,14 @@ import { determineDirection, dirEquals } from './edge-routing.ts'
 import { gridToDrawingCoord, lineToDrawing } from './grid.ts'
 import { splitLines } from './multiline-utils.ts'
 import { visualWidth } from './width.ts'
-import { terminalBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
+import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
-import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, layoutBandInsets, type GraphEndpoint } from './graph-capacity.ts'
+import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, type GraphEndpoint } from './graph-capacity.ts'
 
 /** Protect admitted headers and cards before routing in terminal cells. The
  * grid router cannot see text measured inside a container's header band. */
@@ -205,6 +205,8 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   // Interior bands, inside the border: a database's rims are strokes (they
   // match top and bottom); rules and waves are marks (see TerminalShapeCue).
   const inset = terminalBandInsets(cue)
+  // The label centres between the rows the bands keep at both ends.
+  const labelInset = terminalNodeBandInsets(cue)
   const bandRow = (y: number, band: TerminalBand) => {
     for (let x = from.x + 1; x < to.x; x++) {
       if (band === 'rim') box.stroke(x, y, 10, border)
@@ -218,7 +220,7 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   // Center the multi-line display label in the box inside its bands
   const label = node.displayLabel
   const lines = splitLines(label)
-  const top = from.y + 1 + inset.top, bottom = to.y - 1 - inset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
+  const top = from.y + 1 + labelInset.top, bottom = to.y - 1 - labelInset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
   const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
 
   for (let i = 0; i < lines.length; i++) {
@@ -1089,13 +1091,10 @@ function getNodeAttachmentPoint(
     const point = allocateFacePort({ x: baseCoord.x + 1, y: baseCoord.y + 1, width: w + 1, height: h + 1 }, side, slot.index, slot.count)
     return { x: point.x - 1 - (dir.x - 1), y: point.y - 1 - (dir.y - 1) }
   }
-  const point = getShapeAttachmentPoint(node.shape, dir, gridDimensions, baseCoord)
-  // A side contact that would meet a band (a short box's document foot)
-  // moves to the middle of the rows between the bands, where the label is.
-  const bands = layoutBandInsets(node, graph.config.flippedVertically)
-  const onBand = (bands.top && point.y === baseCoord.y + 1) || (bands.bottom && point.y === baseCoord.y + h - 1)
-  if ((dirEquals(dir, Left) || dirEquals(dir, Right)) && onBand) point.y = baseCoord.y + Math.floor((h + 1 + bands.top - bands.bottom) / 2)
-  return point
+  // A banded node keeps a row at both ends (terminalNodeBandInsets), so it is
+  // at least five rows tall and its centre-row side contact is on its label
+  // row, between the bands, level with a plain neighbour's.
+  return getShapeAttachmentPoint(node.shape, dir, gridDimensions, baseCoord)
 }
 
 function clamp(n: number, min: number, max: number): number {
