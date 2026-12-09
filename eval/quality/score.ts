@@ -3,8 +3,8 @@
 
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
-import { onShapeOutline } from '../../src/layout-rubric.ts'
 import { compactnessFindings } from '../../src/layout/compactness.ts'
+import { runsAlongOwnBorder, type OwnBorderBox } from '../../src/layout/own-border-runs.ts'
 import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
@@ -287,46 +287,14 @@ function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reac
   return { length, reaches: [reachA, reachB], junction: at }
 }
 
-/** Route clearance and the shortest run beside a border that counts, as in
- * routeClearanceFindings (src/route-clearance.ts). */
-const BORDER_CLEARANCE = 4, BORDER_RUN = 6
-
 /** Routes with a run along one of their own ends' borders, other than the
- * shaft that enters or leaves it: routeClearanceFindings judges the borders
- * a route does not attach to and its terminal shafts, so a route that
- * arrives on its target's top, runs along it, wraps the corner and enters
- * the side (official block.md#0 in accessible-high-contrast: C --> D along
- * D's top for 276px) reads as part of D's outline unseen. Outside a node, or
- * on either side of a group frame; each route counts once. A node's side
- * counts only where its outline is drawn (official stateDiagram.md#13's
- * routes run just below a choice diamond's box, far from its sloped faces). */
+ * shaft that enters or leaves it (runsAlongOwnBorder); each route counts once. */
 export function ownBorderRuns(layout: RenderedLayout): RenderedLayout['edges'] {
-  const boxes = new Map<string, { x: number; y: number; w: number; h: number; shape?: string; group?: true }>()
-  for (const group of layout.groups) boxes.set(group.id, { ...group, group: true })
-  for (const node of layout.nodes) boxes.set(node.id, node)
-  return layout.edges.filter(edge => {
-    if (edge.visibility === 'hidden' || edge.from === edge.to || edge.path.length < 3) return false
-    const last = edge.path.length - 1
-    return ([[edge.from, 1], [edge.to, last]] as const).some(([id, shaft]) => {
-      const box = boxes.get(id)
-      return box && edge.path.some((b, i) => {
-        if (i === 0 || i === shaft) return false
-        const a = edge.path[i - 1]!, horizontal = Math.abs(a[1] - b[1]) <= 0.01
-        if (horizontal === (Math.abs(a[0] - b[0]) <= 0.01)) return false
-        const [along, across] = horizontal ? [0, 1] : [1, 0]
-        const from = horizontal ? box.x : box.y, to = from + (horizontal ? box.w : box.h)
-        const lo = horizontal ? box.y : box.x, hi = lo + (horizontal ? box.h : box.w), at = a[across]!
-        const run = Math.min(Math.max(a[along]!, b[along]!), to) - Math.max(Math.min(a[along]!, b[along]!), from)
-        const gap = at <= lo ? lo - at : at >= hi ? at - hi : box.group ? Math.min(at - lo, hi - at) : Infinity
-        if (!(run > BORDER_RUN && gap < BORDER_CLEARANCE)) return false
-        if (box.group || !box.shape) return true
-        const middle = (Math.max(Math.min(a[along]!, b[along]!), from) + Math.min(Math.max(a[along]!, b[along]!), to)) / 2
-        const side = at - lo < hi - at ? lo : hi
-        const node = { id, label: id, shape: box.shape as PositionedNode['shape'], x: box.x, y: box.y, width: box.w, height: box.h }
-        return onShapeOutline(node, horizontal ? { x: middle, y: side } : { x: side, y: middle })
-      })
-    })
-  })
+  const boxes = new Map<string, OwnBorderBox>()
+  for (const group of layout.groups) boxes.set(group.id, { id: group.id, x: group.x, y: group.y, width: group.w, height: group.h, group: true })
+  for (const node of layout.nodes) boxes.set(node.id, { id: node.id, x: node.x, y: node.y, width: node.w, height: node.h, ...(node.shape ? { shape: node.shape as PositionedNode['shape'] } : {}) })
+  return layout.edges.filter(edge => edge.visibility !== 'hidden' && edge.from !== edge.to
+    && runsAlongOwnBorder(edge.path.map(([x, y]) => ({ x, y })), boxes.get(edge.from), boxes.get(edge.to)))
 }
 
 /** Route pairs into one target, from different sources, whose shared run
