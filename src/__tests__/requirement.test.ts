@@ -10,7 +10,7 @@ import type { RenderOptions } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
-import { synthesizeFromGraph } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { renderMermaidSVG as renderSourceSVG, renderMermaidASCII as renderSourceASCII } from '../index.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 

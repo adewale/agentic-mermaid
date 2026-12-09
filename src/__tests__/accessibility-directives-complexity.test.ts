@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import '../agent/families.ts' // installs the built-in families the parser reads
 import { parseRegisteredMermaid } from '../agent/parse.ts'
 import { maskAccessibilityDirectivesForSourceMap, sourcePreservationSpans } from '../family-detection.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'

@@ -8,7 +8,8 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { builtinFamilyMetadata, knownBuiltinFamilies } from '../agent/families.ts'
 import type { ValidDiagramPayload } from '../agent/types.ts'
 

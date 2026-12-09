@@ -15,7 +15,8 @@ import { registerFamily } from '../agent/family-registration.ts'
 import { createExtensionIdentity } from '../shared/extension-identity.ts'
 import { toFinite } from '../agent/types.ts'
 import { parseRegisteredMermaid } from '../agent/parse.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 
 const FAMILY = 'family:test/mcp-forward' as ExternalFamilyId
 const HEADER = 'mcpForwardDiagram'

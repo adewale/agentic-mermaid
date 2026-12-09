@@ -42,7 +42,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { assertJsonConfigAdmission, JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
-import { isBuiltinFamilyId, type FamilyDescriptor } from './families.ts'
+import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type SourceSpanGrammar } from './source-map-spans.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
