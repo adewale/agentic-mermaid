@@ -363,6 +363,26 @@ const flipXGlyph: Readonly<Record<string, string>> = {
   '╝': '╚',
   '◁': '▷',
   '▷': '◁',
+  // Free-standing slants, arcs and corner marks; a node's own shape marks
+  // move with the node instead (see flip).
+  '/': '\\',
+  '\\': '/',
+  '(': ')',
+  ')': '(',
+  '⌜': '⌝',
+  '⌝': '⌜',
+  '⌞': '⌟',
+  '⌟': '⌞',
+  '◜': '◝',
+  '◝': '◜',
+  '◟': '◞',
+  '◞': '◟',
+  '╟': '╢',
+  '╢': '╟',
+  '⎧': '⎫',
+  '⎫': '⎧',
+  '⎩': '⎭',
+  '⎭': '⎩',
 }
 const flipYGlyph: Readonly<Record<string, string>> = {
   '^': 'v',
@@ -391,6 +411,24 @@ const flipYGlyph: Readonly<Record<string, string>> = {
   '╝': '╗',
   '△': '▽',
   '▽': '△',
+  // Free-standing slants, arcs and corner marks; a node's own shape marks
+  // move with the node instead (see flip).
+  '/': '\\',
+  '\\': '/',
+  '.': "'",
+  "'": '.',
+  '⌜': '⌞',
+  '⌞': '⌜',
+  '⌝': '⌟',
+  '⌟': '⌝',
+  '◜': '◟',
+  '◟': '◜',
+  '◝': '◞',
+  '◞': '◝',
+  '⎧': '⎩',
+  '⎩': '⎧',
+  '⎫': '⎭',
+  '⎭': '⎫',
 }
 
 function strokeGlyph(stroke: TerminalStroke): string {
@@ -1792,8 +1830,50 @@ export class TerminalDocument {
       }
     this.lineWidths = undefined
     const next = new Map<number, Map<number, TerminalCell>>()
+    // A bordered node's drawing is not layout. Its label and its shape marks
+    // (border glyphs painted with no stroke, marker or mark primitive: a
+    // trapezoid's slants, a rounded box's `.` and `'`, a hexagon's `⌜`)
+    // move with the node's ink and keep their orientation, so the mirrored
+    // layout still shows the node as itself. Strokes, markers, routes and
+    // other text mirror; other glyphs go through the tables above, and text
+    // is never remapped.
+    const nodeKey = (cell: TerminalCell): string | undefined => (cell.owners.length === 1 && (cell.owners[0]!.kind ?? 'node') === 'node' ? ownerKey(cell.owners[0]!) : undefined)
+    const shapeMark = (cell: TerminalCell): boolean => cell.role === 'border' && !cell.stroke && !cell.marker && !cell.numericMark && (cell.kind === 'marker' || cell.kind === 'mark')
+    const nodeInk = new Map<string, { x: number; y: number; right: number; bottom: number }>()
+    const blockNode = new Map<TextBlock, string | null>()
+    if (horizontal || vertical)
+      for (const row of this.rows.values())
+        for (const cell of row.values()) {
+          const key = cell.role === 'border' ? nodeKey(cell) : undefined
+          if (key) nodeInk.set(key, { x: Infinity, y: Infinity, right: -1, bottom: -1 })
+        }
+    if (nodeInk.size)
+      for (const [y, row] of this.rows)
+        for (const [x, cell] of row) {
+          for (const owner of cell.owners) {
+            const ink = nodeInk.get(ownerKey(owner))
+            if (!ink) continue
+            ink.x = Math.min(ink.x, x)
+            ink.y = Math.min(ink.y, y)
+            ink.right = Math.max(ink.right, x)
+            ink.bottom = Math.max(ink.bottom, y)
+          }
+          const readable = cell.textBlock
+          if (readable && (cell.kind === 'text' || cell.kind === 'surface')) {
+            const key = nodeKey(cell) ?? null,
+              previous = blockNode.get(readable)
+            blockNode.set(readable, previous === undefined || previous === key ? key : null)
+          }
+        }
+    const carriedX = (ink: { x: number; right: number } | undefined, x: number, width: number) => (!horizontal ? x : ink ? this.width - 1 - ink.right + x - ink.x : this.width - width - x)
+    const carriedY = (ink: { y: number; bottom: number } | undefined, y: number, height: number) => (!vertical ? y : ink ? this.height - 1 - ink.bottom + y - ink.y : this.height - height - y)
+    const moveBlock = (block: TextBlock): TextBlock => {
+      const key = blockNode.get(block),
+        ink = key ? nodeInk.get(key) : undefined
+      return this.movedTextBlock(block, carriedX(ink, block.x, block.width), carriedY(ink, block.y, block.height))
+    }
     const blocks = new Map<TextBlock, TextBlock>()
-    for (const block of this.retainedTextBlocks) blocks.set(block, this.movedTextBlock(block, horizontal ? this.width - block.x - block.width : block.x, vertical ? this.height - block.y - block.height : block.y))
+    for (const block of this.retainedTextBlocks) blocks.set(block, moveBlock(block))
     this.retainedTextBlocks = new Set(blocks.values())
     type MovedCell = { x: number; y: number; cell: TerminalCell; block?: TextBlock }
     const moved: MovedCell[] = []
@@ -1803,8 +1883,10 @@ export class TerminalDocument {
     for (const [y, row] of this.rows)
       for (const [x, cell] of row) {
         if (cell.glyph === WIDE_CHAR_CONTINUATION) continue
-        let nx = horizontal ? this.width - cell.width - x : x
-        let ny = vertical ? this.height - 1 - y : y
+        const markNode = shapeMark(cell) ? nodeKey(cell) : undefined
+        const ink = markNode === undefined ? undefined : nodeInk.get(markNode)
+        let nx = carriedX(ink, x, cell.width)
+        let ny = carriedY(ink, y, 1)
         let block: TextBlock | undefined
         let glyph = cell.glyph
         let stroke = cell.stroke,
@@ -1815,7 +1897,7 @@ export class TerminalDocument {
           const old = readableBlock
           block = blocks.get(old)
           if (!block) {
-            block = this.movedTextBlock(old, horizontal ? this.width - old.x - old.width : old.x, vertical ? this.height - old.y - old.height : old.y)
+            block = moveBlock(old)
             blocks.set(old, block)
           }
           nx = block.x + x - old.x
@@ -1829,7 +1911,7 @@ export class TerminalDocument {
         } else if (numericMark) {
           if ((numericMark.axis === 'horizontal' && horizontal) || (numericMark.axis === 'vertical' && vertical)) numericMark = Object.freeze({ ...numericMark, coverage: numericMark.coverage === 1 ? 2 : numericMark.coverage === 2 ? 1 : 3 })
           glyph = numericMarkGlyph(numericMark)
-        } else {
+        } else if (!ink && cell.kind !== 'text') {
           if (horizontal) glyph = flipXGlyph[glyph] ?? glyph
           if (vertical) glyph = flipYGlyph[glyph] ?? glyph
         }

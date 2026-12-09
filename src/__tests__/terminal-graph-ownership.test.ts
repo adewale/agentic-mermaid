@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
+import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
 
 function connectedRelationship(document: TerminalDocument, edge: TerminalRegion): void {
   // Inline labels replace wire cells, including spaces and wide-cell continuations.
@@ -236,16 +237,67 @@ function nodeCue(document: TerminalDocument, id: string): string {
 }
 
 // Each bracket form is a different authored flowchart shape.
-const authoredShapes = ['A[x]', 'A(x)', 'A([x])', 'A[[x]]', 'A[(x)]', 'A((x))', 'A>x]', 'A{x}', 'A{{x}}', 'A[/x/]', 'A[\\x\\]', 'A[/x\\]', 'A[\\x/]', 'A(((x)))', 'A(-x-)']
+const bracketShapes = ['A[x]', 'A(x)', 'A([x])', 'A[[x]]', 'A[(x)]', 'A((x))', 'A>x]', 'A{x}', 'A{{x}}', 'A[/x/]', 'A[\\x\\]', 'A[/x\\]', 'A[\\x/]', 'A(((x)))', 'A(-x-)']
+const v11Shape = (name: string, label = 'x') => `A@{ shape: ${name}, label: "${label}" }`
+const authoredShapes = [...bracketShapes, ...Object.keys(FLOWCHART_V11_SHAPES).map(name => v11Shape(name))]
+const renderShape = (direction: string, body: string, useAscii: boolean) => renderMermaidASCIIWithReceipt(`flowchart ${direction}\n${body}`, { useAscii, colorMode: 'none' })
 for (const useAscii of [false, true]) for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
   test(`${direction} gives every authored flowchart shape its own terminal cue (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
     const cues = new Map<string, string[]>()
-    for (const shape of authoredShapes) {
-      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(`flowchart ${direction}\n${shape}`, { useAscii, colorMode: 'none' }))!
+    for (const shape of bracketShapes) {
+      const doc = terminalDocumentOf(renderShape(direction, shape, useAscii))!
       const cue = nodeCue(doc, 'A')
       cues.set(cue, [...cues.get(cue) ?? [], shape])
     }
     expect([...cues.values()].filter(shapes => shapes.length > 1)).toEqual([])
+  })
+}
+
+for (const useAscii of [false, true]) {
+  // A node has no layout of its own to mirror: reversing the flow of a lone
+  // node must leave its drawing, label and orientation as they were (only
+  // empty margin rows may move to the other side).
+  test(`a lone node of every shape draws the same in BT as in TD and in RL as in LR (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const drawing = (direction: string, shape: string) => renderShape(direction, shape, useAscii).text.replace(/^(\s*\n)+|(\n\s*)+$/g, '')
+    for (const shape of authoredShapes) {
+      expect(drawing('BT', shape), shape).toBe(drawing('TD', shape))
+      expect(drawing('RL', shape), shape).toBe(drawing('LR', shape))
+    }
+  })
+}
+
+/** How each glyph looks reflected top to bottom; a glyph absent here is its
+ * own reflection. */
+const mirroredAcrossRows: Record<string, string> = Object.fromEntries(['^v', '▲▼', '┌└', '┐┘', '┬┴', '╭╰', '╮╯', '╷╵', ".'", '/\\', '⌜⌞', '⌝⌟', '◜◟', '◝◞', '⎧⎩', '⎫⎭'].flatMap(([a, b]) => [[a, b], [b, a]]))
+const paddedRows = (text: string) => {
+  const rows = text.split('\n'), width = Math.max(...rows.map(row => [...row].length))
+  return rows.map(row => [...row, ...Array(width - [...row].length).fill(' ')] as string[])
+}
+/** The TD drawing reflected top to bottom, glyph by glyph, except that each
+ * bordered node still reads as itself: the cells only that node owns, other
+ * than strokes (its label, fill and glyph corners or bands), keep their place
+ * in its box, and the box moves to the mirrored rows. */
+function reflectedLayout(document: TerminalDocument, text: string): string {
+  const rows = paddedRows(text), height = rows.length
+  const out = [...rows].reverse().map(row => row.map(glyph => mirroredAcrossRows[glyph] ?? glyph))
+  for (const node of document.regions().filter(region => region.kind === 'node')) {
+    const owned = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === node.id && owner.kind === 'node'))
+    if (!owned.some(([, , cell]) => cell.role === 'border')) continue
+    const top = Math.min(...owned.map(([, y]) => y)), bottom = Math.max(...owned.map(([, y]) => y))
+    const drawing = owned.filter(([, , cell]) => cell.owners.length === 1 && cell.kind !== 'stroke')
+    for (const [x, y] of drawing) out[height - 1 - y]![x] = ' '
+    for (const [x, y] of drawing) out[height - 1 - bottom + y - top]![x] = rows[y]![x]!
+  }
+  return out.map(row => row.join('')).join('\n')
+}
+// Every shape group, in one connected TD/BT drawing with single-letter labels.
+const reflectedShapes = ['A[A]', 'B(B)', 'C{{C}}', 'D[(D)]', 'E((E))', 'F{F}', 'G([G])', 'H[[H]]', 'I[/I\\]', 'J[\\J/]', 'K[/K/]', 'L>L]', ...['flag', 'braces', 'cloud', 'doc', 'docs', 'div-rect', 'win-pane', 'tag-rect', 'tri', 'sl-rect', 'notch-pent', 'brace'].map((name, index) => `M${index}@{ shape: ${name}, label: "${String.fromCharCode(77 + index)}" }`)]
+const reflectedEdges = ['A --> B', 'A --> C', 'B --> D', 'C --> D', 'D --> E', 'E --> F', 'F --> G', 'G --> H', 'D --> I', 'I --> J', 'J --> K', 'K --> L', 'L --> A', 'H --> M0', ...Array.from({ length: 11 }, (_, index) => `M${index} --> M${index + 1}`), 'M11 --> D']
+for (const useAscii of [false, true]) {
+  test(`BT draws TD mirrored top to bottom with every glyph read in place (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const body = [...reflectedShapes, ...reflectedEdges].join('\n')
+    const td = renderShape('TD', body, useAscii)
+    expect(renderShape('BT', body, useAscii).text).toBe(reflectedLayout(terminalDocumentOf(td)!, td.text))
   })
 }
 
