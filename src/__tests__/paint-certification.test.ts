@@ -1103,6 +1103,39 @@ test('shaft checking distinguishes proved straight crossings, uncertain curves a
   expect(certifyScenePaint(scene([unknown, surface()])).status).toBe('unverified')
 })
 
+// A curve bulging toward the empty bounding-box corner of a round or slanted
+// card. Its clearance is measured here, from samples of the curve against the
+// card's own outline: the stroke of each is 2px wide, so the ink misses only
+// when the centreline stays more than 2px from the outline. Each card is
+// tried with the curve shifted to a clear offset and to one that touches.
+const DIAMOND = [{ x: 50, y: 10 }, { x: 80, y: 40 }, { x: 50, y: 70 }, { x: 20, y: 40 }]
+const toSegment = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}
+const toDiamond = (p: { x: number; y: number }) => Math.min(...DIAMOND.map((a, i) => toSegment(p, a, DIAMOND[(i + 1) % 4]!)))
+test.each([
+  { card: 'circle', geometry: { kind: 'circle', cx: 50, cy: 40, r: 30 }, join: undefined, outline: (p: { x: number; y: number }) => Math.abs(Math.hypot(p.x - 50, p.y - 40) - 30), clear: 0, touch: 4 },
+  { card: 'polygon', geometry: { kind: 'polygon', points: DIAMOND }, join: undefined, outline: toDiamond, clear: 7, touch: 10 },
+  { card: 'closed path', geometry: { kind: 'path', d: 'M50 10 C60 20 70 30 80 40 C70 50 60 60 50 70 C40 60 30 50 20 40 C30 30 40 20 50 10 Z' }, join: 'round', outline: toDiamond, clear: 7, touch: 10 },
+] as const)('a curve beside the empty corner of a $card card is proved clear only while its ink misses the outline', ({ geometry, join, outline, clear, touch }) => {
+  const card = marks.shape({ id: 'cover', role: 'node', geometry, paint: { fill: '#fff', stroke: '#111', strokeWidth: '2', ...(join ? { strokeLinejoin: join } : {}) } })
+  for (const shift of [clear, touch]) {
+    const [p0, p1, p2, p3] = [{ x: 98, y: 45 }, { x: 85, y: 55 }, { x: 65, y: 75 }, { x: 55, y: 88 }].map(p => ({ x: p.x - shift, y: p.y - shift })) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }]
+    const curve = Array.from({ length: 4001 }, (_, k) => {
+      const t = k / 4000, u = 1 - t
+      return { x: u ** 3 * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t ** 3 * p3.x, y: u ** 3 * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t ** 3 * p3.y }
+    })
+    const gap = Math.min(...curve.map(outline)) - 2
+    // Both sides are exercised, and the curve enters the card's box, so the
+    // box alone proves nothing.
+    expect(shift === clear ? gap > 1 : gap < -1).toBe(true)
+    expect(curve.some(p => p.x < 80 && p.y < 70)).toBe(true)
+    const route = marks.connector({ id: 'route', role: 'edge', lineStyle: 'solid', paint: { stroke: '#111', strokeWidth: '2' }, endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'path', d: `M${p0.x} ${p0.y} C${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`, points: [p0, p3] } })
+    expect(certifyScenePaint(scene([route, card])).status === 'passed').toBe(gap > 0)
+  }
+})
+
 test('the repaired built-in Architecture BUG-37 route receives a passed public certificate', () => {
   const source = `${SIDE_CONSTRAINED_ARCHITECTURE.slice(0, SIDE_CONSTRAINED_ARCHITECTURE.indexOf('  s1_0:L'))}  s0_0:L --> L:s1_0
   s0_0:T --> T:s0_1

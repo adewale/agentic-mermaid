@@ -394,6 +394,14 @@ describe('Mindmap full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
+  // Reduced from a seeded random mindmap: the branch n4->n12 bulges past the
+  // empty corner of circle n10's box, 9.6px from its outline, so its ink stays
+  // well clear. A proof against the box alone left it unverified.
+  test('a branch passing the empty corner of a round node keeps a passed certificate', () => {
+    const source = ['mindmap', '  root(Go)', '      n4(Plan<br/>Go)', '          n7)Three<br/>short<br/>lines(', '          n8{{A much longer label that wraps onto a second line}}', '          n10((A much longer label that wraps onto a second line))', '          n12))Go(('].join('\n')
+    expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  })
+
   test('supports typed tree edits with cycle and duplicate guards', () => {
     const parsed = parseMermaid('mindmap\n  root\n    Alpha\n    Beta')
     expect(parsed.ok).toBe(true)

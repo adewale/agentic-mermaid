@@ -150,14 +150,203 @@ function separatedStraightStroke(
   return true
 }
 
-/** Whether a cubic stroke paints apart from a surface rectangle. As for a
- * straight stroke, caps and joins stay within `extent` of the segment's two
- * ends and the body within half the width of the curve. A Bézier lies inside
- * its control hull, so the body is apart when every piece of a bounded
- * halving has a hull box that, grown by half the width, misses the surface.
- * The same translation-only and known-cap/join conditions apply. */
+/** A convex region that holds part of a card's possible ink, its fill and its
+ * stroke out to the stroke's cap/join extent, as a support function. */
+interface ConvexInk {
+  /** The farthest the region reaches along unit direction `n`. */
+  support(n: ScenePoint): number
+  /** A direction from the region toward `point`, to try as a separator. */
+  toward(point: ScenePoint): ScenePoint | undefined
+}
+
+/** Written SVG coordinates round; a separator must clear them by this much. */
+const CONVEX_INK_SLACK = 0.01
+
+function convexHull(points: readonly ScenePoint[]): ScenePoint[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
+  const cross = (o: ScenePoint, a: ScenePoint, b: ScenePoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const chain = (list: readonly ScenePoint[]) => {
+    const out: ScenePoint[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop()
+      out.push(p)
+    }
+    out.pop()
+    return out
+  }
+  return sorted.length < 3 ? sorted : [...chain(sorted), ...chain([...sorted].reverse())]
+}
+
+/** A card's possible ink as convex regions whose union holds it: a circle,
+ * ellipse or rounded rectangle as itself, and a polygon, line or closed
+ * path as the convex hull of its vertices and Bézier control points, each
+ * grown by its stroke's cap/join extent. Undefined when a piece has no such
+ * bound or the card is not merely translated. */
+function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
+  const shape = paintPrimitiveSource(surface.primitive)
+  const m = scenePrimitiveMatrix(surface.primitive)
+  if (shape?.kind !== 'shape' || !m || !m.every(Number.isFinite) || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) return undefined
+  const [tx, ty] = [m[4]!, m[5]!]
+  const pieces = shape.geometry.kind === 'compound' ? shape.geometry.children : [shape.geometry]
+  const out: ConvexInk[] = []
+  for (let index = 0; index < pieces.length; index++) {
+    const g = pieces[index]!
+    const paint = shape.geometry.kind === 'compound' ? shape.childPaints?.[index] ?? shape.paint : shape.paint
+    // Closed curves have no joins; the other kinds keep the full cap/join
+    // extent unless their miter corners are bounded exactly below.
+    const half = paintedStrokeExtent(paint, false)
+    const miter = (paint.strokeLinejoin ?? 'miter') === 'miter'
+    const grow = paintedStrokeExtent(paint, !['circle', 'ellipse', 'rect'].includes(g.kind))
+    if (grow === undefined || half === undefined || !Number.isFinite(grow) || !Number.isFinite(half)) return undefined
+    if (g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'rect') {
+      // An ellipse swept over an inner rectangle: SVG's rounded rectangle,
+      // or an ellipse over a point.
+      let rx = g.kind === 'circle' ? g.r : g.kind === 'ellipse' ? g.rx : Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0))
+      let ry = g.kind === 'circle' ? g.r : g.kind === 'ellipse' ? g.ry : Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
+      if (g.kind === 'rect' && !(rx > 0 && ry > 0)) rx = ry = 0
+      const cx = g.kind === 'rect' ? g.x + g.width / 2 : g.cx, cy = g.kind === 'rect' ? g.y + g.height / 2 : g.cy
+      // A square corner's join reaches the corner of the rectangle grown by
+      // half the width on each side, past a round offset.
+      const square = g.kind === 'rect' && rx === 0 && !['round', 'bevel'].includes(paint.strokeLinejoin ?? 'miter'), extra = square ? half : 0
+      const hw = g.kind === 'rect' ? g.width / 2 - rx + extra : 0, hh = g.kind === 'rect' ? g.height / 2 - ry + extra : 0, reach = half - extra
+      if (![cx, cy, hw, hh, rx, ry].every(Number.isFinite) || hw < 0 || hh < 0 || rx < 0 || ry < 0) return undefined
+      out.push({
+        support: n => n.x * (cx + tx) + n.y * (cy + ty) + hw * Math.abs(n.x) + hh * Math.abs(n.y) + Math.hypot(rx * n.x, ry * n.y) + reach,
+        toward: p => ({ x: p.x - cx - tx - Math.max(-hw, Math.min(hw, p.x - cx - tx)), y: p.y - cy - ty - Math.max(-hh, Math.min(hh, p.y - cy - ty)) }),
+      })
+      continue
+    }
+    if (g.kind === 'polygon' && miter && half > 0) {
+      const regions = polygonInkPieces(g.points, half, Number(paint.strokeMiterlimit ?? 4))
+      if (!regions) return undefined
+      for (const piece of regions) if (!pushHullInk(out, piece, tx, ty, 0)) return undefined
+      continue
+    }
+    const points: ScenePoint[] = []
+    if (g.kind === 'polygon' || g.kind === 'polyline') points.push(...g.points)
+    else if (g.kind === 'line') points.push({ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 })
+    else if (g.kind === 'path') {
+      const segments: (readonly ScenePoint[])[] = []
+      let known = true
+      visitTypedPathSegments(g.d, part => {
+        const exact = part.cubic ?? part.line
+        if (!exact) known = false
+        else segments.push(exact)
+        return known
+      })
+      if (!known) return undefined
+      if ((g.d.match(/[Mm]/g) ?? []).length === 1 && segments.length > 0) {
+        // One subpath: each quarter of a curve, or each line, holds its stroke
+        // and the sliver between it and its chord, and the chords' fan holds
+        // the rest of the fill.
+        const pieces = segments.flatMap(segment => segment.length === 4 ? quarterCubic(segment as Cubic) : [segment])
+        for (const piece of pieces) if (!pushHullInk(out, piece, tx, ty, grow)) return undefined
+        for (const triangle of fanTriangles([pieces[0]![0]!, ...pieces.map(piece => piece.at(-1)!)])) if (!pushHullInk(out, triangle, tx, ty, 0)) return undefined
+        continue
+      }
+      points.push(...segments.flat())
+    } else return undefined
+    if (!pushHullInk(out, points, tx, ty, grow)) return undefined
+  }
+  return out
+}
+
+/** A closed polygon with a miter join, as point sets whose convex hulls
+ * together hold its ink exactly: each edge's half-width band, each corner's
+ * join (the miter tip where it is within the limit, else a bevel inside the
+ * bands), and the interior. A convex polygon's interior is one hull with
+ * its stroke; a concave one's is a fan of triangles. */
+function polygonInkPieces(ring: readonly ScenePoint[], half: number, limit: number): ScenePoint[][] | undefined {
+  if (!Number.isFinite(limit) || ring.length < 2) return undefined
+  const normal = (a: ScenePoint, b: ScenePoint) => { const length = Math.hypot(b.x - a.x, b.y - a.y); return length > 0 ? { x: (a.y - b.y) / length, y: (b.x - a.x) / length } : undefined }
+  const at = (i: number) => ring[(i + ring.length) % ring.length]!
+  const stroke: ScenePoint[][] = []
+  for (let i = 0; i < ring.length; i++) {
+    const v = at(i), n1 = normal(at(i - 1), v), n2 = normal(v, at(i + 1))
+    const join: ScenePoint[] = [v]
+    for (const n of [n1, n2]) if (n) join.push({ x: v.x + half * n.x, y: v.y + half * n.y }, { x: v.x - half * n.x, y: v.y - half * n.y })
+    if (n2) stroke.push([join.at(-2)!, join.at(-1)!, { x: at(i + 1).x + half * n2.x, y: at(i + 1).y + half * n2.y }, { x: at(i + 1).x - half * n2.x, y: at(i + 1).y - half * n2.y }])
+    const sum = n1 && n2 ? Math.hypot(n1.x + n2.x, n1.y + n2.y) : 0
+    if (n1 && n2 && sum > 0 && 2 / sum <= limit) {
+      const reach = (2 * half) / sum, w = { x: (n1.x + n2.x) / sum, y: (n1.y + n2.y) / sum }
+      join.push({ x: v.x + reach * w.x, y: v.y + reach * w.y }, { x: v.x - reach * w.x, y: v.y - reach * w.y })
+    }
+    stroke.push(join)
+  }
+  const cross = (o: ScenePoint, a: ScenePoint, b: ScenePoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const turns = ring.map((v, i) => Math.sign(cross(at(i - 1), v, at(i + 1)))).filter(sign => sign !== 0)
+  if (turns.every(sign => sign === turns[0])) return [stroke.flat()]
+  return [...fanTriangles(ring), ...stroke]
+}
+
+/** Triangles from a ring's vertex average to each of its sides. A point the
+ * closed ring winds around (as every filled point does, under either fill
+ * rule) lies in one of them, since the triangles' windings sum to the ring's. */
+function fanTriangles(ring: readonly ScenePoint[]): ScenePoint[][] {
+  const centre = { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length }
+  return ring.map((v, i) => [centre, v, ring[(i + 1) % ring.length]!])
+}
+
+type Cubic = readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
+function halveCubic([p0, p1, p2, p3]: Cubic): [Cubic, Cubic] {
+  const mid = (a: ScenePoint, b: ScenePoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const a = mid(p0, p1), b = mid(p1, p2), c = mid(p2, p3), d = mid(a, b), e = mid(b, c), f = mid(d, e)
+  return [[p0, a, d, f], [f, e, c, p3]]
+}
+function quarterCubic(cubic: Cubic): Cubic[] {
+  return halveCubic(cubic).flatMap(halveCubic)
+}
+
+/** Adds the convex hull of translated points, grown by `grow`, as a region. */
+function pushHullInk(out: ConvexInk[], points: readonly ScenePoint[], tx: number, ty: number, grow: number): boolean {
+  const hull = convexHull(points.map(p => ({ x: p.x + tx, y: p.y + ty })))
+  if (hull.length === 0 || hull.length > 4096 || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return false
+  out.push({
+    support: n => Math.max(...hull.map(p => n.x * p.x + n.y * p.y)) + grow,
+    toward: p => {
+      // From the hull's nearest boundary point; nothing from inside it.
+      let best: ScenePoint | undefined, distance = Infinity
+      for (let i = 0; i < hull.length; i++) {
+        const a = hull[i]!, b = hull[(i + 1) % hull.length]!, dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+        const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0
+        const q = { x: a.x + t * dx, y: a.y + t * dy }, d = Math.hypot(p.x - q.x, p.y - q.y)
+        if (d < distance) { distance = d; best = { x: p.x - q.x, y: p.y - q.y } }
+      }
+      return best
+    },
+  })
+  return true
+}
+
+/** Whether points grown by `grow` lie apart from every region: some line
+ * separates them, tried along each region's direction toward each point and
+ * their centre, the normals of the lines between the points, and the axes.
+ * Finding none leaves the pair unproved. */
+function apartFromConvexInk(points: readonly ScenePoint[], grow: number, regions: readonly ConvexInk[], work: () => boolean): boolean {
+  const centre = { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length }
+  const normals = points.flatMap((a, i) => points.slice(i + 1).flatMap(b => [{ x: a.y - b.y, y: b.x - a.x }, { x: b.y - a.y, y: a.x - b.x }]))
+  return regions.every(region => {
+    const candidates = [region.toward(centre), ...points.map(p => region.toward(p)), ...normals, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]
+    return candidates.some(direction => {
+      if (!work() || !direction) return false
+      const length = Math.hypot(direction.x, direction.y)
+      if (!(length > 0) || !Number.isFinite(length)) return false
+      const n = { x: direction.x / length, y: direction.y / length }
+      return Math.min(...points.map(p => n.x * p.x + n.y * p.y)) - grow - region.support(n) > CONVEX_INK_SLACK
+    })
+  })
+}
+
+/** Whether a cubic stroke paints apart from a card. As for a straight
+ * stroke, caps and joins stay within `extent` of the segment's two ends and
+ * the body within half the width of the curve. A Bézier lies inside its
+ * control hull, so the body is apart when every piece of a bounded halving
+ * has a hull that, grown by half the width, misses the card: its painted
+ * box, or else the convex regions that hold its possible ink, so a curve
+ * passing a round or slanted card's empty corner is proved clear. The same
+ * translation-only and known-cap/join conditions apply. */
 function separatedCubicStroke(
-  cubic: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint], surface: Rectangle,
+  cubic: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint], card: Surface,
   stroke: DirectConnectorPaintSource['stroke'], width: number, extent: number,
   matrix: readonly number[], work: () => boolean,
 ): boolean {
@@ -165,19 +354,26 @@ function separatedCubicStroke(
     || stroke.nonScaling || !['butt', 'round', 'square'].includes(stroke.lineCap ?? 'butt')
     || !['miter', 'round', 'bevel'].includes(stroke.lineJoin ?? 'miter') || !Number.isFinite(width) || width <= 0
     || !Number.isFinite(extent) || extent < width / 2 || !cubic.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return false
+  const surface = card.bounds
+  let regions: readonly ConvexInk[] | undefined | null = null
+  const apartFromInk = (points: readonly ScenePoint[], grow: number) => {
+    if (regions === null) regions = cardConvexInk(card)
+    return regions !== undefined && apartFromConvexInk(points, grow, regions, work)
+  }
   const half = width / 2
   for (const point of [cubic[0], cubic[3]]) {
-    if (!work() || overlaps(rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent), surface)) return false
+    if (!work()) return false
+    const end = rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent)
+    if (overlaps(end, surface) && !apartFromInk([{ x: end.x, y: end.y }, { x: end.right, y: end.y }, { x: end.right, y: end.bottom }, { x: end.x, y: end.bottom }], 0)) return false
   }
   const apart = (piece: readonly ScenePoint[], depth: number): boolean => {
     if (!work()) return false
     const xs = piece.map(point => point.x), ys = piece.map(point => point.y)
     if (!overlaps(rectangleFromEdges(Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half), surface)) return true
+    if (apartFromInk(piece, half)) return true
     if (depth === 0) return false
-    const mid = (a: ScenePoint, b: ScenePoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
-    const [p0, p1, p2, p3] = piece as [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
-    const a = mid(p0, p1), b = mid(p1, p2), c = mid(p2, p3), d = mid(a, b), e = mid(b, c), f = mid(d, e)
-    return apart([p0, a, d, f], depth - 1) && apart([f, e, c, p3], depth - 1)
+    const [first, second] = halveCubic(piece as Cubic)
+    return apart(first, depth - 1) && apart(second, depth - 1)
   }
   return apart(cubic, 6)
 }
@@ -1295,7 +1491,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
           const relation = endpointRelation(node, surface.primitive.owner)
           if (relation === 'attached') continue
           if (knownStroke && line && separatedStraightStroke(line, surface.bounds, node.stroke, width, extent, matrix, work)) continue
-          if (knownStroke && cubic && separatedCubicStroke(cubic, surface.bounds, node.stroke, width, extent, matrix, work)) continue
+          if (knownStroke && cubic && separatedCubicStroke(cubic, surface, node.stroke, width, extent, matrix, work)) continue
           if (exactInk && relation === 'unrelated' && line && surface.interiors?.some(interior => work() && lineCrossesInterior(line, interior))) issue({ code: 'CONNECTOR_CARD_CROSSING', id: primitive.id, by: surface.primitive.id, message: `Final connector shaft crosses opaque artwork owned by unrelated ${noteCore ? 'note' : 'card'} ${surface.primitive.owner.id}` }, true)
           else potentialOcclusion(primitive.id, surface.primitive.id, noteCore ? 'Final connector envelope intersects unrelated filled note artwork; actual route/note crossing is unverified' : 'Final connector envelope intersects unrelated filled card artwork; actual route/card crossing is unverified')
         }
