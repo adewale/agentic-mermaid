@@ -31,6 +31,7 @@ import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
 import { repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
+import { bentArrowheads } from '../../eval/quality/score.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
@@ -79,6 +80,16 @@ describe('outward exact endpoint approaches', () => {
     const route = edges[0]!.points
     expect(route.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual([[150.56, 84.8], [150.56, 108.8], [115.92, 108.8], [115.92, 132.8]])
     expect(runsAlongOwnBorder(route, nodes[0], nodes[1])).toBe(false)
+  })
+  // A seat the arrival rule gives an end keeps a last run long enough for
+  // its whole marker (terminalHookLength): a thick arrowhead, or one in a
+  // look with larger markers, would otherwise sit on the bend.
+  it.each([
+    { fixture: 'coincident-thick-arrivals', style: undefined, look: 'the default look' },
+    { fixture: 'mermaid-rs-renderer-29', style: 'chalkboard', look: 'chalkboard' },
+  ])('no seated arrowhead sits on a bend in $fixture in $look', ({ fixture, style }) => {
+    const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
+    expect(bentArrowheads(renderMermaidSVG(source, style ? { style } : {}))).toBe(0)
   })
   const source = 'flowchart LR\nsubgraph S\nA\nend\nA o-- kept label --o B'
   const rotate = (point: Point, turns: number): Point => {

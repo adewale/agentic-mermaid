@@ -672,9 +672,12 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
           // An elbow onto the point; a halfway jog, which keeps the point's
           // own arrival along the same axis (it may be the far endpoint);
           // or a stub out of the side first when the point is not beyond it.
-          const tails = gap >= TERMINAL_STUB
-            ? [[port, at(beyond[along], port[cross]), beyond], [port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]]
-            : [[port, at(port[along] + sign * TERMINAL_STUB, port[cross]), at(port[along] + sign * TERMINAL_STUB, beyond[cross]), beyond]]
+          // A seated end's last run holds its whole marker and corner
+          // (terminalHookLength), so the arrowhead never sits on the bend.
+          const stub = steepOnly ? terminalHookLength(style, edge, endKind) : TERMINAL_STUB
+          const tails = gap >= stub
+            ? [[port, at(beyond[along], port[cross]), beyond], ...(steepOnly && gap / 2 < stub ? [] : [[port, at(port[along] + sign * gap / 2, port[cross]), at(port[along] + sign * gap / 2, beyond[cross]), beyond]])]
+            : [[port, at(port[along] + sign * stub, port[cross]), at(port[along] + sign * stub, beyond[cross]), beyond]]
           for (const tail of tails) {
             const trial = simplifyPolyline([...tail, ...oriented.slice(j + 1)])
             const route = start ? trial : trial.toReversed()
