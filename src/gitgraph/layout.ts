@@ -73,6 +73,10 @@ const COMMIT_LABEL_RAIL_CLEARANCE = 3.5
  * and background reach about 5.2px below the rail (paintedBadge): its
  * pill's box, outline included, starts clear of that. */
 const COMMIT_LABEL_BRANCH_LABEL_CLEARANCE = 7
+/** How far a TB/BT commit's text (label and tags) ends before the next
+ * lane's centre: past that lane's commit marks (COMMIT_LABEL_COMMIT_CLEARANCE)
+ * with a 4px gap. */
+const COMMIT_TEXT_NEXT_LANE_CLEARANCE = 20
 /** Where a TB/BT commit label's pill starts, right of its commit's centre:
  * past a MERGE circle's 10px radius and outline, with a 3px gap. */
 const COMMIT_LABEL_BESIDE_MARK = 14
@@ -258,7 +262,17 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
       return bounds.bottom - bounds.y + 20
     }),
   )
-  const verticalLaneGap = Math.max(150, ...orderedBranches.map(branch => branch.labelBlock.width + 20))
+  // TB/BT commit labels and tags run right of their commit, toward the next
+  // lane: the gap holds the widest of them (on any lane but the last) clear
+  // of that lane's rail and commit marks, as well as the centred branch names.
+  const lastLane = orderedBranches.length - 1
+  const verticalLaneGap = Math.max(
+    150,
+    ...orderedBranches.map(branch => branch.labelBlock.width + 20),
+    ...preparedCommits
+      .filter(commit => (laneByBranch.get(commit.branch) ?? 0) < lastLane)
+      .map(commit => relativeCommitTextBounds(commit, diagram.direction, rotateCommitLabel, commitLabelFontSize, showCommitLabel).right + COMMIT_TEXT_NEXT_LANE_CLEARANCE),
+  )
   const commitGap = 94
   const branchLabelSpace = showBranches ? Math.max(80, ...orderedBranches.map(branch => branch.labelBlock.width + 24)) : 20
 
@@ -328,7 +342,13 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
     }
   }
   const laneCoordinate = (lane: number) => (diagram.direction === 'LR' ? padding + titleHeight + lane * laneGap : padding + branchLabelSpace + lane * verticalLaneGap)
-  const edges = routeGitGraphEdges(relations, positionedById, diagram.direction, laneCoordinate, diagram.direction === 'LR' ? laneGap : verticalLaneGap)
+  // TB/BT labels and tags sit beside their commit, across the bend columns:
+  // routes keep off them. (LR labels choose their side after routing.)
+  const commitText = diagram.direction === 'LR' ? [] : commits.map(commit => {
+    const bounds = relativeCommitTextBounds(commit, diagram.direction, rotateCommitLabel, commitLabelFontSize, showCommitLabel)
+    return rectangleFromEdges(commit.x + Math.max(bounds.x, 10), commit.y + bounds.y, commit.x + bounds.right, commit.y + bounds.bottom)
+  })
+  const edges = routeGitGraphEdges(relations, positionedById, diagram.direction, laneCoordinate, diagram.direction === 'LR' ? laneGap : verticalLaneGap, commitText)
   const branches: PositionedGitGraphBranch[] = orderedBranches.map((branch, lane) => {
     const extent = extentByBranch.get(branch.name) ?? -Infinity
     if (diagram.direction === 'LR') {
@@ -455,6 +475,9 @@ const COMMIT_CLEARANCE = 12
 const BEND_OFFSETS = [24, 36, 14] as const
 /** Where a gap channel may run between two lanes, as a fraction of the gap. */
 const GAP_FRACTIONS = [0.5, 0.35, 0.65, 0.25, 0.75] as const
+/** How far a TB/BT connector keeps from a commit label or tag pill when a
+ *  route along its lines allows: a connector's half stroke and a 1px gap. */
+const CONNECTOR_TEXT_CLEARANCE = 2.5
 /** Extra cost per pixel for each step down a list of preferred lines. */
 const BEND_RANK_COST = 1e-3
 
@@ -467,6 +490,7 @@ function routeGitGraphEdges(
   direction: GitGraphDiagram['direction'],
   laneCoordinate: (lane: number) => number,
   laneGap: number,
+  commitText: readonly Rectangle[] = [],
 ): PositionedGitGraphEdge[] {
   const lr = direction === 'LR'
   const point = (along: number, across: number): RoutePoint => (lr ? { x: along, y: across } : { x: across, y: along })
@@ -506,6 +530,12 @@ function routeGitGraphEdges(
       .map(commit => rectangleFromEdges(commit.x - COMMIT_CLEARANCE, commit.y - COMMIT_CLEARANCE, commit.x + COMMIT_CLEARANCE, commit.y + COMMIT_CLEARANCE))
     const nearby = space.edgesNear(low, high, 1).map(index => accepted[index]!)
     const request = { start, end, exit: heading, entry: heading, clearance: 0, channels, channelsOnly: true, lineCosts, obstacles }
+    // Commit labels and tags the route could cross, kept CONNECTOR_TEXT_CLEARANCE
+    // clear where a route along the lines allows it.
+    const [lowX, highX, lowY, highY] = [Math.min(low.x, high.x), Math.max(low.x, high.x), Math.min(low.y, high.y), Math.max(low.y, high.y)]
+    const text = commitText.filter(box => box.x <= highX && box.right >= lowX && box.y <= highY && box.bottom >= lowY)
+      .map(box => rectangleFromEdges(box.x - CONNECTOR_TEXT_CLEARANCE, box.y - CONNECTOR_TEXT_CLEARANCE, box.right + CONNECTOR_TEXT_CLEARANCE, box.bottom + CONNECTOR_TEXT_CLEARANCE))
+    const requests = text.length > 0 ? [{ ...request, obstacles: [...obstacles, ...text] }, request] : [request]
     // Collinear ink with an earlier connector is refused, except the trunk
     // two connectors share from a commit both join (a fork or a join).
     const clear = (points: RoutePoint[]) => {
@@ -517,11 +547,13 @@ function routeGitGraphEdges(
     const keepOff = (edges: readonly PositionedGitGraphEdge[]) => ({ segments: segments(edges), separation: 1, gap: 0 })
     const attempts = [keepOff(nearby.filter(edge => !shares(edge))), keepOff(nearby)]
     let fallback: RoutePoint[] | undefined
-    for (const avoid of attempts) {
-      const route = routeOrthogonal({ ...request, avoid })?.map(point => ({ x: point.x, y: point.y }))
-      if (!route) continue
-      if (clear(route)) return route
-      fallback ??= route
+    for (const candidate of requests) {
+      for (const avoid of attempts) {
+        const route = routeOrthogonal({ ...candidate, avoid })?.map(point => ({ x: point.x, y: point.y }))
+        if (!route) continue
+        if (clear(route)) return route
+        fallback ??= route
+      }
     }
     // Nothing clear: draw the preferred shape anyway, so certification
     // names what it passes.

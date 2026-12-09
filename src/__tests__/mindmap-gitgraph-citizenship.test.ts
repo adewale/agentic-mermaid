@@ -791,6 +791,65 @@ describe('GitGraph full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
+  // TB/BT commit labels and tags run right of their commit toward the next
+  // lane. The lane gap was sized from branch names alone, so a long message,
+  // id or tag ran across the next lane's rail and commits (a merge's default
+  // "merged branch develop into main" over develop's rail in BT), and a
+  // connector bending beside a commit ran across its tag. Read from the
+  // rendered SVG: every badge (commit label, tag, branch name) stays off other
+  // branches' rails, other commits' marks, every connector and every other
+  // badge.
+  const LONG_TEXT_HISTORIES: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ['default merge message', ['commit id:"init"', 'commit type: HIGHLIGHT id:"hi"', 'branch develop', 'commit type: REVERSE id:"rev"', 'commit', 'checkout main', 'merge develop tag:"v1.0"', 'commit']],
+    ['long ids and tags, three branches', ['commit id:"bootstrap-the-repository-layout"', 'branch feature', 'commit id:"add-the-very-long-feature-flag-plumbing" tag:"feature-preview-2026.12"', 'branch hotfix', 'commit id:"patch"', 'checkout main', 'merge feature id:"release-candidate-for-the-winter-train" tag:"v2.0.0-rc.1-long-tag"', 'merge hotfix']],
+    ['five branches with merges and a cherry-pick', ['commit id:"a"', 'branch b1', 'commit id:"b1-long-commit-message-that-runs"', 'branch b2', 'commit id:"b2" tag:"a-rather-long-tag-name"', 'branch b3', 'commit id:"b3-another-long-commit-message"', 'branch b4', 'commit id:"b4"', 'checkout main', 'cherry-pick id:"b2"', 'merge b3 id:"merge-b3-with-a-long-message"', 'checkout b1', 'merge b4', 'checkout main', 'merge b1 tag:"done"']],
+    ['custom messages', ['commit id:"x" msg:"a commit message written as a full sentence"', 'branch side', 'commit msg:"another message, long enough to cross a lane"', 'checkout main', 'commit msg:"third"', 'merge side']],
+  ]
+  describe.each(['TB', 'BT'] as const)('%s commit text stays off neighbouring lanes', direction => {
+    test.each(LONG_TEXT_HISTORIES)('%s', (_name, history) => {
+      const svg = renderMermaidSVG([`gitGraph ${direction}:`, ...history.map(line => `  ${line}`)].join('\n'))
+      const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+      const rails = [...svg.matchAll(/<line class="git-branch-line" data-branch="([^"]+)"[^>]*>/g)].map(([tag, branch]) => ({ branch: branch!, a: [num(tag, 'x1'), num(tag, 'y1')] as const, b: [num(tag, 'x2'), num(tag, 'y2')] as const, reach: num(tag, 'stroke-width') / 2 }))
+      const connectors = [...svg.matchAll(/<polyline class="git-edge[^"]*" points="([^"]+)"[^>]*stroke-width="([\d.]+)"[^>]*data-from="([^"]+)" data-to="([^"]+)"/g)].flatMap(([, points, width, from, to]) => {
+        const p = points!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+        return p.slice(1).map((b, i) => ({ ends: [from!, to!], a: p[i]!, b, reach: Number(width) / 2 }))
+      })
+      interface Badge { owner: string; branch: string; x: number; y: number; w: number; h: number }
+      const badges: Badge[] = [], marks: Array<{ id: string; x: number; y: number; reach: number }> = []
+      for (const [, open, body] of svg.matchAll(/<g class="git-(?:branch|commit)[^"]*"([^>]*)>([\s\S]*?)<\/g>/g)) {
+        const id = open!.match(/data-id="([^"]+)"/)![1]!, branch = open!.match(/data-branch="([^"]+)"/)![1]!
+        const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+        if (id.startsWith('branch:') === false) {
+          const first = tags[0]!, outline = num(first, 'stroke-width') / 2
+          marks.push(first.startsWith('<circle')
+            ? { id, x: num(first, 'cx'), y: num(first, 'cy'), reach: num(first, 'r') + outline }
+            : { id, x: num(first, 'x') + num(first, 'width') / 2, y: num(first, 'y') + num(first, 'height') / 2, reach: Math.hypot(num(first, 'width'), num(first, 'height')) / 2 + outline })
+        }
+        for (const rect of tags.filter(tag => /^<rect class="git-[a-z-]+-background"/.test(tag))) {
+          const outline = num(rect, 'stroke-width') / 2
+          badges.push({ owner: id, branch, x: num(rect, 'x') - outline, y: num(rect, 'y') - outline, w: num(rect, 'width') + 2 * outline, h: num(rect, 'height') + 2 * outline })
+        }
+      }
+      // Distance from a segment to a badge's box.
+      const gap = (a: readonly [number, number], b: readonly [number, number], box: Badge) => {
+        let best = Infinity
+        for (let k = 0; k <= 200; k++) {
+          const px = a[0] + ((b[0] - a[0]) * k) / 200, py = a[1] + ((b[1] - a[1]) * k) / 200
+          best = Math.min(best, Math.hypot(Math.max(box.x - px, 0, px - box.x - box.w), Math.max(box.y - py, 0, py - box.y - box.h)))
+        }
+        return best
+      }
+      const findings = badges.flatMap((badge, i) => [
+        ...rails.filter(rail => rail.branch !== badge.branch && gap(rail.a, rail.b, badge) < rail.reach).map(rail => `${badge.owner} badge over the ${rail.branch} rail`),
+        ...marks.filter(mark => mark.id !== badge.owner && Math.hypot(Math.max(badge.x - mark.x, 0, mark.x - badge.x - badge.w), Math.max(badge.y - mark.y, 0, mark.y - badge.y - badge.h)) < mark.reach).map(mark => `${badge.owner} badge over commit ${mark.id}`),
+        ...connectors.filter(segment => gap(segment.a, segment.b, badge) < segment.reach).map(segment => `${badge.owner} badge over the ${segment.ends.join('->')} connector`),
+        ...badges.slice(i + 1).filter(other => badge.x < other.x + other.w && other.x < badge.x + badge.w && badge.y < other.y + other.h && other.y < badge.y + badge.h).map(other => `${badge.owner} badge over ${other.owner} badge`),
+      ])
+      expect(badges.length).toBeGreaterThan(history.length / 2)
+      expect(findings).toEqual([])
+    })
+  })
+
   // A connector leaving a commit bends 14-36px beside it, where the turned
   // label runs down and away; such a label runs down and back instead when
   // that side is free. In these official examples every turned pill crossed
