@@ -1,7 +1,6 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { hasFacetAttachments } from '../route-geometry.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
@@ -115,15 +114,24 @@ export function expandGroupsForMainShift(
   }
 }
 
-// A diamond's facets are its own outline only on a true diamond: a symbol
-// drawn on a diamond's box (the hourglass) has no facet there.
+// Facet ports lie on the outline only of a diamond whose corners are its box's
+// side midpoints: a symbol drawn on a diamond's box (the hourglass) and a
+// flat-sided polygon (a notched card) have no facet there.
+export function isCardinalDiamond(node: PositionedNode): boolean {
+  const boundary = shapeRoutingProfile(node).boundary
+  if (boundary.kind !== 'polygon' || boundary.points.length !== 4) return false
+  const cx = node.x + node.width / 2, cy = node.y + node.height / 2
+  const corners = [{ x: cx, y: node.y }, { x: node.x + node.width, y: cy }, { x: cx, y: node.y + node.height }, { x: node.x, y: cy }]
+  return corners.every(corner => boundary.points.some(point => Math.hypot(point.x - corner.x, point.y - corner.y) <= 1e-6))
+}
+
 export function connectionPort(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
-  if (hasFacetAttachments(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
+  if (isCardinalDiamond(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
   return shapePorts(node)[side as 'N' | 'E' | 'S' | 'W']
 }
 
 export function sourceEmissionPort(source: PositionedNode, direction: Direction, index: number, count: number): Point {
-  if (hasFacetAttachments(source)) {
+  if (isCardinalDiamond(source)) {
     const portSets: Partial<Record<Direction, Array<'N' | 'E' | 'S' | 'W' | DiamondFacet>>> = count === 2
       ? { LR: ['NE', 'SE'], RL: ['NW', 'SW'], BT: ['NW', 'NE'], TD: ['SW', 'SE'], TB: ['SW', 'SE'] }
       : count === 3

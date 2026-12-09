@@ -1,7 +1,7 @@
 import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
-import { positionedEdgeForwardish, sameFlowLayer, nodeInsideGroups, flattenPositionedGroups, rectInsideGroup, expandGroupsForMainShift, moveKeepsGroupContainment, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
+import { positionedEdgeForwardish, sameFlowLayer, nodeInsideGroups, flattenPositionedGroups, rectInsideGroup, expandGroupsForMainShift, moveKeepsGroupContainment, isCardinalDiamond, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
 import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels } from './bundled-labels.ts'
 import { hasConstructedBundleRoute, retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
@@ -68,14 +68,14 @@ export function symmetricFanout(
 ): PositionedEdge[] | undefined {
   if (raw.length < 2 || raw.length > 3) return undefined
   if (source.shape !== 'rectangle' && source.shape !== 'diamond') return undefined
-  const routeOnly = source.shape !== 'diamond' && nodeInsideGroups(source, groups)
+  const routeOnly = !isCardinalDiamond(source) && nodeInsideGroups(source, groups)
   const sorted = [...raw].sort((a, b) => nodeCrossCenter(nodeMap.get(a.target)!, direction) - nodeCrossCenter(nodeMap.get(b.target)!, direction))
   const targets = sorted.map(e => nodeMap.get(e.target)!).filter(Boolean)
   if (targets.length !== sorted.length) return undefined
   const scope = routeOnly ? containingGroups(source, groups) : ''
   // Grouped rectangle forks retain placement; diamond forks may propose new
   // placement, subject to the enclosure checks in placementClear below.
-  if (!targets.every(t => t.shape === 'rectangle' && (routeOnly ? containingGroups(t, groups) === scope : source.shape === 'diamond' || !nodeInsideGroups(t, groups)))) return undefined
+  if (!targets.every(t => t.shape === 'rectangle' && (routeOnly ? containingGroups(t, groups) === scope : isCardinalDiamond(source) || !nodeInsideGroups(t, groups)))) return undefined
   // Same-rank gate. Fan-out targets drift apart on the main axis when their
   // label widths differ ("warnings" 97px vs "ok" 60px → ~32px apart), so the
   // tolerance must clear that width-driven drift to see them as peers — while
@@ -118,7 +118,7 @@ export function applySymmetricFanoutEmissions(
     // need its group refitted. Its fork is still emitted symmetrically, with
     // one shared elbow and level label seats; the terminal runs follow the
     // targets where ELK centred them under the source.
-    const routeOnly = source.shape !== 'diamond' && nodeInsideGroups(source, groups)
+    const routeOnly = !isCardinalDiamond(source) && nodeInsideGroups(source, groups)
     if (routeOnly) {
       // The straightener's own lanes stand when they already mirror about the
       // source: a symmetric pair of straight lines needs no constructed fork.
@@ -141,7 +141,7 @@ export function applySymmetricFanoutEmissions(
     const rank = Math.min(...targets.map(t => nodeMainStart(t, graph.direction)))
     const spacing = (f.isHorizontal ? maxHeight : maxWidth) + 28
     const offsets = symmetricOffsets(targets.length, spacing)
-    const sourceAlignedCross = source.shape === 'diamond'
+    const sourceAlignedCross = isCardinalDiamond(source)
       ? sorted.map((_, i) => sourceEmissionPort(source, graph.direction, i, sorted.length)[f.cross])
       : undefined
     const placeTargets = (crossCenters: number[]) => {
