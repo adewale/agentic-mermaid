@@ -804,19 +804,27 @@ ROUTE_UNEXPLAINED_BEND     { edge }               diagonal segment under orthogo
 ROUTE_LABEL_ON_SHARED_TRUNK{ edge, sharedWith }   label pill on a line segment another edge shares collinearly
 ROUTE_SELF_LOOP_OCCUPANCY{ edge, conflictWith?, kind }   self-loop allocation/side/boundary or pairwise route/label occupancy proof failed
 ROUTE_CONTAINER_MISANCHOR  { edge, container }    container edge not terminating on the container border (§11.5)
-ROUTE_SHAPE_MISANCHOR      { edge, node }         endpoint off the independently reconstructed exact boundary, or off an envelope symbol's painted ink away from an open side (§11.6)
+ROUTE_SHAPE_MISANCHOR      { edge, node }         endpoint off the independently reconstructed exact boundary, or off the footprint/exposed painted ink of an envelope symbol or inset bar away from an open side (§11.6)
 ROUTE_STALE_AFTER_NODE_MOVE{ edge, node }         endpoint detached, or a non-incident node moved onto a route
 ```
 
 Analytic polygons, circles, stadia, cylinders, and State pseudostates are checked
 against exact independently reconstructed geometry. Complex/open Bézier symbols
 declare a conservative routing envelope for lanes and obstacles, but an edge
-still ends on their painted outline: the outermost ink its lane meets before
-the box centre. Where the lane meets none (an open side: a brace's text side,
-a data store's ends) it ends at the box, the label's padded edge, as at a text
-block. The audit checks those ends against the painted ink, or the box on an
-open side. Unenclosed text explicitly declares no boundary, so it is not
-misreported as exact painted contact.
+still ends on their painted outline. The end seats from the box face ELK
+reached (not from the first segment's direction, which can bend inside the
+box), and rests where the arrowhead's footprint first meets ink: the outermost
+ink over the lanes within `MARKER_REACH` of its own, so no flank of the marker
+sinks under a fill. Where its own lane meets none (an open side: a brace's text
+side, a data store's ends) it ends at the box, the label's padded edge, as at a
+text block. A bar drawn inside its box (the fork/join bar) seats the same way.
+The ink is shared with routing, so the audit is not independent of it: it
+checks that the routed end rests on that footprint, or on exposed ink (no ink
+beyond it on its axis), or on the box at an open side. A self-loop end on such
+a shape may sit on the box side or on the ink of its loop side; routing
+prefers a side where the two coincide when that costs no crossing.
+Unenclosed text explicitly declares no boundary, so it is not misreported as
+exact painted contact.
 
 Still deliberately out of scope:
 

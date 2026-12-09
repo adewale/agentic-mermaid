@@ -97,7 +97,12 @@ export function shapeOutline(
   cornerRadius?: number,
 ): RenderedShapeOutline {
   const shape = buildShapeOutline(node, paint, cornerRadius)
-  if (shape.routing.kind === 'envelope') shape.routing.ink = paintedInk(shape.geometry)
+  // Flattened only when a route asks for it: painting never reads the ink.
+  if (shape.routing.kind === 'envelope') {
+    const geometry = shape.geometry
+    let ink: Point[][] | undefined
+    Object.defineProperty(shape.routing, 'ink', { get: () => ink ??= paintedInk(geometry), enumerable: true })
+  }
   const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
@@ -364,11 +369,7 @@ function boundaryIntersection(
       if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
       const low = mainAxis === 'x' ? boundary.x : boundary.y
       const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
-      if (boundary.kind === 'envelope') {
-        const met = (boundary.ink ?? []).flatMap(line => inkCrossings(line, mainAxis, cross))
-          .filter(main => (positive ? 1 : -1) * (main - (low + high) / 2) >= 0)
-        return point(choose(met) ?? (positive ? high : low))
-      }
+      if (boundary.kind === 'envelope') return point(outermostInk(boundary.ink ?? [], mainAxis, cross, positive, (low + high) / 2) ?? (positive ? high : low))
       let inset = 0
       if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
         const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
@@ -441,6 +442,36 @@ export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross:
   }
   return values
 }
+
+/** Half the width of an arrowhead, with its stroke, across its line. */
+export const MARKER_REACH = 3
+
+/** Where an end on the lane `cross` meets envelope ink from the `positive`
+ * side of `centre`, or null when the lane meets none there (an open side).
+ * An arrowhead is wider than its line: its tip rests where the ink under its
+ * whole width is outermost, so on a curve no flank sinks under the shape's
+ * later-painted fill. On a face square to the lane this is the lane's own ink. */
+export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' | 'y', cross: number, positive: boolean, centre: number): number | null {
+  // A pure function of its arguments, remembered per ink: routing and its
+  // audit ask the same lanes many times.
+  let memo = OUTERMOST_INK.get(ink)
+  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => ['x', 'y'].map(k => [Math.min(...line.map(p => p[k as 'x'])), Math.max(...line.map(p => p[k as 'x']))])), known: new Map() })
+  const key = `${mainAxis}${positive ? '+' : '-'}${cross},${centre}`
+  const known = memo.known.get(key)
+  if (known !== undefined) return known
+  const spans = memo.spans, across = mainAxis === 'x' ? 1 : 0
+  const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9 ? inkCrossings(line, mainAxis, lane) : [])
+    .filter(main => (positive ? 1 : -1) * (main - centre) >= 0)
+  const own = met(cross)
+  let rest: number | null = null
+  if (own.length) {
+    const under = [own, ...[-1, -.5, .5, 1].map(step => met(cross + step * MARKER_REACH))].flat()
+    rest = positive ? Math.max(...under) : Math.min(...under)
+  }
+  memo.known.set(key, rest)
+  return rest
+}
+const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<string, number | null> }>()
 
 /** Curves and ellipses are flattened in this many steps: under 0.1px from
  * the curve at node sizes. */

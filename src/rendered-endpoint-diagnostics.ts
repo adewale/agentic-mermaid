@@ -1,12 +1,14 @@
-import { inkCrossings, shapeRoutingProfile } from './shape-outline.ts'
+import { inkCrossings, outermostInk, shapeRoutingProfile } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
-/** Independent final-geometry policy. Exact shapes are restated here rather
- * than read from the production routing boundary: this is the falsifiable
- * checker for route endpoints after every producer and repair has run. An
- * envelope shape has no routing outline to restate, so its endpoints are
- * checked against the painted outline itself (the paint authority's ink), or
- * against the box on a side the paint leaves open. */
+/** Final-geometry policy for route endpoints after every producer and repair
+ * has run. Exact shapes are restated here rather than read from the
+ * production routing boundary, so that check is independent of routing. An
+ * envelope shape has no outline to restate: its ink is the line work its
+ * painted geometry draws, which routing samples too, so for envelopes this
+ * checks the routed end against that shared ink (on it and in view from
+ * outside the box, or on the box where the paint leaves the side open) and
+ * does not independently restate the shape. */
 export type RenderedEndpointPolicy = 'exact' | 'envelope' | 'none'
 
 export interface RenderedEndpointContact {
@@ -133,13 +135,27 @@ function basePolygonVertices(node: PositionedNode): Point[] {
 }
 
 function onEnvelopeContact(node: PositionedNode, ink: readonly (readonly Point[])[], point: Point, tolerance: number): boolean {
-  if (ink.some(line => line.some((first, index) => index > 0 && pointToSegmentDistance(point, line[index - 1]!, first) <= tolerance))) return true
+  // Where an arrowhead rests: the outermost ink under its width, on a lane
+  // of either axis, from the side of the box centre the end is on.
+  const centre = { x: node.x + node.width / 2, y: node.y + node.height / 2 }
+  if ((['x', 'y'] as const).some(axis => {
+    const rest = outermostInk(ink, axis, axis === 'x' ? point.y : point.x, point[axis] >= centre[axis], centre[axis])
+    return rest !== null && Math.abs(rest - point[axis]) <= tolerance
+  })) return true
+  // On ink the shape's own fill does not hide: some straight run from the end
+  // out of the box meets no other ink (a back sheet or an inner rule fails).
+  if (ink.some(line => line.some((first, index) => index > 0 && pointToSegmentDistance(point, line[index - 1]!, first) <= tolerance))) {
+    return (['x', 'y'] as const).some(axis => {
+      const met = ink.flatMap(line => inkCrossings(line, axis, axis === 'x' ? point.y : point.x))
+      return [-1, 1].some(sign => !met.some(main => (main - point[axis]) * sign > tolerance))
+    })
+  }
   if (!onRect(point, node.x, node.y, node.width, node.height, tolerance)) return false
   // On the box: only an open side, where the lane reaches the centre unmet.
   const horizontal = Math.min(Math.abs(point.x - node.x), Math.abs(point.x - node.x - node.width)) < tolerance
-  const axis = horizontal ? 'x' : 'y', centre = horizontal ? node.x + node.width / 2 : node.y + node.height / 2
+  const axis = horizontal ? 'x' : 'y'
   return !ink.some(line => inkCrossings(line, axis, horizontal ? point.y : point.x)
-    .some(main => (main - point[axis]) * (centre - main) > 0))
+    .some(main => (main - point[axis]) * (centre[axis] - main) > 0))
 }
 
 function onRect(point: Point, x: number, y: number, width: number, height: number, tolerance: number): boolean {

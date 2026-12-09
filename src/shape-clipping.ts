@@ -132,9 +132,11 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
   const boundary = shapeRoutingProfile(node).boundary
   // ELK already routes box-shaped nodes to their exact painted boundary. A
   // second rectangle clip is not merely redundant: after node equalisation it
-  // can collapse a short labelled edge without moving its label. An envelope
-  // is not a painted outline, so its end moves along the arrival onto the ink.
-  if (boundary.kind === 'rect' && !boundary.rx || boundary.kind === 'none') return points
+  // can collapse a short labelled edge without moving its label.
+  if (boundary.kind === 'none' || boundary.kind === 'rect' && !boundary.rx && fillsBox(boundary, node)) return points
+  // An envelope, or a bar inside its box, paints within the box ELK routed
+  // to, so its end moves onto that ink from the box face it reached.
+  if (seatsInsideBox(boundary, node)) return seatFromBoxFace(points, node, boundary, isStart)
   const result = [...points]
   if (isStart) result[0] = clipWithBoxSide(points[0]!, points[1]!, node, boundary)
   else {
@@ -142,6 +144,48 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
     result[last] = clipWithBoxSide(points[last]!, points[last - 1]!, node, boundary)
   }
   return result
+}
+
+/** Whether an end is seated on ink that may lie inside the node's box: an
+ * envelope's painted line work, or a square bar narrower than its box. */
+export function seatsInsideBox(boundary: ShapeRoutingBoundary, node: PositionedNode): boolean {
+  return boundary.kind === 'envelope' || boundary.kind === 'rect' && !boundary.rx && !fillsBox(boundary, node)
+}
+
+function fillsBox(rect: { x: number; y: number; width: number; height: number }, node: PositionedNode): boolean {
+  return Math.abs(rect.x - node.x) <= 1e-6 && Math.abs(rect.y - node.y) <= 1e-6
+    && Math.abs(rect.width - node.width) <= 1e-6 && Math.abs(rect.height - node.height) <= 1e-6
+}
+
+// The side is the box face the end sits on, not the first segment's
+// direction: a route may bend inside the box before it leaves, and reading
+// that bend would seat the end on the far side, across the node. An end
+// inside the box names its side only by the segment that leaves the box.
+function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeRoutingBoundary, isStart: boolean): Point[] {
+  const ordered = isStart ? points : [...points].reverse()
+  const end = ordered[0]!, next = ordered[1]!
+  const tol = 1e-3
+  const right = node.x + node.width, bottom = node.y + node.height
+  const within = (p: Point, slack: number) => p.x >= node.x - slack && p.x <= right + slack && p.y >= node.y - slack && p.y <= bottom + slack
+  if (!within(end, tol)) return points
+  const dx = next.x - end.x, dy = next.y - end.y
+  const leaving = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 'E' as const : 'W' as const : dy > 0 ? 'S' as const : 'N' as const
+  const faces = ([
+    Math.abs(end.y - node.y) <= tol ? 'N' : undefined,
+    Math.abs(end.y - bottom) <= tol ? 'S' : undefined,
+    Math.abs(end.x - node.x) <= tol ? 'W' : undefined,
+    Math.abs(end.x - right) <= tol ? 'E' : undefined,
+  ] as const).filter(side => side !== undefined)
+  const side = faces.length ? faces.includes(leaving) ? leaving : faces[0]! : within(next, tol) ? undefined : leaving
+  if (!side) return points
+  const vertical = side === 'N' || side === 'S'
+  const hit = pointOnRoutingBoundary(boundary, side, vertical ? end.x : end.y)
+  // An end already in contact with the ink (within half a pixel) stays put.
+  if (!hit || Math.hypot(hit.x - end.x, hit.y - end.y) <= 0.5) return points
+  // A run along the face keeps its course: the seat adds a square stub to it.
+  const along = vertical ? Math.abs(dy) <= 1e-6 : Math.abs(dx) <= 1e-6
+  const seated = [hit, ...(along ? ordered : ordered.slice(1))]
+  return isStart ? seated : seated.reverse()
 }
 
 // Only a genuine miss may fall back to the current, unambiguous box-port side.
@@ -166,7 +210,6 @@ function clip(endpoint: Point, adjacent: Point, boundary: ShapeRoutingBoundary):
   switch (boundary.kind) {
     case 'rect':
     case 'envelope': {
-      if (boundary.kind === 'rect' && !boundary.rx) return endpoint
       const { vertical, dir } = rayInfo(endpoint, adjacent)
       const side = vertical ? (dir > 0 ? 'N' : 'S') : (dir > 0 ? 'W' : 'E')
       return pointOnRoutingBoundary(boundary, side, vertical ? endpoint.x : endpoint.y)
