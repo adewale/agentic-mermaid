@@ -176,11 +176,13 @@ so the arrowhead meets the curve rather than lying along a flank; bare ends
 keep the outward-only rule. `isOutwardShapeApproach` owns this test and every
 consumer reaches it through `invalidEndpointApproaches`. The post-freeze
 `repairInwardEndpointApproaches` moves a failing end to its own side, a
-cardinal port, or a seat a slot pitch along a face, and keeps a seat only when
-it lands apart from (or merged with) the node's other ends and adds no
-crossing, no shared or touching run, no run under a group title and no other
-caption conflict. Where no seat passes, the end keeps its flank seat: a wide
-ellipse's flank seats about one arrival within the angle. Feedback
+cardinal port, or a seat a slot pitch along a face, landing apart from (or
+merged with) the node's other ends. An end that is only too steep keeps a
+seat only when it adds no crossing, no shared or touching run, no run under a
+group title and no other caption conflict; where none passes, the end keeps
+its flank seat (a wide ellipse's flank seats about one arrival within the
+angle). An end from inside, along the border or off the outline takes the
+first seat with the fewest crossings that fixes it. Feedback
 tightening also proves both proposed terminal approaches before it can remove a
 valid exterior stub. These are local contact proofs, not proofs that the rest
 of an edge never re-enters either incident node.

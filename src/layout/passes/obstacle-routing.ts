@@ -625,8 +625,12 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       // A seat is kept only when the rubric finds nothing new against it: no
       // added crossing, no shared or touching run with another route, no run
       // under a group's title, and no other caption newly met by the route.
+      // An end that is only too steep (it meets the outline outward, past
+      // the arrival angle) is moved only onto such a seat; an end from
+      // inside, along the border or off the outline is repaired as before.
+      const steepOnly = isOutwardShapeApproach(node, end, oriented[1]!, PORT_TOLERANCE) === true
       const contactsOf = (route: Point[]) => routeContactFindings(edges, edge, route, nodes, groups, style)
-      const before = contactsOf(points), crossingsBefore = crossingsOf(points)
+      const before = steepOnly ? contactsOf(points) : undefined, crossingsBefore = before ? crossingsOf(points) : 0
       const others = new Set([start ? edge.target : edge.source])
       let repaired: Point[] | undefined
       // The end's own point re-entered square is kept whenever it works;
@@ -666,10 +670,12 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
               && invalidEndpointApproaches({ ...edge, points: [farNext, farEnd] }, undefined, far) > 0) continue
             // Among cardinal ports, their order (own side first); among spread
             // seats, the shortest route.
-            const contacts = contactsOf(route)
-            if (contacts.routes > before.routes || contacts.titles > before.titles || contacts.captions > before.captions) continue
+            if (before) {
+              const contacts = contactsOf(route)
+              if (contacts.routes > before.routes || contacts.titles > before.titles || contacts.captions > before.captions) continue
+            }
             const crossings = crossingsOf(route), length = index < cardinal ? index : 1e6 + routeLength(route)
-            if (crossings > crossingsBefore) continue
+            if (before && crossings > crossingsBefore) continue
             if (!best || crossings < best.crossings || crossings === best.crossings && length < best.length - 1e-6) best = { route, crossings, length }
             break tailSearch
           }
