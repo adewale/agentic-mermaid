@@ -1369,6 +1369,28 @@ test.each(['right-end', 'left-end', 'right-start', 'left-start', 'entering', 'ti
   else expect(proof.status).not.toBe('passed')
 })
 
+test.each(['top-end', 'bottom-end', 'top-start', 'entering', 'covered', 'translucent'] as const)('a horizontal cylinder marker requires its actual top or bottom line (%s)', mode => {
+  const bottom = mode.startsWith('bottom'), start = mode.endsWith('start')
+  const y = bottom ? 50 : 20 + (mode === 'entering' ? 1 : 0)
+  const linePaint: MarkPaint = { stroke: '#111', strokeWidth: mode === 'covered' ? '40' : '0.75', ...(mode === 'translucent' ? { strokeOpacity: '0.5' } : {}) }, capPaint: MarkPaint = { fill: '#fff', stroke: '#111', strokeWidth: '0.75' }
+  const marker = tipAnchoredArrow('face-arrow', { width: 8, height: 5 }, start ? 'start' : 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
+  const children: Geometry[] = [
+    { kind: 'ellipse', cx: 27, cy: 35, rx: 7, ry: 15 },
+    { kind: 'rect', x: 27, y: 20, width: 46, height: 30 },
+    { kind: 'line', x1: 27, y1: 20, x2: 73, y2: 20 },
+    { kind: 'line', x1: 27, y1: 50, x2: 73, y2: 50 },
+    { kind: 'ellipse', cx: 73, cy: 35, rx: 7, ry: 15 },
+  ]
+  const card = marks.shape({ id: 'cylinder', role: 'node', geometry: { kind: 'compound', children }, paint: capPaint,
+    childPaints: [capPaint, { fill: '#fff', stroke: 'none' }, linePaint, linePaint, capPaint] })
+  const outside = bottom ? 68 : 2
+  const edge = marks.connector({ id: 'face-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 50, y1: start ? y : outside, x2: 50, y2: start ? outside : y }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: start ? { from: 'cylinder', to: 'outside' } : { from: 'outside', to: 'cylinder' }, markers: start ? { start: marker } : { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (mode.endsWith('end') || mode.endsWith('start')) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 test.each(['butt', 'round', 'square'] as const)('%s line-child stroke through marker cannot be excluded with its zero-area fill', strokeLinecap => {
   const { proof } = cylinderWitness(0, { geometry: { kind: 'line', x1: 40, y1: 15, x2: 60, y2: 15 }, paint: { fill: 'none', stroke: '#111', strokeWidth: '4', strokeLinecap } })
   expect(proof.status).toBe('unverified')
