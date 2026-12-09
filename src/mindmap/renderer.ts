@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { RenderContext } from '../types.ts'
 import { resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { PositionedMindmapDiagram, PositionedMindmapNode } from './types.ts'
-import { mindmapBangPoints, mindmapCloud } from './geometry.ts'
+import { mindmapBangPoints, mindmapCloud, mindmapCloudOutline } from './geometry.ts'
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { DefaultBackend } from '../scene/backend.ts'
@@ -115,8 +115,12 @@ function renderNode<T>(
   const textColor = node.depth === 0
     ? concretePalette ? ensureContrast(colors.bg, rootFill, 4.5, colors.fg) : 'var(--bg)'
     : concretePalette ? ensureContrast(colors.fg, branchFill, 4.5) : 'var(--_text)'
-  const children: Array<{ node: T; indent: number }> = nodeOutline(node, { fill, stroke }, 1.5)
-    .map(piece => ({ node: marks.shape({ id: piece.id, role: 'chrome', geometry: piece.geometry, paint: piece.paint }), indent: 2 }))
+  // A cloud's lobes meet at sharp cusps; round joins keep a miter from
+  // spiking into the cloud there.
+  const paint: MarkPaint = { fill, stroke, strokeWidth: '1.5', ...(node.shape === 'cloud' ? { strokeLinejoin: 'round' as const } : {}) }
+  const children: Array<{ node: T; indent: number }> = [
+    { node: marks.shape({ id: semanticChildId(node.id, 'shape'), role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: nodeGeometry(node), paint }), indent: 2 },
+  ]
   if (node.icon) {
     const glyph = resolveMindmapIcon(node.icon)
     if (glyph) {
@@ -159,35 +163,27 @@ function renderNode<T>(
   })
 }
 
-/** A node's outline as paint pieces, back to front. A cloud is its lobes
- * stroked at twice the outline width, then the lobes and core filled over
- * them: the fills hide every stroke inside the cloud and leave the outer
- * half of each lobe's stroke, the scalloped outline, at the outline width
- * and centred on the lobe's edge. */
-function nodeOutline(node: PositionedMindmapNode, paint: { fill: string; stroke: string }, strokeWidth: number): Array<{ id: string; geometry: Geometry; paint: MarkPaint }> {
+/** A node's outline as one closed geometry with one paint, so a sketch look
+ * redraws its stroke and fill as it does a flowchart node's. */
+function nodeGeometry(node: PositionedMindmapNode): Geometry {
   const { x, y, width, height } = node
   const point = (pointX: number, pointY: number) => ({ x: round(pointX), y: round(pointY) })
-  const single = (geometry: Geometry) => [{ id: semanticChildId(node.id, 'shape'), geometry, paint: { ...paint, strokeWidth: String(strokeWidth) } }]
-  if (node.shape === 'circle') return single({ kind: 'circle', cx: round(x + width / 2), cy: round(y + height / 2), r: round(Math.min(width, height) / 2) })
+  if (node.shape === 'circle') return { kind: 'circle', cx: round(x + width / 2), cy: round(y + height / 2), r: round(Math.min(width, height) / 2) }
   if (node.shape === 'cloud') {
-    const { lobes, core } = mindmapCloud(node)
-    const lobe = (index: number): Geometry => ({ kind: 'circle', cx: round(lobes[index]!.cx), cy: round(lobes[index]!.cy), r: round(lobes[index]!.r - strokeWidth / 2) })
-    return [
-      ...lobes.map((_, index) => ({ id: semanticChildId(node.id, index === 0 ? 'shape' : `shape-lobe-${index}`), geometry: lobe(index), paint: { ...paint, strokeWidth: String(strokeWidth * 2) } })),
-      ...lobes.map((_, index) => ({ id: semanticChildId(node.id, `shape-fill-${index}`), geometry: lobe(index), paint: { fill: paint.fill } })),
-      { id: semanticChildId(node.id, 'shape-core'), geometry: { kind: 'ellipse', cx: round(core.cx), cy: round(core.cy), rx: round(core.rx), ry: round(core.ry) }, paint: { fill: paint.fill } },
-    ]
+    const { start, curves } = mindmapCloudOutline(mindmapCloud(node))
+    const at = (p: { x: number; y: number }) => `${round(p.x)} ${round(p.y)}`
+    return { kind: 'path', d: `M${at(start)}${curves.map(([c1, c2, end]) => `C${at(c1)} ${at(c2)} ${at(end)}`).join('')}Z` }
   }
-  if (node.shape === 'hexagon') return single({ kind: 'polygon', points: [
+  if (node.shape === 'hexagon') return { kind: 'polygon', points: [
     point(x + 12, y), point(x + width - 12, y), point(x + width, y + height / 2),
     point(x + width - 12, y + height), point(x + 12, y + height), point(x, y + height / 2),
-  ] })
-  if (node.shape === 'bang') return single({ kind: 'polygon', points: mindmapBangPoints(node).map(p => point(p.x, p.y)) })
-  return single({
+  ] }
+  if (node.shape === 'bang') return { kind: 'polygon', points: mindmapBangPoints(node).map(p => point(p.x, p.y)) }
+  return {
     kind: 'rect', x: round(x), y: round(y), width: round(width), height: round(height),
     rx: node.shape === 'rect' ? 0 : node.shape === 'rounded' ? 10 : 16,
     ry: node.shape === 'rect' ? 0 : node.shape === 'rounded' ? 10 : 16,
-  })
+  }
 }
 
 function mindmapBranchIndices(diagram: PositionedMindmapDiagram): Map<string, number> {

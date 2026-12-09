@@ -19,7 +19,7 @@ import { geometryBounds } from '../scene/bounds.ts'
 import '../index.ts'
 
 describe('styled backend paint fallback', () => {
-  test.each(['packet', 'kanban', 'requirement', 'block', 'ishikawa'] as const)('%s primary surfaces share their semantic container sketch treatment', (family: BuiltinFamilyId) => {
+  test.each(['packet', 'kanban', 'requirement', 'block', 'ishikawa', 'mindmap'] as const)('%s primary surfaces share their semantic container sketch treatment', (family: BuiltinFamilyId) => {
     const request = resolveRenderRequestForExecution(getFamily(family)!.example, { embedFontImport: false }, 'svg'),
       scene = getFamily(family)!.lowerScene!({ positioned: positionResolvedFamily(family, request).positioned, colors: request.appearance.colors, resolved: { renderOptions: request.renderOptions, styleFace: request.appearance.face, familyConfig: request.familyConfig, familyAppearance: request.appearance.family } }),
       surfaces: ShapeMark[] = []
@@ -261,5 +261,37 @@ describe('hidden ink of compound shapes', () => {
     }
     expect(probed).toBeGreaterThan(0)
     expect({ shown, probed }).toEqual({ shown: 0, probed })
+  })
+})
+
+// A look that sketches strokes (its descriptor asks for jittered or freehand
+// strokes) redraws every mindmap node's outline, whatever its shape, as it
+// does a flowchart node's: the crisp outline element may remain only as an
+// unstroked under-paint of the node's fill.
+describe('mindmap node outlines in sketch looks', () => {
+  // Each node is `n`; a default node's label is its id.
+  const shapes = { default: '', rect: '[Square]', rounded: '(Rounded)', circle: '((Circle))', cloud: ')Cloud words(', bang: '))Bang((', hexagon: '{{Hexagon}}' }
+  const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look' && (descriptor.spec.stroke === 'jittered' || descriptor.spec.stroke === 'freehand')).map(descriptor => descriptor.inputName)
+  test.each(Object.entries(shapes).flatMap(([shape, text]) => looks.map(look => ({ shape, text, look }))))('a $shape node is sketched in the $look look', ({ text, look }) => {
+    const source = `mindmap\n  root((Root))\n    n${text}\n      ::icon(fa fa-book)`
+    const options = { embedFontImport: false, style: look }
+    const request = resolveRenderRequestForExecution(source, options, 'svg')
+    const scene = getFamily('mindmap')!.lowerScene!({ positioned: positionResolvedFamily('mindmap', request).positioned, colors: request.appearance.colors, resolved: { renderOptions: request.renderOptions, styleFace: request.appearance.face, familyConfig: request.familyConfig, familyAppearance: request.appearance.family } })
+    let outline: ShapeMark | undefined
+    visitSceneNodes(scene.parts, node => {
+      if (!outline && node.kind === 'group' && node.identity?.id === 'n') outline = node.children.find(child => child.node.kind === 'shape')?.node as ShapeMark | undefined
+    })
+    // The crisp element's geometry attributes, which a crisp drawing repeats.
+    const crisp = sceneNodeSerialization(outline!).split('\n')[0]!
+    const signature = [...crisp.matchAll(/\s(?:x|y|width|height|cx|cy|r|rx|ry|points|d)="[^"]*"/g)].map(([attr]) => attr).join('')
+    const svg = renderMermaidSVG(source, options)
+    const node = svg.match(/<g class="mindmap-node[^"]*" data-id="n"[^>]*>([\s\S]*?)<text/)![1]!
+    const elements = [...node.matchAll(/<(?:rect|circle|ellipse|polygon|path)\b[^>]*>/g)].map(([element]) => element)
+    // A wash look glazes the fill on the crisp geometry, edged in the fill's
+    // own pigment; the outline's stroke paint there would be a crisp outline.
+    const crispStroked = elements.filter(element => [...element.matchAll(/\s(?:x|y|width|height|cx|cy|r|rx|ry|points|d)="[^"]*"/g)].map(([attr]) => attr).join('') === signature
+      && element.includes(` stroke="${outline!.paint.stroke}"`) && !element.includes('stroke:none'))
+    expect(crispStroked).toEqual([])
+    expect(elements.some(element => element.startsWith('<path'))).toBe(true)
   })
 })

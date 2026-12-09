@@ -1227,7 +1227,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     semanticChannels: ['importance', 'category'],
     detect: familyDetection.detectsMindmapFamily,
     detectLoose: familyDetection.detectsMindmapFamilyLoose,
-    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('chrome', 'document', 'shape'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('node', 'container'), sceneRoleDeclaration('icon', 'container', 'shape', 'text'), sceneRoleDeclaration('label', 'text')],
+    sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('icon', 'container', 'shape', 'text'), sceneRoleDeclaration('label', 'text')],
     example: 'mindmap\n  root((Product))\n    Research\n      Interviews\n      Evidence\n    Delivery\n      Launch',
     editorExample: `mindmap
   root((Agent-native release))

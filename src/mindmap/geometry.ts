@@ -47,6 +47,58 @@ export function mindmapCloud(box: MindmapBox): MindmapCloud {
   return { lobes, core: { cx, cy, rx: a + CLOUD_CORE_REACH * r, ry: b + CLOUD_CORE_REACH * r } }
 }
 
+export interface MindmapPoint { x: number; y: number }
+
+/** A cloud's outline as one closed curve: the arc of each lobe that lies
+ * outside every other lobe and the core, clockwise from the right-hand end,
+ * as cubic Béziers of at most a quarter turn. Neighbouring arcs meet at the
+ * cusps between lobes; the core lies inside the curve. */
+export function mindmapCloudOutline(cloud: MindmapCloud): { start: MindmapPoint; curves: Array<[MindmapPoint, MindmapPoint, MindmapPoint]> } {
+  const { lobes, core } = cloud
+  const covered = (p: MindmapPoint, own: number) =>
+    lobes.some((lobe, j) => j !== own && Math.hypot(p.x - lobe.cx, p.y - lobe.cy) < lobe.r - 1e-6)
+    || ((p.x - core.cx) / core.rx) ** 2 + ((p.y - core.cy) / core.ry) ** 2 < 1
+  const at = (lobe: MindmapCircle, angle: number): MindmapPoint => ({ x: lobe.cx + lobe.r * Math.cos(angle), y: lobe.cy + lobe.r * Math.sin(angle) })
+  const arcs: Array<{ lobe: MindmapCircle; from: number; to: number }> = []
+  lobes.forEach((lobe, i) => {
+    // Where this lobe's circle meets the others splits it into arcs that
+    // are wholly outside, or wholly inside, the rest of the cloud.
+    const cuts = lobes.flatMap((other, j) => {
+      const d = Math.hypot(other.cx - lobe.cx, other.cy - lobe.cy)
+      if (j === i || d === 0 || d >= lobe.r + other.r || d <= Math.abs(lobe.r - other.r)) return []
+      const toward = Math.atan2(other.cy - lobe.cy, other.cx - lobe.cx)
+      const half = Math.acos((d * d + lobe.r * lobe.r - other.r * other.r) / (2 * d * lobe.r))
+      return [toward - half, toward + half]
+    }).map(angle => ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b)
+    if (cuts.length === 0) cuts.push(0)
+    cuts.forEach((from, k) => {
+      const to = k + 1 < cuts.length ? cuts[k + 1]! : cuts[0]! + 2 * Math.PI
+      if (to - from > 1e-9 && !covered(at(lobe, (from + to) / 2), i)) arcs.push({ lobe, from, to })
+    })
+  })
+  // Clockwise on screen (y down) is increasing angle about the core's centre.
+  const bearing = (arc: typeof arcs[number]) => {
+    const mid = at(arc.lobe, (arc.from + arc.to) / 2)
+    return ((Math.atan2(mid.y - core.cy, mid.x - core.cx) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
+  }
+  arcs.sort((a, b) => bearing(a) - bearing(b))
+  const curves: Array<[MindmapPoint, MindmapPoint, MindmapPoint]> = []
+  for (const { lobe, from, to } of arcs) {
+    const steps = Math.ceil((to - from) / (Math.PI / 2) - 1e-9)
+    for (let s = 0; s < steps; s++) {
+      const a0 = from + ((to - from) * s) / steps, a1 = from + ((to - from) * (s + 1)) / steps
+      const k = (4 / 3) * Math.tan((a1 - a0) / 4) * lobe.r
+      const p0 = at(lobe, a0), p3 = at(lobe, a1)
+      curves.push([
+        { x: p0.x - k * Math.sin(a0), y: p0.y + k * Math.cos(a0) },
+        { x: p3.x + k * Math.sin(a1), y: p3.y - k * Math.cos(a1) },
+        p3,
+      ])
+    }
+  }
+  return { start: arcs.length ? at(arcs[0]!.lobe, arcs[0]!.from) : { x: core.cx, y: core.cy }, curves }
+}
+
 /** The twelve points of a `))bang((` burst, clockwise from the top. */
 export function mindmapBangPoints(box: MindmapBox): Array<{ x: number; y: number }> {
   const points: Array<{ x: number; y: number }> = []

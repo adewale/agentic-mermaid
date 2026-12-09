@@ -80,8 +80,8 @@ const descriptorData = Object.freeze({
       ]
     },
     {
-      "role": "chrome",
-      "primitive": "shape",
+      "role": "edge",
+      "primitive": "connector",
       "applicability": "applicable",
       "realization": "native",
       "evidence": [
@@ -89,8 +89,8 @@ const descriptorData = Object.freeze({
       ]
     },
     {
-      "role": "edge",
-      "primitive": "connector",
+      "role": "node",
+      "primitive": "shape",
       "applicability": "applicable",
       "realization": "native",
       "evidence": [

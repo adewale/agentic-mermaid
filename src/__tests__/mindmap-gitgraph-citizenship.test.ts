@@ -259,12 +259,14 @@ describe('Mindmap full-family citizenship', () => {
   // `)cloud(` was one ellipse, so the author's cloud read as an ellipse; a
   // long `))bang((` label ran past the burst's inner points. Every label keeps
   // 1.5px of outline ink plus a 2px gap inside its outline, and every branch
-  // ends in the outline's ink.
+  // ends in the outline's ink. Outlines are node cards, so the paint proof
+  // must show each curved branch apart from the nodes it passes.
   const SHAPES = { default: (t: string) => t, rect: (t: string) => `[${t}]`, rounded: (t: string) => `(${t})`, circle: (t: string) => `((${t}))`, cloud: (t: string) => `)${t}(`, bang: (t: string) => `))${t}((`, hexagon: (t: string) => `{{${t}}}` }
   test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
     const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
     const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
-    const svg = renderMermaidSVG(source)
+    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+    expect(receipt.layoutCertification?.status).toBe('passed')
     const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
     type P = { x: number; y: number }
     const ring = (n: number, at: (t: number) => P) => Array.from({ length: n }, (_, k) => at((2 * Math.PI * k) / n))
@@ -281,6 +283,7 @@ describe('Mindmap full-family citizenship', () => {
       }
       const corners = tag.startsWith('<rect')
         ? [[num(tag, 'x'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y') + num(tag, 'height')], [num(tag, 'x'), num(tag, 'y') + num(tag, 'height')]].map(([x, y]) => ({ x: x!, y: y! }))
+        : tag.startsWith('<path') ? cubicOutline(tag.match(/ d="([^"]+)"/)![1]!)
         : tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => ({ x: Number(pair.split(',')[0]), y: Number(pair.split(',')[1]) }))
       // A rect's rounded corners are cut back by its radius, to their arcs.
       const radius = tag.startsWith('<rect') ? num(tag, 'rx') || 0 : 0
@@ -308,12 +311,25 @@ describe('Mindmap full-family citizenship', () => {
       const edge = grow === 0 ? centreLine : centreLine.flatMap(q => ring(8, t => ({ x: q.x + grow * Math.cos(t), y: q.y + grow * Math.sin(t) }))).filter(p => !inPolygon(p) || (radius > 0 && cutCorner(p)))
       return { edge, inside }
     }
+    // A closed `M…C…Z` path, sampled 16 times per curve into a polygon.
+    const cubicOutline = (d: string): P[] => {
+      const v = d.match(/-?[\d.]+/g)!.map(Number), out: P[] = [{ x: v[0]!, y: v[1]! }]
+      for (let i = 2; i + 5 < v.length; i += 6) {
+        const p0 = out.at(-1)!, [x1, y1, x2, y2, x3, y3] = v.slice(i, i + 6) as [number, number, number, number, number, number]
+        for (let k = 1; k <= 16; k++) {
+          const t = k / 16, u = 1 - t
+          out.push({ x: u * u * u * p0.x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, y: u * u * u * p0.y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 })
+        }
+      }
+      // The polygon closes itself: drop the end point that repeats the start.
+      return out.filter((p, i) => i === 0 || Math.hypot(p.x - out[0]!.x, p.y - out[0]!.y) > 1e-3)
+    }
     const nodes = new Map<string, { inside: (p: P) => boolean; edge: P[]; pieces: number }>()
     const findings: string[] = []
     // Each node's markup runs to the next node (an icon nests its own group).
     for (const [, id, body] of svg.matchAll(/<g class="mindmap-node[^"]*" data-id="([^"]+)"[^>]*>([\s\S]*?)(?=<g class="mindmap-node|<\/svg>)/g)) {
       const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
-      const pieces = tags.slice(0, tags.findIndex(tag => !/^<(?:circle|ellipse|rect|polygon)\b/.test(tag))).map(piece)
+      const pieces = tags.slice(0, tags.findIndex(tag => !/^<(?:circle|ellipse|rect|polygon|path)\b/.test(tag))).map(piece)
       const inside = (p: P) => pieces.some(item => item.inside(p))
       // The outline: piece edges not inside another piece.
       const edge = pieces.flatMap((item, i) => item.edge.filter(p => !pieces.some((other, j) => j !== i && other.inside(p, 0.3))))
