@@ -362,7 +362,7 @@ function hasOwnedRoute(doc: TerminalDocument, edge: TerminalRegion): boolean {
     const offset = port.markers?.length ? port.markerOffset ?? 0 : 1
     return { x: port.x + dx * offset, y: port.y + dy * offset }
   })
-  const glyphMasks: Readonly<Record<string, number>> = { '─': 10, '│': 5, '┌': 6, '┐': 12, '└': 3, '┘': 9, '├': 7, '┤': 13, '┬': 14, '┴': 11, '┼': 15, '╌': 10, '┊': 5, '-': 10, '|': 5, '.': 10, ':': 5, '+': 15 }
+  const glyphMasks: Readonly<Record<string, number>> = { '─': 10, '│': 5, '┌': 6, '┐': 12, '└': 3, '┘': 9, '├': 7, '┤': 13, '┬': 14, '┴': 11, '┼': 15, '╌': 10, '┊': 5, '┄': 10, '┆': 5, '-': 10, '|': 5, '.': 10, ':': 5, '+': 15 }
   const points = new Map<string, number>([...doc.entries()].flatMap(([x, y, cell]) => {
     if (!cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)) return []
     const mask = cell.kind === 'stroke' ? glyphMasks[cell.glyph] : cell.kind === 'marker' ? cell.marker?.direction === 'T' || cell.marker?.direction === 'B' ? 5 : 10 : 0
