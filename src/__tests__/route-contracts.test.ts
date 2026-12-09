@@ -3099,17 +3099,20 @@ describe('route contracts — properties', () => {
 })
 
 describe('DECISION_BRANCH_UNLABELED lint (ISO 5807 10.3.1.2 / ANSI X3.5 4.10.2)', () => {
-  it('fires once per unlabeled branch of a multi-exit decision', () => {
-    const { warnings } = verifyMermaid('flowchart LR\n  Q{Decide} -- yes --> A[Go]\n  Q --> B[Stop]')
+  it.each(['Q{Decide}', 'Q@{ shape: diam, label: "Decide" }', 'Q@{ shape: decision, label: "Decide" }'])('fires once per unlabeled branch of a multi-exit decision drawn as %s', decision => {
+    const { warnings } = verifyMermaid(`flowchart LR\n  ${decision} -- yes --> A[Go]\n  Q --> B[Stop]`)
     const hits = warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')
     expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B#0' }])
   })
 
-  it('stays silent for fully labeled decisions, single exits, and non-diamonds', () => {
+  it('stays silent for fully labeled decisions, single exits, and non-decisions', () => {
     for (const src of [
       'flowchart LR\n  Q{Decide} -- yes --> A[Go]\n  Q -- no --> B[Stop]',
       'flowchart LR\n  Q{Decide} --> A[Only]',
       'flowchart LR\n  Q[Box] --> A[One]\n  Q --> B[Two]',
+      // The hourglass (collate) draws on a diamond base but asks no question.
+      'flowchart LR\n  Q@{ shape: hourglass, label: "Collate" } -- yes --> A[Go]\n  Q --> B[Stop]',
+      'flowchart LR\n  Q@{ shape: collate, label: "Collate" } --> A[Go]\n  Q --> B[Stop]',
     ]) {
       expect(verifyMermaid(src).warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')).toEqual([])
     }

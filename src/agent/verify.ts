@@ -1371,7 +1371,8 @@ function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWa
   const outEdges = new Map<string, { labeled: number; unlabeled: Array<string> }>()
   graph.edges.forEach((edge, index) => {
     const node = graph.nodes.get(edge.source)
-    if (!node || node.shape !== 'diamond' || edge.source === edge.target) return
+    // A diamond-based symbol that asks no question (the hourglass) is no decision.
+    if (!node || node.shape !== 'diamond' || (node.semanticShape !== undefined && node.semanticShape !== 'diam') || edge.source === edge.target) return
     const entry = outEdges.get(edge.source) ?? { labeled: 0, unlabeled: [] }
     if (edge.label && edge.label.trim().length > 0) entry.labeled++
     else entry.unlabeled.push(edgeIds[index]!)
