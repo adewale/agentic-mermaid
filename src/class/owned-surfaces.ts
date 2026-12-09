@@ -639,7 +639,59 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
   if (numeric) { pay(); captureClassHeaderNumericContext(numeric, peerContext) }
   return changed
 }
-/** Move only an unsafe unauthored annotation seat; preserve every relationship. */
+/** Notes no farther than this from their class sit beside it. */
+export const CLASS_NOTE_ADJACENT=24
+/** Clear distance between a note box and its class box. */
+function classNoteReach(note:{x:number;y:number;width:number;height:number},node:{x:number;y:number;width:number;height:number}):number{
+  return Math.hypot(Math.max(0,note.x-(node.x+node.width),node.x-(note.x+note.width)),Math.max(0,note.y-(node.y+node.height),node.y-(note.y+note.height)))
+}
+/**
+ * A note lies wholly inside or wholly outside each namespace frame, and
+ * inside one only when its class is: a frame border through a note, or a
+ * note in a frame its class is not in, would misstate membership.
+ */
+export function classNoteFramesClear(note:{x:number;y:number;width:number;height:number},frames:readonly{x:number;y:number;width:number;height:number}[],node:{x:number;y:number;width:number;height:number}|undefined,pay:()=>void=()=>{}):boolean{
+  const within=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>a.x>=b.x&&a.y>=b.y&&a.x+a.width<=b.x+b.width&&a.y+a.height<=b.y+b.height
+  return frames.every(frame=>{
+    pay()
+    if(!(note.x<frame.x+frame.width&&frame.x<note.x+note.width&&note.y<frame.y+frame.height&&frame.y<note.y+note.height))return true
+    return within(note,frame)&&node!==undefined&&within(node,frame)
+  })
+}
+type ClassNoteSeat={x:number;y:number;targetX:number;targetY:number;noteX:number;noteY:number}
+/**
+ * Every seat a note may take around its class, nearest first. East, west and
+ * south lanes, then the south and (for a card) north corner seats, then a
+ * column past the canvas. Seats no farther than CLASS_NOTE_ADJACENT count
+ * alike; among equals a seat inside the canvas (x >= padding, y >= top)
+ * beats one that needs leading room, then generation order. Layout's first
+ * seating and the final repair both rank seats with this one rule.
+ */
+export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height:number;isInterface?:boolean},size:{width:number;height:number},lanes:number,cornerRadius:number,canvasWidth:number,padding:number,top:number,pay:()=>void=()=>{}):ClassNoteSeat[]{
+  const {width:w,height:h}=size,seats:ClassNoteSeat[]=[]
+  for(let lane=0;lane<lanes;lane++){
+    pay();const offset=lane*(h+12)
+    seats.push(
+      {x:node.x+node.width+24,y:node.y+offset,targetX:node.x+node.width,targetY:node.y+node.height/2,noteX:node.x+node.width+24,noteY:node.y+offset+h/2},
+      {x:node.x-w-24,y:node.y+offset,targetX:node.x,targetY:node.y+node.height/2,noteX:node.x-24,noteY:node.y+offset+h/2},
+      {x:node.x,y:node.y+node.height+24+offset,targetX:node.x+node.width/2,targetY:node.y+node.height,noteX:node.x+w/2,noteY:node.y+node.height+24+offset},
+    )
+  }
+  const radius=Math.min(cornerRadius,node.width/2,node.height/2)
+  const contact=(right:boolean):number=>node.x+(right?Math.min(node.width*.75,node.width-radius):Math.max(node.width*.25,radius))
+  for(let lane=0;lane<lanes;lane++){
+    const y=node.y+node.height+12+lane*(h+12)
+    for(const right of[true,false]){pay();const center=node.x+(right?node.width:0);seats.push({x:center-w/2,y,targetX:contact(right),targetY:node.y+node.height,noteX:center,noteY:y})}
+  }
+  if(!node.isInterface)for(let lane=0;lane<lanes;lane++)for(const right of[true,false]){
+    pay();const center=node.x+(right?node.width:0),y=node.y-h-12-lane*(h+12)
+    seats.push({x:center-w/2,y,targetX:contact(right),targetY:node.y,noteX:center,noteY:y+h})
+  }
+  seats.push({x:canvasWidth+24,y:node.y,targetX:node.x+node.width,targetY:node.y+node.height/2,noteX:canvasWidth+24,noteY:node.y+h/2})
+  return seats.map((seat,order)=>{pay();return{seat,order,reach:Math.max(CLASS_NOTE_ADJACENT,classNoteReach({...seat,width:w,height:h},node)),leading:seat.x<padding||seat.y<top?1:0}})
+    .sort((a,b)=>a.reach-b.reach||a.leading-b.leading||a.order-b.order).map(r=>r.seat)
+}
+/** Move an unsafe or distant unauthored annotation seat to the nearest safe one; preserve every relationship. */
 export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, padding: number, work?: ClassMarkerAdmissionWork): void {
   if (!diagram.notes.length) return
   const ledger=work??createClassMarkerAdmissionWork(), pay=()=>{if(!chargeClassMarkerAdmissionWork(ledger))throw new LayoutCertificationError([{strategy:'class-owned-note',violations:['Class note proof work limit']}])},
@@ -658,6 +710,7 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
     // Captions/cardinalities are future joint-seater outputs. Immutable cards,
     // full headers, markers and actual shafts remain authoritative here.
     if(fixed.some(box=>{pay();return overlaps(note,box)})||paint.some(p=>{pay();return p.kind==='marker'&&classMarkerEntersNote(p.pieces??[],note)}))return false
+    if(!classNoteFramesClear(note,diagram.namespaces,diagram.classes.find(c=>{pay();return c.id===note.for}),pay))return false
     for(const rel of diagram.relationships)for(let i=1;i<rel.points.length;i++){pay();if(roundedHit(rel.points[i-1]!,rel.points[i]!,note,2))return false}
     if(style.edgeBendRadius>0)for(const rel of diagram.relationships){pay();if(!classNewRoundedCornersClear(rel.points,[],[note],[],style,pay))return false}
     if(note.targetX!==undefined&&note.targetY!==undefined){
@@ -677,35 +730,15 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
   }
   for(let i=0;i<diagram.notes.length;i++){
     pay();const note=diagram.notes[i]!
-    if(safe(note,i))continue
-    const target=diagram.classes.find(c=>{pay();return c.id===note.for}),candidates:PositionedClassNote[]=[]
-    if(target){
-      for(let lane=0;lane<Math.max(4,diagram.notes.length+1);lane++){
-        pay();const offset=lane*(note.height+12)
-        candidates.push(
-          {...note,x:target.x+target.width+24,y:target.y+offset,targetX:target.x+target.width,targetY:target.y+target.height/2,noteX:target.x+target.width+24,noteY:target.y+offset+note.height/2},
-          {...note,x:target.x-note.width-24,y:target.y+offset,targetX:target.x,targetY:target.y+target.height/2,noteX:target.x-24,noteY:target.y+offset+note.height/2},
-          {...note,x:target.x,y:target.y+target.height+24+offset,targetX:target.x+target.width/2,targetY:target.y+target.height,noteX:target.x+note.width/2,noteY:target.y+target.height+24+offset},
-        )
-      }
-      candidates.push({...note,x:diagram.width+24,y:target.y,targetX:target.x+target.width,targetY:target.y+target.height/2,noteX:diagram.width+24,noteY:target.y+note.height/2})
-      const radius=Math.min(style.cornerRadius??0,target.width/2,target.height/2)
-      for(let lane=0;lane<Math.max(4,diagram.notes.length+1);lane++){
-        const y=target.y+target.height+12+lane*(note.height+12)
-        for(const right of[true,false]){pay();const center=target.x+(right?target.width:0),contact=target.x+(right?Math.min(target.width*.75,target.width-radius):Math.max(target.width*.25,radius));candidates.push({...note,x:center-note.width/2,y,targetX:contact,targetY:target.y+target.height,noteX:center,noteY:y})}
-      }
-    }else candidates.push({...note,x:padding,y:diagram.height+16})
-    let seat=candidates.find(c=>{pay();return c.x>=padding&&c.y>=minimumTop&&safe(c,i)})
-    if(!seat)seat=candidates.find(c=>{pay();return c.x<padding&&c.y>=minimumTop&&safe(c,i)})
-    // Preserve every old successful seat before trying the bounded north
-    // mirrors. A proved leading seat gets real canvas room, never clipping.
-    if(!seat&&target&&!target.isInterface){
-      const radius=Math.min(style.cornerRadius??0,target.width/2,target.height/2)
-      north:for(let lane=0;lane<Math.max(4,diagram.notes.length+1);lane++)for(const right of[true,false]){
-        pay();const center=target.x+(right?target.width:0),contact=target.x+(right?Math.min(target.width*.75,target.width-radius):Math.max(target.width*.25,radius)),y=target.y-note.height-12-lane*(note.height+12),candidate={...note,x:center-note.width/2,y,targetX:contact,targetY:target.y,noteX:center,noteY:y+note.height}
-        if(safe(candidate,i,true)){seat=candidate;break north}
-      }
-    }
+    const target=diagram.classes.find(c=>{pay();return c.id===note.for})
+    // A note annotates its class: it keeps an adjacent seat inside the
+    // canvas, and moves to the nearest safe seat when its seat is unsafe,
+    // farther out, or needs leading room.
+    if(safe(note,i)&&(!target||(classNoteReach(note,target)<=CLASS_NOTE_ADJACENT&&note.x>=padding&&note.y>=minimumTop)))continue
+    const candidates:PositionedClassNote[]=target
+      ?rankedClassNoteSeats(target,note,Math.max(4,diagram.notes.length+1),style.cornerRadius??0,diagram.width,padding,minimumTop,pay).map(seat=>({...note,...seat}))
+      :[{...note,x:padding,y:diagram.height+16}]
+    const seat=candidates.find(c=>{pay();return safe(c,i,true)})
     if(!seat)throw new LayoutCertificationError([{strategy:'class-owned-note',violations:[`No safe note seat for ${note.for??'unattached annotation'}`]}])
     const dx=Math.max(0,padding-seat.x),dy=Math.max(0,minimumTop-seat.y)
     if(!Number.isFinite(diagram.width+dx)||!Number.isFinite(diagram.height+dy))throw new LayoutCertificationError([{strategy:'class-owned-note',violations:['No finite leading room for note']}])

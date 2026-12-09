@@ -1020,6 +1020,66 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
   expect(rendered.svg).toContain('marker-end=')
 })
 
+// A class note annotates its class: it sits beside it (within the 24px note
+// gap) on a side that is free, joined by a connector from the class outline
+// to the note outline. Every case leaves such a seat open (a free side, or
+// canvas room beyond the leftmost card), so a note farther out is the defect:
+// a second note on a class went to a far lane, past a free west side. A
+// namespace frame is wholly around a note or wholly clear of it; with two
+// notes on a framed class the frame's padding can leave the second no seat
+// within 24px, so that case checks the frame and connector, not the reach.
+describe('class notes sit beside their own class on a free side', () => {
+  type Box = { x: number; y: number; width: number; height: number }
+  const bodies: Record<string, string> = {
+    'relationships on several sides': 'class Hub\nLeft --> Hub\nHub --> Right\nUp --> Hub\nHub --> Down\nHub --> Down2\nnote for Hub "hub note"\nnote for Hub "another hub note"',
+    'two notes on one class': 'Animal <|-- Duck\nAnimal <|-- Fish\nAnimal <|-- Zebra\nnote for Animal "first note"\nnote for Animal "second note"',
+    'three notes on one class': 'Animal <|-- Duck\nAnimal <|-- Fish\nAnimal <|-- Zebra\nnote for Animal "first note"\nnote for Animal "second note"\nnote for Animal "third note"',
+    'notes on neighbours in a chain': 'A --> B\nB --> C\nC --> D\nnote for B "a rather long note on B that is wide"\nnote for C "another rather long note on C"',
+    'class inside a namespace': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"',
+    'free-standing and attached': 'A --> B\nnote "free standing"\nnote for B "on B"',
+    'two notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"',
+  }
+  const unreached = new Set(['two notes on a framed class'])
+  const cases = ['TB', 'BT', 'LR', 'RL'].flatMap(direction => Object.entries(bodies).map(([name, body]) => ({ direction, name, body })))
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)))
+  const onOutline = (p: { x: number; y: number }, box: Box): boolean => {
+    const inX = p.x >= box.x - 0.5 && p.x <= box.x + box.width + 0.5, inY = p.y >= box.y - 0.5 && p.y <= box.y + box.height + 0.5
+    return inX && inY && (Math.abs(p.x - box.x) <= 0.5 || Math.abs(p.x - box.x - box.width) <= 0.5 || Math.abs(p.y - box.y) <= 0.5 || Math.abs(p.y - box.y - box.height) <= 0.5)
+  }
+  // Does segment a-b pass through the open interior of the box?
+  const through = (a: { x: number; y: number }, b: { x: number; y: number }, box: Box): boolean => {
+    for (let k = 1; k < 200; k++) {
+      const x = a.x + ((b.x - a.x) * k) / 200, y = a.y + ((b.y - a.y) * k) / 200
+      if (x > box.x + 0.5 && x < box.x + box.width - 0.5 && y > box.y + 0.5 && y < box.y + box.height - 0.5) return true
+    }
+    return false
+  }
+  test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
+    const source = `classDiagram\ndirection ${direction}\n${body}`
+    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)))
+    const findings: string[] = []
+    expect(placed.notes.map(note => note.for ?? null)).toEqual([...body.matchAll(/note(?: for (\w+))? "/g)].map(m => m[1] ?? null))
+    for (const note of placed.notes) {
+      const name = note.for ? `note for ${note.for} "${note.text}"` : `free note "${note.text}"`
+      if (note.x < 0 || note.y < 0 || note.x + note.width > placed.width || note.y + note.height > placed.height) findings.push(`${name}: outside the canvas`)
+      for (const node of placed.classes) if (overlaps(note, node)) findings.push(`${name}: over class ${node.id}`)
+      for (const other of placed.notes) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
+      for (const rel of placed.relationships) for (let i = 1; i < rel.points.length; i++) if (through(rel.points[i - 1]!, rel.points[i]!, note)) findings.push(`${name}: over ${rel.from}->${rel.to}`)
+      for (const ns of placed.namespaces) if (overlaps(note, ns) && !(note.x >= ns.x && note.y >= ns.y && note.x + note.width <= ns.x + ns.width && note.y + note.height <= ns.y + ns.height)) findings.push(`${name}: straddles namespace ${ns.id}`)
+      if (!note.for) continue
+      const target = placed.classes.find(node => node.id === note.for)!
+      if (!unreached.has(caseName) && gap(note, target) > 24.5) findings.push(`${name}: ${Math.round(gap(note, target))}px from its class`)
+      const from = { x: note.targetX!, y: note.targetY! }, to = { x: note.noteX!, y: note.noteY! }
+      if (!onOutline(from, target)) findings.push(`${name}: connector does not start on ${target.id}`)
+      if (!onOutline(to, note)) findings.push(`${name}: connector does not reach the note`)
+      for (const node of placed.classes) if (node !== target && through(from, to, node)) findings.push(`${name}: connector through class ${node.id}`)
+      for (const other of placed.notes) if (other !== note && through(from, to, other)) findings.push(`${name}: connector through another note`)
+    }
+    expect(findings).toEqual([])
+  })
+})
+
 import * as classMarkerAdmission from '../class/marker-admission.ts'
 import { LayoutCertificationError, withGraphLayoutDecisionObserver } from '../layout/backend.ts'
 import { resolveRenderRequest } from '../render-contract.ts'

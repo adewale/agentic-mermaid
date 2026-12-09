@@ -15,7 +15,7 @@ import { classInterfaceMarker } from './interface-occurrences.ts'
 import { assertClassMarkerMeaning } from './marker-admission.ts'
 import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classElkMarkerMinimums } from './marker-port-capacity.ts'
-import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
+import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, classNoteFramesClear, rankedClassNoteSeats, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
 import { classTextBlock } from './text-block.ts'
 import { memberToString } from './text.ts'
 
@@ -503,28 +503,14 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
     const target = note.for ? positionedClasses.find(cls => cls.id === note.for) : undefined
     let placement: NotePlacement & { targetX?: number; targetY?: number; noteX?: number; noteY?: number }
     if (target) {
-      const candidates: Array<NotePlacement & { targetX: number; targetY: number; noteX: number; noteY: number }> = []
-      for (let lane = 0; lane < Math.max(4, diagram.notes.length + 1); lane++) {
-        const offset = lane * (noteHeight + 12)
-        candidates.push(
-          { x: target.x + target.width + 24, y: target.y + offset, width: noteWidth, height: noteHeight, targetX: target.x + target.width, targetY: target.y + target.height / 2, noteX: target.x + target.width + 24, noteY: target.y + offset + noteHeight / 2 },
-          { x: target.x - noteWidth - 24, y: target.y + offset, width: noteWidth, height: noteHeight, targetX: target.x, targetY: target.y + target.height / 2, noteX: target.x - 24, noteY: target.y + offset + noteHeight / 2 },
-          { x: target.x, y: target.y + target.height + 24 + offset, width: noteWidth, height: noteHeight, targetX: target.x + target.width / 2, targetY: target.y + target.height, noteX: target.x + noteWidth / 2, noteY: target.y + target.height + 24 + offset },
-        )
+      // The nearest seat clear of cards and earlier notes; the final repair
+      // re-ranks with relationships known (rankedClassNoteSeats).
+      const seats = rankedClassNoteSeats(target, { width: noteWidth, height: noteHeight }, Math.max(4, diagram.notes.length + 1), style.cornerRadius ?? 0, width, CLS.padding, CLS.padding)
+      const clear = (seat: { x: number; y: number }): boolean => {
+        const box = { x: seat.x, y: seat.y, width: noteWidth, height: noteHeight }
+        return !occupied.some(other => overlaps(rectangleFromSize(box.x, box.y, box.width, box.height), other)) && classNoteFramesClear(box, positionedNamespaces, target)
       }
-      placement = candidates.find(candidate => {
-        const box = notePlacementRectangle(candidate)
-        return candidate.x >= CLS.padding && candidate.y >= CLS.padding && !occupied.some(other => overlaps(box, other))
-      }) ?? {
-        x: width + 24,
-        y: target.y,
-        width: noteWidth,
-        height: noteHeight,
-        targetX: target.x + target.width,
-        targetY: target.y + target.height / 2,
-        noteX: width + 24,
-        noteY: target.y + noteHeight / 2,
-      }
+      placement = { ...(seats.find(clear) ?? seats.at(-1)!), width: noteWidth, height: noteHeight }
     } else {
       placement = { x: CLS.padding, y: freestandingY, width: noteWidth, height: noteHeight }
       freestandingY += noteHeight + 12
