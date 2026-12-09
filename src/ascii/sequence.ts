@@ -3,7 +3,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // boundaries distinguish notes and empty sections sharing a message cursor.
 import { parseSequenceDiagram, displayMessageContent, getSequenceBlockBoundaries } from '../sequence/parser.ts'
 import { resolveSequenceBlockScopes } from '../sequence/geometry.ts'
-import type { SequenceDiagram, SequenceMessageHead } from '../sequence/types.ts'
+import type { SequenceActorType, SequenceDiagram, SequenceMessageHead } from '../sequence/types.ts'
 import type { ResolvedSequenceConfig } from '../sequence/config.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode, CharRole } from './types.ts'
 import { TerminalDocument, type TerminalBounds, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
@@ -11,13 +11,32 @@ import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalShapeCue } from './terminal-geometry.ts'
+import { SEMANTIC_SHAPE_CUES, SHAPE_CORNERS, terminalBandInsets, terminalShapeCue, type TerminalShapeCue } from './shapes/corners.ts'
 import { concatDisplayText, prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface PositionedText { x: number; y: number; width: number; height: number; lines: string[]; index: number; parentId?: string }
 interface PositionedMessage extends PositionedText { arrowY: number; fromX: number; toX: number; loopX?: number }
 interface SequenceFrame { x: number; y: number; width: number; height: number; index: number; header: string[]; dividers: Array<{ x?: number; y: number; lines: string[] }> ; parentId?: string }
+
+/**
+ * The terminal cue of each participant type, in place of the icon the SVG
+ * draws (sequenceIconGlyph): soft corners for an actor, a bar on the left
+ * for a boundary, a turning arrow on a control, a line under an entity, the
+ * flowchart database cue for a database, a sheet behind for collections and
+ * a pipe's round ends for a queue. A plain participant is a square card.
+ */
+export const SEQUENCE_PARTICIPANT_CUES: Readonly<Record<SequenceActorType, TerminalShapeCue>> = {
+  participant: terminalShapeCue('rectangle'),
+  actor: terminalShapeCue('rounded'),
+  boundary: SEMANTIC_SHAPE_CUES['lin-rect']!,
+  control: { corners: { unicode: { ...SHAPE_CORNERS.rounded.unicode, tl: '↺' }, ascii: { ...SHAPE_CORNERS.rounded.ascii, tl: '@' } } },
+  entity: { ...terminalShapeCue('rounded'), bands: { bottom: 'rule' } },
+  database: terminalShapeCue('cylinder'),
+  collections: SEMANTIC_SHAPE_CUES['st-rect']!,
+  queue: { corners: SHAPE_CORNERS.stadium },
+}
 
 function messageLabelX(message: PositionedMessage, line: string): number {
   return message.fromX === message.toX ? message.x : Math.min(message.fromX, message.toX) + Math.floor((Math.abs(message.toX - message.fromX) - visualWidth(line)) / 2)
@@ -51,7 +70,8 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   const noteLines = diagram.notes.map(note => prepared(resolveLabelContent(note.text, note.textContent), note.wrap))
   const headerLines = diagram.blocks.map(block => prepared(block.label ? concatDisplayText([`${block.type} [`, prepareDisplayText(resolveLabelContent(block.label, block.labelContent)), ']']) : block.type, block.wrap))
   const dividerLines = diagram.blocks.map(block => block.dividers.map(divider => divider.label ? prepared(concatDisplayText(['[', prepareDisplayText(resolveLabelContent(divider.label, divider.labelContent)), ']']), divider.wrap) : ['']))
-  const actorWidths = actorLines.map(lines => Math.max(0, ...lines.map(visualWidth)) + 4)
+  const actorInsets = diagram.actors.map(actor => terminalBandInsets(SEQUENCE_PARTICIPANT_CUES[actor.type]))
+  const actorWidths = actorLines.map((lines, index) => Math.max(0, ...lines.map(visualWidth)) + 4 + actorInsets[index]!.left)
   const boxHeaders = (diagram.boxes ?? []).map(box => box.label ? prepared(resolveLabelContent(box.label, box.labelContent), box.wrap) : [])
   diagram.boxes?.forEach((box, index) => {
     const members = diagram.actors.flatMap((actor, ai) => actor.box === index ? [ai] : [])
@@ -61,7 +81,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   })
   const participantTop = diagram.boxes?.length ? Math.max(1, ...boxHeaders.map(lines => lines.length)) + 1 : 0
   const halfBox = actorWidths.map(width => Math.ceil(width / 2))
-  const actorBoxH = diagram.actors.length ? Math.max(3, ...actorLines.map(lines => lines.length + 2)) : 0
+  const actorBoxH = diagram.actors.length ? Math.max(3, ...actorLines.map((lines, index) => lines.length + 2 + actorInsets[index]!.top + actorInsets[index]!.bottom)) : 0
   const gaps = new Array<number>(Math.max(0, diagram.actors.length - 1)).fill(0)
   // A creation message meets the created card's side on the card's middle
   // row, as the SVG header does, so the card's half (and the head beside it)
@@ -351,7 +371,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   })
   const totalW = Math.max(...participantGroups.map(group => group.x + group.width),llX.at(-1)! + (halfBox.at(-1) ?? 0) + 2, ...messages.map(item => item.x + item.width + 2), ...notes.map(item => item.x + item.width + 1), ...closedFrames.map(item => item.x + item.width))
   const doc = new TerminalDocument(totalW + 1, footerY + actorBoxH + (participantGroups.length ? 1 : 0))
-  for (const actor of diagram.actors) if (actor.type !== 'participant') doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `sequence.${actor.id}.glyph`, message: `The authored ${actor.type} participant uses a terminal card${actor.type === 'actor' ? '' : ' with a type stereotype'} in place of its graphical silhouette.` })
+  for (const actor of diagram.actors) if (actor.type !== 'participant') doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `sequence.${actor.id}.glyph`, message: `The authored ${actor.type} participant uses its terminal card cue${actor.type === 'actor' ? '' : ' and a type stereotype'} in place of its graphical silhouette.` })
   diagram.boxes?.forEach((box, index) => {
     if (box.color && box.color.toLowerCase() !== 'transparent') doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `sequence.${generated(`box:${index}`)}.background`, message: 'The authored participant-box background color is represented by an owned terminal frame; terminal output uses foreground ink without a background fill.' })
   })
@@ -441,7 +461,10 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const drawActor = (top: number) => {
       const width = actorWidths[index]!, lines = actorLines[index]!, x = llX[index]! - Math.floor(width / 2)
       frame({ x, y: top, width, height: actorBoxH }, element, true)
-      doc.scope(element, () => lines.forEach((line, row) => doc.text(x + 2 + Math.floor((width - 4 - visualWidth(line)) / 2), top + 1 + row, line, { owner: element, role: 'text', kind: 'text' })))
+      // The label is centred inside the cue's border and bands.
+      const inside = paintTerminalShapeCue(doc, { x, y: top, width, height: actorBoxH }, SEQUENCE_PARTICIPANT_CUES[actor.type], element, ascii)
+      const first = inside.y + Math.floor((inside.height - lines.length) / 2)
+      doc.scope(element, () => lines.forEach((line, row) => doc.text(inside.x + 1 + Math.floor((inside.width - 2 - visualWidth(line)) / 2), first + row, line, { owner: element, role: 'text', kind: 'text' })))
     }
     drawActor(actorTop.get(index) ?? participantTop)
     const cross = destroyCrosses.get(index)

@@ -215,8 +215,8 @@ test.each(['TB', 'BT'] as const)('state note attachments retain physical ports a
 /** A node's owned ink with its label blanked, compressed so that only the
  * shape's cue remains: repeated glyphs in a row and repeated rows collapse,
  * so a taller or wider box of the same shape gives the same cue. */
-function nodeCue(document: TerminalDocument, id: string): string {
-  const cells = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+function nodeCue(document: TerminalDocument, id: string, within: (y: number) => boolean = () => true): string {
+  const cells = [...document.entries()].filter(([, y, cell]) => within(y) && cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
   const ys = cells.map(([, y]) => y), xs = cells.map(([x]) => x)
   const rows = new Map<number, Map<number, string>>()
   for (const [x, y, cell] of cells) {
@@ -505,5 +505,49 @@ for (const useAscii of [false, true]) {
     expect(block.diagnostics.map(diagnostic => diagnostic.feature)).not.toContain('block.b.shape')
     const c4 = terminalDocumentOf(renderMermaidASCIIWithReceipt('C4Context\nPerson(u, "User")\nSystemDb(db, "Database", "Stores")\nRel(u, db, "Uses")', { useAscii, colorMode: 'none' }))!
     expectDatabase(c4, 'db', c4.regions().find(item => item.id === 'db')!.projectedText!, useAscii)
+  })
+}
+
+// Each sequence participant type stands for a different icon in the SVG
+// (sequenceIconGlyph), so each has its own terminal card cue; a database
+// participant reuses the flowchart database cue.
+const sequenceTypes = ['participant', 'actor', 'boundary', 'control', 'entity', 'database', 'collections', 'queue'] as const
+for (const useAscii of [false, true]) {
+  test(`every sequence participant type has its own terminal cue on both cards (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const labels = sequenceTypes.map((_, index) => index === 1 ? '界🙂' : `p${index}`)
+    const source = ['sequenceDiagram', ...sequenceTypes.map((type, index) => type === 'actor' ? `actor P${index} as ${labels[index]}` : `participant P${index}@{ "type": "${type}" } as ${labels[index]}`), 'P0->>P7: hello'].join('\n')
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification?.status).toBe('passed')
+    const doc = terminalDocumentOf(result)!
+    const cues = sequenceTypes.map((type, index) => {
+      const id = `P${index}`
+      const region = doc.regions().find(item => item.id === id && item.kind === 'node')!
+      expect(region.projectedText).toContain(labels[index])
+      // The top and bottom cards are the owned rows wider than the lifeline.
+      const owned = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+      const width = new Map<number, number>()
+      for (const [, y] of owned) width.set(y, (width.get(y) ?? 0) + 1)
+      const ys = [...width.keys()].sort((a, b) => a - b)
+      let topEnd = ys[0]!, footStart = ys.at(-1)!
+      while ((width.get(topEnd + 1) ?? 0) > 1) topEnd++
+      while ((width.get(footStart - 1) ?? 0) > 1) footStart--
+      // The lifeline leaves the top card's bottom border and meets the bottom
+      // card's top border, inside each card.
+      const stem = owned.filter(([, y]) => y === topEnd + 1)
+      expect(stem).toHaveLength(1)
+      const [x] = stem[0]!
+      for (const y of [topEnd + 1, footStart - 1]) expect(doc.cell(x, y)!.glyph).toBe(useAscii ? '|' : '│')
+      const xs = owned.filter(([, y]) => y === topEnd).map(([column]) => column)
+      expect(x).toBeGreaterThan(Math.min(...xs))
+      expect(x).toBeLessThan(Math.max(...xs))
+      // A lifeline junction is the lifeline's, not part of the cue.
+      const card = (from: number, to: number) => nodeCue(doc, id, y => y >= from && y <= to).replace(/[┬┴]/g, '─').replace(/─+/g, '─')
+      const top = card(ys[0]!, topEnd)
+      expect(card(footStart, ys.at(-1)!), `${type} bottom card`).toBe(top)
+      return top
+    })
+    expect(new Set(cues).size, cues.join('\n\n')).toBe(sequenceTypes.length)
+    const flowchart = terminalDocumentOf(renderMermaidASCIIWithReceipt('flowchart TD\nA[(x)]', { useAscii, colorMode: 'none' }))!
+    expect(cues[sequenceTypes.indexOf('database')]).toBe(nodeCue(flowchart, 'A'))
   })
 }

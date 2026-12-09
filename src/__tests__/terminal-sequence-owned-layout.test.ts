@@ -329,9 +329,10 @@ end`)
       const doc = artifact.document
       // The created card: the first frame the participant owns below the top row.
       const owned = [...doc.entries()].filter(([, , cell]) => cell.kind !== 'text' && cell.owners.some(owner => owner.id === id))
-      const corner = useAscii ? '+' : '┌'
-      const top = Math.min(...owned.filter(([, , cell]) => cell.glyph === corner).map(([, row]) => row))
-      const cardBottom = Math.min(...owned.filter(([, row, cell]) => row > top && cell.glyph === (useAscii ? '+' : '└')).map(([, row]) => row))
+      // A square card, or the rounded corners of a database's cue.
+      const corners = useAscii ? ['+', '.'] : ['┌', '╭'], feet = useAscii ? ['+', "'"] : ['└', '╰']
+      const top = Math.min(...owned.filter(([, , cell]) => corners.includes(cell.glyph)).map(([, row]) => row))
+      const cardBottom = Math.min(...owned.filter(([, row, cell]) => row > top && feet.includes(cell.glyph)).map(([, row]) => row))
       const left = Math.min(...owned.filter(([, row]) => row === top).map(([x]) => x)), right = Math.max(...owned.filter(([, row]) => row === top).map(([x]) => x))
       const message = doc.regions().find(region => region.id === `message:${index}`)!
       const start = message.ports!.find(port => port.end === 'start')!, end = message.ports!.find(port => port.end === 'end')!

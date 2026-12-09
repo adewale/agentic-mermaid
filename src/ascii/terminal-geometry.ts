@@ -1,5 +1,5 @@
 import type { TerminalBounds, TerminalDocument, TerminalOwner } from './terminal-document.ts'
-import { cylinderRimRows, getCorners } from './shapes/corners.ts'
+import { cylinderRimRows, terminalBandInsets, terminalShapeCue, type TerminalBand, type TerminalShapeCue } from './shapes/corners.ts'
 
 export type TerminalSide = 'T' | 'R' | 'B' | 'L'
 export type FaceDemand = Readonly<Record<TerminalSide, number>>
@@ -38,14 +38,34 @@ export function allocateFacePort(box: TerminalBounds, side: TerminalSide, index:
  * cylinder corners and a rim directly inside the top and bottom borders.
  * Returns the rim rows; a label belongs between them. */
 export function paintTerminalCylinder(document: TerminalDocument, box: TerminalBounds, owner: TerminalOwner, ascii: boolean): readonly [number, number] {
-  const corners = getCorners('cylinder', ascii), right = box.x + box.width - 1, bottom = box.y + box.height - 1
-  for (const [x, y, mask, glyph] of [[box.x, box.y, 6, corners.tl], [right, box.y, 12, corners.tr], [box.x, bottom, 3, corners.bl], [right, bottom, 9, corners.br]] as const) {
-    if (ascii) document.put(x, y, glyph, { owner, role: 'border', kind: 'mark' })
-    else document.stroke(x, y, mask, { owner, role: 'border', ascii, rounded: true })
+  paintTerminalShapeCue(document, box, terminalShapeCue('cylinder'), owner, ascii)
+  return cylinderRimRows(box.y, box.y + box.height - 1)
+}
+
+/** A shape cue (TerminalShapeCue) over a closed frame painted by
+ * paintTerminalFrame: its corners, a stack's doubled right side and its
+ * interior bands. Returns the label's interior, inside the border and bands. */
+export function paintTerminalShapeCue(document: TerminalDocument, box: TerminalBounds, cue: TerminalShapeCue, owner: TerminalOwner, ascii: boolean): TerminalBounds {
+  const right = box.x + box.width - 1, bottom = box.y + box.height - 1
+  const corners = ascii ? cue.corners.ascii : cue.corners.unicode, rounded = !ascii && cue.strokedCorners === 'rounded'
+  if (cue.strokedCorners !== 'square') for (const [x, y, mask, glyph] of [[box.x, box.y, 6, corners.tl], [right, box.y, 12, corners.tr], [box.x, bottom, 3, corners.bl], [right, bottom, 9, corners.br]] as const) {
+    if (rounded) document.stroke(x, y, mask, { owner, role: 'border', ascii, rounded: true })
+    else document.put(x, y, glyph, { owner, role: 'border', kind: 'mark' })
   }
-  const rims = cylinderRimRows(box.y, bottom)
-  for (const y of rims) for (let x = box.x + 1; x < right; x++) document.stroke(x, y, 10, { owner, role: 'border', ascii })
-  return rims
+  if (cue.stacked) for (let y = box.y + 1; y < bottom; y++) document.stroke(right, y, 5, { owner, role: 'border', ascii, style: 'double' })
+  const inset = terminalBandInsets(cue)
+  // A database's rims are strokes (they match top and bottom); rules and
+  // waves are marks, as draw.ts paints them on flowchart nodes.
+  const band = (y: number, kind: TerminalBand) => {
+    for (let x = box.x + 1; x < right; x++) {
+      if (kind === 'rim') document.stroke(x, y, 10, { owner, role: 'border', ascii })
+      else document.put(x, y, kind === 'wave' ? '~' : ascii ? '-' : '─', { owner, role: 'border', kind: 'mark' })
+    }
+  }
+  if (cue.bands?.top) band(box.y + 1, cue.bands.top)
+  if (cue.bands?.bottom) band(bottom - 1, cue.bands.bottom)
+  if (cue.bands?.left) for (let y = box.y + 1 + inset.top; y < bottom - inset.bottom; y++) document.put(box.x + 1, y, ascii ? '|' : '│', { owner, role: 'border', kind: 'mark' })
+  return { x: box.x + 1 + inset.left, y: box.y + 1 + inset.top, width: box.width - 2 - inset.left, height: box.height - 2 - inset.top - inset.bottom }
 }
 
 /** Frames share occupied geometry; headers and containment remain family-owned. */
