@@ -2,6 +2,7 @@ import type { AsciiGraph, AsciiNode, AsciiSubgraph, AsciiEdge, Direction, Drawin
 import { Up, Down, Left, Right } from './types.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { terminalBandInsets, terminalShapeCue } from './shapes/corners.ts'
 
 export const GRAPH_EDGE_APPROACH = 2
 /** Keep each allocated face's normal leads clear before their independent
@@ -15,10 +16,15 @@ export const graphEndpointOf = (edge: AsciiEdge, start: boolean): Endpoint => st
   ? edge.attachFromSubgraph ?? edge.fromSubgraph ?? edge.from
   : edge.attachToSubgraph ?? edge.toSubgraph ?? edge.to
 const membersOf = (endpoint: Endpoint): readonly AsciiNode[] => isGroup(endpoint) ? endpoint.nodes : [endpoint]
-/** Cells a side face keeps clear at each end, inside its corners: a
- * database's rims (cylinderRimRows) are painted ink a contact must not join. */
-const sideFaceRimInset = (endpoint: Endpoint, horizontal: boolean): number =>
-  horizontal && !isGroup(endpoint) && endpoint.shape === 'cylinder' ? 1 : 0
+/** Cells a face keeps clear at each end, inside its corners: a node cue's
+ * interior bands (a database's rims, a document's foot, a lined process's
+ * rule) are painted ink a contact must not join. Both ends are kept, as a
+ * BT flip carries a band to the node's other end of the reflected face. */
+function faceBandInset(endpoint: Endpoint, horizontal: boolean): number {
+  if (isGroup(endpoint)) return 0
+  const bands = terminalBandInsets(terminalShapeCue(endpoint.shape, endpoint.semanticShape))
+  return horizontal ? Math.max(bands.top, bands.bottom) : bands.left
+}
 
 /** A relative face allocation projects from the current complete envelope.
  * Capacity reservation and painting must use the same physical contact. */
@@ -26,9 +32,9 @@ export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rect
   const endpoint = graphEndpointOf(edge, start), direction = start ? edge.startDir : edge.endDir
   const offset = start ? edge.cellAllocation!.startOffset : edge.cellAllocation!.endOffset
   const horizontal = direction.x !== 1, available = horizontal ? bounds.bottom - bounds.y : bounds.right - bounds.x
-  const rim = sideFaceRimInset(endpoint, horizontal)
-  const minimum = (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1) + rim
-  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available - rim) return undefined
+  const band = faceBandInset(endpoint, horizontal)
+  const minimum = (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1) + band
+  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available - band) return undefined
   return horizontal ? { x: direction.x === 0 ? bounds.x : bounds.right, y: bounds.y + offset }
     : { x: bounds.x + offset, y: direction.y === 0 ? bounds.y : bounds.bottom }
 }
@@ -116,7 +122,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   const slot = (endpoint: Endpoint, face: Direction, demand: number): number => {
     const perFace = faces.get(endpoint) ?? new Map<Direction, { extent: number; count: number }>()
     const horizontal = face === Left || face === Right
-    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + sideFaceRimInset(endpoint, horizontal), count: 0 }
+    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + faceBandInset(endpoint, horizontal), count: 0 }
     perFace.set(face, { extent: before.extent + demand + 2, count: before.count + 1 }); faces.set(endpoint, perFace)
     return before.extent + Math.floor(demand / 2)
   }

@@ -71,6 +71,9 @@ export interface AsciiNode {
   displayLabel: string
   /** Node shape from the parser (e.g. "rectangle", "diamond", "circle"). */
   shape: AsciiNodeShape
+  /** Canonical v11 shape name from the typed model (MermaidNode.semanticShape),
+   * which selects the node's terminal cue (shapes/corners.ts). */
+  semanticShape?: string
   borders?: string
   index: number
   gridCoord: GridCoord | null

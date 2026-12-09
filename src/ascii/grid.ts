@@ -18,7 +18,7 @@ import { getPath, mergePath } from './pathfinder.ts'
 import { analyzeEdgeBundles, processBundles } from './edge-bundling.ts'
 import { drawBox } from './draw.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
-import { getShapeDimensions } from './shapes/index.ts'
+import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
 import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
@@ -121,7 +121,7 @@ export function setColumnWidth(graph: AsciiGraph, node: AsciiNode): void {
   const padding = graph.config.boxBorderPadding
 
   // Get shape-aware dimensions
-  const shapeDims = getShapeDimensions(node.shape, node.displayLabel, {
+  const shapeDims = getNodeDimensions(node, node.displayLabel, {
     useAscii: graph.config.useAscii,
     padding,
   })

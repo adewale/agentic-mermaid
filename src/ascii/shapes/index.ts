@@ -6,10 +6,11 @@
 // cue in corners.ts, which draw.ts paints in the grid-allocated box; there is
 // no second, per-shape painter for the cue to disagree with.
 
-import type { AsciiNodeShape, DrawingCoord, Direction } from '../types.ts'
+import type { AsciiNode, AsciiNodeShape, DrawingCoord, Direction } from '../types.ts'
 import type { ShapeRenderer, ShapeDimensions, ShapeRenderOptions, ShapeRegistry } from './types.ts'
 
-import { rectangleRenderer } from './rectangle.ts'
+import { SEMANTIC_SHAPE_CUES, terminalBandInsets } from './corners.ts'
+import { getBoxDimensions, rectangleRenderer } from './rectangle.ts'
 import { stateStartRenderer, stateEndRenderer } from './state.ts'
 import { stadiumRenderer } from './stadium.ts'
 import { subroutineRenderer, cylinderRenderer } from './special.ts'
@@ -74,6 +75,29 @@ export function getShapeDimensions(
 ): ShapeDimensions {
   const renderer = getShapeRenderer(shape)
   return renderer.getDimensions(label, options)
+}
+
+/**
+ * Dimensions of a node's terminal cue (terminalShapeCue): its geometry's own
+ * metrics, or for a v11 shape's cue the box plus a row or column for each
+ * interior band. A top band belongs to the top grid row and a bottom band to
+ * the middle row, as the database's rims do (special.ts).
+ */
+export function getNodeDimensions(
+  node: Pick<AsciiNode, 'shape' | 'semanticShape'>,
+  label: string,
+  options: ShapeRenderOptions
+): ShapeDimensions {
+  if (node.semanticShape === undefined || !SEMANTIC_SHAPE_CUES[node.semanticShape]) return getShapeDimensions(node.shape, label, options)
+  const box = getBoxDimensions(label, options)
+  const { top, bottom, left } = terminalBandInsets(SEMANTIC_SHAPE_CUES[node.semanticShape]!)
+  return {
+    width: box.width + left,
+    height: box.height + top + bottom,
+    labelArea: { ...box.labelArea, x: box.labelArea.x + left, y: box.labelArea.y + top },
+    gridColumns: [box.gridColumns[0] + left, box.gridColumns[1], box.gridColumns[2]],
+    gridRows: [box.gridRows[0] + top, box.gridRows[1] + bottom, box.gridRows[2]],
+  }
 }
 
 /**

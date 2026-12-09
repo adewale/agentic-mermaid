@@ -21,7 +21,7 @@ import { determineDirection, dirEquals } from './edge-routing.ts'
 import { gridToDrawingCoord, lineToDrawing } from './grid.ts'
 import { splitLines } from './multiline-utils.ts'
 import { visualWidth } from './width.ts'
-import { cylinderRimRows, getCorners } from './shapes/corners.ts'
+import { terminalBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
@@ -137,7 +137,8 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
  * the entire allocated grid space.
  *
  * All shapes are rendered as rectangles with distinctive corner characters
- * (defined in corners.ts) to indicate shape type; a cylinder adds its rims.
+ * (defined in corners.ts) to indicate shape type, with the open sides,
+ * doubled side and interior bands its cue (terminalShapeCue) declares.
  * This is the only painter of flowchart and state node cues.
  */
 function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
@@ -162,23 +163,23 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
   return box.scope({ id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }, () => {
   box.fill(1, 1, Math.max(0, w - 1), Math.max(0, h - 1))
-  // Get corner characters for this shape type
-  const corners = getCorners(node.shape, useAscii)
+  const cue = terminalShapeCue(node.shape, node.semanticShape)
+  const corners = useAscii ? cue.corners.ascii : cue.corners.unicode
 
   // State-end uses double border to differentiate from state-start
   const isDoubleBox = node.shape === 'state-end'
   const border = { ascii: useAscii, role: 'border' as const, style: isDoubleBox ? 'double' as const : 'solid' as const }
-  const sides = node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb'
+  const sides = cue.sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
   for (let x = from.x + 1; x < to.x; x++) {
     if (sides.includes('t')) box.stroke(x, from.y, 10, border)
     if (sides.includes('b')) box.stroke(x, to.y, 10, border)
   }
+  // A stack's sheet behind shows as a doubled right side.
   for (let y = from.y + 1; y < to.y; y++) {
     if (sides.includes('l')) box.stroke(from.x, y, 5, border)
-    if (sides.includes('r')) box.stroke(to.x, y, 5, border)
+    if (sides.includes('r')) box.stroke(to.x, y, 5, cue.stacked ? { ...border, style: 'double' } : border)
   }
-  const standard = node.shape === 'rectangle' || node.shape === 'service'
-  const rounded = !useAscii && (node.shape === 'rounded' || node.shape === 'cylinder')
+  const rounded = !useAscii && cue.strokedCorners === 'rounded'
   const effectiveCorners = isDoubleBox
     ? useAscii ? { tl: '#', tr: '#', bl: '#', br: '#' } : { tl: '╔', tr: '╗', bl: '╚', br: '╝' }
     : corners
@@ -189,23 +190,31 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     [to.x, to.y, (sides.includes('b') ? 8 : 0) | (sides.includes('r') ? 1 : 0), effectiveCorners.br],
   ] as const) {
     if (mask === 0) continue
-    if (standard || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
+    if (cue.strokedCorners === 'square' || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
     else box.put(x, y, glyph, { role: 'border', kind: 'marker' })
   }
-  // A database shares rounded ends; its rims are what tell it apart.
-  const rims = node.shape === 'cylinder' ? cylinderRimRows(from.y, to.y) : undefined
-  if (rims) for (const y of rims) for (let x = from.x + 1; x < to.x; x++) box.stroke(x, y, 10, border)
+  // Interior bands, inside the border: a database's rims are strokes (they
+  // match top and bottom); rules and waves are marks (see TerminalShapeCue).
+  const inset = terminalBandInsets(cue)
+  const bandRow = (y: number, band: TerminalBand) => {
+    for (let x = from.x + 1; x < to.x; x++) {
+      if (band === 'rim') box.stroke(x, y, 10, border)
+      else box.put(x, y, band === 'wave' ? '~' : x === from.x + inset.left ? (useAscii ? '+' : '┼') : useAscii ? '-' : '─', { role: 'border', kind: 'marker' })
+    }
+  }
+  if (cue.bands?.top) bandRow(from.y + 1, cue.bands.top)
+  if (cue.bands?.bottom) bandRow(to.y - 1, cue.bands.bottom)
+  if (cue.bands?.left) for (let y = from.y + 1 + inset.top; y < to.y - inset.bottom; y++) box.put(from.x + 1, y, useAscii ? '|' : '│', { role: 'border', kind: 'marker' })
 
-  // Center the multi-line display label inside the box, between any rims
+  // Center the multi-line display label in the box inside its bands
   const label = node.displayLabel
   const lines = splitLines(label)
-  const startY = rims
-    ? rims[0] + 1 + Math.floor((rims[1] - rims[0] - 1 - lines.length) / 2)
-    : from.y + Math.floor(h / 2) - Math.floor((lines.length - 1) / 2)
+  const top = from.y + 1 + inset.top, bottom = to.y - 1 - inset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
+  const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const textX = from.x + Math.floor(w / 2) - Math.ceil(visualWidth(line) / 2) + 1
+    const textX = Math.floor((left + right) / 2) - Math.ceil(visualWidth(line) / 2) + 1
     drawText(box, { x: textX, y: startY + i }, line, true)
   }
 
