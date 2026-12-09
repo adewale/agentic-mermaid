@@ -1,8 +1,12 @@
+import { inkCrossings, shapeRoutingProfile } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
-/** Independent final-geometry policy. This module deliberately does not import
- * the production shape-outline authority: it is the falsifiable checker for
- * route endpoints after every producer and repair has run. */
+/** Independent final-geometry policy. Exact shapes are restated here rather
+ * than read from the production routing boundary: this is the falsifiable
+ * checker for route endpoints after every producer and repair has run. An
+ * envelope shape has no routing outline to restate, so its endpoints are
+ * checked against the painted outline itself (the paint authority's ink), or
+ * against the box on a side the paint leaves open. */
 export type RenderedEndpointPolicy = 'exact' | 'envelope' | 'none'
 
 export interface RenderedEndpointContact {
@@ -10,25 +14,19 @@ export interface RenderedEndpointContact {
   onBoundary: boolean
 }
 
-const ENVELOPE_SEMANTICS = new Set([
-  'cloud', 'brace', 'brace-r', 'braces', 'datastore', 'delay', 'h-cyl',
-  'lin-cyl', 'curv-trap', 'doc', 'lin-doc', 'docs', 'st-rect', 'flag',
-  'bow-rect', 'tag-doc',
-])
-
 /** Diagnose one endpoint against the independently restated painted geometry.
- * Open/complex shapes explicitly audit their conservative layout envelope;
- * unenclosed text declares no boundary and is therefore not misreported as an
- * exact painted contact. */
+ * Open/complex shapes audit contact with their ink, or with the box where the
+ * lane meets no ink before the box centre (an open side); unenclosed text
+ * declares no boundary and is therefore not misreported as an exact painted
+ * contact. */
 export function renderedEndpointContact(
   node: PositionedNode,
   point: Point,
   tolerance = 1.5,
 ): RenderedEndpointContact {
   if (node.semanticShape === 'text') return { policy: 'none', onBoundary: false }
-  if (node.semanticShape && ENVELOPE_SEMANTICS.has(node.semanticShape)) {
-    return { policy: 'envelope', onBoundary: onRect(point, node.x, node.y, node.width, node.height, tolerance) }
-  }
+  const routing = shapeRoutingProfile(node).boundary
+  if (routing.kind === 'envelope') return { policy: 'envelope', onBoundary: onEnvelopeContact(node, routing.ink ?? [], point, tolerance) }
 
   const semanticPolygon = semanticPolygonVertices(node)
   if (semanticPolygon) return { policy: 'exact', onBoundary: onPolygon(point, semanticPolygon, tolerance) }
@@ -132,6 +130,16 @@ function basePolygonVertices(node: PositionedNode): Point[] {
     case 'lean-l': return [{ x, y }, { x: right - inset, y }, { x: right, y: bottom }, { x: x + inset, y: bottom }]
     default: return [{ x: x + 12, y }, { x: right, y }, { x: right, y: bottom }, { x: x + 12, y: bottom }, { x, y: cy }]
   }
+}
+
+function onEnvelopeContact(node: PositionedNode, ink: readonly (readonly Point[])[], point: Point, tolerance: number): boolean {
+  if (ink.some(line => line.some((first, index) => index > 0 && pointToSegmentDistance(point, line[index - 1]!, first) <= tolerance))) return true
+  if (!onRect(point, node.x, node.y, node.width, node.height, tolerance)) return false
+  // On the box: only an open side, where the lane reaches the centre unmet.
+  const horizontal = Math.min(Math.abs(point.x - node.x), Math.abs(point.x - node.x - node.width)) < tolerance
+  const axis = horizontal ? 'x' : 'y', centre = horizontal ? node.x + node.width / 2 : node.y + node.height / 2
+  return !ink.some(line => inkCrossings(line, axis, horizontal ? point.y : point.x)
+    .some(main => (main - point[axis]) * (centre - main) > 0))
 }
 
 function onRect(point: Point, x: number, y: number, width: number, height: number, tolerance: number): boolean {

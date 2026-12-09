@@ -132,10 +132,9 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
   const boundary = shapeRoutingProfile(node).boundary
   // ELK already routes box-shaped nodes to their exact painted boundary. A
   // second rectangle clip is not merely redundant: after node equalisation it
-  // can collapse a short labelled edge without moving its label. Conservative
-  // envelopes are likewise not claims about a painted outline, so they must not
-  // trigger a geometric repair.
-  if (boundary.kind === 'rect' && !boundary.rx || boundary.kind === 'envelope' || boundary.kind === 'none') return points
+  // can collapse a short labelled edge without moving its label. An envelope
+  // is not a painted outline, so its end moves along the arrival onto the ink.
+  if (boundary.kind === 'rect' && !boundary.rx || boundary.kind === 'none') return points
   const result = [...points]
   if (isStart) result[0] = clipWithBoxSide(points[0]!, points[1]!, node, boundary)
   else {
@@ -165,8 +164,9 @@ function clipWithBoxSide(endpoint: Point, adjacent: Point, node: PositionedNode,
 
 function clip(endpoint: Point, adjacent: Point, boundary: ShapeRoutingBoundary): Point | null {
   switch (boundary.kind) {
-    case 'rect': {
-      if (!boundary.rx) return endpoint
+    case 'rect':
+    case 'envelope': {
+      if (boundary.kind === 'rect' && !boundary.rx) return endpoint
       const { vertical, dir } = rayInfo(endpoint, adjacent)
       const side = vertical ? (dir > 0 ? 'N' : 'S') : (dir > 0 ? 'W' : 'E')
       return pointOnRoutingBoundary(boundary, side, vertical ? endpoint.x : endpoint.y)
@@ -175,7 +175,6 @@ function clip(endpoint: Point, adjacent: Point, boundary: ShapeRoutingBoundary):
     case 'stadium': return clipStadium(endpoint, adjacent, boundary)
     case 'cylinder': return clipCylinder(endpoint, adjacent, boundary)
     case 'polygon': return clipPolygon(endpoint, adjacent, boundary.points)
-    case 'envelope': return endpoint
     case 'none': return endpoint
   }
 }

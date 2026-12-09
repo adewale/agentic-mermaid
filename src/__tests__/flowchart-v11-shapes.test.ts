@@ -17,6 +17,7 @@
  *    lint; icon metadata is typed, round-trips canonically, and renders as typed marks.
  */
 import { beforeAll, describe, it, expect } from 'bun:test'
+import { Resvg } from '@resvg/resvg-wasm'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
@@ -442,6 +443,99 @@ it('symbols with a conventional form draw it', () => {
     }
   }
   expect(drawn).toEqual(FORMS)
+})
+
+// An attached edge ends where its shape is drawn, on whichever side it
+// meets: the drawn end (arrow tip, or line start) lies on the shape's own
+// ink, rasterised in a colour nothing else uses. A side the shape leaves open
+// (a brace's text side, a data store's ends, a text block) has no ink across
+// the edge's path to the label; there the end keeps the clearance a text block
+// gives its label. Bracket forms draw the same geometries as these names.
+// Layout certification must accept those ends: one that rejected an end on
+// the ink, or accepted one off it, would disagree with the paint.
+describe('v11 shapes — attached edges', () => {
+  beforeAll(() => renderedTextReady())
+  const ZOOM = 4, LABEL = 'Stored data'
+  const FIXTURES: Record<string, (shape: string) => string> = {
+    chain: shape => `A[Source] --> B@{ shape: ${shape}, label: "${LABEL}" } --> C[Target]`,
+    // Two edges leave one side, off its middle.
+    'fan-out': shape => `A[Source] --> B@{ shape: ${shape}, label: "${LABEL}" }\n  B --> C[Target]\n  B --> E[More]`,
+  }
+  type Point = { x: number; y: number }
+  type End = { edge: string; inkGap: number; labelGap?: number; open?: boolean }
+
+  function endsAtB(fixture: string, shape: string, direction: string): End[] {
+    const svg = renderMermaidSVG(`flowchart ${direction}\n  ${FIXTURES[fixture]!(shape)}\n  style B stroke:#ff0000`)
+    const renderer = new Resvg(svg, { background: '#ffffff', fitTo: { mode: 'zoom', value: ZOOM } })
+    const image = renderer.render()
+    const { width, height } = image, pixels = image.pixels
+    const ink = new Uint8Array(width * height)
+    for (let i = 0; i < ink.length; i++) ink[i] = pixels[i * 4]! - Math.max(pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) > 80 ? 1 : 0
+    image.free()
+    renderer.free()
+    const inked = (x: number, y: number) => {
+      const px = Math.floor(x * ZOOM), py = Math.floor(y * ZOOM)
+      return px >= 0 && py >= 0 && px < width && py < height && ink[py * width + px] === 1
+    }
+    const gapToInk = (end: Point) => {
+      let best = Infinity
+      const reach = 8 * ZOOM, cx = Math.floor(end.x * ZOOM), cy = Math.floor(end.y * ZOOM)
+      for (let py = Math.max(0, cy - reach); py <= Math.min(height - 1, cy + reach); py++) {
+        for (let px = Math.max(0, cx - reach); px <= Math.min(width - 1, cx + reach); px++) {
+          if (ink[py * width + px]) best = Math.min(best, Math.hypot((px + .5) / ZOOM - end.x, (py + .5) / ZOOM - end.y))
+        }
+      }
+      return best
+    }
+    let label: { x: number; y: number; width: number; height: number } | undefined
+    const ends: End[] = []
+    for (const [tag] of svg.matchAll(/<polyline [^>]*>/g)) {
+      const from = tag.match(/data-from="([^"]+)"/)?.[1], to = tag.match(/data-to="([^"]+)"/)?.[1]
+      const points = tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => {
+        const [x, y] = pair.split(',').map(Number)
+        return { x: x!, y: y! }
+      })
+      for (const [atB, end, next] of [[to === 'B', points.at(-1)!, points.at(-2)!], [from === 'B', points[0]!, points[1]!]] as const) {
+        if (!atB) continue
+        const inkGap = gapToInk(end)
+        if (inkGap <= 1.25) {
+          ends.push({ edge: `${from}->${to}`, inkGap })
+          continue
+        }
+        // Walk on from the end, the way the edge was going, to the label.
+        label ??= measureRenderedText(svg).texts.find(text => text.content === LABEL)!.box!
+        const dx = Math.sign(end.x - next.x), dy = Math.sign(end.y - next.y)
+        const near = dx > 0 ? label.x : dx < 0 ? label.x + label.width : dy > 0 ? label.y : label.y + label.height
+        const labelGap = dx !== 0 ? (near - end.x) * dx : (near - end.y) * dy
+        let open = true
+        for (let t = 0; t < labelGap && open; t += 1 / ZOOM) for (let side = -1.5; side <= 1.5; side += 1 / ZOOM) {
+          if (inked(end.x + dx * t + dy * side, end.y + dy * t + dx * side)) open = false
+        }
+        ends.push({ edge: `${from}->${to}`, inkGap, labelGap, open })
+      }
+    }
+    return ends
+  }
+
+  it('every edge ends on its shape\'s ink, or at a text block\'s clearance on an open side', () => {
+    const failures: string[] = []
+    for (const fixture of Object.keys(FIXTURES)) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+      const text = endsAtB(fixture, 'text', direction)
+      for (const shape of Object.keys(FLOWCHART_V11_SHAPES)) {
+        const refused = verifyMermaid(`flowchart ${direction}\n  ${FIXTURES[fixture]!(shape)}`).warnings
+          .filter(warning => warning.code === 'ROUTE_SHAPE_MISANCHOR' || warning.code === 'LAYOUT_UNCERTIFIED')
+        if (refused.length) failures.push(`${fixture} ${direction} ${shape}: ${refused.map(warning => warning.code).join(', ')}`)
+        endsAtB(fixture, shape, direction).forEach((end, index) => {
+          if (end.inkGap <= 1.25) return
+          const clearance = text[index]!.labelGap!
+          if (end.open && Math.abs(end.labelGap! - clearance) <= 1) return
+          failures.push(`${fixture} ${direction} ${shape} ${end.edge}: ${end.inkGap.toFixed(1)}px from ink`
+            + (end.open ? `, ${end.labelGap!.toFixed(1)}px from the label (a text block: ${clearance.toFixed(1)})` : ', with ink between it and the label'))
+        })
+      }
+    }
+    expect(failures).toEqual([])
+  }, 120_000)
 })
 
 describe('v11 shapes — SVG + ops', () => {

@@ -4,18 +4,23 @@ import { STROKE_WIDTHS } from './styles.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
 import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
+import { visitTypedPathSegments } from './scene/bounds.ts'
 import { BRACE_DEPTH, CLOUD_SIDE, DISK_BAND, DISPLAY_END, DISPLAY_POINT, DIVIDED_BAND, DOCUMENT_STACK_OFFSET, H_CYL_CAP, LABEL_ROOM, MANUAL_INPUT_RISE, PANE_BAND, STACK_OFFSET, STORED_DATA_CURVE } from './shape-label-room.ts'
 
 /** Boundary consumed by routing. `envelope` is an explicit conservative
- * contract for open/decorated Bezier symbols; it is never presented as the
- * painted silhouette. */
+ * contract for open/decorated Bezier symbols: its box is what lanes and
+ * obstacles see, never presented as the painted silhouette. Contact is still
+ * made with the paint: `ink` is the outline of every painted piece, flattened,
+ * and an edge ends on the outermost ink its lane meets before the box centre.
+ * A lane that meets none there crosses an open side (a brace's text side, a
+ * data store's ends) and ends at the box, the label's padded edge. */
 export type ShapeRoutingBoundary =
   | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
   | { kind: 'cylinder'; cx: number; y: number; width: number; height: number; capRadiusY: number }
   | { kind: 'polygon'; points: Point[] }
-  | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string }
+  | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string; ink?: readonly (readonly Point[])[] }
   | { kind: 'none'; reason: string }
 
 export interface RenderedShapeOutline {
@@ -92,6 +97,7 @@ export function shapeOutline(
   cornerRadius?: number,
 ): RenderedShapeOutline {
   const shape = buildShapeOutline(node, paint, cornerRadius)
+  if (shape.routing.kind === 'envelope') shape.routing.ink = paintedInk(shape.geometry)
   const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
@@ -358,6 +364,11 @@ function boundaryIntersection(
       if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
       const low = mainAxis === 'x' ? boundary.x : boundary.y
       const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
+      if (boundary.kind === 'envelope') {
+        const met = (boundary.ink ?? []).flatMap(line => inkCrossings(line, mainAxis, cross))
+          .filter(main => (positive ? 1 : -1) * (main - (low + high) / 2) >= 0)
+        return point(choose(met) ?? (positive ? high : low))
+      }
       let inset = 0
       if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
         const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
@@ -406,26 +417,60 @@ function boundaryIntersection(
       return point(positive ? bottom + span : top - span)
     }
     case 'polygon': {
-      const values: number[] = []
-      for (let index = 0; index < boundary.points.length; index++) {
-        const first = boundary.points[index]!
-        const second = boundary.points[(index + 1) % boundary.points.length]!
-        const firstCross = mainAxis === 'x' ? first.y : first.x
-        const secondCross = mainAxis === 'x' ? second.y : second.x
-        const firstMain = first[mainAxis], secondMain = second[mainAxis]
-        const delta = secondCross - firstCross
-        if (Math.abs(delta) < 1e-9) {
-          if (Math.abs(cross - firstCross) < 1e-9) values.push(firstMain, secondMain)
-          continue
-        }
-        const ratio = (cross - firstCross) / delta
-        if (ratio >= -1e-9 && ratio <= 1 + 1e-9) values.push(firstMain + ratio * (secondMain - firstMain))
-      }
-      const main = choose(values)
+      const main = choose(boundary.points.length ? inkCrossings([...boundary.points, boundary.points[0]!], mainAxis, cross) : [])
       return main === null ? null : point(main)
     }
     case 'none': return null
   }
+}
+
+/** Where one line (an ink line, or a closed polygon) crosses the lane `cross`
+ * on the other axis; a run lying along the lane counts at both ends. */
+export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross: number): number[] {
+  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
+  const values: number[] = []
+  for (let index = 1; index < line.length; index++) {
+    const first = line[index - 1]!, second = line[index]!
+    const delta = second[crossAxis] - first[crossAxis]
+    if (Math.abs(delta) < 1e-9) {
+      if (Math.abs(cross - first[crossAxis]) < 1e-9) values.push(first[mainAxis], second[mainAxis])
+      continue
+    }
+    const ratio = (cross - first[crossAxis]) / delta
+    if (ratio >= -1e-9 && ratio <= 1 + 1e-9) values.push(first[mainAxis] + ratio * (second[mainAxis] - first[mainAxis]))
+  }
+  return values
+}
+
+/** Curves and ellipses are flattened in this many steps: under 0.1px from
+ * the curve at node sizes. */
+const INK_STEPS = 32
+
+/** The outline of every painted piece (each paints a stroke, a fill or
+ * both), flattened to polylines. Hidden lines need no special case: contact
+ * takes the outermost ink a lane meets, which is always in front. An arc
+ * contributes its whole ellipse: the only one drawn (the delay's end) is a
+ * half whose other half lies inside the shape, never outermost. */
+function paintedInk(geometry: Geometry): Point[][] {
+  const lines: Point[][] = []
+  const sample = (at: (t: number) => Point) => Array.from({ length: INK_STEPS + 1 }, (_, i) => at(i / INK_STEPS))
+  const ring = (cx: number, cy: number, rx: number, ry: number) => sample(t => ({ x: cx + rx * Math.cos(t * Math.PI * 2), y: cy + ry * Math.sin(t * Math.PI * 2) }))
+  const add = (g: Geometry): void => {
+    if (g.kind === 'line') lines.push([{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }])
+    else if (g.kind === 'polygon') lines.push([...g.points, g.points[0]!])
+    else if (g.kind === 'polyline') lines.push(g.points)
+    else if (g.kind === 'ellipse') lines.push(ring(g.cx, g.cy, g.rx, g.ry))
+    else if (g.kind === 'circle') lines.push(ring(g.cx, g.cy, g.r, g.r))
+    else if (g.kind === 'rect') lines.push([{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }, { x: g.x, y: g.y }])
+    else if (g.kind === 'path') visitTypedPathSegments(g.d, ({ bounds: b, line, cubic: c }) => {
+      const bezier = (t: number, k: 'x' | 'y') => (1 - t) ** 3 * c![0][k] + 3 * (1 - t) ** 2 * t * c![1][k] + 3 * (1 - t) * t * t * c![2][k] + t ** 3 * c![3][k]
+      lines.push(line ? [...line] : c ? sample(t => ({ x: bezier(t, 'x'), y: bezier(t, 'y') })) : ring(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, b.height / 2))
+      return true
+    })
+    else g.children.forEach(add)
+  }
+  add(geometry)
+  return lines
 }
 
 function boxCardinalPorts(box: { x: number; y: number; width: number; height: number }): ShapeCardinalPorts {

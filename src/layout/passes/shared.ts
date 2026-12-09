@@ -1,7 +1,9 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
+import { hasFacetAttachments } from '../route-geometry.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
 export function positionedEdgeForwardish(edge: PositionedEdge, nodeMap: Map<string, PositionedNode>, direction: Direction): boolean {
@@ -113,13 +115,15 @@ export function expandGroupsForMainShift(
   }
 }
 
+// A diamond's facets are its own outline only on a true diamond: a symbol
+// drawn on a diamond's box (the hourglass) has no facet there.
 export function connectionPort(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
-  if (node.shape === 'diamond' && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
+  if (hasFacetAttachments(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
   return shapePorts(node)[side as 'N' | 'E' | 'S' | 'W']
 }
 
 export function sourceEmissionPort(source: PositionedNode, direction: Direction, index: number, count: number): Point {
-  if (source.shape === 'diamond') {
+  if (hasFacetAttachments(source)) {
     const portSets: Partial<Record<Direction, Array<'N' | 'E' | 'S' | 'W' | DiamondFacet>>> = count === 2
       ? { LR: ['NE', 'SE'], RL: ['NW', 'SW'], BT: ['NW', 'NE'], TD: ['SW', 'SE'], TB: ['SW', 'SE'] }
       : count === 3
@@ -130,8 +134,11 @@ export function sourceEmissionPort(source: PositionedNode, direction: Direction,
   }
   const f = layoutFlow(direction)
   const t = (index + 1) / (count + 1)
-  if (f.isHorizontal) return { x: f.sourceSide === 'E' ? source.x + source.width : source.x, y: source.y + source.height * t }
-  return { x: source.x + source.width * t, y: f.sourceSide === 'S' ? source.y + source.height : source.y }
+  // Spread across the box, then seated on the outline the shape paints there;
+  // a symbol narrower than its box emits from its own port where it ends.
+  const profile = shapeRoutingProfile(source)
+  const cross = f.isHorizontal ? source.y + source.height * t : source.x + source.width * t
+  return pointOnRoutingBoundary(profile.boundary, f.sourceSide, cross) ?? { ...profile.sides[f.sourceSide].preferred }
 }
 
 export function targetFlowPort(target: PositionedNode, direction: Direction): Point {
