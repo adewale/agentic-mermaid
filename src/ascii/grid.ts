@@ -3,8 +3,8 @@ import { OccupancyMap } from './occupancy.ts'
 // ASCII renderer — grid-based layout
 //
 // Ported from AlexanderGrooff/mermaid-ascii cmd/graph.go + cmd/mapping_node.go.
-// Places nodes on a logical grid, computes column/row sizes,
-// converts grid coordinates to character-level drawing coordinates,
+// Places nodes on a logical grid, computes column/row sizes (which
+// grid-coordinates.ts converts to character-level drawing coordinates),
 // and handles subgraph bounding boxes.
 // ============================================================================
 
@@ -17,52 +17,13 @@ import { determinePath, determineLabelLine } from './edge-routing.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { analyzeEdgeBundles, processBundles } from './edge-bundling.ts'
 import { drawBox } from './draw.ts'
+import { gridToDrawingCoord } from './grid-coordinates.ts'
+import { getNodeSubgraph, getEffectiveDirection, isAncestorOrSelf } from './subgraph-membership.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
 import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
 import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
-
-// ============================================================================
-// Grid coordinate → drawing coordinate conversion
-// ============================================================================
-
-/**
- * Convert a grid coordinate to a drawing (character) coordinate.
- * Sums column widths up to the target column, and row heights up to the target row,
- * then centers within the cell.
- */
-export function gridToDrawingCoord(
-  graph: AsciiGraph,
-  c: GridCoord,
-  dir?: Direction,
-): DrawingCoord {
-  const target: GridCoord = dir
-    ? { x: c.x + dir.x, y: c.y + dir.y }
-    : c
-
-  let x = 0
-  for (let col = 0; col < target.x; col++) {
-    x += graph.columnWidth.get(col) ?? 0
-  }
-
-  let y = 0
-  for (let row = 0; row < target.y; row++) {
-    y += graph.rowHeight.get(row) ?? 0
-  }
-
-  const colW = graph.columnWidth.get(target.x) ?? 0
-  const rowH = graph.rowHeight.get(target.y) ?? 0
-  return {
-    x: x + Math.floor(colW / 2) + graph.offsetX,
-    y: y + Math.floor(rowH / 2) + graph.offsetY,
-  }
-}
-
-/** Convert a path of grid coords to drawing coords. */
-export function lineToDrawing(graph: AsciiGraph, line: GridCoord[]): DrawingCoord[] {
-  return line.map(c => gridToDrawingCoord(graph, c))
-}
 
 // ============================================================================
 // Node placement on the grid
@@ -204,47 +165,6 @@ export function increaseGridSizeForPath(graph: AsciiGraph, path: GridCoord[]): v
 
 function isNodeInAnySubgraph(graph: AsciiGraph, node: AsciiNode): boolean {
   return graph.subgraphs.some(sg => sg.nodes.includes(node))
-}
-
-/**
- * Get the innermost subgraph that directly contains this node.
- * Returns null if node is not in any subgraph.
- */
-export function getNodeSubgraph(graph: AsciiGraph, node: AsciiNode): AsciiSubgraph | null {
-  // Find the innermost (most deeply nested) subgraph containing the node
-  let innermost: AsciiSubgraph | null = null
-  for (const sg of graph.subgraphs) {
-    if (sg.nodes.includes(node)) {
-      // Check if this subgraph is deeper (more nested) than current innermost
-      if (!innermost || isAncestorOrSelf(innermost, sg)) {
-        innermost = sg
-      }
-    }
-  }
-  return innermost
-}
-
-/** Check if `candidate` is the same as or an ancestor of `target`. */
-function isAncestorOrSelf(candidate: AsciiSubgraph, target: AsciiSubgraph): boolean {
-  let current: AsciiSubgraph | null = target
-  while (current !== null) {
-    if (current === candidate) return true
-    current = current.parent
-  }
-  return false
-}
-
-/**
- * Get the effective direction for a node's layout.
- * Returns the subgraph's direction override if the node is in a subgraph with one,
- * otherwise returns the graph-level direction.
- */
-export function getEffectiveDirection(graph: AsciiGraph, node: AsciiNode): 'LR' | 'TD' {
-  const sg = getNodeSubgraph(graph, node)
-  if (sg?.direction) {
-    return sg.direction
-  }
-  return graph.config.graphDirection
 }
 
 /**

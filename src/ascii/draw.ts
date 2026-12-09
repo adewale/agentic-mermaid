@@ -18,7 +18,7 @@ import {
 import { mkCanvas, copyCanvas, getCanvasSize, drawText } from './canvas.ts'
 import type { CharRole } from './types.ts'
 import { determineDirection, dirEquals } from './edge-routing.ts'
-import { gridToDrawingCoord, lineToDrawing } from './grid.ts'
+import { gridToDrawingCoord, lineToDrawing } from './grid-coordinates.ts'
 import { splitLines } from './multiline-utils.ts'
 import { visualWidth } from './width.ts'
 import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'

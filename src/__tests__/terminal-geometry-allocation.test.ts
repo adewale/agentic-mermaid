@@ -10,7 +10,7 @@ import { allocateTerminalRoute, paintTerminalRoute } from '../ascii/terminal-rou
 import { reserveGraphEdgeCapacity } from '../ascii/graph-capacity.ts'
 import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { parseMermaid } from '../parser.ts'
-import { gridToDrawingCoord } from '../ascii/grid.ts'
+import { gridToDrawingCoord } from '../ascii/grid-coordinates.ts'
 import { drawBox } from '../ascii/draw.ts'
 import { rectangleFromEdges } from '../shared/rectangle.ts'
 
