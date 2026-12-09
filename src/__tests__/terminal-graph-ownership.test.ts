@@ -369,6 +369,34 @@ for (const useAscii of [false, true]) {
   })
 }
 
+/** Nodes with an undrawn face and the faces they draw on the page per
+ * direction. A BT drawing reflects border strokes, so a rectangle's authored
+ * top border lands on its bottom; cue marks (braces) move with the node. */
+const openFacedNodes: Array<[string, string, Record<string, string>]> = [
+  ...Object.entries(openSides).map(([name, sides]) => [name, v11Shape(name, 'Doc'), { TD: sides, BT: sides, LR: sides, RL: sides }] as [string, string, Record<string, string>]),
+  ['borders:lt', 'A[|borders:lt|Doc]', { TD: 'LT', BT: 'LB', LR: 'LT', RL: 'LT' }],
+]
+for (const useAscii of [false, true]) {
+  test.each(openFacedNodes)(`an edge leaves an undrawn face of %s on a plain line and a drawn face on a junction (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node, drawnBy) => {
+    const seen = { open: 0, drawn: 0 }
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+      const source = [`flowchart ${direction}`, node, 'S[S] --> A', 'A --> T[T]', 'A --> U[U]', 'U --> A', 'R[R] --> T', 'A --> V[V]', 'V --> S'].join('\n')
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }))!
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A' && item.end === 'start')) {
+        const face = port.side!
+        const vertical = face === 'T' || face === 'B'
+        const drawn = drawnBy[direction]!.includes(face)
+        const expected = !drawn ? (vertical ? (useAscii ? '|' : '│') : useAscii ? '-' : '─')
+          : useAscii ? (vertical ? '-' : '|') : { T: '┴', B: '┬', L: '┤', R: '├' }[face]
+        expect(doc.get(port.x, port.y), `${name} ${direction} ${drawn ? 'drawn' : 'open'} ${face} face`).toBe(expected)
+        seen[drawn ? 'drawn' : 'open']++
+      }
+    }
+    expect(seen.open, `${name} leaves through an open face`).toBeGreaterThan(0)
+    if (Object.values(drawnBy).some(Boolean)) expect(seen.drawn, `${name} leaves through a drawn face`).toBeGreaterThan(0)
+  })
+}
+
 /** The terminal database: rounded ends with a full rim directly inside the
  * top and bottom borders, its label between the rims, and every link
  * attached on the border away from the rims. */

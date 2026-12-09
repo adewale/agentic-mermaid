@@ -130,6 +130,11 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
   return drawBoxWithGridDimensions(node, graph)
 }
 
+/** The faces (`l`, `r`, `t`, `b`) a node's border strokes: its cue's sides, or a rectangle's `borders`. */
+function drawnSides(node: AsciiNode): string {
+  return terminalShapeCue(node.shape, node.semanticShape).sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
+}
+
 /**
  * Draw a box shape using grid-determined dimensions.
  * This ensures consistent sizing when multiple nodes share a column,
@@ -169,7 +174,7 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   // State-end uses double border to differentiate from state-start
   const isDoubleBox = node.shape === 'state-end'
   const border = { ascii: useAscii, role: 'border' as const, style: isDoubleBox ? 'double' as const : 'solid' as const }
-  const sides = cue.sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
+  const sides = drawnSides(node)
   for (let x = from.x + 1; x < to.x; x++) {
     if (sides.includes('t')) box.stroke(x, from.y, 10, border)
     if (sides.includes('b')) box.stroke(x, to.y, 10, border)
@@ -488,7 +493,7 @@ export function drawArrow(
     if (poly.length < 2) return Array.from({ length: 5 }, () => copyCanvas(graph.canvas)) as [Canvas, Canvas, Canvas, Canvas, Canvas]
     recordGraphPorts(graph, edge, poly[0]!, poly.at(-1)!)
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
-    const start = drawBoxStart(graph, edge.startDir, poly[0]!)
+    const start = drawBoxStart(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style)
     const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, lines.at(-1)!, directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
     const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [poly[0]!], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
@@ -529,7 +534,7 @@ export function drawArrow(
   const isStatePseudo = edge.from.shape === 'state-start' || edge.from.shape === 'state-end'
   const boxStartCanvas = isStatePseudo
     ? copyCanvas(graph.canvas)
-    : drawBoxStart(graph, edge.startDir, startPoint)
+    : drawBoxStart(graph, edge.startDir, startPoint, edge.from, edge.style)
 
   // Draw end marker only if hasArrowEnd is true (default behavior)
   let arrowHeadEndCanvas: Canvas
@@ -657,7 +662,7 @@ function drawContainerEdge(
     arrowHeadStartCanvas.marker(first.x, first.y, graphMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
   }
 
-  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!)
+  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style)
   return [pathCanvas, sourceJunction, arrowHeadEndCanvas, arrowHeadStartCanvas, cornersCanvas]
 }
 
@@ -855,23 +860,35 @@ function drawDrawingCorners(graph: AsciiGraph, poly: DrawingCoord[]): Canvas {
 
 /**
  * Draw the junction character where an edge exits the source node's box.
- * Only applies to Unicode mode (ASCII mode just uses the line characters).
+ * The junction applies only to Unicode mode (ASCII mode keeps the border glyph).
  * Skips drawing for state pseudo-states which have their own visual borders.
+ * A face the source draws no stroke on (an open brace side, a text block,
+ * a rectangle's omitted border) has nothing to join, so the edge's first
+ * cell there is the route's own plain line in both modes.
  */
 function drawBoxStart(
   graph: AsciiGraph,
   startDir: Direction,
   startPoint: DrawingCoord,
+  source?: AsciiNode,
+  style: AsciiEdgeStyle = 'solid',
 ): Canvas {
   const canvas = copyCanvas(graph.canvas)
-  if (graph.config.useAscii) return canvas
-
   const outgoing = directionMask(startDir)
+  if (!outgoing || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
 
-
-  if (outgoing) canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
+  canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
 
   return canvas
+}
+
+/** Stroke the route's plain line on the source's face cell when that face is undrawn; reports whether it did. */
+function drawOpenFaceStart(graph: AsciiGraph, canvas: Canvas, startDir: Direction, startPoint: DrawingCoord, source: AsciiNode, style: AsciiEdgeStyle): boolean {
+  const outgoing = directionMask(startDir)
+  const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[outgoing]
+  if (!face || drawnSides(source).includes(face)) return false
+  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: style === 'thick' ? 'heavy' : style === 'dotted' ? 'dotted' : 'solid' })
+  return true
 }
 
 function graphMarker(marker: EdgeMarker | undefined, direction: TerminalSide, ascii: boolean): TerminalMarker {
@@ -1117,8 +1134,6 @@ function drawBundledEdgeSegment(
     return [empty, empty, empty, empty, empty]
   }
 
-  const useAscii = graph.config.useAscii
-
   // Convert grid coords to drawing coords
   // For fan-in: first point is at source node border (use attachment point)
   // For fan-out: last point is at target node border (use attachment point)
@@ -1140,17 +1155,9 @@ function drawBundledEdgeSegment(
   // Draw box start connector (for fan-in, from source node)
   // The connector is placed at the first point coordinate (box border position)
   // since we use offsets 1,-1 for drawLine, the line starts one step past this point
-  const boxStartCanvas = copyCanvas(graph.canvas)
-  if (bundle.type === 'fan-in' && edge.pathToJunction.length >= 2) {
-    const firstPoint = drawingPath[0]!
-    const dir = determineDirection(drawingPath[0]!, drawingPath[1]!)
-
-    if (!useAscii) {
-      const outgoing = directionMask(dir)
-
-      if (outgoing) boxStartCanvas.stroke(firstPoint.x, firstPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
-    }
-  }
+  const boxStartCanvas = bundle.type === 'fan-in' && edge.pathToJunction.length >= 2
+    ? drawBoxStart(graph, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, edge.from, edge.style)
+    : copyCanvas(graph.canvas)
 
   return [pathCanvas, boxStartCanvas, empty, empty, cornersCanvas]
 }
@@ -1183,6 +1190,7 @@ function drawBundleSharedPath(graph: AsciiGraph, bundle: EdgeBundle, protectedCe
   }), protectedCells)
 
   const [pathCanvas] = drawDrawingPath(graph, drawingPath, style)
+  if (bundle.type === 'fan-out' && drawingPath.length >= 2) drawOpenFaceStart(graph, pathCanvas, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, bundle.sharedNode, style)
   return [pathCanvas, drawDrawingCorners(graph, drawingPath)]
 }
 
