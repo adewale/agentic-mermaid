@@ -412,6 +412,7 @@ function renderActorLegend<T>(marks: DrawingFactory<T>, actors: PositionedJourne
         role: 'actor',
         geometry: { kind: 'circle', cx: actor.x, cy: actor.y, r: JY.legendDotRadius },
         paint: { fill: actorFill(actor.colorIndex, paints), stroke: 'var(--bg)', strokeWidth: '1' },
+        solidFill: true,
         channels: { category: actor.category },
         attributes: { className: `journey-actor-dot ${actorClass(actor.colorIndex, paints)}`, data: { actor: actor.category } },
       }),
@@ -652,6 +653,7 @@ function renderActorDot<T>(marks: DrawingFactory<T>, dot: PositionedJourneyActor
     role: 'actor',
     geometry: { kind: 'circle', cx: dot.x, cy: dot.y, r: dot.r },
     paint: { fill: actorFill(dot.colorIndex, paints), stroke: 'var(--bg)', strokeWidth: '1' },
+    solidFill: true,
     channels: { category: dot.label },
     attributes: { className: `journey-actor-dot ${actorClass(dot.colorIndex, paints)}`, data: { actor: dot.label } },
   })

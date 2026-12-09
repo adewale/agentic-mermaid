@@ -153,6 +153,10 @@ export interface ShapeMark extends SceneNodeBase {
   /** Internal fill-only piece of an outlined surface. Sketch fill policies still
    * apply to its default surface color after the outline is separated. */
   surfaceFragment?: boolean
+  /** The mark means by being filled (a start dot, a fork bar, an actor dot),
+   *  so every look paints each filled piece solid in its own color; a look may
+   *  still sketch the outline. */
+  solidFill?: boolean
 }
 
 export interface ScenePoint {

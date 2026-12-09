@@ -411,6 +411,7 @@ function lowerPeriod<T>(
       role: 'period',
       geometry: { kind: 'circle', cx: period.markerX, cy: period.markerY, r: TL.markerInnerRadius },
       paint: paints.markerCore,
+      solidFill: true,
       attributes: { className: 'timeline-marker-core' },
     }),
   })

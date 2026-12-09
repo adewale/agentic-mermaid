@@ -89,6 +89,7 @@ export function shape(fields: {
   paint: MarkPaint
   conditionalPaint?: MarkPaint
   surfaceFragment?: boolean
+  solidFill?: boolean
   channels?: SemanticChannels
   transform?: SceneTransform
   attributes?: MarkAttributes
@@ -115,6 +116,7 @@ export function shape(fields: {
     ...(fields.childPaints ? { childPaints: fields.childPaints } : {}),
     ...(fields.conditionalPaint ? { conditionalPaint: fields.conditionalPaint } : {}),
     ...(fields.surfaceFragment !== undefined ? { surfaceFragment: fields.surfaceFragment } : {}),
+    ...(fields.solidFill ? { solidFill: true } : {}),
     ...(fields.channels ? { channels: fields.channels } : {}),
     ...(fields.transform ? { transform: fields.transform } : {}),
     ...(fields.attributes ? { attributes: fields.attributes } : {}),

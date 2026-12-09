@@ -24,7 +24,8 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 // connector's backend-private serialization. A shape child with
 // stroke="none" — or an author-suppressed stroke-width of 0 — never grows a
 // synthesized outline, and fills keep their semantic colors (gantt status,
-// pie slices) unless the style's fill policy redraws them.
+// pie slices) unless the style's fill policy redraws them. A solid mark
+// (ShapeMark.solidFill) keeps its filled pieces crisp in every look.
 // ============================================================================
 
 import { RoughGenerator } from 'roughjs/bin/generator'
@@ -418,6 +419,17 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
     const dash = attrOrPaint(el.attrs.get('stroke-dasharray'), node.paint.strokeDasharray)
     const hasStroke = stroke !== undefined && stroke !== 'none' && widthRatio > 0
     const hasFill = fill !== undefined && fill !== 'none'
+    // A solid mark (a start dot, a fork bar, an actor dot) means by being
+    // filled: hachure strokes or a glaze read as a different mark, and a
+    // sketched outline, wide and wobbling on a mark this small, eats into it
+    // (a page-colored separation ring most of all). Its filled pieces are
+    // drawn as the crisp element in every look. A piece painted with the
+    // default surface (a framed dot's ring) is not what such a mark means and
+    // is sketched as usual.
+    if (node.solidFill && hasFill && !isBoxFill(fill!)) {
+      out.push(crispElementOf(i))
+      continue
+    }
     // Fill policy: 'none' keeps boxes open (people write inside them);
     // semantic value fills (status colors, slice hues) are preserved either
     // solid-crisp (fill:'none' style keeps the region honest via the crisp
@@ -433,8 +445,8 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
       // into semantic color plates. Open-box looks still suppress the default
       // surface, while authored concrete colors retain their existing policy.
       if (node.surfaceFragment && hasFill && p.fill === 'none' && isBoxFill(fill!)) continue
-      // Stroke-less element (gantt bands, halo chips, state-start dots,
-      // width-0 borders): never synthesize an outline (Phase 0 lesson b).
+      // Stroke-less element (gantt bands, halo chips, width-0 borders): never
+      // synthesize an outline (Phase 0 lesson b).
       if (wantFill) {
         const sketchedFill = sketchGeometryVia(walk, geoms[i]!, seed, 'none', 0, wantFill, dash, undefined, opacity)
         if (sketchedFill) {
