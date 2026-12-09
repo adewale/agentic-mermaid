@@ -16,7 +16,9 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 // their authored markerUnits (including SVG's strokeWidth default). The
 // original connector
 // element is kept as an invisible carrier (stroke-opacity="0"), preserving
-// markers, class/data-* attributes, and hit geometry under the sketch.
+// class/data-* attributes and hit geometry under the sketch; its markers move
+// to an identity-free invisible twin painted after the sketch, so arrowheads
+// lie over their own line as in crisp.
 //
 // Shape paint truth still comes from the mark's owned-format element attributes
 // with semantic MarkPaint as the fallback for class-painted marks. Connector
@@ -544,9 +546,9 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
     }
   }
   if (!sketched) return serialized
-  // Keep the original element as an invisible carrier: markers, class/data-*
-  // attributes, and hit geometry survive (stroke-opacity 0 hides the crisp
-  // stroke while markers still render at full opacity from markerUnits defs).
+  // Keep the original element as an invisible carrier: class/data-*
+  // attributes and hit geometry survive (stroke-opacity 0 hides the crisp
+  // stroke).
   const hidden = serialized.replace(
     /\sstroke-opacity=(?:"[^"]*"|'[^']*')/,
     ' stroke-opacity="0"',
@@ -554,7 +556,32 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
   const carrier = hidden === serialized
     ? injectAttrs(serialized, node.route.geometry.kind, 'stroke-opacity="0"')
     : hidden
-  return `${carrier}\n${transformedStyledGeometry(sketched, node.transform)}`
+  const visible = transformedStyledGeometry(sketched, node.transform)
+  // An arrowhead is painted over its own line, as crisp paints a marker after
+  // its stroke: the carrier gives its markers to an invisible twin drawn
+  // after the sketch. The twin repeats only what places the markers
+  // (geometry, transform and stroke width, for markerUnits), carries no
+  // identity and takes no pointer events, so the carrier stays the
+  // connector's one semantic element.
+  const opening = carrier.match(/^<[^>]*>/)?.[0] ?? ''
+  if (!MARKER_ATTRIBUTE.test(opening)) return `${carrier}\n${visible}`
+  return `${carrier.replace(opening, opening.replace(MARKER_ATTRIBUTES, ''))}\n${visible}\n${markerTwin(opening, node.stroke.width)}`
+}
+
+const MARKER_ATTRIBUTE = /\smarker-(?:start|mid|end)=(?:"[^"]*"|'[^']*')/
+const MARKER_ATTRIBUTES = new RegExp(MARKER_ATTRIBUTE.source, 'g')
+/** The attributes a connector's twin keeps from its carrier. */
+const MARKER_TWIN_ATTRIBUTES = new Set(['d', 'points', 'x1', 'y1', 'x2', 'y2', 'transform', 'stroke', 'stroke-width', 'vector-effect', 'marker-start', 'marker-mid', 'marker-end'])
+
+/** An invisible copy of a connector carrier's opening tag that draws only its markers. */
+function markerTwin(opening: string, strokeWidth: string | number | undefined): string {
+  const tag = opening.match(/^<([\w-]+)/)![1]!
+  const kept = [...opening.matchAll(/\s([\w:-]+)=("[^"]*"|'[^']*')/g)]
+    .filter(([, name]) => MARKER_TWIN_ATTRIBUTES.has(name!))
+    .map(([, name, value]) => ` ${name}=${value}`)
+  // A class-painted carrier's width comes from its class: give it explicitly.
+  if (strokeWidth !== undefined && !kept.some(attribute => attribute.startsWith(' stroke-width='))) kept.push(` stroke-width="${strokeWidth}"`)
+  return `<${tag}${kept.join('')} fill="none" stroke-opacity="0" pointer-events="none" />`
 }
 
 // Cartographic halo: knock the text out to the page so glyphs never sit

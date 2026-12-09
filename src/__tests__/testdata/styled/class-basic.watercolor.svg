@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="360" height="317.8" viewBox="0 0 360 317.8" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-1etcdc605wx9zg">
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="317.8" viewBox="0 0 360 317.8" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-1dvp5zi0u4zmn8">
 <style>
-  svg.am-1etcdc605wx9zg { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  .am-1etcdc605wx9zg .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
-  svg.am-1etcdc605wx9zg {
+  svg.am-1dvp5zi0u4zmn8 { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  .am-1dvp5zi0u4zmn8 .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
+  svg.am-1dvp5zi0u4zmn8 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #31302c;
     --_text-sec:      #5e5d58;
@@ -36,10 +36,12 @@
     <circle cx="7" cy="7" r="5" fill="#fdfbf6" stroke="#7a6a52" stroke-width="1.5" />
   </marker>
 </defs>
-<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="160,148.9 160,167.9 100,167.9 100,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Dog#0" data-role="relationship" data-from="Animal" data-to="Dog" role="graphics-symbol" aria-roledescription="relation" aria-label="Dog to Animal" />
+<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="160,148.9 160,167.9 100,167.9 100,208.9" fill="none" stroke="#4d4a44" stroke-width="1" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Dog#0" data-role="relationship" data-from="Animal" data-to="Dog" role="graphics-symbol" aria-roledescription="relation" aria-label="Dog to Animal" />
 <path d="M161.18 149.84 C161.54 155.88, 161.08 163.9, 160.6 168.97 M159.62 168.71 C146.04 168.09, 127.25 169.13, 99.23 167 M98.29 169.52 C101.02 181.3, 101.15 196.15, 98.79 209.46" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
-<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="200,148.9 200,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Cat#0" data-role="relationship" data-from="Animal" data-to="Cat" role="graphics-symbol" aria-roledescription="relation" aria-label="Cat to Animal" />
+<polyline points="160,148.9 160,167.9 100,167.9 100,208.9" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" fill="none" stroke-opacity="0" pointer-events="none" />
+<polyline stroke-opacity="0" class="class-relationship" data-type="inheritance" data-relation-type="inheritance" data-marker-at="from" points="200,148.9 200,167.9 260,167.9 260,208.9" fill="none" stroke="#4d4a44" stroke-width="1" data-relationship="inheritance" data-direction="reverse" data-id="rel:Animal-&gt;Cat#0" data-role="relationship" data-from="Animal" data-to="Cat" role="graphics-symbol" aria-roledescription="relation" aria-label="Cat to Animal" />
 <path d="M198.42 150.01 C199.48 156.53, 200.07 162.77, 198.48 167.7 M198.28 166.1 C215.76 168.08, 228.09 169.06, 261.02 167.18 M260.57 167.08 C259.23 176.2, 260 185.86, 258.89 209.26" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<polyline points="200,148.9 200,167.9 260,167.9 260,208.9" stroke="#4d4a44" stroke-width="1" marker-start="url(#cls-inherit)" fill="none" stroke-opacity="0" pointer-events="none" />
 <g class="class-node" data-id="Animal" data-label="Animal" data-role="class-box">
   <path d="M120.301,38.52 L239.928,41.27 L240.69,148.181 L121.205,149.355 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" data-id="class:Animal:box" data-role="class-box" />
   <path d="M120.301,38.52 L239.928,41.27 L240.69,148.181 L121.205,149.355 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />

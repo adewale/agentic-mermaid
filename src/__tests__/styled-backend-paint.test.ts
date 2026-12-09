@@ -439,6 +439,42 @@ describe('lines hidden behind markers', () => {
   })
 })
 
+// A connector's arrowhead is painted over its own line in every look, as in
+// crisp: a sketched line must not cross its own head. Measured as drawn, on an
+// edge whose line (blue) and head (red) colours differ: where the head alone,
+// placed on the connector's route, fully covers a pixel, the drawn pixel is the
+// head's red. The tip meets the target's outline, which is rightly painted over
+// it, so a band (the outline's sketch wobble) around the target is left out.
+describe('arrowheads over their own line', () => {
+  const SCALE = 4, WOBBLE = 3
+  const source = 'flowchart LR\n  a --> b'
+  test.each(LOOKS)('the arrowhead lies over its line in the %s look', async look => {
+    const options = { embedFontImport: false, line: '#0000ff', accent: '#ff0000', ...(look === 'crisp' ? {} : { style: look }) }
+    const { scene } = familyScene('flowchart', source, options)
+    let target: ShapeMark | undefined
+    visitSceneNodes(scene.parts, node => { if (!target && node.kind === 'shape' && node.id === 'node-shape:b') target = node })
+    expect(target?.transform).toBeUndefined()
+    const band = grownBounds(target!.geometry, WOBBLE)
+    const svg = renderMermaidSVG(source, options)
+    // The connector's authored route, and the marker it ends in.
+    const route = svg.match(/<(?:polyline|path|line)\b[^>]*\sdata-from="a"[^>]*\sdata-to="b"[^>]*\/>/)![0]
+    const marker = svg.slice(svg.indexOf('</defs>')).match(/\smarker-end="url\(#([^)"]+)\)"/)![1]!
+    const head = svg.match(new RegExp(`<marker id="${marker}"[\\s\\S]*?</marker>`))![0].match(/\sfill="(#[0-9a-f]{6})"/)![1]!
+    const ink = [1, 3, 5].map(at => parseInt(head.slice(at, at + 2), 16))
+    const alone = route.replace(/\s(?:stroke-opacity|marker-(?:start|mid|end))="[^"]*"/g, '').replace(/\s*\/>$/, ` stroke-opacity="0" marker-end="url(#${marker})" />`)
+    const probe = `${svg.slice(0, svg.indexOf('</defs>') + '</defs>'.length)}${alone}<rect x="${band.x}" y="${band.y}" width="${band.width}" height="${band.height}" fill="#fff" /></svg>`
+    const drawn = (await canvasOf(svg, SCALE)).pixels, headOnly = (await rasterCanvas(probe, SCALE)).pixels
+    let probed = 0, shown = 0
+    for (let p = 0; p < headOnly.length; p += 4) {
+      if (!ink.every((channel, k) => Math.abs(headOnly[p + k]! - channel) <= 8)) continue
+      probed++
+      if (!ink.every((channel, k) => Math.abs(drawn[p + k]! - channel) <= 48)) shown++
+    }
+    expect(probed).toBeGreaterThan(0)
+    expect({ shown, probed }).toEqual({ shown: 0, probed })
+  })
+})
+
 // A look that sketches strokes (its descriptor asks for jittered or freehand
 // strokes) redraws every mindmap node's outline, whatever its shape, as it
 // does a flowchart node's: the crisp outline element may remain only as an
