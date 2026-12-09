@@ -231,7 +231,7 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
     [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'edge#0:A->B': [['─', '│'], ['-', '|']] }],
   ] as const) {
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
-    expect(result.receipt.layoutCertification.status, source).toBe('passed')
+    expect(result.receipt.layoutCertification?.status, source).toBe('passed')
     const doc = terminalDocumentOf(result)!, regions = doc.regions()
     const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
     const connector = regions.find(region => region.kind === 'edge' && (region.to === note.id || region.from === note.id))!
@@ -239,11 +239,11 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
     const straight = (id: string) => [...doc.entries()].flatMap(([, , cell]) => cell.stroke && (cell.stroke.mask === 5 || cell.stroke.mask === 10) && cell.owners.some(owner => owner.kind === 'edge' && owner.id === id) ? [cell.glyph] : [])
     const glyphs = straight(connector.id)
     expect(glyphs.length, source).toBeGreaterThan(0)
-    for (const glyph of glyphs) expect(NOTE_CONNECTOR_GLYPHS[useAscii ? 1 : 0], source).toContain(glyph)
+    for (const glyph of glyphs) expect(NOTE_CONNECTOR_GLYPHS[useAscii ? 1 : 0] as readonly string[], source).toContain(glyph)
     for (const [id, allowed] of Object.entries(relationships)) {
       const owned = straight(id)
       expect(owned.length, id).toBeGreaterThan(0)
-      for (const glyph of owned) expect(allowed[useAscii ? 1 : 0], `${source}\n${id}`).toContain(glyph)
+      for (const glyph of owned) expect(allowed[useAscii ? 1 : 0] as readonly string[], `${source}\n${id}`).toContain(glyph)
     }
   }
 })
@@ -457,7 +457,7 @@ describe.each([false, true])('Sequence central connections keep their heads (ASC
     const lines = placements.flatMap(([before, after]) => pairs.map(([from, to]) => `${from}${before}${arrow}${after}${to}: m`))
     const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nparticipant A\nparticipant B\n${lines.join('\n')}`, { useAscii, colorMode: 'none' })
     const doc = terminalDocumentOf(result)!
-    expect(result.receipt.layoutCertification.status).toBe('passed')
+    expect(result.receipt.layoutCertification?.status).toBe('passed')
     let index = 0
     for (const [before, after] of placements) for (const [from, to] of pairs) {
       const id = `message:${index++}`
