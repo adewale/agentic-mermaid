@@ -15,6 +15,7 @@ import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
 import { measureLabelConflicts } from '../label-conflicts.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { runsAlongOwnBorder } from '../own-border-runs.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
@@ -590,6 +591,12 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       const end = oriented[0]!
       const profile = shapeRoutingProfile(node), ports = profile.sides
       const own = nearestSide(node, end)
+      // An end that is only too steep (it meets the outline outward, past
+      // the arrival angle) is the arrival rule's to move, onto a seat that
+      // adds nothing the rubric counts. An end from inside, along the border
+      // or off the outline keeps the original repair: its own point re-entered
+      // square, else the first cardinal port in order that works.
+      const steepOnly = isOutwardShapeApproach(node, end, oriented[1]!, PORT_TOLERANCE) === true
       const candidates: Array<{ port: Point; side: keyof typeof normals }> = [{ port: end, side: own }]
       for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
         const port = ports[side].preferred
@@ -599,7 +606,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       // a face, where an end still meets the outline within the approach
       // rule, nearest the end first.
       const spread: typeof candidates = []
-      for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
+      if (steepOnly) for (const side of [own, 'N', 'S', 'E', 'W'] as const) {
         const port = ports[side].preferred, across: 'x' | 'y' = side === 'N' || side === 'S' ? 'x' : 'y'
         for (let step = 1; step <= 4; step++) for (const sign of [-1, 1]) {
           const seat = pointOnRoutingBoundary(profile.boundary, side, port[across] + sign * step * ARRIVAL_SLOT_PITCH)
@@ -623,26 +630,22 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
         })
       })
       const crossingsOf = (route: Point[]): number => countEdgeCrossings(edges.map(other => other === edge ? { ...other, points: route } : other), new Set([edges.indexOf(edge)]))
-      // A seat is kept only when the rubric finds nothing new against it: no
-      // added crossing, no shared or touching run with another route, no run
-      // under a group's title, and no other caption newly met by the route.
-      // An end that is only too steep (it meets the outline outward, past
-      // the arrival angle) is moved only onto such a seat; an end from
-      // inside, along the border or off the outline is repaired as before.
-      const steepOnly = isOutwardShapeApproach(node, end, oriented[1]!, PORT_TOLERANCE) === true
+      // A too-steep end's seat is kept only when the rubric finds nothing new
+      // against it: no added crossing, no shared or touching run with another
+      // route, no run under a group's title, and no other caption newly met.
       const contactsOf = (route: Point[]) => routeContactFindings(edges, edge, route, nodes, groups, style)
       const before = steepOnly ? contactsOf(points) : undefined, crossingsBefore = before ? crossingsOf(points) : 0
       const others = new Set([start ? edge.target : edge.source])
       let repaired: Point[] | undefined
       // The end's own point re-entered square is kept whenever it works;
-      // otherwise every seat is tried and the route with the fewest crossings
-      // wins, a cardinal port before a spread seat.
+      // otherwise a too-steep end tries every seat and the route with the
+      // fewest crossings wins, a cardinal port before a spread seat.
       let best: { route: Point[]; crossings: number; length: number } | undefined
       const cardinal = candidates.length - spread.length
       const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
       for (const [index, { port, side }] of candidates.entries()) {
-        if (index === 1 && best) break
-        if (!landsApart(port)) continue
+        if (best && (index === 1 || !steepOnly)) break
+        if (steepOnly && !landsApart(port)) continue
         const normal = normals[side], along: 'x' | 'y' = normal.x === 0 ? 'y' : 'x', cross: 'x' | 'y' = along === 'x' ? 'y' : 'x'
         const sign = normal[along]
         tailSearch: for (let j = 1; j < oriented.length; j++) {
@@ -662,6 +665,9 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
             if (!simpleOrthogonal(route) || !routeClearOfNodes(tail.slice(1), nodes, others)) continue
             if (nodes.some(other => other.id !== edge.source && other.id !== edge.target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, other)))) continue
             if (!routeClearsTitleBands(route, groups)) continue
+            // No seat may run the route along its own ends' borders or wrap
+            // it round its own card (the audit's edge-along-own-border).
+            if (runsAlongOwnBorder(route, source, target)) continue
             if (invalidEndpointApproaches({ ...edge, points: route }, source, target) >= invalid) continue
             // A tail ending at the far endpoint re-draws its arrival too: that
             // arrival must then meet the approach rule, never trade one bad

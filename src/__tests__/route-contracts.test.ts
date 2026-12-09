@@ -29,7 +29,8 @@ import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
-import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
@@ -57,6 +58,27 @@ describe('outward exact endpoint approaches', () => {
     expect(countOpposingRouteOverlaps(positioned.edges)).toBe(0)
     expect(verifyMermaid(source).ok).toBe(true)
     expect(renderMermaidSVG(source)).toContain('<svg')
+  })
+  // pele-110 in the chalkboard look reaches the endpoint repair with A --> B
+  // leaving from beside A, off its outline. Only a too-steep end may take the
+  // arrival rule's extra seats; this one keeps the original repair (A's own
+  // bottom port), and no seat may wrap the route round A along its border.
+  it.each([
+    { name: 'beside its siblings A --> C and A --> E', siblings: ['C', 'E'] },
+    { name: 'beside its sibling A --> C', siblings: ['C'] },
+  ] as Array<{ name: string; siblings: string[] }>)('repairs an off-outline unmarked end at its own port first, $name', ({ siblings }) => {
+    const card = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 61.92, height: 44.8 })
+    const link = (target: string, points: number[][]): PositionedEdge => ({ source: 'A', target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+    const nodes = [card('A', 119.6, 40), card('B', 84.96, 132.8), card('C', 40, 230.525), card('E', 129.92, 389.3)].filter(node => node.id < 'C' || siblings.includes(node.id))
+    const edges = [
+      link('B', [[115.92, 84.8], [115.92, 132.8]]),
+      link('C', [[150.56, 84.8], [150.56, 96.8], [70.96, 96.8], [70.96, 230.525]]),
+      link('E', [[166.04, 84.8], [166.04, 113.725], [228.34, 113.725], [228.34, 370.225], [176.36, 370.225], [176.36, 389.3]]),
+    ].filter(edge => edge.target === 'B' || siblings.includes(edge.target))
+    repairInwardEndpointApproaches(nodes, edges, [])
+    const route = edges[0]!.points
+    expect(route.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual([[150.56, 84.8], [150.56, 108.8], [115.92, 108.8], [115.92, 132.8]])
+    expect(runsAlongOwnBorder(route, nodes[0], nodes[1])).toBe(false)
   })
   const source = 'flowchart LR\nsubgraph S\nA\nend\nA o-- kept label --o B'
   const rotate = (point: Point, turns: number): Point => {
