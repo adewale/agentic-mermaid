@@ -174,6 +174,19 @@ Early --> Inside`)
     }
     expect(failures).toEqual([])
   })
+  test('associations merged onto one use case certify as a single arrowhead', () => {
+    // Two actors' associations meet the ellipse at one seat; the certifier
+    // proves the coincident arrowheads identical only when the marker states
+    // its whole paint.
+    for (const direction of ['LR', 'TD']) {
+      const source = `usecase-beta\ndirection ${direction}\nactor Sales\nactor Broker\nQ("Prepare quote")\nSales --> Q\nBroker --> Q`
+      const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(source)))
+      const [a, b] = chart.edges.map(edge => edge.points.at(-1)!)
+      expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeLessThan(1e-6)
+      const certification = (renderMermaidSVGWithReceipt(source).receipt as { layoutCertification?: { status: string; issues: unknown[] } }).layoutCertification
+      expect(certification).toMatchObject({ status: 'passed', issues: [] })
+    }
+  })
   test('actor ports meet owned ink and avoid captions for parallel, reciprocal and self links in every direction', () => {
     const disclosed = layoutUsecaseDiagram(parseUsecaseDiagram('usecase-beta\nactor A\nB\nA --> B'))
     expect(disclosed.actors.get('A')!.boundary).toMatchObject({ kind: 'none', reason: expect.any(String) })

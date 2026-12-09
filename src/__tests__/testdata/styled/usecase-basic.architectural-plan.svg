@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="785.9" height="198.8" viewBox="0 0 785.9 198.8" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" class="am-11jl2dg1tw3r58">
+<svg xmlns="http://www.w3.org/2000/svg" width="785.9" height="198.8" viewBox="0 0 785.9 198.8" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" class="am-0t7izv11h21jyj">
 <style>
-  svg.am-11jl2dg1tw3r58 { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-11jl2dg1tw3r58 {
+  svg.am-0t7izv11h21jyj { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-0t7izv11h21jyj {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #202a2f;
     --_text-sec:      #60727a;
@@ -19,10 +19,10 @@
 </style>
 <rect width="785.9" height="198.8" fill="#fbf7ea" data-backdrop="page" />
 <defs>  <marker id="usecase-arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="0 0, 8 3, 0 6" fill="#202a2f" />
+    <polygon points="0 0, 8 3, 0 6" fill="#202a2f" stroke="none" />
   </marker>
   <marker id="usecase-back-arrow" markerWidth="8" markerHeight="6" refX="0" refY="3" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="8 0, 0 3, 8 6" fill="#202a2f" />
+    <polygon points="8 0, 0 3, 8 6" fill="#202a2f" stroke="none" />
   </marker>
   <marker id="usecase-dependency" markerWidth="9" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
     <polygon points="0 0, 9 3.5, 0 7" fill="none" stroke="#202a2f" stroke-width="1" />
