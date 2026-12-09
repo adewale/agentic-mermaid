@@ -208,7 +208,7 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const bandRow = (y: number, band: TerminalBand) => {
     for (let x = from.x + 1; x < to.x; x++) {
       if (band === 'rim') box.stroke(x, y, 10, border)
-      else box.put(x, y, band === 'wave' ? '~' : x === from.x + inset.left ? (useAscii ? '+' : '┼') : useAscii ? '-' : '─', { role: 'border', kind: 'marker' })
+      else box.put(x, y, band === 'wave' ? '~' : x === from.x + inset.left ? (useAscii ? '+' : '┌') : useAscii ? '-' : '─', { role: 'border', kind: 'marker' })
     }
   }
   if (cue.bands?.top) bandRow(from.y + 1, cue.bands.top)
@@ -879,9 +879,12 @@ function drawBoxStart(
 ): Canvas {
   const canvas = copyCanvas(graph.canvas)
   const outgoing = directionMask(startDir)
-  if (!outgoing || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
+  // An invisible link draws nothing at either kind of face.
+  if (!outgoing || style === 'invisible' || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
 
-  canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
+  // A stack's doubled right side stays double where the edge leaves it.
+  const doubled = outgoing === 2 && source !== undefined && terminalShapeCue(source.shape, source.semanticShape).stacked
+  canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5), doubled ? { style: 'double' } : {})
 
   return canvas
 }
@@ -1200,7 +1203,7 @@ function drawBundleSharedPath(graph: AsciiGraph, bundle: EdgeBundle, protectedCe
   }), protectedCells)
 
   const [pathCanvas] = drawDrawingPath(graph, drawingPath, style)
-  if (bundle.type === 'fan-out' && drawingPath.length >= 2) drawOpenFaceStart(graph, pathCanvas, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, bundle.sharedNode, style)
+  if (bundle.type === 'fan-out' && style !== 'invisible' && drawingPath.length >= 2) drawOpenFaceStart(graph, pathCanvas, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, bundle.sharedNode, style)
   return [pathCanvas, drawDrawingCorners(graph, drawingPath)]
 }
 
@@ -1998,7 +2001,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     const members = trunks.get(edge.sharedTrunk) ?? []; members.push(edge); trunks.set(edge.sharedTrunk, members)
   }
   for (const junction of graph.trunkJunctions) {
-    const owners = (trunks.get(junction.trunk) ?? []).map(edgeOwner)
+    // Members share one style; an invisible trunk has no junction to draw.
+    const owners = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible').map(edgeOwner)
     if (!owners.length) continue
     const point = gridToDrawingCoord(graph, junction), drawing = document.blank()
     drawing.stroke(point.x, point.y, graph.config.graphDirection === 'LR' ? graph.config.reverseDirection ? 13 : 7 : 14, { ascii: graph.config.useAscii })

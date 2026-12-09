@@ -369,7 +369,7 @@ for (const useAscii of [false, true]) {
   })
 }
 
-/** Nodes with an undrawn face, the faces they draw on
+/** Nodes with an undrawn face or a doubled side, the faces they draw on
  * the page in every direction (a flipped graph keeps each node's own
  * drawing, authored borders included, upright, as the SVG draws it), and any
  * junction that differs from a plain tee. */
@@ -377,6 +377,8 @@ type FaceGlyphs = Partial<Record<'T' | 'R' | 'B' | 'L', string>>
 const facedNodes: Array<[string, string, string, FaceGlyphs]> = [
   ...Object.entries(openSides).map(([name, sides]) => [name, v11Shape(name, 'Doc'), sides, {}] as [string, string, string, FaceGlyphs]),
   ...['t', 'b', 'lt', 'rb'].map(borders => [`borders:${borders}`, `A[|borders:${borders}|Doc]`, borders.toUpperCase(), {}] as [string, string, string, FaceGlyphs]),
+  ['docs', v11Shape('docs', 'Doc'), 'TRBL', { R: '╟' }],
+  ['st-rect', v11Shape('st-rect', 'Doc'), 'TRBL', { R: '╟' }],
 ]
 for (const useAscii of [false, true]) {
   test.each(facedNodes)(`an edge leaves an undrawn face of %s on a plain line and a drawn face on a junction (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node, drawnFaces, tees) => {
@@ -431,6 +433,23 @@ for (const useAscii of [false, true]) {
         // The tightest box has no free row but its label's.
         if (boxBorderPadding === 0) expect(labelRows, `${name} ${port.side} port on the label row`).toContain(port.y)
       }
+    }
+  })
+
+  test(`a window pane's two rules meet in a corner, upright in TD and BT (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    for (const direction of ['TD', 'BT']) {
+      const doc = terminalDocumentOf(renderShape(direction, v11Shape('win-pane', 'Win'), useAscii))!
+      const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === 'A'))
+      const left = Math.min(...cells.map(([x]) => x)), top = Math.min(...cells.map(([, y]) => y))
+      expect(doc.get(left + 1, top + 1), direction).toBe(useAscii ? '+' : '┌')
+    }
+  })
+
+  test.each(['A[A]', v11Shape('brace-r', 'br')])(`an invisible fan-out from %s draws nothing (${useAscii ? 'ASCII' : 'Unicode'})`, node => {
+    for (const direction of ['LR', 'TD', 'BT']) {
+      const doc = terminalDocumentOf(renderShape(direction, [node, 'A ~~~ B[B]', 'A ~~~ C[C]', 'A ~~~ D[D]'].join('\n'), useAscii))!
+      const stray = [...doc.entries()].filter(([, , cell]) => cell.glyph.trim() && !cell.owners.every(owner => owner.kind === 'node'))
+      expect(stray.map(([x, y, cell]) => `${x},${y} ${cell.glyph}`), direction).toEqual([])
     }
   })
 }

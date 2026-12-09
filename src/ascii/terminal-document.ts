@@ -305,7 +305,7 @@ const strokePorts: Readonly<Record<string, number>> = {
   '╷': 4,
 }
 const portGlyph = new Map(Object.entries(strokePorts).map(([glyph, ports]) => [ports, glyph]))
-const styledPorts: Readonly<Record<string, number>> = { '┄': 10, '╌': 10, '┈': 10, '━': 10, '═': 10, '┆': 5, '┊': 5, '╎': 5, '┃': 5, '║': 5, '╔': 6, '╗': 12, '╚': 3, '╝': 9 }
+const styledPorts: Readonly<Record<string, number>> = { '┄': 10, '╌': 10, '┈': 10, '━': 10, '═': 10, '┆': 5, '┊': 5, '╎': 5, '┃': 5, '║': 5, '╔': 6, '╗': 12, '╚': 3, '╝': 9, '╟': 7, '╢': 13, '╤': 14, '╧': 11, '╬': 15 }
 const asciiPorts: Readonly<Record<string, number>> = { '-': 10, '=': 10, '.': 10, '|': 5, ':': 5, '+': 15 }
 
 /** Cardinal contacts of the emitted glyph. ASCII shafts and junctions expose
@@ -437,7 +437,9 @@ function strokeGlyph(stroke: TerminalStroke): string {
     vertical = (mask & 5) !== 0
   if (ascii) return horizontal && vertical ? '+' : horizontal ? (style === 'dashed' || style === 'dotted' ? '.' : style === 'double' || style === 'heavy' ? '=' : '-') : style === 'dashed' || style === 'dotted' ? ':' : '|'
   if (stroke.rounded && !ascii && (mask === 6 || mask === 12 || mask === 3 || mask === 9)) return ({ 6: '╭', 12: '╮', 3: '╰', 9: '╯' } as Record<number, string>)[mask]!
-  if (style === 'double') return ({ 10: '═', 5: '║', 6: '╔', 12: '╗', 3: '╚', 9: '╝', 7: '╠', 13: '╣', 14: '╦', 11: '╩', 15: '╬' } as Record<number, string>)[mask] ?? portGlyph.get(mask) ?? '─'
+  // A double rule is a frame's side; a route that branches off it is a
+  // single line, so a double tee keeps only the rule double (`╟`).
+  if (style === 'double') return ({ 10: '═', 5: '║', 6: '╔', 12: '╗', 3: '╚', 9: '╝', 7: '╟', 13: '╢', 14: '╤', 11: '╧', 15: '╬' } as Record<number, string>)[mask] ?? portGlyph.get(mask) ?? '─'
   if (style === 'heavy' && mask === 10) return '━'
   if (style === 'heavy' && mask === 5) return '┃'
   if (style === 'dashed' && mask === 10) return '╌'
