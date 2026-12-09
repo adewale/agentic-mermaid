@@ -287,6 +287,47 @@ function fanTriangles(ring: readonly ScenePoint[]): ScenePoint[][] {
   return ring.map((v, i) => [centre, v, ring[(i + 1) % ring.length]!])
 }
 
+type TriangleEdge = readonly [ScenePoint, ScenePoint, boolean]
+
+/** A simple polygon cut into ear triangles, each as its three edges with
+ * whether the edge is one of the polygon's own sides (the rest are diagonals
+ * inside it). Undefined when two non-adjacent sides meet (not simple) or no
+ * ear is found, so callers fall back to a covering that needs neither. */
+function earTriangles(points: readonly ScenePoint[], direction: number, work: () => boolean): (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] | undefined {
+  const n = points.length
+  const cross = (o: ScenePoint, a: ScenePoint, b: ScenePoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const meets = (a: ScenePoint, b: ScenePoint, c: ScenePoint, d: ScenePoint) => {
+    const d1 = cross(a, b, c), d2 = cross(a, b, d), d3 = cross(c, d, a), d4 = cross(c, d, b)
+    return d1 * d2 <= 0 && d3 * d4 <= 0
+      && Math.max(a.x, b.x) >= Math.min(c.x, d.x) && Math.max(c.x, d.x) >= Math.min(a.x, b.x)
+      && Math.max(a.y, b.y) >= Math.min(c.y, d.y) && Math.max(c.y, d.y) >= Math.min(a.y, b.y)
+  }
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue
+    if (!work() || meets(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!)) return undefined
+  }
+  const left = points.map((_, index) => index), out: (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] = []
+  const own = (a: number, b: number) => (b - a + n) % n === 1 || (a - b + n) % n === 1
+  while (left.length > 3) {
+    let clipped = false
+    for (let k = 0; k < left.length && !clipped; k++) {
+      if (!work()) return undefined
+      const ia = left[(k + left.length - 1) % left.length]!, ib = left[k]!, ic = left[(k + 1) % left.length]!
+      const a = points[ia]!, b = points[ib]!, c = points[ic]!
+      if (direction * cross(a, b, c) <= 0) continue
+      if (left.some(index => index !== ia && index !== ib && index !== ic
+        && direction * cross(a, b, points[index]!) >= 0 && direction * cross(b, c, points[index]!) >= 0 && direction * cross(c, a, points[index]!) >= 0)) continue
+      out.push([[a, b, own(ia, ib)], [b, c, own(ib, ic)], [c, a, own(ic, ia)]])
+      left.splice(k, 1)
+      clipped = true
+    }
+    if (!clipped) return undefined
+  }
+  const [ia, ib, ic] = left as [number, number, number]
+  out.push([[points[ia]!, points[ib]!, own(ia, ib)], [points[ib]!, points[ic]!, own(ib, ic)], [points[ic]!, points[ia]!, own(ic, ia)]])
+  return out
+}
+
 type Cubic = readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
 function halveCubic([p0, p1, p2, p3]: Cubic): [Cubic, Cubic] {
   const mid = (a: ScenePoint, b: ScenePoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
@@ -706,11 +747,42 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     const cross = (a: { x: number; y: number }, b: { x: number; y: number }, p: { x: number; y: number }) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
     const area = points.reduce((sum, a, i) => { const b = points[(i + 1) % points.length]!; return sum + a.x * b.y - b.x * a.y }, 0)
     const direction = Math.sign(area)
-    if (!direction || !points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) return false
-    return points.some((a, i) => {
-      const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
-      return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (inset - sampleMargin + tolerance) * length)
-    })
+    if (!direction) return false
+    if (points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
+      return points.some((a, i) => {
+        const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
+        return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (inset - sampleMargin + tolerance) * length)
+      })
+    }
+    // A concave polygon's fill lies in the fan of triangles from its vertex
+    // average to each side (their windings sum to the polygon's) and, when it
+    // is simple, is the union of its ear triangles; either covering proves
+    // it. The marker is clear of a covering when each triangle has a side it
+    // lies beyond. The contact band
+    // is allowed only along the triangle's polygon side, and only for marker
+    // points within the band's width of that side itself: such a point lies
+    // within the band of the polygon's outline, so the allowance never admits
+    // ink reaching deeper into the fill past a spoke.
+    const fan = fanTriangles(points).map(([centre, a, b]) => [[centre!, a!, false], [a!, b!, true], [b!, centre!, false]] as const)
+    const ears = earTriangles(points, direction, work)
+    return [fan, ...ears ? [ears] : []].some(pieces => pieces.every(edges => {
+      if (!work()) return false
+      const turn = Math.sign(cross(edges[0][0], edges[1][0], edges[2][0]))
+      if (!turn) return true
+      return edges.some(([from, to, side]) => {
+        const p0 = from as ScenePoint, p1 = to as ScenePoint, length = Math.hypot(p1.x - p0.x, p1.y - p0.y)
+        if (!(length > 0)) return false
+        return samples.every(p => {
+          if (!work()) return false
+          const depth = turn * cross(p0, p1, p) / length
+          if (depth <= -sampleMargin + Math.min(tolerance, 0)) return true
+          if (!side || depth > inset - sampleMargin + tolerance) return false
+          // Within the band of the side itself, ends included, not of its line.
+          const along = Math.max(0, Math.min(length, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
+          return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= inset - sampleMargin + tolerance
+        })
+      })
+    }))
   }
   // A contact allowance cannot establish visibility by itself. At least one
   // actual marker-ink point must clear every emitted endpoint piece, including

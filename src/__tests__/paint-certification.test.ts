@@ -1424,6 +1424,26 @@ test.each(['top-end', 'bottom-end', 'top-start', 'entering', 'covered', 'translu
   else expect(proof.status).not.toBe('passed')
 })
 
+// A concave card (an hourglass) painted over an arrowhead: one resting on a
+// side from outside, the waist's slanted sides included, is proved visible;
+// one entering the fill, or ending inside the waist, is not.
+test.each([
+  ['top side', { x: 50, y: 2 }, { x: 50, y: 20 }, true],
+  ['slanted side', { x: 98, y: 30 }, { x: 68, y: 30 }, true],
+  ['into the fill', { x: 50, y: 2 }, { x: 50, y: 22 }, false],
+  ['past the slanted side', { x: 98, y: 30 }, { x: 66, y: 30 }, false],
+  ['inside the waist', { x: 98, y: 40 }, { x: 50, y: 40 }, false],
+] as const)('a concave card proves a marker resting on its %s', (_, from, tip, visible) => {
+  const marker = tipAnchoredArrow('face-arrow', { width: 8, height: 5 }, 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
+  const card = marks.shape({ id: 'card', role: 'node', paint: { fill: '#fff', stroke: '#111', strokeWidth: '0.75' },
+    geometry: { kind: 'polygon', points: [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 56, y: 40 }, { x: 80, y: 60 }, { x: 20, y: 60 }, { x: 44, y: 40 }] } })
+  const edge = marks.connector({ id: 'card-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: from.x, y1: from.y, x2: tip.x, y2: tip.y }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 test.each(['butt', 'round', 'square'] as const)('%s line-child stroke through marker cannot be excluded with its zero-area fill', strokeLinecap => {
   const { proof } = cylinderWitness(0, { geometry: { kind: 'line', x1: 40, y1: 15, x2: 60, y2: 15 }, paint: { fill: 'none', stroke: '#111', strokeWidth: '4', strokeLinecap } })
   expect(proof.status).toBe('unverified')
