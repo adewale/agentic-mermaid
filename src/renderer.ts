@@ -26,7 +26,7 @@ import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
-import { drawnStateNoteConnector } from './layout-engine.ts'
+import { drawnStateNoteConnector } from './state-note-connector.ts'
 import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
 

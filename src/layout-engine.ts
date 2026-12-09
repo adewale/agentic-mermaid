@@ -1,3 +1,4 @@
+import { stateNoteConnector } from './state-note-connector.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
 import { translateRoute } from './layout/route-values.ts'
@@ -1603,57 +1604,6 @@ const NOTE_PADDING_X = 10
 const NOTE_PADDING_Y = 8
 /** Vertical step between the seats a note tries beside its state. */
 const NOTE_SEAT_STEP = 4
-/** How far a note's connector keeps from its state's and note's corners. */
-const NOTE_CONNECTOR_CORNER_INSET = 12
-const NOTE_CONNECTOR_NOTE_INSET = 4
-
-/**
- * The dashed connector from a state (or composite) to its note: it leaves
- * the state's declared side and enters the note's facing side. Straight when
- * the two sides share a horizontal band clear of both boxes' corners;
- * otherwise it leaves the state near the corner on the note's side, runs to
- * the middle of the gap and turns along it to the note's middle. Layout
- * checks it against obstacles and the renderer draws it, from this one rule.
- */
-export function stateNoteConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side'>, anchor: { x: number; y: number; width: number; height: number }): Point[] {
-  const right = note.side === 'right'
-  const fromX = right ? anchor.x + anchor.width : anchor.x
-  const toX = right ? note.x : note.x + note.width
-  const inset = Math.min(anchor.height / 2, NOTE_CONNECTOR_CORNER_INSET)
-  const low = Math.max(anchor.y + inset, note.y + NOTE_CONNECTOR_NOTE_INSET)
-  const high = Math.min(anchor.y + anchor.height - inset, note.y + note.height - NOTE_CONNECTOR_NOTE_INSET)
-  if (low <= high) {
-    const y = (low + high) / 2
-    return [{ x: fromX, y }, { x: toX, y }]
-  }
-  const noteY = note.y + note.height / 2
-  const fromY = noteY < anchor.y ? anchor.y + inset : anchor.y + anchor.height - inset
-  const midX = (fromX + toX) / 2
-  return [{ x: fromX, y: fromY }, { x: midX, y: fromY }, { x: midX, y: noteY }, { x: toX, y: noteY }]
-}
-
-/**
- * The connector to draw for a placed note, or none when no clear seat was
- * found and it would run through another state or an unrelated frame: an
- * unowned line across a card would claim a relation the diagram lacks.
- */
-export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | 'groups'>, note: PositionedStateNote): Point[] | undefined {
-  const frames: PositionedGroup[] = []
-  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
-  flatten(graph.groups)
-  const anchor = graph.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
-  if (!anchor) return undefined
-  const points = stateNoteConnector(note, anchor)
-  const inside = (box: { x: number; y: number; width: number; height: number }): boolean =>
-    box.x <= anchor.x && box.y <= anchor.y && box.x + box.width >= anchor.x + anchor.width && box.y + box.height >= anchor.y + anchor.height
-  const others = [...graph.nodes, ...frames].filter(box => box.id !== note.target && !inside(box))
-  const crosses = points.slice(1).some((b, i) => {
-    const a = points[i]!
-    return others.some(o => Math.min(a.x, b.x) < o.x + o.width && Math.max(a.x, b.x) > o.x && Math.min(a.y, b.y) < o.y + o.height && Math.max(a.y, b.y) > o.y)
-  })
-  return crosses ? undefined : points
-}
-
 /**
  * Place every `note left|right of X` box beside its target's FINAL geometry,
  * on the declared side, overlapping no node box, group box, edge segment,
