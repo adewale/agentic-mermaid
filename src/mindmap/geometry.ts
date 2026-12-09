@@ -11,8 +11,9 @@ const CLOUD_LOBE_RATIO = 0.3
  * that neighbours overlap into a scalloped outline. */
 const CLOUD_LOBE_SPACING = 1.3
 /** How far the cloud's filled core reaches past the lobe-centre ellipse, in
- * lobe radii: short of the cusps between lobes (at least 0.71 radii out at
- * CLOUD_LOBE_SPACING), so the core never shows past the scallops. */
+ * lobe radii: short of most cusps between lobes (0.71 radii out at
+ * CLOUD_LOBE_SPACING). Rounding the lobe count down spaces lobes wider, and
+ * then the core can reach past a cusp; the outline follows it there. */
 const CLOUD_CORE_REACH = 0.6
 
 export interface MindmapBox { x: number; y: number; width: number; height: number }
@@ -50,53 +51,78 @@ export function mindmapCloud(box: MindmapBox): MindmapCloud {
 export interface MindmapPoint { x: number; y: number }
 
 /** A cloud's outline as one closed curve: the arc of each lobe that lies
- * outside every other lobe and the core, clockwise from the right-hand end,
- * as cubic Béziers of at most a quarter turn. Neighbouring arcs meet at the
- * cusps between lobes; the core lies inside the curve. */
+ * outside every other lobe and the core, and of the core where it reaches
+ * past the lobes, clockwise from the right-hand end, as cubic Béziers of at
+ * most a quarter turn. Neighbouring arcs meet at the cusps between pieces;
+ * the lobes and the core, the region the label room is measured in
+ * (mindmapOutlineHolds), lie inside the curve. */
 export function mindmapCloudOutline(cloud: MindmapCloud): { start: MindmapPoint; curves: Array<[MindmapPoint, MindmapPoint, MindmapPoint]> } {
   const { lobes, core } = cloud
-  const covered = (p: MindmapPoint, own: number) =>
-    lobes.some((lobe, j) => j !== own && Math.hypot(p.x - lobe.cx, p.y - lobe.cy) < lobe.r - 1e-6)
-    || ((p.x - core.cx) / core.rx) ** 2 + ((p.y - core.cy) / core.ry) ** 2 < 1
-  const at = (lobe: MindmapCircle, angle: number): MindmapPoint => ({ x: lobe.cx + lobe.r * Math.cos(angle), y: lobe.cy + lobe.r * Math.sin(angle) })
-  const arcs: Array<{ lobe: MindmapCircle; from: number; to: number }> = []
+  type Piece = { cx: number; cy: number; rx: number; ry: number }
+  const pieces: Piece[] = lobes.map(lobe => ({ cx: lobe.cx, cy: lobe.cy, rx: lobe.r, ry: lobe.r }))
+  const inLobe = (p: MindmapPoint, own: number) => lobes.some((lobe, j) => j !== own && Math.hypot(p.x - lobe.cx, p.y - lobe.cy) < lobe.r - 1e-6)
+  const inCore = (p: MindmapPoint) => ((p.x - core.cx) / core.rx) ** 2 + ((p.y - core.cy) / core.ry) ** 2 < 1
+  const at = (piece: Piece, angle: number): MindmapPoint => ({ x: piece.cx + piece.rx * Math.cos(angle), y: piece.cy + piece.ry * Math.sin(angle) })
+  const corePiece = { cx: core.cx, cy: core.cy, rx: core.rx, ry: core.ry }
+  // Angles where `inside` changes along a piece, sampled and then halved down.
+  const crossings = (piece: Piece, inside: (p: MindmapPoint) => boolean) => {
+    const out: number[] = [], steps = 1440
+    for (let k = 0; k < steps; k++) {
+      let lo = (k / steps) * 2 * Math.PI, hi = ((k + 1) / steps) * 2 * Math.PI
+      const start = inside(at(piece, lo))
+      if (start === inside(at(piece, hi))) continue
+      for (let n = 0; n < 50; n++) { const mid = (lo + hi) / 2; if (inside(at(piece, mid)) === start) lo = mid; else hi = mid }
+      out.push((lo + hi) / 2)
+    }
+    return out
+  }
+  const protrudes = crossings(corePiece, p => inLobe(p, -1)).length > 0 || !inLobe(at(corePiece, 0), -1)
+  const arcs: Array<{ piece: Piece; from: number; to: number }> = []
+  const split = (piece: Piece, cuts: number[], covered: (p: MindmapPoint) => boolean) => {
+    cuts = cuts.map(angle => ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b)
+    if (cuts.length === 0) cuts.push(0)
+    cuts.forEach((from, k) => {
+      const to = k + 1 < cuts.length ? cuts[k + 1]! : cuts[0]! + 2 * Math.PI
+      if (to - from > 1e-9 && !covered(at(piece, (from + to) / 2))) arcs.push({ piece, from, to })
+    })
+  }
   lobes.forEach((lobe, i) => {
-    // Where this lobe's circle meets the others splits it into arcs that
-    // are wholly outside, or wholly inside, the rest of the cloud.
+    // Where this lobe's circle meets the others, and the core where it
+    // reaches past them, splits it into arcs that are wholly outside, or
+    // wholly inside, the rest of the cloud.
     const cuts = lobes.flatMap((other, j) => {
       const d = Math.hypot(other.cx - lobe.cx, other.cy - lobe.cy)
       if (j === i || d === 0 || d >= lobe.r + other.r || d <= Math.abs(lobe.r - other.r)) return []
       const toward = Math.atan2(other.cy - lobe.cy, other.cx - lobe.cx)
       const half = Math.acos((d * d + lobe.r * lobe.r - other.r * other.r) / (2 * d * lobe.r))
       return [toward - half, toward + half]
-    }).map(angle => ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b)
-    if (cuts.length === 0) cuts.push(0)
-    cuts.forEach((from, k) => {
-      const to = k + 1 < cuts.length ? cuts[k + 1]! : cuts[0]! + 2 * Math.PI
-      if (to - from > 1e-9 && !covered(at(lobe, (from + to) / 2), i)) arcs.push({ lobe, from, to })
     })
+    if (protrudes) cuts.push(...crossings(pieces[i]!, inCore))
+    split(pieces[i]!, cuts, p => inLobe(p, i) || inCore(p))
   })
+  if (protrudes) split(corePiece, crossings(corePiece, p => inLobe(p, -1)), p => inLobe(p, -1))
   // Clockwise on screen (y down) is increasing angle about the core's centre.
   const bearing = (arc: typeof arcs[number]) => {
-    const mid = at(arc.lobe, (arc.from + arc.to) / 2)
+    const mid = at(arc.piece, (arc.from + arc.to) / 2)
     return ((Math.atan2(mid.y - core.cy, mid.x - core.cx) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
   }
   arcs.sort((a, b) => bearing(a) - bearing(b))
   const curves: Array<[MindmapPoint, MindmapPoint, MindmapPoint]> = []
-  for (const { lobe, from, to } of arcs) {
+  for (const { piece, from, to } of arcs) {
     const steps = Math.ceil((to - from) / (Math.PI / 2) - 1e-9)
     for (let s = 0; s < steps; s++) {
       const a0 = from + ((to - from) * s) / steps, a1 = from + ((to - from) * (s + 1)) / steps
-      const k = (4 / 3) * Math.tan((a1 - a0) / 4) * lobe.r
-      const p0 = at(lobe, a0), p3 = at(lobe, a1)
+      // An ellipse arc is a circle arc scaled on each axis.
+      const kx = (4 / 3) * Math.tan((a1 - a0) / 4) * piece.rx, ky = (4 / 3) * Math.tan((a1 - a0) / 4) * piece.ry
+      const p0 = at(piece, a0), p3 = at(piece, a1)
       curves.push([
-        { x: p0.x - k * Math.sin(a0), y: p0.y + k * Math.cos(a0) },
-        { x: p3.x + k * Math.sin(a1), y: p3.y - k * Math.cos(a1) },
+        { x: p0.x - kx * Math.sin(a0), y: p0.y + ky * Math.cos(a0) },
+        { x: p3.x + kx * Math.sin(a1), y: p3.y - ky * Math.cos(a1) },
         p3,
       ])
     }
   }
-  return { start: arcs.length ? at(arcs[0]!.lobe, arcs[0]!.from) : { x: core.cx, y: core.cy }, curves }
+  return { start: arcs.length ? at(arcs[0]!.piece, arcs[0]!.from) : { x: core.cx, y: core.cy }, curves }
 }
 
 /** The twelve points of a `))bang((` burst, clockwise from the top. */

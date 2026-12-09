@@ -7,6 +7,7 @@ import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
 import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
 import * as rootExports from '../index.ts'
+import { mindmapCloud, mindmapCloudOutline } from '../mindmap/geometry.ts'
 import { layoutMindmap } from '../mindmap/layout.ts'
 import { lowerMindmapScene } from '../mindmap/renderer.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
@@ -367,6 +368,27 @@ describe('Mindmap full-family citizenship', () => {
         const reach = Array.from({ length: 360 }, (_, k) => Math.max(0, ...node.edge.filter(p => Math.abs(((angle(p) - (k * Math.PI) / 180 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < Math.PI / 360).map(p => Math.hypot(p.x - cx, p.y - cy) / Math.hypot((Math.max(...xs) - cx) * Math.cos(angle(p)), (Math.max(...ys) - cy) * Math.sin(angle(p))))))
         const dips = reach.filter((value, k) => value > 0 && value < reach[(k + 359) % 360]! && value <= reach[(k + 1) % 360]! && value < Math.max(...Array.from({ length: 21 }, (_, j) => reach[(k + j + 350) % 360]!)) - 0.02).length
         if (dips < 8) findings.push(`${id}: cloud outline has ${dips} dips, not a scalloped ring`)
+      }
+      // Boxes whose lobe count rounds down, so lobes spread wider and the
+      // core reaches past a cusp: the label room counts every lobe and the
+      // core (mindmapOutlineHolds), so every point of their edges lies inside
+      // the outline drawn for the same box.
+      for (const [width, height] of [[293, 120], [73, 30]] as const) {
+        const cloud = mindmapCloud({ x: 0, y: 0, width, height }), { start, curves } = mindmapCloudOutline(cloud)
+        const xy = (p: P) => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`
+        const outline = cubicOutline(`M${xy(start)}${curves.map(c => `C${c.map(xy).join(' ')}`).join('')}`)
+        const inOutline = (p: P) => {
+          let odd = false
+          for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) if ((outline[i]!.y > p.y) !== (outline[j]!.y > p.y) && p.x < ((outline[j]!.x - outline[i]!.x) * (p.y - outline[i]!.y)) / (outline[j]!.y - outline[i]!.y) + outline[i]!.x) odd = !odd
+          // The 16 samples per curve cut inside its arc by under 0.05px.
+          return odd || outline.some((a, i) => {
+            const b = outline[(i + 1) % outline.length]!, dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+            return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) <= 0.05
+          })
+        }
+        const edges = [...cloud.lobes.map(lobe => ({ cx: lobe.cx, cy: lobe.cy, rx: lobe.r, ry: lobe.r })), cloud.core]
+        const escaped = edges.flatMap(e => ring(360, t => ({ x: e.cx + e.rx * Math.cos(t), y: e.cy + e.ry * Math.sin(t) }))).filter(p => !inOutline(p))
+        if (escaped.length) findings.push(`${width}x${height} cloud: ${escaped.length} edge points of its lobes and core outside its outline`)
       }
     }
     expect(findings).toEqual([])
