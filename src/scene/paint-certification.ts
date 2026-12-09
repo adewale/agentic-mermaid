@@ -807,6 +807,23 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
           && corners.every(point => work() && (index === first + 1 ? -1 : 1) * (point[u] - line[`${u}1`]) >= margin - width / 2)) sideContact = [body, line]
       }
     }
+    // Any other axis-aligned stroke-only side line (a data store's rails, a
+    // curved trapezoid's flat edges) admits the same border contact: the
+    // anchor lies strictly within the line and the whole marker stays on one
+    // side of its centre, past its half stroke. The line must be painted
+    // after every filled piece, which could otherwise cover part of it; a
+    // filled piece the marker could enter stays checked.
+    const lastFilled = geometry.children.findLastIndex((child, index) => child.kind !== 'line' && (surface.partFilled?.[index] ?? true))
+    geometry.children.forEach((line, index) => {
+      const width = surface.partOwnBorderWidths?.[index] ?? 0
+      if (line.kind !== 'line' || index < lastFilled || width <= 0 || sideContact.includes(line) || !work()) return
+      for (const [u, v] of [['x', 'y'], ['y', 'x']] as const) {
+        if (line[`${u}1`] !== line[`${u}2`] || line[`${u}1`] !== localAnchor[u]) continue
+        if (!(localAnchor[v] > Math.min(line[`${v}1`], line[`${v}2`]) && localAnchor[v] < Math.max(line[`${v}1`], line[`${v}2`]))) continue
+        const side = Math.sign(corners.reduce((sum, point) => sum + point[u] - line[`${u}1`], 0))
+        if (side && corners.every(point => work() && side * (point[u] - line[`${u}1`]) >= margin - width / 2)) sideContact = [...sideContact, line]
+      }
+    })
   }
   return outside(geometry)
 }

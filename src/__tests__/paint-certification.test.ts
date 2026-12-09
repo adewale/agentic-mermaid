@@ -1444,6 +1444,25 @@ test.each([
   else expect(proof.status).not.toBe('passed')
 })
 
+// A data store's rails are bare side lines: a marker resting on one from
+// outside is proved visible; one crossing it is not.
+test.each([
+  ['resting on the top rail', { x: 50, y: 2 }, { x: 50, y: 20 }, true],
+  ['resting on the bottom rail', { x: 50, y: 78 }, { x: 50, y: 60 }, true],
+  ['crossing the top rail', { x: 50, y: 2 }, { x: 50, y: 24 }, false],
+  ['crossing the bottom rail', { x: 50, y: 78 }, { x: 50, y: 57 }, false],
+] as const)('a stroke-only rail proves a marker %s', (_, from, tip, visible) => {
+  const marker = tipAnchoredArrow('rail-arrow', { width: 8, height: 5 }, 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
+  const rail = { stroke: '#111', strokeWidth: '0.75' }
+  const card = marks.shape({ id: 'card', role: 'node', paint: { fill: 'none', ...rail },
+    geometry: { kind: 'compound', children: [{ kind: 'line', x1: 20, y1: 20, x2: 80, y2: 20 }, { kind: 'line', x1: 20, y1: 60, x2: 80, y2: 60 }] }, childPaints: [rail, rail] })
+  const edge = marks.connector({ id: 'rail-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: from.x, y1: from.y, x2: tip.x, y2: tip.y }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 test.each(['butt', 'round', 'square'] as const)('%s line-child stroke through marker cannot be excluded with its zero-area fill', strokeLinecap => {
   const { proof } = cylinderWitness(0, { geometry: { kind: 'line', x1: 40, y1: 15, x2: 60, y2: 15 }, paint: { fill: 'none', stroke: '#111', strokeWidth: '4', strokeLinecap } })
   expect(proof.status).toBe('unverified')
