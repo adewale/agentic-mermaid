@@ -109,6 +109,10 @@ function polar(cx: number, cy: number, r: number, angle: number): { x: number; y
   return { x: cx + r * Math.sin(angle), y: cy - r * Math.cos(angle) }
 }
 
+/** Polygon tick-label seats along the ring's gap edge, as offsets from the
+ *  edge midpoint in fractions of the edge length, tried in order. */
+const TICK_EDGE_SLIDES = [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3] as const
+
 function boxesOverlap(a: Rectangle, b: Rectangle, pad = 0): boolean {
   return a.x < b.right + pad && b.x < a.right + pad && a.y < b.bottom + pad && b.y < a.bottom + pad
 }
@@ -407,19 +411,52 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
     const gapAngle = axisAngle(0, n) + Math.PI / n
     // Admit outside-in so the scale endpoint survives when dense tick counts
     // cannot fit. Each accepted knockout box is disjoint from every other.
+    //
+    // A label names its ring, so its centre sits on the ring's drawn outline.
+    // On the gap ray a circle ring is at `r`; a polygon ring is at the
+    // midpoint of its edge from axis 0 to axis 1 (`r·cos(π/n)`). Polygon rings
+    // lie closer together along that ray than circles do, so a polygon label
+    // that collides with another label or a spoke at the midpoint may slide
+    // along its own edge (staying on the outline) to a seat whose box stays
+    // strictly inside the wedge between the two spokes.
+    const spoke0 = polar(0, 0, 1, axisAngle(0, n))
+    const spoke1 = polar(0, 0, 1, axisAngle(1, n))
+    const insideWedge = (box: Rectangle): boolean => ([
+      [box.x, box.y], [box.right, box.y], [box.x, box.bottom], [box.right, box.bottom],
+    ] as const).every(([x, y]) => {
+      const dx = x - cx, dy = y - cy
+      return spoke0.x * dy - spoke0.y * dx > 0 && dx * spoke1.y - dy * spoke1.x > 0
+    })
     for (const ring of [...rings].reverse()) {
-      const p = polar(cx, cy, ring.r, gapAngle)
       const text = formatTick(ring.value)
       const block = preparePixelText(text, { display: 'literal', fontSize: R.ringLabelFontSize, fontWeight: axisWeight, letterSpacing: style.edgeLetterSpacing })
-      const w = block.width + R.tickBoxPadX * 2
-      const h = R.ringLabelFontSize + R.tickBoxPadY * 2
-      const candidate = { text, block, x: round(p.x), y: round(p.y), w: round(w), h: round(h) }
-      const box = rectangleFromEdges(candidate.x - candidate.w / 2, candidate.y - candidate.h / 2, candidate.x + candidate.w / 2, candidate.y + candidate.h / 2)
-      const collides = tickLabels.some(t => boxesOverlap(box, rectangleFromEdges(
-        t.x - t.w / 2, t.y - t.h / 2,
-        t.x + t.w / 2, t.y + t.h / 2,
-      ), 1))
-      if (!collides) tickLabels.unshift(candidate)
+      const w = round(block.width + R.tickBoxPadX * 2)
+      const h = round(R.ringLabelFontSize + R.tickBoxPadY * 2)
+      const edge = ring.points.length >= 3 ? [ring.points[0]!, ring.points[1]!] as const : undefined
+      // Prefer a seat inside the wedge; the midpoint stays the fallback where
+      // the wedge near the centre is narrower than the label.
+      const seats = edge
+        ? [
+            ...TICK_EDGE_SLIDES.map(slide => ({
+              x: edge[0].x + (edge[1].x - edge[0].x) * (0.5 + slide),
+              y: edge[0].y + (edge[1].y - edge[0].y) * (0.5 + slide),
+              inWedge: true,
+            })),
+            { x: (edge[0].x + edge[1].x) / 2, y: (edge[0].y + edge[1].y) / 2, inWedge: false },
+          ]
+        : [{ ...polar(cx, cy, ring.r, gapAngle), inWedge: false }]
+      for (const seat of seats) {
+        const candidate = { text, block, x: round(seat.x), y: round(seat.y), w, h }
+        const box = rectangleFromEdges(candidate.x - w / 2, candidate.y - h / 2, candidate.x + w / 2, candidate.y + h / 2)
+        if (seat.inWedge && !insideWedge(box)) continue
+        const collides = tickLabels.some(t => boxesOverlap(box, rectangleFromEdges(
+          t.x - t.w / 2, t.y - t.h / 2,
+          t.x + t.w / 2, t.y + t.h / 2,
+        ), 1))
+        if (collides) continue
+        tickLabels.unshift(candidate)
+        break
+      }
     }
   }
 
