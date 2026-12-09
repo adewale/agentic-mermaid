@@ -4,6 +4,22 @@ interface LabelArea extends SequenceBounds { key: string }
 interface IntervalNode { area: LabelArea; end: number; left?: IntervalNode; right?: IntervalNode }
 export interface VisibleSpan { top: number; bottom: number; after?: string }
 
+/** The spans left once each hidden interval is taken out. A span that resumes
+ * below a hidden interval is keyed `after` it. */
+export function withoutIntervals(spans: readonly VisibleSpan[], hidden: ReadonlyArray<{ top: number; bottom: number; key: string }>): VisibleSpan[] {
+  let out = [...spans]
+  for (const cut of [...hidden].sort((a, b) => a.top - b.top)) {
+    out = out.flatMap(span => {
+      if (cut.bottom <= span.top || cut.top >= span.bottom) return [span]
+      return [
+        ...(cut.top > span.top ? [{ ...span, bottom: cut.top }] : []),
+        ...(cut.bottom < span.bottom ? [{ top: cut.bottom, bottom: span.bottom, after: cut.key }] : []),
+      ]
+    })
+  }
+  return out
+}
+
 /** Remove structural ink beneath labels without replacing the surface behind
  * them. Layout's measured display text (including numbering and all lines) is
  * the sole authority; this helper never measures or changes message geometry.

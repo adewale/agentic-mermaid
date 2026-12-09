@@ -334,30 +334,50 @@ describe('solid marks in every look', () => {
   })
 })
 
-// A marker drawn over a line (a timeline period's ring on the rail) hides the
-// line in the crisp look only because its fill is opaque. No look may show the
-// line inside the marker. Measured as drawn: the look's render is compared
-// with the same render without the line's element; inside every marker's ring
-// the two must agree.
+// A marker drawn over a line (a timeline period's ring on the rail, a
+// sequence activation bar, note or fragment tab on a lifeline) hides the line
+// in the crisp look only because its fill is opaque. No look may show the line
+// inside the marker. Measured as drawn: the look's render is compared with the
+// same render without the line's elements; inside every marker the two must
+// agree.
 describe('lines hidden behind markers', () => {
-  const SCALE = 4, INK = 48
+  const SCALE = 2, INK = 48
+  const RAIL = /<(?:path|line)\b[^>]*class="timeline-rail"[^>]*\/>/g
+  // A lifeline's carrier element and the sketched strokes drawn after it.
+  const LIFELINE = /<line\b[^>]*data-relationship="lifeline"[^>]*\/>(?:\s*<path\b[^>]*\/>)*/g
+  const markerId = (id: string) => (node: ShapeMark) => node.id === id
   const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; line: RegExp; marker: (node: ShapeMark) => boolean }> = [
-    { name: 'timeline rail (LR)', family: 'timeline', source: 'timeline\n  2002 : LinkedIn\n  2004 : Facebook\n  2005 : YouTube', line: /<(?:path|line)\b[^>]*class="timeline-rail"[^>]*\/>/g, marker: node => node.id.startsWith('period-marker-ring') },
-    { name: 'timeline rail (TD)', family: 'timeline', source: 'timeline TD\n  section Early\n  2002 : LinkedIn\n  2004 : Facebook\n  section Later\n  2005 : YouTube', line: /<(?:path|line)\b[^>]*class="timeline-rail"[^>]*\/>/g, marker: node => node.id.startsWith('period-marker-ring') },
+    { name: 'timeline rail (LR)', family: 'timeline', source: 'timeline\n  2002 : LinkedIn\n  2004 : Facebook\n  2005 : YouTube', line: RAIL, marker: node => node.id.startsWith('period-marker-ring') },
+    { name: 'timeline rail (TD)', family: 'timeline', source: 'timeline TD\n  section Early\n  2002 : LinkedIn\n  2004 : Facebook\n  section Later\n  2005 : YouTube', line: RAIL, marker: node => node.id.startsWith('period-marker-ring') },
+    { name: 'lifeline under an activation', family: 'sequence', source: 'sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n  activate B\n  B->>A: work\n  B-->>A: yo\n  deactivate B', line: LIFELINE, marker: markerId('activation:B#0') },
+    { name: 'lifeline under a created participant\'s activation', family: 'sequence', source: 'sequenceDiagram\n  A->>B: hi\n  create participant C\n  B->>+C: make\n  C-->>B: ok\n  destroy C\n  B-xC: bye', line: LIFELINE, marker: markerId('activation:C#0') },
+    { name: 'lifeline under a note', family: 'sequence', source: 'sequenceDiagram\n  A->>+B: hi\n  Note over B: thinking about it\n  Note over A,B: shared\n  B-->>-A: done', line: LIFELINE, marker: node => node.role === 'note' },
+    { name: 'lifeline under a fragment tab', family: 'sequence', source: 'sequenceDiagram\n  loop every minute\n  A->>B: tick\n  end\n  alt ok\n  A->>B: yes\n  else no\n  A->>B: no\n  end', line: LIFELINE, marker: node => node.id.endsWith(':tab') },
+    // The self-call's bar is stacked beside the outer bar, which is painted
+    // over its left part.
+    { name: 'nested activation under its outer activation', family: 'sequence', source: 'sequenceDiagram\n  A->>+B: one\n  B->>+B: self\n  B->>+C: deep\n  C-->>-B: back\n  B-->>-B: done\n  B-->>-A: ret', line: /<g\b[^>]*data-id="activation:B#0"[^>]*>[\s\S]*?<\/g>/g, marker: markerId('activation:B#1') },
   ]
-  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('the $name does not show through a marker in the $look look', ({ family, source, line, marker, look }) => {
+  test.each(cases.flatMap(entry => LOOKS.map(look => ({ ...entry, look }))))('the $name does not show through in the $look look', ({ family, source, line, marker, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
     const { scene } = familyScene(family, source, options)
-    const rings: Geometry[] = []
-    visitSceneNodes(scene.parts, node => { if (node.kind === 'shape' && marker(node)) rings.push(node.geometry) })
-    expect(rings.length).toBeGreaterThan(0)
+    const markers: Geometry[] = []
+    visitSceneNodes(scene.parts, node => { if (node.kind === 'shape' && marker(node)) markers.push(node.geometry) })
+    expect(markers.length).toBeGreaterThan(0)
     const svg = renderMermaidSVG(source, options)
     const without = svg.replace(line, '')
     expect(without).not.toBe(svg)
-    const [x, y, w, h] = svg.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!.split(/[\s,]+/).map(Number)
+    const viewBox = (doc: string) => doc.match(/<svg\b[^>]*\sviewBox="([^"]+)"/)![1]!
+    expect(viewBox(without)).toBe(viewBox(svg))
+    const [x, y, w, h] = viewBox(svg).split(/[\s,]+/).map(Number)
     const raster = boxRaster({ x: x!, y: y!, w: w!, h: h! }, SCALE)
-    // Inside each ring: its disc, less the ring's own stroke band.
-    const inside = raster.pieces(rings.map(ring => ring.kind === 'circle' ? element({ ...ring, r: ring.r - 1 }, 'fill="#000"') : '').join(''))
+    // Inside each marker: its area, less the marker's own stroke band (and,
+    // at a box's edge, the wobble of a sketched line ending there).
+    const interior = (shape: Geometry) => {
+      if (shape.kind === 'circle') return element({ ...shape, r: shape.r - 1 }, 'fill="#000"')
+      if (shape.kind === 'rect') return element({ ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }, 'fill="#000"')
+      throw new Error(`unexpected marker ${shape.kind}`)
+    }
+    const inside = raster.pieces(markers.map(interior).join(''))
     const drawn = raster.document(svg), bare = raster.document(without)
     let probed = 0, shown = 0
     for (let p = 0; p < inside.length; p += 4) {

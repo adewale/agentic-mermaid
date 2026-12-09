@@ -16,7 +16,7 @@ import { hashId } from '../scene/seed.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registry.ts'
-import { messageLabelOcclusion, type VisibleSpan } from './label-occlusion.ts'
+import { messageLabelOcclusion, withoutIntervals, type VisibleSpan } from './label-occlusion.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
@@ -163,24 +163,59 @@ export function lowerSequenceDrawing<T>(
       divider.label && divider.labelPosition ? [{ key: `${blockSceneIds.get(block)!}:divider#${index}:label`, bounds: divider.labelPosition.bounds }] : []),
   ]))
   const externalActors = new Set(diagram.actors.filter(actor => actor.external).map(actor => actor.id))
+  const activationOccurrence = new Map<string, number>()
+  const activationIds = diagram.activations.map(activation => {
+    const k = activationOccurrence.get(activation.actorId) ?? 0
+    activationOccurrence.set(activation.actorId, k + 1)
+    return `activation:${activation.actorId}#${k}`
+  })
+  const noteIds = noteSceneIds(diagram.notes)
+  // Opaque boxes painted above the lifelines and activation bars: a later
+  // bar, a fragment's header tab, a note. The crisp look hides what lies under
+  // them only by their fill, which sketch looks hatch, glaze or leave open, so
+  // the hidden ink is not drawn at all. `inset` keeps a rounded corner, which
+  // does not cover its box, out of the covered area.
+  const covers: Cover[] = [
+    ...diagram.activations.map((activation, index): Cover => ({ key: activationIds[index]!, actorId: activation.actorId, order: index, x: activation.x, y: activation.topY, right: activation.x + activation.width, bottom: activation.bottomY, inset: 0 })),
+    ...diagram.blocks.flatMap((block): Cover[] => block.type !== 'rect' && block.header
+      ? [{ key: `${blockSceneIds.get(block)!}:tab`, order: Infinity, x: block.header.x, y: block.header.y, right: block.header.x + block.header.width, bottom: block.header.y + block.header.height, inset: 0 }]
+      : []),
+    ...diagram.notes.map((note, index): Cover => ({ key: noteIds[index]!, order: Infinity, x: note.x, y: note.y, right: note.x + note.width, bottom: note.y + note.height, inset: style.cornerRadius ?? 0 })),
+  ]
   for (const lifeline of diagram.lifelines) {
     if (externalActors.has(lifeline.actorId)) continue
     const width = Math.max(0.75, style.lineWidth * 0.75)
-    parts.push(renderLifeline(marks, lifeline, style, visibleSpans({
+    const hidden = covers.filter(cover => (cover.actorId === undefined || cover.actorId === lifeline.actorId)
+      && cover.x + cover.inset <= lifeline.x - width / 2 && lifeline.x + width / 2 <= cover.right - cover.inset)
+    parts.push(renderLifeline(marks, lifeline, style, withoutIntervals(visibleSpans({
       x: lifeline.x - width / 2, y: lifeline.topY,
       width, height: lifeline.bottomY - lifeline.topY,
-    }, 'x')))
+    }, 'x'), hidden.map(cover => ({ top: cover.y, bottom: cover.bottom, key: cover.key })))))
   }
 
   // 3. Activation boxes
-  const activationOccurrence = new Map<string, number>()
-  for (const activation of diagram.activations) {
-    const k = activationOccurrence.get(activation.actorId) ?? 0
-    activationOccurrence.set(activation.actorId, k + 1)
-    parts.push(renderActivation(marks, activation, style, `activation:${activation.actorId}#${k}`, visibleSpans({
-      x: activation.x - STROKE_WIDTHS.innerBox / 2, y: activation.topY,
-      width: activation.width + STROKE_WIDTHS.innerBox, height: activation.bottomY - activation.topY,
-    }, 'y')))
+  for (let index = 0; index < diagram.activations.length; index++) {
+    const activation = diagram.activations[index]!
+    const half = STROKE_WIDTHS.innerBox / 2
+    const top = activation.topY, bottom = activation.bottomY
+    let left = activation.x, right = activation.x + activation.width
+    const hiddenRows: Array<{ top: number; bottom: number; key: string }> = []
+    for (const cover of covers) {
+      if (cover.actorId !== undefined && (cover.actorId !== activation.actorId || cover.order <= index)) continue
+      if (cover.x >= right || cover.right <= left || cover.y >= bottom || cover.bottom <= top) continue
+      if (cover.x + cover.inset <= activation.x - half && cover.right - cover.inset >= activation.x + activation.width + half) {
+        hiddenRows.push({ top: cover.y, bottom: cover.bottom, key: cover.key })
+      } else if (cover.y + cover.inset <= top - half && cover.bottom - cover.inset >= bottom + half) {
+        // A later bar nested beside this one covers a side of it.
+        if (cover.x <= left) left = Math.max(left, cover.right)
+        else if (cover.right >= right) right = Math.min(right, cover.x)
+      }
+    }
+    if (left >= right) continue
+    parts.push(renderActivation(marks, activation, style, activationIds[index]!, withoutIntervals(visibleSpans({
+      x: activation.x - half, y: activation.topY,
+      width: activation.width + half * 2, height: activation.bottomY - activation.topY,
+    }, 'y'), hiddenRows), { left, right, covered: hiddenRows.length > 0 || left !== activation.x || right !== activation.x + activation.width }))
   }
 
   // 3a. Paint fragment header tabs above lifelines and activation bars. The
@@ -213,13 +248,7 @@ export function lowerSequenceDrawing<T>(
   }
 
   // 5. Notes
-  const noteOccurrence = new Map<string, number>()
-  for (const note of diagram.notes) {
-    const noteKey = `${(note.actors ?? []).join(',')}@${note.position ?? 'over'}`
-    const k = noteOccurrence.get(noteKey) ?? 0
-    noteOccurrence.set(noteKey, k + 1)
-    parts.push(renderNote(marks, note, style, colors, note.id ?? `note:${noteKey}#${k}`))
-  }
+  diagram.notes.forEach((note, index) => parts.push(renderNote(marks, note, style, colors, noteIds[index]!)))
 
   // 5b. Destroy crosses (X where a destroyed lifeline ends) — drawn above
   //     messages/lifelines so the cross stays legible.
@@ -469,6 +498,21 @@ function renderActor<T>(
   })
 }
 
+/** An opaque box painted above lifelines and activation bars. A bar covers
+ * only its own actor's lifeline and the bars painted before it (`order`). */
+interface Cover { key: string; actorId?: string; order: number; x: number; y: number; right: number; bottom: number; inset: number }
+
+/** Each note's Scene id, in paint order. */
+function noteSceneIds(notes: readonly PositionedNote[]): string[] {
+  const occurrence = new Map<string, number>()
+  return notes.map(note => {
+    const noteKey = `${(note.actors ?? []).join(',')}@${note.position ?? 'over'}`
+    const k = occurrence.get(noteKey) ?? 0
+    occurrence.set(noteKey, k + 1)
+    return note.id ?? `note:${noteKey}#${k}`
+  })
+}
+
 /**
  * Render a lifeline (dashed vertical line from actor to bottom).
  * Includes data-actor to link to its actor.
@@ -504,19 +548,45 @@ function renderLifeline<T>(marks: DrawingFactory<T>, lifeline: Lifeline, style: 
   })
 }
 
+/** A box's present edges (left, top, right, bottom) as path runs, each run
+ * joined at its corners; all four close the box. */
+function borderRuns(left: number, right: number, top: number, bottom: number, present: readonly [boolean, boolean, boolean, boolean]): string {
+  // Clockwise from the bottom-left corner: each edge ends where the next starts.
+  const corners = [[left, bottom], [left, top], [right, top], [right, bottom]] as const
+  const at = (i: number) => `${corners[i % 4]![0]} ${corners[i % 4]![1]}`
+  if (present.every(Boolean)) return `M ${at(0)} L ${at(1)} L ${at(2)} L ${at(3)} Z`
+  const runs: string[] = []
+  const first = present.findIndex((edge, i) => edge && !present[(i + 3) % 4])
+  if (first < 0) return ''
+  for (let i = first; i < first + 4; i++) {
+    if (!present[i % 4]) continue
+    if (!present[(i + 3) % 4]) runs.push(`M ${at(i)}`)
+    runs[runs.length - 1] += ` L ${at(i + 1)}`
+  }
+  return runs.join(' ')
+}
+
 /**
  * Render an activation box (narrow filled rectangle on lifeline).
  * Includes data-actor to link to its actor.
  */
-function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, style: ResolvedRenderStyle, sceneId: string, spans: VisibleSpan[]): T {
+function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, style: ResolvedRenderStyle, sceneId: string, spans: VisibleSpan[], visible: { left: number; right: number; covered: boolean }): T {
   const rawFill = style.nodeFillColor ?? 'var(--_node-fill)'
   const rawStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
-  if (spans.length !== 1 || spans[0]!.top !== activation.topY || spans[0]!.bottom !== activation.bottomY) {
+  if (visible.covered || spans.length !== 1 || spans[0]!.top !== activation.topY || spans[0]!.bottom !== activation.bottomY) {
     const children: Array<{ node: T; indent: number }> = []
     const fills: string[] = []
     const borders: string[] = []
+    const { left, right } = visible
     for (const span of spans) {
-      fills.push(`M ${activation.x} ${span.top} h ${activation.width} V ${span.bottom} h ${-activation.width} Z`)
+      fills.push(`M ${left} ${span.top} h ${right - left} V ${span.bottom} h ${left - right} Z`)
+      if (visible.covered) {
+        // Under a cover only the bar's own uncovered border is drawn: each run
+        // of its edges, joined at the corners it keeps, as the rect drew them.
+        borders.push(borderRuns(left, right, span.top, span.bottom,
+          [left === activation.x, span.top === activation.topY, right === activation.x + activation.width, span.bottom === activation.bottomY]))
+        continue
+      }
       // Only the original border survives. Capping each piece would invent
       // extra activation starts/ends at every label's knockout boundary.
       const edges = [
@@ -533,12 +603,12 @@ function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, s
       // One path per paint keeps both Scene admission and emitted SVG bounded;
       // each fill contour is closed, each border contour remains independent.
       const fillPath = fills.join(' ')
-      const borderPath = borders.join(' ')
+      const borderPath = borders.filter(Boolean).join(' ')
       children.push({ indent: 2, node: marks.shape({
         id: semanticChildId(sceneId, 'fill'), role: 'activation', surfaceFragment: true,
         geometry: { kind: 'path', d: fillPath }, paint: { fill: rawFill, stroke: 'none' },
       }) })
-      children.push({ indent: 2, node: marks.shape({
+      if (borderPath) children.push({ indent: 2, node: marks.shape({
         id: semanticChildId(sceneId, 'border'), role: 'activation',
         geometry: { kind: 'path', d: borderPath },
         paint: { fill: 'none', stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) },

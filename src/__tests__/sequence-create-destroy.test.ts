@@ -16,6 +16,21 @@ function parse(text: string) {
   return parseSequenceDiagram(lines)
 }
 
+/** A participant's drawn lifeline: its runs (one line, or a group of runs
+ * where something painted over it hides it) and its activation bars (a rect,
+ * or a group whose fill path holds the bar's visible pieces). */
+function drawnLifeline(svg: string, actor: string) {
+  const num = (tag: string, name: string) => Number(tag.match(new RegExp(`\\s${name}="([^"]+)"`))![1])
+  const owner = svg.match(new RegExp(`<line class="lifeline" data-actor="${actor}"[^>]*>|<g class="lifeline" data-actor="${actor}">[\\s\\S]*?</g>`))![0]
+  const runs = [...owner.matchAll(/<line [^>]*>/g)].map(([tag]) => ({ x: num(tag, 'x1'), top: num(tag, 'y1'), bottom: num(tag, 'y2') }))
+  const bars = [...svg.matchAll(new RegExp(`<rect class="activation" data-actor="${actor}"[^>]*>|<g class="activation" data-actor="${actor}"[^>]*>\\s*<path d="([^"]+)"`, 'g'))].map(([tag, fill]) => {
+    if (!fill) return { top: num(tag, 'y'), bottom: num(tag, 'y') + num(tag, 'height') }
+    const ys = [...fill.matchAll(/M [-\d.]+ ([-\d.]+) h [-\d.]+ V ([-\d.]+)/g)].flatMap(([, top, bottom]) => [Number(top), Number(bottom)])
+    return { top: Math.min(...ys), bottom: Math.max(...ys) }
+  })
+  return { runs, bars }
+}
+
 const SRC = `sequenceDiagram
   participant A as Alice
   participant B as Bob
@@ -321,14 +336,13 @@ describe('sequence create/destroy layout', () => {
     }
 
     // The drawn bars are exactly those activations and none runs past the
-    // drawn end of the lifeline.
+    // drawn end of the lifeline, which its runs and bars reach at the cross.
     const svg = renderMermaidSVG(source)
-    const attr = (tag: string, name: string) => Number(tag.match(new RegExp(`\\b${name}="([^"]+)"`))![1])
-    const lifeline = svg.match(/<line class="lifeline" data-actor="B"[^>]*>/)![0]
-    const bars = [...svg.matchAll(/<rect class="activation" data-actor="B"[^>]*>/g)].map(([tag]) => ({ top: attr(tag, 'y'), bottom: attr(tag, 'y') + attr(tag, 'height') }))
+    const { runs, bars } = drawnLifeline(svg, 'B')
     expect(svg.match(/class="activation" data-actor="B"/g)?.length ?? 0).toBe(count)
     expect(bars.map(bar => [bar.top, bar.bottom]).sort()).toEqual(owned.map(a => [a.topY, a.bottomY]).sort())
-    for (const bar of bars) expect(bar.bottom).toBeLessThanOrEqual(attr(lifeline, 'y2'))
+    for (const bar of bars) expect(bar.bottom).toBeLessThanOrEqual(cross.y)
+    expect(Math.max(...runs.map(run => run.bottom), ...bars.map(bar => bar.bottom))).toBe(cross.y)
   })
 
   // The cross ends the lifeline below the destroy message's last contact with
@@ -360,10 +374,10 @@ describe('sequence create/destroy layout', () => {
     const crossX = (Math.min(...xs) + Math.max(...xs)) / 2
     const crossY = (Math.min(...ys) + Math.max(...ys)) / 2
     const crossTop = Math.min(...ys) - Number(crossStroke) / 2
-    const lifeline = svg.match(new RegExp(`<line class="lifeline" data-actor="${actor}"[^>]*>`))![0]
-    expect(num(lifeline, 'x1')).toBe(crossX)
-    expect(num(lifeline, 'y2')).toBe(crossY)
-    for (const [tag] of svg.matchAll(new RegExp(`<rect class="activation" data-actor="${actor}"[^>]*>`, 'g'))) expect(num(tag, 'y') + num(tag, 'height')).toBeLessThanOrEqual(crossY)
+    const { runs, bars } = drawnLifeline(svg, actor!)
+    for (const run of runs) expect(run.x).toBe(crossX)
+    expect(Math.max(...runs.map(run => run.bottom), ...bars.map(bar => bar.bottom))).toBe(crossY)
+    for (const bar of bars) expect(bar.bottom).toBeLessThanOrEqual(crossY)
 
     // Every message point on the destroyed lifeline, widened by its marker's
     // painted half-height, lies above the cross's ink.

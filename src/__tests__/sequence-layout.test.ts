@@ -458,7 +458,7 @@ describe('sequence layout – render clearance', () => {
   // a connection to the DB]". The title is struck unless an opaque surface
   // painted above the lifelines covers it (the default look's header tab) or
   // no lifeline runs through it: a sketch look draws the tab open (hand-drawn)
-  // or hatched (excalidraw).
+  // or hatched (excalidraw), so lifelines stop at the tab in every look.
   for (const style of [undefined, 'hand-drawn', 'excalidraw']) it(`keeps lifelines out of a fragment title (${style ?? 'default'} look)`, () => {
     const source = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#29')!.source
     const svg = renderMermaidSVG(source, { ...(style ? { style } : {}), embedFontImport: false })
@@ -477,8 +477,10 @@ describe('sequence layout – render clearance', () => {
     const strikes = [...svg.matchAll(/<line [^>]*data-relationship="lifeline"[^>]*>/g)].map(match => match[0]).filter(line =>
       num(line, 'x1') > glyphs.x0 && num(line, 'x1') < glyphs.x1 && Math.min(num(line, 'y1'), num(line, 'y2')) < glyphs.y1 && Math.max(num(line, 'y1'), num(line, 'y2')) > glyphs.y0)
     expect(covered || strikes.length === 0).toBe(true)
-    // Both lifelines run under this title.
-    if (!style) expect(strikes.length).toBe(2)
+    // Both lifelines run under this title's tab, and stop at it.
+    expect(strikes.length).toBe(0)
+    const lifelines = [...svg.matchAll(/<line [^>]*data-relationship="lifeline"[^>]*>/g)].map(match => match[0])
+    expect(new Set(lifelines.filter(line => num(line, 'x1') > glyphs.x0 && num(line, 'x1') < glyphs.x1).map(line => num(line, 'x1'))).size).toBe(2)
   })
 
   it('block header tab bottom is above the first message label', () => {
@@ -1769,15 +1771,17 @@ describe('sequence layout – complete painted bounds (#385)', () => {
     const lastLineCenterY = firstLineCenterY + (tspanCount - 1) * actorFontSize * 1.3
     expect(firstLineCenterY - actorFontSize / 2).toBeGreaterThanOrEqual(iconBottomY)
 
-    const lifelineAMatch = svg.match(/<line class="lifeline" data-actor="A" x1="([0-9.]+)" y1="([0-9.]+)" x2="([0-9.]+)" y2="([0-9.]+)"/)
-    expect(lifelineAMatch).not.toBeNull()
-    const lifelineATopY = Number(lifelineAMatch![2])
+    // A lifeline is one line, or a group of runs where something hides it.
+    const lifelineRuns = (actor: string) => {
+      const owner = svg.match(new RegExp(`<line class="lifeline" data-actor="${actor}"[^>]*>|<g class="lifeline" data-actor="${actor}">[\\s\\S]*?</g>`))
+      expect(owner).not.toBeNull()
+      return [...owner![0].matchAll(/<line [^>]*>/g)].map(([tag]) => ({ x: Number(tag.match(/ x1="([0-9.]+)"/)![1]), y1: Number(tag.match(/ y1="([0-9.]+)"/)![1]) }))
+    }
+    const lifelineATopY = Math.min(...lifelineRuns('A').map(run => run.y1))
     expect(lifelineATopY).toBeGreaterThan(lastLineCenterY + actorFontSize / 2)
 
     // 3. Self-message polyline + label clear lifeline C
-    const lifelineCMatch = svg.match(/<line class="lifeline" data-actor="C" x1="([0-9.]+)"/)
-    expect(lifelineCMatch).not.toBeNull()
-    const lifelineCX = Number(lifelineCMatch![1])
+    const lifelineCX = lifelineRuns('C')[0]!.x
 
     const selfMsgMatch = svg.match(/<g class="message" data-label="Validate token and refresh lease"[\s\S]*?<polyline points="([^"]+)"[\s\S]*?<text x="([0-9.]+)" y="([0-9.]+)"[^>]*font-size="([0-9.]+)"/)
     expect(selfMsgMatch).not.toBeNull()
