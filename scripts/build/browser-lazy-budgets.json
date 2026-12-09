@@ -75,7 +75,7 @@
     },
     "gantt": {
       "requests": 32,
-      "raw": 689000,
+      "raw": 728000,
       "gzip": 234000,
       "brotli": 200000
     },
@@ -184,8 +184,8 @@
     "wardley": {
       "requests": 31,
       "raw": 683000,
-      "gzip": 220000,
-      "brotli": 188000
+      "gzip": 233000,
+      "brotli": 199000
     },
     "venn": {
       "requests": 31,
