@@ -130,9 +130,13 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
   return drawBoxWithGridDimensions(node, graph)
 }
 
-/** The faces (`l`, `r`, `t`, `b`) a node's border strokes: its cue's sides, or a rectangle's `borders`. */
-function drawnSides(node: AsciiNode): string {
-  return terminalShapeCue(node.shape, node.semanticShape).sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
+/** The logical faces (`l`, `r`, `t`, `b`) a node's border strokes: its cue's
+ * sides, or a rectangle's `borders`. Border strokes reflect in a flipped (BT)
+ * graph, so an authored top border is stroked on the logical bottom face and
+ * lands back on top. */
+function drawnSides(node: AsciiNode, graph: AsciiGraph): string {
+  const sides = terminalShapeCue(node.shape, node.semanticShape).sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
+  return graph.config.flippedVertically ? sides.replace(/[tb]/g, side => side === 't' ? 'b' : 't') : sides
 }
 
 /**
@@ -174,7 +178,7 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   // State-end uses double border to differentiate from state-start
   const isDoubleBox = node.shape === 'state-end'
   const border = { ascii: useAscii, role: 'border' as const, style: isDoubleBox ? 'double' as const : 'solid' as const }
-  const sides = drawnSides(node)
+  const sides = drawnSides(node, graph)
   for (let x = from.x + 1; x < to.x; x++) {
     if (sides.includes('t')) box.stroke(x, from.y, 10, border)
     if (sides.includes('b')) box.stroke(x, to.y, 10, border)
@@ -886,7 +890,7 @@ function drawBoxStart(
 function drawOpenFaceStart(graph: AsciiGraph, canvas: Canvas, startDir: Direction, startPoint: DrawingCoord, source: AsciiNode, style: AsciiEdgeStyle): boolean {
   const outgoing = directionMask(startDir)
   const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[outgoing]
-  if (!face || drawnSides(source).includes(face)) return false
+  if (!face || drawnSides(source, graph).includes(face)) return false
   canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: style === 'thick' ? 'heavy' : style === 'dotted' ? 'dotted' : 'solid' })
   return true
 }

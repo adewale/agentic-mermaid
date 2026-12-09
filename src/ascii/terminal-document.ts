@@ -1839,8 +1839,20 @@ export class TerminalDocument {
     // is never remapped.
     const nodeKey = (cell: TerminalCell): string | undefined => (cell.owners.length === 1 && (cell.owners[0]!.kind ?? 'node') === 'node' ? ownerKey(cell.owners[0]!) : undefined)
     const shapeMark = (cell: TerminalCell): boolean => cell.role === 'border' && !cell.stroke && !cell.marker && !cell.numericMark && (cell.kind === 'marker' || cell.kind === 'mark')
-    const nodeInk = new Map<string, { x: number; y: number; right: number; bottom: number }>()
+    // A node's box is its ink's extent. Its surface fills the inside of its
+    // border, so where the surface reaches that extent the node draws no
+    // face there (an omitted rectangle border, a brace's open side) and the
+    // box runs one cell further.
+    type Extent = { x: number; y: number; right: number; bottom: number }
+    const nodeInk = new Map<string, Extent>()
+    const nodeSurface = new Map<string, Extent>()
     const blockNode = new Map<TextBlock, string | null>()
+    const extend = (extent: Extent, x: number, y: number) => {
+      extent.x = Math.min(extent.x, x)
+      extent.y = Math.min(extent.y, y)
+      extent.right = Math.max(extent.right, x)
+      extent.bottom = Math.max(extent.bottom, y)
+    }
     if (horizontal || vertical)
       for (const row of this.rows.values())
         for (const cell of row.values()) {
@@ -1851,12 +1863,15 @@ export class TerminalDocument {
       for (const [y, row] of this.rows)
         for (const [x, cell] of row) {
           for (const owner of cell.owners) {
-            const ink = nodeInk.get(ownerKey(owner))
+            const key = ownerKey(owner),
+              ink = nodeInk.get(key)
             if (!ink) continue
-            ink.x = Math.min(ink.x, x)
-            ink.y = Math.min(ink.y, y)
-            ink.right = Math.max(ink.right, x)
-            ink.bottom = Math.max(ink.bottom, y)
+            extend(ink, x, y)
+            if (cell.kind === 'surface' && !cell.textBlock && cell.owners.length === 1) {
+              let surface = nodeSurface.get(key)
+              if (!surface) nodeSurface.set(key, (surface = { x, y, right: x, bottom: y }))
+              extend(surface, x, y)
+            }
           }
           const readable = cell.textBlock
           if (readable && (cell.kind === 'text' || cell.kind === 'surface')) {
@@ -1865,6 +1880,13 @@ export class TerminalDocument {
             blockNode.set(readable, previous === undefined || previous === key ? key : null)
           }
         }
+    for (const [key, surface] of nodeSurface) {
+      const ink = nodeInk.get(key)!
+      if (surface.x === ink.x) ink.x--
+      if (surface.y === ink.y) ink.y--
+      if (surface.right === ink.right) ink.right++
+      if (surface.bottom === ink.bottom) ink.bottom++
+    }
     const carriedX = (ink: { x: number; right: number } | undefined, x: number, width: number) => (!horizontal ? x : ink ? this.width - 1 - ink.right + x - ink.x : this.width - width - x)
     const carriedY = (ink: { y: number; bottom: number } | undefined, y: number, height: number) => (!vertical ? y : ink ? this.height - 1 - ink.bottom + y - ink.y : this.height - height - y)
     const moveBlock = (block: TextBlock): TextBlock => {

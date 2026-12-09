@@ -369,15 +369,17 @@ for (const useAscii of [false, true]) {
   })
 }
 
-/** Nodes with an undrawn face and the faces they draw on the page per
- * direction. A BT drawing reflects border strokes, so a rectangle's authored
- * top border lands on its bottom; cue marks (braces) move with the node. */
-const openFacedNodes: Array<[string, string, Record<string, string>]> = [
-  ...Object.entries(openSides).map(([name, sides]) => [name, v11Shape(name, 'Doc'), { TD: sides, BT: sides, LR: sides, RL: sides }] as [string, string, Record<string, string>]),
-  ['borders:lt', 'A[|borders:lt|Doc]', { TD: 'LT', BT: 'LB', LR: 'LT', RL: 'LT' }],
+/** Nodes with an undrawn face, the faces they draw on
+ * the page in every direction (a flipped graph keeps each node's own
+ * drawing, authored borders included, upright, as the SVG draws it), and any
+ * junction that differs from a plain tee. */
+type FaceGlyphs = Partial<Record<'T' | 'R' | 'B' | 'L', string>>
+const facedNodes: Array<[string, string, string, FaceGlyphs]> = [
+  ...Object.entries(openSides).map(([name, sides]) => [name, v11Shape(name, 'Doc'), sides, {}] as [string, string, string, FaceGlyphs]),
+  ...['t', 'b', 'lt', 'rb'].map(borders => [`borders:${borders}`, `A[|borders:${borders}|Doc]`, borders.toUpperCase(), {}] as [string, string, string, FaceGlyphs]),
 ]
 for (const useAscii of [false, true]) {
-  test.each(openFacedNodes)(`an edge leaves an undrawn face of %s on a plain line and a drawn face on a junction (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node, drawnBy) => {
+  test.each(facedNodes)(`an edge leaves an undrawn face of %s on a plain line and a drawn face on a junction (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node, drawnFaces, tees) => {
     const seen = { open: 0, drawn: 0 }
     for (const direction of ['TD', 'BT', 'LR', 'RL']) {
       const source = [`flowchart ${direction}`, node, 'S[S] --> A', 'A --> T[T]', 'A --> U[U]', 'U --> A', 'R[R] --> T', 'A --> V[V]', 'V --> S'].join('\n')
@@ -385,15 +387,27 @@ for (const useAscii of [false, true]) {
       for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A' && item.end === 'start')) {
         const face = port.side!
         const vertical = face === 'T' || face === 'B'
-        const drawn = drawnBy[direction]!.includes(face)
+        const drawn = drawnFaces.includes(face)
         const expected = !drawn ? (vertical ? (useAscii ? '|' : '│') : useAscii ? '-' : '─')
-          : useAscii ? (vertical ? '-' : '|') : { T: '┴', B: '┬', L: '┤', R: '├' }[face]
+          : useAscii ? (vertical ? '-' : '|') : tees[face] ?? { T: '┴', B: '┬', L: '┤', R: '├' }[face]
         expect(doc.get(port.x, port.y), `${name} ${direction} ${drawn ? 'drawn' : 'open'} ${face} face`).toBe(expected)
         seen[drawn ? 'drawn' : 'open']++
       }
     }
-    expect(seen.open, `${name} leaves through an open face`).toBeGreaterThan(0)
-    if (Object.values(drawnBy).some(Boolean)) expect(seen.drawn, `${name} leaves through a drawn face`).toBeGreaterThan(0)
+    if (drawnFaces !== 'TRBL') expect(seen.open, `${name} leaves through an open face`).toBeGreaterThan(0)
+    if (drawnFaces) expect(seen.drawn, `${name} leaves through a drawn face`).toBeGreaterThan(0)
+  })
+
+  // The node's rows, read between the faces its links enter and leave by,
+  // with its own contact cells set aside (a link enters the other face in BT).
+  test.each(facedNodes)(`%s draws the same in BT as in TD, label row and drawn faces included (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node) => {
+    const drawing = (direction: 'TD' | 'BT') => {
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt([`flowchart ${direction}`, node, 'S[Source] --> A', 'A --> T[Target]'].join('\n'), { useAscii, colorMode: 'none' }))!
+      const ports = doc.regions().filter(item => item.kind === 'edge').flatMap(edge => edge.ports!.filter(port => port.nodeId === 'A'))
+      const top = Math.min(...ports.map(port => port.y)), bottom = Math.max(...ports.map(port => port.y))
+      return Array.from({ length: bottom - top + 1 }, (_, row) => Array.from({ length: doc.width }, (_, x) => ports.some(port => port.x === x && port.y === top + row) ? '*' : doc.get(x, top + row)).join(''))
+    }
+    expect(drawing('BT'), name).toEqual(drawing('TD'))
   })
 }
 

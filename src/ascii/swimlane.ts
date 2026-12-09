@@ -32,7 +32,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   const parsed = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...context.config, graphDirection: parsed.direction === 'LR' || parsed.direction === 'RL' ? 'LR' as const : 'TD' as const,
-    reverseDirection: parsed.direction === 'RL' }
+    reverseDirection: parsed.direction === 'RL', flippedVertically: false }
   const graph = convertToAsciiGraph(parsed, config)
   const horizontal = parsed.direction === 'LR' || parsed.direction === 'RL'
   const reversed = parsed.direction === 'RL' || parsed.direction === 'BT'

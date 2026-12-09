@@ -215,6 +215,11 @@ export interface AsciiConfig {
   graphDirection: 'LR' | 'TD'
   /** Mirror the completed logical grid on its main axis (RL over LR). */
   reverseDirection?: boolean
+  /** The finished TD canvas is flipped top to bottom (BT). Each node's own
+   * drawing is kept upright by the flip, so layout reads a node's top and
+   * bottom (its authored borders, its bands) at the opposite logical face.
+   * Set from the graph's direction unless a caller lays BT out natively. */
+  flippedVertically?: boolean
 }
 
 /** Full ASCII graph state used during layout and rendering. */
