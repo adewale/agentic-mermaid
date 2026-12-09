@@ -24,7 +24,7 @@ import { buildExternalScene, EXTERNAL_SCENE_API_VERSION } from '../scene/externa
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
 import { inspectScenePrimitives } from '../scene/inspection.ts'
 import type { SceneDoc, SceneNode } from '../scene/ir.ts'
-import { SECTION_B_FAMILY_CENSUS_FIXTURES } from '../scene/section-b-census-fixtures.ts'
+import { SECTION_B_FAMILY_CENSUS_FIXTURES } from './helpers/section-b-census-fixtures.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import type { RenderOptions } from '../types.ts'
 import { useTestChildren } from './helpers/test-child.ts'

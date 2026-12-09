@@ -10,9 +10,9 @@
 // layoutMermaid() output, so the label-on-shared-trunk class can no longer hide
 // in sequence / class / ER / architecture / … layouts the graph audit can't see.
 
-import type { RenderedLayout } from './types.ts'
-import { measureMultilineText } from '../text-metrics.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import type { RenderedLayout } from '../../agent/types.ts'
+import { measureMultilineText } from '../../text-metrics.ts'
+import { resolveRenderStyle } from '../../styles.ts'
 
 export type RenderedRouteFinding = { code: 'ROUTE_LABEL_ON_SHARED_TRUNK'; edge: string; sharedWith: string }
 

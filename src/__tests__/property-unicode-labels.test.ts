@@ -17,7 +17,7 @@ import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, renderMermaidSVG, renderMermaidASCII, asFlowchart, serializeMermaid } from '../agent/index.ts'
-import { auditRenderedRoutes } from '../agent/rendered-route-audit.ts'
+import { auditRenderedRoutes } from './helpers/rendered-route-audit.ts'
 
 const SEED = 0x00c0ffee
 

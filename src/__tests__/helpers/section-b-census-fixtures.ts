@@ -1,4 +1,4 @@
-import type { BuiltinFamilyId } from '../agent/families.ts'
+import type { BuiltinFamilyId } from '../../agent/families.ts'
 
 /**
  * Rich, deterministic inputs for the generated Section B executable census.

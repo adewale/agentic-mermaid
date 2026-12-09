@@ -14,10 +14,10 @@
 // A small overlap tolerance (TOL) ignores grazes — a 1px touch is not a
 // readability defect, an occluded glyph is.
 
-import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode } from './types.ts'
-import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
-import { measureMultilineText } from '../text-metrics.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode } from '../../agent/types.ts'
+import { rectangleFromSize, type Rectangle } from '../../shared/rectangle.ts'
+import { measureMultilineText } from '../../text-metrics.ts'
+import { resolveRenderStyle } from '../../styles.ts'
 
 export type ReadabilityFinding =
   | { code: 'LABEL_OCCLUDED'; element: string; by: string }
