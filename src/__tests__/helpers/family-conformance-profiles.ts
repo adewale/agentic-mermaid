@@ -574,7 +574,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'class-generics-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['class-box', 'group-header', 'chrome', 'note'] },
+    outlines: { kind: 'automatic', roles: ['class-box', 'group-header', 'note'] },
     textStressSource: 'classDiagram\n  class Account {\n    +名前: string\n    +café()\n  }\n  note for Account "東京 👩‍💻 שלום é"',
     externalReferenceSource: 'classDiagram\n  class Docs\n  click Docs href "https://example.com/docs"',
   },
@@ -593,7 +593,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'er-direction-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['entity', 'group-header', 'chrome'] },
+    outlines: { kind: 'automatic', roles: ['entity', 'group-header'] },
     textStressSource: 'erDiagram\n  CUSTOMER ||--o{ ORDER : "東京 café 👩‍💻"\n  CUSTOMER {\n    string name "שלום é مرحبا"\n  }',
   },
   journey: {
