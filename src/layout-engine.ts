@@ -46,6 +46,7 @@ import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
+import { generatedIds } from './shared/generated-identity.ts'
 import type { DiamondFacet, Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote, RenderOptions, RouteClass } from './types.ts'
 import {
   alignLayerNodes,
@@ -1636,6 +1637,18 @@ function stateNoteRoom(nodes: readonly PositionedNode[], groups: readonly Positi
  * and below the state's row.
  */
 function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): ElkGraphNode {
+  // A note's room (withStateNoteRooms) is asked to stay level with its
+  // state, so the connector to it runs straight where it can.
+  const roomIds = STATE_NOTE_ROOMS.get(graph)
+  if (roomIds) {
+    const rooms = new Set(roomIds.values())
+    const links = new Set(graph.edges.flatMap((edge, index) => rooms.has(edge.source) || rooms.has(edge.target) ? [`e${index}`] : []))
+    const visit = (node: ElkGraphNode): void => {
+      for (const edge of (node.edges ?? []) as Array<{ id: string; layoutOptions?: Record<string, string> }>) if (links.has(edge.id)) edge.layoutOptions = { ...edge.layoutOptions, 'elk.layered.priority.straightness': '10' }
+      for (const child of node.children ?? []) visit(child)
+    }
+    visit(elkGraph)
+  }
   if (!reservesStateNoteRoom(graph)) return elkGraph
   const room = new Map<string, number>()
   for (const spec of graph.stateNotes!) room.set(spec.target, Math.max(room.get(spec.target) ?? 0, stateNoteWidth(spec, style) + noteGap * 2))
@@ -1648,6 +1661,107 @@ function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style
   }
   visit(elkGraph)
   return elkGraph
+}
+
+/**
+ * The notes of a left-to-right (or right-to-left) layout that did not find a
+ * seat beside their own top-level state: farther than the note gap plus
+ * UNSEATED_NOTE_SLACK from it, beside another state (on that state's declared
+ * side within that reach and level with it, where the note reads as that
+ * state's), or with the note or its connector over a transition. A note with
+ * room of its own sits no farther out than that room, a layer away at most,
+ * so distance alone does not unseat it. A layer's facing side is the
+ * transitions' channel and the next layer, which no in-layer spacing
+ * reserves; such notes get room of their own (withStateNoteRooms). Notes on
+ * nested states keep their seat.
+ */
+function unseatedStateNotes(positioned: PositionedGraph, graph: MermaidGraph, options: LayoutEngineOptions, rooms: ReadonlySet<string> = new Set()): Set<string> {
+  const unseated = new Set<string>()
+  if (!positioned.notes?.length || (graph.direction !== 'LR' && graph.direction !== 'RL')) return unseated
+  const nested = new Set<string>()
+  const visit = (groups: readonly MermaidSubgraph[]): void => { for (const group of groups) { for (const id of group.nodeIds) nested.add(id); for (const child of group.children) nested.add(child.id); visit(group.children) } }
+  visit(graph.subgraphs)
+  const frames: PositionedGroup[] = []
+  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
+  flatten(positioned.groups)
+  const reach = ((options as StateRenderOptions).stateVisual?.noteMargin ?? 18) + UNSEATED_NOTE_SLACK
+  for (const note of positioned.notes) {
+    if (nested.has(note.target)) continue
+    const anchor = positioned.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
+    if (!anchor) continue
+    const gapX = Math.max(0, note.x - (anchor.x + anchor.width), anchor.x - (note.x + note.width)), gapY = Math.max(0, note.y - (anchor.y + anchor.height), anchor.y - (note.y + note.height))
+    const besideOther = [...positioned.nodes, ...frames].some(other => {
+      if (other.id === note.target || other.x >= anchor.x && other.y >= anchor.y && other.x + other.width <= anchor.x + anchor.width && other.y + other.height <= anchor.y + anchor.height) return false
+      const facing = note.side === 'right' ? note.x - (other.x + other.width) : other.x - (note.x + note.width)
+      return facing >= 0 && facing <= reach && note.y < other.y + other.height && other.y < note.y + note.height
+    })
+    // The note box, or its connector (within a pixel), meets a transition.
+    const connector = stateNoteConnector(note, anchor)
+    const meets = (box: { x: number; y: number; width: number; height: number }, pad: number): boolean => positioned.edges.some(edge => edge.style !== 'invisible' && edge.points.some((b, i) => {
+      const a = edge.points[i - 1]
+      return a !== undefined && Math.min(a.x, b.x) < box.x + box.width + pad && Math.max(a.x, b.x) > box.x - pad && Math.min(a.y, b.y) < box.y + box.height + pad && Math.max(a.y, b.y) > box.y - pad
+    }))
+    const crossed = connector.some((b, i) => {
+      const a = connector[i - 1]
+      return a !== undefined && meets({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }, 1)
+    })
+    if (!rooms.has(note.id) && Math.hypot(gapX, gapY) > reach || besideOther || meets(note, 0) || crossed) unseated.add(note.id)
+  }
+  return unseated
+}
+
+/** How much farther than the note gap a seated note may sit from its state. */
+const UNSEATED_NOTE_SLACK = 22
+
+/** The placeholder state each note's room is held by, per layout graph. */
+const STATE_NOTE_ROOMS = new WeakMap<MermaidGraph, ReadonlyMap<string, string>>()
+
+/**
+ * Room for each listed note (unseatedStateNotes: notes on top-level states
+ * or composites of a left-to-right or right-to-left diagram that found no
+ * seat without it), reserved as a placeholder state the layout
+ * places. Its side faces the next or previous layer, where the transitions
+ * between the layers run, so no in-layer spacing can hold it. The placeholder
+ * has the note's size and is joined to the noted state by an invisible
+ * transition in the declared direction, so the layout puts it in the
+ * neighbouring layer on that side, and every later pass keeps nodes and
+ * routes off it as off any state. placeStateNotes seats the note no farther
+ * out than its room and finishGraphGeometry removes the placeholders, so they
+ * reach no output. Notes on nested states are never listed: a placeholder
+ * inside the frame would draw the note inside it.
+ */
+function withStateNoteRooms(graph: MermaidGraph, style: ResolvedRenderStyle, noteIds: ReadonlySet<string>): { graph: MermaidGraph; sizes: Map<string, { width: number; height: number }> } | undefined {
+  const specs = (graph.stateNotes ?? []).filter(spec => noteIds.has(spec.id))
+  if (specs.length === 0) return undefined
+  const nested = new Set<string>()
+  const visit = (groups: readonly MermaidSubgraph[]): void => { for (const group of groups) { for (const id of group.nodeIds) nested.add(id); for (const child of group.children) nested.add(child.id); visit(group.children) } }
+  visit(graph.subgraphs)
+  const tops = new Set(graph.subgraphs.map(group => group.id))
+  const allocate = generatedIds([...graph.nodes.keys(), ...graph.edges.flatMap(edge => edge.id ? [edge.id] : []), ...nested, ...tops, ...specs.map(spec => spec.id)])
+  const nodes = new Map(graph.nodes), edges = [...graph.edges], rooms = new Map<string, string>(), sizes = new Map<string, { width: number; height: number }>()
+  for (const spec of specs) {
+    const id = allocate(`${spec.id}:room`, ['state-note-room', spec.id])
+    const text = graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note')
+    nodes.set(id, { id, label: '', shape: 'state-note' })
+    sizes.set(id, { width: text.width + NOTE_PADDING_X * 2, height: text.height + NOTE_PADDING_Y * 2 })
+    // Later layers lie right of a left-to-right row and left of a right-to-left one.
+    const after = (spec.side === 'right') === (graph.direction === 'LR')
+    edges.push({ id: allocate(`${spec.id}:room-link`, ['state-note-room-link', spec.id]), source: after ? spec.target : id, target: after ? id : spec.target, style: 'invisible', hasArrowStart: false, hasArrowEnd: false })
+    rooms.set(spec.id, id)
+  }
+  const roomed = { ...graph, nodes, edges }
+  STATE_NOTE_ROOMS.set(roomed, rooms)
+  return { graph: roomed, sizes }
+}
+
+/** Drop the note placeholders (withStateNoteRooms) and their links from a
+ * finished layout. */
+function removeStateNoteRooms(graph: MermaidGraph, nodes: PositionedNode[], edges: PositionedEdge[]): void {
+  const rooms = STATE_NOTE_ROOMS.get(graph)
+  if (!rooms) return
+  const ids = new Set(rooms.values())
+  for (let i = nodes.length - 1; i >= 0; i--) if (ids.has(nodes[i]!.id)) nodes.splice(i, 1)
+  for (let i = edges.length - 1; i >= 0; i--) if (ids.has(edges[i]!.source) || ids.has(edges[i]!.target)) edges.splice(i, 1)
 }
 
 /**
@@ -1719,7 +1833,11 @@ function placeStateNotes(
     const h = metrics.height + NOTE_PADDING_Y * 2
     const x0 = spec.side === 'left' ? anchor.x - noteGap - w : anchor.x + anchor.width + noteGap
     const centredY = anchor.y + (anchor.height - h) / 2
-    const blockers = [...obstacles.map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height))]
+    // A note with reserved room (withStateNoteRooms) may sit in it, or
+    // nearer its state, never past it.
+    const roomId = STATE_NOTE_ROOMS.get(graph)?.get(spec.id), room = roomId === undefined ? undefined : nodes.find(n => n.id === roomId)
+    const beyondRoom = (x: number): boolean => room !== undefined && (spec.side === 'right' ? x > room.x : x < room.x)
+    const blockers = [...obstacles.filter(o => o.owner === undefined || o.owner !== roomId).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height))]
     // The connector leaves the target and the frames enclosing it (a note
     // for a nested state sits outside them); it may cross no other obstacle.
     const crossable = new Set(obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
@@ -1757,11 +1875,15 @@ function placeStateNotes(
         const y = centredY + dy
         const x = pushed(y)
         const cost = Math.abs(x - x0) + Math.abs(dy)
-        if (best && cost >= best.cost) continue
+        if (best && cost >= best.cost || beyondRoom(x)) continue
         if (connectorClear(x, y)) best = { x, y, cost }
       }
     }
-    const seat = best ?? { x: pushed(centredY), y: centredY }
+    if (room) {
+      const cost = Math.abs(room.x - x0) + Math.abs(room.y - centredY)
+      if ((!best || cost < best.cost) && connectorClear(room.x, room.y)) best = { x: room.x, y: room.y, cost }
+    }
+    const seat = best ?? (room ? { x: room.x, y: room.y } : { x: pushed(centredY), y: centredY })
 
     placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: seat.x, y: seat.y, width: w, height: h })
   }
@@ -1855,6 +1977,7 @@ function finishGraphGeometry(
   }
   retainGraphText(ctx, style)
   runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: measureLayoutPass })
+  removeStateNoteRooms(graph, nodes, edges)
 
   // Calculate final bounds including all edge points
   // ELK should include edges in its dimensions, but we verify and expand if needed
@@ -2099,11 +2222,35 @@ function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
 ): PositionedGraph {
+  // A note left without a seat beside its own state gets room reserved for
+  // it and the layout is placed again; room given to one note can unseat
+  // another, which then gets room too (at most two re-placements). The
+  // placement leaving the fewest notes unseated is kept, the earliest on a tie.
+  let best = layoutCandidateWith(graph, options), unseated = unseatedStateNotes(best, graph, options)
+  let rooms = new Set(unseated), least = unseated.size
+  for (let attempt = 0; attempt < 2 && unseated.size > 0; attempt++) {
+    const roomed = layoutCandidateWith(graph, options, rooms)
+    unseated = unseatedStateNotes(roomed, graph, options, rooms)
+    if (unseated.size < least) { best = roomed; least = unseated.size }
+    const grown = new Set([...rooms, ...unseated])
+    if (grown.size === rooms.size) break
+    rooms = grown
+  }
+  return best
+}
+
+function layoutCandidateWith(
+  graph: MermaidGraph,
+  options: LayoutEngineOptions,
+  noteRooms?: ReadonlySet<string>,
+): PositionedGraph {
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(graph, opts, style), graph, style, noteMargin)
+  const roomed = noteRooms ? withStateNoteRooms(graph, style, noteRooms) : undefined
+  const layoutGraph = roomed?.graph ?? graph, layoutOpts = roomed ? { ...opts, nodeSizes: new Map([...opts.nodeSizes ?? [], ...roomed.sizes]) } : opts
+  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(layoutGraph, layoutOpts, style), layoutGraph, style, noteMargin)
   const elkGraph = toElk()
   const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
@@ -2170,7 +2317,7 @@ function layoutCandidate(
   }
   if (!result) throw lastError
   const elkResult = result
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
+  return elkToPositioned(elkResult, layoutGraph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {

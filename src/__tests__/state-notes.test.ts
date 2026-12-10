@@ -316,7 +316,35 @@ describe('state notes — beside their own state with a connector, in every dire
   Ready --> Done
   Done --> [*]
   note right of Ready : watches the clock`
-  const cases = (['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! })))
+  // In LR a three-way fork's middle branch has a sibling above and below and
+  // the join's arrivals on its right; a fan's source has every branch on its
+  // right. Neither side had a seat until layout reserved one: the notes
+  // landed past the far end of the row or beside another state.
+  const FORK3 = `  [*] --> A
+  A --> fork1
+  state fork1 <<fork>>
+  fork1 --> B
+  fork1 --> C
+  fork1 --> D
+  state join1 <<join>>
+  B --> join1
+  C --> join1
+  D --> join1
+  join1 --> [*]
+  note right of C : a note on C
+  note left of C : and its left`
+  const FAN = `  [*] --> A
+  A --> B
+  A --> C : go
+  A --> D
+  A --> E
+  A --> F : go
+  F --> [*]
+  note right of A : a somewhat longer note text`
+  const cases = [
+    ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
+    ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
+  ]
   test.each(cases)('$direction $name', ({ direction, body }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
     const p = layoutGraphSync(parseLegacy(src))
@@ -336,6 +364,13 @@ describe('state notes — beside their own state with a connector, in every dire
       for (const pill of pills) if (overlaps(note, pill)) findings.push(`${name}: over an edge label`)
       for (const e of p.edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
       for (const other of p.notes!) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
+      // Level with another state and just past its own side, the note
+      // would read as that state's.
+      for (const n of p.nodes) {
+        if (n.id === note.target || encloses(anchor, n)) continue
+        const facing = note.side === 'right' ? note.x - (n.x + n.width) : n.x - (note.x + note.width)
+        if (facing >= 0 && facing <= 40 && note.y < n.y + n.height && n.y < note.y + note.height) findings.push(`${name}: beside state ${n.id}`)
+      }
       // The drawn connector, inside this note's group.
       const group = svg.match(new RegExp(`<g class="state-note" data-id="${note.id}" data-target="${note.target}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ?? ''
       const raw = group.match(/<polyline class="state-note-connector" points="([^"]+)"/)?.[1]
@@ -359,6 +394,11 @@ describe('state notes — beside their own state with a connector, in every dire
         for (const other of p.notes!) if (other !== note && segmentInBox(a, b, other)) findings.push(`${name}: connector through another note`)
       }
     }
+    // Room reserved for a note is no state: the layout and the SVG hold
+    // only the authored states, transitions and notes.
+    expect(p.edges.length).toBe(parseLegacy(src).edges.length)
+    expect(new Set(p.nodes.map(n => n.id))).toEqual(new Set([...parseLegacy(src).nodes.keys()]))
+    expect(svg.match(/data-id="[^"]*room[^"]*"/g)).toBeNull()
     expect(findings).toEqual([])
   })
 })
