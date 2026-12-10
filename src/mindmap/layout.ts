@@ -3,7 +3,7 @@ import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import type { MindmapDiagram, MindmapNode, PositionedMindmapDiagram, PositionedMindmapEdge, PositionedMindmapNode } from './types.ts'
 import { diagramTitleBand, positionDiagramTitle } from '../styles.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import { mindmapHorizontalBoundaryX, mindmapOutlineHolds } from './geometry.ts'
+import { MINDMAP_BRANCH_COLUMN_CLEARANCE, mindmapHorizontalBoundaryX, mindmapOutlineHolds } from './geometry.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 
 export interface MindmapLayoutOptions {
@@ -79,22 +79,10 @@ function layoutTidy(
   for (let depth = 1; depth <= maxDepth; depth++) {
     xAtDepth.set(depth, xAtDepth.get(depth - 1)! + (maxWidthAtDepth.get(depth - 1) ?? 0) + layerGap)
   }
-  let cursorY = padding
-  const assignY = (node: MindmapNode): number => {
-    const positioned = entries.get(node.id)!
+  stackSubtrees([diagram.root], padding, entries, nodeGap, positioned => {
     positioned.side = positioned.depth === 0 ? 'root' : 'right'
     positioned.x = xAtDepth.get(positioned.depth)!
-    if (node.children.length === 0) {
-      positioned.y = cursorY
-      cursorY += positioned.height + nodeGap
-      return positioned.y + positioned.height / 2
-    }
-    const childCenters = node.children.map(assignY)
-    const center = (childCenters[0]! + childCenters.at(-1)!) / 2
-    positioned.y = Math.max(padding, center - positioned.height / 2)
-    return positioned.y + positioned.height / 2
-  }
-  assignY(diagram.root)
+  })
   normalizeY(entries, padding)
   return finish(diagram, entries, padding)
 }
@@ -178,27 +166,15 @@ function layoutBilateral(
   const rightX = xByDepth('right', rightWidths)
 
   const placeSide = (roots: MindmapNode[], side: 'left' | 'right'): { min: number; max: number } => {
-    let cursor = padding
     const widths = side === 'left' ? leftWidths : rightWidths
     const positions = side === 'left' ? leftX : rightX
-    const place = (node: MindmapNode): number => {
-      const positioned = entries.get(node.id)!
+    const bottom = stackSubtrees(roots, padding, entries, nodeGap, positioned => {
       const columnX = positions.get(positioned.depth)!
       positioned.x = side === 'left'
         ? columnX + (widths.get(positioned.depth)! - positioned.width)
         : columnX
-      if (node.children.length === 0) {
-        positioned.y = cursor
-        cursor += positioned.height + nodeGap
-        return positioned.y + positioned.height / 2
-      }
-      const centers = node.children.map(place)
-      const center = (centers[0]! + centers.at(-1)!) / 2
-      positioned.y = center - positioned.height / 2
-      return center
-    }
-    roots.forEach(place)
-    return { min: padding, max: Math.max(padding, cursor - nodeGap) }
+    })
+    return { min: padding, max: Math.max(padding, bottom) }
   }
 
   const leftBounds = placeSide(left, 'left')
@@ -219,6 +195,52 @@ function layoutBilateral(
   alignSide(right, rightBounds)
   normalizeY(entries, padding)
   return finish(diagram, entries, padding)
+}
+
+/**
+ * Stack subtrees top-down from `top`, each in its own band: a horizontal
+ * strip holding the subtree's root and every descendant, `nodeGap` from the
+ * next band. A parent is centred on its first and last children; when it is
+ * taller than they span, its children move down with it so the parent starts
+ * at the band's top. Every node of one depth shares a column, so two bands
+ * never share a node's room, and a branch, which runs between its parent's
+ * and its child's centres, stays inside its parent's band. Returns the
+ * bottom of the last band.
+ */
+function stackSubtrees(
+  nodes: readonly MindmapNode[],
+  top: number,
+  entries: Map<string, PositionedMindmapNode>,
+  nodeGap: number,
+  placeX: (node: PositionedMindmapNode) => void,
+): number {
+  const shift = (node: MindmapNode, dy: number): void => {
+    entries.get(node.id)!.y += dy
+    node.children.forEach(child => shift(child, dy))
+  }
+  const place = (node: MindmapNode, bandTop: number): number => {
+    const positioned = entries.get(node.id)!
+    placeX(positioned)
+    if (node.children.length === 0) {
+      positioned.y = bandTop
+      return bandTop + positioned.height
+    }
+    const childrenBottom = stackSubtrees(node.children, bandTop, entries, nodeGap, placeX)
+    const centre = (child: MindmapNode) => entries.get(child.id)!.y + entries.get(child.id)!.height / 2
+    positioned.y = (centre(node.children[0]!) + centre(node.children.at(-1)!)) / 2 - positioned.height / 2
+    const overhang = bandTop - positioned.y
+    if (overhang <= 0) return Math.max(childrenBottom, positioned.y + positioned.height)
+    positioned.y = bandTop
+    node.children.forEach(child => shift(child, overhang))
+    return Math.max(childrenBottom + overhang, bandTop + positioned.height)
+  }
+  let cursor = top
+  let bottom = top
+  for (const node of nodes) {
+    bottom = place(node, cursor)
+    cursor = bottom + nodeGap
+  }
+  return bottom
 }
 
 function widthsByDepth(entries: Map<string, PositionedMindmapNode>): Map<number, number> {
@@ -249,16 +271,21 @@ function finish(
       x: mindmapHorizontalBoundaryX(node, leftward ? 'right' : 'left'),
       y: node.y + node.height / 2,
     }
+    // The curve stops short of the child's column (every node of a depth is
+    // aligned to the column's edge facing the root), by enough that its ink
+    // cannot meet the outline ink of the child's siblings there; a straight
+    // run along the child's centre line enters the column and reaches the
+    // painted outline, which for a burst lies inside its box.
+    const columnEdge = leftward ? node.x + node.width : node.x
+    const join = { x: columnEdge + (leftward ? MINDMAP_BRANCH_COLUMN_CLEARANCE : -MINDMAP_BRANCH_COLUMN_CLEARANCE), y: end.y }
     // Keep cubic controls ordered between their endpoints. The old 24px
     // minimum (and 0.52 ratio) crossed controls on short parent/child gaps,
     // producing a visible hook immediately before otherwise straight branches.
-    const bend = Math.abs(end.x - start.x) * 0.42
+    const bend = Math.abs(join.x - start.x) * 0.42
     const c1 = { x: start.x + (leftward ? -bend : bend), y: start.y }
-    const c2 = { x: end.x + (leftward ? bend : -bend), y: end.y }
-    return [{
-      from: parent.id, to: node.id, points: [start, c1, c2, end],
-      d: `M ${round(start.x)} ${round(start.y)} C ${round(c1.x)} ${round(c1.y)} ${round(c2.x)} ${round(c2.y)} ${round(end.x)} ${round(end.y)}`,
-    }]
+    const c2 = { x: join.x + (leftward ? bend : -bend), y: join.y }
+    const points = [start, c1, c2, join, end]
+    return [{ from: parent.id, to: node.id, points, d: mindmapBranchPath(points) }]
   })
   const minX = Math.min(...Array.from(entries.values(), node => node.x))
   if (minX < padding) {
@@ -266,8 +293,7 @@ function finish(
     for (const node of entries.values()) node.x += delta
     for (const edge of edges) {
       edge.points.forEach(point => { point.x += delta })
-      const [start, c1, c2, end] = edge.points
-      edge.d = `M ${round(start!.x)} ${round(start!.y)} C ${round(c1!.x)} ${round(c1!.y)} ${round(c2!.x)} ${round(c2!.y)} ${round(end!.x)} ${round(end!.y)}`
+      edge.d = mindmapBranchPath(edge.points)
     }
   }
   const width = Math.max(...Array.from(entries.values(), node => node.x + node.width)) + padding
@@ -294,11 +320,17 @@ export function withMindmapTitle(
   const nodes = positioned.nodes.map(node => ({ ...node, y: node.y + dy }))
   const edges = positioned.edges.map(edge => {
     const points = edge.points.map(point => ({ x: point.x, y: point.y + dy }))
-    const [start, c1, c2, end] = points
-    return { ...edge, points, d: `M ${round(start!.x)} ${round(start!.y)} C ${round(c1!.x)} ${round(c1!.y)} ${round(c2!.x)} ${round(c2!.y)} ${round(end!.x)} ${round(end!.y)}` }
+    return { ...edge, points, d: mindmapBranchPath(points) }
   })
   const width = Math.max(positioned.width, band.width + 2 * padding)
   return { ...positioned, width, height: positioned.height + dy, nodes, edges, title: positionDiagramTitle(band, width, padding) }
+}
+
+/** A branch's path: its cubic from the parent to the join, then the straight
+ * run into the child. */
+function mindmapBranchPath(points: readonly { x: number; y: number }[]): string {
+  const [start, c1, c2, join, end] = points.map(point => `${round(point.x)} ${round(point.y)}`)
+  return `M ${start} C ${c1} ${c2} ${join} L ${end}`
 }
 
 function finite(value: number | undefined, fallback: number): number {

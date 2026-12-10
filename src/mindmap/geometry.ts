@@ -16,6 +16,15 @@ const CLOUD_LOBE_SPACING = 1.3
  * then the core can reach past a cusp; the outline follows it there. */
 const CLOUD_CORE_REACH = 0.6
 
+/** Painted width of a branch's stroke. */
+export const MINDMAP_BRANCH_STROKE_WIDTH = 2.5
+/** Painted width of a node outline's stroke. */
+export const MINDMAP_NODE_STROKE_WIDTH = 1.5
+/** How far a branch's curve stops short of its child's column: the half
+ * widths of both strokes and half a pixel, so the curve's ink stays clear of
+ * the outline ink of every node in that column. */
+export const MINDMAP_BRANCH_COLUMN_CLEARANCE = MINDMAP_BRANCH_STROKE_WIDTH / 2 + MINDMAP_NODE_STROKE_WIDTH / 2 + 0.5
+
 export interface MindmapBox { x: number; y: number; width: number; height: number }
 export interface MindmapCircle { cx: number; cy: number; r: number }
 

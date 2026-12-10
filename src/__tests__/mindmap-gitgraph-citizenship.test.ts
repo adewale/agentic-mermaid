@@ -246,31 +246,23 @@ describe('Mindmap full-family citizenship', () => {
       const connector = connectors[index]!
       expect({ index, kind: connector.kind, geometry: connector.kind === 'connector' ? connector.route.geometry.kind : null }).toEqual({ index, kind: 'connector', geometry: 'path' })
       if (connector.kind !== 'connector' || connector.route.geometry.kind !== 'path') return
-      const [start, control1, control2, end] = edge.points
+      const [start, control1, , join, end] = edge.points
       expect(connector.route.geometry.points).not.toEqual(edge.points)
       expect(connector.route.geometry.points[0]).toEqual(start)
       expect(connector.route.geometry.points.at(-1)).toEqual(end)
       expect(connector.route.startTangent).toEqual(connectorUnitTangent(start!, control1!))
-      expect(connector.route.endTangent).toEqual(connectorUnitTangent(control2!, end!))
+      expect(connector.route.endTangent).toEqual(connectorUnitTangent(join!, end!))
     })
   })
 
-  // Read from the rendered SVG: a node's outline is the union of its shape
-  // pieces, each grown by half its stroke (the outer edge of its ink). A
-  // `)cloud(` was one ellipse, so the author's cloud read as an ellipse; a
-  // long `))bang((` label ran past the burst's inner points. Every label keeps
-  // 1.5px of outline ink plus a 2px gap inside its outline, and every branch
-  // ends in the outline's ink. Outlines are node cards, so the paint proof
-  // must show each curved branch apart from the nodes it passes.
-  const SHAPES = { default: (t: string) => t, rect: (t: string) => `[${t}]`, rounded: (t: string) => `(${t})`, circle: (t: string) => `((${t}))`, cloud: (t: string) => `)${t}(`, bang: (t: string) => `))${t}((`, hexagon: (t: string) => `{{${t}}}` }
-  test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
-    const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
-    const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
-    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
-    expect(receipt.layoutCertification?.status).toBe('passed')
-    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
-    type P = { x: number; y: number }
-    const ring = (n: number, at: (t: number) => P) => Array.from({ length: n }, (_, k) => at((2 * Math.PI * k) / n))
+  // Read from the rendered SVG: a node's ink region is the union of its shape
+  // pieces, each grown by half its stroke; its label's glyph band is each
+  // line its fitted width, from 0.8em above its baseline to 0.25em below.
+  type P = { x: number; y: number }
+  type Box = { x0: number; y0: number; x1: number; y1: number }
+  const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+  const ring = (n: number, at: (t: number) => P) => Array.from({ length: n }, (_, k) => at((2 * Math.PI * k) / n))
+  const readMindmapInk = (svg: string) => {
     // Each piece: a point-inside test for its grown region and samples of that region's edge.
     const piece = (tag: string) => {
       const grow = tag.includes('stroke-width') && !/stroke="none"/.test(tag) && / stroke="/.test(tag) ? num(tag, 'stroke-width') / 2 : 0
@@ -325,8 +317,7 @@ describe('Mindmap full-family citizenship', () => {
       // The polygon closes itself: drop the end point that repeats the start.
       return out.filter((p, i) => i === 0 || Math.hypot(p.x - out[0]!.x, p.y - out[0]!.y) > 1e-3)
     }
-    const nodes = new Map<string, { inside: (p: P) => boolean; edge: P[]; pieces: number }>()
-    const findings: string[] = []
+    const nodes = new Map<string, { inside: (p: P) => boolean; edge: P[]; labelBands: Box[] }>()
     // Each node's markup runs to the next node (an icon nests its own group).
     for (const [, id, body] of svg.matchAll(/<g class="mindmap-node[^"]*" data-id="([^"]+)"[^>]*>([\s\S]*?)(?=<g class="mindmap-node|<\/svg>)/g)) {
       const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
@@ -334,24 +325,45 @@ describe('Mindmap full-family citizenship', () => {
       const inside = (p: P) => pieces.some(item => item.inside(p))
       // The outline: piece edges not inside another piece.
       const edge = pieces.flatMap((item, i) => item.edge.filter(p => !pieces.some((other, j) => j !== i && other.inside(p, 0.3))))
-      nodes.set(id!, { inside, edge, pieces: pieces.length })
-      if (id === 'root') continue
-      // The label's glyph band: each line its fitted width, from 0.8em above its baseline to 0.25em below.
       const text = tags.find(tag => tag.startsWith('<text'))!, size = num(text, 'font-size'), x = num(text, 'x')
       let baseline = num(text, 'y') + (num(text, 'dy') || 0)
       const lines = tags.filter(tag => tag.startsWith('<tspan')).map(tag => ({ width: num(tag, 'textLength'), dy: num(tag, 'dy') }))
-      const boxes = (lines.length ? lines : [{ width: num(text, 'textLength'), dy: 0 }]).map(line => {
+      const labelBands = (lines.length ? lines : [{ width: num(text, 'textLength'), dy: 0 }]).map(line => {
         baseline += line.dy || 0
         return { x0: x - line.width / 2, x1: x + line.width / 2, y0: baseline - 0.8 * size, y1: baseline + 0.25 * size }
       })
-      const samples = boxes.flatMap(b => [...Array.from({ length: 41 }, (_, k) => [{ x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y0 }, { x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y1 }]).flat(), ...Array.from({ length: 9 }, (_, k) => [{ x: b.x0, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }, { x: b.x1, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }]).flat()])
-      const outside = samples.filter(p => !inside(p)).length
-      const gap = Math.min(...samples.map(p => Math.min(...edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))))
+      nodes.set(id!, { inside, edge, labelBands })
+    }
+    const branches = [...svg.matchAll(/<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"/g)].map(([, d, from, to]) => ({ d: d!, from: from!, to: to! }))
+    return { nodes, branches, cubicOutline }
+  }
+  const bandSamples = (b: Box): P[] => [...Array.from({ length: 41 }, (_, k) => [{ x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y0 }, { x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y1 }]).flat(), ...Array.from({ length: 9 }, (_, k) => [{ x: b.x0, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }, { x: b.x1, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }]).flat()]
+
+  // Read from the rendered SVG: a node's outline is the union of its shape
+  // pieces, each grown by half its stroke (the outer edge of its ink). A
+  // `)cloud(` was one ellipse, so the author's cloud read as an ellipse; a
+  // long `))bang((` label ran past the burst's inner points. Every label keeps
+  // 1.5px of outline ink plus a 2px gap inside its outline, and every branch
+  // ends in the outline's ink. Outlines are node cards, so the paint proof
+  // must show each curved branch apart from the nodes it passes.
+  const SHAPES = { default: (t: string) => t, rect: (t: string) => `[${t}]`, rounded: (t: string) => `(${t})`, circle: (t: string) => `((${t}))`, cloud: (t: string) => `)${t}(`, bang: (t: string) => `))${t}((`, hexagon: (t: string) => `{{${t}}}` }
+  test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
+    const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
+    const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
+    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+    expect(receipt.layoutCertification?.status).toBe('passed')
+    const { nodes, branches, cubicOutline } = readMindmapInk(svg)
+    const findings: string[] = []
+    for (const [id, node] of nodes) {
+      if (id === 'root') continue
+      const samples = node.labelBands.flatMap(bandSamples)
+      const outside = samples.filter(p => !node.inside(p)).length
+      const gap = Math.min(...samples.map(p => Math.min(...node.edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))))
       if (outside || gap < 3.5) findings.push(`${id}: label ${outside ? `${outside} samples outside its outline` : `${gap.toFixed(2)}px from its outline`}`)
     }
-    for (const [, d, from, to] of svg.matchAll(/<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"/g)) {
-      const values = d!.match(/-?[\d.]+/g)!.map(Number)
-      for (const [id, p] of [[from!, { x: values[0]!, y: values[1]! }], [to!, { x: values.at(-2)!, y: values.at(-1)! }]] as const) {
+    for (const { d, from, to } of branches) {
+      const values = d.match(/-?[\d.]+/g)!.map(Number)
+      for (const [id, p] of [[from, { x: values[0]!, y: values[1]! }], [to, { x: values.at(-2)!, y: values.at(-1)! }]] as const) {
         const node = nodes.get(id)!, depth = Math.min(...node.edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))
         // In the outline's ink: inside its outer edge and within its 1.5px stroke.
         if (!node.inside(p) || depth > 1.75) findings.push(`${from}->${to}: ends ${node.inside(p) ? `${depth.toFixed(2)}px inside` : 'outside'} ${id}'s outline`)
@@ -400,6 +412,78 @@ describe('Mindmap full-family citizenship', () => {
   test('a branch passing the empty corner of a round node keeps a passed certificate', () => {
     const source = ['mindmap', '  root(Go)', '      n4(Plan<br/>Go)', '          n7)Three<br/>short<br/>lines(', '          n8{{A much longer label that wraps onto a second line}}', '          n10((A much longer label that wraps onto a second line))', '          n12))Go(('].join('\n')
     expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  })
+
+  // A branch's ink, read from its rendered path and stroke, never meets the
+  // ink of a node it does not join, and no label's glyph band meets another
+  // node's ink, in either layout. Examples, reduced from seeded random maps:
+  // a branch into a burst ran on inside the burst's column, across the
+  // burst's next sibling (2.1px of shared ink), and a circle taller than its
+  // one child overhung the sibling below it, over that sibling's label.
+  test('branches and labels stay clear of every node they do not belong to', () => {
+    const labels = ['A', 'Go', 'Interviews and notes', 'A much longer label that wraps onto a second line', 'Three<br/>short<br/>lines', 'Plan<br/>Launch cloud']
+    const shapes = Object.keys(SHAPES) as Array<keyof typeof SHAPES>
+    const nodeArb = fc.record({ depth: fc.integer({ min: 1, max: 4 }), shape: fc.constantFrom(...shapes), label: fc.constantFrom(...labels), icon: fc.boolean() })
+    const mapArb = fc.record({ tidy: fc.boolean(), root: fc.record({ shape: fc.constantFrom(...shapes), label: fc.constantFrom(...labels) }), nodes: fc.array(nodeArb, { minLength: 1, maxLength: 14 }) })
+    type MapCase = typeof mapArb extends fc.Arbitrary<infer T> ? T : never
+    const node = (shape: keyof typeof SHAPES, label: string) => ({ depth: 1, shape, label, icon: false })
+    const sourceOf = ({ tidy, root, nodes }: MapCase): string => {
+      const text = (id: string, shape: keyof typeof SHAPES, label: string) => shape === 'default' ? label.replaceAll('<br/>', ' ') : `${id}${SHAPES[shape](label)}`
+      const lines = [...(tidy ? ['---', 'config:', '  layout: tidy-tree', '---'] : []), 'mindmap', `  ${text('root', root.shape, root.label)}`]
+      let previous = 0
+      nodes.forEach((item, i) => {
+        const depth = Math.min(item.depth, previous + 1)
+        previous = depth
+        lines.push(`${'  '.repeat(depth + 1)}${text(`n${i}`, item.shape, item.label)}`)
+        if (item.icon) lines.push(`${'  '.repeat(depth + 2)}::icon(fa fa-book)`)
+      })
+      return lines.join('\n')
+    }
+    // A branch path's centre line: `M`, one cubic `C`, then straight `L` runs.
+    const centreLine = (d: string): P[] => {
+      const v = d.match(/-?[\d.]+/g)!.map(Number), out: P[] = [{ x: v[0]!, y: v[1]! }]
+      for (let k = 1; k <= 200; k++) {
+        const t = k / 200, u = 1 - t
+        out.push({ x: u ** 3 * v[0]! + 3 * u * u * t * v[2]! + 3 * u * t * t * v[4]! + t ** 3 * v[6]!, y: u ** 3 * v[1]! + 3 * u * u * t * v[3]! + 3 * u * t * t * v[5]! + t ** 3 * v[7]! })
+      }
+      for (let i = 8; i + 1 < v.length; i += 2) {
+        const a = out.at(-1)!
+        for (let k = 1; k <= 20; k++) out.push({ x: a.x + ((v[i]! - a.x) * k) / 20, y: a.y + ((v[i + 1]! - a.y) * k) / 20 })
+      }
+      return out
+    }
+    fc.assert(
+      fc.property(mapArb, map => {
+        const source = sourceOf(map)
+        const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+        const { nodes } = readMindmapInk(svg)
+        const extent = new Map([...nodes].map(([id, n]) => [id, { x0: Math.min(...n.edge.map(p => p.x)), x1: Math.max(...n.edge.map(p => p.x)), y0: Math.min(...n.edge.map(p => p.y)), y1: Math.max(...n.edge.map(p => p.y)) }]))
+        const near = (id: string, p: P, reach: number) => { const e = extent.get(id)!; return p.x >= e.x0 - reach && p.x <= e.x1 + reach && p.y >= e.y0 - reach && p.y <= e.y1 + reach }
+        const findings: string[] = []
+        for (const [, tag, d, from, to] of svg.matchAll(/(<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"[^>]*>)/g)) {
+          const half = num(tag!, 'stroke-width') / 2
+          const line = centreLine(d!)
+          for (const [id, other] of nodes) {
+            if (id === from || id === to) continue
+            const met = line.filter(p => near(id, p, half)).find(p => other.inside(p) || other.edge.some(q => Math.hypot(p.x - q.x, p.y - q.y) < half))
+            if (met) findings.push(`${from}->${to} meets ${id} at ${met.x.toFixed(1)},${met.y.toFixed(1)}`)
+          }
+        }
+        for (const [id, labelled] of nodes) {
+          const samples = labelled.labelBands.flatMap(bandSamples)
+          for (const [otherId, other] of nodes) if (otherId !== id && samples.some(p => near(otherId, p, 0) && other.inside(p))) findings.push(`${id}'s label meets ${otherId}`)
+        }
+        expect({ source, findings, certificate: receipt.layoutCertification?.status }).toEqual({ source, findings: [], certificate: 'passed' })
+      }),
+      fcParameters({
+        numRuns: 100,
+        seed: 1504,
+        examples: [
+          [{ tidy: false, root: { shape: 'default', label: 'A' }, nodes: [node('default', 'A'), node('default', 'Go'), { ...node('bang', 'Interviews and notes'), depth: 2 }, ...['A', 'Go', 'A', 'Go'].map(label => ({ ...node('default', label), depth: 2 }))] }],
+          [{ tidy: false, root: { shape: 'default', label: 'A' }, nodes: [node('default', 'A'), { ...node('circle', 'A much longer label that wraps onto a second line'), depth: 2 }, { ...node('default', 'Go'), depth: 3 }, { ...node('default', 'Go'), depth: 2 }] }],
+        ],
+      }),
+    )
   })
 
   test('supports typed tree edits with cycle and duplicate guards', () => {

@@ -51,7 +51,9 @@ export interface PositionedMindmapNode {
 export interface PositionedMindmapEdge {
   from: string
   to: string
-  /** Cubic branch control points: start, control1, control2, end. */
+  /** start, control1, control2, join, end: a cubic from the parent to the
+   * join, short of the child's column, then a straight run along the
+   * child's centre line to its outline. */
   points: Array<{ x: number; y: number }>
   d: string
 }

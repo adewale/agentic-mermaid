@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { RenderContext } from '../types.ts'
 import { resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { PositionedMindmapDiagram, PositionedMindmapNode } from './types.ts'
-import { mindmapBangPoints, mindmapCloud, mindmapCloudOutline } from './geometry.ts'
+import { MINDMAP_BRANCH_STROKE_WIDTH, MINDMAP_NODE_STROKE_WIDTH, mindmapBangPoints, mindmapCloud, mindmapCloudOutline } from './geometry.ts'
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { DefaultBackend } from '../scene/backend.ts'
@@ -68,19 +68,20 @@ export function lowerMindmapDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCont
   const relationId = semanticRelationIds(diagram.nodes.map(node => node.id))
   for (const edge of diagram.edges) {
     const stroke = branchPaint(edge.to)
-    const [start, control1, control2, end] = edge.points
-    if (!start || !control1 || !control2 || !end) {
-      throw new Error(`Mindmap edge "${edge.from}" -> "${edge.to}" requires four cubic control points`)
+    const [start, control1, control2, join, end] = edge.points
+    if (!start || !control1 || !control2 || !join || !end) {
+      throw new Error(`Mindmap edge "${edge.from}" -> "${edge.to}" requires a cubic and a join to its straight run`)
     }
-    const projection = projectConnectorPath(edge.d, start, [{
-      kind: 'cubic', control1, control2, end,
-    }])
+    const projection = projectConnectorPath(edge.d, start, [
+      { kind: 'cubic', control1, control2, end: join },
+      { kind: 'line', end },
+    ])
     parts.push(marks.connector({
       id: relationId(edge.from, edge.to),
       role: 'edge',
       geometry: projection.geometry,
       lineStyle: 'solid',
-      paint: { fill: 'none', stroke, strokeWidth: '2.5' },
+      paint: { fill: 'none', stroke, strokeWidth: String(MINDMAP_BRANCH_STROKE_WIDTH) },
       endpoints: { from: edge.from, to: edge.to },
       relationship: { kind: 'mindmap-branch', direction: 'forward' },
       route: {
@@ -117,7 +118,7 @@ function renderNode<T>(
     : concretePalette ? ensureContrast(colors.fg, branchFill, 4.5) : 'var(--_text)'
   // A cloud's lobes meet at sharp cusps; round joins keep a miter from
   // spiking into the cloud there.
-  const paint: MarkPaint = { fill, stroke, strokeWidth: '1.5', ...(node.shape === 'cloud' ? { strokeLinejoin: 'round' as const } : {}) }
+  const paint: MarkPaint = { fill, stroke, strokeWidth: String(MINDMAP_NODE_STROKE_WIDTH), ...(node.shape === 'cloud' ? { strokeLinejoin: 'round' as const } : {}) }
   const children: Array<{ node: T; indent: number }> = [
     { node: marks.shape({ id: semanticChildId(node.id, 'shape'), role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: nodeGeometry(node), paint }), indent: 2 },
   ]
