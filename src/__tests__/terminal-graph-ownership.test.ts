@@ -531,6 +531,25 @@ for (const useAscii of [false, true]) {
     const c4 = terminalDocumentOf(renderMermaidASCIIWithReceipt('C4Context\nPerson(u, "User")\nSystemDb(db, "Database", "Stores")\nRel(u, db, "Uses")', { useAscii, colorMode: 'none' }))!
     expectDatabase(c4, 'db', c4.regions().find(item => item.id === 'db')!.projectedText!, useAscii)
   })
+
+  // Block and Flowchart write a shape with the same brackets and mean the same
+  // shape by it, so the two draw it alike; the block shapes stay distinct from
+  // each other. A shape's look: its four corners and its first inside cell,
+  // where a database draws its rim.
+  test(`every block shape draws as the flowchart shape it names, distinct from the others (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const shapes = ['["x"]', '("x")', '(["x"])', '[["x"]]', '[("x")]', '(("x"))', '>"x"]', '{"x"}', '{{"x"}}', '[/"x"/]', '[\\"x"\\]', '[/"x"\\]', '[\\"x"/]', '((("x")))']
+    // The only drawing is the one card: its first and last rows hold its corners.
+    const look = (source: string) => {
+      const rows = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }).text.split('\n').filter(row => row.trim())
+      const left = Math.min(...rows.map(row => row.search(/\S/)))
+      const cells = (row: string) => [...row.slice(left).trimEnd()]
+      const top = cells(rows[0]!), bottom = cells(rows.at(-1)!), inside = cells(rows[1]!)
+      return [top[0], top.at(-1), bottom[0], bottom.at(-1), inside[1]].join('')
+    }
+    const looks = shapes.map(shape => look(`block-beta\n  a${shape}`))
+    expect(looks).toEqual(shapes.map(shape => look(`flowchart LR\n  a${shape}`)))
+    expect(new Set(looks).size).toBe(shapes.length)
+  })
 }
 
 // Each sequence participant type stands for a different icon in the SVG

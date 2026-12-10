@@ -8,7 +8,9 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
-import { paintTerminalCylinder, paintTerminalFrame } from './terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalShapeCue } from './terminal-geometry.ts'
+import { terminalShapeCue } from './shapes/corners.ts'
+import { BLOCK_SHAPES } from '../block/layout.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, BOX_ROUTE_APPROACH_DISTANCE, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, type BoxRelation } from './class-like-layout.ts'
 import { frontmatterTitle, type MermaidFrontmatterMap } from '../mermaid-source.ts'
 
@@ -130,11 +132,13 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
   for (const box of boxes.filter(b => !b.container)) {
     const owner: TerminalOwner = { id: box.id, kind: 'node', parent: box.parentId ? { id: box.parentId, kind: 'cluster' } : undefined }
     paintTerminalFrame(doc, box, owner, config.useAscii, true)
-    // A database carries the terminal cylinder cue; its label sits between the rims.
-    const textTop = box.block.type === 'cylinder' ? paintTerminalCylinder(doc, box, owner, config.useAscii)[0] + 1 : box.y + 1
-    doc.textBlock(box.x + 2, textTop, box.lines, { owner })
-    if (!['na', 'square', 'cylinder'].includes(box.block.type ?? 'na')) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: `Block shape ${box.block.type} is represented by a terminal frame.` })
+    // Each authored shape carries the cue a Flowchart node of the same shape
+    // draws (terminalShapeCue); the label sits inside its border and bands.
+    const shape = BLOCK_SHAPES[box.block.type ?? 'na']
+    const inside = shape ? paintTerminalShapeCue(doc, box, terminalShapeCue(shape), owner, config.useAscii) : { x: box.x + 1, y: box.y + 1 }
+    doc.textBlock(inside.x + 1, inside.y, box.lines, { owner })
     if (box.block.type === 'block_arrow') {
+      doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: 'Block shape block_arrow is represented by a terminal frame.' })
       doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.directions`, message: `Block arrow directions ${(box.block.directions ?? []).join(', ')} are written beside its terminal frame.` })
       doc.text(box.x + 1, box.y + box.height - 2, (box.block.directions ?? []).join(','), { owner, role: 'text' })
     }
