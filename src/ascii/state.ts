@@ -1,7 +1,7 @@
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import type { MermaidGraph, StateNoteSpec } from '../types.ts'
-import { Left, Right, type AsciiConfig, type AsciiGraph, type AsciiNode, type AsciiSubgraph, type AsciiTheme, type ColorMode, type GridCoord } from './types.ts'
+import { Down, Left, Right, type AsciiConfig, type AsciiGraph, type AsciiNode, type AsciiSubgraph, type AsciiTheme, type ColorMode, type GridCoord } from './types.ts'
 import { convertToAsciiGraph } from './converter.ts'
 import { createMapping } from './grid.ts'
 import { drawGraph } from './draw.ts'
@@ -56,9 +56,13 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
     const target = targetFor(graph, note.target)
     if (!target) continue
     const exterior = envelope(target)
+    // A transition on the declared face holds the lane beside it: the note
+    // then sits wholly below, still on its declared side, and its connector
+    // leaves the bottom face, as the SVG reaches a note off its state's band.
+    const below = faceCarriesEdges(background, target.box, note.side)
     const preferred = rectangleFromSize(
       note.side === 'right' ? exterior.x + exterior.width + 2 : exterior.x - canvas.width - 2,
-      Math.max(0, target.box.y + Math.floor((target.box.height - canvas.height) / 2)),
+      below ? target.box.y + target.box.height + 1 : Math.max(0, target.box.y + Math.floor((target.box.height - canvas.height) / 2)),
       canvas.width,
       canvas.height,
     )
@@ -70,7 +74,7 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
       return ![...occupied, ...footprints].some(other => intersects(candidate, other)) && !ink.some(([x, y]) => contains(candidate, x, y))
     })!, preferred.width, preferred.height)
     paintTerminalNote(layer, box, canvas.lines, layer.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }), graph.config.useAscii)
-    plans.push({ note, target, box })
+    plans.push({ note, target, box, below })
     placed.push(box)
     footprints.push(noteFootprint(box, note.side))
   }
@@ -78,12 +82,23 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
   const bundleFor = (note: StateNoteSpec, target: NoteTarget) => JSON.stringify(['state-note', target.kind, note.target, note.side])
   for (const { note, target } of plans) { const key = bundleFor(note, target); demands.set(key, (demands.get(key) ?? 0) + 1) }
   const approaches = plans.map(({ note, box }) => ({ x: note.side === 'right' ? box.x - 1 : box.x + box.width, y: box.y + Math.floor(box.height / 2) }))
-  for (const [index, { note, target, box }] of plans.entries()) {
+  for (const [index, { note, target, box, below }] of plans.entries()) {
     const key = bundleFor(note, target)
     const link: TerminalOwner = { id: `${note.id}:link`, kind: 'edge', from: note.target, to: note.id, ...((demands.get(key) ?? 0) > 1 ? { bundle: key } : {}) }
-    attachNote(background, layer, graph, cards, target, box, placed, approaches.filter((_, other) => index !== other), note.side, link)
+    attachNote(background, layer, graph, cards, target, box, placed, approaches.filter((_, other) => index !== other), note.side, link, below)
   }
   graph.canvas.overlay(layer)
+}
+
+/** Whether a transition meets the target's declared face: an edge stroke on
+ * the cell just outside any of that face's interior rows. */
+function faceCarriesEdges(background: TerminalDocument, box: Rectangle, side: StateNoteSpec['side']): boolean {
+  const x = side === 'right' ? box.x + box.width : box.x - 1
+  for (let y = box.y + 1; y < box.y + box.height - 1; y++) {
+    const cell = x >= 0 ? background.cell(x, y) : undefined
+    if (cell?.stroke && cell.owners.some(owner => owner.kind === 'edge')) return true
+  }
+  return false
 }
 
 /** Allocate the note and its attachment face together. Opposing notes cannot
@@ -133,9 +148,11 @@ function shiftRight(graph: AsciiGraph, delta: number): void {
   graph.offsetX += delta
 }
 
-function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Rectangle[], target: NoteTarget, note: Rectangle, noteBoxes: readonly Rectangle[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner): void {
+function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Rectangle[], target: NoteTarget, note: Rectangle, noteBoxes: readonly Rectangle[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner, below = false): void {
   const right = side === 'right', dx = right ? 1 : -1
-  const source = { nodeId: owner.from!, markers: [], end: 'start' as const, side: right ? 'R' as const : 'L' as const, x: right ? target.box.x + target.box.width - 1 : target.box.x, y: target.box.y + Math.floor(target.box.height / 2) }
+  const source = below
+    ? { nodeId: owner.from!, markers: [], end: 'start' as const, side: 'B' as const, x: right ? target.box.x + target.box.width - 2 : target.box.x + 1, y: target.box.y + target.box.height - 1 }
+    : { nodeId: owner.from!, markers: [], end: 'start' as const, side: right ? 'R' as const : 'L' as const, x: right ? target.box.x + target.box.width - 1 : target.box.x, y: target.box.y + Math.floor(target.box.height / 2) }
   const destination = { nodeId: owner.to!, markers: [], end: 'end' as const, side: right ? 'L' as const : 'R' as const, x: right ? note.x : note.x + note.width - 1, y: note.y + Math.floor(note.height / 2) }
   const end = { x: destination.x - dx, y: destination.y }
   const frames = new Set(target.frames.filter(frame => target.kind !== 'cluster' || frame.id !== owner.from).map(frame => frame.id))
@@ -160,12 +177,16 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     })
   }
   const occupancy = { extent: { maxX: Math.max(background.width, layer.width), maxY: Math.max(background.height, layer.height) }, has: (key: string) => { const [x, y] = key.split(',').map(Number); return !free({ x: x!, y: y! }) } }
-  const rows = new Set([source.y, ...Array.from({ length: Math.max(0, target.box.height - 2) }, (_, index) => target.box.y + index + 1)])
-  for (const y of [...rows].sort((a, b) => Math.abs(a - source.y) - Math.abs(b - source.y) || a - b)) {
-    const port = { ...source, y }, start = { x: source.x + dx, y }
+  // The face's interior cells, nearest the preferred port first: rows of a
+  // side face, or columns of the bottom face from the declared corner inward.
+  const along = below
+    ? Array.from({ length: Math.max(0, target.box.width - 2) }, (_, index) => right ? source.x - index : source.x + index)
+    : [...new Set([source.y, ...Array.from({ length: Math.max(0, target.box.height - 2) }, (_, index) => target.box.y + index + 1)])].sort((a, b) => Math.abs(a - source.y) - Math.abs(b - source.y) || a - b)
+  for (const at of along) {
+    const port = below ? { ...source, x: at } : { ...source, y: at }, start = below ? { x: at, y: source.y + 1 } : { x: source.x + dx, y: at }
     const endpoint = background.cell(port.x, port.y)
     if (endpoint?.kind !== 'stroke' || !endpoint.glyph.trim() || !endpoint.owners.some(element => element.kind === target.kind && element.id === owner.from)) continue
-    const path = free(start) && free(end) ? getPath(occupancy, start, end, right ? Right : Left, canStep) : null
+    const path = free(start) && free(end) ? getPath(occupancy, start, end, below ? Down : right ? Right : Left, canStep) : null
     if (!path || !path.every(free)) continue
     const route = allocateTerminalRoute(owner.id, port, destination, path)
     if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, TERMINAL_NOTE_CONNECTOR_STYLE)) return

@@ -256,6 +256,23 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
   }
 })
 
+// A state note on the face a transition uses must not take that transition's
+// lane: the note stays on its declared side, its connector attached, and no
+// cell is shared with or turned on by another route.
+test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as const).flatMap(side => [false, true].map(useAscii => [direction, side, useAscii] as const))))('a state note on a transition\'s face keeps off its lane (%s, %s, ASCII=%p)', (direction, side, useAscii) => {
+  for (const body of ['[*] --> S\nS --> T', 'S --> T\nS --> U', 'A --> S\nS --> T\nT --> A', 'S --> S : again\nS --> T']) {
+    const source = `stateDiagram-v2\ndirection ${direction}\n${body}\nnote ${side} of S : a note`
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification?.status, `${source}\n${result.text}`).toBe('passed')
+    const doc = terminalDocumentOf(result)!, regions = doc.regions()
+    const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
+    const state = regions.find(region => region.kind === 'node' && region.id === 'S')!
+    if (side === 'right') expect(note.canvasColStart, source).toBeGreaterThanOrEqual(state.canvasColEnd)
+    else expect(note.canvasColEnd, source).toBeLessThanOrEqual(state.canvasColStart)
+    expect(regions.find(region => region.kind === 'edge' && region.to === note.id)?.ports, source).toHaveLength(2)
+  }
+})
+
 test.each([false, true])('different Flowchart marker meanings receive distinct physical ports, including self routes (ASCII=%s)', useAscii => {
   for (const direction of ['TB', 'BT', 'LR', 'RL']) for (const target of ['B', 'A']) {
     const { doc } = render(`flowchart ${direction}\nA o--o ${target}\nA x--x ${target}\nA <--> ${target}`, useAscii)
