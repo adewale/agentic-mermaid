@@ -1027,7 +1027,8 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
 // a second note on a class went to a far lane, past a free west side. A
 // namespace frame is wholly around a note or wholly clear of it; with two
 // notes on a framed class the frame's padding can leave the second no seat
-// within 24px, so that case checks the frame and connector, not the reach.
+// within 24px of the class, so that case checks the note sits within 24px of
+// the frame it had to leave: a seat a whole note lane out is the defect.
 describe('class notes sit beside their own class on a free side', () => {
   type Box = { x: number; y: number; width: number; height: number }
   const bodies: Record<string, string> = {
@@ -1070,6 +1071,7 @@ describe('class notes sit beside their own class on a free side', () => {
       if (!note.for) continue
       const target = placed.classes.find(node => node.id === note.for)!
       if (!unreached.has(caseName) && gap(note, target) > 24.5) findings.push(`${name}: ${Math.round(gap(note, target))}px from its class`)
+      for (const ns of placed.namespaces) if (!overlaps(note, ns) && target.x >= ns.x && target.y >= ns.y && target.x + target.width <= ns.x + ns.width && target.y + target.height <= ns.y + ns.height && gap(note, ns) > 24.5) findings.push(`${name}: ${Math.round(gap(note, ns))}px from namespace ${ns.id}, which holds its class`)
       const from = { x: note.targetX!, y: note.targetY! }, to = { x: note.noteX!, y: note.noteY! }
       if (!onOutline(from, target)) findings.push(`${name}: connector does not start on ${target.id}`)
       if (!onOutline(to, note)) findings.push(`${name}: connector does not reach the note`)

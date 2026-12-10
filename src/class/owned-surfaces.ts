@@ -662,12 +662,16 @@ type ClassNoteSeat={x:number;y:number;targetX:number;targetY:number;noteX:number
 /**
  * Every seat a note may take around its class, nearest first. East, west and
  * south lanes, then the south and (for a card) north corner seats, then a
- * column past the canvas. Seats no farther than CLASS_NOTE_ADJACENT count
- * alike; among equals a seat inside the canvas (x >= padding, y >= top)
- * beats one that needs leading room, then generation order. Layout's first
- * seating and the final repair both rank seats with this one rule.
+ * column past the canvas. A seat that would cross a namespace frame border
+ * (classNoteFramesClear) also yields the same seat moved just past that
+ * border, away from the class, so a class in a tight frame keeps seats
+ * beside the frame instead of only those a whole lane out. Seats no farther
+ * than CLASS_NOTE_ADJACENT count alike; among equals a seat inside the
+ * canvas (x >= padding, y >= top) beats one that needs leading room, then
+ * generation order. Layout's first seating and the final repair both rank
+ * seats with this one rule.
  */
-export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height:number;isInterface?:boolean},size:{width:number;height:number},lanes:number,cornerRadius:number,canvasWidth:number,padding:number,top:number,pay:()=>void=()=>{}):ClassNoteSeat[]{
+export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height:number;isInterface?:boolean},size:{width:number;height:number},lanes:number,cornerRadius:number,canvasWidth:number,padding:number,top:number,frames:readonly{x:number;y:number;width:number;height:number}[]=[],pay:()=>void=()=>{}):ClassNoteSeat[]{
   const {width:w,height:h}=size,seats:ClassNoteSeat[]=[]
   for(let lane=0;lane<lanes;lane++){
     pay();const offset=lane*(h+12)
@@ -686,6 +690,16 @@ export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height
   if(!node.isInterface)for(let lane=0;lane<lanes;lane++)for(const right of[true,false]){
     pay();const center=node.x+(right?node.width:0),y=node.y-h-12-lane*(h+12)
     seats.push({x:center-w/2,y,targetX:contact(right),targetY:node.y,noteX:center,noteY:y+h})
+  }
+  const cx=node.x+node.width/2,cy=node.y+node.height/2
+  for(const seat of seats.slice())for(const frame of frames){
+    pay()
+    if(classNoteFramesClear({...seat,width:w,height:h},[frame],node))continue
+    const sx=seat.x+w/2,sy=seat.y+h/2
+    for(const[dx,dy]of[[0,sy>cy?frame.y+frame.height+12-seat.y:0],[0,sy<cy?frame.y-12-h-seat.y:0],[sx>cx?frame.x+frame.width+12-seat.x:0,0],[sx<cx?frame.x-12-w-seat.x:0,0]] as const){
+      pay()
+      if((dx!==0||dy!==0)&&dx*(sx-cx)>=0&&dy*(sy-cy)>=0)seats.push({...seat,x:seat.x+dx,y:seat.y+dy,noteX:seat.noteX+dx,noteY:seat.noteY+dy})
+    }
   }
   seats.push({x:canvasWidth+24,y:node.y,targetX:node.x+node.width,targetY:node.y+node.height/2,noteX:canvasWidth+24,noteY:node.y+h/2})
   return seats.map((seat,order)=>{pay();return{seat,order,reach:Math.max(CLASS_NOTE_ADJACENT,classNoteReach({...seat,width:w,height:h},node)),leading:seat.x<padding||seat.y<top?1:0}})
@@ -736,7 +750,7 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
     // farther out, or needs leading room.
     if(safe(note,i)&&(!target||(classNoteReach(note,target)<=CLASS_NOTE_ADJACENT&&note.x>=padding&&note.y>=minimumTop)))continue
     const candidates:PositionedClassNote[]=target
-      ?rankedClassNoteSeats(target,note,Math.max(4,diagram.notes.length+1),style.cornerRadius??0,diagram.width,padding,minimumTop,pay).map(seat=>({...note,...seat}))
+      ?rankedClassNoteSeats(target,note,Math.max(4,diagram.notes.length+1),style.cornerRadius??0,diagram.width,padding,minimumTop,diagram.namespaces,pay).map(seat=>({...note,...seat}))
       :[{...note,x:padding,y:diagram.height+16}]
     const seat=candidates.find(c=>{pay();return safe(c,i,true)})
     if(!seat)throw new LayoutCertificationError([{strategy:'class-owned-note',violations:[`No safe note seat for ${note.for??'unattached annotation'}`]}])

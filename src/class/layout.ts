@@ -505,7 +505,7 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
     if (target) {
       // The nearest seat clear of cards and earlier notes; the final repair
       // re-ranks with relationships known (rankedClassNoteSeats).
-      const seats = rankedClassNoteSeats(target, { width: noteWidth, height: noteHeight }, Math.max(4, diagram.notes.length + 1), style.cornerRadius ?? 0, width, CLS.padding, CLS.padding)
+      const seats = rankedClassNoteSeats(target, { width: noteWidth, height: noteHeight }, Math.max(4, diagram.notes.length + 1), style.cornerRadius ?? 0, width, CLS.padding, CLS.padding, positionedNamespaces)
       const clear = (seat: { x: number; y: number }): boolean => {
         const box = { x: seat.x, y: seat.y, width: noteWidth, height: noteHeight }
         return !occupied.some(other => overlaps(rectangleFromSize(box.x, box.y, box.width, box.height), other)) && classNoteFramesClear(box, positionedNamespaces, target)
