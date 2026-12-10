@@ -267,6 +267,9 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
     'class A\nA --> A : self\nclass B\nA --> B\nnote for A "loops"',
     'namespace Outer {\n  class X\n}\nnamespace Outer.Inner {\n  class A\n  class B\n}\nA --> B\nnote for A "nested"',
     'class Order {\n  +id\n  +total()\n}\nnote for Order "Created at checkout"',
+    // A card longer than its note, and a note longer than its card, both ways.
+    'class Animal {\n  +String name\n  +eat() void\n  +run() void\n}\nAnimal <|-- Dog\nnote for Animal "n"',
+    'class A\nA <|-- B\nnote for A "a note much longer than its class<br>on two rows"',
   ]) {
     const source = `classDiagram\ndirection ${direction}\n${body}`
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
@@ -284,6 +287,9 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
       expect(gap, `${source}\n${result.text}`).toBeGreaterThanOrEqual(1)
       expect(gap, `${source}\n${result.text}`).toBeLessThanOrEqual(8)
       const connector = regions.find(region => region.kind === 'edge' && region.to === note.id)!
+      // Its one connector is a single straight run: no cell of it turns.
+      const masks = new Set([...doc.entries()].flatMap(([, , cell]) => cell.stroke && cell.owners.some(owner => owner.id === connector.id) ? [cell.stroke.mask & 5 ? 5 : 0, cell.stroke.mask & 10 ? 10 : 0].filter(Boolean) : []))
+      expect(masks.size, `${source}\n${result.text}`).toBe(1)
       const others = regions.filter(region => region.kind === 'node' && region.id !== note.id && region.id !== target.id).map(rect)
       for (const [x, y, cell] of doc.entries()) {
         if (!cell.stroke || !cell.owners.some(owner => owner.kind === 'edge' && owner.id === connector.id)) continue

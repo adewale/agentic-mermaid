@@ -264,6 +264,17 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       axis += extent + Math.max(mainGap, fanRows.has(index) ? 0 : captionGap[index] ?? 0, 2 * (BOX_ROUTE_APPROACH_DISTANCE + 1) + (fanRows.get(index) ?? 1) - 1) + channel
     }
     reverseBoxes([...placed.values(), ...anchored], direction)
+    // A card and its notes share one centre line along the rank, inside the
+    // span they take there: a lone connector port sits at the middle of its
+    // face (allocateFacePort), so the connector between them runs straight.
+    const along = horizontal ? 'x' : 'y', length = horizontal ? 'width' : 'height'
+    for (const card of placed.values()) {
+      const notes = anchored.filter(note => note.targetId === card.id)
+      if (!notes.length) continue
+      const start = Math.min(card[along], ...notes.map(note => note[along])), end = Math.max(card[along] + card[length], ...notes.map(note => note[along] + note[length]))
+      const centre = start + Math.floor((end - start - 1) / 2)
+      for (const box of [card, ...notes]) box[along] = centre - Math.floor((box[length] - 1) / 2)
+    }
     for (const note of anchored) {
       const card = placed.get(note.targetId)!
       noteOffsets.set(note.id, { dx: note.x - card.x, dy: note.y - card.y })
