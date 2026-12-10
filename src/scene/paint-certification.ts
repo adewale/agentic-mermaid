@@ -287,6 +287,19 @@ function fanTriangles(ring: readonly ScenePoint[]): ScenePoint[][] {
   return ring.map((v, i) => [centre, v, ring[(i + 1) % ring.length]!])
 }
 
+/** The part of a convex polygon (or segment, or point) where the affine
+ * function `f` is at least 0. */
+function clipConvex(polygon: readonly ScenePoint[], f: (p: ScenePoint) => number, work: () => boolean): ScenePoint[] {
+  const out: ScenePoint[] = []
+  for (let i = 0; i < polygon.length; i++) {
+    if (!work()) return [...polygon]
+    const a = polygon[i]!, b = polygon[(i + 1) % polygon.length]!, fa = f(a), fb = f(b)
+    if (fa >= 0) out.push(a)
+    if (polygon.length > 1 && (fa < 0) !== (fb < 0)) { const t = fa / (fa - fb); out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }) }
+  }
+  return out
+}
+
 type TriangleEdge = readonly [ScenePoint, ScenePoint, number]
 
 /** A simple polygon cut into ear triangles, each as its three edges with
@@ -895,48 +908,64 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // flatness), and none along the chord of a curve that is not yet flat or
     // a subpath's implicit closing edge, which nothing strokes.
     const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number): boolean => {
-      if (direction && points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
+      const bands = points.map((_, side) => band(side))
+      // A convex ring's sides are all stroked alike: ink within the band of
+      // one side's line is within the band of its outline.
+      if (direction && bands.every(value => value === bands[0]) && points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
         return points.some((a, i) => {
           const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
-          return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (band(i) - sampleMargin + tolerance) * length)
+          return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (bands[i]! - sampleMargin + tolerance) * length)
         })
       }
-      // A concave polygon's fill lies in the fan of triangles from its vertex
-      // average to each side (their windings sum to the polygon's) and, when it
-      // is simple, is the union of its ear triangles; either covering proves
-      // it. The marker is clear of a covering when each triangle lies apart
-      // from it or has a side it lies beyond. The contact band
-      // is allowed only along the triangle's polygon side, and only for marker
-      // points within the band's width of that side itself: such a point lies
-      // within the band of the polygon's outline, so the allowance never admits
-      // ink reaching deeper into the fill past a spoke.
+      // Ink grown from a hull point outside the fill enters it across a side,
+      // and reaches no farther past it than the margin less the hull's
+      // distance from that side: within that side's band where the hull keeps
+      // at least the margin less the band away from it.
+      if (bands.some(value => value > 0) && !points.every((a, i) => bands[i]! >= sampleMargin || apart([a, points[(i + 1) % points.length]!], -bands[i]!))) return false
+      // A ring's fill lies in the fan of triangles from its vertex average to
+      // each side (their windings sum to the ring's) and, when it is simple,
+      // is the union of its ear triangles; either covering proves it. The
+      // marker is clear of a covering when each triangle lies apart from it
+      // or has a side its whole hull, grown by the margin, lies beyond. Under
+      // a contact band the hull may instead enter the triangle, but only
+      // within the band less the margin of the triangle's own polygon side
+      // (a spoke admits nothing): then each ink point in the fill, grown from
+      // a hull point inside it or entering across a side as above, is within
+      // the band of a stroked side. The hull's part in a triangle is convex,
+      // so its corners decide.
       const fan = fanTriangles(points).map(([centre, a, b], index) => [[centre!, a!, 0], [a!, b!, band(index)], [b!, centre!, 0]] as const)
       const ears = direction && points.length <= 64 ? earTriangles(points, direction, work, band) : undefined
       return [fan, ...ears ? [ears] : []].some(pieces => pieces.every(edges => {
         if (!work()) return false
         const turn = Math.sign(cross(edges[0][0], edges[1][0], edges[2][0]))
         if (!turn) return true
-        return apart([edges[0][0], edges[1][0], edges[2][0]], 0) || edges.some(([from, to, allowance]) => {
+        const triangle = [edges[0][0], edges[1][0], edges[2][0]] as ScenePoint[]
+        if (apart(triangle, 0)) return true
+        let inside: readonly ScenePoint[] | undefined
+        const hullInTriangle = () => inside ??= triangle.reduce<readonly ScenePoint[]>((kept, a, i) => clipConvex(kept, p => turn * cross(a, triangle[(i + 1) % 3]!, p), work), sampleHull)
+        return edges.some(([from, to, allowance]) => {
           const p0 = from as ScenePoint, p1 = to as ScenePoint, length = Math.hypot(p1.x - p0.x, p1.y - p0.y)
           if (!(length > 0)) return false
+          const depth = (p: ScenePoint) => turn * cross(p0, p1, p) / length
+          // Beyond this side: a half-plane, so the hull's corners decide.
+          if (samples.every(p => work() && depth(p) <= -sampleMargin + Math.min(tolerance, 0))) return true
+          const radius = allowance - sampleMargin + tolerance
+          if (!(allowance > 0)) return false
+          if (!(radius >= 0)) return hullInTriangle().length === 0
           // A triangle point at depth h lies within h of this side where the
           // angle at its ends is not obtuse, else within h / sin of the angle's
-          // supplement, so ink no deeper than the band times that sine is in it.
+          // supplement. The part deeper than the radius times that sine must
+          // lie within the radius of the side itself, ends included.
           const o = edges.find(([point]) => point !== from && point !== to)![0] as ScenePoint
           const reach = Math.min(1, ...[[p0, p1], [p1, p0]].map(([end, other]) => {
             const u = { x: o.x - end!.x, y: o.y - end!.y }, v = { x: other!.x - end!.x, y: other!.y - end!.y }
             const cosine = (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * length)
             return cosine < 0 ? Math.sqrt(Math.max(0, 1 - cosine * cosine)) : 1
           }))
-          return samples.every(p => {
+          return clipConvex(hullInTriangle(), p => depth(p) - radius * reach, work).every(p => {
             if (!work()) return false
-            const depth = turn * cross(p0, p1, p) / length
-            if (depth <= -sampleMargin + Math.min(tolerance, 0)) return true
-            if (!(allowance > 0) || depth > allowance - sampleMargin + tolerance) return false
-            if (depth <= allowance * reach - sampleMargin + tolerance) return true
-            // Otherwise within the band of the side itself, ends included.
             const along = Math.max(0, Math.min(length, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
-            return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= allowance - sampleMargin + tolerance
+            return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= radius
           })
         })
       }))

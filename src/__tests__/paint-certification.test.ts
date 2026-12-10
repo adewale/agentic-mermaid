@@ -1430,7 +1430,13 @@ test.each(['top-end', 'bottom-end', 'top-start', 'entering', 'covered', 'translu
 test.each([
   ['top side', { x: 50, y: 2 }, { x: 50, y: 20 }, true],
   ['slanted side', { x: 98, y: 30 }, { x: 68, y: 30 }, true],
+  // Arriving aslant, its back corner reaches past the top side's end: the
+  // whole head stays above the card (y <= 20), only its 0.375px stroke
+  // within the 0.375px half border.
+  ['top side by its corner', { x: 90.91, y: 13.84 }, { x: 74, y: 20 }, true],
+  ['top side at its corner', { x: 91.57, y: 6.21 }, { x: 80, y: 20 }, true],
   ['into the fill', { x: 50, y: 2 }, { x: 50, y: 22 }, false],
+  ['into the fill by its corner', { x: 90.91, y: 15.84 }, { x: 74, y: 22 }, false],
   ['past the slanted side', { x: 98, y: 30 }, { x: 66, y: 30 }, false],
   ['inside the waist', { x: 98, y: 40 }, { x: 50, y: 40 }, false],
 ] as const)('a concave card proves a marker resting on its %s', (_, from, tip, visible) => {
