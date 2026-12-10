@@ -16,7 +16,7 @@ import { faceSize, paintTerminalFrame, paintTerminalNote } from './terminal-geom
 import { TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
-import { wrapText } from './wrap.ts'
+import { terminalKeyword, wrapText } from './wrap.ts'
 
 interface PlacedClass extends TerminalBox {
   cls: ClassNode
@@ -30,7 +30,7 @@ interface PlacedNamespace extends TerminalBox {
 }
 
 function classSections(cls: ClassNode, width?: number): string[][] {
-  const header = [...(cls.annotation === undefined ? [] : wrapText(`<<${cls.annotation}>>`, width)), ...wrapText(displayText(resolveLabelContent(cls.label, cls.labelContent)), width)]
+  const header = [...(cls.annotation === undefined ? [] : wrapText(terminalKeyword(cls.annotation), width)), ...wrapText(displayText(resolveLabelContent(cls.label, cls.labelContent)), width)]
   const attrs = cls.attributes.flatMap(member => wrapText(memberToString(member), width))
   const methods = cls.methods.flatMap(member => wrapText(memberToString(member), width))
   return methods.length ? [header, attrs, methods] : attrs.length ? [header, attrs] : [header]

@@ -32,3 +32,11 @@ export function wrapParagraph(text: string, maxWidth: number, options?: WrapOpti
 export function breakWord(word: string, maxWidth: number, options?: WrapOptions): string[] {
   return wrapText(word, maxWidth, options)
 }
+
+/** The keyword brackets the renderer puts around a word it adds to a label (a
+ * class annotation, a requirement or relationship type, a sequence
+ * participant type): `<<word>>` in both charsets, as the SVG writes class and
+ * requirement keywords, so this chrome stays ASCII. The word stays as written. */
+export function terminalKeyword(word: string): string {
+  return `<<${word}>>`
+}

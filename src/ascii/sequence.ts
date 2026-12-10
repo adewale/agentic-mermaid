@@ -8,7 +8,7 @@ import type { ResolvedSequenceConfig } from '../sequence/config.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode, CharRole } from './types.ts'
 import { TerminalDocument, type TerminalBounds, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
 import { visualWidth } from './width.ts'
-import { wrapText } from './wrap.ts'
+import { terminalKeyword, wrapText } from './wrap.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
 import { paintTerminalFrame, paintTerminalNote, paintTerminalShapeCue } from './terminal-geometry.ts'
@@ -64,7 +64,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   const prepared = (value: DisplayTextInput, wrap?: boolean) => wrapText(prepareDisplayText(value), wrap === false ? undefined : wrap ? Math.min(budget ?? 40, 40) : budget)
   const actorLines = diagram.actors.map(actor => {
     const label = prepareDisplayText(resolveLabelContent(actor.label, actor.labelContent))
-    return prepared(actor.type === 'participant' || actor.type === 'actor' ? label : concatDisplayText([`«${actor.type}»\n`, label]), actor.wrap)
+    return prepared(actor.type === 'participant' || actor.type === 'actor' ? label : concatDisplayText([`${terminalKeyword(actor.type)}\n`, label]), actor.wrap)
   })
   const messageLines = diagram.messages.map(message => prepared(displayMessageContent(message), message.wrap))
   const noteLines = diagram.notes.map(note => prepared(resolveLabelContent(note.text, note.textContent), note.wrap))

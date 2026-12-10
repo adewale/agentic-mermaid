@@ -291,6 +291,7 @@ export function executeTerminalRender(
     titled.overlay(drawing, 0, titled.height)
     drawing = titled
   }
+  if (drawing && outputPolicy.useAscii) admitAsciiChrome(drawing)
   const drawingDiagnostics = drawing?.diagnostics ?? []
   for (const diagnostic of drawingDiagnostics) options.onProjectionDiagnostic?.(diagnostic)
   let completedStyle: ResolvedTerminalStyle | undefined
@@ -349,6 +350,17 @@ export function executeTerminalRender(
     )
   }
   return { rendered: resultOf(boundedOutput), model }
+}
+
+/** ASCII output is ASCII wherever the renderer chose the glyph: every stroke,
+ * marker and mark of the completed document, whichever family painted it.
+ * Text keeps what the author wrote; renderer-added words in text use ASCII
+ * by their own construction (terminalKeyword). */
+function admitAsciiChrome(drawing: TerminalDocument): void {
+  drawing.forEachCell((x, y, cell) => {
+    if (cell.kind === 'text' || cell.kind === 'surface' || /^[\x20-\x7e]*$/.test(cell.glyph)) return
+    throw new Error(`ASCII terminal output painted the non-ASCII ${cell.kind} glyph ${JSON.stringify(cell.glyph)} at column ${x}, row ${y}`)
+  })
 }
 
 /** Diagnostics observe authored controls without rewriting grammar input or

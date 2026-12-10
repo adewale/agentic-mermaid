@@ -4,7 +4,7 @@ import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { drawMultiBox } from './draw.ts'
 import { visualWidth } from './width.ts'
-import { wrapText } from './wrap.ts'
+import { terminalKeyword, wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { requirementDisplayText } from '../requirement/display.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
@@ -23,14 +23,14 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     horizontal = direction === 'LR' || direction === 'RL',
     width = targetWidth ?? config.targetWidth ?? config.maxWidth
   const wrap = (value: string) => wrapText(displayText(value), width ? Math.max(1, width - 8) : undefined)
-  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [`<<${e.type}>>`] })),
+  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [terminalKeyword(e.type)] })),
     buses = choose(() => bipartiteBuses(relations, (_relation, index) => model.relations[index]!.type)),
     demand = boxFaceSizes(relations, direction, undefined, buses)
   const cards = [
     ...model.requirements.map(r => ({
       id: r.name,
       sections: [
-        [`<<${r.type}>>`, ...wrap(requirementDisplayText(r.name))],
+        [terminalKeyword(r.type), ...wrap(requirementDisplayText(r.name))],
         ...[
           ['ID', r.requirementId],
           ['Text', r.text],

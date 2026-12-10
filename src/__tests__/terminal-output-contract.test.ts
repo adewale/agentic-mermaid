@@ -302,6 +302,18 @@ describe('terminal text security boundary', () => {
 })
 
 describe('canonical terminal output policy', () => {
+  // The renderer adds these keywords to ASCII-authored labels; ASCII output
+  // must then hold nothing but printable ASCII and newlines.
+  test.each([
+    ['sequence participant types', 'sequenceDiagram\n  participant A@{ "type" : "boundary" }\n  participant B@{ "type" : "control" }\n  participant C@{ "type" : "entity" }\n  participant D@{ "type" : "database" }\n  participant E@{ "type" : "collections" }\n  participant F@{ "type" : "queue" }\n  A->>F: go', ['<<boundary>>', '<<control>>', '<<entity>>', '<<database>>', '<<collections>>', '<<queue>>']],
+    ['class annotation', 'classDiagram\n  class Shape {\n    <<interface>>\n    draw()\n  }', ['<<interface>>']],
+    ['requirement keywords', 'requirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1', ['<<Requirement>>', '<<Element>>', '<<satisfies>>']],
+  ] as const)('ASCII output writes renderer-added keywords in ASCII: %s', (_, source, keywords) => {
+    const text = renderMermaidASCIIWithReceipt(source, { useAscii: true, colorMode: 'none' }).text
+    expect([...text].filter(character => character !== '\n' && (character < ' ' || character > '~'))).toEqual([])
+    for (const keyword of keywords) expect(text).toContain(keyword)
+  })
+
   test('terminal cell rendering does not depend on optional graphical hooks', () => {
     const descriptor = getFamily('flowchart')!
     const originalAscii = descriptor.renderAscii!
