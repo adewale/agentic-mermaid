@@ -341,15 +341,42 @@ describe('state notes — beside their own state with a connector, in every dire
   A --> F : go
   F --> [*]
   note right of A : a somewhat longer note text`
+  // Three siblings reached from one state and leaving into one state: the
+  // middle one's note side carries its siblings' transitions into the shared
+  // state, so a seat beside it needs a layer of its own.
+  const SIBLINGS = `  [*] --> A
+  A --> B
+  A --> C
+  A --> D
+  B --> E
+  C --> E
+  D --> E
+  note right of C : a note on the middle sibling
+  note left of B : left of B`
+  // Inside a composite, a fanning state and its branch face each other with
+  // a note each: both sit inside the frame, beside their own states.
+  const NESTED_FAN = `  [*] --> A
+  A --> K
+  state K {
+    [*] --> P
+    P --> Q
+    P --> R
+    R --> S
+    S --> [*]
+  }
+  K --> B
+  K --> [*]
+  note left of R : a somewhat longer note text
+  note right of P : mid note`
   const cases = [
     ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
-    ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
+    ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN], ['siblings', SIBLINGS], ['nested fan', NESTED_FAN]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
   ]
   test.each(cases)('$direction $name', ({ direction, body }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
     const p = layoutGraphSync(parseLegacy(src))
     const svg = renderMermaidSVG(src)
-    const groups: Array<Box & { id: string }> = []
+    const groups: Array<Box & { id: string; headerHeight?: number }> = []
     const walk = (gs: typeof p.groups): void => { for (const g of gs) { groups.push(g); walk(g.children) } }
     walk(p.groups)
     const pills: Box[] = p.edges.flatMap(e => e.labelPosition && e.labelBlock ? [{ x: e.labelPosition.x - e.labelBlock.width / 2, y: e.labelPosition.y - e.labelBlock.height / 2, width: e.labelBlock.width, height: e.labelBlock.height }] : [])
@@ -360,7 +387,11 @@ describe('state notes — beside their own state with a connector, in every dire
       const name = `${note.side} of ${note.target}`
       if (note.side === 'right' ? note.x < anchor.x + anchor.width : note.x + note.width > anchor.x) findings.push(`${name}: not on its side`)
       for (const n of p.nodes) if (overlaps(note, n)) findings.push(`${name}: over node ${n.id}`)
-      for (const g of groups) if (overlaps(note, g)) findings.push(`${name}: over group ${g.id}`)
+      // A nested state's note may sit inside the frames around its state,
+      // clear of their title band.
+      for (const g of groups) if (overlaps(note, g) && !(encloses(g, anchor) && g.id !== note.target && encloses({ x: g.x, y: g.y + (g.headerHeight ?? 0), width: g.width, height: g.height - (g.headerHeight ?? 0) }, note))) findings.push(`${name}: over group ${g.id}`)
+      const gap = Math.hypot(Math.max(0, note.x - (anchor.x + anchor.width), anchor.x - (note.x + note.width)), Math.max(0, note.y - (anchor.y + anchor.height), anchor.y - (note.y + note.height)))
+      if (gap > 40) findings.push(`${name}: ${gap.toFixed(1)}px from its state`)
       for (const pill of pills) if (overlaps(note, pill)) findings.push(`${name}: over an edge label`)
       for (const e of p.edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
       for (const other of p.notes!) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
