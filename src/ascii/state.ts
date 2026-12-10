@@ -52,14 +52,24 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
   const placed: Rectangle[] = []
   const footprints: Rectangle[] = []
   const plans = []
+  // A transition on the declared face holds the lane beside it: the note
+  // then sits wholly below, still on its declared side, and its connector
+  // leaves the bottom face, as the SVG reaches a note off its state's band.
+  // The two rows under such a face are its connector's way out, so no note
+  // is placed there, whichever note is placed first.
+  const belowOf = new Map(drawings.map(({ note }) => {
+    const target = targetFor(graph, note.target)
+    return [note, !!target && faceCarriesEdges(background, target.box, note.side)] as const
+  }))
+  const exits = drawings.flatMap(({ note }) => {
+    const target = targetFor(graph, note.target)
+    return target && belowOf.get(note) ? [rectangleFromSize(target.box.x, target.box.y + target.box.height, target.box.width, 2)] : []
+  })
   for (const { note, canvas } of drawings) {
     const target = targetFor(graph, note.target)
     if (!target) continue
     const exterior = envelope(target)
-    // A transition on the declared face holds the lane beside it: the note
-    // then sits wholly below, still on its declared side, and its connector
-    // leaves the bottom face, as the SVG reaches a note off its state's band.
-    const below = faceCarriesEdges(background, target.box, note.side)
+    const below = belowOf.get(note)!
     const preferred = rectangleFromSize(
       note.side === 'right' ? exterior.x + exterior.width + 2 : exterior.x - canvas.width - 2,
       below ? target.box.y + target.box.height + 1 : Math.max(0, target.box.y + Math.floor((target.box.height - canvas.height) / 2)),
@@ -67,11 +77,12 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
       canvas.height,
     )
     const footprint = noteFootprint(preferred, note.side)
-    const candidates = new Set([preferred.y, ...[...occupied, ...footprints].map(other => other.y + other.height + 1),
+    const blocked = [...occupied, ...footprints, ...exits]
+    const candidates = new Set([preferred.y, ...blocked.map(other => other.y + other.height + 1),
       ...ink.filter(([x]) => x >= footprint.x && x < footprint.x + footprint.width).map(([, y]) => y + 2)])
     const box = rectangleFromSize(preferred.x, [...candidates].filter(y => y >= preferred.y).sort((a, b) => a - b).find(y => {
       const candidate = rectangleFromSize(footprint.x, y, footprint.width, footprint.height)
-      return ![...occupied, ...footprints].some(other => intersects(candidate, other)) && !ink.some(([x, y]) => contains(candidate, x, y))
+      return !blocked.some(other => intersects(candidate, other)) && !ink.some(([x, y]) => contains(candidate, x, y))
     })!, preferred.width, preferred.height)
     paintTerminalNote(layer, box, canvas.lines, layer.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }), graph.config.useAscii)
     plans.push({ note, target, box, below })

@@ -316,6 +316,20 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
   }
 })
 
+// A note pushed below its state leaves through the state's bottom face; no
+// other note may be placed in the rows under that face, whichever note is
+// placed first, or the pushed note is left without a connector.
+test.each([false, true])('a note below its state keeps the way out of that state\'s bottom face (ASCII=%p)', useAscii => {
+  const source = 'stateDiagram-v2\ndirection TB\nD --> E\nC --> E\nA --> B\nD --> A\nD --> C\nE --> C\nB --> D\nnote right of A : the note\nnote left of A : other\nnote right of B : b note'
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+  expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+  const regions = terminalDocumentOf(result)!.regions()
+  for (const text of ['the note', 'other', 'b note']) {
+    const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes(text))!
+    expect(regions.find(region => region.kind === 'edge' && region.to === note.id)?.ports, `${text}\n${result.text}`).toHaveLength(2)
+  }
+})
+
 test.each([false, true])('different Flowchart marker meanings receive distinct physical ports, including self routes (ASCII=%s)', useAscii => {
   for (const direction of ['TB', 'BT', 'LR', 'RL']) for (const target of ['B', 'A']) {
     const { doc } = render(`flowchart ${direction}\nA o--o ${target}\nA x--x ${target}\nA <--> ${target}`, useAscii)
