@@ -1484,6 +1484,34 @@ test.each([
   else expect(proof.status).not.toBe('passed')
 })
 
+// A display card: a bare filled pentagon, its two flat sides and pointed end
+// drawn by later stroke-only lines and its right side by none. A marker
+// resting on a drawn side or the pointed corner, or beside a slanted line
+// it stays clear of, is proved visible; one past a drawn side, crossing a
+// line, or 1px past the undrawn side (nothing strokes over the bare fill
+// there) is not.
+test.each([
+  ['resting aslant on a drawn side', { x: 40, y: 2 }, { x: 58, y: 20 }, true],
+  ['past a drawn side', { x: 40, y: 4 }, { x: 58, y: 22 }, false],
+  ['at the pointed corner', { x: 2, y: 40 }, { x: 20, y: 40 }, true],
+  ['beside a slanted line', { x: 2, y: 52 }, { x: 27, y: 52 }, true],
+  ['across a slanted line', { x: 2, y: 52 }, { x: 30.5, y: 52 }, false],
+  ['past the undrawn side', { x: 98, y: 40 }, { x: 79, y: 40 }, false],
+] as const)('a card drawn as a bare fill and side lines proves a marker %s', (_, from, tip, visible) => {
+  const marker = tipAnchoredArrow('side-arrow', { width: 8, height: 5 }, 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
+  const line = { stroke: '#111', strokeWidth: '0.75' }, bare = { fill: '#fff', stroke: 'none' }
+  const card = marks.shape({ id: 'card', role: 'node', paint: { fill: '#fff', ...line }, childPaints: [bare, line, line, line, line], geometry: { kind: 'compound', children: [
+    { kind: 'polygon', points: [{ x: 20, y: 40 }, { x: 36, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 60 }, { x: 36, y: 60 }] },
+    { kind: 'line', x1: 36, y1: 20, x2: 80, y2: 20 }, { kind: 'line', x1: 36, y1: 60, x2: 80, y2: 60 },
+    { kind: 'line', x1: 20, y1: 40, x2: 36, y2: 20 }, { kind: 'line', x1: 20, y1: 40, x2: 36, y2: 60 },
+  ] } })
+  const edge = marks.connector({ id: 'side-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: from.x, y1: from.y, x2: tip.x, y2: tip.y }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 // A border band is credited to a filled piece only from an opaque outline of
 // the same geometry painted at or after it. An outline painted first lies
 // under the bare fill, which hides the 0.2px of arrowhead past the face.

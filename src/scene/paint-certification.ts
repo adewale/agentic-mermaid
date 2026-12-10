@@ -303,11 +303,10 @@ function clipConvex(polygon: readonly ScenePoint[], f: (p: ScenePoint) => number
 type TriangleEdge = readonly [ScenePoint, ScenePoint, number]
 
 /** A simple polygon cut into ear triangles, each as its three edges with
- * the contact band `side` admits along it when it is one of the polygon's
- * own sides (0 for a diagonal inside it). Undefined when two non-adjacent sides meet
- * (not simple) or no ear is found, so callers fall back to a covering that
- * needs neither. */
-function earTriangles(points: readonly ScenePoint[], direction: number, work: () => boolean, side: (index: number) => number): (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] | undefined {
+ * the index of the polygon's side each one is (-1 for a diagonal inside it).
+ * Undefined when two non-adjacent sides meet (not simple) or no ear is
+ * found, so callers fall back to a covering that needs neither. */
+function earTriangles(points: readonly ScenePoint[], direction: number, work: () => boolean): (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] | undefined {
   const n = points.length
   const cross = (o: ScenePoint, a: ScenePoint, b: ScenePoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
   const meets = (a: ScenePoint, b: ScenePoint, c: ScenePoint, d: ScenePoint) => {
@@ -321,7 +320,7 @@ function earTriangles(points: readonly ScenePoint[], direction: number, work: ()
     if (!work() || meets(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!)) return undefined
   }
   const left = points.map((_, index) => index), out: (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] = []
-  const own = (a: number, b: number) => (b - a + n) % n === 1 ? side(a) : (a - b + n) % n === 1 ? side(b) : 0
+  const own = (a: number, b: number) => (b - a + n) % n === 1 ? a : (a - b + n) % n === 1 ? b : -1
   while (left.length > 3) {
     let clipped = false
     for (let k = 0; k < left.length && !clipped; k++) {
@@ -815,6 +814,19 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
           if (corners.every(p => work() && nx * (p.x - a.x) + ny * (p.y - a.y) - margin > high)
             || corners.every(p => work() && nx * (p.x - a.x) + ny * (p.y - a.y) + margin < low)) return true
         }
+        // A slanted side line's box holds a marker beside it: its stroke lies
+        // within its extent of the segment, raw or written, so a line apart
+        // from both by that much separates it.
+        const ends = [{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }, { x: Number(formatSvgNumber(g.x1)), y: Number(formatSvgNumber(g.y1)) }, { x: Number(formatSvgNumber(g.x2)), y: Number(formatSvgNumber(g.y2)) }]
+        const directions = [{ x: g.y1 - g.y2, y: g.x2 - g.x1 }, { x: g.y2 - g.y1, y: g.x1 - g.x2 },
+          ...corners.map((a, index) => { const b = corners[(index + 1) % corners.length]!; return { x: a.y - b.y, y: b.x - a.x } }),
+          ...ends.flatMap(end => corners.map(p => ({ x: p.x - end.x, y: p.y - end.y })))]
+        if (directions.some(direction => {
+          const length = Math.hypot(direction.x, direction.y)
+          if (!work() || !(length > 0) || !Number.isFinite(length)) return false
+          const nx = direction.x / length, ny = direction.y / length
+          return Math.min(...corners.map(p => nx * p.x + ny * p.y)) - margin > Math.max(...ends.map(p => nx * p.x + ny * p.y)) + extent
+        })) return true
       }
       return false
     }
@@ -906,12 +918,16 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // `band` is the contact band admitted along each side: the border band
     // less how far the stroked ink can stray from that side (a curve piece's
     // flatness), and none along the chord of a curve that is not yet flat or
-    // a subpath's implicit closing edge, which nothing strokes.
-    const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number): boolean => {
-      const bands = points.map((_, side) => band(side))
+    // a subpath's implicit closing edge, which nothing strokes. `trim` cuts
+    // a side's band short of an end its stroke does not cover around (a
+    // butt-capped line past which no stroke turns the corner): what is left
+    // is the band of the side's core, ends included.
+    const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number, trim: (side: number) => readonly [number, number] = () => [0, 0]): boolean => {
+      const bands = points.map((_, side) => band(side)), trims = points.map((_, side) => trim(side))
+      const at = (a: ScenePoint, b: ScenePoint, t: number): ScenePoint => { const length = Math.hypot(b.x - a.x, b.y - a.y); return { x: a.x + (b.x - a.x) * t / length, y: a.y + (b.y - a.y) * t / length } }
       // A convex ring's sides are all stroked alike: ink within the band of
       // one side's line is within the band of its outline.
-      if (direction && bands.every(value => value === bands[0]) && points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
+      if (direction && bands.every(value => value === bands[0]) && trims.every(([start, end]) => !start && !end) && points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
         return points.some((a, i) => {
           const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
           return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (bands[i]! - sampleMargin + tolerance) * length)
@@ -920,8 +936,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // Ink grown from a hull point outside the fill enters it across a side,
       // and reaches no farther past it than the margin less the hull's
       // distance from that side: within that side's band where the hull keeps
-      // at least the margin less the band away from it.
-      if (bands.some(value => value > 0) && !points.every((a, i) => bands[i]! >= sampleMargin || apart([a, points[(i + 1) % points.length]!], -bands[i]!))) return false
+      // at least the margin less the band away from its core, and the margin
+      // away from its trimmed ends.
+      if (bands.some(value => value > 0) && !points.every((a, i) => {
+        const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y), [start, end] = trims[i]!
+        if (!(start + end < length)) return apart([a, b], 0)
+        const from = start ? at(a, b, start) : a, to = end ? at(a, b, length - end) : b
+        return (bands[i]! >= sampleMargin || apart([from, to], -bands[i]!)) && (!start || apart([a, from], 0)) && (!end || apart([to, b], 0))
+      })) return false
       // A ring's fill lies in the fan of triangles from its vertex average to
       // each side (their windings sum to the ring's) and, when it is simple,
       // is the union of its ear triangles; either covering proves it. The
@@ -933,8 +955,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // a hull point inside it or entering across a side as above, is within
       // the band of a stroked side. The hull's part in a triangle is convex,
       // so its corners decide.
-      const fan = fanTriangles(points).map(([centre, a, b], index) => [[centre!, a!, 0], [a!, b!, band(index)], [b!, centre!, 0]] as const)
-      const ears = direction && points.length <= 64 ? earTriangles(points, direction, work, band) : undefined
+      const fan = fanTriangles(points).map(([centre, a, b], index) => [[centre!, a!, -1], [a!, b!, index], [b!, centre!, -1]] as const)
+      const ears = direction && points.length <= 64 ? earTriangles(points, direction, work) : undefined
       return [fan, ...ears ? [ears] : []].some(pieces => pieces.every(edges => {
         if (!work()) return false
         const turn = Math.sign(cross(edges[0][0], edges[1][0], edges[2][0]))
@@ -943,28 +965,31 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         if (apart(triangle, 0)) return true
         let inside: readonly ScenePoint[] | undefined
         const hullInTriangle = () => inside ??= triangle.reduce<readonly ScenePoint[]>((kept, a, i) => clipConvex(kept, p => turn * cross(a, triangle[(i + 1) % 3]!, p), work), sampleHull)
-        return edges.some(([from, to, allowance]) => {
+        return edges.some(([from, to, side]) => {
           const p0 = from as ScenePoint, p1 = to as ScenePoint, length = Math.hypot(p1.x - p0.x, p1.y - p0.y)
           if (!(length > 0)) return false
           const depth = (p: ScenePoint) => turn * cross(p0, p1, p) / length
           // Beyond this side: a half-plane, so the hull's corners decide.
           if (samples.every(p => work() && depth(p) <= -sampleMargin + Math.min(tolerance, 0))) return true
-          const radius = allowance - sampleMargin + tolerance
+          const allowance = side < 0 ? 0 : bands[side]!, radius = allowance - sampleMargin + tolerance
           if (!(allowance > 0)) return false
           if (!(radius >= 0)) return hullInTriangle().length === 0
+          const [start, end] = side < 0 ? [0, 0] : p0 === points[side] ? trims[side]! : [trims[side]![1], trims[side]![0]]
+          if (!(start + end <= length)) return hullInTriangle().length === 0
           // A triangle point at depth h lies within h of this side where the
           // angle at its ends is not obtuse, else within h / sin of the angle's
           // supplement. The part deeper than the radius times that sine must
-          // lie within the radius of the side itself, ends included.
+          // lie within the radius of the side itself, ends included. A
+          // trimmed side's core band holds all of it.
           const o = edges.find(([point]) => point !== from && point !== to)![0] as ScenePoint
-          const reach = Math.min(1, ...[[p0, p1], [p1, p0]].map(([end, other]) => {
+          const reach = start || end ? 0 : Math.min(1, ...[[p0, p1], [p1, p0]].map(([end, other]) => {
             const u = { x: o.x - end!.x, y: o.y - end!.y }, v = { x: other!.x - end!.x, y: other!.y - end!.y }
             const cosine = (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * length)
             return cosine < 0 ? Math.sqrt(Math.max(0, 1 - cosine * cosine)) : 1
           }))
           return clipConvex(hullInTriangle(), p => depth(p) - radius * reach, work).every(p => {
             if (!work()) return false
-            const along = Math.max(0, Math.min(length, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
+            const along = Math.max(start, Math.min(length - end, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
             return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= radius
           })
         })
@@ -995,6 +1020,31 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     if (!points || points.length < 3 || points.length > 64) return false
     const direction = Math.sign(ringArea(points))
     if (!direction) return false
+    // A bare filled polygon whose sides a later opaque stroke-only line of
+    // the same compound draws exactly (a curved trapezoid's flat edges, a
+    // display's pointed end) has those lines' bands as its border. A
+    // butt-capped line covers no further than its end unless the next side's
+    // band turns a convex corner there.
+    if (!inset && !witness && attached && contactAllowed && g.kind === 'polygon' && geometry.kind === 'compound') {
+      const index = geometry.children.indexOf(g), n = points.length
+      const bands = points.map(() => 0), capped = points.map(() => false)
+      geometry.children.forEach((line, k) => {
+        const width = surface.partOwnBorderWidths?.[k] ?? 0
+        if (k <= index || line.kind !== 'line' || !(width > 0) || !work()) return
+        points.forEach((a, i) => {
+          const b = points[(i + 1) % n]!
+          if (width / 2 > bands[i]! && (line.x1 === a.x && line.y1 === a.y && line.x2 === b.x && line.y2 === b.y || line.x1 === b.x && line.y1 === b.y && line.x2 === a.x && line.y2 === a.y)) {
+            bands[i] = width / 2
+            capped[i] = ['round', 'square'].includes((childPaints?.[k] ?? shapePaint).strokeLinecap ?? 'butt')
+          }
+        })
+      })
+      if (bands.some(value => value > 0)) {
+        const turned = (side: number, corner: number, neighbour: number) => bands[neighbour]! >= bands[side]! && direction * cross(points[(corner + n - 1) % n]!, points[corner]!, points[(corner + 1) % n]!) > 0
+        return ringClear(points, side => bands[side]!, direction, side => capped[side] ? [0, 0]
+          : [turned(side, side, (side + n - 1) % n) ? 0 : bands[side]!, turned(side, (side + 1) % n, (side + 1) % n) ? 0 : bands[side]!])
+      }
+    }
     return ringClear(points, () => inset, direction)
   }
   // A contact allowance cannot establish visibility by itself. At least one
