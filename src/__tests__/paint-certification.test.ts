@@ -1444,6 +1444,34 @@ test.each([
   else expect(proof.status).not.toBe('passed')
 })
 
+// A border band is credited to a filled piece only from an opaque outline of
+// the same geometry painted at or after it. An outline painted first lies
+// under the bare fill, which hides the 0.2px of arrowhead past the face.
+test.each([
+  ['its own stroke', 'own', true],
+  ['a later sibling outline', 'later-child', true],
+  ['an earlier sibling outline', 'earlier-child', false],
+  ['an earlier stroked twin', 'earlier-twin', false],
+  ['a later outline primitive', 'later-primitive', true],
+  ['an earlier outline primitive', 'earlier-primitive', false],
+] as const)('a bare body face is credited a border band from %s', (_, mode, visible) => {
+  const marker = tipAnchoredArrow('face-arrow', { width: 8, height: 5 }, 'end', { fill: '#111' }, 'userSpaceOnUse')
+  marker.ref = { x: 7.8, y: 2.5 }
+  const body: Geometry = { kind: 'rect', x: 20, y: 20, width: 60, height: 40 }
+  const outline: MarkPaint = { fill: 'none', stroke: '#111', strokeWidth: '0.75' }, bare: MarkPaint = { fill: '#fff', stroke: 'none' }
+  const children: Geometry[] = mode === 'later-child' ? [body, { ...body }] : mode === 'earlier-child' || mode === 'earlier-twin' ? [{ ...body }, body] : [body, { kind: 'rect', x: 0, y: 0, width: 1, height: 1 }]
+  const childPaints: MarkPaint[] = mode === 'own' ? [{ fill: '#fff', ...outline }, bare] : mode === 'later-child' ? [bare, outline]
+    : mode === 'earlier-child' ? [outline, bare] : mode === 'earlier-twin' ? [{ ...outline, fill: '#fff' }, bare] : [bare, bare]
+  const card = marks.shape({ id: 'card', role: 'node', geometry: { kind: 'compound', children }, paint: { fill: '#fff', ...outline }, childPaints })
+  const separate = marks.shape({ id: 'card-outline', role: 'node', owner: { id: 'card', role: 'node' }, geometry: body, paint: outline })
+  const edge = marks.connector({ id: 'face-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 50, y1: 78, x2: 50, y2: 60 }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const parts = mode === 'later-primitive' ? [edge, card, separate] : mode === 'earlier-primitive' ? [separate, edge, card] : [edge, card]
+  const proof = certifyScenePaint(scene(parts))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 // A data store's rails are bare side lines: a marker resting on one from
 // outside is proved visible; one crossing it is not.
 test.each([

@@ -452,41 +452,38 @@ function sameOutlineValues(a: readonly unknown[], b: readonly unknown[]): boolea
   return true
 }
 
+/** Opaque outline widths by owner and exact outline geometry, with where each
+ * is painted. A piece's border band is credited only from an outline painted
+ * at or after the piece (its own stroke, a later sibling, a later primitive):
+ * an earlier one lies beneath the piece's fill, which covers the band. */
 function outlineWidths() {
-  const heads = new Map<string, number>(), lookups: Array<Map<string, number> | undefined> = []
-  const roles: string[] = [], geometries: OutlineValues[] = [], matrices: Array<readonly number[]> = [], widths: number[] = [], next: number[] = [], counts: number[] = []
+  // Outlines are recorded in paint order; each keeps the last one painted,
+  // which is credited when it is painted at or after the queried piece.
+  type Outline = { role: string; geometry: OutlineValues; matrix: readonly number[]; order: number; index: number; width: number }
+  const owners = new Map<string, Outline[]>(), lookups = new Map<string, Map<string, Outline>>()
   const key = (role: string, geometry: OutlineValues, matrix: readonly number[]) => JSON.stringify([role, geometry, matrix])
+  const find = (primitive: ScenePaintPrimitive, geometry: Geometry): { id: string; role: string; matrix: readonly number[]; captured: OutlineValues; outline?: Outline } => {
+    const { id, role } = primitive.owner, matrix = scenePrimitiveMatrix(primitive)!, captured = outlineGeometrySnapshot(geometry)
+    // Hostile compound shapes may share one owner. Keep scans bounded.
+    const lookup = lookups.get(id)
+    const outline = lookup ? lookup.get(key(role, captured, matrix))
+      : owners.get(id)?.find(other => other.role === role && sameOutlineValues(matrix, other.matrix) && sameOutlineValues(captured, other.geometry))
+    return { id, role, matrix, captured, ...(outline ? { outline } : {}) }
+  }
   return {
-    set(primitive: ScenePaintPrimitive, geometry: Geometry, width: number): void {
-      const { id, role } = primitive.owner, matrix = scenePrimitiveMatrix(primitive)!, captured = outlineGeometrySnapshot(geometry)
-      const head = heads.get(id), lookup = head === undefined ? undefined : lookups[head]
-      if (lookup) { lookup.set(key(role, captured, matrix), width); return }
-      const count = head === undefined ? 0 : counts[head]!
-      // Hostile compound shapes may share one owner. Keep scans bounded and
-      // preserve the last matching outline's width, as the old index did.
-      if (count === 8) {
-        const lookup = new Map<string, number>()
-        for (let index = head!; index !== -1; index = next[index]!) {
-          const signature = key(roles[index]!, geometries[index]!, matrices[index]!)
-          if (!lookup.has(signature)) lookup.set(signature, widths[index]!)
-        }
-        lookup.set(key(role, captured, matrix), width); lookups[head!] = lookup
-        return
-      }
-      const index = widths.length
-      roles.push(role); geometries.push(captured); matrices.push([...matrix]); widths.push(width); next.push(head ?? -1); counts.push(count + 1); lookups.push(undefined)
-      heads.set(id, index)
+    set(primitive: ScenePaintPrimitive, geometry: Geometry, width: number, index: number): void {
+      const found = find(primitive, geometry)
+      if (found.outline) { Object.assign(found.outline, { order: primitive.order, index, width }); return }
+      const outline = { role: found.role, geometry: found.captured, matrix: [...found.matrix], order: primitive.order, index, width }
+      const list = owners.get(found.id) ?? []
+      list.push(outline); owners.set(found.id, list)
+      const lookup = lookups.get(found.id)
+      if (lookup) lookup.set(key(outline.role, outline.geometry, outline.matrix), outline)
+      else if (list.length > 8) lookups.set(found.id, new Map(list.map(other => [key(other.role, other.geometry, other.matrix), other])))
     },
-    get(primitive: ScenePaintPrimitive, geometry: Geometry): number | undefined {
-      const { id, role } = primitive.owner, matrix = scenePrimitiveMatrix(primitive)!, captured = outlineGeometrySnapshot(geometry)
-      const head = heads.get(id), lookup = head === undefined ? undefined : lookups[head]
-      if (lookup) return lookup.get(key(role, captured, matrix))
-      for (let index = head ?? -1; index !== -1; index = next[index]!) {
-        if (roles[index] !== role) continue
-        const other = matrices[index]!
-        if (sameOutlineValues(matrix, other) && sameOutlineValues(captured, geometries[index]!)) return widths[index]
-      }
-      return undefined
+    get(primitive: ScenePaintPrimitive, geometry: Geometry, index: number): number | undefined {
+      const { outline } = find(primitive, geometry)
+      return outline && (outline.order > primitive.order || outline.order === primitive.order && outline.index >= index) ? outline.width : undefined
     },
   }
 }
@@ -515,7 +512,7 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
     for (let index = 0; index < pieces.length; index++) {
       const paint = node.geometry.kind === 'compound' ? node.childPaints?.[index] ?? node.paint : node.paint
       const width = opaqueOutlineWidth(paint)
-      if (width > 0) outlines.set(primitive, pieces[index]!, width)
+      if (width > 0) outlines.set(primitive, pieces[index]!, width, index)
     }
   }
   const surfaces: Surface[] = []
@@ -552,8 +549,8 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
       bounds = unionSceneBounds(bounds, part)
     }
     if (!bounds) continue
-    const candidate = { primitive, bounds, borderWidth: outlines.get(primitive, geometry), ...(pieces ? {
-      partBorderWidths: pieces.map(child => outlines.get(primitive, child) ?? 0),
+    const candidate = { primitive, bounds, borderWidth: outlines.get(primitive, geometry, 0), ...(pieces ? {
+      partBorderWidths: pieces.map((child, index) => outlines.get(primitive, child, index) ?? 0),
       partOwnBorderWidths: paints!.map(opaqueOutlineWidth),
       partFilled: filled!, partBounds: partBounds!,
     } : {}) }
