@@ -5,7 +5,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import * as terminalCertification from '../ascii/terminal-certification.ts'
 import { certifyTerminalLayout, TERMINAL_CERTIFICATION_LIMITS } from '../ascii/terminal-certification.ts'
 import { measuredText, TerminalDocument, type TerminalOwner, terminalDocumentOf } from '../ascii/terminal-document.ts'
-import { paintTerminalFrame } from '../ascii/terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalNote } from '../ascii/terminal-geometry.ts'
 import { allocateTerminalRoute, paintTerminalRoute } from '../ascii/terminal-route.ts'
 import type { ColorMode } from '../ascii/types.ts'
 import { renderContractDigest } from '../render-contract.ts'
@@ -255,6 +255,23 @@ describe('final terminal cell certification', () => {
       document.textBlock(3, 1, measuredText('outside'), { owner: { id: 'child', kind: 'node', parent: { id: 'frame', kind: 'cluster' }, annotationTarget } })
       expect(inspect(document)).toMatchObject({ status: 'failed', issues: [expect.objectContaining({ code: 'TERMINAL_PARENT_FRAME_BREACH', elementId: 'child' })] })
     }
+  })
+
+  // An opaque note drawn across a nested namespace's border once passed: its
+  // surface replaced the border ink, and no containment check looked at a
+  // card that is no member of the frame.
+  test.each([
+    ['an unrelated card', { id: 'note', kind: 'node' }, ['card'], 'TERMINAL_FRAME_OCCLUDED'],
+    ['a member card', { id: 'note', kind: 'node', parent: { id: 'outer', kind: 'group' } }, ['card', 'note'], 'TERMINAL_FRAME_OCCLUDED'],
+    ['a route', { id: 'note', kind: 'edge' }, ['card'], undefined],
+  ] as const)('a container border painted over by %s', (_, painter, members, code) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 0, width: 20, height: 8 }, { id: 'outer', kind: 'group', members: [...members] }, false)
+    paintTerminalFrame(document, { x: 2, y: 2, width: 7, height: 3 }, { id: 'card', kind: 'node', parent: { id: 'outer', kind: 'group' } }, false)
+    if (painter.kind === 'edge') for (let x = 16; x < 24; x++) document.stroke(x, 3, 10, { owner: painter })
+    else paintTerminalNote(document, { x: 14, y: 2, width: 10, height: 3 }, ['hi'], painter, false)
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
+    expect(issues).toEqual(code ? [expect.objectContaining({ code, elementId: 'note', cell: { column: 19, row: 2 } })] : [])
   })
 
   test.each(['node', 'cluster'] as const)('annotation targets resolve by identity without implying %s containment', kind => {
