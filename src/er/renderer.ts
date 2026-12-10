@@ -251,14 +251,16 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
     }),
   })
 
-  // Divider
+  // Divider: part of the entity's own outline, drawn as the box is in every look
   const attrTop = y + headerHeight
   const dividerWidth = Math.min(style.nodeLineWidth, STROKE_WIDTHS.innerBox)
   children.push({
     indent: 2,
     node: marks.shape({
       id: `entity-divider:${id}`,
-      role: 'chrome',
+      role: 'entity',
+      identity: false,
+      owner: { id, role: 'entity' },
       geometry: { kind: 'line', x1: x, y1: attrTop, x2: x + width, y2: attrTop },
       paint: { stroke: rectStroke, strokeWidth: String(dividerWidth), ...authoredDash },
     }),

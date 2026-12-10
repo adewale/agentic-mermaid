@@ -851,7 +851,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('title', 'text'),
       sceneRoleDeclaration('defs', 'document', 'marker'),
-      sceneRoleDeclaration('chrome', 'document', 'shape', 'connector'),
+      sceneRoleDeclaration('chrome', 'document', 'connector'),
       sceneRoleDeclaration('group', 'container', 'shape'),
       sceneRoleDeclaration('group-header', 'text', 'shape'),
       sceneRoleDeclaration('class-box', 'container', 'shape'),

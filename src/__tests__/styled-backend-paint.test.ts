@@ -506,3 +506,30 @@ describe('mindmap node outlines in sketch looks', () => {
     expect(elements.some(element => element.startsWith('<path'))).toBe(true)
   })
 })
+
+// A divider between a box's compartments (a class's name, attributes and
+// methods; an entity's header and rows; a requirement's header and fields) is
+// part of the box's outline. A look that sketches strokes draws it as it
+// draws the box: no ruler-straight line may remain at the divider's
+// geometry, while the crisp look draws exactly that line.
+describe('box dividers in sketch looks', () => {
+  const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look' && (descriptor.spec.stroke === 'jittered' || descriptor.spec.stroke === 'freehand')).map(descriptor => descriptor.inputName)
+  const classSource = 'classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }'
+  const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; divider: string }> = [
+    { name: 'class attributes divider', family: 'class', source: classSource, divider: 'class:Animal:divider:attrs' },
+    { name: 'class methods divider', family: 'class', source: classSource, divider: 'class:Animal:divider:methods' },
+    { name: 'ER entity divider', family: 'er', source: 'erDiagram\n  CUSTOMER {\n    string name PK\n  }', divider: 'entity-divider:CUSTOMER' },
+    { name: 'requirement header separator', family: 'requirement', source: 'requirementDiagram\n  requirement r {\n    id: 1\n    text: the text.\n  }', divider: 'separator:r' },
+  ]
+  test.each(cases.flatMap(entry => ['crisp', ...looks].map(look => ({ ...entry, look }))))('the $name is drawn like its box in the $look look', ({ family, source, divider, look }) => {
+    const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
+    const { scene } = familyScene(family, source, options)
+    let line: Geometry | undefined
+    visitSceneNodes(scene.parts, node => { if (node.kind === 'shape' && node.id === divider) line = node.geometry })
+    if (line?.kind !== 'line') throw new Error(`no divider line ${divider}`)
+    const want = { x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2 }
+    const straight = [...renderMermaidSVG(source, options).matchAll(/<line\b[^>]*>/g)].map(([element]) => element)
+      .filter(element => Object.entries(want).every(([name, value]) => Math.abs(Number(element.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]) - value) < 0.01) && !element.includes('stroke-opacity="0"'))
+    expect(straight.length).toBe(look === 'crisp' ? 1 : 0)
+  })
+})

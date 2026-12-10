@@ -43,7 +43,7 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
           paint: { fill, stroke, strokeWidth: node.style['stroke-width'] ?? String(p.style.nodeLineWidth), ...(node.style['stroke-dasharray'] !== undefined ? { strokeDasharray: node.style['stroke-dasharray'] } : {}) },
         }),
       },
-      { indent: 2, node: marks.shape({ id: `separator:${node.id}`, role: 'chrome', geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
+      { indent: 2, node: marks.shape({ id: `separator:${node.id}`, role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
       { indent: 2, node: marks.text({ id: `header:${node.id}`, role: 'label', owner: { id: node.id, role: 'node' }, text: node.header.text, block: node.header, x: node.x + node.width / 2, y: node.y + node.headerHeight / 2, fontSize: node.header.fontSize, anchor: 'middle', paint: { fill: ink } }) },
       ...node.rows.map((row, i) => ({ indent: 2, node: marks.text({ id: `field:${node.id}:${i}`, role: 'attribute', owner: { id: node.id, role: 'node' }, text: row.block.text, block: row.block, x: node.x + node.paddingX, y: node.y + row.y, fontSize: row.block.fontSize, anchor: 'start', paint: { fill: ink } }) })),
     ]
