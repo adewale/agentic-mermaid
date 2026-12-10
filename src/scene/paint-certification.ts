@@ -287,13 +287,14 @@ function fanTriangles(ring: readonly ScenePoint[]): ScenePoint[][] {
   return ring.map((v, i) => [centre, v, ring[(i + 1) % ring.length]!])
 }
 
-type TriangleEdge = readonly [ScenePoint, ScenePoint, boolean]
+type TriangleEdge = readonly [ScenePoint, ScenePoint, number]
 
 /** A simple polygon cut into ear triangles, each as its three edges with
- * whether the edge is one of the polygon's own sides (the rest are diagonals
- * inside it). Undefined when two non-adjacent sides meet (not simple) or no
- * ear is found, so callers fall back to a covering that needs neither. */
-function earTriangles(points: readonly ScenePoint[], direction: number, work: () => boolean): (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] | undefined {
+ * the contact band `side` admits along it when it is one of the polygon's
+ * own sides (0 for a diagonal inside it). Undefined when two non-adjacent sides meet
+ * (not simple) or no ear is found, so callers fall back to a covering that
+ * needs neither. */
+function earTriangles(points: readonly ScenePoint[], direction: number, work: () => boolean, side: (index: number) => number): (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] | undefined {
   const n = points.length
   const cross = (o: ScenePoint, a: ScenePoint, b: ScenePoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
   const meets = (a: ScenePoint, b: ScenePoint, c: ScenePoint, d: ScenePoint) => {
@@ -307,7 +308,7 @@ function earTriangles(points: readonly ScenePoint[], direction: number, work: ()
     if (!work() || meets(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!)) return undefined
   }
   const left = points.map((_, index) => index), out: (readonly [TriangleEdge, TriangleEdge, TriangleEdge])[] = []
-  const own = (a: number, b: number) => (b - a + n) % n === 1 || (a - b + n) % n === 1
+  const own = (a: number, b: number) => (b - a + n) % n === 1 ? side(a) : (a - b + n) % n === 1 ? side(b) : 0
   while (left.length > 3) {
     let clipped = false
     for (let k = 0; k < left.length && !clipped; k++) {
@@ -326,6 +327,137 @@ function earTriangles(points: readonly ScenePoint[], direction: number, work: ()
   const [ia, ib, ic] = left as [number, number, number]
   out.push([[points[ia]!, points[ib]!, own(ia, ib)], [points[ib]!, points[ic]!, own(ib, ic)], [points[ic]!, points[ia]!, own(ic, ia)]])
   return out
+}
+
+/** A piece of a path's curve: control points whose convex hull, grown by
+ * `grow`, holds the piece and the sliver between it and its chord (first to
+ * last point), and how to halve it. */
+interface CurvePiece { readonly points: readonly ScenePoint[]; readonly grow: number; readonly halve: () => readonly [CurvePiece, CurvePiece] }
+
+/** One subpath of an emitted path: its chord ring (every segment end, the
+ * ends of curve pieces included); for each side, how far its stroked ink can
+ * stray from it (0 for a straight segment, a curve piece's flatness for its
+ * chord, Infinity for the implicit closing edge, which is never stroked);
+ * whether the subpath returns to its start; and its curve pieces. A filled
+ * point has a nonzero winding in some subpath; off every piece, that equals
+ * its chord ring's winding. */
+interface PathRing { readonly points: ScenePoint[]; readonly slack: number[]; readonly closed: boolean; readonly pieces: CurvePiece[] }
+
+const PATH_NUMBER = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?'
+const PATH_MOVE = new RegExp(`^\\s*M\\s*(${PATH_NUMBER})[\\s,]*(${PATH_NUMBER})`)
+const PATH_ARC = new RegExp(`A\\s*(${PATH_NUMBER})[\\s,]*(${PATH_NUMBER})[\\s,]*(${PATH_NUMBER})[\\s,]*([01])[\\s,]*([01])[\\s,]*(${PATH_NUMBER})[\\s,]*(${PATH_NUMBER})`, 'g')
+
+/** The farthest a piece's hull, grown, reaches from its chord. */
+function pieceFlatness(piece: CurvePiece): number {
+  const a = piece.points[0]!, b = piece.points.at(-1)!, dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+  return piece.grow + Math.max(...piece.points.map(p => {
+    const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+  }))
+}
+
+function cubicPiece(cubic: Cubic): CurvePiece {
+  return { points: cubic, grow: 0, halve: () => halveCubic(cubic).map(cubicPiece) as [CurvePiece, CurvePiece] }
+}
+
+/** An elliptical arc (SVG implementation notes F.6.5) as pieces of at most a
+ * quarter turn of its parameter, each held by the triangle of its ends and
+ * the meeting point of their tangents; a zero radius draws a straight line,
+ * returned as its two ends. The computed points carry floating-point noise,
+ * so each triangle is grown by ARITHMETIC_NOISE. */
+function arcPieces(from: ScenePoint, to: ScenePoint, rx: number, ry: number, degrees: number, large: boolean, sweep: boolean): (CurvePiece | readonly [ScenePoint, ScenePoint])[] | undefined {
+  rx = Math.abs(rx); ry = Math.abs(ry)
+  if (from.x === to.x && from.y === to.y) return []
+  if (!rx || !ry) return [[from, to]]
+  const phi = degrees % 360 * Math.PI / 180, cos = Math.cos(phi), sin = Math.sin(phi)
+  const dx = (from.x - to.x) / 2, dy = (from.y - to.y) / 2
+  const x1 = cos * dx + sin * dy, y1 = -sin * dx + cos * dy
+  const lambda = (x1 / rx) ** 2 + (y1 / ry) ** 2
+  if (lambda > 1) { rx *= Math.sqrt(lambda); ry *= Math.sqrt(lambda) }
+  const numerator = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1, denominator = rx * rx * y1 * y1 + ry * ry * x1 * x1
+  const coefficient = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, numerator / denominator))
+  const cxp = coefficient * rx * y1 / ry, cyp = -coefficient * ry * x1 / rx
+  const cx = cos * cxp - sin * cyp + (from.x + to.x) / 2, cy = sin * cxp + cos * cyp + (from.y + to.y) / 2
+  const angle = (ux: number, uy: number, vx: number, vy: number) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+  const theta = angle(1, 0, (x1 - cxp) / rx, (y1 - cyp) / ry)
+  let delta = angle((x1 - cxp) / rx, (y1 - cyp) / ry, (-x1 - cxp) / rx, (-y1 - cyp) / ry)
+  if (!sweep && delta > 0) delta -= 2 * Math.PI
+  if (sweep && delta < 0) delta += 2 * Math.PI
+  if (![cx, cy, theta, delta].every(Number.isFinite)) return undefined
+  const at = (u: number, v: number) => ({ x: cx + rx * cos * u - ry * sin * v, y: cy + rx * sin * u + ry * cos * v })
+  const piece = (a: number, b: number, start: ScenePoint, end: ScenePoint): CurvePiece => {
+    const middle = (a + b) / 2, reach = 1 / Math.cos((b - a) / 2)
+    return { points: [start, at(reach * Math.cos(middle), reach * Math.sin(middle)), end], grow: ARITHMETIC_NOISE, halve: () => {
+      const split = at(Math.cos(middle), Math.sin(middle))
+      return [piece(a, middle, start, split), piece(middle, b, split, end)]
+    } }
+  }
+  const count = Math.max(1, Math.ceil(Math.abs(delta) / (Math.PI / 2) - 1e-9)), step = delta / count
+  const pieces: CurvePiece[] = []
+  for (let index = 0; index < count; index++) {
+    const a = theta + step * index, b = a + step
+    pieces.push(piece(a, b, index === 0 ? from : at(Math.cos(a), Math.sin(a)), index === count - 1 ? to : at(Math.cos(b), Math.sin(b))))
+  }
+  return pieces
+}
+
+/** The subpaths of a path written with absolute commands, from the typed
+ * segments that also bound it; an arc's parameters are read from its own
+ * command. A cubic starts as quarters and an arc as quarter turns; `refine`
+ * says when to halve a piece further (at most six times). Undefined for a
+ * relative command, an arc the typed segments do not match one for one, or
+ * too many pieces. */
+function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) => boolean): PathRing[] | undefined {
+  if (/[a-z]/.test(d.replace(/e/g, ''))) return undefined
+  const chunks = d.split(/(?=M)/).filter(chunk => chunk.trim())
+  if (chunks.length > 16) return undefined
+  const same = (a: ScenePoint, b: ScenePoint) => a.x === b.x && a.y === b.y
+  const rings: PathRing[] = []
+  for (const chunk of chunks) {
+    const move = PATH_MOVE.exec(chunk)
+    if (!move) return undefined
+    const start = { x: Number(move[1]), y: Number(move[2]) }
+    const arcs = [...chunk.matchAll(PATH_ARC)]
+    const points: ScenePoint[] = [start], slack: number[] = [], pieces: CurvePiece[] = []
+    const push = (point: ScenePoint, stray: number) => {
+      if (same(point, points.at(-1)!)) return
+      points.push(point); slack.push(stray)
+    }
+    const emit = (piece: CurvePiece, depth: number): boolean => {
+      if (!work() || points.length > 65 || pieces.length > 256) return false
+      if (depth < 6 && refine(piece)) { const [first, second] = piece.halve(); return emit(first, depth + 1) && emit(second, depth + 1) }
+      pieces.push(piece); push(piece.points.at(-1)!, pieceFlatness(piece))
+      return true
+    }
+    let current = start, arc = 0
+    const visited = visitTypedPathSegments(chunk, part => {
+      if (part.line || part.cubic) {
+        const from = part.line ? part.line[0] : part.cubic![0], to = part.line ? part.line[1] : part.cubic![3]
+        if (!same(from, current)) return false
+        if (part.line) push(to, 0)
+        else if (!quarterCubic(part.cubic!).every(piece => emit(cubicPiece(piece), 0))) return false
+        current = to
+      } else {
+        const command = arcs[arc++]
+        if (!command) return false
+        const [rx, ry, degrees, large, sweep, x, y] = command.slice(1).map(Number) as [number, number, number, number, number, number, number]
+        const to = { x, y }, split = arcPieces(current, to, rx, ry, degrees, large === 1, sweep === 1)
+        if (!split) return false
+        for (const piece of split) {
+          if (!('halve' in piece)) push(piece[1], 0)
+          else if (!emit(piece, 0)) return false
+        }
+        current = to
+      }
+      return points.length <= 65
+    }, work)
+    if (!visited || arc !== arcs.length) return undefined
+    const closed = points.length > 1 && same(points.at(-1)!, start)
+    if (closed) points.pop()
+    else slack.push(Infinity)
+    rings.push({ points, slack, closed, pieces })
+  }
+  return rings
 }
 
 type Cubic = readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
@@ -739,47 +871,102 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       }
       return false
     }
-    const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? g.points : undefined
-    if (!points || points.length < 3 || points.length > 64) return false
     const cross = (a: { x: number; y: number }, b: { x: number; y: number }, p: { x: number; y: number }) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
-    const area = points.reduce((sum, a, i) => { const b = points[(i + 1) % points.length]!; return sum + a.x * b.y - b.x * a.y }, 0)
-    const direction = Math.sign(area)
-    if (!direction) return false
-    if (points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
-      return points.some((a, i) => {
-        const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
-        return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (inset - sampleMargin + tolerance) * length)
+    const ringArea = (points: readonly ScenePoint[]) => points.reduce((sum, a, i) => { const b = points[(i + 1) % points.length]!; return sum + a.x * b.y - b.x * a.y }, 0)
+    // Whether the marker lies apart from the convex hull of `piece` grown by
+    // `grow`: a line separates them along an edge normal of either hull or an
+    // axis (for two convex polygons one of the edge normals always does).
+    const sampleHull = convexHull(samples)
+    const apart = (piece: readonly ScenePoint[], grow: number): boolean => {
+      const hull = convexHull(piece)
+      const normals = [hull, sampleHull].flatMap(ring => ring.flatMap((a, i) => { const b = ring[(i + 1) % ring.length]!; return [{ x: a.y - b.y, y: b.x - a.x }, { x: b.y - a.y, y: a.x - b.x }] }))
+      return [...normals, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }].some(direction => {
+        if (!work()) return false
+        const length = Math.hypot(direction.x, direction.y)
+        if (!(length > 0) || !Number.isFinite(length)) return false
+        const nx = direction.x / length, ny = direction.y / length
+        const gap = Math.min(...samples.map(p => nx * p.x + ny * p.y)) - Math.max(...hull.map(p => nx * p.x + ny * p.y)) - grow
+        return gap >= sampleMargin - Math.min(tolerance, 0)
       })
     }
-    // A concave polygon's fill lies in the fan of triangles from its vertex
-    // average to each side (their windings sum to the polygon's) and, when it
-    // is simple, is the union of its ear triangles; either covering proves
-    // it. The marker is clear of a covering when each triangle has a side it
-    // lies beyond. The contact band
-    // is allowed only along the triangle's polygon side, and only for marker
-    // points within the band's width of that side itself: such a point lies
-    // within the band of the polygon's outline, so the allowance never admits
-    // ink reaching deeper into the fill past a spoke.
-    const fan = fanTriangles(points).map(([centre, a, b]) => [[centre!, a!, false], [a!, b!, true], [b!, centre!, false]] as const)
-    const ears = earTriangles(points, direction, work)
-    return [fan, ...ears ? [ears] : []].some(pieces => pieces.every(edges => {
-      if (!work()) return false
-      const turn = Math.sign(cross(edges[0][0], edges[1][0], edges[2][0]))
-      if (!turn) return true
-      return edges.some(([from, to, side]) => {
-        const p0 = from as ScenePoint, p1 = to as ScenePoint, length = Math.hypot(p1.x - p0.x, p1.y - p0.y)
-        if (!(length > 0)) return false
-        return samples.every(p => {
-          if (!work()) return false
-          const depth = turn * cross(p0, p1, p) / length
-          if (depth <= -sampleMargin + Math.min(tolerance, 0)) return true
-          if (!side || depth > inset - sampleMargin + tolerance) return false
-          // Within the band of the side itself, ends included, not of its line.
-          const along = Math.max(0, Math.min(length, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
-          return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= inset - sampleMargin + tolerance
+    // Whether the marker is clear of the fill a closed ring winds around.
+    // `band` is the contact band admitted along each side: the border band
+    // less how far the stroked ink can stray from that side (a curve piece's
+    // flatness), and none along the chord of a curve that is not yet flat or
+    // a subpath's implicit closing edge, which nothing strokes.
+    const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number): boolean => {
+      if (direction && points.every((a, i) => points.every(point => work() && direction * cross(a, points[(i + 1) % points.length]!, point) >= -(witness || strict ? 0 : 1e-8)))) {
+        return points.some((a, i) => {
+          const b = points[(i + 1) % points.length]!, length = Math.hypot(b.x - a.x, b.y - a.y)
+          return length > 0 && samples.every(p => work() && direction * cross(a, b, p) <= (band(i) - sampleMargin + tolerance) * length)
         })
-      })
-    }))
+      }
+      // A concave polygon's fill lies in the fan of triangles from its vertex
+      // average to each side (their windings sum to the polygon's) and, when it
+      // is simple, is the union of its ear triangles; either covering proves
+      // it. The marker is clear of a covering when each triangle lies apart
+      // from it or has a side it lies beyond. The contact band
+      // is allowed only along the triangle's polygon side, and only for marker
+      // points within the band's width of that side itself: such a point lies
+      // within the band of the polygon's outline, so the allowance never admits
+      // ink reaching deeper into the fill past a spoke.
+      const fan = fanTriangles(points).map(([centre, a, b], index) => [[centre!, a!, 0], [a!, b!, band(index)], [b!, centre!, 0]] as const)
+      const ears = direction && points.length <= 64 ? earTriangles(points, direction, work, band) : undefined
+      return [fan, ...ears ? [ears] : []].some(pieces => pieces.every(edges => {
+        if (!work()) return false
+        const turn = Math.sign(cross(edges[0][0], edges[1][0], edges[2][0]))
+        if (!turn) return true
+        return apart([edges[0][0], edges[1][0], edges[2][0]], 0) || edges.some(([from, to, allowance]) => {
+          const p0 = from as ScenePoint, p1 = to as ScenePoint, length = Math.hypot(p1.x - p0.x, p1.y - p0.y)
+          if (!(length > 0)) return false
+          // A triangle point at depth h lies within h of this side where the
+          // angle at its ends is not obtuse, else within h / sin of the angle's
+          // supplement, so ink no deeper than the band times that sine is in it.
+          const o = edges.find(([point]) => point !== from && point !== to)![0] as ScenePoint
+          const reach = Math.min(1, ...[[p0, p1], [p1, p0]].map(([end, other]) => {
+            const u = { x: o.x - end!.x, y: o.y - end!.y }, v = { x: other!.x - end!.x, y: other!.y - end!.y }
+            const cosine = (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * length)
+            return cosine < 0 ? Math.sqrt(Math.max(0, 1 - cosine * cosine)) : 1
+          }))
+          return samples.every(p => {
+            if (!work()) return false
+            const depth = turn * cross(p0, p1, p) / length
+            if (depth <= -sampleMargin + Math.min(tolerance, 0)) return true
+            if (!(allowance > 0) || depth > allowance - sampleMargin + tolerance) return false
+            if (depth <= allowance * reach - sampleMargin + tolerance) return true
+            // Otherwise within the band of the side itself, ends included.
+            const along = Math.max(0, Math.min(length, ((p.x - p0.x) * (p1.x - p0.x) + (p.y - p0.y) * (p1.y - p0.y)) / length))
+            return Math.hypot(p.x - p0.x - (p1.x - p0.x) * along / length, p.y - p0.y - (p1.y - p0.y) * along / length) <= allowance - sampleMargin + tolerance
+          })
+        })
+      }))
+    }
+    if (g.kind === 'path') {
+      // The emitted path itself, read through the same typed segments that
+      // bound it: each subpath's fill lies in its chord ring's fan (or ears)
+      // and the hulls of its curve pieces, which hold every curve and the
+      // sliver between it and its chord. A piece near the marker is halved
+      // until it is apart or, under a border contact, flat to a sixteenth of
+      // the band (so little of the band is lost to it): its ink then
+      // strays at most `f` from its chord, so every point within `inset - f`
+      // of the chord, and with `2f <= inset` its whole sliver, lies in the
+      // stroked band of half width `inset` around the curve.
+      const rings = pathRings(g.d, work, piece => !apart(piece.points, piece.grow) && !(inset > 0 && 16 * pieceFlatness(piece) <= inset))
+      if (!rings) return false
+      // An owned border contact admits the stroke of a closed outline over
+      // the marker, as for a polygon. An open subpath's stroke (a brace, a
+      // fold line) outlines no fill: it must lie apart from the marker.
+      const openStroke = !witness && attached && contactAllowed && strokeExtent > 0
+        ? strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1) : 0
+      return rings.every(ring => ring.pieces.every(piece => inset > 0 && 2 * pieceFlatness(piece) <= inset || apart(piece.points, piece.grow))
+        && (ring.closed || !openStroke || [...ring.pieces, ...ring.points.flatMap((a, i) => ring.slack[i] === 0 ? [{ points: [a, ring.points[(i + 1) % ring.points.length]!], grow: 0 }] : [])].every(piece => apart(piece.points, piece.grow + openStroke)))
+        && ringClear(ring.points, side => Math.max(0, inset - ring.slack[side]!), Math.sign(ringArea(ring.points))))
+    }
+    const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? g.points : undefined
+    if (!points || points.length < 3 || points.length > 64) return false
+    const direction = Math.sign(ringArea(points))
+    if (!direction) return false
+    return ringClear(points, () => inset, direction)
   }
   // A contact allowance cannot establish visibility by itself. At least one
   // actual marker-ink point must clear every emitted endpoint piece, including

@@ -20,7 +20,7 @@ import { beforeAll, describe, it, expect } from 'bun:test'
 import { Resvg } from '@resvg/resvg-wasm'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
-import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
+import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { asFlowchart, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
@@ -699,6 +699,14 @@ describe('v11 shapes — attached edges', () => {
     }
     expect(failures).toEqual([])
   }, 120_000)
+
+  // Shapes drawn as one path: the loop's arrowhead rests on a stroked side or
+  // curve of the painted path, and paint certification proves it visible.
+  it.each(['cloud', 'flag', 'doc', 'delay', 'stored-data', 'brace', 'brace-r', 'braces'])('a self-loop on a %s certifies in every direction', shape => {
+    const statuses = ['TD', 'BT', 'LR', 'RL'].map(direction =>
+      `${direction} ${renderMermaidSVGWithReceipt(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "A" }\n  A --> A`).receipt.layoutCertification?.status}`)
+    expect(statuses).toEqual(['TD passed', 'BT passed', 'LR passed', 'RL passed'])
+  })
 })
 
 describe('v11 shapes — SVG + ops', () => {

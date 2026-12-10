@@ -1444,6 +1444,40 @@ test.each([
   else expect(proof.status).not.toBe('passed')
 })
 
+// A card drawn as one path (a document's wavy foot, a delay's arc, a brace's
+// open curve) painted over an arrowhead. The tip rests on a stroked straight
+// side, or the whole marker stays clear of every curve, and is proved
+// visible; a tip in the fill or past a curve, an open subpath's stroke across
+// the marker, or ink resting on a side the path never strokes (a subpath's
+// implicit closing edge) is not. `enter` arrows poke 0.2px past their anchor,
+// inside the 0.375px half border of a stroked side.
+test.each([
+  ['resting on the top side', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 50, y: 2 }, { x: 50, y: 20 }, false, true],
+  ['resting on the closing side', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 2, y: 30 }, { x: 20, y: 30 }, false, true],
+  ['into the fill', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 50, y: 2 }, { x: 50, y: 22 }, false, false],
+  ['clear of the wavy foot', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 65, y: 78 }, { x: 65, y: 57 }, false, true],
+  ['resting on the wavy foot', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 65, y: 78 }, { x: 65, y: 55 }, false, true],
+  ['past the wavy foot', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 65, y: 78 }, { x: 65, y: 53 }, false, false],
+  ['entering the wavy foot', 'M20 20H80V50Q65 60 50 50Q35 40 20 50Z', { x: 65, y: 78 }, { x: 65, y: 54.5 }, false, false],
+  ['resting on the top side beside an arc', 'M20 20H60A20 20 0 0 1 60 60H20Z', { x: 58, y: 2 }, { x: 58, y: 20 }, false, true],
+  ['clear of an arc', 'M20 20H60A20 20 0 0 1 60 60H20Z', { x: 98, y: 40 }, { x: 82, y: 40 }, false, true],
+  ['past an arc', 'M20 20H60A20 20 0 0 1 60 60H20Z', { x: 98, y: 40 }, { x: 79, y: 40 }, false, false],
+  ['crossed by an open subpath stroke', 'M20 20H80V60H20ZM40 15H60', { x: 50, y: 2 }, { x: 50, y: 20 }, false, false],
+  ['entering a stroked side', 'M20 20H80V60H20Z', { x: 2, y: 40 }, { x: 20, y: 40 }, true, true],
+  ['entering an unstroked closing edge', 'M20 20H80V60H20', { x: 2, y: 40 }, { x: 20, y: 40 }, true, false],
+  ['between two open braces', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60M55 20C70 20 61 40 70 40C61 40 70 60 55 60', { x: 50, y: 2 }, { x: 50, y: 20 }, false, true],
+  ['across an open brace', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 2, y: 40 }, { x: 33, y: 40 }, false, false],
+] as const)('a path card proves a marker %s', (_, d, from, tip, enter, visible) => {
+  const marker = tipAnchoredArrow('path-arrow', { width: 8, height: 5 }, 'end', enter ? { fill: '#111' } : { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
+  if (enter) marker.ref = { x: 7.8, y: 2.5 }
+  const card = marks.shape({ id: 'card', role: 'node', paint: { fill: d.includes('C') ? 'none' : '#fff', stroke: '#111', strokeWidth: '0.75' }, geometry: { kind: 'path', d } })
+  const edge = marks.connector({ id: 'card-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: from.x, y1: from.y, x2: tip.x, y2: tip.y }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 // A border band is credited to a filled piece only from an opaque outline of
 // the same geometry painted at or after it. An outline painted first lies
 // under the bare fill, which hides the 0.2px of arrowhead past the face.
