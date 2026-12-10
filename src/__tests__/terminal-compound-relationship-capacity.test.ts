@@ -98,7 +98,7 @@ const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
 const visibleStrokePorts: Record<string, number> = {
   '-': 10, '|': 5, '+': 15, '─': 10, '│': 5, '┌': 6, '┐': 12, '└': 3, '┘': 9,
   '┬': 14, '┴': 11, '├': 7, '┤': 13, '┼': 15,
-  '╭': 6, '╮': 12, '╰': 3, '╯': 9, '┄': 10, '┊': 5,
+  '╭': 6, '╮': 12, '╰': 3, '╯': 9, '┄': 10, '┊': 5, '╌': 10, '╎': 5,
 }
 
 // These fixtures use CJK and one ZWJ emoji. Decode their emitted columns

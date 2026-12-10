@@ -136,7 +136,7 @@ describe('class endpoint marker geometry (#178)', () => {
         for (const glyph of new Set(glyphs)) {
           expect([...terminal.text].filter(character => character === glyph)).toHaveLength(glyphs.filter(value => value === glyph).length)
         }
-        expect(/[┄┊]/.test(terminal.text)).toBe(dashed)
+        expect(/[╌╎]/.test(terminal.text)).toBe(dashed)
       }
     }
   })

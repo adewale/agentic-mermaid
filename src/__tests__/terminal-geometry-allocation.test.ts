@@ -116,7 +116,7 @@ describe('exact physical terminal attachments', () => {
     doc.stroke(6, 1, 5, { owner: { id: 'B', kind: 'node' } })
     expect(paintTerminalRoute(doc, route, owner, false, 'dotted')).toBe(true)
     expect(doc.regions().find(region => region.id === owner.id)?.ports).toEqual([source, target])
-    for (let x = 1; x <= 5; x++) expect(doc.cell(x, 1)).toMatchObject({ glyph: '┄', stroke: { mask: 10 }, owners: [owner] })
+    for (let x = 1; x <= 5; x++) expect(doc.cell(x, 1)).toMatchObject({ glyph: '┈', stroke: { mask: 10 }, owners: [owner] })
     expect(doc.cell(0, 1)?.owners.map(element => element.id)).toEqual(['A'])
     expect(doc.cell(6, 1)?.owners.map(element => element.id)).toEqual(['B'])
     expect(doc.diagnostics).toEqual([])

@@ -18,7 +18,7 @@ describe('ASCII edge styles', () => {
     it('places each LR line style on the actual connector row in unicode mode', () => {
       const cases = [
         ['graph LR\n  A --> B', '├────►'],
-        ['graph LR\n  A -.-> B', '├┄┄┄┄►'],
+        ['graph LR\n  A -.-> B', '├╌╌╌╌►'],
         ['graph LR\n  A ==> B', '├━━━━►'],
       ] as const
 
@@ -53,7 +53,7 @@ describe('ASCII edge styles', () => {
     // in both unicode and ascii modes.
     it('renders the chosen LR line-style glyph without leaking another style (property)', () => {
       const GLYPH = {
-        unicode: { solid: '─', dotted: '┄', thick: '━' },
+        unicode: { solid: '─', dotted: '╌', thick: '━' },
         ascii: { solid: '-', dotted: '.', thick: '=' },
       } as const
       const OP = { solid: '-->', dotted: '-.->', thick: '==>' } as const
@@ -84,13 +84,13 @@ describe('ASCII edge styles', () => {
   })
 
   describe('dotted edges (-.->)', () => {
-    it('renders dotted vertical edges with ┆ in unicode mode', () => {
+    it('renders dotted vertical edges with ╎ in unicode mode', () => {
       const result = renderMermaidASCII(`
         graph TD
           A -.-> B
       `)
       // Should contain dotted vertical line character
-      expect(result).toContain('┆')
+      expect(result).toContain('╎')
     })
 
     it('renders dotted vertical edges with : in ascii mode', () => {
@@ -107,7 +107,7 @@ describe('ASCII edge styles', () => {
         graph LR
           A -.->|optional| B
       `)
-      expect(result).toContain('┄')
+      expect(result).toContain('╌')
       expect(result).toContain('optional')
     })
   })
@@ -174,7 +174,7 @@ describe('ASCII edge styles', () => {
       `)
       // Should have all three line types
       expect(result).toContain('─')  // solid
-      expect(result).toContain('┄')  // dotted
+      expect(result).toContain('╌')  // dotted
       expect(result).toContain('━')  // thick
     })
 

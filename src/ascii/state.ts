@@ -4,13 +4,15 @@ import type { MermaidGraph, StateNoteSpec } from '../types.ts'
 import { Left, Right, type AsciiConfig, type AsciiGraph, type AsciiNode, type AsciiSubgraph, type AsciiTheme, type ColorMode, type GridCoord } from './types.ts'
 import { convertToAsciiGraph } from './converter.ts'
 import { createMapping } from './grid.ts'
-import { drawGraph, drawMultiBox } from './draw.ts'
+import { drawGraph } from './draw.ts'
 import { wrapText } from './wrap.ts'
+import { visualWidth } from './width.ts'
 import { displayText } from '../multiline-utils.ts'
 import { flipCanvasVertically } from './canvas.ts'
 import { getPath } from './pathfinder.ts'
 import { allocateTerminalRoute, paintTerminalRoute, TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { TerminalDocument, TerminalOwner } from './terminal-document.ts'
+import { paintTerminalNote } from './terminal-geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface NoteTarget { box: Rectangle; kind: 'node' | 'cluster'; frames: AsciiSubgraph[] }
@@ -29,12 +31,10 @@ export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, c
 
 function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: number): void {
   const noteLineWidth = targetWidth === undefined ? undefined : Math.max(1, Math.floor(targetWidth / 2) - 4)
-  const drawings = notes.map(note => ({
-    note,
-    canvas: drawMultiBox([
-      displayText(resolveLabelContent(note.text, note.textContent)).split(/\r?\n/).flatMap(line => noteLineWidth ? wrapText(line, noteLineWidth) : [line]),
-    ], graph.config.useAscii, 1),
-  }))
+  const drawings = notes.map(note => {
+    const lines = displayText(resolveLabelContent(note.text, note.textContent)).split(/\r?\n/).flatMap(line => noteLineWidth ? wrapText(line, noteLineWidth) : [line])
+    return { note, canvas: { lines, width: Math.max(0, ...lines.map(visualWidth)) + 4, height: lines.length + 2 } }
+  })
   let shift = 0
   for (const { note, canvas } of drawings) {
     const target = targetFor(graph, note.target)
@@ -69,7 +69,7 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
       const candidate = rectangleFromSize(footprint.x, y, footprint.width, footprint.height)
       return ![...occupied, ...footprints].some(other => intersects(candidate, other)) && !ink.some(([x, y]) => contains(candidate, x, y))
     })!, preferred.width, preferred.height)
-    layer.scope({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }, () => layer.overlay(canvas, box.x, box.y))
+    paintTerminalNote(layer, box, canvas.lines, layer.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }), graph.config.useAscii)
     plans.push({ note, target, box })
     placed.push(box)
     footprints.push(noteFootprint(box, note.side))

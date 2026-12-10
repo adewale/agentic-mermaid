@@ -54,7 +54,31 @@ export type TerminalElement = Readonly<TerminalOwner> & { readonly [elementBrand
 export type TerminalOwnerSet = readonly TerminalOwner[] & { readonly [ownerSetBrand]: true }
 export type TerminalSide = 'T' | 'R' | 'B' | 'L'
 export const TERMINAL_STROKE_PORTS = { T: 1, R: 2, B: 4, L: 8 } as const
+/**
+ * A line's semantic style. `dashed` is every line Mermaid draws broken:
+ * flowchart `-.->`, class `..>`/`..|>`/`..`, ER non-identifying `..`,
+ * sequence `-->>`, requirement relationships, block and swimlane dotted
+ * links, and a note's connector to what it annotates. `dotted` is a second,
+ * finer broken style, used only where a family distinguishes it from dashed
+ * (a C4 relationship's `lineStyle: dotted`) and for region dividers.
+ */
 export type TerminalLineStyle = 'solid' | 'dashed' | 'dotted' | 'heavy' | 'double'
+/** A straight run of one style in one charset. */
+export interface TerminalLineGlyphs { readonly horizontal: string; readonly vertical: string }
+/**
+ * The one glyph table for line styles, read for every stroke of every
+ * family: a style cannot be given glyphs in one charset and not the other.
+ * Corners and junctions keep the solid glyphs (`+` in ASCII); a double rule
+ * has its own corners. ASCII has a single broken pair, so dashed and dotted
+ * coincide there.
+ */
+export const TERMINAL_LINE_GLYPHS: Readonly<Record<TerminalLineStyle, Readonly<Record<'ascii' | 'unicode', TerminalLineGlyphs>>>> = {
+  solid: { ascii: { horizontal: '-', vertical: '|' }, unicode: { horizontal: '─', vertical: '│' } },
+  dashed: { ascii: { horizontal: '.', vertical: ':' }, unicode: { horizontal: '╌', vertical: '╎' } },
+  dotted: { ascii: { horizontal: '.', vertical: ':' }, unicode: { horizontal: '┈', vertical: '┊' } },
+  heavy: { ascii: { horizontal: '=', vertical: '|' }, unicode: { horizontal: '━', vertical: '┃' } },
+  double: { ascii: { horizontal: '=', vertical: '|' }, unicode: { horizontal: '═', vertical: '║' } },
+}
 export interface TerminalStroke {
   mask: number
   ascii?: boolean
@@ -305,8 +329,9 @@ const strokePorts: Readonly<Record<string, number>> = {
   '╷': 4,
 }
 const portGlyph = new Map(Object.entries(strokePorts).map(([glyph, ports]) => [ports, glyph]))
-const styledPorts: Readonly<Record<string, number>> = { '┄': 10, '╌': 10, '┈': 10, '━': 10, '═': 10, '┆': 5, '┊': 5, '╎': 5, '┃': 5, '║': 5, '╔': 6, '╗': 12, '╚': 3, '╝': 9, '╟': 7, '╢': 13, '╤': 14, '╧': 11, '╬': 15 }
-const asciiPorts: Readonly<Record<string, number>> = { '-': 10, '=': 10, '.': 10, '|': 5, ':': 5, '+': 15 }
+const lineGlyphPorts = (charset: 'ascii' | 'unicode') => Object.values(TERMINAL_LINE_GLYPHS).flatMap(row => [[row[charset].horizontal, 10], [row[charset].vertical, 5]] as const)
+const styledPorts: Readonly<Record<string, number>> = { ...Object.fromEntries(lineGlyphPorts('unicode')), '╔': 6, '╗': 12, '╚': 3, '╝': 9, '╟': 7, '╢': 13, '╤': 14, '╧': 11, '╬': 15 }
+const asciiPorts: Readonly<Record<string, number>> = { ...Object.fromEntries(lineGlyphPorts('ascii')), '+': 15 }
 
 /** Cardinal contacts of the emitted glyph. ASCII shafts and junctions expose
  * their complete visible axes even when a semantic stroke has one port. */
@@ -435,17 +460,13 @@ function strokeGlyph(stroke: TerminalStroke): string {
   const { mask, ascii = false, style = 'solid' } = stroke
   const horizontal = (mask & 10) !== 0,
     vertical = (mask & 5) !== 0
-  if (ascii) return horizontal && vertical ? '+' : horizontal ? (style === 'dashed' || style === 'dotted' ? '.' : style === 'double' || style === 'heavy' ? '=' : '-') : style === 'dashed' || style === 'dotted' ? ':' : '|'
+  if (ascii) return horizontal && vertical ? '+' : TERMINAL_LINE_GLYPHS[style].ascii[horizontal ? 'horizontal' : 'vertical']
   if (stroke.rounded && !ascii && (mask === 6 || mask === 12 || mask === 3 || mask === 9)) return ({ 6: '╭', 12: '╮', 3: '╰', 9: '╯' } as Record<number, string>)[mask]!
   // A double rule is a frame's side; a route that branches off it is a
   // single line, so a double tee keeps only the rule double (`╟`).
   if (style === 'double') return ({ 10: '═', 5: '║', 6: '╔', 12: '╗', 3: '╚', 9: '╝', 7: '╟', 13: '╢', 14: '╤', 11: '╧', 15: '╬' } as Record<number, string>)[mask] ?? portGlyph.get(mask) ?? '─'
-  if (style === 'heavy' && mask === 10) return '━'
-  if (style === 'heavy' && mask === 5) return '┃'
-  if (style === 'dashed' && mask === 10) return '╌'
-  if (style === 'dashed' && mask === 5) return '┊'
-  if (style === 'dotted' && mask === 10) return '┄'
-  if (style === 'dotted' && mask === 5) return '┆'
+  if (mask === 10) return TERMINAL_LINE_GLYPHS[style].unicode.horizontal
+  if (mask === 5) return TERMINAL_LINE_GLYPHS[style].unicode.vertical
   return portGlyph.get(mask) ?? '┼'
 }
 function markerGlyph(marker: TerminalMarker): string {

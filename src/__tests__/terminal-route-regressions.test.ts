@@ -221,20 +221,28 @@ test.each([false, true])('built-in families retain typed endpoint meaning across
   }
 })
 
-// A note's connector is dotted, as the SVG dashes it, so it never reads as a
-// relationship. Each family's relationship lines are listed by the straight
-// glyphs they may own: [unicode, ascii].
-const NOTE_CONNECTOR_GLYPHS = [['┄', '┆'], ['.', ':']] as const
-test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('note connectors are dotted, apart from relationships (%s, ASCII=%p)', (direction, useAscii) => {
+// A note's connector is the UML note anchor: dashed, like a dashed
+// relationship, with no marker. What tells the two apart is the note itself,
+// whose top-right corner is folded in every family that draws notes. Each
+// family's relationship lines are listed by the straight glyphs they may own:
+// [unicode, ascii].
+const NOTE_CONNECTOR_GLYPHS = [['╌', '╎'], ['.', ':']] as const
+const NOTE_FOLD = ['◥', '\\'] as const
+test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('a note is folded and its connector is a dashed line without markers (%s, ASCII=%p)', (direction, useAscii) => {
   for (const [source, relationships] of [
-    [`classDiagram\ndirection ${direction}\nDuck -- Pond\nDuck .. Lake\nnote for Duck "a note"`, { 'relationship:0': [['─', '│'], ['-', '|']], 'relationship:1': [['╌', '┊'], ['.', ':']] }],
+    [`classDiagram\ndirection ${direction}\nDuck -- Pond\nDuck .. Lake\nnote for Duck "a note"`, { 'relationship:0': [['─', '│'], ['-', '|']], 'relationship:1': NOTE_CONNECTOR_GLYPHS }],
     [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'edge#0:A->B': [['─', '│'], ['-', '|']] }],
   ] as const) {
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
     expect(result.receipt.layoutCertification?.status, source).toBe('passed')
     const doc = terminalDocumentOf(result)!, regions = doc.regions()
     const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
+    const fold = { x: note.canvasColEnd - 1, y: note.canvasRow }
+    expect(doc.get(fold.x, fold.y), source).toBe(NOTE_FOLD[useAscii ? 1 : 0])
+    for (const card of regions.filter(region => region.kind === 'node' && region.id !== note.id))
+      expect(doc.get(card.canvasColEnd - 1, card.canvasRow), `${source}\n${card.id}`).not.toBe(NOTE_FOLD[useAscii ? 1 : 0])
     const connector = regions.find(region => region.kind === 'edge' && (region.to === note.id || region.from === note.id))!
+    expect(visibleEndpointMarkers(doc, connector), source).toEqual([])
     // Straight cells an edge owns; corners and junctions keep the solid box set.
     const straight = (id: string) => [...doc.entries()].flatMap(([, , cell]) => cell.stroke && (cell.stroke.mask === 5 || cell.stroke.mask === 10) && cell.owners.some(owner => owner.kind === 'edge' && owner.id === id) ? [cell.glyph] : [])
     const glyphs = straight(connector.id)
@@ -362,7 +370,7 @@ function hasOwnedRoute(doc: TerminalDocument, edge: TerminalRegion): boolean {
     const offset = port.markers?.length ? port.markerOffset ?? 0 : 1
     return { x: port.x + dx * offset, y: port.y + dy * offset }
   })
-  const glyphMasks: Readonly<Record<string, number>> = { '─': 10, '│': 5, '┌': 6, '┐': 12, '└': 3, '┘': 9, '├': 7, '┤': 13, '┬': 14, '┴': 11, '┼': 15, '╌': 10, '┊': 5, '┄': 10, '┆': 5, '-': 10, '|': 5, '.': 10, ':': 5, '+': 15 }
+  const glyphMasks: Readonly<Record<string, number>> = { '─': 10, '│': 5, '┌': 6, '┐': 12, '└': 3, '┘': 9, '├': 7, '┤': 13, '┬': 14, '┴': 11, '┼': 15, '╌': 10, '┊': 5, '┄': 10, '┆': 5, '╎': 5, '-': 10, '|': 5, '.': 10, ':': 5, '+': 15 }
   const points = new Map<string, number>([...doc.entries()].flatMap(([x, y, cell]) => {
     if (!cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)) return []
     const mask = cell.kind === 'stroke' ? glyphMasks[cell.glyph] : cell.kind === 'marker' ? cell.marker?.direction === 'T' || cell.marker?.direction === 'B' ? 5 : 10 : 0

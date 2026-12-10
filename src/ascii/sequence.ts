@@ -11,7 +11,7 @@ import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
-import { paintTerminalFrame, paintTerminalShapeCue } from './terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalNote, paintTerminalShapeCue } from './terminal-geometry.ts'
 import { SEMANTIC_SHAPE_CUES, SHAPE_CORNERS, terminalBandInsets, terminalShapeCue, type TerminalShapeCue } from './shapes/corners.ts'
 import { concatDisplayText, prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
@@ -498,7 +498,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       if (loop === from) stroke(from, y, 7, 'junction', element)
       for (let x = loop === from ? from + 1 : loop; x < corner; x++) stroke(x, y, 10, 'line', element, style)
       stroke(corner, y, 12, 'corner', element)
-      for (let row = y + 1; row <= y + positioned.lines.length; row++) stroke(corner, row, 5, 'line', element)
+      for (let row = y + 1; row <= y + positioned.lines.length; row++) stroke(corner, row, 5, 'line', element, style)
       const bottom = y + positioned.lines.length + 1
       for (let x = from + 1; x < corner; x++) stroke(x, bottom, 10, 'line', element, style)
       stroke(corner, bottom, 9, 'corner', element)
@@ -527,8 +527,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   }
   for (const positioned of notes) {
     const element = owner(diagram.notes[positioned.index]!.id ?? generated(`note:${positioned.index}`), 'node', positioned.parentId === undefined ? undefined : { id: positioned.parentId, kind: 'compartment' })
-    frame(positioned, element, true)
-    doc.textBlock(positioned.x + 2, positioned.y + 1, positioned.lines, { owner: element, role: 'text', kind: 'text' })
+    paintTerminalNote(doc, positioned, positioned.lines, element, ascii)
   }
   if (diagram.title) {
     const lines = wrapText(prepareDisplayText(resolveLabelContent(diagram.title, diagram.titleContent)), targetWidth)

@@ -68,6 +68,21 @@ export function paintTerminalShapeCue(document: TerminalDocument, box: TerminalB
   return { x: box.x + 1 + inset.left, y: box.y + 1 + inset.top, width: box.width - 2 - inset.left, height: box.height - 2 - inset.top - inset.bottom }
 }
 
+/** The folded top-right corner that marks a note, in each charset. */
+export const TERMINAL_NOTE_FOLD: Readonly<Record<'ascii' | 'unicode', string>> = { ascii: '\\', unicode: '◥' }
+
+/**
+ * The one note painter of every family that draws notes (class, state,
+ * sequence): an opaque frame with a folded top-right corner and its text.
+ * The fold is what tells a note from the card it annotates; its connector is
+ * an ordinary dashed line with no marker (TERMINAL_NOTE_CONNECTOR_STYLE).
+ */
+export function paintTerminalNote(document: TerminalDocument, box: TerminalBounds, lines: readonly string[], owner: TerminalOwner, ascii: boolean): void {
+  paintTerminalFrame(document, box, owner, ascii, true)
+  document.put(box.x + box.width - 1, box.y, ascii ? TERMINAL_NOTE_FOLD.ascii : TERMINAL_NOTE_FOLD.unicode, { owner, role: 'border', kind: 'mark' })
+  document.textBlock(box.x + 2, box.y + 1, lines, { owner, role: 'text', kind: 'text' })
+}
+
 /** Frames share occupied geometry; headers and containment remain family-owned. */
 export function paintTerminalFrame(document: TerminalDocument, box: TerminalBounds, owner: TerminalOwner, ascii: boolean, opaque = false, reservedBorderCell?: (x: number, y: number) => boolean): void {
   owner = document.element(owner)

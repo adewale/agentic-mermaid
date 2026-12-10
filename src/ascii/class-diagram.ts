@@ -12,7 +12,7 @@ import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, type BusCh
 import { terminalIds } from './identity.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
-import { faceSize, paintTerminalFrame } from './terminal-geometry.ts'
+import { faceSize, paintTerminalFrame, paintTerminalNote } from './terminal-geometry.ts'
 import { TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
@@ -526,8 +526,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   }
   for (const box of noteBoxes) {
     const owner = doc.element({ id: box.id, kind: 'node', annotationTarget: box.targetId === undefined ? undefined : { id: box.targetId, kind: 'node' } })
-    frame(box, owner, true)
-    doc.textBlock(box.x + 2, box.y + 1, box.lines, { owner })
+    paintTerminalNote(doc, box, box.lines, owner, ascii)
   }
   for (const cls of diagram.classes) if (cls.href) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, cls.href), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
   if (diagram.title) {

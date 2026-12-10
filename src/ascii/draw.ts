@@ -24,7 +24,7 @@ import { visualWidth } from './width.ts'
 import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
-import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -329,6 +329,12 @@ export function drawMultiBox(
 // Line drawing — 8-directional lines on the canvas
 // ============================================================================
 
+/** A graph edge's line style: Mermaid's dotted link is the one broken
+ * relationship line every family draws alike (TerminalLineStyle `dashed`). */
+function edgeLineStyle(style: AsciiEdgeStyle): TerminalLineStyle {
+  return style === 'thick' ? 'heavy' : style === 'dotted' ? 'dashed' : 'solid'
+}
+
 /**
  * Draw a line between two drawing coordinates using orthogonal Manhattan routing.
  * Returns the list of coordinates that were drawn on.
@@ -350,7 +356,7 @@ export function drawLine(
   const dir = determineDirection(from, to)
   const drawnCoords: DrawingCoord[] = []
 
-  const paint = { ascii: useAscii, style: style === 'thick' ? 'heavy' as const : style === 'dotted' ? 'dotted' as const : 'solid' as const }
+  const paint = { ascii: useAscii, style: edgeLineStyle(style) }
 
   // Pure vertical directions
   if (dirEquals(dir, Up)) {
@@ -896,7 +902,7 @@ function drawOpenFaceStart(graph: AsciiGraph, canvas: Canvas, startDir: Directio
   const outgoing = directionMask(startDir)
   const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[outgoing]
   if (!face || drawnSides(source, graph).includes(face)) return false
-  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: style === 'thick' ? 'heavy' : style === 'dotted' ? 'dotted' : 'solid' })
+  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: edgeLineStyle(style) })
   return true
 }
 
