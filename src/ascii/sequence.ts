@@ -17,7 +17,8 @@ import { concatDisplayText, prepareDisplayText, resolveLabelContent, type Displa
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface PositionedText { x: number; y: number; width: number; height: number; lines: string[]; index: number; parentId?: string }
-interface PositionedMessage extends PositionedText { arrowY: number; fromX: number; toX: number; loopX?: number }
+/** `labelLeft`..`labelRight`: the lifeline columns bounding the gap its label is centred in. */
+interface PositionedMessage extends PositionedText { arrowY: number; fromX: number; toX: number; loopX?: number; labelLeft: number; labelRight: number }
 interface SequenceFrame { x: number; y: number; width: number; height: number; index: number; header: string[]; dividers: Array<{ x?: number; y: number; lines: string[] }> ; parentId?: string }
 
 /**
@@ -39,7 +40,7 @@ export const SEQUENCE_PARTICIPANT_CUES: Readonly<Record<SequenceActorType, Termi
 }
 
 function messageLabelX(message: PositionedMessage, line: string): number {
-  return message.fromX === message.toX ? message.x : Math.min(message.fromX, message.toX) + Math.floor((Math.abs(message.toX - message.fromX) - visualWidth(line)) / 2)
+  return message.fromX === message.toX ? message.x : message.labelLeft + Math.floor((message.labelRight - message.labelLeft - visualWidth(line)) / 2)
 }
 
 export function renderSequenceTerminal(text: string, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, seqConfig: ResolvedSequenceConfig = {}, targetWidth?: number, authoredLine?: (index: number) => number | undefined, authoredColumn?: (index: number, column: number) => number | undefined): TerminalArtifact {
@@ -91,6 +92,13 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const to = actorIndex.get(diagram.messages[index]!.to)!
     return diagram.actors[to]!.createMessageIndex === index ? to : undefined
   }
+  /**
+   * The one gap between consecutive lifelines a message's label occupies:
+   * the middle of its span (the left of the two middles). In the terminal a
+   * label sits on no lifeline and touches none, its own endpoints' included;
+   * Mermaid centres it on the whole span, over the lifelines between.
+   */
+  const labelGap = (from: number, to: number) => Math.floor((Math.min(from, to) + Math.max(from, to) - 1) / 2)
   const cardOf = (actor: number) => ({ x: llX[actor]! - Math.floor(actorWidths[actor]! / 2), width: actorWidths[actor]! })
   diagram.messages.forEach((message, index) => {
     const from = actorIndex.get(message.from)!, to = actorIndex.get(message.to)!
@@ -99,7 +107,10 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     if (from === to) {
       if (from < gaps.length) gaps[from] = Math.max(gaps[from]!, width + 5 + card)
     } else {
-      for (let gap = Math.min(from, to); gap < Math.max(from, to); gap++) gaps[gap] = Math.max(gaps[gap]!, Math.ceil((width + 4 + card) / Math.abs(to - from)))
+      // The label's gap holds it with blank cells either side; a created
+      // card beside that gap shortens it by the card's half.
+      const gap = labelGap(from, to), beside = gap === Math.min(from, to) && to < from || gap === Math.max(from, to) - 1 && to > from
+      gaps[gap] = Math.max(gaps[gap]!, width + 4 + (beside ? card : 0))
     }
   })
   diagram.boxes?.forEach((_, index) => {
@@ -144,9 +155,14 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const toX = card && !self ? (fromX < llX[receiver]! ? card.x - 1 : card.x + card.width) : llX[receiver]!
     const loopX = card && self ? card.x + card.width : fromX
     const width = Math.max(0, ...messageLines[index]!.map(visualWidth))
-    const labelX = self ? loopX + (loopX === fromX ? 6 : 5) : Math.min(fromX, toX) + Math.floor((Math.abs(toX - fromX) - width) / 2)
+    // A self-message's label sits right of its loop; another's is centred
+    // in its label gap, whose ends are its own arrow's ends when they bound it.
+    const sender = actorIndex.get(message.from)!, gap = labelGap(sender, receiver)
+    const left = self ? loopX : gap === Math.min(sender, receiver) ? Math.min(fromX, toX) : llX[gap]!
+    const right = self ? loopX : gap === Math.max(sender, receiver) - 1 ? Math.max(fromX, toX) : llX[gap + 1]!
+    const labelX = self ? loopX + (loopX === fromX ? 6 : 5) : left + Math.floor((right - left - width) / 2)
     const x = Math.min(fromX, toX, labelX, card?.x ?? fromX)
-    return { created, card, fromX, toX, loopX, self, width, labelX, x, right: Math.max(fromX, toX, labelX + width - 1, card ? card.x + card.width - 1 : fromX) }
+    return { created, card, fromX, toX, loopX, self, width, labelX, labelLeft: left, labelRight: right, x, right: Math.max(fromX, toX, labelX + width - 1, card ? card.x + card.width - 1 : fromX) }
   }
   const messageSpans = diagram.messages.map((_, index) => {
     const { x, right } = messageGeometry(index)
@@ -313,14 +329,14 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       const message = diagram.messages[messageCursor]!
       cursor++
       const lines = messageLines[messageCursor]!
-      const { created, card, fromX, toX, loopX, self, width, labelX, x, right } = messageGeometry(messageCursor)
+      const { created, card, fromX, toX, loopX, self, width, labelX, labelLeft, labelRight, x, right } = messageGeometry(messageCursor)
       // The card a message creates is centred on the arrow's row, as the SVG
       // header is, so the arrow ends at its side. A self-message that creates
       // its participant takes a lower interior row, so its loop returns to
       // the lifeline below the card.
       const middle = !card ? 0 : self ? Math.min(actorBoxH - 2, Math.max(1, actorBoxH - 1 - lines.length)) : Math.floor((actorBoxH - 1) / 2)
       const arrowY = cursor + (self ? middle : Math.max(lines.length, middle))
-      const positioned: PositionedMessage = { index: messageCursor, x: labelX, y: self ? arrowY + 1 : arrowY - lines.length, width, height: lines.length, lines, arrowY, fromX, toX, ...(loopX === fromX ? {} : { loopX }), parentId: message.parentId ?? currentParent() }
+      const positioned: PositionedMessage = { index: messageCursor, x: labelX, y: self ? arrowY + 1 : arrowY - lines.length, width, height: lines.length, lines, arrowY, fromX, toX, labelLeft, labelRight, ...(loopX === fromX ? {} : { loopX }), parentId: message.parentId ?? currentParent() }
       const cardTop = arrowY - middle
       const lastRow = self ? arrowY + lines.length + 1 : arrowY
       const contentBottom = Math.max(lastRow, card ? cardTop + actorBoxH - 1 : lastRow)

@@ -352,17 +352,20 @@ end`)
     expect(renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' }).receipt.layoutCertification?.status).toBe('passed')
   })
 
-  test('keeps the crossed lifeline on each side of a reserved message label', () => {
-    const { doc, region } = render('A->>C: hello')
-    const column = region('B').authoredTextCells![0]!.column
-    const message = region('message:0')
-    for (const row of [message.canvasRow - 1, message.ports![0]!.y + 1]) {
-      expect(doc.cell(column, row)?.kind).toBe('stroke')
-      expect(doc.cell(column, row)?.owners.some(owner => owner.id === 'B')).toBe(true)
+  // A message label sits in one gap between lifelines with a blank cell
+  // either side; a lifeline it passes stays unbroken beside it.
+  test.each(['A->>C: hello', 'C->>A: hello', 'A->>D: hi', 'A->>D: a much longer label than the gaps', 'B->>D: x', 'D->>A: x'])('keeps a message label off every lifeline (%s)', message => {
+    const { doc, regions, region } = render(message)
+    const edge = region('message:0'), row = edge.canvasRow
+    const text = [...doc.entries()].filter(([, y, cell]) => y === row && cell.kind === 'text' && cell.owners.some(owner => owner.id === 'message:0') && cell.glyph.trim())
+    expect(text.length).toBeGreaterThan(0)
+    const first = Math.min(...text.map(([x]) => x)), last = Math.max(...text.map(([x]) => x))
+    for (const participant of regions.filter(item => item.kind === 'node')) {
+      const lifeline = [...doc.entries()].find(([, y, cell]) => y === row - 1 && cell.stroke?.mask === 5 && cell.owners.some(owner => owner.id === participant.id))?.[0]
+      expect(lifeline, participant.id).toBeDefined()
+      expect(lifeline! < first - 1 || lifeline! > last + 1, `${participant.id} at ${lifeline}, label ${first}..${last}`).toBe(true)
+      expect(doc.cell(lifeline!, row)?.owners.some(owner => owner.id === participant.id), participant.id).toBe(true)
     }
-    const label = doc.cell(column, message.canvasRow)!
-    expect(label.kind).toBe('text')
-    expect(label.owners.map(owner => owner.id)).toEqual(['message:0'])
     expect(doc.diagnostics.filter(item => /COLLISION|OVERLAP/.test(item.code))).toEqual([])
   })
 
