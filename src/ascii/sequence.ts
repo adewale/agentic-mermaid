@@ -43,6 +43,62 @@ function messageLabelX(message: PositionedMessage, line: string): number {
   return message.fromX === message.toX ? message.x : message.labelLeft + Math.floor((message.labelRight - message.labelLeft - visualWidth(line)) / 2)
 }
 
+/** Where an activation opens or closes: a row of message `message` (its
+ * label `top`, its `arrow`, or its `end`: below a self-message's label, else
+ * its arrow) or the footer. */
+type ActivationAnchor = Readonly<{ message: number; at: 'top' | 'arrow' | 'end' }> | 'footer'
+interface ActivationStep { readonly actorId: string; readonly enable: boolean; readonly anchor: ActivationAnchor }
+
+/**
+ * Every activation opening and closing, in the order the bars are drawn. A
+ * standalone activate/deactivate applies where the message before it ends
+ * (below a self-message's label), as the `+`/`-` arrow suffix does; commands
+ * ahead of every message anchor to the first. Layout reads it for the deepest
+ * stack on each lifeline and paint for the rows, so both see one stack.
+ */
+function activationSteps(diagram: SequenceDiagram): ActivationStep[] {
+  const steps: ActivationStep[] = []
+  const eventsAt = (boundary: number, anchor: ActivationAnchor, nextMessage = false) => {
+    for (const event of diagram.activationEvents ?? []) if (event.messageIndex === boundary && (event.anchor === 'next-message') === nextMessage) steps.push({ actorId: event.actorId, enable: event.kind === 'activate', anchor })
+  }
+  diagram.messages.forEach((message, index) => {
+    if (index === 0) eventsAt(0, { message: index, at: 'arrow' })
+    eventsAt(index, { message: index, at: 'top' }, true)
+    if (message.activate) steps.push({ actorId: message.to, enable: true, anchor: { message: index, at: 'arrow' } })
+    if (message.deactivate) steps.push({ actorId: message.from, enable: false, anchor: { message: index, at: 'arrow' } })
+    eventsAt(index + 1, { message: index, at: 'end' })
+  })
+  if (diagram.messages.length === 0) eventsAt(0, 'footer')
+  eventsAt(diagram.messages.length, 'footer', true)
+  return steps
+}
+
+/**
+ * The activations open on each lifeline beside each message's label rows. A
+ * bar opened at a message's arrow starts below its label; one closed there
+ * still runs beside it. A bar at stack depth d (from 0) spans the columns
+ * d - 1 to d + 1 of its lifeline, so n open bars reach n cells right of the
+ * lifeline and one cell left of it.
+ */
+function labelActivationDepths(steps: readonly ActivationStep[], messages: number): Map<string, number>[] {
+  const rank = (anchor: ActivationAnchor) => anchor === 'footer' ? Infinity : anchor.message * 3 + (anchor.at === 'top' ? 0 : anchor.at === 'arrow' ? 1 : 2)
+  const open = new Map<string, number>(), applied = new Array<boolean>(steps.length).fill(false), result: Map<string, number>[] = []
+  let first = 0
+  for (let message = 0; message < messages; message++) {
+    // Steps run in message order; only a message's own anchors can appear
+    // out of rank order, so the scan stops past this message's window.
+    for (let index = first; index < steps.length && rank(steps[index]!.anchor) <= message * 3 + 2; index++) {
+      if (applied[index] || rank(steps[index]!.anchor) > message * 3) continue
+      const { actorId, enable } = steps[index]!
+      open.set(actorId, Math.max(0, (open.get(actorId) ?? 0) + (enable ? 1 : -1)))
+      applied[index] = true
+    }
+    while (first < steps.length && applied[first]) first++
+    result.push(new Map(open))
+  }
+  return result
+}
+
 export function renderSequenceTerminal(text: string, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, seqConfig: ResolvedSequenceConfig = {}, targetWidth?: number, authoredLine?: (index: number) => number | undefined, authoredColumn?: (index: number, column: number) => number | undefined): TerminalArtifact {
   const diagram = parseSequenceDiagram(text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%')), { ...seqConfig, ...(authoredLine ? { authoredLine } : {}), ...(authoredColumn ? { authoredColumn } : {}) })
   return renderSequenceDiagramTerminal(diagram, config, colorMode, theme, seqConfig, targetWidth)
@@ -99,6 +155,11 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
    * Mermaid centres it on the whole span, over the lifelines between.
    */
   const labelGap = (from: number, to: number) => Math.floor((Math.min(from, to) + Math.max(from, to) - 1) / 2)
+  // The cells activation bars take right and left of each lifeline; a label's
+  // clearance is counted from them, not from the lifeline itself.
+  const steps = activationSteps(diagram), depths = labelActivationDepths(steps, diagram.messages.length)
+  const barRight = (message: number, actor: number) => depths[message]!.get(diagram.actors[actor]!.id) ?? 0
+  const barLeft = (message: number, actor: number) => barRight(message, actor) ? 1 : 0
   const cardOf = (actor: number) => ({ x: llX[actor]! - Math.floor(actorWidths[actor]! / 2), width: actorWidths[actor]! })
   diagram.messages.forEach((message, index) => {
     const from = actorIndex.get(message.from)!, to = actorIndex.get(message.to)!
@@ -110,7 +171,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
       // The label's gap holds it with blank cells either side; a created
       // card beside that gap shortens it by the card's half.
       const gap = labelGap(from, to), beside = gap === Math.min(from, to) && to < from || gap === Math.max(from, to) - 1 && to > from
-      gaps[gap] = Math.max(gaps[gap]!, width + 4 + (beside ? card : 0))
+      gaps[gap] = Math.max(gaps[gap]!, width + 4 + (beside ? card : 0) + barRight(index, gap) + barLeft(index, gap + 1))
     }
   })
   diagram.boxes?.forEach((_, index) => {
@@ -158,8 +219,11 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     // A self-message's label sits right of its loop; another's is centred
     // in its label gap, whose ends are its own arrow's ends when they bound it.
     const sender = actorIndex.get(message.from)!, gap = labelGap(sender, receiver)
-    const left = self ? loopX : gap === Math.min(sender, receiver) ? Math.min(fromX, toX) : llX[gap]!
-    const right = self ? loopX : gap === Math.max(sender, receiver) - 1 ? Math.max(fromX, toX) : llX[gap + 1]!
+    const gapLeft = self ? loopX : gap === Math.min(sender, receiver) ? Math.min(fromX, toX) : llX[gap]!
+    const gapRight = self ? loopX : gap === Math.max(sender, receiver) - 1 ? Math.max(fromX, toX) : llX[gap + 1]!
+    // A lifeline bounding the gap is bounded by its activation bars instead.
+    const left = !self && gapLeft === llX[gap] ? gapLeft + barRight(index, gap) : gapLeft
+    const right = !self && gapRight === llX[gap + 1] ? gapRight - barLeft(index, gap + 1) : gapRight
     const labelX = self ? loopX + (loopX === fromX ? 6 : 5) : left + Math.floor((right - left - width) / 2)
     const x = Math.min(fromX, toX, labelX, card?.x ?? fromX)
     return { created, card, fromX, toX, loopX, self, width, labelX, labelLeft: left, labelRight: right, x, right: Math.max(fromX, toX, labelX + width - 1, card ? card.x + card.width - 1 : fromX) }
@@ -452,24 +516,11 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     }
     activationStacks.set(id, stack)
   }
-  // A standalone activate/deactivate applies where the message before it ends
-  // (below a self-message's label), as the `+`/`-` arrow suffix does; commands
-  // ahead of every message anchor to the first.
-  const activationEventsAt = (boundary: number, y: number, nextMessage = false) => {
-    for (const event of diagram.activationEvents ?? []) {
-      if (event.messageIndex === boundary && (event.anchor === 'next-message') === nextMessage) activation(event.actorId, y, event.kind === 'activate')
-    }
+  for (const { actorId, enable, anchor } of steps) {
+    if (anchor === 'footer') { activation(actorId, footerY - 1, enable); continue }
+    const positioned = messages[anchor.message]!, message = diagram.messages[anchor.message]!
+    activation(actorId, anchor.at === 'top' ? positioned.y : anchor.at === 'end' && message.from === message.to ? positioned.y + positioned.height : positioned.arrowY, enable)
   }
-  diagram.messages.forEach((message, index) => {
-    const positioned = messages[index]!, y = positioned.arrowY
-    if (index === 0) activationEventsAt(0, y)
-    activationEventsAt(index, positioned.y, true)
-    if (message.activate) activation(message.to, y, true)
-    if (message.deactivate) activation(message.from, y, false)
-    activationEventsAt(index + 1, message.from === message.to ? positioned.y + positioned.height : y)
-  })
-  if (diagram.messages.length === 0) activationEventsAt(0, footerY - 1)
-  activationEventsAt(diagram.messages.length, footerY - 1, true)
   for (const [id, stack] of activationStacks) while (stack.length) activation(id, footerY, false)
   diagram.actors.forEach((actor, index) => {
     if (actor.external) return

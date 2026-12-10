@@ -369,6 +369,29 @@ end`)
     expect(doc.diagnostics.filter(item => /COLLISION|OVERLAP/.test(item.code))).toEqual([])
   })
 
+  // Activation bars stack right of a lifeline (one cell per open bar) and one
+  // cell left of it; the label keeps its blank cell from the outermost bar.
+  // Bars opened after a message run beside the next message's label.
+  test.each([
+    ['A->>B: go\nactivate B\nactivate B\nB->>C: deep label here', 1],
+    ['A->>B: go\nactivate B\nactivate B\nactivate B\nB->>C: three bars deep', 1],
+    ['A->>B: go\nactivate C\nactivate C\nB->>C: bars on the right', 1],
+    ['B->>C: go\nactivate A\nactivate A\nA->>C: wide label', 1],
+    ['A->>+B: one\nA->>+B: two\nB->>C: opened by arrows', 2],
+    ['A->>B: go\nactivate B\nactivate B\nB->>C: first\ndeactivate B\ndeactivate B\nB->>C: after the bars close', 2],
+  ] as const)('keeps a message label off every activation bar (%s)', (body, index) => {
+    const { doc, region } = render(body)
+    const row = region(`message:${index}`).canvasRow
+    const text = [...doc.entries()].filter(([, y, cell]) => y === row && cell.kind === 'text' && cell.owners.some(owner => owner.id === `message:${index}`) && cell.glyph.trim())
+    expect(text.length).toBeGreaterThan(0)
+    const first = Math.min(...text.map(([x]) => x)), last = Math.max(...text.map(([x]) => x))
+    // Every lifeline and bar runs through the row above the label.
+    const verticals = [...doc.entries()].filter(([, y, cell]) => y === row - 1 && cell.kind === 'stroke' && (cell.stroke?.mask ?? 0) & 5).map(([x]) => x)
+    expect(verticals.length).toBeGreaterThan(2)
+    for (const x of verticals) expect(x < first - 1 || x > last + 1, `stroke at ${x}, label ${first}..${last}\n${doc.serialize({ colorMode: 'none' })}`).toBe(true)
+    expect(doc.diagnostics.filter(item => /COLLISION|OVERLAP/.test(item.code))).toEqual([])
+  })
+
   test.each([false, true])('mixed-height labels keep the shorter participant lifeline joined to its card (ASCII=%s)', useAscii => {
     const config: AsciiConfig = { useAscii, paddingX: 1, paddingY: 1, boxBorderPadding: 1, graphDirection: 'TD' }
     const artifact = renderSequenceAscii('sequenceDiagram\nparticipant A as Short\nparticipant B as First<br/>Second<br/>Third\nA->>B: message', config)
