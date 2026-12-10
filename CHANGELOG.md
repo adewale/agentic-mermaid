@@ -321,6 +321,18 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Fixed
 
+- `layoutHints.ranks` order the drawn nodes as documented. A rank on a node
+  with an unranked successor (`{ ranks: { mul: 1 } }` on an expression tree)
+  failed with `INTERNAL_ERROR … backward edge remains after cycle breaking`,
+  or drew an arrow within one rank sideways; and a sink with a later rank
+  (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
+  earlier rank's row. Hinted containers now break cycles with
+  `GREEDY_MODEL_ORDER`, which keeps the reversals partitioning makes, and skip
+  post-compaction, which ignored partitions.
+- An invalid layout hint (an unknown node or edge, conflicting or repeated
+  adjacency) is a configuration error: `verify` reports `RENDER_FAILED` with
+  `origin: "config"` and `am render` exits 2. It was reported as
+  `INTERNAL_ERROR` (exit 4) after failing every layout attempt.
 - Text measurement gives an emoji sequence (a keycap such as 1️⃣ or #️⃣, a
   flag, a ZWJ sequence such as 👨‍👩‍👧‍👦, a skin-tone or tag sequence) the
   width of one emoji, as the PNG output and colour emoji fonts draw it. A

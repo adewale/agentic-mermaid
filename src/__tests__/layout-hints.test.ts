@@ -1,7 +1,7 @@
 import { convertToElkFormat } from '../layout-engine.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { expect, test } from 'bun:test'
-import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt } from '../agent/core.ts'
+import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import type { GraphLayoutHints } from '../types.ts'
 
@@ -206,4 +206,57 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
   expect(input.children!.map(node => node.id).slice(1, 3)).toEqual(['X', 'B'])
   for (const index of [1, 2]) expect(input.edges?.[index]?.layoutOptions).toMatchObject({ 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' })
   expect(placed.edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'B->A', 'A->X', 'B->C', 'C->D', 'X->D'])
+})
+
+// Ranks are ordered partitions in the drawn geometry: every node of a lower
+// rank ends before any node of a higher rank begins on the flow axis, with
+// unlisted nodes in rank zero. Two engine passes used to break this. Model-order
+// cycle breaking re-reversed the edges partitioning had reversed (a ranked node
+// with an unlisted successor), leaving a backward edge that crashed layout, or
+// that a guard skipped when it left the last layer. Post-compaction slid a sink
+// node back into an earlier rank's band.
+// Each graph below is acyclic, so arrows within one rank must also run forward.
+test.each(['TD', 'LR', 'BT', 'RL'].flatMap(direction => [
+  { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 } },
+  { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div -->|lhs| six\n div -->|rhs| two', ranks: { mul: 1 } },
+  { direction, body: 'A -->|x| B\n B --> C', ranks: { A: 1 } },
+  { direction, body: 'A --> B\n B --> C\n A --> D\n D --> E', ranks: { A: 0, B: 1, C: 2, D: 2 } },
+  { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 } },
+]))('ranks order the drawn nodes along the flow: $direction $ranks $body', ({ direction, body, ranks }) => {
+  const source = `flowchart ${direction}\n ${body}`
+  const placed = layout(source, { ranks })
+  const authored = body.split('\n').map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(authored)
+  const vertical = direction === 'TD' || direction === 'BT'
+  const sign = direction === 'BT' || direction === 'RL' ? -1 : 1
+  // Flow-axis interval of a node, oriented so that the flow runs forward.
+  const span = (node: typeof placed.nodes[number]): readonly [number, number] => {
+    const [start, size] = vertical ? [node.y, node.h] : [node.x, node.w]
+    return sign > 0 ? [start, start + size] : [-(start + size), -start]
+  }
+  const rank = (id: string) => (ranks as Record<string, number>)[id] ?? 0
+  for (const early of placed.nodes) for (const late of placed.nodes) {
+    if (rank(early.id) >= rank(late.id)) continue
+    expect({ early: early.id, late: late.id, ends: span(early)[1] < span(late)[0] }).toEqual({ early: early.id, late: late.id, ends: true })
+  }
+  // Within one rank these acyclic graphs keep every authored arrow forward.
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  for (const edge of placed.edges) {
+    if (rank(edge.from) !== rank(edge.to)) continue
+    expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
+  }
+})
+
+// An invalid hint is the caller's configuration error. It used to be thrown
+// inside every layout attempt, collected as a certification failure and so
+// reported as an engine defect (INTERNAL_ERROR, CLI exit 4).
+test.each([
+  { ranks: { absent: 1 } },
+  { adjacent: [['A', 'absent']] },
+  { adjacent: [['B', 'C'], ['C', 'D']] },
+  { adjacent: [['B', 'B']] },
+  { shortEdges: ['absent'] },
+])('invalid hints are configuration errors, not engine defects: %j', layoutHints => {
+  const warnings = verifyMermaid(SOURCE, { renderOptions: { layoutHints } }).warnings
+  expect(warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringContaining('LAYOUT_HINT_INVALID') })])
 })
