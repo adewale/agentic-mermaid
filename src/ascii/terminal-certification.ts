@@ -240,10 +240,12 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       }
       const frames = new Map<string, { x: number; y: number; width: number; height: number }>()
       const containers: Array<readonly [TerminalOwner, { x: number; y: number; width: number; height: number }]> = []
+      const cards: Array<readonly [TerminalOwner, { x: number; y: number; width: number; height: number }]> = []
       for (const [owner, bounds] of evidence.declarations) {
         visit()
         frames.set(keyOf(owner), bounds)
         if (['group', 'cluster', 'subgraph'].includes(owner.kind ?? '')) containers.push([owner, bounds])
+        else if ((owner.kind ?? 'node') === 'node' || owner.kind === 'compartment') cards.push([owner, bounds])
       }
       // A container's border shows where it ends. A card painted over that
       // border hides it, whichever container the card belongs to; routes may
@@ -259,6 +261,30 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         }
         for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y); if (frame.height > 1) border(x, frame.y + frame.height - 1) }
         for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y); if (frame.width > 1) border(frame.x + frame.width - 1, y) }
+      }
+      // A container's interior shows what belongs to it. A card drawn wholly
+      // inside a container that is not one of its declared ancestors reads as
+      // that container's member without touching the border checked above.
+      // A note sits with what it annotates, so it may share its target's
+      // containers.
+      const isAncestor = (card: TerminalOwner, container: string): boolean => {
+        for (const start of [card, card.annotationTarget && owners.get(keyOf(card.annotationTarget))]) {
+          let parent = start ? start.parent : undefined
+          for (let depth = 0; parent && depth <= owners.size; depth++) {
+            visit()
+            const key = keyOf(parent)
+            if (key === container) return true
+            parent = owners.get(key)?.parent
+          }
+        }
+        return false
+      }
+      for (const [card, box] of cards) {
+        for (const [container, frame] of containers) {
+          visit()
+          if (box.x > frame.x && box.y > frame.y && box.x + box.width < frame.x + frame.width && box.y + box.height < frame.y + frame.height && !isAncestor(card, keyOf(container)))
+            add('TERMINAL_FRAME_INTRUDED', 'failed', `A card sits inside container ${container.id}, which it does not belong to.`, card.id, box.x, box.y)
+        }
       }
       type Witness = { admission: NonNullable<ReturnType<typeof terminalPathAdmission>>; dx: number; dy: number; start?: TerminalPort; end?: TerminalPort; valid: boolean; starts: number; ends: number }
       let candidates: Map<string, Witness | null> | undefined

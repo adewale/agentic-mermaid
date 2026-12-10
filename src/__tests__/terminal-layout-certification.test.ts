@@ -230,7 +230,9 @@ describe('final terminal cell certification', () => {
     document.region(group, { x: 0, y: 0, width: 5, height: 5 })
     document.region({ ...owner('A'), parent: { id: 'G', kind: 'group' } }, { x: 1, y: 1, width: 3, height: 3 })
     document.region(owner('B'), { x: 9, y: 1, width: 3, height: 3 })
-    document.region({ id: 'other', kind: 'group' }, { x: 0, y: 0, width: 5, height: 5 })
+    // The unrelated boundary is a second group on G's rectangle; A, drawn
+    // inside it without belonging to it, also fails there.
+    if (contact === 'unrelated') document.region({ id: 'other', kind: 'group' }, { x: 0, y: 0, width: 5, height: 5 })
     // The same string can name a different typed surface; its rectangle is not authority.
     document.region(owner('G'), { x: 0, y: 0, width: 5, height: 5 })
     document.port(edge, { nodeId: 'A', boundary: { id: contact === 'unrelated' ? 'other' : 'G', kind: contact === 'wrong-kind' ? 'node' : 'group' }, end: 'start', side: contact === 'wrong-face' ? 'T' : 'R', x: 5, y: 2, markers: [{ shape: 'arrow', direction: contact === 'wrong-face' ? 'B' : 'L' }] })
@@ -272,6 +274,27 @@ describe('final terminal cell certification', () => {
     else paintTerminalNote(document, { x: 14, y: 2, width: 10, height: 3 }, ['hi'], painter, false)
     const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
     expect(issues).toEqual(code ? [expect.objectContaining({ code, elementId: 'note', cell: { column: 19, row: 2 } })] : [])
+  })
+
+  // `inner` (in `outer`) spans columns 2-13; a card at columns 4-8 touches no
+  // border. `member` belongs to `inner`; `loose` stands outside both.
+  test.each([
+    ['a member of the inner frame', { id: 'inner', kind: 'group' }, undefined, []],
+    ['a member of the outer frame only', { id: 'outer', kind: 'group' }, undefined, ['inner']],
+    // Both frames are foreign; the issue names the first, the outer one.
+    ['a card of no container', undefined, undefined, ['outer']],
+    // A note sits with what it annotates.
+    ['a note on a member of the inner frame', undefined, 'member', []],
+    ['a note on a card outside both frames', undefined, 'loose', ['outer']],
+  ] as const)('a card wholly inside frames, as %s', (_, parent, annotates, intruded) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 0, width: 30, height: 12 }, { id: 'outer', kind: 'group', members: parent?.id === 'outer' ? ['inner', 'card'] : ['inner'] }, false)
+    paintTerminalFrame(document, { x: 2, y: 2, width: 12, height: 7 }, { id: 'inner', kind: 'group', parent: { id: 'outer', kind: 'group' }, members: parent?.id === 'inner' ? ['card', 'member'] : ['member'] }, false)
+    paintTerminalFrame(document, { x: 9, y: 3, width: 3, height: 3 }, { id: 'member', kind: 'node', parent: { id: 'inner', kind: 'group' } }, false, true)
+    paintTerminalFrame(document, { x: 32, y: 3, width: 3, height: 3 }, { id: 'loose', kind: 'node' }, false, true)
+    paintTerminalFrame(document, { x: 4, y: 4, width: 5, height: 3 }, { id: 'card', kind: 'node', ...(parent ? { parent } : {}), ...(annotates ? { annotationTarget: { id: annotates, kind: 'node' as const } } : {}) }, false, true)
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_INTRUDED')
+    expect(issues.map(issue => [issue.elementId, issue.message.match(/container (\w+)/)?.[1]])).toEqual(intruded.map(frame => ['card', frame]))
   })
 
   test.each(['node', 'cluster'] as const)('annotation targets resolve by identity without implying %s containment', kind => {
