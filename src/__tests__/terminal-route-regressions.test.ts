@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { AsciiWidthError, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
+import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidWithActions } from '../agent/index.ts'
 import { terminalDocumentOf, terminalOwnedStrokeMask, type TerminalDocument, type TerminalMarker, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { certifyTerminalLayout } from '../ascii/terminal-certification.ts'
@@ -336,6 +336,32 @@ test.each([false, true])('every built-in node silhouette retains inward markers 
     const markers = visibleEndpointMarkers(doc, edge)
     expect(markers.map(marker => marker.direction)).toEqual(graphDirection === 'TD' ? reverse ? ['B', 'T'] : ['T', 'B'] : reverse ? ['R', 'L'] : ['L', 'R'])
   }
+})
+
+// A face with no border has nothing for an arrowhead to rest against, so the
+// arrowhead stands where the border would be: the label is as far from it as
+// a framed label is from its border. A sibling card keeps rows from compacting.
+test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['text', 'brace-r', 'brace', 'braces'] as const).flatMap(shape => [false, true].map(useAscii => [direction, shape, useAscii] as const))))('an arrowhead at an open face stands where the border would be (%s, %s, ASCII=%p)', (direction, shape, useAscii) => {
+  // The face the arrow arrives on: left in LR, right in RL, top in TB, bottom in BT.
+  // A brace draws only its brace side (`brace` left, `brace-r` right, `braces` both).
+  if (!{ LR: shape === 'text' || shape === 'brace-r', RL: shape === 'text' || shape === 'brace', TB: true, BT: true }[direction]) return
+  const [dx, dy] = ({ LR: [1, 0], RL: [-1, 0], TB: [0, 1], BT: [0, -1] } as const)[direction]
+  const head = useAscii ? { LR: '>', RL: '<', TB: 'v', BT: '^' }[direction] : { LR: '►', RL: '◄', TB: '▼', BT: '▲' }[direction]
+  // Cells strictly between the arrowhead that reaches B and B's label `Zq`.
+  const distance = (node: string): number => {
+    const lines = renderMermaidASCII(`flowchart ${direction}\n  A --> ${node}\n  A --> C[Framed]`, { useAscii, colorMode: 'none' }).split('\n')
+    const at = (x: number, y: number): string => [...(lines[y] ?? '')][x] ?? ' '
+    const found: number[] = []
+    lines.forEach((line, y) => [...line].forEach((glyph, x) => {
+      if (glyph !== head) return
+      let step = 1
+      while (step < 12 && !/[ZqFr]/.test(at(x + dx * step, y + dy * step))) step++
+      if (/[Zq]/.test(at(x + dx * step, y + dy * step))) found.push(step - 1)
+    }))
+    expect(found, lines.join('\n')).toHaveLength(1)
+    return found[0]!
+  }
+  expect(distance(`B@{ shape: ${shape}, label: "Zq" }`)).toBe(distance('B[Zq]') - 1)
 })
 
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {

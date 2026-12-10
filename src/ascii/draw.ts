@@ -506,7 +506,8 @@ export function drawArrow(
     recordGraphPorts(graph, edge, poly[0]!, poly.at(-1)!)
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
     const start = drawBoxStart(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style)
-    const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, lines.at(-1)!, directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
+    const targetGroup = edge.attachToSubgraph || edge.toSubgraph
+    const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, targetGroup ? lines.at(-1)! : endMarkerLine(graph, edge, lines.at(-1)!, poly.at(-1)!), directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
     const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [poly[0]!], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
   }
@@ -553,7 +554,7 @@ export function drawArrow(
   if (edge.hasArrowEnd) {
     arrowHeadEndCanvas = drawEndpointMarker(
       graph,
-      linesDrawn[linesDrawn.length - 1]!,
+      endMarkerLine(graph, edge, linesDrawn[linesDrawn.length - 1]!, endPoint),
       lineDirs[lineDirs.length - 1]!,
       edge.endMarker,
     )
@@ -660,7 +661,7 @@ function drawContainerEdge(
     } else {
       // Terminal is a real node — draw the arrowhead one cell before its border
       // (matching standard edges, which use offsetTo=-1).
-      const tip = stepBack(last, arrowDir)
+      const tip = endMarkerOffset(graph, edge.to, edge.endDir) === 0 ? last : stepBack(last, arrowDir)
       arrowHeadEndCanvas.marker(tip.x, tip.y, graphMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     }
   }
@@ -895,6 +896,27 @@ function drawBoxStart(
   canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5), doubled ? { style: 'double' } : {})
 
   return canvas
+}
+
+/**
+ * Cells from an edge's end port, the target's face cell, out to its end
+ * marker. A face the target strokes keeps the marker one cell outside its
+ * border; a face it leaves open (a text block, a brace's bare side, an
+ * omitted rectangle border) has no border for the marker to sit against, so
+ * the marker takes the face cell and meets the label across the same one
+ * padding cell a border would. The route's line still reaches the cell
+ * outside the face. Port records, marker painting and the connectivity check
+ * all read this rule.
+ */
+function endMarkerOffset(graph: AsciiGraph, target: AsciiNode, endDir: Direction): 0 | 1 {
+  const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[directionMask(endDir)]
+  return face && !drawnSides(target, graph).includes(face) ? 0 : 1
+}
+
+/** The last drawn line of a route ending at a node, extended onto the face
+ * cell when the end marker belongs there (endMarkerOffset). */
+function endMarkerLine(graph: AsciiGraph, edge: AsciiEdge, line: DrawingCoord[], end: DrawingCoord): DrawingCoord[] {
+  return endMarkerOffset(graph, edge.to, edge.endDir) === 0 ? [...line, end] : line
 }
 
 /** Stroke the route's plain line on the source's face cell when that face is undrawn; reports whether it did. */
@@ -1232,9 +1254,10 @@ function drawBundleArrowhead(graph: AsciiGraph, bundle: EdgeBundle): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, bundle.sharedNode, entryDir)
-  // Offset 1 char away from the box border so arrowhead sits outside the box
-  if (graphDir === 'TD') dc.y -= 1
-  else dc.x -= 1
+  // Outside the box border, or on an open face (endMarkerOffset).
+  const offset = endMarkerOffset(graph, bundle.sharedNode, entryDir)
+  if (graphDir === 'TD') dc.y -= offset
+  else dc.x -= offset
 
   directedArrow(canvas, dc, dir, graph.config.useAscii)
   return canvas
@@ -1258,9 +1281,10 @@ function drawBundledEdgeArrowhead(graph: AsciiGraph, edge: AsciiEdge): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, edge.to, entryDir)
-  // Offset 1 char away from the box border so arrowhead sits outside the box
-  if (graphDir === 'TD') dc.y -= 1
-  else dc.x -= 1
+  // Outside the box border, or on an open face (endMarkerOffset).
+  const offset = endMarkerOffset(graph, edge.to, entryDir)
+  if (graphDir === 'TD') dc.y -= offset
+  else dc.x -= offset
 
   directedArrow(canvas, dc, dir, graph.config.useAscii)
   return canvas
@@ -1451,7 +1475,7 @@ function recordGraphPorts(graph: AsciiGraph, edge: AsciiEdge, start: DrawingCoor
   graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [graphMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [])
   // Allocated routes use the ordinary exterior marker cell; clipped container
   // routes paint their marker directly on the frame instead.
-  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [graphMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], !edge.cellRoute && (edge.attachToSubgraph || edge.toSubgraph) ? 0 : 1)
+  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [graphMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edge.attachToSubgraph || edge.toSubgraph ? (edge.cellRoute ? 1 : 0) : endMarkerOffset(graph, edge.to, endDir))
 }
 
 /** Resolve preallocated face slots and complete label rectangles against the
