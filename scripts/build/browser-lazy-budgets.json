@@ -21,15 +21,15 @@
     },
     "sequence": {
       "requests": 34,
-      "raw": 725000,
-      "gzip": 233000,
-      "brotli": 199000
+      "raw": 763000,
+      "gzip": 247000,
+      "brotli": 211000
     },
     "timeline": {
       "requests": 32,
       "raw": 661000,
-      "gzip": 212000,
-      "brotli": 180000
+      "gzip": 223000,
+      "brotli": 190000
     },
     "class": {
       "requests": 39,
@@ -64,14 +64,14 @@
     "pie": {
       "requests": 35,
       "raw": 674000,
-      "gzip": 219000,
-      "brotli": 187000
+      "gzip": 232000,
+      "brotli": 197000
     },
     "quadrant": {
       "requests": 34,
       "raw": 671000,
-      "gzip": 217000,
-      "brotli": 184000
+      "gzip": 229000,
+      "brotli": 195000
     },
     "gantt": {
       "requests": 32,
@@ -82,8 +82,8 @@
     "mindmap": {
       "requests": 32,
       "raw": 678000,
-      "gzip": 222000,
-      "brotli": 189000
+      "gzip": 234000,
+      "brotli": 200000
     },
     "gitgraph": {
       "requests": 33,
@@ -95,7 +95,7 @@
       "requests": 35,
       "raw": 681000,
       "gzip": 221000,
-      "brotli": 188000
+      "brotli": 198000
     },
     "sankey": {
       "requests": 33,
@@ -113,7 +113,7 @@
       "requests": 32,
       "raw": 648000,
       "gzip": 209000,
-      "brotli": 177000
+      "brotli": 187000
     },
     "kanban": {
       "requests": 34,
@@ -130,13 +130,13 @@
     "treemap": {
       "requests": 33,
       "raw": 667000,
-      "gzip": 217000,
-      "brotli": 185000
+      "gzip": 229000,
+      "brotli": 195000
     },
     "ishikawa": {
       "requests": 31,
       "raw": 649000,
-      "gzip": 209000,
+      "gzip": 220000,
       "brotli": 178000
     },
     "block": {
@@ -153,21 +153,21 @@
     },
     "zenuml": {
       "requests": 34,
-      "raw": 740000,
+      "raw": 778000,
       "gzip": 250000,
-      "brotli": 204000
+      "brotli": 216000
     },
     "railroad": {
       "requests": 31,
       "raw": 666000,
-      "gzip": 215000,
-      "brotli": 183000
+      "gzip": 226000,
+      "brotli": 193000
     },
     "cynefin": {
       "requests": 31,
       "raw": 653000,
-      "gzip": 211000,
-      "brotli": 179000
+      "gzip": 223000,
+      "brotli": 189000
     },
     "agentflow": {
       "requests": 42,
@@ -190,8 +190,8 @@
     "venn": {
       "requests": 31,
       "raw": 662000,
-      "gzip": 214000,
-      "brotli": 182000
+      "gzip": 225000,
+      "brotli": 192000
     },
     "swimlane": {
       "requests": 44,
