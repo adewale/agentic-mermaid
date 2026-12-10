@@ -308,6 +308,8 @@ describe('canonical terminal output policy', () => {
     ['sequence participant types', 'sequenceDiagram\n  participant A@{ "type" : "boundary" }\n  participant B@{ "type" : "control" }\n  participant C@{ "type" : "entity" }\n  participant D@{ "type" : "database" }\n  participant E@{ "type" : "collections" }\n  participant F@{ "type" : "queue" }\n  A->>F: go', ['<<boundary>>', '<<control>>', '<<entity>>', '<<database>>', '<<collections>>', '<<queue>>']],
     ['class annotation', 'classDiagram\n  class Shape {\n    <<interface>>\n    draw()\n  }', ['<<interface>>']],
     ['requirement keywords', 'requirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1', ['<<Requirement>>', '<<Element>>', '<<satisfies>>']],
+    ['ZenUML creation and stereotype', 'zenuml\n@Database <<inventory>> Stock\nA.order() {\n  new B(x)\n  Stock.check()\n}', ['<<inventory>>', '<<create>>(x)']],
+    ['event modeling lane and frame separators', 'eventmodeling\ntf 01 cmd Cart.Add\nrf 02 evt Cart.Added ->> 01', ['Cart - Events', '02 - event - reset']],
   ] as const)('ASCII output writes renderer-added keywords in ASCII: %s', (_, source, keywords) => {
     const text = renderMermaidASCIIWithReceipt(source, { useAscii: true, colorMode: 'none' }).text
     expect([...text].filter(character => character !== '\n' && (character < ' ' || character > '~'))).toEqual([])

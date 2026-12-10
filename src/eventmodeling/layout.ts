@@ -11,14 +11,15 @@ import type { RenderOptions } from '../types.ts'
 import { resolveColors, type DiagramColors } from '../theme.ts'
 import type { EventFrame, EventModelingBody } from './types.ts'
 import { eventLane, eventLanes, eventRelations } from './parser.ts'
+import { TYPOGRAPHIC_LABEL_PUNCTUATION } from '../shared/label-punctuation.ts'
 
-export function eventFrameText(body: EventModelingBody, identity: string | EventFrame): string {
+export function eventFrameText(body: EventModelingBody, identity: string | EventFrame, separator: string = TYPOGRAPHIC_LABEL_PUNCTUATION.separator): string {
   const frame = typeof identity === 'string' ? body.frames.find(value => value.id === identity)! : identity
   const id = frame.id
   const data = frame.data ?? (frame.dataReference ? body.data[frame.dataReference] : undefined)
   const notes = body.notes.filter(value => value.frame === id).map(value => `Note: ${value.data.text}`)
   const specs = body.specifications.filter(value => value.frame === id).flatMap(value => (['given', 'when', 'then'] as const).filter(key => value[key].length).map(key => `${key}: ${value[key].map(item => `${item.type} ${item.entity}`).join(', ')}`))
-  return [`${frame.id} · ${frame.type}${frame.reset ? ' · reset' : ''}`, frame.entity, ...(data ? [data.text] : []), ...notes, ...specs].join('\n')
+  return [`${frame.id}${separator}${frame.type}${frame.reset ? `${separator}reset` : ''}`, frame.entity, ...(data ? [data.text] : []), ...notes, ...specs].join('\n')
 }
 export function layoutEventModeling(body: EventModelingBody, options: Readonly<RenderOptions> = {}, styleFace?: Readonly<InternalStyleFace>, rowHeight = 0, palette?: Readonly<DiagramColors>) {
   const style = resolveRenderStyle(options, undefined, styleFace),

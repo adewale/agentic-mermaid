@@ -7,6 +7,7 @@ import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { readGrammarText } from '../shared/grammar-text.ts'
 import type { EventData, EventFrameType, EventModelingBody, EventSpecification } from './types.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { TYPOGRAPHIC_LABEL_PUNCTUATION } from '../shared/label-punctuation.ts'
 
 const types: Record<string, EventFrameType> = { ui: 'ui', pcr: 'processor', processor: 'processor', cmd: 'command', command: 'command', rmo: 'readmodel', readmodel: 'readmodel', evt: 'event', event: 'event' }
 const entity = '[_a-zA-Z]\\w*(?:\\.[_a-zA-Z]\\w*)*'
@@ -37,11 +38,13 @@ function readData(value: string, block: boolean): EventData {
   if (block ? !/^\{\s*\n[\s\S]*\n?\}$/.test(raw) : !/^(?:\{.*\}|".*"|'.*')$/.test(raw)) throw Error('Invalid Event Modeling data')
   return { ...(match[1] ? { type: match[1] } : {}), text: raw.slice(1, -1).replace(block ? /^\n|\n$/g : /$^/g, '') }
 }
-export function eventLane(frame: { entity: string; type: EventFrameType }): string {
+/** A frame's lane label. The separator is the caller's charset punctuation;
+ * lane identity (relations, the typed body) uses the typographic default. */
+export function eventLane(frame: { entity: string; type: EventFrameType }, separator: string = TYPOGRAPHIC_LABEL_PUNCTUATION.separator): string {
   const parts = frame.entity.split('.')
   const namespace = parts.length > 1 ? parts.slice(0, -1).join('.') : ''
   const band = frame.type === 'event' ? 'Events' : frame.type === 'command' || frame.type === 'readmodel' ? 'Command / Read Model' : 'UI / Automation'
-  return namespace ? `${namespace} · ${band}` : band
+  return namespace ? `${namespace}${separator}${band}` : band
 }
 export function eventRelations(body: EventModelingBody): Array<{ id: string; from: string; to: string; explicit: boolean }> {
   const result: Array<{ id: string; from: string; to: string; explicit: boolean }> = []

@@ -1,6 +1,7 @@
 import type { Actor, Block, Message, Note, SequenceDiagram } from '../sequence/types.ts'
 import { setSequenceBlockBoundaries, setSequenceBlockScope, type SequenceBlockBoundary, type SequenceBlockScope } from '../sequence/parser.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { TYPOGRAPHIC_LABEL_PUNCTUATION, type LabelPunctuation } from '../shared/label-punctuation.ts'
 import { normalizeMarkdownEmphasis } from '../multiline-utils.ts'
 import { validateZenUML, walkZenUML } from './body.ts'
 import type { ZenUMLAssignment, ZenUMLBody, ZenUMLBranch, ZenUMLFragmentType, ZenUMLStatement } from './types.ts'
@@ -36,8 +37,10 @@ export interface ZenUMLProjectionObserver {
 interface Context { owner?: string; returnTo?: string; parentId?: string; blockIndex?: number; section: number; callAncestors: readonly string[]; scopes: readonly ZenUMLSemanticScope[] }
 
 /** Project call-stack semantics directly into the existing sequence model.
- * No vendor DOM, alternate layout engine, or Mermaid string round trip. */
-export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjectionObserver): SequenceDiagram {
+ * No vendor DOM, alternate layout engine, or Mermaid string round trip. The
+ * keyword brackets the projection adds («create», a stereotype) come from the
+ * caller's punctuation: typographic by default, ASCII for an ASCII terminal. */
+export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjectionObserver, punctuation: LabelPunctuation = TYPOGRAPHIC_LABEL_PUNCTUATION): SequenceDiagram {
   validateZenUML(body, true)
   const sequence: SequenceDiagram = { actors: [], messages: [], blocks: [], notes: [], activationEvents: [], boxes: [], ...(body.title === undefined ? {} : { title: body.title, titleContent: literal(body.title) }), ...(body.accessibilityTitle === undefined ? {} : { accessibilityTitle: body.accessibilityTitle }), ...(body.accessibilityDescription === undefined ? {} : { accessibilityDescription: body.accessibilityDescription }) }
   const byId = new Map<string, Actor>(), reserved = new Set(body.participants.map(p => p.id))
@@ -63,7 +66,7 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
     const target = byId.get(p.id)!
     target.type = p.annotations.map(a => actorTypes[a.toLowerCase()]).find(Boolean) ?? 'participant'
     const extra = [...p.annotations.filter(a => !actorTypes[a.toLowerCase()]).map(a => `@${a}`), ...(p.stereotype ? [p.stereotype] : [])]
-    target.label = [...extra.map(value => `«${value}»`), p.label].join('\n')
+    target.label = [...extra.map(punctuation.keyword), p.label].join('\n')
     target.labelContent = literal(target.label)
   }
   // An authored outside caller provides the origin for following implicit
@@ -120,7 +123,7 @@ export function projectZenUMLSequence(body: ZenUMLBody, observe?: ZenUMLProjecti
           const explicitReturn = s.assignment && directReturns(s.children, target, context.owner)
           // A constructor call names its arguments after the creation, never
           // in guillemets of their own, which read as a stereotype.
-          const label = s.arguments?.trim() ? `«create»(${s.arguments.trim()})` : '«create»'
+          const label = s.arguments?.trim() ? `${punctuation.keyword('create')}(${s.arguments.trim()})` : punctuation.keyword('create')
           addMessage(s.id, context.owner, target, s.assignment && explicitReturn ? `${assignmentLabel(s.assignment)} = ${label}` : label, context, 'creation', true)
           const childContext = { ...context, owner: target, returnTo: context.owner, callAncestors: observe ? [...context.callAncestors, s.id] : context.callAncestors }
           visit(s.children, childContext)

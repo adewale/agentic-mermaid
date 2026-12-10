@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { prepareCellText } from './prepared-text.ts'
+import { ASCII_LABEL_PUNCTUATION } from '../shared/label-punctuation.ts'
 import type { DisplayTextInput } from '../shared/display-text.ts'
 
 export { graphemes } from '../shared/graphemes.ts'
@@ -38,5 +39,5 @@ export function breakWord(word: string, maxWidth: number, options?: WrapOptions)
  * participant type): `<<word>>` in both charsets, as the SVG writes class and
  * requirement keywords, so this chrome stays ASCII. The word stays as written. */
 export function terminalKeyword(word: string): string {
-  return `<<${word}>>`
+  return ASCII_LABEL_PUNCTUATION.keyword(word)
 }
