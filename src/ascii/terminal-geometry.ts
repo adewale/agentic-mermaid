@@ -16,7 +16,15 @@ export function countFaceDemand(endpoints: Iterable<{ id: string; side: Terminal
 }
 
 export function faceSize(demand: FaceDemand | undefined): { width: number; height: number } {
-  return demand ? { width: Math.max(demand.T, demand.B) * 3 + 2, height: Math.max(demand.L, demand.R) * 3 + 2 } : { width: 0, height: 0 }
+  return demand ? { width: facePortExtent(Math.max(demand.T, demand.B)), height: facePortExtent(Math.max(demand.L, demand.R)) } : { width: 0, height: 0 }
+}
+
+/** Cells a card face needs, corners included, to seat `count` ports. Several
+ * ports keep three cells apart and two from each corner, so neighbouring
+ * routes and their markers stay distinct; a lone port has no neighbour and
+ * only needs one cell clear of both corners. */
+export function facePortExtent(count: number): number {
+  return count === 0 ? 0 : count === 1 ? 3 : count * 3 + 2
 }
 
 /** A port is outside its card, away from corners and distinct from every
@@ -24,7 +32,7 @@ export function faceSize(demand: FaceDemand | undefined): { width: number; heigh
 export function allocateFacePort(box: TerminalBounds, side: TerminalSide, index: number, count: number): Readonly<{ x: number; y: number; side: TerminalSide }> {
   if (![box.x, box.y, box.width, box.height].every(value => Number.isSafeInteger(value) && value >= 0)) throw new RangeError('Terminal port allocation needs an integer card rectangle')
   const extent = side === 'T' || side === 'B' ? box.width : box.height
-  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count || extent < count * 3 + 2) throw new RangeError('Terminal card face has insufficient allocated port capacity')
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count || extent < facePortExtent(count)) throw new RangeError('Terminal card face has insufficient allocated port capacity')
   const along = Math.floor((index + 1) * (extent - 1) / (count + 1))
   const point = side === 'T' ? { x: box.x + along, y: box.y - 1 }
     : side === 'B' ? { x: box.x + along, y: box.y + box.height }

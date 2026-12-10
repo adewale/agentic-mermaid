@@ -258,13 +258,15 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
 
 // A class note sits beside the class it annotates, across the flow: their
 // spans along the flow overlap, the gap between them is short, and no cell of
-// the connector touches another box's border.
+// the connector touches another box's border. A note with one connector is as
+// tall as its text: its lone port needs no more.
 test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('a class note sits beside its class with a short connector (%s, ASCII=%p)', (direction, useAscii) => {
   for (const body of [
     'class Order\nclass Item\nOrder ..> Item : uses\nnote for Order "Aggregate root"',
     'class A\nclass B\nclass C\nA --> B\nA --> C\nnote for B "note b"\nnote for C "note c"',
     'class A\nA --> A : self\nclass B\nA --> B\nnote for A "loops"',
     'namespace Outer {\n  class X\n}\nnamespace Outer.Inner {\n  class A\n  class B\n}\nA --> B\nnote for A "nested"',
+    'class Order {\n  +id\n  +total()\n}\nnote for Order "Created at checkout"',
   ]) {
     const source = `classDiagram\ndirection ${direction}\n${body}`
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
@@ -277,6 +279,7 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
       // Along the flow the two overlap; across it they are apart by a short gap.
       if (across) expect(a.y < b.bottom && b.y < a.bottom, `${source}\n${result.text}`).toBe(true)
       else expect(a.x < b.right && b.x < a.right, `${source}\n${result.text}`).toBe(true)
+      expect(a.bottom - a.y, `${source}\n${result.text}`).toBe(note.projectedText!.split('\n').length + 2)
       const gap = across ? Math.max(a.x - b.right, b.x - a.right) : Math.max(a.y - b.bottom, b.y - a.bottom)
       expect(gap, `${source}\n${result.text}`).toBeGreaterThanOrEqual(1)
       expect(gap, `${source}\n${result.text}`).toBeLessThanOrEqual(8)

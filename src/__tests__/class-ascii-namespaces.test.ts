@@ -76,7 +76,8 @@ describe('Class terminal namespace frames (B05/CL4)', () => {
       for (const node of regions.filter(region => region.kind === 'node')) for (const side of ['T', 'R', 'B', 'L']) {
         const ports = edges.flatMap(region => region.ports!.filter(port => port.nodeId === node.id && port.side === side))
         const extent = side === 'T' || side === 'B' ? node.canvasColEnd - node.canvasColStart : node.rowSpan!
-        if (ports.length) expect(extent).toBeGreaterThanOrEqual(ports.length * 3 + 2)
+        // A lone port needs one cell between the corners; several keep three apart.
+        if (ports.length) expect(extent).toBeGreaterThanOrEqual(ports.length === 1 ? 3 : ports.length * 3 + 2)
         expect(new Set(ports.map(port => `${port.x},${port.y}`)).size).toBe(ports.length)
         for (const port of ports) {
           const edge = edges.find(region => region.ports!.includes(port))!

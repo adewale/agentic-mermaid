@@ -24,7 +24,7 @@ import { wrapText } from './wrap.ts'
 import { DEFAULT_ASCII_THEME } from './ansi.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { OccupancyMap } from './occupancy.ts'
-import { allocateFacePort, countFaceDemand, faceSize, paintTerminalFrame } from './terminal-geometry.ts'
+import { allocateFacePort, countFaceDemand, faceSize, facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { visualWidth } from './width.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { oneRowDisplayText } from './multiline-utils.ts'
@@ -213,7 +213,7 @@ export function renderArchitectureTerminal(
     )
     for (const group of groupBoxes.values()) {
       const topDemand = faceDemand.get(group.id)?.T ?? 0
-      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 3 + topDemand * 3 + 2 : 0)
+      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 3 + facePortExtent(topDemand) : 0)
       group.height = Math.max(group.height, minimum(group.id).height)
     }
     const allBoxes = [...groupBoxes.values(), ...serviceBoxes.values(), ...junctionBoxes.values()]

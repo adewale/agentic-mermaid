@@ -5,7 +5,7 @@ import { convertToAsciiGraph } from './converter.ts'
 import { drawNode } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { prepareCellText } from './prepared-text.ts'
 import { allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
 import { swimlanePartitions } from '../swimlane/model.ts'
@@ -95,7 +95,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   // A card is as large as its text and the ports its hand-offs need.
   const cardSize = (cell: LaneCell): { width: number; height: number } => {
     if (cell.group) { const block = title(cell.id, cell.group.label); return { width: Math.max(10, block.width + 4), height: block.lines.length + 4 } }
-    const block = leafText.get(cell.id)!, capacity = (degree.get(cell.id) ?? 0) * 3 + 2, spread = faceSpread.get(cell.id) ?? 0
+    const block = leafText.get(cell.id)!, capacity = facePortExtent(degree.get(cell.id) ?? 0), spread = faceSpread.get(cell.id) ?? 0
     return { width: Math.max(6, block.width + 4, capacity, horizontal ? spread : 0), height: Math.max(block.lines.length + 2, capacity, horizontal ? 0 : spread) }
   }
   // A nested group's frame: its border and title rows above its members, a
