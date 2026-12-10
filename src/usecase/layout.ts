@@ -1,13 +1,43 @@
-import { resolveNodeInlineStyle } from '../color-resolver.ts'
+import { resolveEdgeInlineStyle, resolveNodeInlineStyle } from '../color-resolver.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
+import { assignTerminals } from '../layout/terminal-assignment.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
+import { MAX_ARRIVAL_ANGLE } from '../shape-clipping.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { Point, RenderOptions } from '../types.ts'
+import type { MermaidGraph, Point, PositionedEdge, RenderOptions } from '../types.ts'
 import { projectUsecaseGraph, usecaseNodeLabel } from './graph.ts'
 import type { PositionedUsecase, UsecaseBody } from './types.ts'
 import { actorEnvelopeSide, attachUsecaseActor, usecaseActorGlyph } from './actor-geometry.ts'
+
+/** Placement spreads two terminals on one face a third of the face from each
+ * end, and route contracts may then move one of them to the face's middle.
+ * In a left-right flow arrivals meet a use case on its flank, and an arrival
+ * a third of the height from the flank's vertex meets an ellipse of
+ * half-axes a and b at atan((a/b)·t/√(1-t²)) from its normal, t = 1/3. An
+ * ellipse holding two distinct terminals is kept no flatter than this ratio,
+ * so both seats meet it within the arrival angle, with 2° to spare. Top and
+ * bottom faces, which top-down flows use, hold arrivals better the flatter
+ * the ellipse is, so those flows keep the label's own proportions. */
+const FLANK_ASPECT = Math.tan((MAX_ARRIVAL_ANGLE - 2) * Math.PI / 180) * Math.sqrt(8)
+
+/** How many terminals the ends marked on `id` need: ends that may share one
+ * (terminal-assignment's rule) count once. */
+function distinctTerminals(graph: MermaidGraph, id: string): number {
+  const ends = graph.edges.flatMap((edge, index) => {
+    const end = edge.target === id && edge.hasArrowEnd ? 'end' as const : edge.source === id && edge.hasArrowStart ? 'start' as const : undefined
+    const inlineStyle = resolveEdgeInlineStyle(index, graph), classes = graph.classAssignments.get(edge.id ?? '')?.split(/\s+/).filter(Boolean)
+    return end ? [{ end, edge: { ...edge, points: [], ...(inlineStyle ? { inlineStyle } : {}), ...(classes?.length ? { classNames: classes } : {}) } as PositionedEdge }] : []
+  })
+  const assignment = assignTerminals(ends.map(end => end.edge)), sets: Array<typeof ends> = []
+  for (const end of ends) {
+    const home = sets.find(members => members.every(member => member.end === end.end && assignment.shares(member.edge, end.edge, end.end)))
+    if (home) home.push(end)
+    else sets.push([end])
+  }
+  return sets.length
+}
 
 /** Orthogonal graph placement reserves the family envelopes. The final
  * contacts below belong to the actual ellipse, rather than its bounding box. */
@@ -24,7 +54,12 @@ export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions =
       nodeSizes.set(node.id, { width: Math.max(70, block.width + style.nodePaddingX * 2, (icon?.width ?? 0) + style.nodePaddingX * 2), height: block.height + (icon ? 76 : 60) + style.nodePaddingY * 2 })
     } else if (node.shape === 'ellipse') {
       graph.nodes.get(node.id)!.shape = 'ellipse'
-      nodeSizes.set(node.id, { width: Math.max(80, block.width * 1.5 + style.nodePaddingX * 2), height: Math.max(48, block.height * 1.5 + style.nodePaddingY * 2) })
+      const width = Math.max(80, block.width * 1.5 + style.nodePaddingX * 2), height = Math.max(48, block.height * 1.5 + style.nodePaddingY * 2)
+      if ((body.direction === 'LR' || body.direction === 'RL') && width / height > FLANK_ASPECT && distinctTerminals(graph, node.id) >= 2) {
+        // The padded label box stays inscribed: (hw/a)² + (hh/b)² = 1.
+        const hw = block.width / 2 + style.nodePaddingX, hh = block.height / 2 + style.nodePaddingY, b = Math.hypot(hw / FLANK_ASPECT, hh)
+        nodeSizes.set(node.id, { width: 2 * FLANK_ASPECT * b, height: 2 * b })
+      } else nodeSizes.set(node.id, { width, height })
     }
   }
   const { certification: _placementCertificate, ...positioned } = layoutGraphSync(graph, { ...options, styleFace, nodeSizes, diagramTitle: body.title ?? title })

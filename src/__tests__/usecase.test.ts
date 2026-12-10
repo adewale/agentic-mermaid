@@ -148,19 +148,22 @@ Early --> Inside`)
     // it; past that it lies along the flank. The normal is the drawn
     // ellipse's, inscribed in the node box.
     const kinds = [(i: number) => `actor A${i}\nA${i} --> T`, (i: number) => `I${i}("Include source ${i}")\nI${i} ..> : include T`, (i: number) => `E${i}("Extend source ${i}")\nE${i} ..> : extend T`]
-    const failures: string[] = []
+    const cases: Array<[string, string]> = []
     for (const direction of ['LR', 'RL', 'TD', 'BT']) for (let count = 1; count <= 4; count++) for (let first = 0; first < kinds.length; first++) {
-      // An ellipse's flank seats about one arrival within the angle; of four
-      // stacked beside it, one reaches the top or bottom only across another
-      // route, and the repair adds no crossing.
-      if (count === 4 && (direction === 'LR' || direction === 'RL')) continue
       const lines = ['usecase-beta', `direction ${direction}`, 'T("Refund a very long order with many items")']
       for (let i = 0; i < count; i++) lines.push(kinds[(first + i) % kinds.length]!(i))
-      const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(lines.join('\n'))))
+      cases.push([`${direction} ×${count} from ${first}`, lines.join('\n')])
+    }
+    // The documentation's storefront: an association and an include share
+    // the short use case's flank inside a boundary.
+    cases.push(['storefront', 'usecase-beta\ndirection LR\nactor Customer\nsystemBoundary Storefront\n  T("Browse catalogue")\n  Checkout("Checkout")\nend\nCustomer --> T\nCustomer --> Checkout\nCheckout ..> : include T'])
+    const failures: string[] = []
+    for (const [name, text] of cases) {
+      const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(text)))
       const node = chart.nodes.find(candidate => candidate.id === 'T')!
       const cx = node.x + node.width / 2, cy = node.y + node.height / 2, rx = node.width / 2, ry = node.height / 2
       const tips = chart.edges.filter(edge => edge.target === 'T').map(edge => {
-        const end = edge.points.at(-1)!, before = edge.points.at(-2)!, at = `${direction} ×${count} from ${first} ${edge.source}`
+        const end = edge.points.at(-1)!, before = edge.points.at(-2)!, at = `${name} ${edge.source}`
         const nx = (end.x - cx) / rx / rx, ny = (end.y - cy) / ry / ry, sx = before.x - end.x, sy = before.y - end.y
         const degrees = Math.acos(Math.min(1, (nx * sx + ny * sy) / Math.hypot(nx, ny) / Math.hypot(sx, sy))) * 180 / Math.PI
         if (degrees > 40) failures.push(`${at}: ${degrees.toFixed(1)}° from the normal`)
@@ -169,7 +172,7 @@ Early --> Inside`)
       })
       tips.forEach((a, i) => tips.slice(i + 1).forEach(b => {
         const gap = Math.hypot(a.x - b.x, a.y - b.y)
-        if (gap > 1e-6 && gap < 6) failures.push(`${direction} ×${count} from ${first}: arrowheads ${gap.toFixed(1)}px apart`)
+        if (gap > 1e-6 && gap < 6) failures.push(`${name}: arrowheads ${gap.toFixed(1)}px apart`)
       }))
     }
     expect(failures).toEqual([])
