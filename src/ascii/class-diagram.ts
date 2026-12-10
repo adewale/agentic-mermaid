@@ -17,6 +17,7 @@ import { TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
 import { terminalKeyword, wrapText } from './wrap.ts'
+import { TerminalWorkLimitError } from './terminal-limits.ts'
 
 interface PlacedClass extends TerminalBox {
   cls: ClassNode
@@ -46,10 +47,20 @@ export function renderClassTerminal(text: string, config: AsciiConfig, colorMode
   // A table too dense to route relation by relation draws each
   // complete-bipartite block of alike relations as one bus. Every diagram
   // that routes relation by relation keeps that drawing.
-  return renderWithBuses(choose => renderClassCells(text, config, colorMode, theme, targetWidth, authoredText, choose), 9)
+  // A note sits beside its class; a table too dense to route that way keeps
+  // its notes below every card, where they first stood.
+  const notes = { beside: true, anchored: false }
+  const render = () => renderWithBuses(choose => renderClassCells(text, config, colorMode, theme, targetWidth, authoredText, choose, notes), 9)
+  try {
+    return render()
+  } catch (error) {
+    if (!(error instanceof TerminalWorkLimitError) || !notes.anchored) throw error
+    notes.beside = false
+    return render()
+  }
 }
 
-function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, targetWidth: number | undefined, authoredText: string | undefined, choose: BusChoice): TerminalArtifact {
+function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, targetWidth: number | undefined, authoredText: string | undefined, choose: BusChoice, notePlacement: { beside: boolean; anchored: boolean }): TerminalArtifact {
   targetWidth ??= config.targetWidth ?? config.maxWidth
   const lines = (value: string) =>
     value
@@ -198,8 +209,25 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   let routingGapPromoted = false
   // Routing may widen every gap and the outer margin by `channel` cells when a corridor fills.
   let channel = 0
+  // A note sits beside the class it annotates, across the flow in that
+  // class's rank, one routing gap away, so its connector is a short straight
+  // run between two facing sides. It takes the side after the class, or the
+  // side before when the class has a self-relationship, whose loop leaves the
+  // card's right and bottom faces. A note for no class sits below everything.
+  const notesOf = new Map<string, (typeof notePlans)[number][]>()
+  if (notePlacement.beside) for (const note of notePlans) if (note.targetId !== undefined && sizes.has(note.targetId)) notesOf.set(note.targetId, [...(notesOf.get(note.targetId) ?? []), note])
+  notePlacement.anchored ||= notesOf.size > 0
+  const looped = new Set(diagram.relationships.flatMap(rel => (rel.from === rel.to ? [rel.from] : [])))
+  const noteSize = (note: (typeof notePlans)[number]) => {
+    const face = faceSizes.get(note.id)
+    return { width: Math.max(6, ...note.lines.map(line => visualWidth(line) + 4), face?.width ?? 0), height: Math.max(note.lines.length + 2, face?.height ?? 0) }
+  }
+  /** Each anchored note's offset from its class, settled with the cards. */
+  const noteOffsets = new Map<string, { dx: number; dy: number }>()
   const allocateCards = () => {
     placed.clear()
+    noteOffsets.clear()
+    const anchored: Array<TerminalBox & { targetId: string }> = []
     let axis = 4 + channel
     // Across a horizontal flow a caption sits on its route's horizontal run
     // through the gap between neighbouring ranks, which holds it; a fan's
@@ -217,14 +245,44 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         extent = 0
       for (const cls of diagram.classes.filter(item => (level.get(item.id) ?? 0) === index)) {
         const size = sizes.get(cls.id)!
+        const notes = (notesOf.get(cls.id) ?? []).map(note => ({ id: note.id, ...noteSize(note) }))
+        const seat = (box: { id: string; width: number; height: number }) => {
+          anchored.push({ ...box, targetId: cls.id, x: horizontal ? axis : cross, y: horizontal ? cross : axis })
+          cross += (horizontal ? box.height : box.width) + minimumRoutingGap + channel
+        }
+        if (looped.has(cls.id)) notes.forEach(seat)
         placed.set(cls.id, { id: cls.id, cls, sections: sections.get(cls.id)!, x: horizontal ? axis : cross, y: horizontal ? cross : axis, ...size })
-        cross += (horizontal ? size.height : size.width) + (routingGapPromoted ? minimumRoutingGap : 6) + channel
-        extent = Math.max(extent, horizontal ? size.width : size.height)
+        cross += horizontal ? size.height : size.width
+        if (!looped.has(cls.id)) for (const note of notes) {
+          cross += minimumRoutingGap + channel
+          seat(note)
+          cross -= minimumRoutingGap + channel
+        }
+        cross += (routingGapPromoted ? minimumRoutingGap : 6) + channel
+        extent = Math.max(extent, horizontal ? size.width : size.height, ...notes.map(note => (horizontal ? note.width : note.height)))
       }
       axis += extent + Math.max(mainGap, fanRows.has(index) ? 0 : captionGap[index] ?? 0, 2 * (BOX_ROUTE_APPROACH_DISTANCE + 1) + (fanRows.get(index) ?? 1) - 1) + channel
     }
-    reverseBoxes(placed.values(), direction)
+    reverseBoxes([...placed.values(), ...anchored], direction)
+    for (const note of anchored) {
+      const card = placed.get(note.targetId)!
+      noteOffsets.set(note.id, { dx: note.x - card.x, dy: note.y - card.y })
+    }
   }
+  /** The anchored notes of one card at its current position. */
+  const anchoredNotesOf = (card: TerminalBox): TerminalBox[] => (notesOf.get(card.id) ?? []).flatMap(note => {
+    const offset = noteOffsets.get(note.id)
+    return offset ? [{ id: note.id, ...noteSize(note), x: card.x + offset.dx, y: card.y + offset.dy }] : []
+  })
+  /** Note boxes for the current card positions: anchored notes keep their
+   * offsets from their classes (which namespace settling may have moved). */
+  const positionNotes = (looseY: number, looseGap: number) => notePlans.map(note => {
+    const offset = noteOffsets.get(note.id), target = note.targetId ? placed.get(note.targetId) : undefined
+    if (offset && target) return { ...note, ...noteSize(note), x: target.x + offset.dx, y: target.y + offset.dy }
+    const box = { ...note, ...noteSize(note), x: target?.x ?? 2 + channel, y: looseY }
+    looseY += box.height + looseGap
+    return box
+  })
   const namespaceByClass = new Map<string, string>(),
     namespaces: PlacedNamespace[] = []
   let noteBoxes: Array<TerminalBox & { lines: string[]; targetId?: string }> = []
@@ -234,13 +292,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   // Inheritance and feedback links may run against source direction. Recount
   // the physical faces after allocation, then grow/reflow only where needed.
   for (let pass = 0; pass < (relations.length + noteRelations.length) * 2 + 2; pass++) {
-    let noteY = Math.max(0, ...[...placed.values()].map(box => box.y + box.height)) + 8
-    const notes = notePlans.map(note => {
-      const target = note.targetId ? placed.get(note.targetId) : undefined
-      const box = { id: note.id, x: target?.x ?? 4, y: noteY, width: Math.max(6, ...note.lines.map(line => visualWidth(line) + 4)), height: note.lines.length + 2 }
-      noteY += box.height + 4
-      return box
-    })
+    const notes = positionNotes(Math.max(0, ...[...placed.values()].map(box => box.y + box.height)) + 8, 4)
     const demand = boxFaceSizes([...relations, ...noteRelations], direction, [...placed.values(), ...notes], buses)
     let changed = false
     for (const [id, size] of demand) {
@@ -276,7 +328,8 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         ns.classIds.forEach(member => namespaceByClass.set(member, id))
         const children = ns.children.map(child => visit(child, id, depth + 1)).filter((child): child is PlacedNamespace => child !== undefined)
         const members = ns.classIds.map(member => placed.get(member)).filter((member): member is PlacedClass => member !== undefined)
-        const bounds = [...children, ...members]
+        // A class's notes sit inside its namespace, beside it.
+        const bounds = [...children, ...members, ...members.flatMap(anchoredNotesOf)]
         const labelLines = header(ns)
         if (!bounds.length) {
           const empty: PlacedNamespace = { id, parentId, depth, members: [], labelLines, x: 4 + channel, y: emptyY, width: Math.max(6, ...labelLines.map(line => visualWidth(line) + 4)), height: labelLines.length + 3 }
@@ -334,10 +387,11 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         }
         const parent = namespaces.find(box => box.id === parentId)
         if (parent && children.length) {
-          parent.x = Math.min(...children.map(box => box.x)) - frameClearance
-          parent.y = Math.min(...children.map(box => box.y)) - parent.labelLines.length - frameClearance
-          parent.width = Math.max(...children.map(box => box.x + box.width + frameClearance), parent.x + Math.max(...parent.labelLines.map(visualWidth)) + 4) - parent.x
-          parent.height = Math.max(...children.map(box => box.y + box.height + frameClearance)) - parent.y
+          const extents = [...children, ...cards.flatMap(anchoredNotesOf)]
+          parent.x = Math.min(...extents.map(box => box.x)) - frameClearance
+          parent.y = Math.min(...extents.map(box => box.y)) - parent.labelLines.length - frameClearance
+          parent.width = Math.max(...extents.map(box => box.x + box.width + frameClearance), parent.x + Math.max(...parent.labelLines.map(visualWidth)) + 4) - parent.x
+          parent.height = Math.max(...extents.map(box => box.y + box.height + frameClearance)) - parent.y
         }
       }
       settle()
@@ -354,14 +408,12 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     }
   }
   const allocateNotes = () => {
-    let noteY = Math.max(0, ...[...placed.values()].map(box => box.y + box.height), ...namespaces.map(box => box.y + box.height)) + Math.max(8, routingGapPromoted ? minimumRoutingGap : 0) + channel
-    return notePlans.map(note => {
-      const size = faceSizes.get(note.id),
-        target = note.targetId ? placed.get(note.targetId) : undefined
-      const box = { ...note, x: target?.x ?? 2 + channel, y: noteY, width: Math.max(6, ...note.lines.map(line => visualWidth(line) + 4), size?.width ?? 0), height: Math.max(note.lines.length + 2, size?.height ?? 0) }
-      noteY += box.height + (routingGapPromoted ? minimumRoutingGap : 4) + channel
-      return box
+    const anchoredBottom = notePlans.flatMap(note => {
+      const offset = noteOffsets.get(note.id), target = note.targetId ? placed.get(note.targetId) : undefined
+      return offset && target ? [target.y + offset.dy + noteSize(note).height] : []
     })
+    const noteY = Math.max(0, ...[...placed.values()].map(box => box.y + box.height), ...namespaces.map(box => box.y + box.height), ...anchoredBottom) + Math.max(8, routingGapPromoted ? minimumRoutingGap : 0) + channel
+    return positionNotes(noteY, (routingGapPromoted ? minimumRoutingGap : 4) + channel)
   }
   // Namespace packing can change a relation's physical faces after the first
   // rank allocation. Recount those settled faces, including actual note sizes.

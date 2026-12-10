@@ -256,6 +256,40 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
   }
 })
 
+// A class note sits beside the class it annotates, across the flow: their
+// spans along the flow overlap, the gap between them is short, and no cell of
+// the connector touches another box's border.
+test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('a class note sits beside its class with a short connector (%s, ASCII=%p)', (direction, useAscii) => {
+  for (const body of [
+    'class Order\nclass Item\nOrder ..> Item : uses\nnote for Order "Aggregate root"',
+    'class A\nclass B\nclass C\nA --> B\nA --> C\nnote for B "note b"\nnote for C "note c"',
+    'class A\nA --> A : self\nclass B\nA --> B\nnote for A "loops"',
+    'namespace Outer {\n  class X\n}\nnamespace Outer.Inner {\n  class A\n  class B\n}\nA --> B\nnote for A "nested"',
+  ]) {
+    const source = `classDiagram\ndirection ${direction}\n${body}`
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification?.status, `${source}\n${result.text}`).toBe('passed')
+    const doc = terminalDocumentOf(result)!, regions = doc.regions()
+    const rect = (region: TerminalRegion) => ({ x: region.canvasColStart, y: region.canvasRow, right: region.canvasColEnd, bottom: region.canvasRow + (region.rowSpan ?? 1) })
+    for (const note of regions.filter(region => region.kind === 'node' && region.annotationTarget)) {
+      const target = regions.find(region => region.kind === 'node' && region.id === note.annotationTarget!.id)!
+      const a = rect(note), b = rect(target), across = direction === 'TB' || direction === 'BT'
+      // Along the flow the two overlap; across it they are apart by a short gap.
+      if (across) expect(a.y < b.bottom && b.y < a.bottom, `${source}\n${result.text}`).toBe(true)
+      else expect(a.x < b.right && b.x < a.right, `${source}\n${result.text}`).toBe(true)
+      const gap = across ? Math.max(a.x - b.right, b.x - a.right) : Math.max(a.y - b.bottom, b.y - a.bottom)
+      expect(gap, `${source}\n${result.text}`).toBeGreaterThanOrEqual(1)
+      expect(gap, `${source}\n${result.text}`).toBeLessThanOrEqual(8)
+      const connector = regions.find(region => region.kind === 'edge' && region.to === note.id)!
+      const others = regions.filter(region => region.kind === 'node' && region.id !== note.id && region.id !== target.id).map(rect)
+      for (const [x, y, cell] of doc.entries()) {
+        if (!cell.stroke || !cell.owners.some(owner => owner.kind === 'edge' && owner.id === connector.id)) continue
+        for (const other of others) expect(x >= other.x - 1 && x <= other.right && y >= other.y - 1 && y <= other.bottom, `${source}\n${result.text}\n${x},${y}`).toBe(false)
+      }
+    }
+  }
+})
+
 // A state note on the face a transition uses must not take that transition's
 // lane: the note stays on its declared side, its connector attached, and no
 // cell is shared with or turned on by another route.
