@@ -502,8 +502,9 @@ export function drawArrow(
     if (poly.length < 2) return Array.from({ length: 5 }, () => copyCanvas(graph.canvas)) as [Canvas, Canvas, Canvas, Canvas, Canvas]
     recordGraphPorts(graph, edge, poly[0]!, poly.at(-1)!)
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
-    const start = drawBoxStart(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style, startMarkedOutside(graph, edge))
+    const start = drawFaceJunction(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
     const targetGroup = edge.attachToSubgraph || edge.toSubgraph
+    if (!targetGroup && edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), start)
     const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, targetGroup ? lines.at(-1)! : endMarkerLine(graph, edge, lines.at(-1)!, poly.at(-1)!), directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
     const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [markerCell(poly[0]!, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
@@ -544,7 +545,8 @@ export function drawArrow(
   const isStatePseudo = edge.from.shape === 'state-start' || edge.from.shape === 'state-end'
   const boxStartCanvas = isStatePseudo
     ? copyCanvas(graph.canvas)
-    : drawBoxStart(graph, edge.startDir, startPoint, edge.from, edge.style, startMarkedOutside(graph, edge))
+    : drawFaceJunction(graph, edge.startDir, startPoint, edge.from, edge.style, markedOutside(graph, edge, 'start'))
+  if (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, endPoint, edge.to, edge.style, markedOutside(graph, edge, 'end'), boxStartCanvas)
 
   // Draw end marker only if hasArrowEnd is true (default behavior)
   let arrowHeadEndCanvas: Canvas
@@ -674,7 +676,8 @@ function drawContainerEdge(
     arrowHeadStartCanvas.marker(first.x, first.y, terminalEdgeMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
   }
 
-  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style, startMarkedOutside(graph, edge))
+  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? copyCanvas(graph.canvas) : drawFaceJunction(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
+  if (!targetGroup && edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
   return [pathCanvas, sourceJunction, arrowHeadEndCanvas, arrowHeadStartCanvas, cornersCanvas]
 }
 
@@ -871,30 +874,30 @@ function drawDrawingCorners(graph: AsciiGraph, poly: DrawingCoord[]): Canvas {
 }
 
 /**
- * Draw the junction character where an edge exits the source node's box.
- * The junction applies only to Unicode mode (ASCII mode keeps the border glyph).
- * Skips drawing for state pseudo-states which have their own visual borders.
- * A face the source draws no stroke on (an open brace side, a text block,
- * a rectangle's omitted border) has nothing to join, so the edge's first
- * cell there is the route's own plain line in both modes.
+ * Where an edge end meets its node's face. One rule for both ends: an
+ * unmarked end joins its node's border with a junction; a marked end stands
+ * outside a plain border (markerOffset); ASCII draws no junction and keeps the
+ * border glyph. State pseudo-states, which have their own borders, are
+ * skipped by the callers. A face the node draws no stroke on (an open brace
+ * side, a text block, a rectangle's omitted border) has nothing to join, so
+ * the edge's cell there is the route's own plain line in both modes.
  */
-function drawBoxStart(
+function drawFaceJunction(
   graph: AsciiGraph,
-  startDir: Direction,
-  startPoint: DrawingCoord,
-  source?: AsciiNode,
+  faceDir: Direction,
+  facePoint: DrawingCoord,
+  node?: AsciiNode,
   style: AsciiEdgeStyle = 'solid',
-  markedOutside = false,
+  marked = false,
+  canvas: Canvas = copyCanvas(graph.canvas),
 ): Canvas {
-  const canvas = copyCanvas(graph.canvas)
-  const outgoing = directionMask(startDir)
-  // An invisible link draws nothing at either kind of face. A marker standing
-  // outside the face leaves the border plain, as an end marker does.
-  if (!outgoing || style === 'invisible' || markedOutside || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
+  const outgoing = directionMask(faceDir)
+  // An invisible link draws nothing at either kind of face.
+  if (!outgoing || style === 'invisible' || marked || (node && drawOpenFaceStart(graph, canvas, faceDir, facePoint, node, style)) || graph.config.useAscii) return canvas
 
   // A stack's doubled right side stays double where the edge leaves it.
-  const doubled = outgoing === 2 && source !== undefined && terminalShapeCue(source.shape, source.semanticShape).stacked
-  canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5), doubled ? { style: 'double' } : {})
+  const doubled = outgoing === 2 && node !== undefined && terminalShapeCue(node.shape, node.semanticShape).stacked
+  canvas.stroke(facePoint.x, facePoint.y, outgoing | ((outgoing & 5) ? 10 : 5), doubled ? { style: 'double' } : {})
 
   return canvas
 }
@@ -929,9 +932,9 @@ function markerCell(port: DrawingCoord, face: Direction, offset: 0 | 1): Drawing
   return { x: port.x + (face.x - 1) * offset, y: port.y + (face.y - 1) * offset }
 }
 
-/** A start marker standing outside its face leaves the face's border plain. */
-function startMarkedOutside(graph: AsciiGraph, edge: AsciiEdge): boolean {
-  return edge.hasArrowStart && edge.style !== 'invisible' && edgeMarkerOffset(graph, edge, 'start') === 1
+/** A marker standing outside its face, at either end, leaves the face's border plain. */
+function markedOutside(graph: AsciiGraph, edge: AsciiEdge, end: 'start' | 'end'): boolean {
+  return (end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd) && edge.style !== 'invisible' && edgeMarkerOffset(graph, edge, end) === 1
 }
 
 /** The last drawn line of a route ending at a node, extended onto the face
@@ -1213,7 +1216,7 @@ function drawBundledEdgeSegment(
   // The connector is placed at the first point coordinate (box border position)
   // since we use offsets 1,-1 for drawLine, the line starts one step past this point
   const boxStartCanvas = bundle.type === 'fan-in' && edge.pathToJunction.length >= 2
-    ? drawBoxStart(graph, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, edge.from, edge.style)
+    ? drawFaceJunction(graph, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, edge.from, edge.style)
     : copyCanvas(graph.canvas)
 
   return [pathCanvas, boxStartCanvas, empty, empty, cornersCanvas]

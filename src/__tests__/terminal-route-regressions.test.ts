@@ -410,6 +410,24 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['<-->', 'o-
   }
 })
 
+test.each((['LR', 'TD'] as const).flatMap(direction => ([['---', false, false], ['-->', false, true], ['<-->', true, true], ['o--o', true, true]] as const).flatMap(([link, startMarked, endMarked]) => [false, true].map(useAscii => [direction, link, startMarked, endMarked, useAscii] as const))))('an unmarked end joins its border and a marked end leaves it plain (%s, %s, ASCII=%p)', (direction, link, startMarked, endMarked, useAscii) => {
+  const lines = renderMermaidASCII(`flowchart ${direction}\n  A ${link} B`, { useAscii, colorMode: 'none' }).split('\n')
+  const at = (x: number, y: number): string => [...(lines[y] ?? '')][x] ?? ' '
+  const find = (label: string): [number, number] => { const y = lines.findIndex(line => line.includes(label)); return [[...lines[y]!].indexOf(label), y] }
+  const [dx, dy] = direction === 'LR' ? [1, 0] : [0, 1]
+  // The border cell each end crosses: the first ink from its node's label toward the other node.
+  const border = (label: string, sign: number): string => {
+    let [x, y] = find(label)
+    do { x += dx * sign; y += dy * sign } while (at(x, y) === ' ')
+    return at(x, y)
+  }
+  const plain = useAscii ? (direction === 'LR' ? '|' : '-') : (direction === 'LR' ? '│' : '─')
+  // ASCII draws no junction: the border keeps its own glyph.
+  const [joinedA, joinedB] = useAscii ? [plain, plain] : ({ LR: ['├', '┤'], TD: ['┬', '┴'] } as const)[direction]
+  expect(border('A', 1), lines.join('\n')).toBe(startMarked ? plain : joinedA)
+  expect(border('B', -1), lines.join('\n')).toBe(endMarked ? plain : joinedB)
+})
+
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)
