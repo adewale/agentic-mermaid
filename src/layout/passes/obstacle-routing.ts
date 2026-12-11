@@ -2,7 +2,7 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGro
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
+import { calculatePathMidpoint, layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
@@ -14,6 +14,7 @@ import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type Te
 import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
 import { measureLabelConflicts } from '../label-conflicts.ts'
+import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { runsAlongOwnBorder } from '../own-border-runs.ts'
 
@@ -567,9 +568,24 @@ const TERMINAL_STUB = 12
  * invalid approach, which no certified layout has. Runs after marker
  * terminals are repaired, and also tries a halfway jog that keeps the clear
  * point's own arrival axis (the point may be the far endpoint).
+ *
+ * Work: an end with a fault tries at most its own point, four cardinal ports
+ * and 40 spread seats (five faces, four steps, two signs), each with at most
+ * two tails per route point; an end inside a curved face's band has no fault
+ * and tries none. A trial's exact measures run only on the routes, captions,
+ * groups and nodes its box meets (localTrialScope), after one box test of
+ * each. `chargeWork` counts trials and measured items.
  */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true): number {
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
+  const local = localTrialScope(nodes, edges, groups, style, chargeWork)
+  // The edges with an end on each node: an end's neighbours on its own node.
+  const incident = new Map<string, PositionedEdge[]>()
+  for (const edge of edges) for (const id of new Set([edge.source, edge.target])) {
+    const list = incident.get(id)
+    if (list) list.push(edge)
+    else incident.set(id, [edge])
+  }
   const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
   const outsideBox = (point: Point, node: PositionedNode): boolean =>
     point.x < node.x - 1 || point.x > node.x + node.width + 1 || point.y < node.y - 1 || point.y > node.y + node.height + 1
@@ -584,7 +600,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     : ([[source, true], [target, false]] as const).filter(([node, start]) => {
       if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd)) return false
       const end = start ? points[0]! : points.at(-1)!
-      return edges.some(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2
+      return (incident.get(node.id) ?? []).some(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2
         && [[other.source, other.points[0]!], [other.target, other.points.at(-1)!]].some(([id, point]) => id === node.id && Math.hypot((point as Point).x - end.x, (point as Point).y - end.y) < 0.5))
     }).length
   // A too-steep or co-seated end: a seating fault, not a broken approach.
@@ -636,7 +652,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       // Another end on this node it may not share keeps a slot pitch apart:
       // two arrowheads (or an arrowhead and a bare end) stay distinct. With
       // merging turned off (mergeEdges: false) no two ends share a seat.
-      const landsApart = (seat: Point): boolean => edges.every(other => {
+      const landsApart = (seat: Point): boolean => (incident.get(node.id) ?? []).every(other => {
         if (other === edge || other.style === 'invisible' || other.points.length < 2) return true
         return [[other.source, other.points[0]!, 'start'], [other.target, other.points.at(-1)!, 'end']].every(([id, point, otherEnd]) => {
           if (id !== node.id) return true
@@ -645,12 +661,12 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
           return mergeEdges && gap < 0.5 && otherEnd === endKind && (marked(edge) && marked(other) ? terminals.shares(edge, other, endKind) : other.source === edge.source && other.target === edge.target)
         })
       })
-      const crossingsOf = (route: Point[]): number => countEdgeCrossings(edges.map(other => other === edge ? { ...other, points: route } : other), new Set([edges.indexOf(edge)]))
       // A too-steep end's seat is kept only when the rubric finds nothing new
       // against it: no added crossing, no shared or touching run with another
       // route, no run under a group's title, and no other caption newly met.
-      const contactsOf = (route: Point[]) => routeContactFindings(edges, edge, route, nodes, groups, style)
-      const before = steepOnly ? contactsOf(points) : undefined, crossingsBefore = before ? crossingsOf(points) : 0
+      // Every count is of pairs with this route; a trial re-measures only
+      // the routes beside the runs it changes (localTrialScope).
+      const before = steepOnly ? local.baseline(edge, points) : undefined
       const others = new Set([start ? edge.target : edge.source])
       let repaired: Point[] | undefined
       // The end's own point re-entered square is kept whenever it works;
@@ -681,8 +697,10 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
           for (const tail of tails) {
             const trial = simplifyPolyline([...tail, ...oriented.slice(j + 1)])
             const route = start ? trial : trial.toReversed()
-            if (!simpleOrthogonal(route) || !routeClearOfNodes(tail.slice(1), nodes, others)) continue
-            if (nodes.some(other => other.id !== edge.source && other.id !== edge.target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, other)))) continue
+            if (!simpleOrthogonal(route)) continue
+            const near = local.nodesNear(route)
+            if (!routeClearOfNodes(tail.slice(1), near, others)) continue
+            if (near.some(other => other.id !== edge.source && other.id !== edge.target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, other)))) continue
             if (!routeClearsTitleBands(route, groups)) continue
             // No seat may run the route along its own ends' borders or wrap
             // it round its own card (the audit's edge-along-own-border).
@@ -699,12 +717,10 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
               && invalidEndpointApproaches({ ...edge, points: [farNext, farEnd] }, undefined, far) + steepArrivals({ ...edge, points: [farNext, farEnd] }, undefined, far) > 0) continue
             // Among cardinal ports, their order (own side first); among spread
             // seats, the shortest route.
-            if (before) {
-              const contacts = contactsOf(route)
-              if (contacts.routes > before.routes || contacts.titles > before.titles || contacts.captions > before.captions) continue
-            }
-            const crossings = crossingsOf(route), length = index < cardinal ? index : 1e6 + routeLength(route)
-            if (before && crossings > crossingsBefore) continue
+            const found = before ? local.findings(before, route) : undefined
+            if (before && found && (found.routes > before.routes || found.titles > before.titles || found.captions > before.captions || found.crossings > before.crossings)) continue
+            // A broken end takes the first route that works: nothing to rank.
+            const crossings = found ? found.crossings : 0, length = index < cardinal ? index : 1e6 + routeLength(route)
             if (!best || crossings < best.crossings || crossings === best.crossings && length < best.length - 1e-6) best = { route, crossings, length }
             break tailSearch
           }
@@ -726,13 +742,84 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
   return repairs
 }
 
-/** The rubric's contact findings when `edge` takes `route`: route pairs that
- * share or touch a run (measureRouteContacts), this route's runs under a
- * group title (compactnessFindings), and caption conflicts other than this
- * edge's own caption, which is re-seated after a repair (measureLabelConflicts). */
-function routeContactFindings(edges: readonly PositionedEdge[], edge: PositionedEdge, route: Point[], nodes: readonly PositionedNode[], groups: readonly PositionedGroup[], style: LabelMetricsStyle): { routes: number; titles: number; captions: number } {
-  const staged = edges.map(other => other === edge ? { ...other, points: route, label: undefined, labelPosition: undefined } : other)
-  const contacts = measureRouteContacts(staged.map(other => ({ points: other.points, visible: other.style !== 'invisible', ends: [other.source, other.target] })))
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number }
+const boundsOfPoints = new WeakMap<readonly Point[], Bounds>()
+
+function pointBounds(points: readonly Point[]): Bounds {
+  let bounds = boundsOfPoints.get(points)
+  if (bounds) return bounds
+  bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+  for (const point of points) {
+    bounds.minX = Math.min(bounds.minX, point.x); bounds.maxX = Math.max(bounds.maxX, point.x)
+    bounds.minY = Math.min(bounds.minY, point.y); bounds.maxY = Math.max(bounds.maxY, point.y)
+  }
+  boundsOfPoints.set(points, bounds)
+  return bounds
+}
+
+const boundsMeet = (a: Bounds, b: Bounds, margin: number): boolean =>
+  a.minX <= b.maxX + margin && b.minX <= a.maxX + margin && a.minY <= b.maxY + margin && b.minY <= a.maxY + margin
+
+/** Some run of `a` and some run of `b` have boxes within TRIAL_REACH: only
+ * then can the two routes cross, touch or share a run. */
+function runsMeet(a: readonly Point[], b: readonly Point[]): boolean {
+  for (let i = 1; i < a.length; i++) {
+    const p = a[i - 1]!, q = a[i]!
+    const minX = Math.min(p.x, q.x) - TRIAL_REACH, maxX = Math.max(p.x, q.x) + TRIAL_REACH, minY = Math.min(p.y, q.y) - TRIAL_REACH, maxY = Math.max(p.y, q.y) + TRIAL_REACH
+    for (let j = 1; j < b.length; j++) {
+      const r = b[j - 1]!, s = b[j]!
+      if (Math.max(r.x, s.x) >= minX && Math.min(r.x, s.x) <= maxX && Math.max(r.y, s.y) >= minY && Math.min(r.y, s.y) <= maxY) return true
+    }
+  }
+  return false
+}
+
+/** Reach beyond a route's box within which another item can still meet it:
+ * route contact (ROUTE_CONTACT_RADIUS) and node clearance are one pixel. */
+const TRIAL_REACH = 2
+
+interface TrialFindings { crossings: number; routes: number; titles: number; captions: number }
+
+/** The current route of an end being seated, its findings, and its findings
+ * against each route beside it. */
+interface TrialBaseline extends TrialFindings {
+  edge: PositionedEdge
+  points: readonly Point[]
+  runs: ReadonlySet<string>
+  pairs: ReadonlyMap<PositionedEdge, { crossings: number; routes: number }>
+}
+
+const runKeys = (points: readonly Point[]): string[] =>
+  points.slice(1).map((point, index) => `${points[index]!.x},${points[index]!.y},${point.x},${point.y}`)
+
+/** The runs of `points` that `other` does not have, as two-point routes. */
+function runsNotIn(points: readonly Point[], other: ReadonlySet<string>): Point[][] {
+  return runKeys(points).flatMap((key, index) => other.has(key) ? [] : [[points[index]!, points[index + 1]!]])
+}
+
+/**
+ * The rubric's findings against one trial route, measured on what the route
+ * can meet. Each count is a sum over pairs with the trial route: proper
+ * crossings (countEdgeCrossings), route pairs that share or touch a run
+ * (measureRouteContacts), this route's runs under a group title
+ * (compactnessFindings), and other captions it enters (measureLabelConflicts,
+ * the edge's own caption being re-seated after a repair). A pair is decided
+ * by its two members alone, and the pairs without the trial route are the
+ * same before and after, so comparing these counts decides as the
+ * whole-graph totals do.
+ *
+ * A route pair is decided by the runs of the two routes within reach of
+ * each other (a crossing, its vertex's rays, a shared run, a touch and the
+ * crossing that excuses it all lie there). The baseline measures the end's
+ * current route against every route beside it; a trial re-measures only the
+ * routes beside a run the trial adds or drops, and keeps the baseline's
+ * result for the rest. Groups and captions are measured where the trial's
+ * box meets them. Each item gets one box test per trial; `chargeWork`
+ * counts one per trial and one per item measured exactly.
+ */
+function localTrialScope(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: LabelMetricsStyle, chargeWork?: (operations: number) => void) {
+  const nodeBox = (node: PositionedNode): Bounds => ({ minX: node.x, minY: node.y, maxX: node.x + node.width, maxY: node.y + node.height })
+  const nodeBoxes = new Map(nodes.map(node => [node, nodeBox(node)]))
   const flat: CompactnessGroup[] = []
   const visit = (group: PositionedGroup, parentId?: string) => {
     const inside = (node: PositionedNode) => node.x >= group.x && node.y >= group.y && node.x + node.width <= group.x + group.width && node.y + node.height <= group.y + group.height
@@ -742,14 +829,84 @@ function routeContactFindings(edges: readonly PositionedEdge[], edge: Positioned
     for (const child of group.children) visit(child, group.id)
   }
   for (const group of groups) visit(group)
-  const id = `${edges.indexOf(edge)}`
-  const titles = compactnessFindings({
-    nodes: nodes.map(node => ({ id: node.id, x: node.x, y: node.y, w: node.width, h: node.height })),
-    edges: [{ id, from: edge.source, to: edge.target, path: route.map(point => [point.x, point.y] as const) }],
-    groups: flat,
-  }).titleStripRoutes.length
-  return { routes: contacts.overlaps + contacts.touches, titles, captions: measureLabelConflicts({ nodes: [...nodes], edges: staged, groups }, style).total }
+  const children = new Map<string, CompactnessGroup[]>()
+  for (const group of flat) if (group.parentId !== undefined) children.set(group.parentId, [...children.get(group.parentId) ?? [], group])
+  const compactNodes = new Map(nodes.map(node => [node.id, { id: node.id, x: node.x, y: node.y, w: node.width, h: node.height }]))
+  // A caption's pill, for its box test, as measureLabelConflicts places it.
+  const pills = new WeakMap<PositionedEdge, { points: readonly Point[]; at: Point | undefined; box: Bounds | undefined }>()
+  const pillBox = (edge: PositionedEdge): Bounds | undefined => {
+    const known = pills.get(edge)
+    if (known && known.points === edge.points && known.at === edge.labelPosition) return known.box
+    const pill = labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style)
+    const box = pill ? { minX: pill.x, minY: pill.y, maxX: pill.right, maxY: pill.bottom } : undefined
+    pills.set(edge, { points: edge.points, at: edge.labelPosition, box })
+    return box
+  }
+  /** The visible routes other than `edge` with a run within reach of a run of `runs`. */
+  const routesBeside = (edge: PositionedEdge, runs: readonly (readonly Point[])[]): PositionedEdge[] => {
+    if (runs.length === 0) return []
+    const box = pointBounds(runs.flat())
+    return edges.filter(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2
+      && boundsMeet(pointBounds(other.points), box, TRIAL_REACH) && runs.some(run => runsMeet(run, other.points)))
+  }
+  const pair = (edge: PositionedEdge, route: readonly Point[], other: PositionedEdge): { crossings: number; routes: number } => {
+    const contacts = measureRouteContacts([
+      { points: route, visible: true, ends: [edge.source, edge.target] },
+      { points: other.points, visible: true, ends: [other.source, other.target] },
+    ])
+    return { crossings: countEdgeCrossings([{ ...edge, points: [...route] }, other]), routes: contacts.overlaps + contacts.touches }
+  }
+  /** Title runs and captions met: measured afresh, on what the route's box meets. */
+  const titlesAndCaptions = (edge: PositionedEdge, route: Point[]): { titles: number; captions: number } => {
+    const box = pointBounds(route)
+    const met = flat.filter(group => boundsMeet({ minX: group.x, minY: group.y, maxX: group.x + group.w, maxY: group.y + group.h }, box, TRIAL_REACH))
+    const titles = met.length === 0 ? 0 : compactnessFindings({
+      nodes: met.flatMap(group => group.members.flatMap(id => compactNodes.has(id) ? [compactNodes.get(id)!] : [])),
+      edges: [{ id: 'trial', from: edge.source, to: edge.target, path: route.map(point => [point.x, point.y] as const) }],
+      groups: [...new Set(met.flatMap(group => [group, ...children.get(group.id) ?? []]))],
+    }).titleStripRoutes.length
+    const captioned = edges.filter(other => {
+      const pill = other !== edge && other.label ? pillBox(other) : undefined
+      return pill !== undefined && boundsMeet(pill, box, TRIAL_REACH)
+    })
+    const moved = { ...edge, points: route, label: undefined, labelPosition: undefined }
+    const captions = captioned.length === 0 ? 0 : measureLabelConflicts({ nodes: [], edges: [moved, ...captioned] }, style, TRIAL_ROUTE).total
+    chargeWork?.(met.length + captioned.length)
+    return { titles, captions }
+  }
+  return {
+    /** The nodes whose box the route's box meets, within TRIAL_REACH. */
+    nodesNear(route: readonly Point[]): PositionedNode[] {
+      const box = pointBounds(route)
+      return nodes.filter(node => boundsMeet(nodeBoxes.get(node)!, box, TRIAL_REACH))
+    },
+    baseline(edge: PositionedEdge, points: Point[]): TrialBaseline {
+      const pairs = new Map<PositionedEdge, { crossings: number; routes: number }>()
+      let crossings = 0, routes = 0
+      for (const other of routesBeside(edge, runsNotIn(points, new Set()))) {
+        const found = pair(edge, points, other)
+        pairs.set(other, found)
+        crossings += found.crossings; routes += found.routes
+      }
+      chargeWork?.(1 + pairs.size)
+      return { edge, points, runs: new Set(runKeys(points)), pairs, crossings, routes, ...titlesAndCaptions(edge, points) }
+    },
+    findings(base: TrialBaseline, route: Point[]): TrialFindings {
+      const changed = [...runsNotIn(route, base.runs), ...runsNotIn(base.points, new Set(runKeys(route)))]
+      let crossings = base.crossings, routes = base.routes
+      const beside = routesBeside(base.edge, changed)
+      for (const other of beside) {
+        const was = base.pairs.get(other), now = pair(base.edge, route, other)
+        crossings += now.crossings - (was?.crossings ?? 0); routes += now.routes - (was?.routes ?? 0)
+      }
+      chargeWork?.(1 + beside.length)
+      return { crossings, routes, ...titlesAndCaptions(base.edge, route) }
+    },
+  }
 }
+
+/** The trial route's index in a scope's measured routes. */
+const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 const JOG_LEVEL_GAP = 6
 

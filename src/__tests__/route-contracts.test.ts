@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { bendCount } from '../layout/route-geometry.ts'
+import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
@@ -80,6 +80,36 @@ describe('outward exact endpoint approaches', () => {
     const route = edges[0]!.points
     expect(route.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual([[150.56, 84.8], [150.56, 108.8], [115.92, 108.8], [115.92, 132.8]])
     expect(runsAlongOwnBorder(route, nodes[0], nodes[1])).toBe(false)
+  })
+  // A too-steep end's seat search measures each trial against what the trial
+  // route can meet. Captioned routes far from the end change neither the seat
+  // nor the work the search charges: the cost of a trial follows its
+  // neighbourhood, not the size of the graph.
+  it('seats a too-steep arrival with work independent of distant routes', () => {
+    const seat = (far: number) => {
+      const nodes: PositionedNode[] = [
+        { id: 'A', label: 'A', shape: 'rectangle', x: 220, y: 50, width: 60, height: 40 },
+        { id: 'B', label: 'B', shape: 'circle', x: 200, y: 200, width: 60, height: 60 },
+        { id: 'C', label: 'C', shape: 'rectangle', x: 100, y: 50, width: 60, height: 40 },
+      ]
+      const link = (source: string, target: string, points: number[][], label?: string): PositionedEdge => ({ source, target, label, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+      // A --> B meets the circle 20px off its centre line, 42° from its normal.
+      const edges = [link('A', 'B', [[250, 90], [250, 207.64]]), link('C', 'B', [[130, 90], [130, 230], [200, 230]])]
+      for (let i = 0; i < far; i++) {
+        const x = 5000 + (i % 10) * 200, y = 5000 + Math.floor(i / 10) * 200
+        nodes.push({ id: `F${i}`, label: 'f', shape: 'circle', x, y, width: 60, height: 60 }, { id: `G${i}`, label: 'g', shape: 'rectangle', x: x + 100, y, width: 60, height: 60 })
+        edges.push({ ...link(`F${i}`, `G${i}`, [[x + 60, y + 30], [x + 100, y + 30]], 'far'), labelPosition: { x: x + 80, y: y + 30 } })
+      }
+      let work = 0
+      expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(1)
+      expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { work += operations })).toBe(1)
+      expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(0)
+      return { route: edges[0]!.points, work }
+    }
+    const alone = seat(0)
+    expect(alone.work).toBeGreaterThan(0)
+    expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
+    expect(seat(60)).toEqual(alone)
   })
   // A seat the arrival rule gives an end keeps a last run long enough for
   // its whole marker (terminalHookLength): a thick arrowhead, or one in a
