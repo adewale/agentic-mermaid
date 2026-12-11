@@ -390,7 +390,14 @@ interface CurvePiece { readonly points: readonly ScenePoint[]; readonly grow: nu
  * whether the subpath returns to its start; and its curve pieces. A filled
  * point has a nonzero winding in some subpath; off every piece, that equals
  * its chord ring's winding. */
-interface PathRing { readonly points: ScenePoint[]; readonly slack: number[]; readonly closed: boolean; readonly pieces: CurvePiece[] }
+interface PathRing { readonly points: ScenePoint[]; readonly slack: number[]; readonly closed: boolean; readonly pieces: CurvePiece[]; readonly elements: PathElement[]; readonly joints: ReadonlySet<number>; readonly regular: boolean }
+/** One drawn piece of a subpath, in order: element `i` runs from ring point
+ * `i` to the next (a straight segment's two ends, or a curve piece's control
+ * points). `joints` holds the ring points that end a segment (and the
+ * start), where the stroke joins or caps; the rest only split a curve.
+ * `regular` says every drawn piece has its own element, so each joint's
+ * neighbours give the stroke's join there. */
+interface PathElement { readonly points: readonly ScenePoint[]; readonly grow: number }
 
 const PATH_NUMBER = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?'
 const PATH_MOVE = new RegExp(`^\\s*M\\s*(${PATH_NUMBER})[\\s,]*(${PATH_NUMBER})`)
@@ -467,15 +474,17 @@ function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) =
     if (!move) return undefined
     const start = { x: Number(move[1]), y: Number(move[2]) }
     const arcs = [...chunk.matchAll(PATH_ARC)]
-    const points: ScenePoint[] = [start], slack: number[] = [], pieces: CurvePiece[] = []
-    const push = (point: ScenePoint, stray: number) => {
-      if (same(point, points.at(-1)!)) return
-      points.push(point); slack.push(stray)
+    const points: ScenePoint[] = [start], slack: number[] = [], pieces: CurvePiece[] = [], elements: PathElement[] = []
+    const joints = new Set<number>([0])
+    let regular = true
+    const push = (point: ScenePoint, stray: number, element: PathElement) => {
+      if (same(point, points.at(-1)!)) { regular = false; return }
+      points.push(point); slack.push(stray); elements.push(element)
     }
     const emit = (piece: CurvePiece, depth: number): boolean => {
       if (!work() || points.length > 65 || pieces.length > 256) return false
       if (depth < 6 && refine(piece)) { const [first, second] = piece.halve(); return emit(first, depth + 1) && emit(second, depth + 1) }
-      pieces.push(piece); push(piece.points.at(-1)!, pieceFlatness(piece))
+      pieces.push(piece); push(piece.points.at(-1)!, pieceFlatness(piece), piece)
       return true
     }
     let current = start, arc = 0
@@ -483,7 +492,7 @@ function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) =
       if (part.line || part.cubic) {
         const from = part.line ? part.line[0] : part.cubic![0], to = part.line ? part.line[1] : part.cubic![3]
         if (!same(from, current)) return false
-        if (part.line) push(to, 0)
+        if (part.line) push(to, 0, { points: [from, to], grow: 0 })
         else if (!quarterCubic(part.cubic!).every(piece => emit(cubicPiece(piece), 0))) return false
         current = to
       } else {
@@ -493,18 +502,19 @@ function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) =
         const to = { x, y }, split = arcPieces(current, to, rx, ry, degrees, large === 1, sweep === 1)
         if (!split) return false
         for (const piece of split) {
-          if (!('halve' in piece)) push(piece[1], 0)
+          if (!('halve' in piece)) push(piece[1], 0, { points: piece, grow: 0 })
           else if (!emit(piece, 0)) return false
         }
         current = to
       }
+      joints.add(points.length - 1)
       return points.length <= 65
     }, work)
     if (!visited || arc !== arcs.length) return undefined
     const closed = points.length > 1 && same(points.at(-1)!, start)
     if (closed) points.pop()
     else slack.push(Infinity)
-    rings.push({ points, slack, closed, pieces })
+    rings.push({ points, slack, closed, pieces, elements, joints, regular })
   }
   return rings
 }
@@ -1035,6 +1045,101 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         })
       }))
     }
+    // An open subpath's stroke is the sweep of its normals, half the width
+    // to each side of the curve, with a join at each ring point and a cap at
+    // each end: within that half width of each piece (a square cap's corner
+    // within its diagonal), and past it only at a miter join, by the miter's
+    // own length while within the limit (past it the join bevels). A marker
+    // whose tip rests on a cusp the curve arrives at heading toward it, and
+    // leaves heading back, is clear of the ink before the slab through the
+    // cusp across that heading: there the bevel joint adds nothing, a butt
+    // cap nothing, and a piece arriving at the cusp keeps its stroke behind
+    // it while it approaches faster than it turns (see `cuspPieceBehind`).
+    // Other pieces and joins must lie behind that slab or apart from the
+    // marker. `uniform` is the old whole-path extent, kept where a ring's
+    // joins are not known.
+    const openStrokeClear = (ring: PathRing, uniform: number): boolean => {
+      const nonScaling = paint.vectorEffect === 'non-scaling-stroke'
+      const half = Number.parseFloat(paint.strokeWidth ?? '1') / 2 * (nonScaling ? inverseNorm : 1)
+      const capReach = paintedStrokeExtent({ ...paint, strokeLinejoin: 'round' }, false)
+      if (!(half > 0) || capReach === undefined) return false
+      const body = capReach * (nonScaling ? inverseNorm : 1)
+      const elements: PathElement[] = [...ring.pieces, ...ring.points.flatMap((a, i) => ring.slack[i] === 0 ? [{ points: [a, ring.points[i + 1]!], grow: 0 }] : [])]
+      const join = paint.strokeLinejoin ?? 'miter', limit = Number(paint.strokeMiterlimit ?? 4)
+      const ends = (element: PathElement) => {
+        const list = element.points, first = list[0]!, last = list.at(-1)!
+        const after = list.find(p => p.x !== first.x || p.y !== first.y), before = list.findLast(p => p.x !== last.x || p.y !== last.y)
+        return { start: after && { x: after.x - first.x, y: after.y - first.y }, end: before && { x: last.x - before.x, y: last.y - before.y } }
+      }
+      // How far the join at ring point `index` reaches from it.
+      const reach = (index: number): number => {
+        if (!ring.regular || ring.elements.length !== ring.points.length - 1) return uniform
+        const incoming = index > 0 ? ends(ring.elements[index - 1]!).end : undefined, outgoing = index < ring.elements.length ? ends(ring.elements[index]!).start : undefined
+        if (!incoming || !outgoing) return index > 0 && index < ring.elements.length ? uniform : body
+        if (join === 'round' || join === 'bevel') return body
+        if (join !== 'miter' || !(limit >= 1)) return uniform
+        const cosine = (incoming.x * outgoing.x + incoming.y * outgoing.y) / (Math.hypot(incoming.x, incoming.y) * Math.hypot(outgoing.x, outgoing.y))
+        const ratio = 1 / Math.sqrt(Math.max(0, (1 + cosine) / 2))
+        return Number.isFinite(cosine) ? Math.max(body, ratio <= limit * (1 + 1e-6) ? half * ratio : half) : uniform
+      }
+      // A point that only splits a curve has no join; every other reaches
+      // as its join or cap does, beyond the pieces' own band only past it.
+      const reaches = ring.points.map((_, index) => !ring.regular ? uniform : ring.joints.has(index) ? reach(index) : 0)
+      const conventional = (element: PathElement) => apart(element.points, element.grow + body)
+      const joinApart = (index: number) => !reaches[index] || apart([ring.points[index]!], reaches[index]!)
+      if (elements.every(conventional) && ring.points.every((_, index) => reaches[index]! <= body || joinApart(index))) return true
+      // The slab: an axial heading, butt caps, and a miter or bevel join
+      // (a cusp's miter is past every limit).
+      if (nonScaling || (paint.strokeLinecap ?? 'butt') !== 'butt' || !['miter', 'bevel'].includes(join) || !ring.regular || ring.elements.length !== ring.points.length - 1) return false
+      const scale = 1e-9 * Math.max(1, ...ring.points.map(p => Math.max(Math.abs(p.x), Math.abs(p.y))))
+      return ring.points.some((v, at) => {
+        if (!work()) return false
+        const arriving = at > 0 ? ends(ring.elements[at - 1]!).end : undefined, leaving = at < ring.elements.length ? ends(ring.elements[at]!).start : undefined
+        const heading = arriving ?? (leaving && { x: -leaving.x, y: -leaving.y })
+        if (!heading || heading.x !== 0 && heading.y !== 0) return false
+        const u = { x: Math.sign(heading.x), y: Math.sign(heading.y) }
+        const toward = (p: ScenePoint) => u.x * (p.x - v.x) + u.y * (p.y - v.y)
+        const across = (p: ScenePoint) => u.x * p.y - u.y * p.x
+        const atV = (p: ScenePoint) => p.x === v.x && p.y === v.y
+        // Every visit of the ring to the cusp is a cusp along this heading.
+        if (!ring.points.every((p, index) => {
+          if (!atV(p)) return true
+          const inward = index > 0 ? ends(ring.elements[index - 1]!).end : undefined, outward = index < ring.elements.length ? ends(ring.elements[index]!).start : undefined
+          return (!inward || across(inward) === 0 && toward({ x: v.x + inward.x, y: v.y + inward.y }) > 0)
+            && (!outward || across(outward) === 0 && toward({ x: v.x + outward.x, y: v.y + outward.y }) < 0)
+        })) return false
+        if (!samples.every(p => work() && toward(p) >= sampleMargin - Math.min(tolerance, 0))) return false
+        const behind = (points: readonly ScenePoint[], grow: number) => Math.max(...points.map(toward)) + grow + scale <= 0
+        const cuspPieceBehind = (element: PathElement): boolean => {
+          const list = element.points
+          if (!atV(list[0]!) && !atV(list.at(-1)!)) return false
+          const arrivingPoints = atV(list.at(-1)!) ? list : [...list].reverse()
+          if (arrivingPoints.length === 2) return element.grow === 0 && across({ x: arrivingPoints[1]!.x - arrivingPoints[0]!.x, y: arrivingPoints[1]!.y - arrivingPoints[0]!.y }) === 0 && toward(arrivingPoints[0]!) <= 0
+          if (arrivingPoints.length !== 4 || element.grow !== 0) return false
+          // A cubic c arriving at v with c'(1) along u: u.(v - c(t)) is at
+          // least a(1 - t) where a bounds u.c' below, and |u x c'(t)| at most
+          // B(1 - t) where B bounds |u x c''| above, so with |c'| >= a the
+          // normal sweep reaches at most half * B(1 - t) / a toward u: behind
+          // the slab when a^2 >= half * B. Hodograph hulls bound both; a piece
+          // too sharp is halved, its far half kept behind by its hull.
+          const settle = (cubic: Cubic, depth: number): boolean => {
+            if (!work()) return false
+            const [p0, p1, p2, p3] = cubic
+            const first = [[p0, p1], [p1, p2], [p2, p3]].map(([a, b]) => 3 * (toward(b!) - toward(a!)))
+            const second = [[p0, p1, p2], [p1, p2, p3]].map(([a, b, c]) => 6 * Math.abs(across({ x: a!.x - 2 * b!.x + c!.x, y: a!.y - 2 * b!.y + c!.y })))
+            const a = Math.min(...first) - scale, bend = Math.max(...second) + scale
+            if (a > 0 && a * a >= half * bend * (1 + 1e-6)) return true
+            if (depth === 0) return false
+            const [rest, tail] = halveCubic(cubic)
+            return behind(rest, body) && settle(tail, depth - 1)
+          }
+          const cubic = arrivingPoints as unknown as Cubic
+          return across({ x: cubic[3].x - cubic[2].x, y: cubic[3].y - cubic[2].y }) === 0 && toward(cubic[2]) < 0 && settle(cubic, 12)
+        }
+        return elements.every(element => work() && (behind(element.points, element.grow + body) || conventional(element) || cuspPieceBehind(element)))
+          && ring.points.every((p, index) => atV(p) || toward(p) + reaches[index]! + scale <= 0 || joinApart(index))
+      })
+    }
     if (g.kind === 'path') {
       // The emitted path itself, read through the same typed segments that
       // bound it: each subpath's fill lies in its chord ring's fan (or ears)
@@ -1053,7 +1158,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const openStroke = !witness && attached && contactAllowed && strokeExtent > 0
         ? strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1) : 0
       return rings.every(ring => ring.pieces.every(piece => inset > 0 && 2 * pieceFlatness(piece) <= inset || apart(piece.points, piece.grow))
-        && (ring.closed || !openStroke || [...ring.pieces, ...ring.points.flatMap((a, i) => ring.slack[i] === 0 ? [{ points: [a, ring.points[(i + 1) % ring.points.length]!], grow: 0 }] : [])].every(piece => apart(piece.points, piece.grow + openStroke)))
+        && (ring.closed || !openStroke || openStrokeClear(ring, openStroke))
         && ringClear(ring.points, side => Math.max(0, inset - ring.slack[side]!), Math.sign(ringArea(ring.points))))
     }
     const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? g.points : undefined

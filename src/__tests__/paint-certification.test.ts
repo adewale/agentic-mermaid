@@ -1490,8 +1490,9 @@ test.each([
 
 // A card drawn as one path (a document's wavy foot, a delay's arc, a brace's
 // open curve) painted over an arrowhead. The tip rests on a stroked straight
-// side, or the whole marker stays clear of every curve, and is proved
-// visible; a tip in the fill or past a curve, an open subpath's stroke across
+// side or on a brace's cusp (whose bevelled stroke stops there), or the whole
+// marker stays clear of every curve and a butt end's own half width, and is
+// proved visible; a tip in the fill or past a curve or cusp, an open subpath's stroke across
 // the marker, or ink resting on a side the path never strokes (a subpath's
 // implicit closing edge) is not. `enter` arrows poke 0.2px past their anchor,
 // inside the 0.375px half border of a stroked side.
@@ -1511,6 +1512,10 @@ test.each([
   ['entering an unstroked closing edge', 'M20 20H80V60H20', { x: 2, y: 40 }, { x: 20, y: 40 }, true, false],
   ['between two open braces', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60M55 20C70 20 61 40 70 40C61 40 70 60 55 60', { x: 50, y: 2 }, { x: 50, y: 20 }, false, true],
   ['across an open brace', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 2, y: 40 }, { x: 33, y: 40 }, false, false],
+  ['resting on an open brace\'s cusp', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 2, y: 40 }, { x: 30, y: 40 }, false, true],
+  ['a hair past an open brace\'s cusp', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 2, y: 40 }, { x: 30.05, y: 40 }, false, false],
+  ['beside an open brace\'s butt end', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 45, y: 2 }, { x: 45, y: 19 }, false, true],
+  ['onto an open brace\'s butt end', 'M45 20C30 20 39 40 30 40C39 40 30 60 45 60', { x: 45, y: 2 }, { x: 45, y: 19.7 }, false, false],
 ] as const)('a path card proves a marker %s', (_, d, from, tip, enter, visible) => {
   const marker = tipAnchoredArrow('path-arrow', { width: 8, height: 5 }, 'end', enter ? { fill: '#111' } : { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
   if (enter) marker.ref = { x: 7.8, y: 2.5 }
