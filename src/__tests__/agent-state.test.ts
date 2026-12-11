@@ -683,12 +683,14 @@ describe('state fast-check round-trip property', () => {
       for (const [i, t] of transitions.entries()) lines.push(`  ${t.from} --> ${t.to} : step ${i}`)
       const src = lines.join('\n') + '\n'
       return roundTripsAsState(src, {
-        states: states.map(id => ({ id, label: `${id} label`, children: null })),
+        // `\n` in a label is a line break, so an id `º\n0` labels `º`, `0 label`.
+        states: states.map(id => ({ id, label: `${id.replaceAll('\\n', '\n')} label`, children: null })),
         transitions: transitions.map((t, i) => ({ ...t, label: `step ${i}` })),
       })
       // Reduced counterexamples: ids holding a non-ASCII digit, a combining
-      // mark or a dot fell back to opaque source that no renderer could draw.
-    }), fcParameters({ numRuns: 200, examples: [[{ states: ['一¼'], transitions: [{ from: '[*]', to: '[*]' }] }], [{ states: ['e\u0301'], transitions: [{ from: '[*]', to: 'e\u0301' }] }], [{ states: ['A.A'], transitions: [{ from: '[*]', to: 'A.A' }] }]] }))
+      // mark or a dot fell back to opaque source that no renderer could draw;
+      // an id holding `\n` (AM_FC_SEED=30) keeps the id and breaks its label.
+    }), fcParameters({ numRuns: 200, examples: [[{ states: ['一¼'], transitions: [{ from: '[*]', to: '[*]' }] }], [{ states: ['e\u0301'], transitions: [{ from: '[*]', to: 'e\u0301' }] }], [{ states: ['A.A'], transitions: [{ from: '[*]', to: 'A.A' }] }], [{ states: ['º\\n0'], transitions: [{ from: '[*]', to: '[*]' }] }]] }))
   })
 
   test('generated nested composites (depth ≤ 2) round-trip stably', () => {
