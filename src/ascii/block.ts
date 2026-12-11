@@ -3,7 +3,7 @@ import { parseBlockDiagram } from '../block/parser.ts'
 import { layout as layoutGrid, type Cell } from '../block/grid.ts'
 import type { Block } from '../block/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
-import { TerminalDocument, type TerminalOwner, type TerminalMarker } from './terminal-document.ts'
+import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
@@ -112,18 +112,18 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     const edge = edges.get(route.relation.id)!,
       owner = owners[index]!,
       bus = busOf.get(index)
-    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, edge.pattern === 'dotted')
+    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, terminalEdgeLineStyle(edge.pattern))
     else if (bus.members[0] === index) {
       const members = bus.members.map(member => routes[member]!)
-      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, edge.pattern === 'dotted')
+      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, terminalEdgeLineStyle(edge.pattern))
       paintBoxBusText(doc, members, member => owners[bus.members[member]!]!)
     }
     for (const [end, port, type] of [
       ['start', route.source, edge.arrowTypeStart],
       ['end', route.target, edge.arrowTypeEnd],
     ] as const) {
-      const shape: TerminalMarker['shape'] | undefined = type === 'arrow_point' ? 'arrow' : type === 'arrow_circle' ? 'circle' : type === 'arrow_cross' ? 'cross' : undefined,
-        marker = shape ? { shape, direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii } : undefined
+      const meaning = type === 'arrow_point' ? 'arrow' as const : type === 'arrow_circle' ? 'circle' as const : type === 'arrow_cross' ? 'cross' as const : undefined,
+        marker = meaning ? terminalEdgeMarker(meaning, ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], config.useAscii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
     }

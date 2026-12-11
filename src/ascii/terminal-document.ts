@@ -85,8 +85,23 @@ export interface TerminalStroke {
   style?: TerminalLineStyle
   rounded?: boolean
 }
+/**
+ * The line style of a graph edge's authored pattern (`-->`, `-.->`, `==>`),
+ * read by every family that draws Flowchart-style links: Flowchart, State,
+ * Block and Swimlane draw one pattern one way.
+ */
+export function terminalEdgeLineStyle(pattern: string | undefined): TerminalLineStyle {
+  return pattern === 'thick' ? 'heavy' : pattern === 'dotted' ? 'dashed' : 'solid'
+}
+/**
+ * The marker for a graph edge's authored end (`>`, `o`, `x`), read by every
+ * family that draws Flowchart-style links, so one end reads one way.
+ */
+export function terminalEdgeMarker(end: 'arrow' | 'circle' | 'cross' | undefined, direction: TerminalSide, ascii: boolean): TerminalMarker {
+  return { shape: end === 'circle' ? 'wide-circle' : end === 'cross' ? 'cross' : 'arrow', direction, ascii }
+}
 export interface TerminalMarker {
-  shape: 'arrow' | 'triangle' | 'open-arrow' | 'circle' | 'cross' | 'diamond' | 'wide-circle' | 'lollipop' | 'filled-diamond' | 'hollow-diamond' | 'sequence-cross' | 'half-top' | 'half-bottom' | 'stick-top' | 'stick-bottom' | 'cardinality-one' | 'cardinality-many'
+  shape: 'arrow' | 'open-arrow' | 'circle' | 'cross' | 'wide-circle' | 'lollipop' | 'filled-diamond' | 'hollow-diamond' | 'sequence-cross' | 'half-top' | 'half-bottom' | 'stick-top' | 'stick-bottom' | 'cardinality-one' | 'cardinality-many'
   direction?: TerminalSide
   ascii?: boolean
 }
@@ -469,6 +484,15 @@ function strokeGlyph(stroke: TerminalStroke): string {
   if (mask === 5) return TERMINAL_LINE_GLYPHS[style].unicode.vertical
   return portGlyph.get(mask) ?? '┼'
 }
+/**
+ * The one marker glyph table: one glyph per meaning in each charset. A
+ * filled arrowhead is `►` in every family (never the emoji-prone `▶`).
+ * Deliberate distinctions: a Flowchart-style circle end (`◯`) is wider than
+ * a cardinality or central-connection circle (`○`); a class lollipop is
+ * `O` in ASCII so it is not read as an aggregation's `o`; Sequence's lost
+ * message head and destroyed lifeline share their own `X`. ASCII has one
+ * arrowhead per direction, so filled and open heads coincide there.
+ */
 function markerGlyph(marker: TerminalMarker): string {
   const direction = marker.direction ?? 'R',
     index = ['T', 'R', 'B', 'L'].indexOf(direction)
@@ -487,9 +511,8 @@ function markerGlyph(marker: TerminalMarker): string {
   if (marker.shape === 'cardinality-many') return (marker.ascii ? ['^', '>', 'v', '<'] : ['┴', '╢', '┬', '╟'])[index]!
   if (marker.shape === 'circle') return marker.ascii ? 'o' : '○'
   if (marker.shape === 'cross') return marker.ascii ? 'x' : '✕'
-  if (marker.shape === 'diamond') return marker.ascii ? 'o' : '◆'
   if (marker.ascii) return ['^', '>', 'v', '<'][index]!
-  return (marker.shape === 'open-arrow' ? ['△', '▷', '▽', '◁'] : marker.shape === 'triangle' ? ['▲', '▶', '▼', '◀'] : ['▲', '►', '▼', '◄'])[index]!
+  return (marker.shape === 'open-arrow' ? ['△', '▷', '▽', '◁'] : ['▲', '►', '▼', '◄'])[index]!
 }
 function reflectedMarker(marker: Readonly<TerminalMarker>, horizontal: boolean, vertical: boolean): Readonly<TerminalMarker> {
   let direction = marker.direction ?? 'R',
@@ -1069,7 +1092,7 @@ export class TerminalDocument {
             cell = this.cell(x, y)
           sites.add(`${x},${y}`)
           if (x >= (this.lineWidths?.[y] ?? this.width) || !owns(cell) || cell?.kind !== 'marker' || !cell.marker || cell.marker.shape !== marker.shape || (cell.marker.direction ?? 'R') !== (marker.direction ?? 'R') || !!cell.marker.ascii !== !!marker.ascii || cell.glyph !== markerGlyph(marker)) fail()
-          if (['arrow', 'triangle', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side!]) fail()
+          if (['arrow', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side!]) fail()
         }
       }
     }

@@ -39,7 +39,7 @@ function classSections(cls: ClassNode, width?: number): string[][] {
 
 function classMarker(type: RelationshipType, side: BoxSide, ascii: boolean): TerminalMarker | undefined {
   if (type === 'link-solid' || type === 'link-dashed') return undefined
-  const shape = type === 'inheritance' || type === 'realization' ? 'open-arrow' : type === 'composition' ? 'filled-diamond' : type === 'aggregation' ? 'hollow-diamond' : type === 'lollipop' ? 'lollipop' : 'triangle'
+  const shape = type === 'inheritance' || type === 'realization' ? 'open-arrow' : type === 'composition' ? 'filled-diamond' : type === 'aggregation' ? 'hollow-diamond' : type === 'lollipop' ? 'lollipop' : 'arrow'
   return { shape, direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[side], ascii }
 }
 

@@ -515,7 +515,7 @@ ${handoffs ? 'subgraph Next\nB[Accept]\nend\n' : ''}${loopsFirst ? `${loops}\n${
         expect(edge, label).toBeDefined()
         expect(edge.ports).toHaveLength(2)
         expect(hasOwnedRoute(doc, edge), label).toBe(true)
-        expect(visibleEndpointMarkers(doc, edge).map(marker => marker.shape)).toEqual(['open-arrow'])
+        expect(visibleEndpointMarkers(doc, edge).map(marker => marker.shape)).toEqual(['arrow'])
         expect(result.text.split(label)).toHaveLength(2)
       }
     }
@@ -544,7 +544,7 @@ A --> B : edge`)
 // from the next cell along the message. Glyphs are [unicode, ascii] for a head
 // pointing right and left.
 const SEQUENCE_HEAD_GLYPHS = {
-  filled: { R: ['▶', '>'], L: ['◀', '<'] },
+  filled: { R: ['►', '>'], L: ['◄', '<'] },
   open: { R: ['▷', '>'], L: ['◁', '<'] },
   cross: { R: ['X', 'X'], L: ['X', 'X'] },
   'half-top': { R: ['◜', '/'], L: ['◝', '\\'] },
@@ -824,17 +824,17 @@ const requirementCards = (m: number, n: number) => [...range(m).flatMap(i => [`r
 // relation was checked along the whole shared trunk. Their shared runs are now
 // checked once per owner set and run, each relation through its own cells.
 const busTables: Array<{ name: string; source: string; size?: readonly [number, number]; pair?: (i: number, j: number) => readonly [string, string]; faces?: readonly [string, string]; ends: readonly [readonly TerminalMarker['shape'][], readonly TerminalMarker['shape'][]]; texts?: ReadonlyArray<readonly [string, number, 'all' | 'from' | 'to']>; others?: ReadonlyArray<readonly [string, string]> }> = [
-  { name: 'Class 20 x 20 table of -->', source: bipartiteTable((i, j) => `A${i} --> B${j}`), ends: [[], ['triangle']] },
+  { name: 'Class 20 x 20 table of -->', source: bipartiteTable((i, j) => `A${i} --> B${j}`), ends: [[], ['arrow']] },
   { name: 'Class 20 x 20 table of <|--', source: bipartiteTable((i, j) => `A${i} <|-- B${j}`), ends: [['open-arrow'], []] },
-  { name: 'Class 20 x 20 table of --> sharing a label and cardinalities', source: bipartiteTable((i, j) => `A${i} "one" --> "many" B${j} : uses`), ends: [[], ['triangle']], texts: [['uses', 1, 'all'], ['one', 20, 'from'], ['many', 20, 'to']] },
-  { name: 'Class 20 x 20 table of --> beside relations touching its cards', source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram'], classOthers), ends: [[], ['triangle']], others: [['A0', 'X'], ['Y', 'B0'], ['A1', 'Z'], ['W', 'A2']] },
+  { name: 'Class 20 x 20 table of --> sharing a label and cardinalities', source: bipartiteTable((i, j) => `A${i} "one" --> "many" B${j} : uses`), ends: [[], ['arrow']], texts: [['uses', 1, 'all'], ['one', 20, 'from'], ['many', 20, 'to']] },
+  { name: 'Class 20 x 20 table of --> beside relations touching its cards', source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram'], classOthers), ends: [[], ['arrow']], others: [['A0', 'X'], ['Y', 'B0'], ['A1', 'Z'], ['W', 'A2']] },
   { name: 'ER 20 x 20 table of ||--o{ sharing a label', source: bipartiteTable((i, j) => `A${i} ||--o{ B${j} : has`, ['erDiagram']), faces: ['R', 'L'], ends: [['cardinality-one'], ['cardinality-many', 'circle']], texts: [['has', 1, 'all']] },
   { name: 'Block 20 x 20 grid of labelled links', source: bipartiteTable((i, j) => `a${i} -- "uses" --> b${j}`, ['block', 'columns 20', ...range20.map(i => `a${i}["A ${i}"]`), ...range20.map(i => `b${i}["B ${i}"]`)]), pair: (i, j) => [`a${i}`, `b${j}`], ends: [[], ['arrow']], texts: [['uses', 1, 'all']] },
   { name: 'Requirement 20 x 20 table of satisfies', source: bipartiteTable((i, j) => `b${j} - satisfies -> a${i}`, ['requirementDiagram', ...range20.flatMap(i => [`requirement a${i} {`, `id: A${i}`, '}', `element b${i} {`, 'type: part', '}'])]), pair: (i, j) => [`b${j}`, `a${i}`], ends: [[], ['open-arrow']], texts: [['<<satisfies>>', 1, 'all']] },
   ...([[16, 30], [20, 40]] as const).map(size => ({ name: `Requirement ${size[0]} x ${size[1]} table of satisfies, left to right`, size, source: bipartiteTable((i, j) => `b${j} - satisfies -> a${i}`, ['requirementDiagram', 'direction LR', ...requirementCards(size[0], size[1])], [], size), pair: (i: number, j: number) => [`b${j}`, `a${i}`] as const, faces: ['R', 'L'] as const, ends: [[], ['open-arrow']] as const, texts: [['<<satisfies>>', 1, 'all'] as const] })),
-  { name: 'Class 30 x 30 table of --> sharing a label, left to right', size: [30, 30], source: bipartiteTable((i, j) => `A${i} --> B${j} : uses`, ['classDiagram', 'direction LR'], [], [30, 30]), faces: ['R', 'L'], ends: [[], ['triangle']], texts: [['uses', 1, 'all']] },
-  { name: 'Class 40 x 40 table of -->', size: [40, 40], source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram'], [], [40, 40]), ends: [[], ['triangle']] },
-  { name: 'Class 40 x 40 table of -->, left to right', size: [40, 40], source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram', 'direction LR'], [], [40, 40]), faces: ['R', 'L'], ends: [[], ['triangle']] },
+  { name: 'Class 30 x 30 table of --> sharing a label, left to right', size: [30, 30], source: bipartiteTable((i, j) => `A${i} --> B${j} : uses`, ['classDiagram', 'direction LR'], [], [30, 30]), faces: ['R', 'L'], ends: [[], ['arrow']], texts: [['uses', 1, 'all']] },
+  { name: 'Class 40 x 40 table of -->', size: [40, 40], source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram'], [], [40, 40]), ends: [[], ['arrow']] },
+  { name: 'Class 40 x 40 table of -->, left to right', size: [40, 40], source: bipartiteTable((i, j) => `A${i} --> B${j}`, ['classDiagram', 'direction LR'], [], [40, 40]), faces: ['R', 'L'], ends: [[], ['arrow']] },
 ]
 /** Each edge's own directions in every cell it owns. */
 function ownedEdgeDirections(doc: TerminalDocument): Map<string, Map<string, number>> {

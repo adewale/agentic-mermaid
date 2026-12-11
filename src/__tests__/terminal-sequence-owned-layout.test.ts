@@ -239,18 +239,18 @@ end`)
   // [unicode, ascii] glyphs each message endpoint owns on its lifeline, after
   // the given lines ahead of the `destroy`.
   test.each([
-    ['a filled head into the destroyed receiver', 'A->>C: bye', { end: ['▶', '>'] }, ''],
+    ['a filled head into the destroyed receiver', 'A->>C: bye', { end: ['►', '>'] }, ''],
     ['an async head into the destroyed receiver', 'A-)C: bye', { end: ['▷', '>'] }, ''],
     ['a central head into the destroyed receiver', 'A->>()C: bye', { end: ['○', 'o'] }, ''],
     ['a cross head into the destroyed receiver', 'A-xC: bye', { end: ['X', 'X'] }, ''],
-    ['a bidirectional message from the destroyed sender', 'C<<->>A: bye', { start: ['▶', '>'], end: ['◀', '<'] }, ''],
-    ['a self-message by the destroyed participant', 'C->>C: bye', { end: ['◀', '<'] }, ''],
-    ['a par branch followed by a note', 'par first\nA->>C: bye\nNote over C: after\nand second\nB->>A: other\nend', { end: ['▶', '>'] }, ''],
+    ['a bidirectional message from the destroyed sender', 'C<<->>A: bye', { start: ['►', '>'], end: ['◄', '<'] }, ''],
+    ['a self-message by the destroyed participant', 'C->>C: bye', { end: ['◄', '<'] }, ''],
+    ['a par branch followed by a note', 'par first\nA->>C: bye\nNote over C: after\nand second\nB->>A: other\nend', { end: ['►', '>'] }, ''],
     // Activations still open on the destroyed participant end with its lifeline.
-    ['an activation the destroy message opens', 'A->>+C: bye', { end: ['▶', '>'] }, ''],
-    ['an activation opened before the destroy', 'A->>C: bye', { end: ['▶', '>'] }, 'A->>+C: open\n'],
-    ['nested activations around a destroyed self-message', 'C->>C: bye', { end: ['◀', '<'] }, 'A->>+C: open\nactivate C\n'],
-    ['an activation closed after the destroy', 'A->>C: bye\nA->>B: later\ndeactivate C', { end: ['▶', '>'] }, 'A->>+C: open\n'],
+    ['an activation the destroy message opens', 'A->>+C: bye', { end: ['►', '>'] }, ''],
+    ['an activation opened before the destroy', 'A->>C: bye', { end: ['►', '>'] }, 'A->>+C: open\n'],
+    ['nested activations around a destroyed self-message', 'C->>C: bye', { end: ['◄', '<'] }, 'A->>+C: open\nactivate C\n'],
+    ['an activation closed after the destroy', 'A->>C: bye\nA->>B: later\ndeactivate C', { end: ['►', '>'] }, 'A->>+C: open\n'],
   ] as const)('ends a destroyed lifeline with its own cross below %s', (_name, body, heads, opened) => {
     for (const useAscii of [false, true]) {
       const { doc, region } = render(`${opened}destroy C\n${body}\nB->>A: tail`, useAscii)

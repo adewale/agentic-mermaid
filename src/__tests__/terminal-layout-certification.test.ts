@@ -171,7 +171,7 @@ describe('final terminal cell certification', () => {
     expect(inspect(document)).toMatchObject({ status: 'passed', coverage: { ports: 2, markerContracts: 2 } })
     // Fault injection represents a corrupt final paint adapter after successful allocation.
     document.cell(1, 3)!.glyph = 'x'
-    document.cell(6, 1)!.marker = { shape: 'triangle', direction: 'R' }
+    document.cell(6, 1)!.marker = { shape: 'open-arrow', direction: 'R' }
     const certificate = certifyTerminalLayout(document, document.layoutEvidence().emittedText!, 'none')
     expect(certificate.status).toBe('failed')
     expect(certificate.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['TERMINAL_OUTPUT_CELLS', 'TERMINAL_GRAPHEME_HEAD', 'TERMINAL_GRAPHEME_SPLIT', 'TERMINAL_MARKER_CONTRACT_FAILED']))

@@ -35,7 +35,7 @@ export function renderMindmapTerminal(diagram: MindmapDiagram, config: AsciiConf
       for (const column of rails) doc.stroke(column, row, 5, paint)
       if (side) {
         if (config.useAscii) doc.put(0, row, side, { owner: edge, role: 'line', kind: 'marker' })
-        else doc.marker(0, row, { shape: 'triangle', direction: side }, paint)
+        else doc.marker(0, row, { shape: 'arrow', direction: side }, paint)
       }
       if (!root) {
         if (config.useAscii && last) doc.put(prefixWidth, row, '`', { owner: edge, role: 'line', kind: 'marker' })
@@ -65,10 +65,10 @@ export function renderMindmapTerminal(diagram: MindmapDiagram, config: AsciiConf
       ])
       const paint = { owner: root, role: 'arrow' as const, ascii: config.useAscii }
       const end = 7 + visualWidth(open + icon + line + close)
-      doc.marker(0, row, { shape: 'triangle', direction: 'L', ascii: config.useAscii }, paint)
+      doc.marker(0, row, { shape: 'arrow', direction: 'L', ascii: config.useAscii }, paint)
       doc.stroke(1, row, 10, paint); doc.stroke(2, row, 10, paint)
       doc.stroke(end - 2, row, 10, paint); doc.stroke(end - 1, row, 10, paint)
-      doc.marker(end, row, { shape: 'triangle', direction: 'R', ascii: config.useAscii }, paint)
+      doc.marker(end, row, { shape: 'arrow', direction: 'R', ascii: config.useAscii }, paint)
     })
     left.forEach((child, index) => visit(child, '  ', index === left.length - 1, false, diagram.root.id, [], 'L'))
     right.forEach((child, index) => visit(child, '  ', index === right.length - 1, false, diagram.root.id, [], 'R'))

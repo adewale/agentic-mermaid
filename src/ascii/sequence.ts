@@ -610,7 +610,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
 /** A `()` central connection keeps its head, as the SVG draws it: the circle
  * sits on the lifeline and the head points into it from the next cell. */
 function sequenceMarkers(head: SequenceMessageHead, right: boolean, ascii: boolean, central?: boolean): TerminalMarker[] {
-  const arrow: TerminalMarker[] = head === 'none' ? [] : [{ shape: head === 'filled' ? 'triangle' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }]
+  const arrow: TerminalMarker[] = head === 'none' ? [] : [{ shape: head === 'filled' ? 'arrow' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }]
   return central ? [{ shape: 'circle', ascii }, ...arrow] : arrow
 }
 

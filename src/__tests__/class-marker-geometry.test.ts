@@ -113,7 +113,7 @@ describe('class endpoint marker geometry (#178)', () => {
     expect(relation!.includes('stroke-dasharray="6 4"')).toBe(dashed)
     const shapes: Record<string, TerminalMarker['shape']> = {
       'cls-aggregation': 'hollow-diamond', 'cls-composition': 'filled-diamond',
-      'cls-lollipop': 'lollipop', 'cls-arrow': 'triangle', 'cls-inherit': 'open-arrow',
+      'cls-lollipop': 'lollipop', 'cls-arrow': 'arrow', 'cls-inherit': 'open-arrow',
     }
     for (const useAscii of [false, true]) {
       const terminal = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })

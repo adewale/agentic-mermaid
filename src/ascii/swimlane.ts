@@ -4,7 +4,7 @@ import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
 import { drawNode } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
-import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner } from './terminal-document.ts'
 import { facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { prepareCellText } from './prepared-text.ts'
 import { allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
@@ -274,13 +274,11 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     const edge = parsed.edges[index]!
     if (edge.style === 'invisible') continue
     const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, route: 'connected' }
-    paintBoxRoute(document, route, owner, config.useAscii, edge.style === 'dotted')
+    paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
     for (const end of ['start', 'end'] as const) {
       const enabled = end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd
       const port = end === 'start' ? route.source : route.target
-      const shape = (end === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow'
-      const marker = { shape: shape === 'arrow' ? 'open-arrow' as const : shape,
-        direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii }
+      const marker = terminalEdgeMarker(end === 'start' ? edge.startMarker : edge.endMarker, ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], config.useAscii)
       document.expectMarkers(owner, end, enabled ? [marker] : [])
       if (enabled) document.marker(port.x, port.y, marker, { owner, role: 'arrow' })
     }

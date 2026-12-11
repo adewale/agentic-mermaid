@@ -24,7 +24,7 @@ import { visualWidth } from './width.ts'
 import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
-import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { measuredText, terminalCellConnections, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -331,10 +331,6 @@ export function drawMultiBox(
 
 /** A graph edge's line style: Mermaid's dotted link is the one broken
  * relationship line every family draws alike (TerminalLineStyle `dashed`). */
-function edgeLineStyle(style: AsciiEdgeStyle): TerminalLineStyle {
-  return style === 'thick' ? 'heavy' : style === 'dotted' ? 'dashed' : 'solid'
-}
-
 /**
  * Draw a line between two drawing coordinates using orthogonal Manhattan routing.
  * Returns the list of coordinates that were drawn on.
@@ -356,7 +352,7 @@ export function drawLine(
   const dir = determineDirection(from, to)
   const drawnCoords: DrawingCoord[] = []
 
-  const paint = { ascii: useAscii, style: edgeLineStyle(style) }
+  const paint = { ascii: useAscii, style: terminalEdgeLineStyle(style) }
 
   // Pure vertical directions
   if (dirEquals(dir, Up)) {
@@ -564,7 +560,7 @@ export function drawArrow(
 
   // Allocated ports, not a possibly one-cell first segment, own start attachment.
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
-  if (edge.hasArrowStart) arrowHeadStartCanvas.marker(startPoint.x, startPoint.y, graphMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
+  if (edge.hasArrowStart) arrowHeadStartCanvas.marker(startPoint.x, startPoint.y, terminalEdgeMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
 
   const cornersCanvas = rerouted ? drawDrawingCorners(graph, feasiblePath) : drawCorners(graph, edge.path)
 
@@ -657,12 +653,12 @@ function drawContainerEdge(
     const arrowDir = determineDirection(beforeLast, last)
     if (targetGroup) {
       // Terminal is the container border — draw the arrowhead on it.
-      arrowHeadEndCanvas.marker(last.x, last.y, graphMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
+      arrowHeadEndCanvas.marker(last.x, last.y, terminalEdgeMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     } else {
       // Terminal is a real node — draw the arrowhead one cell before its border
       // (matching standard edges, which use offsetTo=-1).
       const tip = endMarkerOffset(graph, edge.to, edge.endDir) === 0 ? last : stepBack(last, arrowDir)
-      arrowHeadEndCanvas.marker(tip.x, tip.y, graphMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
+      arrowHeadEndCanvas.marker(tip.x, tip.y, terminalEdgeMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     }
   }
 
@@ -672,7 +668,7 @@ function drawContainerEdge(
     const first = poly[0]!
     const second = poly[1]!
     const startDir = determineDirection(second, first)
-    arrowHeadStartCanvas.marker(first.x, first.y, graphMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
+    arrowHeadStartCanvas.marker(first.x, first.y, terminalEdgeMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
   }
 
   const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style)
@@ -924,12 +920,8 @@ function drawOpenFaceStart(graph: AsciiGraph, canvas: Canvas, startDir: Directio
   const outgoing = directionMask(startDir)
   const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[outgoing]
   if (!face || drawnSides(source, graph).includes(face)) return false
-  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: edgeLineStyle(style) })
+  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: terminalEdgeLineStyle(style) })
   return true
-}
-
-function graphMarker(marker: EdgeMarker | undefined, direction: TerminalSide, ascii: boolean): TerminalMarker {
-  return { shape: marker === 'circle' ? 'wide-circle' : marker === 'cross' ? 'cross' : 'arrow', direction, ascii }
 }
 
 function drawEndpointMarker(
@@ -942,7 +934,7 @@ function drawEndpointMarker(
     const canvas = copyCanvas(graph.canvas)
     if (lastLine.length === 0) return canvas
     const lastPos = lastLine[lastLine.length - 1]!
-    canvas.marker(lastPos.x, lastPos.y, graphMarker(marker, terminalSide(fallbackDir) ?? 'B', graph.config.useAscii))
+    canvas.marker(lastPos.x, lastPos.y, terminalEdgeMarker(marker, terminalSide(fallbackDir) ?? 'B', graph.config.useAscii))
     return canvas
   }
 
@@ -1472,10 +1464,10 @@ function recordGraphPorts(graph: AsciiGraph, edge: AsciiEdge, start: DrawingCoor
   const side = (direction: Direction) => dirEquals(direction, Up) ? 'T' as const : dirEquals(direction, Down) ? 'B' as const : dirEquals(direction, Left) ? 'L' as const : 'R' as const
   graph.canvas.port(owner, { nodeId: owner.from!, ...start, side: side(startDir), end: 'start' })
   graph.canvas.port(owner, { nodeId: owner.to!, ...end, side: side(endDir), end: 'end' })
-  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [graphMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [])
+  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [terminalEdgeMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [])
   // Allocated routes use the ordinary exterior marker cell; clipped container
   // routes paint their marker directly on the frame instead.
-  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [graphMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edge.attachToSubgraph || edge.toSubgraph ? (edge.cellRoute ? 1 : 0) : endMarkerOffset(graph, edge.to, endDir))
+  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [terminalEdgeMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edge.attachToSubgraph || edge.toSubgraph ? (edge.cellRoute ? 1 : 0) : endMarkerOffset(graph, edge.to, endDir))
 }
 
 /** Resolve preallocated face slots and complete label rectangles against the

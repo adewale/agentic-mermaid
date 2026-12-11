@@ -912,13 +912,13 @@ export function paintBoxRoute(doc: TerminalDocument, route: BoxRoute, owner: Ter
 }
 
 /** Paint a bus's member routes together; each keeps its own identity. */
-export function paintBoxBus(doc: TerminalDocument, routes: readonly BoxRoute[], owners: readonly TerminalOwner[], ascii: boolean, dashed = false): void {
+export function paintBoxBus(doc: TerminalDocument, routes: readonly BoxRoute[], owners: readonly TerminalOwner[], ascii: boolean, dashed: boolean | TerminalLineStyle = false): void {
   routes.forEach((route, index) => {
     const owner = owners[index]
     if (!allocatedRoutes.has(route)) throw new TypeError('Terminal routes must come from box allocation')
     if (owner?.kind !== 'edge' || owner.id !== route.relation.id || owner.from !== route.relation.from || owner.to !== route.relation.to) throw new TypeError('Terminal route identity must match its allocated endpoints')
   })
-  if (!paintTerminalBus(doc, routes.map((route, index) => ({ route: route.path, owner: owners[index]! })), ascii, dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal bus ${owners[0]?.bundle} conflicts with admitted geometry`)
+  if (!paintTerminalBus(doc, routes.map((route, index) => ({ route: route.path, owner: owners[index]! })), ascii, typeof dashed === 'string' ? dashed : dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal bus ${owners[0]?.bundle} conflicts with admitted geometry`)
 }
 
 /** Paint each text a bus's members share once, owned by each member's own

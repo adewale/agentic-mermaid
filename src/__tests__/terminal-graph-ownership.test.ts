@@ -552,6 +552,38 @@ for (const useAscii of [false, true]) {
   })
 }
 
+// Block and Swimlane links are written in Flowchart's link syntax, so one
+// authored link draws with the same line and end glyphs in all three. (The
+// Block parser keeps no thick pattern, so `==>` is not compared for Block.)
+for (const useAscii of [false, true]) {
+  test(`a link draws the same line and end in Flowchart, Block and Swimlane (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const sources: Record<string, (link: string) => string> = {
+      // Swimlane LR stacks its lanes, so its link runs down, as Flowchart TB.
+      flowchart: link => `flowchart LR\nA ${link} B`,
+      flowchartDown: link => `flowchart TB\nA ${link} B`,
+      block: link => `block-beta\ncolumns 3\nA space B\nA ${link} B`,
+      swimlane: link => `swimlane-beta LR\nsubgraph L1\nA\nend\nsubgraph L2\nB\nend\nA ${link} B`,
+    }
+    const drawn = (source: string) => {
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+      const doc = terminalDocumentOf(result)!, edge = doc.regions().find(region => region.kind === 'edge')!
+      const lines = new Set<string>(), ends = new Set<string>()
+      for (let y = 0; y < doc.height; y++) for (let x = 0; x < doc.width; x++) {
+        const cell = doc.cell(x, y)
+        if (!cell?.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)) continue
+        if (cell.kind === 'marker') ends.add(cell.glyph)
+        else if (cell.kind === 'stroke' && '─━╌┈-=.│┃╎┊|:'.includes(cell.glyph)) lines.add(cell.glyph)
+      }
+      return `${[...lines].sort().join('')} ${[...ends].sort().join('')}`
+    }
+    for (const link of ['-->', '-.->', '==>', '--o', '--x']) for (const family of ['block', 'swimlane']) {
+      if (family === 'block' && link === '==>') continue
+      expect(drawn(sources[family]!(link)), `${family} ${link}`).toBe(drawn(sources[family === 'block' ? 'flowchart' : 'flowchartDown']!(link)))
+    }
+  })
+}
+
 // Each sequence participant type stands for a different icon in the SVG
 // (sequenceIconGlyph), so each has its own terminal card cue; a database
 // participant reuses the flowchart database cue.

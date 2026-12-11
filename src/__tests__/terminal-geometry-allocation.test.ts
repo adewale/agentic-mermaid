@@ -147,7 +147,7 @@ describe('exact physical terminal attachments', () => {
     const marker: TerminalMarker = { shape: 'circle', direction: 'L' }
     const markers = [marker], from = { ...source, markers }
     const route = allocateTerminalRoute(owner.id, from, target, points), doc = new TerminalDocument()
-    marker.shape = 'cross'; markers.push({ shape: 'diamond' })
+    marker.shape = 'cross'; markers.push({ shape: 'filled-diamond' })
     expect(route.source.markers).toEqual([{ shape: 'circle', direction: 'L' }])
     expect(Object.isFrozen(route.source.markers)).toBe(true)
     expect(Object.isFrozen(route.source.markers![0])).toBe(true)
