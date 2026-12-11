@@ -88,12 +88,26 @@ Early --> Inside`)
         lines = text.split('\n'),
         alphaY = lines.findIndex(line => line.includes('Alpha')), betaY = lines.findIndex(line => line.includes('Beta')),
         alphaX = lines[alphaY]!.indexOf('Alpha'), betaX = lines[betaY]!.indexOf('Beta')
-      expect(text).toContain('[actor]')
+      expect(text).toContain('<<actor>>')
       if (direction === 'LR') expect(alphaX).toBeLessThan(betaX)
       else if (direction === 'RL') expect(alphaX).toBeGreaterThan(betaX)
       else if (direction === 'TB') expect(alphaY).toBeLessThan(betaY)
       else expect(alphaY).toBeGreaterThan(betaY)
     }
+  })
+  // A terminal draws an actor as a plain box, so it names the actor's kind
+  // as a renderer-added keyword and its icon before the label, as other
+  // terminal families do; the SVG draws the figure and adds neither.
+  test.each([false, true])('a terminal actor names its kind as a keyword and its icon before its label (ASCII=%p)', useAscii => {
+    const source = 'usecase-beta\nactor A("Alpha")@{ icon: "fa:user" }\nB("Beta")\nA --> B'
+    const rows = renderMermaidASCII(source, { useAscii }).split('\n')
+    const keyword = rows.findIndex(row => row.includes('<<actor>>'))
+    expect(keyword).toBeGreaterThanOrEqual(0)
+    expect(rows[keyword + 1]).toContain('[fa:user] Alpha')
+    expect(rows.join('\n')).not.toContain('[actor]')
+    const svg = renderMermaidSVG(source, { embedFontImport: false })
+    expect(svg).not.toContain('&lt;&lt;actor')
+    expect(svg).not.toContain('[actor]')
   })
   test('source grammar rejects unsupported constructs and clears failed parse state', () => {
     for (const unknown of ['package Foo', 'actor User\nnewpage', 'systemBoundary Store\nA\n', 'actor User@{ unexpected: true }', '"actor"']) {
@@ -268,7 +282,7 @@ Early --> Inside`)
       }
       expect(ports.size).toBe(5)
       const terminal = renderMermaidASCII(source)
-      expect(terminal).toContain('[actor]')
+      expect(terminal).toContain('<<actor>>')
       expect(terminal).toContain('Browse')
     }
   })

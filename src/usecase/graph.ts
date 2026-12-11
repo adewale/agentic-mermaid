@@ -1,6 +1,7 @@
 import { normalizeMarkdownEmphasis } from '../multiline-utils.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
+import type { LabelPunctuation } from '../shared/label-punctuation.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph } from '../types.ts'
 import { Arrow } from './grammar/types.ts'
@@ -17,20 +18,24 @@ const displayed = (value: string, labelType: string = 'text') => labelType === '
 const content = (value: string, labelType: string = 'text', shown = displayed(value, labelType)) => ({ value, prepared: prepareDisplayText(shown, labelType === 'markdown' ? 'formatted' : 'literal') })
 /** The node's text: its stereotype line, then its label (as displayed when
  * `display` is set). */
-export const usecaseNodeLabel = (node: UsecaseNode, display = false) => `${node.stereotype ? `<<${node.stereotype}>>\n` : ''}${display ? displayed(node.label, node.labelType) : node.label}`
+export const usecaseNodeLabel = (node: UsecaseNode, display = false, icon = '') => `${node.stereotype ? `<<${node.stereotype}>>\n` : ''}${icon}${display ? displayed(node.label, node.labelType) : node.label}`
 export function usecaseJsonLabel(node: UsecaseBody['jsonNodes'][number]): string {
   const order = new Map(node.propertyOrder),
     keys = order.get('') ?? Object.keys(node.value)
   return [node.id, ...keys.map(key => `${key}: ${JSON.stringify(node.value[key])}`)].join('\n')
 }
-export function projectUsecaseGraph(body: UsecaseBody, terminal = false): MermaidGraph {
+/** The graph a Use Case diagram lays out as. A terminal, which draws an
+ * actor as a plain box, passes its punctuation: the actor's kind is then a
+ * renderer-added keyword line (`<<actor>>`), and its icon is named before
+ * the label (`[icon] label`), as every terminal family writes them. */
+export function projectUsecaseGraph(body: UsecaseBody, terminal?: LabelPunctuation): MermaidGraph {
   const nodes = new Map<string, MermaidNode>(),
     styles = new Map<string, Record<string, string>>(),
     assignments = new Map<string, string>()
   for (const node of body.nodes) {
-    const prefix = terminal && node.kind === 'actor' ? '[actor] ' : '', suffix = terminal && node.kind === 'actor' && node.icon ? ` [${node.icon}]` : ''
-    const label = `${prefix}${usecaseNodeLabel(node)}${suffix}`
-    nodes.set(node.id, { id: node.id, label, labelContent: content(label, node.labelType, `${prefix}${usecaseNodeLabel(node, true)}${suffix}`), shape: node.kind === 'usecase' && node.shape === 'ellipse' ? 'ellipse' : 'rectangle' })
+    const kind = terminal && node.kind === 'actor' ? `${terminal.keyword('actor')}\n` : '', icon = terminal && node.kind === 'actor' && node.icon ? `[${node.icon}] ` : ''
+    const label = `${kind}${usecaseNodeLabel(node, false, icon)}`
+    nodes.set(node.id, { id: node.id, label, labelContent: content(label, node.labelType, `${kind}${usecaseNodeLabel(node, true, icon)}`), shape: node.kind === 'usecase' && node.shape === 'ellipse' ? 'ellipse' : 'rectangle' })
     styles.set(node.id, checkedAuthoredStyle(styleProps(node.styles), `style ${node.id}`))
     assignments.set(node.id, node.classes.join(' '))
   }
