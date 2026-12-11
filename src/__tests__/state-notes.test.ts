@@ -368,9 +368,35 @@ describe('state notes — beside their own state with a connector, in every dire
   K --> [*]
   note left of R : a somewhat longer note text
   note right of P : mid note`
+  // Two notes want the gap between C and D: one right of C, one left of D.
+  // The gap holds only one of them; the other sits just above or below its
+  // own state, past the transitions along its side.
+  const FACING = `  [*] --> A
+  A --> B
+  A --> C : go
+  C --> D
+  B --> E
+  D --> C
+  E --> [*]
+  note left of D : mid note
+  note right of C : short`
+  // Inside a composite, the first note to land took the seat the second
+  // needed while a seat round its own state was also near.
+  const NESTED_PAIR = `  [*] --> A
+  A --> K
+  state K {
+    [*] --> P
+    P --> Q
+    P --> R
+    P --> P
+    R --> [*]
+  }
+  K --> [*]
+  note left of R : a somewhat longer note text
+  note right of P : a somewhat longer note text`
   const cases = [
     ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
-    ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN], ['siblings', SIBLINGS], ['nested fan', NESTED_FAN]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
+    ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN], ['siblings', SIBLINGS], ['nested fan', NESTED_FAN], ['facing notes', FACING], ['nested pair', NESTED_PAIR]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
   ]
   test.each(cases)('$direction $name', ({ direction, body }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`

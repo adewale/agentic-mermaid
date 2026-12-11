@@ -1882,9 +1882,14 @@ function placeStateNotes(
   const encloses = (outer: Rectangle, inner: Rectangle): boolean =>
     outer.x <= inner.x && outer.y <= inner.y && outer.right >= inner.right && outer.bottom >= inner.bottom
 
+  // Notes land one at a time, each clear of those before it; `unseated`
+  // counts notes no clear seat held and `excess` how far past the note gap
+  // plus UNSEATED_NOTE_SLACK the seated ones sit.
+  const placeInOrder = (order: typeof specs): { placed: PositionedStateNote[]; unseated: number; excess: number } => {
   const placed: PositionedStateNote[] = []
   const roomSlots = new Map<string, number>()
-  for (const spec of specs) {
+  let unseated = 0, excess = 0
+  for (const spec of order) {
     // Anchor box: a leaf node, or the group box for a composite target.
     const node = nodes.find(n => n.id === spec.target)
     const group = node ? undefined : flatGroups.find(g => g.id === spec.target)
@@ -1901,11 +1906,6 @@ function placeStateNotes(
     // nearer its state, never past it.
     const roomId = STATE_NOTE_ROOMS.get(graph)?.get(spec.id), room = roomId === undefined ? undefined : rooms.find(n => n.id === roomId)
     const beyondRoom = (x: number): boolean => room !== undefined && (spec.side === 'right' ? x > room.x : x < room.x)
-    // The notes sharing a room take its slots top to bottom, in order; the
-    // slots of the notes still to come stay free.
-    const slotY = room === undefined ? 0 : room.y + (roomSlots.get(room.id) ?? 0)
-    const laterSlots = room === undefined ? [] : [rectangleFromEdges(room.x, slotY + h + NOTE_CLEARANCE * 2, room.x + room.width, room.y + room.height)].filter(box => box.bottom > box.y)
-    if (room) roomSlots.set(room.id, slotY - room.y + h + NOTE_CLEARANCE * 2)
     // In a left-to-right (or right-to-left) diagram a nested state's note
     // sits inside the frames enclosing the state, clear of their title band,
     // where its room (withStateNoteRooms) is; outside them only when no seat
@@ -1916,6 +1916,21 @@ function placeStateNotes(
     const home = enclosing.reduce<PositionedGroup | undefined>((inner, g) => inner === undefined || g.width * g.height < inner.width * inner.height ? g : inner, undefined)
     const content = home === undefined ? undefined : rectangleFromEdges(home.x, home.y + (home.headerHeight ?? 0), home.x + home.width, home.y + home.height)
     const framed = new Set(enclosing.map(g => g.id))
+    // The notes sharing a room take its slots top to bottom, in order; while
+    // this note's own slot is clear (its box and its connector), the slots of
+    // the notes still to come stay free. A note that cannot take its slot
+    // reserves none for the others.
+    const slotY = room === undefined ? 0 : room.y + (roomSlots.get(room.id) ?? 0)
+    const ownSlot = room === undefined ? undefined : rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
+    const slotBlockers = [...obstacles.filter(o => o.owner !== roomId && !(o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height))]
+    const slotConnector = room === undefined ? [] : stateNoteConnector({ x: room.x, y: slotY, width: w, height: h, side: spec.side }, anchor)
+    const slotCrossable = new Set(obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
+    const slotClear = ownSlot !== undefined && !slotBlockers.some(box => intersects(ownSlot, box)) && slotConnector.slice(1).every((b, i) => {
+      const a = slotConnector[i]!, run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
+      return !slotBlockers.some(box => !slotCrossable.has(box) && intersects(run, box))
+    })
+    const laterSlots = room === undefined || !slotClear ? [] : [rectangleFromEdges(room.x, slotY + h + NOTE_CLEARANCE * 2, room.x + room.width, room.y + room.height)].filter(box => box.bottom > box.y)
+    if (room) roomSlots.set(room.id, slotY - room.y + h + NOTE_CLEARANCE * 2)
     const search = (inFrame: boolean): { best?: { x: number; y: number; cost: number }; pushed: (y: number) => number } => {
     const outside = (x: number, y: number): boolean => inFrame && content !== undefined
       && !(x - NOTE_CLEARANCE >= content.x && y - NOTE_CLEARANCE >= content.y && x + w + NOTE_CLEARANCE <= content.right && y + h + NOTE_CLEARANCE <= content.bottom)
@@ -1952,8 +1967,13 @@ function placeStateNotes(
     // pushed outward, and draws no connector (drawnStateNoteConnector).
     const reach = anchor.height + h + noteGap * 2
     let best: { x: number; y: number; cost: number } | undefined
+    // In a left-to-right (or right-to-left) diagram the seats just above and
+    // just below the state, the first reached from its top or bottom face,
+    // are tried too: between a transition along the state's side and a box
+    // below it they can be the only clear height, narrower than a step.
+    const level = graph.direction === 'LR' || graph.direction === 'RL' ? [anchor.y - h - centredY, anchor.y + anchor.height - centredY] : []
     for (let step = 0; step * NOTE_SEAT_STEP <= reach; step++) {
-      for (const dy of step === 0 ? [0] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) {
+      for (const dy of step === 0 ? [0, ...level] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) {
         const y = centredY + dy
         const x = pushed(y)
         const cost = Math.abs(x - x0) + Math.abs(dy)
@@ -1971,8 +1991,25 @@ function placeStateNotes(
     const inside = content === undefined ? undefined : search(true)
     const { best, pushed } = inside?.best ? inside : search(false)
     const seat = best ?? (room ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
+    if (!best) unseated++
+    else excess += Math.max(0, Math.hypot(Math.max(0, seat.x - anchorBox.right, anchorBox.x - seat.x - w), Math.max(0, seat.y - anchorBox.bottom, anchorBox.y - seat.y - h)) - noteGap - UNSEATED_NOTE_SLACK)
 
     placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: seat.x, y: seat.y, width: w, height: h })
+  }
+  return { placed, unseated, excess }
+  }
+  // In a left-to-right (or right-to-left) diagram two notes can want one
+  // gap, and the first to land can take the seat the other needed while a
+  // seat further round its own state was also near (a note left of D and a
+  // note right of C between C and D). When a note lands unseated or that
+  // far, the notes also land in the opposite order, and the
+  // order leaving fewer unseated notes, then less excess distance, is kept;
+  // the notes keep their authored order.
+  const authored = placeInOrder(specs), { unseated, excess } = authored
+  let placed = authored.placed
+  if ((graph.direction === 'LR' || graph.direction === 'RL') && specs.length > 1 && (unseated > 0 || excess > 0)) {
+    const reversed = placeInOrder(specs.toReversed())
+    if (reversed.unseated < unseated || reversed.unseated === unseated && reversed.excess < excess - 0.5) placed = specs.map(spec => reversed.placed.find(note => note.id === spec.id)!)
   }
 
   // Uniform shift when any note went negative (left-side notes beside the

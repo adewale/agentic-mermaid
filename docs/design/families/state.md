@@ -131,7 +131,14 @@ that same state.
   the fewest unseated notes is kept, and a roomed placement only if it
   certifies (or the one it replaces does not). The placeholders are removed
   before the routes are proven a last time and the notes take their seats,
-  so no output names them.
+  so no output names them. Notes sharing a room take its slots top to
+  bottom; a note that cannot take its own slot (a route or its connector
+  crosses it) reserves none for the others. Each note also tries the seats
+  just above and just below its state, and when a note lands unseated or
+  farther than 40px the notes land again in the opposite order, keeping the
+  order that seats more of them nearer. Where no seat within 40px has a box
+  and connector clear of states, routes and other notes (a fan filling the
+  side, a gap narrower than the note), the note takes the nearest clear seat.
 
 ## Self-loop arcs (state AND flowchart; plan §State 6)
 
