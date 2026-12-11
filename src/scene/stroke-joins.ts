@@ -68,3 +68,25 @@ export function joinCoverRatio(join: string | undefined, limit: number, sine: nu
   if (model.cover === 'miter' && limit >= 1 && Number.isFinite(limit) && sine * limit >= 1 + 1e-9) return 1
   return Math.min(1, sine)
 }
+
+/** Below this length (user units) a segment may be stroked or skipped.
+ * Skia's stroker (Chromium; tiny-skia in resvg) skips a segment shorter than
+ * 1/16384 of a device pixel and joins its neighbours, so whether a segment
+ * this short is drawn depends on the device scale (down to 1/16 here). A
+ * zero-length one is always skipped. */
+export const SKIPPABLE_SEGMENT = 1e-3
+
+/** A polygon or polyline's vertices as the renderers stroke them: exact
+ * repeats dropped, a closed ring's closing repeat included, so each vertex
+ * joins its real neighbours. `uncertain[i]` says a segment at vertex `i` is
+ * shorter than SKIPPABLE_SEGMENT: its join there may be either, so a proof
+ * gives it neither a miter's exact reach nor any cover. */
+export function strokeRing<P extends { x: number; y: number }>(points: readonly P[], closed: boolean): { points: P[]; uncertain: boolean[] } {
+  const kept: P[] = []
+  for (const p of points) if (!kept.length || p.x !== kept.at(-1)!.x || p.y !== kept.at(-1)!.y) kept.push(p)
+  if (closed) while (kept.length > 1 && kept.at(-1)!.x === kept[0]!.x && kept.at(-1)!.y === kept[0]!.y) kept.pop()
+  const n = kept.length
+  const short = (a: P, b: P) => Math.hypot(b.x - a.x, b.y - a.y) <= SKIPPABLE_SEGMENT
+  const uncertain = kept.map((v, i) => (closed || i > 0) && n > 1 && short(kept[(i + n - 1) % n]!, v) || (closed || i < n - 1) && n > 1 && short(v, kept[(i + 1) % n]!))
+  return { points: kept, uncertain }
+}

@@ -11,7 +11,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
-import { joinCoverRatio, joinMayMiter, joinReachRatio, strokeJoinModel } from './stroke-joins.ts'
+import { joinCoverRatio, joinMayMiter, joinReachRatio, SKIPPABLE_SEGMENT, strokeJoinModel, strokeRing } from './stroke-joins.ts'
 export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -137,7 +137,8 @@ function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width
     if (closed || !(half > 0) || !(cap <= extent)) return extent
     if (i === 0 || i === points.length - 1) return cap
     const a = points[i - 1]!, b = points[i + 1]!, u = Math.hypot(a.x - v.x, a.y - v.y), w = Math.hypot(b.x - v.x, b.y - v.y)
-    if (!(u > 0) || !(w > 0)) return extent
+    // Beside a segment the renderers may skip, the join may be either.
+    if (!(u > SKIPPABLE_SEGMENT) || !(w > SKIPPABLE_SEGMENT)) return extent
     // The miter ratio is 1 / sin(theta / 2) for the angle theta between the
     // two segments at the vertex; sin(theta / 2) = sqrt((1 - cos theta) / 2).
     // A dash may end at the bend, so its cap reaches as far as an end's.
@@ -250,8 +251,12 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
       })
       continue
     }
-    if (g.kind === 'polygon' && miter && half > 0) {
-      const regions = polygonInkPieces(g.points, half, Number(paint.strokeMiterlimit ?? 4))
+    // The exact miter pieces read the ring the renderers stroke (repeats
+    // skipped); beside a segment they may or may not skip, the hull grown by
+    // the whole extent holds either join.
+    const ring = g.kind === 'polygon' ? strokeRing(g.points, true) : undefined
+    if (ring && miter && half > 0 && !ring.uncertain.some(Boolean)) {
+      const regions = polygonInkPieces(ring.points, half, Number(paint.strokeMiterlimit ?? 4))
       if (!regions) return undefined
       for (const piece of regions) if (!pushHullInk(out, piece, tx, ty, 0)) return undefined
       continue
@@ -982,6 +987,9 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const n = points.length
       const cover = points.map((v, corner) => {
         if (!joins?.at(corner)) return 1
+        // Beside a side the renderers may skip, the join may be either.
+        if (Math.hypot(v.x - points[(corner + n - 1) % n]!.x, v.y - points[(corner + n - 1) % n]!.y) <= SKIPPABLE_SEGMENT
+          || Math.hypot(v.x - points[(corner + 1) % n]!.x, v.y - points[(corner + 1) % n]!.y) <= SKIPPABLE_SEGMENT) return 0
         const a = points[(corner + n - 1) % n]!, b = points[(corner + 1) % n]!
         if (!(direction * cross(a, v, b) < 0)) return 1
         const cosine = ((v.x - a.x) * (b.x - v.x) + (v.y - a.y) * (b.y - v.y)) / (Math.hypot(v.x - a.x, v.y - a.y) * Math.hypot(b.x - v.x, b.y - v.y))
@@ -1082,8 +1090,10 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const join = paint.strokeLinejoin ?? 'miter', limit = Number(paint.strokeMiterlimit ?? 4)
       const ends = (element: PathElement) => {
         const list = element.points, first = list[0]!, last = list.at(-1)!
+        // A tangent shorter than the renderers may skip has no known direction.
         const after = list.find(p => p.x !== first.x || p.y !== first.y), before = list.findLast(p => p.x !== last.x || p.y !== last.y)
-        return { start: after && { x: after.x - first.x, y: after.y - first.y }, end: before && { x: last.x - before.x, y: last.y - before.y } }
+        const known = (p: ScenePoint | undefined, q: ScenePoint) => p && Math.hypot(p.x - q.x, p.y - q.y) > SKIPPABLE_SEGMENT
+        return { start: known(after, first) ? { x: after!.x - first.x, y: after!.y - first.y } : undefined, end: known(before, last) ? { x: last.x - before!.x, y: last.y - before!.y } : undefined }
       }
       // How far the join at ring point `index` reaches from it.
       const reach = (index: number): number => {
@@ -1179,7 +1189,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
           return ring.closed ? [side === 0 ? cut : 0, side === last ? cut : 0] : [side === 0 ? cut : 0, side === last - 1 ? cut : 0]
         }, { paint, at: corner => ring.joined || corner !== 0 && (ring.closed || corner !== ring.points.length - 1) }))
     }
-    const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? g.points : undefined
+    // A polygon as the renderers stroke it: repeated vertices skipped.
+    const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? strokeRing(g.points, true).points : undefined
     if (!points || points.length < 3 || points.length > 64) return false
     const direction = Math.sign(ringArea(points))
     if (!direction) return false
@@ -1582,7 +1593,9 @@ function measuredMarkerPaintPieces(source: MarkerPieceSource, work: () => boolea
       dot = (ax / an) * (bx / bn) + (ay / an) * (by / bn)
     // Miter ratio squared is2/(1+dot). Keep it strictly below limit4,
     // rejecting the numerically ambiguous cutoff rather than beveling ink.
-    if (!(an > 0) || !(bn > 0) || !Number.isFinite(dot) || dot <= -0.875 + 128 * Number.EPSILON) return undefined
+    // A side short enough that a renderer may skip it (in marker units, which
+    // a marker may scale down) could join its neighbours past both joins.
+    if (!(an > 16 * SKIPPABLE_SEGMENT) || !(bn > 16 * SKIPPABLE_SEGMENT) || !Number.isFinite(dot) || dot <= -0.875 + 128 * Number.EPSILON) return undefined
   }
   const stopped = {}
   let pieces: readonly MarkerPaintPiece[]

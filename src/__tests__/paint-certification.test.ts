@@ -1325,6 +1325,9 @@ test.each([
   ['a square-capped end beside a card', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 50, y: 78 }], { strokeLinecap: 'square' }, { x: 2, y: 40, width: 6.4, height: 20 }, 'passed'],
   ['an acute miter bend whose tip reaches the card', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 26.67, y: 68.84 }], {}, { x: 52.5, y: 40, width: 10, height: 9.5 }, 'unverified'],
   ['the same acute bend with a bevel join', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 26.67, y: 68.84 }], { strokeLinejoin: 'bevel' }, { x: 52.5, y: 40, width: 10, height: 9.5 }, 'passed'],
+  // A 0.0006px segment after the bend: a renderer may skip it and draw the
+  // acute miter, so the two blunt joins it would make prove nothing.
+  ['the same acute bend beside a near repeat', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 50.0004, y: 50.0004 }, { x: 26.67, y: 68.84 }], {}, { x: 52.5, y: 40, width: 10, height: 9.5 }, 'unverified'],
 ] as const)('a straight multi-segment shaft proves %s from its joins and caps', (_name, points, paint, rect, status) => {
   const edge = marks.connector({ id: 'bent', role: 'edge', lineStyle: 'solid', geometry: { kind: 'polyline', points: [...points] }, paint: { stroke: '#111', strokeWidth: '2', ...paint }, endpoints: { from: 'A', to: 'B' } })
   const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', ...rect }, paint: { fill: '#fff' } })
@@ -1336,13 +1339,20 @@ test.each([
 // limit 4, the miter tip of a width-4 stroke reaches y=3.04 and paints over
 // the curve (y 5.5 to 6.5) in every renderer. `arcs` is drawn as a miter by
 // resvg and computed to `miter` by the browsers; `miter-clip` within its
-// limit draws the same tip. A round join reaches only y=8.
+// limit draws the same tip. A round join reaches only y=8. A repeated vertex,
+// or a ring closed by repeating its first point, is a zero-length side the
+// renderers skip: the corner keeps its full miter. A side short enough that
+// a renderer may skip it leaves either join possible.
 const diamond = [{ x: 50, y: 10 }, { x: 56, y: 30 }, { x: 50, y: 50 }, { x: 44, y: 30 }]
 test.each([
   ['a miter', 'miter', diamond, 'unverified'],
   ['an arcs join', 'arcs', diamond, 'unverified'],
   ['a miter-clip join', 'miter-clip', diamond, 'unverified'],
   ['a round join', 'round', diamond, 'passed'],
+  ['a miter at a repeated vertex', 'miter', [diamond[0]!, ...diamond], 'unverified'],
+  ['a miter at a closing repeat', 'miter', [...diamond, diamond[0]!], 'unverified'],
+  ['a miter beside a near repeat', 'miter', [{ x: 50, y: 10.00001 }, ...diamond], 'unverified'],
+  ['a round join at a closing repeat', 'round', [...diamond, diamond[0]!], 'passed'],
 ] as const)('a curve above a diamond card\'s corner under %s is proved clear only past the join\'s reach', (_name, strokeLinejoin, points, status) => {
   const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'polygon', points: [...points] }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '4', strokeLinejoin } })
   const route = marks.connector({ id: 'route', role: 'edge', lineStyle: 'solid', paint: { stroke: '#111', strokeWidth: '1' }, endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'path', d: 'M0 6 C33 6 66 6 100 6', points: [{ x: 0, y: 6 }, { x: 100, y: 6 }] } })
