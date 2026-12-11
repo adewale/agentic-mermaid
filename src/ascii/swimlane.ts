@@ -2,7 +2,7 @@ import type { AsciiContext } from '../agent/families.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
-import { drawNode } from './draw.ts'
+import { drawNode, joinUnmarkedEnds } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -271,6 +271,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     paintTerminalFrame(document, box, owner, config.useAscii)
     paintContainerTitle(document, 'lane', box, box.lines, owner)
   }
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = parsed.edges[index]!
     if (edge.style === 'invisible') continue
@@ -282,6 +283,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       const marker = terminalEdgeMarker(end === 'start' ? edge.startMarker : edge.endMarker, oppositeTerminalSide(port.side), config.useAscii)
       document.expectMarkers(owner, end, enabled ? [marker] : [])
       if (enabled) document.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+      else joins.push({ owner, port })
     }
     paintBoxText(document, route.label, owner)
   }
@@ -294,6 +296,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     document.region({ id: box.id, kind: 'node', parent: { id: box.parent!, kind: 'subgraph' } }, box)
     document.overlay(drawing, box.x, box.y)
   }
+  joinUnmarkedEnds(document, joins, config.useAscii)
   if (maxWidth && document.width > maxWidth) throw new AsciiWidthError(maxWidth, document.width, 'swimlane', 'MINIMUM_GEOMETRY')
   const diagramTitle = frontmatterTitle(context.source.frontmatter)
   if (diagramTitle) {

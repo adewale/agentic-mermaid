@@ -1,3 +1,4 @@
+import { joinUnmarkedEnds } from './draw.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { paintContainerTitle } from './container-title.ts'
 import type { C4Body } from '../c4/types.ts'
@@ -107,6 +108,7 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
   }
   const relationships = new Map<string, typeof body.relationships[number]>()
   for (const item of body.relationships) if (!relationships.has(item.id)) relationships.set(item.id, item)
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const route of routes) {
     const item = relationships.get(route.relation.id)!, edgeOwner = doc.element({ id: item.id, kind: 'edge', from: item.source, to: item.target, sourceLine: c4SourceLine(body, item.statementId) })
     if (item.style.lineStyle === 'dotted') { if (!paintTerminalRoute(doc, route.path, edgeOwner, ascii, 'dotted')) throw new Error(`Allocated C4 route ${item.id} conflicts with admitted geometry`) }
@@ -115,6 +117,7 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
       const marker: TerminalMarker | undefined = enabled ? { shape: 'arrow', direction: ({ T: 'B', R: 'L', B: 'T', L: 'R' } as const)[port.side], ascii } : undefined
       doc.expectMarkers(edgeOwner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner: edgeOwner, role: 'arrow', color: color(item.style.lineColor) })
+      else joins.push({ owner: edgeOwner, port })
     }
     paintBoxText(doc, route.label, edgeOwner)
     const routeCells: Array<{ readonly x: number; readonly y: number }> = [...route.path.points, route.source, route.target]
@@ -142,6 +145,7 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
     }
     header(item.id, itemOwner, y); styleFrame(item, itemOwner)
   }
+  joinUnmarkedEnds(doc, joins, ascii)
   observeWork('terminal-c4-style', styledCells)
   if (titleBlock) doc.textBlock(5, 1, measuredText(titleBlock.lines), { owner: { id: allocateGeneratedId(identities.generated, 'c4:title', ['c4', 'title']), kind: 'label' }, role: 'text' })
   for (const field of ['diagramMarginX', 'diagramMarginY', 'c4ShapeMargin', 'c4ShapePadding', 'width', 'height', 'boxMargin', 'nextLinePaddingX', 'wrapPadding', 'maxWidth']) if (c4Config[field] !== undefined) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `c4.config.${field}`, message: `C4 ${field} is a pixel dimension; terminal layout independently allocates measured character cells.` })

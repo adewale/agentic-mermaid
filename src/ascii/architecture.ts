@@ -20,6 +20,7 @@ import type {
 import type { AsciiConfig, AsciiTheme, ColorMode, Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { mkCanvas } from './canvas.ts'
+import { joinUnmarkedEnds } from './draw.ts'
 import { type TerminalOwner } from './terminal-document.ts'
 import { wrapText } from './wrap.ts'
 import { DEFAULT_ASCII_THEME } from './ansi.ts'
@@ -297,6 +298,7 @@ export function renderArchitectureTerminal(
   const connections = new Map<string, Set<Cardinal>>()
   const markerCells: Array<{ point: GridCoord; side: ArchitectureEndpoint['side']; owner: TerminalOwner }> = []
   const edgePaths: Array<{ edge: ArchitectureEdge; points: GridCoord[]; owner: TerminalOwner }> = []
+  const joins: Array<{ owner: TerminalOwner; port: GridCoord & { side: ArchitectureEndpoint['side'] } }> = []
   const connectionOwners = new Map<string, Map<string, { owner: TerminalOwner; dirs: Set<Cardinal> }>>()
   // Reserve every occurrence before routing: a later endpoint marker must not
   // overwrite an earlier shaft that happened to cross its allocated cell.
@@ -362,7 +364,9 @@ export function renderArchitectureTerminal(
     addDirection(start, towardBox[edge.source.side]); addDirection(end, towardBox[edge.target.side])
     for (let index = 1; index < path.length; index++) addConnection(path[index - 1]!, path[index]!)
     if (edge.hasArrowStart) markerCells.push({ point: start, side: edge.source.side, owner })
+    else joins.push({ owner, port: { ...start, side: edge.source.side } })
     if (edge.hasArrowEnd) markerCells.push({ point: end, side: edge.target.side, owner })
+    else joins.push({ owner, port: { ...end, side: edge.target.side } })
   }
 
   for (const key of connections.keys()) {
@@ -412,6 +416,7 @@ export function renderArchitectureTerminal(
     canvas.region(activeOwner, { x: junction.x, y: junction.y, width: junction.width, height: junction.height })
     drawFramedBox(junction, false)
   }
+  joinUnmarkedEnds(canvas, joins, config.useAscii)
 
   for (const { owner, edge } of unrouted) {
     const summary = `${edge.source.id}${edge.source.boundary === 'group' ? '{group}' : ''}:${edge.source.side} ${edge.hasArrowStart ? '<' : ''}--${edge.hasArrowEnd ? '>' : ''} ${edge.target.side}:${edge.target.id}${edge.target.boundary === 'group' ? '{group}' : ''}${edge.label ? ` : ${oneRowDisplayText(edge.label)}` : ''}`

@@ -78,6 +78,19 @@ symbols and string adapters. Numeric bars carry half-cell coverage independently
 of stroke topology. An opaque bar covers a line while retaining the occluded
 relationship separately; hidden lines never become visible bar ownership.
 
+Every family that routes an edge to a box follows one junction rule, owned by
+`paintFaceJunction` in `src/ascii/draw.ts` (the graph painter and, through
+`joinUnmarkedEnds`, the class-like box routes and Architecture). In Unicode, an
+edge end with no marker that lands on a border its node draws turns that border
+cell into the junction facing the edge, at source and target alike. A marked end
+keeps its marker `markerOffset` cells off the face and leaves the border
+untouched. A face the node does not draw (a text shape, an open side) keeps the
+route's plain line, and ASCII draws no junction. The junction is the union of
+the border's ports and the edge's, so stroke lowering picks its form: a double
+border keeps a double tee, a dashed or dotted border takes the solid tee as every
+corner and junction of a broken line does, and a port on a compartment divider
+row becomes `┼`. Note connectors are anchors, not edges, and stay unjoined.
+
 Family layouts keep their own constraints. Class and ER share card-face demand,
 port allocation, immutable allocated label rectangles and the existing bounded
 A* search. A validated route binds endpoint identities, allocated face ports

@@ -300,10 +300,13 @@ read **Breaking changes** before upgrading.
 
 - Paint certification proves an arrowhead resting on a brace's point, and no
   longer over-claims stroke cover at a bevelled reflex corner.
-- Terminal (Unicode): in Flowchart, State, Use Case and Event Modeling, an
-  edge end without a marker now joins its node's border with a junction at the
-  target as well as at the source (`│ A ├─────┤ B │`); ends with markers keep
-  a plain border, and ASCII output is unchanged.
+- Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
+  State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
+  Requirement and Architecture), an edge end without a marker now joins its
+  node's border with a junction at the source and the target alike
+  (`│ A ├─────┤ B │`). Ends with markers keep a plain border, a dashed border
+  takes the solid tee, a port on a class or requirement divider row becomes
+  `┼`, and ASCII output is unchanged.
 - Terminal: a marker at the start of an edge now stands one cell outside its
   node's border, exactly like the end marker (and on the face of an open text
   or brace node); the border under it stays plain. Bidirectional, circle and

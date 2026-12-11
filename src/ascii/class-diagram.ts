@@ -1,3 +1,4 @@
+import { joinUnmarkedEnds } from './draw.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { classRoutesDecision, classLinkFooterText, namespaceHeaderLabel } from './class-route-contract.ts'
 // Class layout keeps integer cards, endpoint demand and label rectangles
@@ -519,6 +520,9 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   }
   const cardinality = (edge: TerminalOwner, end: 'from' | 'to'): TerminalOwner => ({ id: generated(`${edge.id}:${end}-cardinality`), kind: 'label', parent: { id: edge.id, kind: 'edge' } })
   const paintedBuses = new Set<string>()
+  // Unmarked relationship ends join their cards' borders once the cards are
+  // painted; a note's connector is its note's anchor and stays unjoined.
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const route of routes) {
     const rel = relationshipById.get(route.relation.id)
     // Every allocated route without a relationship is a note's connector.
@@ -548,6 +552,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       const marker = enabled ? classMarker(type, port.side, ascii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+      else joins.push({ owner, port })
     }
     // A bus member's texts were painted once, with its bus.
     paintBoxText(doc, bus ? undefined : route.label, owner)
@@ -594,6 +599,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     const owner = doc.element({ id: box.id, kind: 'node', annotationTarget: box.targetId === undefined ? undefined : { id: box.targetId, kind: 'node' } })
     paintTerminalNote(doc, box, box.lines, owner, ascii)
   }
+  joinUnmarkedEnds(doc, joins, ascii)
   for (const cls of diagram.classes) if (cls.href) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, cls.href), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
   if (diagram.title) {
     const lines = wrapText(displayText(normalizeBrTags(diagram.title)), targetWidth),

@@ -2,6 +2,7 @@ import { blockDisplayText } from '../block/text.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { layout as layoutGrid, type Cell } from '../block/grid.ts'
 import type { Block } from '../block/types.ts'
+import { joinUnmarkedEnds } from './draw.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -109,6 +110,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     const edge = edges.get(route.relation.id)!, bus = busOf.get(index)
     return doc.element({ id: edge.id, kind: 'edge', from: edge.start!, to: edge.end!, ...(bus ? { route: 'connected' as const, bundle: bus.id } : {}) })
   })
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = edges.get(route.relation.id)!,
       owner = owners[index]!,
@@ -127,6 +129,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
         marker = meaning ? terminalEdgeMarker(meaning, oppositeTerminalSide(port.side), config.useAscii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+      else joins.push({ owner, port })
     }
     if (!bus) paintBoxText(doc, route.label, owner)
   }
@@ -144,6 +147,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
       doc.text(box.x + 1, box.y + box.height - 2, (box.block.directions ?? []).join(','), { owner, role: 'text' })
     }
   }
+  joinUnmarkedEnds(doc, joins, config.useAscii)
   const title = frontmatterTitle(frontmatter) ?? config.title
   if (title) {
     const rows = wrapText(displayText(title), width),

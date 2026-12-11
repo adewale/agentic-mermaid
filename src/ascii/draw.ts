@@ -874,13 +874,45 @@ function drawDrawingCorners(graph: AsciiGraph, poly: DrawingCoord[]): Canvas {
 }
 
 /**
- * Where an edge end meets its node's face. One rule for both ends: an
- * unmarked end joins its node's border with a junction; a marked end stands
- * outside a plain border (markerOffset); ASCII draws no junction and keeps the
- * border glyph. State pseudo-states, which have their own borders, are
- * skipped by the callers. A face the node draws no stroke on (an open brace
- * side, a text block, a rectangle's omitted border) has nothing to join, so
- * the edge's cell there is the route's own plain line in both modes.
+ * The junction rule, one for every terminal family that routes an edge to a
+ * box. In Unicode, an edge end with no marker that lands on a border its node
+ * draws turns that border cell into the junction facing the edge; a marked
+ * end keeps its marker markerOffset cells off the face and the border
+ * untouched; a face the node does not draw (an open brace side, a text block,
+ * an omitted `borders:` side) keeps the route's plain line; ASCII draws no
+ * junction and keeps the border glyph. The junction is the union of the
+ * border's ports and the edge's, so strokeGlyph decides its form: a double
+ * rule stays double (`╟`), a broken (dashed or dotted) border takes the solid
+ * tee as every junction and corner of a broken line does (the table has no
+ * broken tee), and where a compartment divider already meets the border the
+ * union is `┼`, the divider, border and edge all meeting there.
+ */
+export function paintFaceJunction(canvas: Canvas, x: number, y: number, outward: number, paint: { owner?: TerminalOwner; style?: TerminalLineStyle } = {}): void {
+  canvas.stroke(x, y, outward | ((outward & 5) ? 10 : 5), paint)
+}
+
+/**
+ * paintFaceJunction for families that route to boxes (class-like box routes,
+ * Architecture): each listed end is unmarked and its port is the cell just
+ * outside the face. A border cell that the node does not draw, or that runs
+ * no stroke across the face (a lollipop, a junction dot), is left alone.
+ * Call it after the cards are painted.
+ */
+export function joinUnmarkedEnds(doc: Canvas, ends: readonly { owner: TerminalOwner; port: { x: number; y: number; side: TerminalSide } }[], ascii: boolean): void {
+  if (ascii) return
+  for (const { owner, port } of ends) {
+    const outward = ({ T: 1, R: 2, B: 4, L: 8 } as const)[port.side], across = (outward & 5) ? 10 : 5
+    const x = port.x - (port.side === 'R' ? 1 : port.side === 'L' ? -1 : 0), y = port.y - (port.side === 'B' ? 1 : port.side === 'T' ? -1 : 0)
+    const cell = doc.cell(x, y)
+    if (cell?.kind !== 'stroke' || !cell.stroke || (cell.stroke.mask & across) !== across || !cell.owners.some(element => element.kind !== 'edge')) continue
+    paintFaceJunction(doc, x, y, outward, { owner: doc.element(owner), style: cell.stroke.style })
+  }
+}
+
+/**
+ * Where a graph edge end meets its node's face (paintFaceJunction's rule).
+ * State pseudo-states, which have their own borders, are skipped by the
+ * callers. An undrawn face gets the route's own plain line in both modes.
  */
 function drawFaceJunction(
   graph: AsciiGraph,
@@ -897,7 +929,7 @@ function drawFaceJunction(
 
   // A stack's doubled right side stays double where the edge leaves it.
   const doubled = outgoing === 2 && node !== undefined && terminalShapeCue(node.shape, node.semanticShape).stacked
-  canvas.stroke(facePoint.x, facePoint.y, outgoing | ((outgoing & 5) ? 10 : 5), doubled ? { style: 'double' } : {})
+  paintFaceJunction(canvas, facePoint.x, facePoint.y, outgoing, doubled ? { style: 'double' } : {})
 
   return canvas
 }

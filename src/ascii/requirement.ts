@@ -2,7 +2,7 @@ import { parseRequirementDiagram } from '../requirement/parser.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { TerminalDocument, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
-import { drawMultiBox } from './draw.ts'
+import { drawMultiBox, joinUnmarkedEnds } from './draw.ts'
 import { visualWidth } from './width.ts'
 import { terminalKeyword, wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
@@ -138,6 +138,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     const edge = byId.get(route.relation.id)!, bus = busOf.get(index)
     return doc.element({ id: edge.id, kind: 'edge', from: edge.src, to: edge.dst, ...(bus ? { route: 'connected' as const, bundle: bus.id } : {}) })
   })
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = byId.get(route.relation.id)!,
       owner = owners[index]!,
@@ -153,6 +154,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
       marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: oppositeTerminalSide(port.side), ascii: config.useAscii }
     doc.expectMarkers(owner, end, [marker])
     doc.expectMarkers(owner, end === 'start' ? 'end' : 'start', [])
+    joins.push({ owner, port: end === 'start' ? route.target : route.source })
     doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
     if (!bus) paintBoxText(doc, route.label, owner)
   }
@@ -162,6 +164,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     const card = drawMultiBox(box.sections, config.useAscii, 1, { width: box.width, height: box.height })
     doc.scope(owner, () => doc.overlay(card, box.x, box.y))
   }
+  joinUnmarkedEnds(doc, joins, config.useAscii)
   const title = frontmatterTitle(frontmatter) ?? config.title
   if (title) {
     const rows = wrapText(displayText(title), width),

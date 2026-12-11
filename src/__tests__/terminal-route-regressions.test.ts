@@ -428,6 +428,46 @@ test.each((['LR', 'TD'] as const).flatMap(direction => ([['---', false, false], 
   expect(border('B', -1), lines.join('\n')).toBe(endMarked ? plain : joinedB)
 })
 
+// The same junction rule in every family that routes an edge to a box: the
+// border cell at each end of the first edge, as [start, end] in Unicode and ASCII.
+test.each([
+  ['State', 'stateDiagram-v2\n  A --> B', ['┬', '─'], ['-', '-']],
+  ['Use Case', 'usecase-beta\ndirection LR\nactor C\nC --- Login', ['├', '┤'], ['|', '|']],
+  ['Event Modeling', 'eventmodeling\ntf 01 ui Screen\ntf 02 cmd Submit', ['├', '│'], ['|', '|']],
+  ['Agentflow', 'agentflow-beta LR\na[A] --- b[B]', ['├', '┤'], ['|', '|']],
+  ['Swimlane', 'swimlane-beta LR\nsubgraph a[Lane A]\n  x[X]\nend\nsubgraph b[Lane B]\n  y[Y]\nend\nx --- y', ['┬', '┴'], ['-', '-']],
+  ['Class', 'classDiagram\n  A -- B', ['┬', '┴'], ['-', '-']],
+  ['ER', 'erDiagram\n  A ||--o{ B : has', ['│', '│'], ['|', '|']],
+  ['Block', 'block-beta\n  A space B\n  A --- B', ['├', '┤'], ['|', '|']],
+  ['Block marked', 'block-beta\n  A space B\n  A --> B', ['├', '│'], ['|', '|']],
+  ['C4', 'C4Context\n  System(a, "A")\n  System(b, "B")\n  Rel(a, b, "uses")', ['├', '│'], ['|', '|']],
+  ['Requirement', 'requirementDiagram\n  requirement r {\n    id: 1\n  }\n  element e {\n    type: sim\n  }\n  e - satisfies -> r', ['┬', '─'], ['-', '-']],
+  ['Architecture', 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R -- L:b', ['├', '┤'], ['|', '|']],
+  ['Architecture marked', 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b', ['├', '│'], ['|', '|']],
+  // A broken (dashed) border takes the solid tee, as every junction and corner of a broken line does.
+  ['C4 dashed border', 'C4Context\n  System_Ext(b, "B")\n  System(a, "A")\n  Rel(b, a, "uses")', ['├', '│'], [':', '|']],
+  // A port on a compartment divider row: divider, border and edge all meet there; the marked end keeps the divider's tee.
+  ['Class divider row', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard {\n    -id : int\n  }\n  Student "1" --o "1" IdCard : carries', ['┼', '┤'], ['+', '+']],
+  // A face the node does not draw keeps the route\'s plain line.
+  ['Flowchart undrawn face', 'flowchart LR\n  A@{ shape: text, label: "Note" } --- B', ['─', '┤'], ['-', '|']],
+] as const)('%s: each end draws the junction rule on its border', (_family, source, unicode, ascii) => {
+  for (const useAscii of [false, true]) {
+    const { output, doc } = render(source, useAscii)
+    const lines = output.split('\n')
+    const edge = doc.regions().find(region => region.kind === 'edge')!
+    // From the port inward, the first cell its node's frame owns; a face the node does not draw has none, so the port's own cell.
+    const face = edge.ports!.map(port => {
+      const [dx, dy] = ({ T: [0, 1], B: [0, -1], L: [1, 0], R: [-1, 0] } as const)[port.side!]
+      for (let step = 0; step < 3; step++) {
+        const cell = doc.cell(port.x + dx * step, port.y + dy * step)
+        if (cell?.kind === 'stroke' && cell.owners.some(owner => owner.kind !== 'edge')) return [...lines[port.y + dy * step]!][port.x + dx * step]
+      }
+      return [...lines[port.y]!][port.x]
+    })
+    expect(face, output).toEqual([...(useAscii ? ascii : unicode)])
+  }
+})
+
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)
