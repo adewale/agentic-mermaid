@@ -8,7 +8,7 @@ import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measureLabelConflicts } from './label-conflicts.ts'
 import { ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { nodePaintBounds, paintedStrokeExtent } from '../scene/bounds.ts'
-import { outermostInk, pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile, symbolPaintBox } from '../shape-outline.ts'
+import { outermostInk, pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile, symbolPaintBox, endFront } from '../shape-outline.ts'
 import { shapeLabelCenter } from '../shape-label-room.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../styles.ts'
@@ -264,6 +264,9 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     // box, since the bar's label sits beside it, in reach of the seat.
     const boundary = shapeRoutingProfile(node).boundary
     const inset = seatsInsideBox(boundary, node)
+    // Each end rests as near the ink as what it draws allows: a bare end on
+    // its own lane's ink, an arrowhead by its falling flanks.
+    const startFront = endFront(edge.hasArrowStart, edge.startMarker), finalFront = endFront(edge.hasArrowEnd, edge.endMarker)
     const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }, seatInside = true): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
       const fit = captionFitDepth(side)
       let depth = Math.max(Math.min(g.desired, g.clear), 8)
@@ -303,7 +306,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       })()
       // Clip both endpoints onto non-rectangular outlines before measuring
       // the actual marker pose. Failed seats leave all live routes unchanged.
-      const clipped = seatInside && inset && boundary.kind === 'rect' ? points : clipEdgeToShape(clipEdgeToShape(points, node, true), node, false)
+      const clipped = seatInside && inset && boundary.kind === 'rect' ? points : clipEdgeToShape(clipEdgeToShape(points, node, true, startFront), node, false, finalFront)
       if (!seatInside && inset && [points[0]!, points.at(-1)!].some(end => {
         const ink = pointOnRoutingBoundary(boundary, side, side === 'N' || side === 'S' ? end.x : end.y)
         return !ink || Math.hypot(ink.x - end.x, ink.y - end.y) > 0.5

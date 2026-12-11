@@ -1533,6 +1533,8 @@ test.each([
   ['past a drawn side', { x: 40, y: 4 }, { x: 58, y: 22 }, false],
   ['at the pointed corner', { x: 2, y: 40 }, { x: 20, y: 40 }, true],
   ['beside a slanted line', { x: 2, y: 52 }, { x: 27, y: 52 }, true],
+  ['resting square on a slanted line', { x: 2, y: 52 }, { x: 29.6, y: 52 }, true],
+  ['a hair past a slanted line', { x: 2, y: 52 }, { x: 30, y: 52 }, false],
   ['across a slanted line', { x: 2, y: 52 }, { x: 30.5, y: 52 }, false],
   ['past the undrawn side', { x: 98, y: 40 }, { x: 79, y: 40 }, false],
 ] as const)('a card drawn as a bare fill and side lines proves a marker %s', (_, from, tip, visible) => {

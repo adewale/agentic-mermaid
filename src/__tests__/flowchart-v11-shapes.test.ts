@@ -700,6 +700,61 @@ describe('v11 shapes — attached edges', () => {
     expect(failures).toEqual([])
   }, 120_000)
 
+  // A loop's ends rest on the ink the shape paints, read back from the SVG:
+  // its bare start on the side it leaves, its arrowhead on a straight side
+  // (a display's slanted point) at its tip. On a curve the arrowhead still
+  // stands back by its width; the bound below keeps it on the curve's side.
+  it.each([
+    ['curv-trap', 0.05], ['display', 0.05], ['curved-trapezoid', 0.05], ['tag-doc', 0.05],
+    ['h-cyl', 1.5], ['bow-rect', 1.5], ['stored-data', 1.5], ['das', 1.5], ['cloud', 1.5], ['flag', 1.5], ['paper-tape', 1.5],
+  ] as const)('a self-loop on a %s rests on its painted outline, in or out of a subgraph', (shape, arrowBound) => {
+    type P = { x: number; y: number }
+    const distance = (p: P, a: P, b: P) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) }
+    // Painted lines, polygons, ellipses and line/quadratic/cubic paths, densely sampled.
+    const inkOf = (group: string): P[][] => {
+      const lines: P[][] = [], num = (a: string, k: string) => Number(a.match(new RegExp(`\\b${k}="([^"]+)"`))![1])
+      for (const [, tag, a] of group.matchAll(/<(line|polygon|ellipse|path)\b([^>]*)>/g) as unknown as Iterable<[string, string, string]>) {
+        if (tag === 'line') lines.push([{ x: num(a, 'x1'), y: num(a, 'y1') }, { x: num(a, 'x2'), y: num(a, 'y2') }])
+        else if (tag === 'polygon') { const pts = a.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(p => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) })); lines.push([...pts, pts[0]!]) }
+        else if (tag === 'ellipse') { const [cx, cy, rx, ry] = ['cx', 'cy', 'rx', 'ry'].map(k => num(a, k)) as [number, number, number, number]; lines.push(Array.from({ length: 4001 }, (_, i) => ({ x: cx + rx * Math.cos(i * Math.PI / 2000), y: cy + ry * Math.sin(i * Math.PI / 2000) }))) }
+        else {
+          const tokens = a.match(/\bd="([^"]+)"/)![1]!.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g)!
+          let i = 0, cmd = '', cur = { x: 0, y: 0 }, start = cur, line: P[] = []
+          const n = () => Number(tokens[i++])
+          while (i < tokens.length) {
+            if (/[A-Za-z]/.test(tokens[i]!)) cmd = tokens[i++]!
+            if (cmd === 'M') { if (line.length) lines.push(line); start = cur = { x: n(), y: n() }; line = [cur]; cmd = 'L' }
+            else if (cmd === 'L') line.push(cur = { x: n(), y: n() })
+            else if (cmd === 'H') line.push(cur = { x: n(), y: cur.y })
+            else if (cmd === 'V') line.push(cur = { x: cur.x, y: n() })
+            else if (cmd === 'Q' || cmd === 'C') {
+              const c = [cur, ...Array.from({ length: cmd === 'Q' ? 2 : 3 }, () => ({ x: n(), y: n() }))]
+              for (let k = 1; k <= 2000; k++) {
+                const t = k / 2000, u = 1 - t, w = c.length === 3 ? [u * u, 2 * u * t, t * t] : [u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3]
+                line.push({ x: w.reduce((sum, v, j) => sum + v * c[j]!.x, 0), y: w.reduce((sum, v, j) => sum + v * c[j]!.y, 0) })
+              }
+              cur = line.at(-1)!
+            } else if (cmd === 'Z') { line.push(cur = start); lines.push(line); line = []; cmd = '' }
+            else throw new Error(`unread path command ${cmd}`)
+          }
+          if (line.length) lines.push(line)
+        }
+      }
+      return lines
+    }
+    const failures: string[] = []
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const nested of [false, true]) {
+      const source = nested ? `flowchart ${direction}\n  subgraph S\n    A@{ shape: ${shape}, label: "A" }\n  end\n  B --> A\n  A --> A\n  A --> B` : `flowchart ${direction}\n  A@{ shape: ${shape}, label: "A" }\n  A --> A`
+      const svg = renderMermaidSVG(source)
+      const points = svg.match(/points="([^"]+)"[^>]*data-id="edge:A-&gt;A#0"/)![1]!.trim().split(/\s+/).map(p => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) }))
+      const open = svg.indexOf('data-id="A" data-label'), ink = inkOf(svg.slice(open, svg.indexOf('</g>', open)))
+      const gap = (p: P) => Math.min(...ink.flatMap(line => line.slice(1).map((b, k) => distance(p, line[k]!, b))))
+      const [start, end] = [gap(points[0]!), gap(points.at(-1)!)]
+      if (start > 0.05 || end > arrowBound) failures.push(`${direction}${nested ? ' in a subgraph' : ''}: start ${start.toFixed(3)}, arrowhead ${end.toFixed(3)}`)
+    }
+    expect(failures).toEqual([])
+  })
+
   // Shapes drawn as one path: the loop's arrowhead rests on a stroked side or
   // curve of the painted path, and paint certification proves it visible.
   it.each(['cloud', 'flag', 'doc', 'delay', 'stored-data', 'brace', 'brace-r', 'braces'])('a self-loop on a %s certifies in every direction', shape => {

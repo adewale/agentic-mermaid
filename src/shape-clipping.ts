@@ -1,4 +1,4 @@
-import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingBoundary } from './shape-outline.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile, type EndFront, type ShapeRoutingBoundary } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
 /** The widest angle, in degrees, between an end's shaft and the outward
@@ -138,7 +138,7 @@ export function trimOccludedShapeEndpoint(points: Point[], node: PositionedNode,
 }
 
 /** Clip an ELK endpoint to the routing boundary paired with its painted shape. */
-export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: boolean): Point[] {
+export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: boolean, front: EndFront = 'box'): Point[] {
   if (points.length < 2) return points
   const boundary = shapeRoutingProfile(node).boundary
   // ELK already routes box-shaped nodes to their exact painted boundary. A
@@ -147,7 +147,7 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
   if (boundary.kind === 'none' || boundary.kind === 'rect' && !boundary.rx && fillsBox(boundary, node)) return points
   // An envelope, or a bar inside its box, paints within the box ELK routed
   // to, so its end moves onto that ink from the box face it reached.
-  if (seatsInsideBox(boundary, node)) return seatFromBoxFace(points, node, boundary, isStart)
+  if (seatsInsideBox(boundary, node)) return seatFromBoxFace(points, node, boundary, isStart, front)
   const result = [...points]
   if (isStart) result[0] = clipWithBoxSide(points[0]!, points[1]!, node, boundary)
   else {
@@ -172,7 +172,7 @@ function fillsBox(rect: { x: number; y: number; width: number; height: number },
 // direction: a route may bend inside the box before it leaves, and reading
 // that bend would seat the end on the far side, across the node. An end
 // inside the box names its side only by the segment that leaves the box.
-function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeRoutingBoundary, isStart: boolean): Point[] {
+function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeRoutingBoundary, isStart: boolean, front: EndFront): Point[] {
   const ordered = isStart ? points : [...points].reverse()
   const end = ordered[0]!, next = ordered[1]!
   const tol = 1e-3
@@ -190,7 +190,7 @@ function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeR
   const side = faces.length ? faces.includes(leaving) ? leaving : faces[0]! : within(next, tol) ? undefined : leaving
   if (!side) return points
   const vertical = side === 'N' || side === 'S'
-  const hit = pointOnRoutingBoundary(boundary, side, vertical ? end.x : end.y)
+  const hit = pointOnRoutingBoundary(boundary, side, vertical ? end.x : end.y, front)
   // An end already in contact with the ink (within half a pixel) stays put.
   if (!hit || Math.hypot(hit.x - end.x, hit.y - end.y) <= 0.5) return points
   // A run along the face keeps its course: the seat adds a square stub to it.

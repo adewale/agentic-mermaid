@@ -97,6 +97,13 @@ function orderedPaintQuery<T extends { bounds: Rectangle; index: number }>(items
   }
 }
 
+/** Euclidean distance from a point to a segment. */
+function pointToSegmentDistance(p: ScenePoint, a: ScenePoint, b: ScenePoint): number {
+  const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+  const t = length > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}
+
 /** Euclidean distance from a segment to a closed rectangle; 0 where they
  * meet. Apart, the nearest pair has a segment end or a rectangle corner. */
 function segmentRectangleDistance(a: ScenePoint, b: ScenePoint, rect: Rectangle): number {
@@ -821,6 +828,9 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         || samples.every(p => work() && p.x - sampleMargin >= Math.max(g.x1, g.x2) + radius - lineTolerance)
         || samples.every(p => work() && p.y + sampleMargin <= Math.min(g.y1, g.y2) - radius + lineTolerance)
         || samples.every(p => work() && p.y - sampleMargin >= Math.max(g.y1, g.y2) + radius - lineTolerance)) return true
+      // A witness beside a slanted line: the stroke lies within its extent of
+      // the segment, so a point farther than that is clear of it.
+      if (witness && samples.every(p => work() && pointToSegmentDistance(p, { x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }) > radius - lineTolerance)) return true
       // A divider can overlap the arrow's AABB while clearing its sloping
       // sides. Separate the whole padded hull from a conservative line box;
       // include both raw and written coordinates, without a contact allowance.
@@ -1116,6 +1126,18 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         const side = Math.sign(corners.reduce((sum, point) => sum + point[u] - line[`${u}1`], 0))
         if (side && corners.every(point => work() && side * (point[u] - line[`${u}1`]) >= margin - width / 2)) sideContact = [...sideContact, line]
       }
+      // A slanted side line (a display's pointed end) admits it by the same
+      // rule, measured along the line's normal: the anchor lies on the line,
+      // strictly between its ends, and every corner stays on one side of it,
+      // no deeper than its half stroke less the marker's padding, to within
+      // the rounding the anchor's own test allows.
+      const dx = line.x2 - line.x1, dy = line.y2 - line.y1, length = Math.hypot(dx, dy)
+      if (sideContact.includes(line) || dx === 0 || dy === 0 || !(length > 0) || !Number.isFinite(length)) return
+      const along = ((localAnchor.x - line.x1) * dx + (localAnchor.y - line.y1) * dy) / (length * length)
+      const offset = (point: ScenePoint) => (dx * (point.y - line.y1) - dy * (point.x - line.x1)) / length
+      if (!(along > 0 && along < 1) || Math.abs(offset(localAnchor)) > 1e-9 * Math.max(1, length)) return
+      const side = Math.sign(corners.reduce((sum, point) => sum + offset(point), 0))
+      if (side && corners.every(point => work() && side * offset(point) >= margin - width / 2 - 1e-9 * Math.max(1, length))) sideContact = [...sideContact, line]
     })
   }
   return outside(geometry)

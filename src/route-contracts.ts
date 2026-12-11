@@ -17,7 +17,7 @@ import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearan
 import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
-import { pointOnRoutingBoundary, shapeRoutingProfile } from './shape-outline.ts'
+import { endFront, pointOnRoutingBoundary, shapeRoutingProfile, type EndFront } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle, segmentEntersLabelRectangle } from './shared/edge-label-geometry.ts'
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
@@ -2370,9 +2370,10 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
       // box), reached square from the loop's side, where the router seats it.
       const boundary = shapeRoutingProfile(node).boundary
       const side = cert.loopSide
-      const onSide = (point: Point): boolean => (side === 'N' ? Math.abs(point.y - node.y) <= TOL : side === 'S' ? Math.abs(point.y - (node.y + node.height)) <= TOL : side === 'W' ? Math.abs(point.x - node.x) <= TOL : Math.abs(point.x - (node.x + node.width)) <= TOL)
-        || ((seat => seat !== null && Math.hypot(seat.x - point.x, seat.y - point.y) <= TOL)(pointOnRoutingBoundary(boundary, side, side === 'N' || side === 'S' ? point.x : point.y)))
-      if (!onSide(first) || !onSide(last) || Math.hypot(first.x - last.x, first.y - last.y) < 8) {
+      // Each end by what it draws, as the router seated it.
+      const onSide = (point: Point, front: EndFront): boolean => (side === 'N' ? Math.abs(point.y - node.y) <= TOL : side === 'S' ? Math.abs(point.y - (node.y + node.height)) <= TOL : side === 'W' ? Math.abs(point.x - node.x) <= TOL : Math.abs(point.x - (node.x + node.width)) <= TOL)
+        || ((seat => seat !== null && Math.hypot(seat.x - point.x, seat.y - point.y) <= TOL)(pointOnRoutingBoundary(boundary, side, side === 'N' || side === 'S' ? point.x : point.y, front)))
+      if (!onSide(first, endFront(edge.hasArrowStart, edge.startMarker)) || !onSide(last, endFront(edge.hasArrowEnd, edge.endMarker)) || Math.hypot(first.x - last.x, first.y - last.y) < 8) {
         findings.push({ code: 'ROUTE_SELF_LOOP_OCCUPANCY', edge: id, kind: 'side' })
       }
       for (let segment = 1; segment < edge.points.length; segment++) {

@@ -262,8 +262,8 @@ export function shapeCardinalPorts(node: PositionedNode): ShapeCardinalPorts {
 }
 
 /** Exact boundary intersection, independent of preferred attachment policies. */
-export function pointOnRoutingBoundary(boundary: ShapeRoutingBoundary, side: PortSide, crossCoordinate: number): Point | null {
-  return boundaryIntersection(boundary, side === 'E' || side === 'W' ? 'x' : 'y', crossCoordinate, side === 'E' || side === 'S')
+export function pointOnRoutingBoundary(boundary: ShapeRoutingBoundary, side: PortSide, crossCoordinate: number, front: EndFront = 'box'): Point | null {
+  return boundaryIntersection(boundary, side === 'E' || side === 'W' ? 'x' : 'y', crossCoordinate, side === 'E' || side === 'S', front)
 }
 
 /** Exact point on a declared attachment side, including port-only policies. */
@@ -380,6 +380,7 @@ function boundaryIntersection(
   mainAxis: 'x' | 'y',
   cross: number,
   positive: boolean,
+  front: EndFront = 'box',
 ): Point | null {
   const choose = (values: number[]): number | null => values.length === 0 ? null : (positive ? Math.max(...values) : Math.min(...values))
   const point = (main: number): Point => mainAxis === 'x' ? { x: main, y: cross } : { x: cross, y: main }
@@ -391,7 +392,7 @@ function boundaryIntersection(
       if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
       const low = mainAxis === 'x' ? boundary.x : boundary.y
       const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
-      if (boundary.kind === 'envelope') return point(outermostInk(boundary.ink ?? [], mainAxis, cross, positive, (low + high) / 2) ?? (positive ? high : low))
+      if (boundary.kind === 'envelope') return point(outermostInk(boundary.ink ?? [], mainAxis, cross, positive, (low + high) / 2, front) ?? (positive ? high : low))
       let inset = 0
       if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
         const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
@@ -448,9 +449,14 @@ function boundaryIntersection(
 }
 
 /** Where one line (an ink line, or a closed polygon) crosses the lane `cross`
- * on the other axis; a run lying along the lane counts at both ends. */
+ * on the other axis; a run lying along the lane counts at both ends. A line
+ * flattened from an ellipse or a cubic is crossed where the curve itself
+ * crosses: its chords lie inside a convex curve, so an end seated on them
+ * would rest under the painted stroke. */
 export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross: number): number[] {
   const crossAxis = mainAxis === 'x' ? 'y' : 'x'
+  const curve = EXACT_INK.get(line)
+  if (curve) return curveCrossings(curve, mainAxis, cross)
   const values: number[] = []
   for (let index = 1; index < line.length; index++) {
     const first = line[index - 1]!, second = line[index]!
@@ -468,40 +474,130 @@ export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross:
 /** Half the width of an arrowhead, with its stroke, across its line. */
 export const MARKER_REACH = 3
 
+/** How far outside a curve an end rests: under any visible gap, and more
+ * than the chord slack paint certification allows for when it proves a
+ * marker clear of a curved fill, so a seated end can be proved. */
+export const CURVE_CLEARANCE = 0.02
+
+/** What an end draws in front of its line, which decides how close to
+ * envelope ink its tip may rest. `box`: anything up to MARKER_REACH wide
+ * whose front is square (a cross, a circle, a marker not known): the
+ * outermost ink under its whole width. `arrow`: the flowchart arrowhead, a
+ * triangle 8 long and 5 wide with a 0.75 round-joined stroke, whose flanks
+ * fall back from the tip, so at a lane `s` off its axis the ink may come
+ * as near as the flank does. `bare`: no marker, only the line, which rests
+ * on the ink its own lane meets. */
+export type EndFront = 'box' | 'arrow' | 'bare'
+
+/** The front of an edge end: bare without a marker, an arrow for the
+ * flowchart arrowhead (the default marker), a box for any other. */
+export function endFront(marked: boolean, marker?: 'arrow' | 'circle' | 'cross'): EndFront {
+  return !marked ? 'bare' : (marker ?? 'arrow') === 'arrow' ? 'arrow' : 'box'
+}
+
+/** How far behind the tip the stroked arrowhead's flank lies at lateral
+ * offset `s`: the flank falls 8/2.5 along per unit across, and its stroke
+ * edge lies 0.375 out from it, which moves it 0.375 * hypot(1, 3.2) nearer
+ * the tip. Never negative: ink on the axis is the tip's own contact. */
+function arrowFlank(s: number): number {
+  const slope = 8 / 2.5
+  return Math.max(0, slope * Math.abs(s) - 0.375 * Math.hypot(1, slope))
+}
+
 /** Where an end on the lane `cross` meets envelope ink from the `positive`
  * side of `centre`, or null when the lane meets none there (an open side).
- * An arrowhead is wider than its line: its tip rests where the ink under its
- * whole width is outermost, so on a curve no flank sinks under the shape's
- * later-painted fill. On a face square to the lane this is the lane's own ink. */
-export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' | 'y', cross: number, positive: boolean, centre: number): number | null {
+ * An arrowhead is wider than its line: its tip rests where no part of what
+ * the end draws (`front`) sinks under the ink, so on a curve or a slant no
+ * flank sinks under the shape's later-painted fill. On a face square to the
+ * lane this is the lane's own ink. */
+export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' | 'y', cross: number, positive: boolean, centre: number, front: EndFront = 'box'): number | null {
   // A pure function of its arguments, remembered per ink: routing and its
   // audit ask the same lanes many times.
   let memo = OUTERMOST_INK.get(ink)
-  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => ['x', 'y'].map(k => [Math.min(...line.map(p => p[k as 'x'])), Math.max(...line.map(p => p[k as 'x']))])), known: [new Map(), new Map(), new Map(), new Map()] })
-  const byCentre = memo.known[(mainAxis === 'x' ? 0 : 2) + (positive ? 1 : 0)]!
+  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => {
+    // A cubic's control points hold the whole curve; its samples may not.
+    const curve = EXACT_INK.get(line), hull = curve?.kind === 'cubic' ? [...line, ...curve.points] : line
+    return ['x', 'y'].map(k => [Math.min(...hull.map(p => p[k as 'x'])), Math.max(...hull.map(p => p[k as 'x']))])
+  }), known: new Map() })
+  const query = `${mainAxis}${positive ? '+' : '-'}${front}`
+  let byCentre = memo.known.get(query)
+  if (!byCentre) memo.known.set(query, byCentre = new Map())
   let byCross = byCentre.get(centre)
   if (!byCross) byCentre.set(centre, byCross = new Map())
   const known = byCross.get(cross)
   if (known !== undefined) return known
   const spans = memo.spans, across = mainAxis === 'x' ? 1 : 0
-  const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9 ? inkCrossings(line, mainAxis, lane) : [])
-    .filter(main => (positive ? 1 : -1) * (main - centre) >= 0)
-  const own = met(cross)
+  const sign = positive ? 1 : -1
+  // Each crossing, and whether a curve made it.
+  const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9
+    ? inkCrossings(line, mainAxis, lane).map(main => ({ main, curved: EXACT_INK.has(line) })) : [])
+    .filter(({ main }) => sign * (main - centre) >= 0)
+  // A curve is met CURVE_CLEARANCE outside where it crosses the lane.
+  const own = met(cross).map(({ main, curved }) => main + (curved ? sign * CURVE_CLEARANCE : 0))
   let rest: number | null = null
   if (own.length) {
-    const under = [own, ...[-1, -.5, .5, 1].map(step => met(cross + step * MARKER_REACH))].flat()
+    // Each lane's ink, moved back by how far behind the tip the end's front
+    // lies on that lane; the tip rests at the outermost of these. Straight
+    // ink alone takes an arrowhead's falling flank: between two lanes a
+    // curve can bend nearer than either, a straight run cannot.
+    const lanes = front === 'bare' ? [] : front === 'arrow' ? [-1, -.75, -.5, -.25, .25, .5, .75, 1] : [-1, -.5, .5, 1]
+    const under = [...own, ...lanes.flatMap(step => {
+      const offset = step * MARKER_REACH, back = front === 'arrow' ? arrowFlank(offset) : 0
+      return met(cross + offset).map(({ main, curved }) => main + sign * (curved ? CURVE_CLEARANCE : -back))
+    })]
     rest = positive ? Math.max(...under) : Math.min(...under)
   }
   byCross.set(cross, rest)
   return rest
 }
-/** Per ink: each line's extent on both axes, and the answers by axis and
- * side, then by centre, then by lane (Map keys compare numbers by value). */
-const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<number, Map<number, number | null>>[] }>()
+/** Per ink: each line's extent on both axes, and the answers by axis, side
+ * and front, then by centre, then by lane (Map keys compare numbers by value). */
+const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<string, Map<number, Map<number, number | null>>> }>()
 
 /** Curves and ellipses are flattened in this many steps: under 0.1px from
- * the curve at node sizes. */
+ * the curve at node sizes. The flattened line answers distance and extent
+ * questions; where an end crosses it, the curve it came from answers. */
 const INK_STEPS = 32
+
+/** The exact curve an ink line was flattened from. */
+type ExactInk = { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number } | { kind: 'cubic'; points: readonly [Point, Point, Point, Point] }
+const EXACT_INK = new WeakMap<readonly Point[], ExactInk>()
+
+/** Where an ellipse or a cubic crosses the lane `cross`: an ellipse in
+ * closed form, a cubic at each root of its cross coordinate, bracketed on
+ * 64 intervals and bisected to the last bit. A root where the curve only
+ * touches the lane is kept when it falls on a sample within 1e-9. */
+function curveCrossings(curve: ExactInk, mainAxis: 'x' | 'y', cross: number): number[] {
+  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
+  if (curve.kind === 'ellipse') {
+    const centre = mainAxis === 'x' ? curve.cx : curve.cy, along = mainAxis === 'x' ? curve.rx : curve.ry
+    const at = mainAxis === 'x' ? curve.cy : curve.cx, radius = mainAxis === 'x' ? curve.ry : curve.rx
+    const offset = (cross - at) / radius
+    if (!(radius > 0) || Math.abs(offset) > 1 + 1e-12) return []
+    const half = along * Math.sqrt(Math.max(0, 1 - offset * offset))
+    return [centre - half, centre + half]
+  }
+  const [p0, p1, p2, p3] = curve.points
+  const value = (t: number, k: 'x' | 'y'): number => { const u = 1 - t; return u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k] }
+  const f = (t: number): number => value(t, crossAxis) - cross
+  const roots: number[] = [], steps = 64
+  let previous = f(0)
+  if (Math.abs(previous) <= 1e-9) roots.push(0)
+  for (let index = 1; index <= steps; index++) {
+    const t = index / steps, current = f(t)
+    if (Math.abs(current) <= 1e-9) roots.push(t)
+    else if (previous !== 0 && Math.abs(previous) > 1e-9 && Math.sign(previous) !== Math.sign(current)) {
+      let low = (index - 1) / steps, high = t, flow = previous
+      for (let k = 0; k < 60 && high - low > 1e-15; k++) {
+        const middle = (low + high) / 2, fm = f(middle)
+        if (Math.sign(fm) === Math.sign(flow)) { low = middle; flow = fm } else high = middle
+      }
+      roots.push((low + high) / 2)
+    }
+    previous = current
+  }
+  return roots.map(t => value(t, mainAxis))
+}
 
 /** The outline of every painted piece (each paints a stroke, a fill or
  * both), flattened to polylines. Hidden lines need no special case: contact
@@ -512,16 +608,17 @@ function paintedInk(geometry: Geometry): Point[][] {
   const lines: Point[][] = []
   const sample = (at: (t: number) => Point) => Array.from({ length: INK_STEPS + 1 }, (_, i) => at(i / INK_STEPS))
   const ring = (cx: number, cy: number, rx: number, ry: number) => sample(t => ({ x: cx + rx * Math.cos(t * Math.PI * 2), y: cy + ry * Math.sin(t * Math.PI * 2) }))
+  const exact = (line: Point[], curve: ExactInk): Point[] => { EXACT_INK.set(line, curve); return line }
   const add = (g: Geometry): void => {
     if (g.kind === 'line') lines.push([{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }])
     else if (g.kind === 'polygon') lines.push([...g.points, g.points[0]!])
     else if (g.kind === 'polyline') lines.push(g.points)
-    else if (g.kind === 'ellipse') lines.push(ring(g.cx, g.cy, g.rx, g.ry))
-    else if (g.kind === 'circle') lines.push(ring(g.cx, g.cy, g.r, g.r))
+    else if (g.kind === 'ellipse') lines.push(exact(ring(g.cx, g.cy, g.rx, g.ry), { kind: 'ellipse', cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry }))
+    else if (g.kind === 'circle') lines.push(exact(ring(g.cx, g.cy, g.r, g.r), { kind: 'ellipse', cx: g.cx, cy: g.cy, rx: g.r, ry: g.r }))
     else if (g.kind === 'rect') lines.push([{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }, { x: g.x, y: g.y }])
     else if (g.kind === 'path') visitTypedPathSegments(g.d, ({ bounds: b, line, cubic: c }) => {
       const bezier = (t: number, k: 'x' | 'y') => (1 - t) ** 3 * c![0][k] + 3 * (1 - t) ** 2 * t * c![1][k] + 3 * (1 - t) * t * t * c![2][k] + t ** 3 * c![3][k]
-      lines.push(line ? [...line] : c ? sample(t => ({ x: bezier(t, 'x'), y: bezier(t, 'y') })) : ring(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, b.height / 2))
+      lines.push(line ? [...line] : c ? exact(sample(t => ({ x: bezier(t, 'x'), y: bezier(t, 'y') })), { kind: 'cubic', points: [c[0], c[1], c[2], c[3]] }) : ring(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, b.height / 2))
       return true
     })
     else g.children.forEach(add)
