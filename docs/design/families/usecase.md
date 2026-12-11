@@ -33,7 +33,11 @@ arms and legs enclose; routes sharing a side take those slots top to bottom
 in the order they arrive. A route placement sends out of an actor's top or
 bottom beside the figure and its caption keeps its own vertical leg: the
 figure meets that leg from the side instead of the route running along the
-actor's envelope to reach it. A markdown string ("`…`") label, on a
+actor's envelope to reach it. In a left-right flow a use case whose flank holds
+two ports and a marked end is kept no flatter than a 2.2:1 ellipse, so both
+ports meet it within the arrival angle; with three or more, placement centres
+the flank's ports 10px apart and the ellipse grows, mostly in height, until
+the band where arrivals meet it within that angle holds them all. A markdown string ("`…`") label, on a
 node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
 and the writer emits it back unchanged. System boundaries retain owned members.

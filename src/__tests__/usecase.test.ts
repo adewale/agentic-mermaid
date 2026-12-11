@@ -163,11 +163,16 @@ Early --> Inside`)
     // ellipse's, inscribed in the node box.
     const kinds = [(i: number) => `actor A${i}\nA${i} --> T`, (i: number) => `I${i}("Include source ${i}")\nI${i} ..> : include T`, (i: number) => `E${i}("Extend source ${i}")\nE${i} ..> : extend T`]
     const cases: Array<[string, string]> = []
-    for (const direction of ['LR', 'RL', 'TD', 'BT']) for (let count = 1; count <= 4; count++) for (let first = 0; first < kinds.length; first++) {
-      const lines = ['usecase-beta', `direction ${direction}`, 'T("Refund a very long order with many items")']
+    const add = (direction: string, label: string, count: number, first: number) => {
+      const lines = ['usecase-beta', `direction ${direction}`, `T("${label}")`]
       for (let i = 0; i < count; i++) lines.push(kinds[(first + i) % kinds.length]!(i))
-      cases.push([`${direction} ×${count} from ${first}`, lines.join('\n')])
+      cases.push([`${direction} ${label} ×${count} from ${first}`, lines.join('\n')])
     }
+    for (const direction of ['LR', 'RL', 'TD', 'BT']) for (let count = 1; count <= 4; count++) for (let first = 0; first < kinds.length; first++) add(direction, 'Refund a very long order with many items', count, first)
+    // A crowded flank: up to eight arrivals on one flank of short and long
+    // labels in a left-right flow.
+    for (const direction of ['LR', 'RL']) for (const label of ['Pay', 'Browse', 'Checkout order', 'Browse catalogue']) for (let count = 3; count <= 8; count++) for (let first = 0; first < kinds.length; first++) add(direction, label, count, first)
+    for (const direction of ['LR', 'RL']) for (let count = 5; count <= 8; count++) for (let first = 0; first < kinds.length; first++) add(direction, 'Refund a very long order with many items', count, first)
     // The documentation's storefront: an association and an include share
     // the short use case's flank inside a boundary.
     cases.push(['storefront', 'usecase-beta\ndirection LR\nactor Customer\nsystemBoundary Storefront\n  T("Browse catalogue")\n  Checkout("Checkout")\nend\nCustomer --> T\nCustomer --> Checkout\nCheckout ..> : include T'])

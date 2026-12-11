@@ -82,8 +82,10 @@ export { directionToElk } from './layout/backend.ts'
 export { alignLayerNodes, orthogonalizeEdgePoints } from './layout/passes/index.ts'
 
 interface LayoutEngineOptions extends RenderOptions {
-  /** @internal Family-owned geometry for placement; labels do not size these marks. */
-  nodeSizes?: ReadonlyMap<string, { width: number; height: number }>
+  /** @internal Family-owned geometry for placement; labels do not size these
+   * marks. `centrePorts` centres the node's ports on each face,
+   * ELK_PORT_SPACING apart. */
+  nodeSizes?: ReadonlyMap<string, { width: number; height: number; centrePorts?: boolean }>
   /** @internal Preserve direct child order in compound nodes for projected families. */
   preserveSubgraphChildOrder?: boolean
   /** @internal Precomputed built-in style face for projected family layout. */
@@ -922,7 +924,11 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
   }
 }
 
-function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: { width: number; height: number }, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
+/** The gap ELK leaves between neighbouring ports on one face: ELK's default
+ * port spacing, which this engine does not override. */
+export const ELK_PORT_SPACING = 10
+
+function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: { width: number; height: number; centrePorts?: boolean }, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
   const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame, node.semanticShape)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
@@ -941,6 +947,10 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
     height: horizontal ? crossSize : size.height,
     labels: [{ text: node.label }],
   }
+  // A family that sizes a curved node to hold its ports near the middle of
+  // each face (centrePorts) has them centred there, ELK_PORT_SPACING apart,
+  // instead of spread over the whole face.
+  if (placementSize?.centrePorts) elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), 'elk.portConstraints': 'FIXED_SIDE', 'elk.portAlignment.default': 'CENTER' }
   const ports = hints.byNode.get(id)
   if (ports && ports.length > 0) {
     const constraint = ports.some(p => p.constraint === 'FIXED_ORDER') ? 'FIXED_ORDER' : 'FIXED_SIDE'

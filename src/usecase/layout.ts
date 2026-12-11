@@ -1,12 +1,12 @@
-import { resolveEdgeInlineStyle, resolveNodeInlineStyle } from '../color-resolver.ts'
+import { resolveNodeInlineStyle } from '../color-resolver.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { assignTerminals } from '../layout/terminal-assignment.ts'
+import { ELK_PORT_SPACING, layoutGraphSync } from '../layout-engine.ts'
+import { ARRIVAL_ANGLE_MARGIN } from '../layout/curved-face-band.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { MAX_ARRIVAL_ANGLE } from '../shape-clipping.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { MermaidGraph, Point, PositionedEdge, RenderOptions } from '../types.ts'
+import type { MermaidGraph, Point, RenderOptions } from '../types.ts'
 import { projectUsecaseGraph, usecaseNodeLabel } from './graph.ts'
 import type { PositionedUsecase, UsecaseBody } from './types.ts'
 import { actorEnvelopeSide, attachUsecaseActor, usecaseActorGlyph } from './actor-geometry.ts'
@@ -16,27 +16,54 @@ import { actorEnvelopeSide, attachUsecaseActor, usecaseActorGlyph } from './acto
  * In a left-right flow arrivals meet a use case on its flank, and an arrival
  * a third of the height from the flank's vertex meets an ellipse of
  * half-axes a and b at atan((a/b)·t/√(1-t²)) from its normal, t = 1/3. An
- * ellipse holding two distinct terminals is kept no flatter than this ratio,
- * so both seats meet it within the arrival angle, with 2° to spare. Top and
+ * ellipse with two ports on a flank and a marked end is kept no flatter than
+ * this ratio, so both seats meet it within the arrival angle, with 2° to
+ * spare. Top and
  * bottom faces, which top-down flows use, hold arrivals better the flatter
  * the ellipse is, so those flows keep the label's own proportions. */
-const FLANK_ASPECT = Math.tan((MAX_ARRIVAL_ANGLE - 2) * Math.PI / 180) * Math.sqrt(8)
+const FLANK_ASPECT = Math.tan((MAX_ARRIVAL_ANGLE - ARRIVAL_ANGLE_MARGIN) * Math.PI / 180) * Math.sqrt(8)
 
-/** How many terminals the ends marked on `id` need: ends that may share one
- * (terminal-assignment's rule) count once. */
-function distinctTerminals(graph: MermaidGraph, id: string): number {
-  const ends = graph.edges.flatMap((edge, index) => {
-    const end = edge.target === id && edge.hasArrowEnd ? 'end' as const : edge.source === id && edge.hasArrowStart ? 'start' as const : undefined
-    const inlineStyle = resolveEdgeInlineStyle(index, graph), classes = graph.classAssignments.get(edge.id ?? '')?.split(/\s+/).filter(Boolean)
-    return end ? [{ end, edge: { ...edge, points: [], ...(inlineStyle ? { inlineStyle } : {}), ...(classes?.length ? { classNames: classes } : {}) } as PositionedEdge }] : []
-  })
-  const assignment = assignTerminals(ends.map(end => end.edge)), sets: Array<typeof ends> = []
-  for (const end of ends) {
-    const home = sets.find(members => members.every(member => member.end === end.end && assignment.shares(member.edge, end.edge, end.end)))
-    if (home) home.push(end)
-    else sets.push([end])
+/** The ports placement gives `id` on its busiest flank (in a left-right
+ * flow arrivals meet a use case on one flank and departures leave from the
+ * other, each route at a port of its own), and whether any end at `id`
+ * draws a marker, which must meet the ellipse within the arrival angle. */
+function flankPorts(graph: MermaidGraph, id: string): { ports: number; marked: boolean } {
+  const visible = graph.edges.filter(edge => edge.style !== 'invisible' && edge.source !== edge.target)
+  return {
+    ports: Math.max(visible.filter(edge => edge.target === id).length, visible.filter(edge => edge.source === id).length),
+    marked: visible.some(edge => edge.target === id && edge.hasArrowEnd || edge.source === id && edge.hasArrowStart),
   }
-  return sets.length
+}
+
+/** The fraction of an ellipse's half-height, either side of its flank's
+ * vertex, where a horizontal arrival meets it within the seating angle
+ * (curved-face-band's band), for half-axes in the ratio a/b. */
+function flankBand(ratio: number): number {
+  const slope = Math.tan((MAX_ARRIVAL_ANGLE - ARRIVAL_ANGLE_MARGIN) * Math.PI / 180) / ratio
+  return slope / Math.hypot(1, slope)
+}
+
+/** The ellipse for a use case in a left-right flow whose flank holds more
+ * than two ports. Placement centres them ELK_PORT_SPACING apart, so all of
+ * them lie in the flank's band (where they meet the ellipse within the
+ * arrival angle) once the band spans (ports - 1) spacings; every later
+ * producer that seats a marked end on the flank keeps to the same band
+ * (curved-face-band). The ellipse is the smallest by area that does so,
+ * whose half-axes are no flatter than `ratio`, that still inscribes the
+ * padded label box (hw, hh), and that is no smaller than `least`. Lowering
+ * the ratio widens the band faster than it grows the ellipse, so a crowded
+ * flank mostly grows the height. */
+function flankEllipse(hw: number, hh: number, ratio: number, least: { width: number; height: number }, ports: number): { width: number; height: number } {
+  const need = (ports - 1) * ELK_PORT_SPACING + 1
+  if (least.height * flankBand(least.width / least.height) >= need) return least
+  let best: { width: number; height: number } | undefined
+  for (let step = 0; step <= 200; step++) {
+    const r = ratio - (ratio - 0.5) * step / 200
+    const b = Math.max(Math.hypot(hw / r, hh), least.height / 2, need / 2 / flankBand(r))
+    const size = { width: 2 * r * b, height: 2 * b }
+    if (!best || size.width * size.height < best.width * best.height) best = size
+  }
+  return best!
 }
 
 /** Orthogonal graph placement reserves the family envelopes. The final
@@ -44,7 +71,7 @@ function distinctTerminals(graph: MermaidGraph, id: string): number {
 export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions = {}, styleFace?: InternalStyleFace, title?: string): PositionedUsecase {
   const graph = projectUsecaseGraph(body),
     style = resolveRenderStyle(options, undefined, styleFace),
-    nodeSizes = new Map<string, { width: number; height: number }>()
+    nodeSizes = new Map<string, { width: number; height: number; centrePorts?: boolean }>()
   for (const node of body.nodes) {
     const localFont = authoredNodeFontFamily(resolveNodeInlineStyle(node.id, graph)?.['font-family'])
     const block = preparePixelText(usecaseNodeLabel(node, true), { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, maxWidth: 240, display: node.labelType === 'markdown' ? 'formatted' : 'literal', letterSpacing: style.nodeLetterSpacing, transform: style.nodeTextTransform, fontFamily: localFont ?? options.font })
@@ -55,11 +82,27 @@ export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions =
     } else if (node.shape === 'ellipse') {
       graph.nodes.get(node.id)!.shape = 'ellipse'
       const width = Math.max(80, block.width * 1.5 + style.nodePaddingX * 2), height = Math.max(48, block.height * 1.5 + style.nodePaddingY * 2)
-      if ((body.direction === 'LR' || body.direction === 'RL') && width / height > FLANK_ASPECT && distinctTerminals(graph, node.id) >= 2) {
-        // The padded label box stays inscribed: (hw/a)² + (hh/b)² = 1.
-        const hw = block.width / 2 + style.nodePaddingX, hh = block.height / 2 + style.nodePaddingY, b = Math.hypot(hw / FLANK_ASPECT, hh)
-        nodeSizes.set(node.id, { width: 2 * FLANK_ASPECT * b, height: 2 * b })
-      } else nodeSizes.set(node.id, { width, height })
+      if (body.direction !== 'LR' && body.direction !== 'RL') {
+        nodeSizes.set(node.id, { width, height })
+        continue
+      }
+      // The padded label box stays inscribed: (hw/a)² + (hh/b)² = 1.
+      const hw = block.width / 2 + style.nodePaddingX, hh = block.height / 2 + style.nodePaddingY
+      const { ports, marked } = flankPorts(graph, node.id)
+      if (!marked || ports < 2) {
+        nodeSizes.set(node.id, { width, height })
+        continue
+      }
+      // Placement spreads two ports on one flank a third of its height from
+      // each end; an ellipse no flatter than FLANK_ASPECT holds both in its
+      // band. More ports are centred, in an ellipse whose band holds them.
+      let size = { width, height }, ratio = width / height
+      if (ratio > FLANK_ASPECT) {
+        const b = Math.hypot(hw / FLANK_ASPECT, hh)
+        size = { width: 2 * FLANK_ASPECT * b, height: 2 * b }
+        ratio = FLANK_ASPECT
+      }
+      nodeSizes.set(node.id, ports > 2 ? { ...flankEllipse(hw, hh, ratio, size, ports), centrePorts: true } : size)
     }
   }
   const { certification: _placementCertificate, ...positioned } = layoutGraphSync(graph, { ...options, styleFace, nodeSizes, diagramTitle: body.title ?? title })

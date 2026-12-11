@@ -173,6 +173,12 @@ conservative envelopes retain their explicitly weaker policy. An end that
 draws a marker on a curved outline (ellipse, circle, stadium end, cylinder
 cap) is seated within `MAX_ARRIVAL_ANGLE` (40°) of the painted normal where a
 seat allows, so the arrowhead meets the curve rather than lying along a flank.
+The seats that keep the angle fill one band about the face's middle
+(`curvedFaceBand`, 2° inside the angle). Producers that seat marked ends
+along a face keep to it: arrival slots plan inside the band when it holds
+them at the least slot pitch (otherwise over the whole face, as on a straight
+side), the source-lane seat never leaves it, and a use case in a left-right
+flow is sized so that its centred placement ports lie in it.
 That is a seating goal, not a contract: `steepArrivals` counts such ends,
 `isOutwardShapeApproach` owns the angle, and the post-freeze
 `repairInwardEndpointApproaches` is its only consumer, so certification, the
