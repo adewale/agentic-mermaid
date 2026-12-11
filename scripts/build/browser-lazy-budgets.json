@@ -27,7 +27,7 @@
     },
     "timeline": {
       "requests": 32,
-      "raw": 661000,
+      "raw": 698000,
       "gzip": 223000,
       "brotli": 190000
     },
@@ -45,7 +45,7 @@
     },
     "journey": {
       "requests": 33,
-      "raw": 683000,
+      "raw": 721000,
       "gzip": 232000,
       "brotli": 198000
     },
@@ -57,7 +57,7 @@
     },
     "xychart": {
       "requests": 33,
-      "raw": 706000,
+      "raw": 746000,
       "gzip": 241000,
       "brotli": 205000
     },
@@ -93,13 +93,13 @@
     },
     "radar": {
       "requests": 35,
-      "raw": 681000,
+      "raw": 719000,
       "gzip": 234000,
       "brotli": 198000
     },
     "sankey": {
       "requests": 33,
-      "raw": 674000,
+      "raw": 712000,
       "gzip": 231000,
       "brotli": 197000
     },
@@ -117,7 +117,7 @@
     },
     "kanban": {
       "requests": 34,
-      "raw": 657000,
+      "raw": 694000,
       "gzip": 225000,
       "brotli": 191000
     },
@@ -142,13 +142,13 @@
     "block": {
       "requests": 34,
       "raw": 865000,
-      "gzip": 280000,
-      "brotli": 239000
+      "gzip": 295000,
+      "brotli": 253000
     },
     "eventmodeling": {
       "requests": 30,
       "raw": 695000,
-      "gzip": 224000,
+      "gzip": 236000,
       "brotli": 200000
     },
     "zenuml": {
@@ -201,7 +201,7 @@
     },
     "treeview": {
       "requests": 31,
-      "raw": 658000,
+      "raw": 695000,
       "gzip": 226000,
       "brotli": 192000
     }
