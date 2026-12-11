@@ -620,6 +620,15 @@ export function resolvedColorValue(value: string, colors: DiagramColors): string
   return diagramColorVariables(colors)?.get(reference[1]!) ?? reference[2]
 }
 
+/** Whether a fill hides what is painted under it: a color that resolves to
+ * full alpha. `none`, a translucent color and a paint the palette cannot
+ * resolve (a mix, live CSS theming) are not known to hide anything. */
+export function opaqueFillValue(value: string | undefined, colors: DiagramColors): boolean {
+  if (value === undefined) return false
+  const rgba = tryParseCssColor(resolvedColorValue(value, colors) ?? value)
+  return rgba !== null && rgba[3] === 1
+}
+
 /** Read each owned CSS context separately: a final root declaration need not
  * end with a semicolon. Family aliases may contain exact non-hex paints or
  * live references, including intentionally absent outlines. */

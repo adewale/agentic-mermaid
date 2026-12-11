@@ -4,7 +4,7 @@ import { boxColorToHex } from './colors.ts'
 import { contrastTextColor, toneOnFill } from '../color-resolver.ts'
 import { compositeCssColor, legibleInk, toHex, tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
 import type { RenderContext } from '../types.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue, type DiagramColors } from '../theme.ts'
+import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue, resolvedColorValue, type DiagramColors } from '../theme.ts'
 import { FONT_SIZES, FONT_WEIGHTS, STROKE_WIDTHS, TEXT_BASELINE_SHIFT, applyTextTransform, resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { SEQUENCE_STYLE_DEFAULTS } from './layout.ts'
@@ -173,14 +173,22 @@ export function lowerSequenceDrawing<T>(
   // Opaque boxes painted above the lifelines and activation bars: a later
   // bar, a fragment's header tab, a note. The crisp look hides what lies under
   // them only by their fill, which sketch looks hatch, glaze or leave open, so
-  // the hidden ink is not drawn at all. `inset` keeps a rounded corner, which
-  // does not cover its box, out of the covered area.
+  // the hidden ink is not drawn at all. A box whose resolved fill does not
+  // hide (`none`, transparent, translucent, unresolved) covers nothing: the
+  // ink under it stays drawn. `inset` keeps a rounded corner, which does not
+  // cover its box, out of the covered area.
   const covers: Cover[] = [
-    ...diagram.activations.map((activation, index): Cover => ({ key: activationIds[index]!, actorId: activation.actorId, order: index, x: activation.x, y: activation.topY, right: activation.x + activation.width, bottom: activation.bottomY, inset: 0 })),
-    ...diagram.blocks.flatMap((block): Cover[] => block.type !== 'rect' && block.header
-      ? [{ key: `${blockSceneIds.get(block)!}:tab`, order: Infinity, x: block.header.x, y: block.header.y, right: block.header.x + block.header.width, bottom: block.header.y + block.header.height, inset: 0 }]
-      : []),
-    ...diagram.notes.map((note, index): Cover => ({ key: noteIds[index]!, order: Infinity, x: note.x, y: note.y, right: note.x + note.width, bottom: note.y + note.height, inset: style.cornerRadius ?? 0 })),
+    ...opaqueFillValue(activationFill(style), colors)
+      ? diagram.activations.map((activation, index): Cover => ({ key: activationIds[index]!, actorId: activation.actorId, order: index, x: activation.x, y: activation.topY, right: activation.x + activation.width, bottom: activation.bottomY, inset: 0 }))
+      : [],
+    ...opaqueFillValue(headerTabFill(style), colors)
+      ? diagram.blocks.flatMap((block): Cover[] => block.type !== 'rect' && block.header
+        ? [{ key: `${blockSceneIds.get(block)!}:tab`, order: Infinity, x: block.header.x, y: block.header.y, right: block.header.x + block.header.width, bottom: block.header.y + block.header.height, inset: 0 }]
+        : [])
+      : [],
+    ...opaqueFillValue(noteFill(style), colors)
+      ? diagram.notes.map((note, index): Cover => ({ key: noteIds[index]!, order: Infinity, x: note.x, y: note.y, right: note.x + note.width, bottom: note.y + note.height, inset: style.cornerRadius ?? 0 }))
+      : [],
   ]
   for (const lifeline of diagram.lifelines) {
     if (externalActors.has(lifeline.actorId)) continue
@@ -498,6 +506,11 @@ function renderActor<T>(
   })
 }
 
+/** The fills of the boxes painted above lifelines and activation bars. */
+function activationFill(style: ResolvedRenderStyle): string { return style.nodeFillColor ?? 'var(--_node-fill)' }
+function headerTabFill(style: ResolvedRenderStyle): string { return style.groupHeaderFillColor ?? 'var(--_group-hdr)' }
+function noteFill(style: ResolvedRenderStyle): string { return style.nodeFillColor ?? 'var(--bg)' }
+
 /** An opaque box painted above lifelines and activation bars. A bar covers
  * only its own actor's lifeline and the bars painted before it (`order`). */
 interface Cover { key: string; actorId?: string; order: number; x: number; y: number; right: number; bottom: number; inset: number }
@@ -571,7 +584,7 @@ function borderRuns(left: number, right: number, top: number, bottom: number, pr
  * Includes data-actor to link to its actor.
  */
 function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, style: ResolvedRenderStyle, sceneId: string, spans: VisibleSpan[], visible: { left: number; right: number; covered: boolean }): T {
-  const rawFill = style.nodeFillColor ?? 'var(--_node-fill)'
+  const rawFill = activationFill(style)
   const rawStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
   if (visible.covered || spans.length !== 1 || spans[0]!.top !== activation.topY || spans[0]!.bottom !== activation.bottomY) {
     const children: Array<{ node: T; indent: number }> = []
@@ -870,7 +883,7 @@ function renderBlockDividerLabels<T>(marks: DrawingFactory<T>, block: Positioned
 function renderBlockHeader<T>(marks: DrawingFactory<T>, header: PositionedBlockHeader, style: ResolvedRenderStyle, sceneId: string): T {
   const { x: tabX, y: tabY, width: tabWidth, height: tabHeight, label } = header
   const { text: labelText, x: labelX, y: labelY } = label
-  const fill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
+  const fill = headerTabFill(style)
   const stroke = style.groupBorderColor ?? 'var(--_node-stroke)'
   const text = style.groupTextColor ?? 'var(--_text-sec)'
   return marks.group({
@@ -1016,7 +1029,7 @@ function renderNote<T>(marks: DrawingFactory<T>, note: PositionedNote, style: Re
     : ''
   const positionAttr = note.position ? ` data-position="${escapeAttr(note.position)}"` : ''
 
-  const rawFill = style.nodeFillColor ?? 'var(--bg)'
+  const rawFill = noteFill(style)
   const rawStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
   const rawTextColor = style.nodeTextColor ?? toneOnFill('var(--_text-muted)', rawFill, colors)
   const radius = style.cornerRadius ?? 0

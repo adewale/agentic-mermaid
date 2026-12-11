@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { PositionedTimelineDiagram, PositionedTimelineSection, PositionedTimelinePeriod, PositionedTimelineEvent, TimelineRail } from './types.ts'
 import type { RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
+import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue } from '../theme.ts'
 import { toneOnFill } from '../color-resolver.ts'
 import { TIMELINE_STYLE_DEFAULTS } from './layout.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
@@ -147,7 +147,7 @@ export function lowerTimelineDrawing<T>(
   parts.push(marks.shape({
     id: 'rail',
     role: 'rail',
-    geometry: railGeometry(diagram.rail, diagram.sections.flatMap(section => section.periods)),
+    geometry: railGeometry(diagram.rail, opaqueFillValue(MARKER_RING_FILL, colors) ? diagram.sections.flatMap(section => section.periods) : []),
     paint: paints.rail,
     attributes: { className: 'timeline-rail' },
   }))
@@ -185,15 +185,16 @@ export function lowerTimelineDrawing<T>(
 }
 
 /** The rail's visible runs. It is not drawn where something lies across it:
- *  a TD section header band, or a period marker, whose ring hides the rail
- *  only while its fill is opaque. Sketch looks hatch or glaze that fill, so the
- *  hidden run is left out rather than painted over. */
-function railGeometry(rail: TimelineRail, periods: readonly PositionedTimelinePeriod[]) {
+ *  a TD section header band, or a period marker given in `covering`, whose
+ *  ring hides the rail only while its fill is opaque. Sketch looks hatch or
+ *  glaze that fill, so the hidden run is left out rather than painted over;
+ *  under a ring whose resolved fill does not hide it, the rail stays drawn. */
+function railGeometry(rail: TimelineRail, covering: readonly PositionedTimelinePeriod[]) {
   const vertical = rail.x1 === rail.x2
   const [start, end] = vertical ? [rail.y1, rail.y2] : [rail.x1, rail.x2]
   const hidden = [
     ...(rail.gaps ?? []),
-    ...periods.map(period => {
+    ...covering.map(period => {
       const center = vertical ? period.markerY : period.markerX
       return { start: center - TL.markerOuterRadius, end: center + TL.markerOuterRadius }
     }),
@@ -221,6 +222,9 @@ function eventTextFill(style: ResolvedRenderStyle, colors: DiagramColors, family
   const inked = toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors)
   return inked === 'var(--_text)' ? themed : inked
 }
+
+/** A period marker's ring is filled with the page in every color family. */
+const MARKER_RING_FILL = 'var(--bg)'
 
 /** Paints shared by every color family. */
 function timelinePaints(style: ResolvedRenderStyle) {
@@ -255,7 +259,7 @@ function timelineFamilyPaints(style: ResolvedRenderStyle, colors: DiagramColors,
       strokeDasharray: '3 4',
     },
     markerRing: {
-      fill: 'var(--bg)',
+      fill: MARKER_RING_FILL,
       stroke: style.edgeStrokeColor ?? palette.line,
       strokeWidth: '1.5',
     },

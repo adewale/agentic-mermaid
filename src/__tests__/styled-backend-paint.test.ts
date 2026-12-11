@@ -482,6 +482,39 @@ describe('lines hidden behind markers', () => {
     expect(probed).toBeGreaterThan(0)
     expect({ shown, probed }).toEqual({ shown: 0, probed })
   })
+
+  // The converse: a box whose resolved fill does not hide what is under it
+  // (none, transparent, translucent) leaves the line drawn there, as it is
+  // everywhere else. Measured as drawn in the crisp look: inside each box the
+  // render differs from the same render without the line.
+  const fills = (node: string, header = node): RenderOptions => ({ style: { roles: { node: { fillColor: node }, group: { headerFillColor: header } } } })
+  const throughCases: Array<{ name: string; family: BuiltinFamilyId; source: string; options: RenderOptions; line: RegExp; marker: (node: ShapeMark) => boolean }> = [
+    { name: 'lifeline under a transparent note', family: 'sequence', source: 'sequenceDiagram\n  A->>B: hi\n  Note over A,B: a transparent note\n  B-->>A: ok', options: fills('transparent'), line: LIFELINE, marker: node => node.role === 'note' },
+    { name: 'lifeline under an unfilled note', family: 'sequence', source: 'sequenceDiagram\n  A->>B: hi\n  Note over A,B: an open note\n  B-->>A: ok', options: fills('none'), line: LIFELINE, marker: node => node.role === 'note' },
+    { name: 'lifeline under a translucent activation', family: 'sequence', source: 'sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n  activate B\n  B->>A: work\n  B-->>A: yo\n  deactivate B', options: fills('rgba(255, 255, 255, 0.3)'), line: LIFELINE, marker: markerId('activation:B#0') },
+    { name: 'lifeline under a transparent fragment tab', family: 'sequence', source: 'sequenceDiagram\n  loop every minute\n  A->>B: tick\n  end', options: fills('#ffffff', 'transparent'), line: LIFELINE, marker: node => node.id.endsWith(':tab') },
+    { name: 'outer activation under a transparent nested one', family: 'sequence', source: 'sequenceDiagram\n  A->>+B: one\n  B->>+B: self\n  B->>+C: deep\n  C-->>-B: back\n  B-->>-B: done\n  B-->>-A: ret', options: fills('transparent'), line: /<(?:rect\b[^>]*data-id="activation:B#0"[^>]*\/>|g\b[^>]*data-id="activation:B#0"[^>]*>[\s\S]*?<\/g>)/g, marker: markerId('activation:B#1') },
+    { name: 'timeline rail under rings on a translucent page', family: 'timeline', source: 'timeline\n  2002 : LinkedIn\n  2004 : Facebook\n  2005 : YouTube', options: { bg: '#ffffff4d' }, line: RAIL, marker: node => node.id.startsWith('period-marker-ring') },
+  ]
+  test.each(throughCases)('the $name stays drawn in the crisp look', async ({ family, source, options: authored, line, marker }) => {
+    const options = { embedFontImport: false, ...authored }
+    const { scene } = familyScene(family, source, options)
+    const markers: Geometry[] = []
+    visitSceneNodes(scene.parts, node => { if (node.kind === 'shape' && marker(node)) markers.push(node.geometry) })
+    expect(markers.length).toBeGreaterThan(0)
+    const svg = renderMermaidSVG(source, options)
+    const without = svg.replace(line, '')
+    expect(without).not.toBe(svg)
+    const canvas = await canvasOf(svg, SCALE), drawn = canvas.pixels, bare = (await rasterCanvas(without, SCALE)).pixels
+    for (const shape of markers) {
+      const interior = shape.kind === 'circle' ? { ...shape, r: shape.r - 1 }
+        : shape.kind === 'rect' ? { ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }
+          : undefined
+      expect(interior).toBeDefined()
+      const inside = await canvas.inside(element(interior!, 'fill="#000"'), grownBounds(shape, 0))
+      expect(inside.some(p => [0, 1, 2].some(k => Math.abs(drawn[p + k]! - bare[p + k]!) > INK / 2))).toBe(true)
+    }
+  })
 })
 
 // A connector's arrowhead is painted over its own line in every look, as in
