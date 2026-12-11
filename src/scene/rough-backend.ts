@@ -458,7 +458,7 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
       if (wantFill) {
         const sketchedFill = sketchGeometryVia(walk, geoms[i]!, seed, 'none', 0, wantFill, dash, undefined, opacity)
         if (sketchedFill) {
-          out.push(transformedStyledGeometry(hideBehind(i, sketchedFill), node.transform))
+          out.push(withHooks(transformedStyledGeometry(hideBehind(i, sketchedFill), node.transform), el.attrs))
           continue
         }
       }
@@ -474,7 +474,7 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
     if (hasFill && p.fill === 'none' && !isBoxFill(fill!)) {
       out.push(suppressStroke(crispElementOf(i), el.tag))
     }
-    out.push(transformedStyledGeometry(hideBehind(i, sketched), node.transform))
+    out.push(withHooks(transformedStyledGeometry(hideBehind(i, sketched), node.transform), el.attrs))
   }
   const serialized = out.filter(Boolean).join('\n')
   return !line && node.identity && !/\sdata-id=/.test(serialized)
@@ -484,8 +484,7 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
 
 /** A line role drawn as a shape (a timeline rail, a gitGraph branch line) is
  * realized as a connector of that role is: its sketched stroke over the crisp
- * element kept as an invisible carrier of its class/data-* hooks, identity and
- * hit geometry. */
+ * element kept as an invisible carrier of its identity and hit geometry. */
 function sketchLineShape(node: ShapeMark, walk: Walk): string {
   const crisp = sceneNodeSerialization(node)
   // Its runs end at the marks it runs between (a timeline period's ring, a
@@ -497,6 +496,23 @@ function sketchLineShape(node: ShapeMark, walk: Walk): string {
   const carrier = crisp.replace(/<([\w-]+)\b([^>]*?)\s*(\/?)>/g, (_tag, tag: string, attrs: string, close: string) =>
     `<${tag}${attrs.replace(/\s(?:stroke|fill)-opacity=(?:"[^"]*"|'[^']*')/g, '')} stroke-opacity="0" fill-opacity="0"${close ? ' />' : '>'}`)
   return `${carrier}\n${sketched}`
+}
+
+/** Attributes that name one mark: they stay on its single semantic element. */
+const IDENTITY_ATTRIBUTES = new Set(['id', 'data-id', 'data-role', 'role'])
+
+/** The drawn ink of a mark answers the same public selectors as its crisp
+ * element: every element a sketch draws in place of a crisp element carries
+ * that element's class and data-* hooks. Identity (id, data-id, data-role,
+ * role, aria-*) stays on the one element that has it, so ids remain unique. */
+function withHooks(ink: string, crisp: ReadonlyMap<string, string> | undefined): string {
+  if (!crisp || ink === '') return ink
+  const hooks = [...crisp].filter(([name]) => (name === 'class' || name.startsWith('data-')) && !IDENTITY_ATTRIBUTES.has(name))
+  if (hooks.length === 0) return ink
+  return ink.replace(/<(path|line|polyline|polygon|rect|circle|ellipse)\b([^>]*?)(\s*\/?)>/g, (element, tag: string, attrs: string, close: string) => {
+    const missing = hooks.filter(([name]) => !new RegExp(`\\s${name}=`).test(attrs))
+    return missing.length === 0 ? element : `<${tag}${attrs} ${missing.map(([name, value]) => `${name}="${value}"`).join(' ')}${close}>`
+  })
 }
 
 /** Default node-surface fills we may drop when a style wants open boxes;
@@ -579,7 +595,7 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
   const carrier = hidden === serialized
     ? injectAttrs(serialized, node.route.geometry.kind, 'stroke-opacity="0"')
     : hidden
-  const visible = transformedStyledGeometry(sketched, node.transform)
+  const visible = withHooks(transformedStyledGeometry(sketched, node.transform), topLevelElements(serialized)[0]?.attrs)
   // An arrowhead is painted over its own line, as crisp paints a marker after
   // its stroke: the carrier gives its markers to an invisible twin drawn
   // after the sketch. The twin repeats only what places the markers

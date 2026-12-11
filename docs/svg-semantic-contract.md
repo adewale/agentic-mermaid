@@ -17,6 +17,13 @@ Source-authored IDs win. Parts without authored IDs receive semantic IDs derived
 
 `data-id` is source-facing identity and is intentionally **not** changed by `RenderOptions.idPrefix`.
 
+Sketch looks draw a mark as several ink elements. Every ink element carries the
+`class` and `data-*` hooks of the crisp element it replaces, so a selector such
+as `.edge` or `[data-relationship]` reaches the drawn ink in every look. Identity
+(`id`, `data-id`, `data-role`, `role`, `aria-*`) stays on one element so it
+remains unique: the first ink element of a shape, or a connector's invisible
+carrier (which also keeps the exact route).
+
 Sankey prepares one family-owned identity plan before graphical or terminal
 layout. It reserves authored node names before allocating link and title names;
 structured endpoint/occurrence keys distinguish authored punctuation from

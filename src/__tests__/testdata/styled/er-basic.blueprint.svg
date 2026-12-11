@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="951.768" height="158" viewBox="0 0 951.768 158" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-0pi7uem0kbn73j">
+<svg xmlns="http://www.w3.org/2000/svg" width="951.768" height="158" viewBox="0 0 951.768 158" style="--bg:#123a63;--fg:#eaf2fb;--line:#dbe9f7;--accent:#ffffff;--muted:#b8cfe6;--surface:#1c4a78;--border:#dbe9f7;--font:Share Tech Mono;background:#123a63" class="am-0ffxv8f1xa83vk">
 <style>
-  svg.am-0pi7uem0kbn73j { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  .am-0pi7uem0kbn73j .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
-  svg.am-0pi7uem0kbn73j {
+  svg.am-0ffxv8f1xa83vk { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  .am-0ffxv8f1xa83vk .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }
+  svg.am-0ffxv8f1xa83vk {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #eaf2fb;
     --_text-sec:      #b8cfe6;
@@ -74,9 +74,9 @@
 <defs>
 </defs>
 <polyline stroke-opacity="0" class="er-relationship" data-cardinality1="one" data-cardinality2="zero-many" data-identifying="true" data-label="places" points="180,79 401.726,79" fill="none" stroke="#dbe9f7" stroke-width="1" data-relationship="identifying" data-direction="undirected" data-id="rel:CUSTOMER-ORDER#0" data-role="relationship" data-from="CUSTOMER" data-to="ORDER" role="graphics-symbol" aria-roledescription="relation" aria-label="CUSTOMER to ORDER: places" />
-<path d="M180.25 79.09 C246.82 78.19, 314.54 78.26, 401.61 79.33" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<path d="M180.25 79.09 C246.82 78.19, 314.54 78.26, 401.61 79.33" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" class="er-relationship" data-cardinality1="one" data-cardinality2="zero-many" data-identifying="true" data-label="places" data-relationship="identifying" data-direction="undirected" data-from="CUSTOMER" data-to="ORDER" />
 <polyline stroke-opacity="0" class="er-relationship" data-cardinality1="one" data-cardinality2="many" data-identifying="true" data-label="contains" points="541.726,79 771.768,79" fill="none" stroke="#dbe9f7" stroke-width="1" data-relationship="identifying" data-direction="undirected" data-id="rel:ORDER-LINE_ITEM#0" data-role="relationship" data-from="ORDER" data-to="LINE_ITEM" role="graphics-symbol" aria-roledescription="relation" aria-label="ORDER to LINE_ITEM: contains" />
-<path d="M541.06 79.53 C632.28 78.83, 722.91 79.69, 772.4 78.94" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<path d="M541.06 79.53 C632.28 78.83, 722.91 79.69, 772.4 78.94" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" class="er-relationship" data-cardinality1="one" data-cardinality2="many" data-identifying="true" data-label="contains" data-relationship="identifying" data-direction="undirected" data-from="ORDER" data-to="LINE_ITEM" />
 <g class="entity" data-id="CUSTOMER" data-label="CUSTOMER" data-role="entity">
   <path d="M39.75 40.42 C83.33 40.33, 126.56 39.36, 179.67 39.59 M180.38 40.34 C180.26 58.53, 179.57 75.99, 180.08 117.84 M179.69 117.8 C124.69 117.72, 68.04 118.79, 39.67 118.22 M40.74 118.37 C40.28 90.66, 39.59 63.27, 39.69 40.32" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-id="entity-rect:CUSTOMER" data-role="entity" />
   <path d="M40.12 40.02 C93.65 40.9, 147.5 39.56, 180.33 40.15 M179.84 40.63 C180.46 48.63, 180.66 57.1, 180.01 73.66 M179.54 74.21 C132.6 74.84, 84.57 74.21, 40.63 73.61 M39.84 74.1 C40.52 63.82, 40.43 55.08, 40.33 39.74" fill="none" stroke="#dbe9f7" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />

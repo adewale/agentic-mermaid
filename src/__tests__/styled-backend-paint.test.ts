@@ -14,7 +14,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import type { Geometry, ShapeMark } from '../scene/ir.ts'
-import { knownStyleDescriptors } from '../scene/style-registry.ts'
+import { inferBackend, knownStyleDescriptors } from '../scene/style-registry.ts'
 import { geometryBounds } from '../scene/bounds.ts'
 import { resolvedColorValue } from '../theme.ts'
 import type { RenderOptions } from '../types.ts'
@@ -628,5 +628,52 @@ describe('lines in sketch looks', () => {
     })
     if (!geometry) throw new Error(`no line ${mark}`)
     expect(drawnAt(renderMermaidSVG(source, options), geometry).length).toBe(look === 'crisp' ? 1 : 0)
+  })
+})
+
+// docs/svg-semantic-contract.md: a sketch draws a mark as several ink
+// elements, and every visible one answers the class and data-* selectors of
+// the crisp element it replaces; identity (id, data-id, data-role, role,
+// aria-*) stays on one element. The expectation is the crisp serialization
+// of the same Scene mark, drawn by each sketch look's own backend.
+describe('selector hooks of sketched ink', () => {
+  const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look' && inferBackend(descriptor.spec) !== 'default')
+  const IDENTITY = /^(?:id|data-id|data-role|role|aria-.*)$/
+  const PAINTED = /<(path|line|polyline|polygon|rect|circle|ellipse)\b((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g
+  const attributesOf = (raw: string) => new Map([...raw.matchAll(/\s([\w:-]+)="([^"]*)"/g)].map(([, name, value]) => [name!, value!]))
+  /** The public selectors that reach one element. */
+  const hooksOf = (attributes: ReadonlyMap<string, string>) => [
+    ...(attributes.get('class') ?? '').split(/\s+/).filter(Boolean).map(token => `.${token}`),
+    ...[...attributes].filter(([name]) => name.startsWith('data-') && !IDENTITY.test(name)).map(([name, value]) => `[${name}="${value}"]`),
+  ]
+  /** Painted elements outside resources, with whether they show any ink. */
+  const painted = (svg: string) => [...svg.replace(/<(defs|clipPath|mask|pattern|marker)\b[\s\S]*?<\/\1>/g, '').matchAll(PAINTED)].map(([, , raw]) => {
+    const attributes = attributesOf(raw!)
+    const stroked = attributes.get('stroke-opacity') !== '0' && (attributes.get('stroke') ?? 'none') !== 'none'
+    const filled = attributes.get('fill-opacity') !== '0' && attributes.get('fill') !== 'none'
+    return { attributes, hooks: hooksOf(attributes), visible: stroked || filled }
+  })
+  test.each(BUILTIN_FAMILY_METADATA.flatMap(family => looks.map(look => ({ family: family.id, example: family.example, look: look.inputName, spec: look.spec }))))('$family ink answers its crisp selectors in the $look look', ({ family, example, spec }) => {
+    const backend = inferBackend(spec) === 'hybrid' ? HybridBackend : RoughBackend
+    const { scene } = familyScene(family, example, { embedFontImport: false })
+    const lost: string[] = []
+    visitSceneNodes(scene.parts, node => {
+      if (node.kind !== 'shape' && node.kind !== 'connector') return
+      const crisp = painted(sceneNodeSerialization(node)).filter(element => element.hooks.length > 0)
+      if (crisp.length === 0) return
+      const sketched = backend.drawNode(node, { seed: 7, style: spec })
+      const ink = painted(sketched).filter(element => element.visible)
+      for (const element of ink) {
+        if (!crisp.some(source => source.hooks.every(hook => element.hooks.includes(hook)))) lost.push(`${node.id}: ink without the hooks of any crisp element: ${element.hooks.join('') || '(none)'}`)
+      }
+      for (const hook of new Set(crisp.flatMap(element => element.hooks))) {
+        if (ink.length > 0 && !ink.some(element => element.hooks.includes(hook))) lost.push(`${node.id}: no ink answers ${hook}`)
+      }
+      for (const name of ['id', 'data-id']) {
+        const values = [...sketched.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map(match => match[1])
+        if (new Set(values).size !== values.length) lost.push(`${node.id}: duplicate ${name}`)
+      }
+    })
+    expect(lost).toEqual([])
   })
 })

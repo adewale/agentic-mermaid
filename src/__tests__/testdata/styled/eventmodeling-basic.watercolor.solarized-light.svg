@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="809.495" height="517.7" viewBox="0 0 809.495 517.7" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-172teq402nmwmq">
+<svg xmlns="http://www.w3.org/2000/svg" width="809.495" height="517.7" viewBox="0 0 809.495 517.7" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-1rvphv01qpzzdh">
 <style>
-  svg.am-172teq402nmwmq { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-172teq402nmwmq {
+  svg.am-1rvphv01qpzzdh { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-1rvphv01qpzzdh {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #657b83;
     --_text-sec:      #93a1a1;
@@ -40,10 +40,10 @@
   <text paint-order="stroke" stroke="#fdf6e3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="36" y="397.325" text-anchor="start" font-family="Caveat" font-size="12" font-weight="600" fill="#52636a" data-prepared-text="true" dy="4.2" textLength="42.12" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Events</text>
 </g>
 <polyline stroke-opacity="0" points="304.87,100.375 368.495,100.375 368.495,248.85 392.12,248.85" fill="none" stroke="#839193" stroke-width="1" data-relationship="inferred" data-direction="forward" data-id="relation:01:02" data-role="edge" data-from="01" data-to="02" role="graphics-symbol" aria-roledescription="relation" aria-label="01 to 02" />
-<path d="M305.88 101.86 C328.05 98.6, 349.28 101.32, 368.54 98.83 M366.82 99.44 C369.95 156.71, 367.93 210.95, 368.02 247.71 M366.94 248.41 C376.77 247.08, 382.63 248.93, 392.22 247.32" fill="none" stroke="#839193" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<path d="M305.88 101.86 C328.05 98.6, 349.28 101.32, 368.54 98.83 M366.82 99.44 C369.95 156.71, 367.93 210.95, 368.02 247.71 M366.94 248.41 C376.77 247.08, 382.63 248.93, 392.22 247.32" fill="none" stroke="#839193" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" data-relationship="inferred" data-direction="forward" data-from="01" data-to="02" />
 <polyline points="304.87,100.375 368.495,100.375 368.495,248.85 392.12,248.85" stroke="#839193" stroke-width="1" marker-end="url(#eventmodeling-arrow)" fill="none" stroke-opacity="0" pointer-events="none" />
 <polyline stroke-opacity="0" points="545.979,248.85 576.495,248.85 576.495,397.325 600.12,397.325" fill="none" stroke="#839193" stroke-width="1" data-relationship="inferred" data-direction="forward" data-id="relation:02:03" data-role="edge" data-from="02" data-to="03" role="graphics-symbol" aria-roledescription="relation" aria-label="02 to 03" />
-<path d="M546.1 249.1 C553.54 248.25, 559.73 248.11, 578.23 250.08 M577.64 249.01 C576.31 279.77, 578.07 310.47, 575.48 397.34 M575.95 398.82 C585.95 396.96, 595.33 396.52, 599.48 395.8" fill="none" stroke="#839193" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" />
+<path d="M546.1 249.1 C553.54 248.25, 559.73 248.11, 578.23 250.08 M577.64 249.01 C576.31 279.77, 578.07 310.47, 575.48 397.34 M575.95 398.82 C585.95 396.96, 595.33 396.52, 599.48 395.8" fill="none" stroke="#839193" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" data-relationship="inferred" data-direction="forward" data-from="02" data-to="03" />
 <polyline points="545.979,248.85 576.495,248.85 576.495,397.325 600.12,397.325" stroke="#839193" stroke-width="1" marker-end="url(#eventmodeling-arrow)" fill="none" stroke-opacity="0" pointer-events="none" />
 <g data-parent="lane:0" data-id="01" data-role="node">
   <path d="M183.302,73.523 L185.231,71.131 L184.476,71.264 L184.895,71.06 L187.12,67.866 L188.921,69.874 L189.798,69.638 L299.24,68.865 L300.586,69.643 L302.374,68.02 L303.08,70.484 L302.699,71.548 L304.576,70.801 L303.34,73.077 L305.504,127.967 L303.342,128.771 L303.052,129.008 L302.612,130.227 L301.374,131.673 L301.784,131.692 L299.355,131.925 L188.992,130.948 L188.73,132.28 L186.636,132.778 L186.621,131.453 L185.263,129.486 L184.524,129.225 L183.892,125.899 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" />
