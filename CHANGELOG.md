@@ -418,6 +418,16 @@ read **Breaking changes** before upgrading.
 - Terminal certification: a Sequence fragment frame drawn along a `box`
   border now fails with `TERMINAL_FRAME_OCCLUDED` instead of passing; the
   layout still draws it there.
+- Paint certification now reports `unverified`, not `passed`, in cases where
+  a mark's ink can reach another's: a polygon card whose miter tip follows a
+  repeated or closing point; a dashed curved connector with square caps; a
+  stroke joined with `miter-clip` or `arcs`, now read as the widest join any
+  renderer draws for reach and the narrowest for cover; and a dashed
+  connector crossing a note it does not attach to.
+- Sequence: a note, activation bar or fragment tab whose fill is
+  transparent, translucent or `none` no longer cuts a gap in the lifeline (or
+  the earlier bar) beneath it. Timeline: on a translucent page the rail runs
+  through the period rings.
 - Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
   on the painted outline instead of standing up to 2px short; an edge end's
   crossing with an ellipse or curve is solved exactly from the painted path.
