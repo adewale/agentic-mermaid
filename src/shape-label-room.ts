@@ -35,7 +35,16 @@ export const MANUAL_INPUT_RISE = 12
 /** Each sheet behind a stacked shape is offset by this much up and right. */
 export const STACK_OFFSET = 8
 export const DOCUMENT_STACK_OFFSET = 5
-const DOCUMENT_WAVE = 6
+/** How far a document's wavy foot reaches up into its sheet: the wave runs
+ * 8 above the foot and its upward bow rises half its 10 control offset more. */
+export const DOCUMENT_WAVE = 13
+/** A tagged document's flatter wave: 8 above the foot, bowing 4 more. */
+const TAGGED_DOCUMENT_WAVE = 12
+/** A lined document's rule runs this far below its top edge. */
+const DOCUMENT_RULE = 8
+/** A paper tape's waves reach 11 in from its top and bottom edges: each runs
+ * 6 in and bows half its 10 control offset further. */
+const TAPE_WAVE = 11
 /** cylinder()'s cap radius, and how far below the top rim a disk's band runs. */
 const CYLINDER_CAP = 7
 export const DISK_BAND = 6
@@ -70,6 +79,12 @@ export const LABEL_ROOM: Readonly<Record<string, ShapeLabelRoom>> = {
   'st-rect': inset(STACK_OFFSET, STACK_OFFSET, 0, 0),
   // ...above the front sheet's wavy foot, which dips into the sheet.
   'docs': inset(DOCUMENT_STACK_OFFSET * 2, DOCUMENT_STACK_OFFSET * 2, DOCUMENT_WAVE, 0),
+  // A document's label sits above its wavy foot (and below a lined one's
+  // rule); a paper tape's between its two waves.
+  'doc': inset(0, 0, DOCUMENT_WAVE, 0),
+  'lin-doc': inset(DOCUMENT_RULE, 0, DOCUMENT_WAVE, 0),
+  'tag-doc': inset(0, 0, TAGGED_DOCUMENT_WAVE, 0),
+  'flag': inset(TAPE_WAVE, 0, TAPE_WAVE, 0),
   // Below the top cap and the disk's band, above the bottom cap's front.
   'lin-cyl': inset(CYLINDER_CAP * 2 + DISK_BAND, 0, CYLINDER_CAP, 0),
   // Symbols drawn on a box, not on their stand-in geometry (a cylinder, a

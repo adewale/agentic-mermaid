@@ -755,6 +755,42 @@ describe('v11 shapes — attached edges', () => {
     expect(failures).toEqual([])
   })
 
+  // A wavy edge is the shape's own ink: the label's drawn glyphs stay above a
+  // document's foot (and below a tape's top wave), so an edge arriving into
+  // the wave's dip meets neither, and the paint certificate proves it.
+  it.each(['doc', 'lin-doc', 'tag-doc', 'docs', 'flag'])('a %s keeps its label off its waves', shape => {
+    const failures: string[] = []
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+      const result = renderMermaidSVGWithReceipt(`flowchart ${direction}\n  B --> A@{ shape: ${shape}, label: "Alpha" }\n  A --> C\n  D --> A\n  A --> E`)
+      if (result.receipt.layoutCertification?.status !== 'passed') failures.push(`${direction}: ${result.receipt.layoutCertification?.status}`)
+      const open = result.svg.indexOf('data-id="A" data-label'), group = result.svg.slice(open, result.svg.indexOf('</g>', open))
+      // The front sheet's path: its quadratic waves, sampled densely.
+      const paths = [...group.matchAll(/<path d="([^"]+)"/g)].map(match => match[1]!)
+      const wave: { x: number; y: number }[] = []
+      for (const d of paths) {
+        const numbers = (d.match(/-?\d*\.?\d+/g) ?? []).map(Number), commands = d.match(/[A-Z]/g) ?? []
+        let index = 0, current = { x: 0, y: 0 }
+        for (const command of commands) {
+          if (command === 'M' || command === 'L') current = { x: numbers[index++]!, y: numbers[index++]! }
+          else if (command === 'H') current = { x: numbers[index++]!, y: current.y }
+          else if (command === 'V') current = { x: current.x, y: numbers[index++]! }
+          else if (command === 'Q') {
+            const control = { x: numbers[index++]!, y: numbers[index++]! }, to = { x: numbers[index++]!, y: numbers[index++]! }
+            for (let k = 0; k <= 400; k++) { const t = k / 400, u = 1 - t; wave.push({ x: u * u * current.x + 2 * u * t * control.x + t * t * to.x, y: u * u * current.y + 2 * u * t * control.y + t * t * to.y }) }
+            current = to
+          }
+        }
+      }
+      const label = measureRenderedText(result.svg).texts.find(text => text.content === 'Alpha')!.box!
+      const middle = label.y + label.height / 2
+      const below = wave.filter(point => point.y > middle && point.x >= label.x && point.x <= label.x + label.width)
+      const above = wave.filter(point => point.y < middle && point.x >= label.x && point.x <= label.x + label.width)
+      if (below.some(point => point.y < label.y + label.height)) failures.push(`${direction}: glyphs reach into the foot's wave`)
+      if (above.some(point => point.y > label.y)) failures.push(`${direction}: glyphs reach into the top wave`)
+    }
+    expect(failures).toEqual([])
+  })
+
   // Shapes drawn as one path: the loop's arrowhead rests on a stroked side or
   // curve of the painted path, and paint certification proves it visible.
   it.each(['cloud', 'flag', 'doc', 'delay', 'stored-data', 'brace', 'brace-r', 'braces'])('a self-loop on a %s certifies in every direction', shape => {
