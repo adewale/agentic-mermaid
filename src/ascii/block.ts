@@ -112,10 +112,10 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     const edge = edges.get(route.relation.id)!,
       owner = owners[index]!,
       bus = busOf.get(index)
-    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, terminalEdgeLineStyle(edge.pattern))
+    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, terminalEdgeLineStyle(edge.thickness === 'thick' ? 'thick' : edge.pattern))
     else if (bus.members[0] === index) {
       const members = bus.members.map(member => routes[member]!)
-      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, terminalEdgeLineStyle(edge.pattern))
+      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, terminalEdgeLineStyle(edge.thickness === 'thick' ? 'thick' : edge.pattern))
       paintBoxBusText(doc, members, member => owners[bus.members[member]!]!)
     }
     for (const [end, port, type] of [

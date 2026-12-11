@@ -553,8 +553,7 @@ for (const useAscii of [false, true]) {
 }
 
 // Block and Swimlane links are written in Flowchart's link syntax, so one
-// authored link draws with the same line and end glyphs in all three. (The
-// Block parser keeps no thick pattern, so `==>` is not compared for Block.)
+// authored link draws with the same line and end glyphs in all three.
 for (const useAscii of [false, true]) {
   test(`a link draws the same line and end in Flowchart, Block and Swimlane (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
     const sources: Record<string, (link: string) => string> = {
@@ -578,7 +577,6 @@ for (const useAscii of [false, true]) {
       return `${[...lines].sort().join('')} ${[...ends].sort().join('')}`
     }
     for (const link of ['-->', '-.->', '==>', '--o', '--x']) for (const family of ['block', 'swimlane']) {
-      if (family === 'block' && link === '==>') continue
       expect(drawn(sources[family]!(link)), `${family} ${link}`).toBe(drawn(sources[family === 'block' ? 'flowchart' : 'flowchartDown']!(link)))
     }
   })

@@ -114,8 +114,9 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
         id: edge.id,
         role: 'edge',
         geometry: projection?.geometry ?? { kind: 'polyline', points: edge.points },
-        lineStyle: edge.pattern === 'dotted' ? 'dotted' : 'solid',
-        paint: { fill: 'none', stroke: p.style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: edge.thickness === 'thick' ? '3' : String(p.style.lineWidth), ...(edge.pattern === 'dotted' ? { strokeDasharray: '2 4' } : {}) },
+        // A thick link (`==>`) is drawn as Flowchart draws one: twice the line width.
+        lineStyle: edge.pattern === 'dotted' ? 'dotted' : edge.thickness === 'thick' ? 'thick' : 'solid',
+        paint: { fill: 'none', stroke: p.style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(p.style.lineWidth * (edge.thickness === 'thick' ? 2 : 1)), ...(edge.pattern === 'dotted' ? { strokeDasharray: '2 4' } : {}) },
         endpoints: { from: edge.start, to: edge.end },
         relationship: { kind: 'block-link', direction: edge.start === edge.end ? 'self' : arrowheadDirection(start !== undefined, end !== undefined) },
         markers: { ...(start ? { start } : {}), ...(end ? { end } : {}) },

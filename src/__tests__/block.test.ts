@@ -129,7 +129,9 @@ describe('built-in block', () => {
       expect(attrs['data-to']).toBe('B')
       expect(attrs['marker-end']).toBeDefined()
       expect(attrs['stroke-dasharray']).toBe(pattern === 'dotted' ? '2 4' : undefined)
-      expect(attrs['stroke-width']).toBe(thickness === 'thick' ? '3' : '1')
+      // One authored link has one width: Block draws it as Flowchart does.
+      const flowchartEdge = scanSvgStartTags(renderMermaidSVGWithReceipt(`flowchart LR\nA ${link} B`, { style: { roles: { relationship: { bendRadius } } } }).svg).find(tag => tag.attributes.some(attribute => attribute.name === 'data-from' && attribute.value === 'A'))!
+      expect(attrs['stroke-width']).toBe(flowchartEdge.attributes.find(attribute => attribute.name === 'stroke-width')!.value)
       expect(result.svg).toContain('First')
       expect(result.svg).toContain('Second')
     }
