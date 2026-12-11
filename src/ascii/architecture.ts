@@ -332,7 +332,8 @@ export function renderArchitectureTerminal(
     const inward = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
     canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [{ shape: 'arrow', direction: inward[edge.source.side], ascii: config.useAscii }] : [])
     canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [{ shape: 'arrow', direction: inward[edge.target.side], ascii: config.useAscii }] : [])
-    const obstacles = obstacleGrid(edge)
+    const frames: CellBox[] = []
+    const obstacles = obstacleGrid(edge, frames)
     const startExit = outward(start, edge.source.side), endExit = outward(end, edge.target.side)
     const ownContacts = new Set([start, end, ...(edge.hasArrowStart ? [startExit] : []), ...(edge.hasArrowEnd ? [endExit] : [])].map(gridKey))
     for (const port of reservedPorts) if (!ownContacts.has(gridKey(port))) obstacles.set(gridKey(port), true)
@@ -340,7 +341,12 @@ export function renderArchitectureTerminal(
     for (const key of connections.keys()) separated.set(key, true)
     separated.delete(gridKey(start)); separated.delete(gridKey(end))
     const same = (a: GridCoord, b: GridCoord) => a.x === b.x && a.y === b.y
-    const endpointStep = (a: GridCoord, b: GridCoord): boolean => (!same(a, start) || !edge.hasArrowStart || same(b, startExit)) && (!same(b, end) || !edge.hasArrowEnd || same(a, endExit))
+    // A route crosses a permeable group frame perpendicularly where it enters
+    // or leaves; a step along its border would read as part of the frame.
+    const alongFrame = (a: GridCoord, b: GridCoord): boolean => frames.some(box => a.y === b.y
+      ? (a.y === box.y || a.y === bottom(box)) && Math.min(a.x, b.x) >= box.x && Math.max(a.x, b.x) <= right(box)
+      : (a.x === box.x || a.x === right(box)) && Math.min(a.y, b.y) >= box.y && Math.max(a.y, b.y) <= bottom(box))
+    const endpointStep = (a: GridCoord, b: GridCoord): boolean => !alongFrame(a, b) && (!same(a, start) || !edge.hasArrowStart || same(b, startExit)) && (!same(b, end) || !edge.hasArrowEnd || same(a, endExit))
     const crossingStep = (a: GridCoord, b: GridCoord): boolean => endpointStep(a, b) && [a, b].every(point => {
       const dirs = connections.get(gridKey(point))
       if (!dirs) return true
@@ -432,7 +438,9 @@ export function renderArchitectureTerminal(
     return serviceBoxes.get(endpoint.id) ?? junctionBoxes.get(endpoint.id)
   }
 
-  function obstacleGrid(edge: ArchitectureEdge): OccupancyMap {
+  /** Cells a route may not enter, and (into `frames`) the permeable frames
+   * of the endpoints' ancestor groups, which it may only cross. */
+  function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[]): OccupancyMap {
     const occupied = new OccupancyMap()
     const sentinel = true
     const excludedGroups = new Set<string>()
@@ -462,6 +470,7 @@ export function renderArchitectureTerminal(
       // Endpoint ancestors are permeable frames, but their complete headers
       // remain obstacles just like a service label.
       if (excludedGroups.has(box.id)) {
+        frames.push(box)
         mark({ ...box, height: 1 })
         for (const cell of containerTitleCells('group', box, box.labelLines)) mark({ ...box, x: cell.x - 1, y: cell.y, width: visualWidth(cell.line) + 2, height: 1 })
       } else mark(box)

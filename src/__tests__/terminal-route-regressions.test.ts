@@ -489,6 +489,45 @@ test.each([
   }
 })
 
+// A route crosses a container frame perpendicularly where it enters or
+// leaves; it never runs along a border, where it would read as part of the
+// frame. One row per router: the graph painter (retained and cell-allocated
+// routes), Architecture, and the class-like box routes (C4).
+test.each([
+  ['Flowchart nested subgraphs', 'flowchart TD\nsubgraph S1 [Outer title here]\na[x]\nsubgraph S2 [Inner]\nb[y]\nend\nend\nc[z] --> b\nc --> a'],
+  ['Flowchart into a cluster', readFileSync('eval/layout-compare/fixtures/zombie-mermaid-2110.mmd', 'utf8')],
+  ['Flowchart crowded subgraphs', readFileSync('eval/layout-compare/fixtures/mermaid-5876.mmd', 'utf8')],
+  ['Use Case boundaries', 'usecase-beta\ndirection LR\nactor Customer\nactor Support\nsystemBoundary Storefront\n  Browse("Browse catalogue")\n  Checkout("Checkout")\nend\nsystemBoundary Fulfilment\n  Track("Track delivery")\nend\nCustomer --> Browse\nCustomer --> Checkout\nCustomer --> Track\nSupport --> Track\nCheckout ..> : include Browse'],
+  ['Architecture nested groups', readFileSync('eval/layout-compare/fixtures/mermaid-7301.mmd', 'utf8')],
+  ['C4 boundaries', readFileSync('eval/layout-compare/fixtures/xmiksay-mermaid-396-c4.mmd', 'utf8')],
+] as const)('%s: no route runs along a container border', (_name, source) => {
+  for (const useAscii of [false, true]) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const doc = terminalDocumentOf(result)!
+    const along: string[] = []
+    for (const frame of doc.regions().filter(region => region.kind === 'group' || region.kind === 'cluster' || region.kind === 'subgraph')) {
+      const [left, right, top, bottom] = [frame.canvasColStart, frame.canvasColEnd - 1, frame.canvasRow, frame.canvasRow + (frame.rowSpan ?? 1) - 1]
+      // Border cells with the axis a route may not take there.
+      const cells: Array<[number, number, number]> = []
+      for (let x = left; x <= right; x++) cells.push([x, top, 10], [x, bottom, 10])
+      for (let y = top + 1; y < bottom; y++) cells.push([left, y, 5], [right, y, 5])
+      for (const [x, y, axis] of cells) {
+        const cell = doc.cell(x, y)
+        if (cell?.kind !== 'stroke') continue
+        cell.owners.forEach((owner, index) => {
+          if (owner.kind !== 'edge') return
+          const mask = terminalOwnedStrokeMask(cell, index), across = 15 & ~axis
+          // An end's junction on the frame: the border's run and the edge's own port.
+          if ((mask & axis) === axis && (mask & across) !== 0 && (mask & across) !== across) return
+          if (mask & axis) along.push(`${owner.id} along ${frame.id} at ${x},${y}`)
+        })
+      }
+    }
+    expect(along, result.text).toEqual([])
+    expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+  }
+})
+
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)

@@ -24,14 +24,11 @@ export interface TerminalBox extends TerminalBounds {
    * Captions still keep out of the band. */
   headerLabel?: TerminalBounds
   /** The cards an enclosing container (a class namespace) holds, at any
-   * depth. Given them, a route crosses the container's border only straight
-   * through, perpendicular to it and never at a corner, and only when one of
-   * the route's endpoints lies inside; every other route keeps out of it. */
+   * depth. Given them, only a route with an endpoint inside may cross the
+   * container's border; every other route keeps out of it. Every container's
+   * border is crossed only straight through, perpendicular to it and never
+   * at a corner, so no route runs along it and reads as the border. */
   encloses?: ReadonlySet<string>
-  /** A container whose border is a divider (a Swimlane lane): every route
-   * crosses it only straight through, perpendicular to it and never at a
-   * corner, so no route runs along it and reads as the border. */
-  crossedOnly?: boolean
 }
 /** The route cell a relation's caption is first sought beside, in place of
  * its route's middle cell; undefined keeps the middle. */
@@ -377,7 +374,10 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const acrossBands = bandCells.size ? (fromX: number, fromY: number, toX: number, toY: number): boolean => fromX === toX || (!bandCells.has(fromX * 0x4000000 + fromY) && !bandCells.has(toX * 0x4000000 + toY)) : undefined
   // Enclosing borders: the container's index and the step axis that may
   // cross each border cell (1 horizontal, 2 vertical, 0 none at a corner).
-  const enclosures = geometry.filter(box => box.container && (box.encloses || box.crossedOnly))
+  // Every container frame is crossed only: a route that ran along a border
+  // would read as part of the frame (C4 boundaries, ER and Block groups as
+  // much as Swimlane lanes and class namespaces).
+  const enclosures = geometry.filter(box => box.container)
   const borderCells = new Map<number, { frame: number; axis: number }>()
   enclosures.forEach((box, frame) => {
     const right = box.x + box.width - 1, bottom = box.y + box.height - 1

@@ -318,6 +318,23 @@ describe('final terminal cell certification', () => {
     }
   })
 
+  // A route drawn along a container border reads as part of the frame. The
+  // frame spans columns 0-9 and rows 0-5 of the listed coordinates (painted
+  // one row down, so a route can start above it).
+  test.each([
+    ['along the top border', [[3, 0, 10], [4, 0, 10], [5, 0, 10]], 'failed'],
+    ['along a side', [[9, 2, 5], [9, 3, 5]], 'failed'],
+    ['turning onto the border', [[4, -1, 5], [4, 0, 6], [5, 0, 10]], 'failed'],
+    ['across the top border', [[4, -1, 5], [4, 0, 5], [4, 1, 5]], 'passed'],
+    ['ending in a junction on a side', [[9, 2, 7], [10, 2, 10]], 'passed'],
+  ] as const)('a route %s', (_, cells, status) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 1, width: 10, height: 6 }, { id: 'frame', kind: 'subgraph', members: [] }, false)
+    for (const [x, y, mask] of cells) document.stroke(x, y + 1, mask, { owner: { id: 'route', kind: 'edge' } })
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
+    expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)
+  })
+
   // A fragment frame drawn along a box's border merges into it, so the two
   // frames read as one. Sequence still lays a fragment over its participants'
   // box border; until it insets the frame, certification reports it. A

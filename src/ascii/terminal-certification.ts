@@ -276,10 +276,19 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           const cell = document.cell(x, y)
           if (!cell || (cell.kind !== 'text' && !cell.glyph.trim())) return
           if (cell.owners.some(owner => keyOf(owner) === key)) {
-            // Another frame drawn along this border merges into it, so the
-            // two frames read as one: a fragment frame runs along a box.
-            const merged = cell.owners.findIndex((owner, index) => owner.kind === 'compartment' && keyOf(owner) !== key && (terminalOwnedStrokeMask(cell, index) & along) !== 0)
-            if (merged >= 0) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A frame runs along another owner\'s container border.', cell.owners[merged]!.id, x, y)
+            // Another frame or a route drawn along this border merges into
+            // it and reads as part of it: a fragment frame along a box, a
+            // route along a subgraph. A route crosses a border only
+            // perpendicularly; its end's junction on the frame (the border's
+            // run and the edge's own port) is no run along it.
+            const across = 15 & ~along
+            const merged = cell.owners.findIndex((owner, index) => {
+              if ((owner.kind !== 'compartment' && owner.kind !== 'edge') || keyOf(owner) === key) return false
+              const mask = terminalOwnedStrokeMask(cell, index)
+              if (owner.kind === 'edge' && (mask & along) === along && (mask & across) !== 0 && (mask & across) !== across) return false
+              return (mask & along) !== 0
+            })
+            if (merged >= 0) add('TERMINAL_FRAME_OCCLUDED', 'failed', `A ${cell.owners[merged]!.kind === 'edge' ? 'route' : 'frame'} runs along another owner's container border.`, cell.owners[merged]!.id, x, y)
             return
           }
           const card = cell.owners.find(owner => (owner.kind ?? 'node') === 'node' || owner.kind === 'compartment')

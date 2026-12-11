@@ -220,7 +220,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       const offset = laneStart + lead + leading + extent
       const thickness = Math.max(offset - trackGap + pad + 1 - laneStart, horizontal ? 0 : block.width + 6)
       const box: Item = { id: lane.id, x: horizontal ? origin : laneStart, y: horizontal ? laneStart : origin, width: horizontal ? length : thickness, height: horizontal ? thickness : length,
-        container: true, crossedOnly: true, headerHeight: block.lines.length + 2, children: [], lines: block.lines, labelWidth: block.width }
+        container: true, headerHeight: block.lines.length + 2, children: [], lines: block.lines, labelWidth: block.width }
       lanes.push(box); items.set(lane.id, box)
       for (const cell of grid.cells) if (cell.lane === index) {
         const size = cardSize(cell), a = centre[grid.rank.get(cell)!]! - Math.floor((along(size) - 1) / 2), c = centres[grid.track.get(cell)!]! - Math.floor((across(size) - 1) / 2)
@@ -238,7 +238,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       let x0 = Math.min(...inner.map(box => box.x)) - room.side, x1 = Math.max(...inner.map(box => box.x + box.width)) + room.side
       const y0 = Math.min(...inner.map(box => box.y)) - room.top, y1 = Math.max(...inner.map(box => box.y + box.height)) + room.bottom
       if (x1 - x0 < block.width + 4) { const grow = block.width + 4 - (x1 - x0); x0 -= Math.floor(grow / 2); x1 += Math.ceil(grow / 2) }
-      const frame: Item = { id: nest.group.id, parent: parentOf.get(nest.group.id), x: x0, y: y0, width: x1 - x0, height: y1 - y0, container: true, crossedOnly: true, headerHeight: block.lines.length + 1, children: [], lines: block.lines, labelWidth: block.width }
+      const frame: Item = { id: nest.group.id, parent: parentOf.get(nest.group.id), x: x0, y: y0, width: x1 - x0, height: y1 - y0, container: true, headerHeight: block.lines.length + 1, children: [], lines: block.lines, labelWidth: block.width }
       items.set(frame.id, frame); frames.unshift(frame)
     }
     const boxes = [...lanes, ...frames, ...[...items.values()].filter(item => !lanes.includes(item) && !frames.includes(item))]

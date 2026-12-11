@@ -127,8 +127,19 @@ box that holds that participant and across that box's border when its other
 participants stand outside.
 Certification reports a fragment frame whose stroke runs along a box border
 (the two frames merge and read as one); fragments are not yet inset from a box,
-so such a drawing fails. Routes that run along a container border are not yet
-detected or prevented.
+so such a drawing fails.
+
+A route crosses a container frame perpendicularly, one cell, where it enters or
+leaves; it never runs along a border, where it would read as part of the frame.
+Every terminal router holds this by construction: the graph painter sends a
+retained route found running along a frame back through its closure to the
+cell allocator, whose steps may not run along a border cell
+(`containerBorderAxes`); Architecture's step rule refuses a step along the
+frame of an endpoint's ancestor group; and the class-like box routes (Class,
+ER, Block, C4, Requirement, Swimlane) cross every container border only
+straight through. Certification reports any route or frame stroke that still
+runs along a container border it does not own (`TERMINAL_FRAME_OCCLUDED`); an
+edge's own junction on a frame is not such a run.
 It reserves exact foreground text, note and card footprints before painting
 lifelines or activations. Intended background gaps are allocation decisions;
 foreign foreground text and route conflicts still reach ordinary admission.

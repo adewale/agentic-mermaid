@@ -25,7 +25,7 @@ import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type Term
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { paintContainerTitle } from './container-title.ts'
-import { measuredText, terminalCellConnections, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -1527,6 +1527,21 @@ function recordGraphPorts(graph: AsciiGraph, edge: AsciiEdge, start: DrawingCoor
   graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [terminalEdgeMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edgeMarkerOffset(graph, edge, 'end'))
 }
 
+/** The cells of every drawn container frame, each with the stroke axes a
+ * route may not run along there: a top or bottom border is horizontal (10),
+ * a side vertical (5), a corner both (15). A route may cross a border
+ * perpendicularly, one cell, where it enters or leaves the container; it
+ * never runs along one, where it would read as part of the frame. */
+function containerBorderAxes(graph: AsciiGraph): Map<string, number> {
+  const axes = new Map<string, number>()
+  for (const group of graph.subgraphs) {
+    if (group.concurrencyRegion || group.maxX <= group.minX || group.maxY <= group.minY) continue
+    for (let x = group.minX; x <= group.maxX; x++) for (const y of [group.minY, group.maxY]) axes.set(`${x},${y}`, x === group.minX || x === group.maxX ? 15 : 10)
+    for (let y = group.minY + 1; y < group.maxY; y++) for (const x of [group.minX, group.maxX]) axes.set(`${x},${y}`, (axes.get(`${x},${y}`) ?? 0) | 5)
+  }
+  return axes
+}
+
 /** Resolve preallocated face slots and complete label rectangles against the
  * admitted cards/headers before any edge ink is painted. Other labels and all
  * protected markers are obstacles; unrelated crossings keep separate owners. */
@@ -1697,6 +1712,10 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   for (const [x, y, cell] of retained.entries()) if (cell.kind === 'stroke' && cell.owners.some(owner => owner.kind === 'edge')) {
     const mask = cell.stroke?.mask ?? 0
     route(x, y, (mask & 5 ? 5 : 0) | (mask & 10 ? 10 : 0))
+  }
+  for (const [key, axes] of containerBorderAxes(graph)) {
+    const comma = key.indexOf(',')
+    route(Number(key.slice(0, comma)), Number(key.slice(comma + 1)), axes)
   }
   for (const edge of edges) {
     if (!ends.has(edge)) continue
@@ -2004,6 +2023,22 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
       }
     }
     if (!seen.has(tip)) conflicts.add(edge)
+  }
+  // A retained route that runs along a container border reads as part of
+  // the frame (containerBorderAxes); the closure routes it again.
+  for (const [key, axes] of containerBorderAxes(graph)) {
+    const comma = key.indexOf(','), x = Number(key.slice(0, comma)), y = Number(key.slice(comma + 1))
+    const cell = projected.cell(x, y)
+    if (cell?.kind !== 'stroke') continue
+    cell.owners.forEach((owner, index) => {
+      const edge = owner.kind === 'edge' ? edges.get(owner.id) : undefined
+      if (!edge || edge.cellAllocation || conflicts.has(edge)) return
+      const mask = terminalOwnedStrokeMask(cell, index), across = 15 & ~axes
+      // An end's junction on the frame (both border ports and its own) and a
+      // perpendicular crossing are not runs along it; a corner admits neither.
+      if (axes !== 15 && (mask & axes) === axes && (mask & across) !== 0 && (mask & across) !== across) return
+      if (mask & axes) conflicts.add(edge)
+    })
   }
   for (const edge of overlapping) conflicts.add(edge)
   return conflicts
