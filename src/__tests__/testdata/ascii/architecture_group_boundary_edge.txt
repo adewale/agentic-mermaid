@@ -7,14 +7,14 @@ architecture-beta
   api:R --> L:db
   api:B -["async fan-out"]-> T:bus
 ---
-  +-(cloud) Edge-+
+  +-[cloud] Edge-+
   |              |
   |              |
   |              |
   +--------------+
 
 
-  +-(server) Application-------------------------------+  +---------------------+
+  +-[server] Application-------------------------------+  +---------------------+
   |                      +-----------------------------+->|[database] Primary DB|
   |                      |                             |  +---------------------+
   | +-------------------+| [async fan-out]      ++     |

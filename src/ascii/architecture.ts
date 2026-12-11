@@ -506,10 +506,16 @@ export function renderArchitectureTerminal(
   }
 }
 
+/** An icon's name before the label it marks, `[icon] label`, read by both
+ * services and groups so an icon is spelled one way. */
+function iconLabel(icon: string | undefined, text: string): string {
+  return icon ? `[${icon}]${text ? ` ${text}` : ''}` : text
+}
+
 function serviceLabelLines(label: string, icon: string | undefined, iconText?: string): string[] {
   const lines = displayText(label).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   const out = lines.length > 0 ? lines : ['']
-  if (icon) out[0] = `[${icon}]${out[0] ? ` ${out[0]}` : ''}`
+  out[0] = iconLabel(icon, out[0]!)
   if (iconText !== undefined) out.unshift(...iconText.split('\n'))
   return out
 }
@@ -550,7 +556,7 @@ function buildGroupBoxes(
   const ordered = [...diagram.groups].sort((a, b) => groupDepth(diagram, b.id) - groupDepth(diagram, a.id))
   for (const group of ordered) {
     const source = positioned.get(group.id)!
-    const labelLines = wrapText(`${group.icon ? `(${group.icon}) ` : ''}${displayText(group.label)}`, terminalBudget ? Math.max(1, terminalBudget - 8) : undefined)
+    const labelLines = wrapText(iconLabel(group.icon, displayText(group.label)), terminalBudget ? Math.max(1, terminalBudget - 8) : undefined)
     let x = projectX(source.x)
     let y = projectY(source.y)
     let width = Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), Math.ceil(source.width / xScale))
