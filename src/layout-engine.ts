@@ -1840,6 +1840,13 @@ function removeStateNoteRooms(graph: MermaidGraph, nodes: PositionedNode[], edge
  * Runs after the freeze as a translate-only pass: when a note lands at
  * negative coordinates the whole graph (notes included) shifts uniformly.
  */
+/** A seat for a note no clear seat near its state held: transitions its
+ * connector crosses, whether it sits level with another state's side, and
+ * its distance from the adjacent centred seat. */
+type FallbackSeat = { x: number; y: number; cost: [number, number, number] }
+const fewerFallbackCost = (a: FallbackSeat['cost'], b: FallbackSeat['cost']): boolean =>
+  a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2]
+
 function placeStateNotes(
   nodes: PositionedNode[],
   edges: PositionedEdge[],
@@ -1861,7 +1868,7 @@ function placeStateNotes(
 
   // Fixed-order obstacle set: nodes, groups, edge segments (inflated), edge
   // label pills. Placed notes are appended as they land.
-  const obstacles: Array<{ box: Rectangle; owner?: string }> = []
+  const obstacles: Array<{ box: Rectangle; owner?: string; route?: true }> = []
   for (const n of nodes) obstacles.push({ box: rectangleFromSize(n.x, n.y, n.width, n.height), owner: n.id })
   for (const g of flatGroups) obstacles.push({ box: rectangleFromSize(g.x, g.y, g.width, g.height), owner: g.id })
   for (const e of edges) {
@@ -1871,7 +1878,7 @@ function placeStateNotes(
       obstacles.push({ box: rectangleFromSize(
         Math.min(a.x, b.x) - 2, Math.min(a.y, b.y) - 2,
         Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
-      ) })
+      ), route: true })
     }
     const pill = e.label ? labelRectangle(e, style) : null
     if (pill) obstacles.push({ box: pill })
@@ -1931,7 +1938,7 @@ function placeStateNotes(
     })
     const laterSlots = room === undefined || !slotClear ? [] : [rectangleFromEdges(room.x, slotY + h + NOTE_CLEARANCE * 2, room.x + room.width, room.y + room.height)].filter(box => box.bottom > box.y)
     if (room) roomSlots.set(room.id, slotY - room.y + h + NOTE_CLEARANCE * 2)
-    const search = (inFrame: boolean): { best?: { x: number; y: number; cost: number }; pushed: (y: number) => number } => {
+    const search = (inFrame: boolean): { best?: { x: number; y: number; cost: number }; fallback?: FallbackSeat; pushed: (y: number) => number } => {
     const outside = (x: number, y: number): boolean => inFrame && content !== undefined
       && !(x - NOTE_CLEARANCE >= content.x && y - NOTE_CLEARANCE >= content.y && x + w + NOTE_CLEARANCE <= content.right && y + h + NOTE_CLEARANCE <= content.bottom)
     const blockers = [...obstacles.filter(o => (o.owner === undefined || o.owner !== roomId) && !(inFrame && o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)), ...laterSlots]
@@ -1986,11 +1993,55 @@ function placeStateNotes(
       const slot = rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
       if ((!best || cost < best.cost) && !outside(room.x, slotY) && !blockers.some(o => intersects(slot, o)) && connectorClear(room.x, slotY)) best = { x: room.x, y: slotY, cost }
     }
-    return { best, pushed }
+    // No seat near the state is clear: in a left-to-right (or right-to-left)
+    // diagram the note still needs a connector to its own state, so every
+    // height beside the layout (and the room) is tried. A connector may cross
+    // no state, frame, edge label or other note; the seat whose connector
+    // crosses fewest transitions wins, then one not level with another
+    // state's side (where it would read as that state's), then the nearer.
+    let fallback: FallbackSeat | undefined
+    if (!best && (graph.direction === 'LR' || graph.direction === 'RL')) {
+      const routes = new Set(obstacles.filter(o => o.route).map(o => o.box))
+      const crossings = (x: number, y: number): number => {
+        const points = stateNoteConnector({ x, y, width: w, height: h, side: spec.side }, anchor)
+        let crossed = 0
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1]!, b = points[i]!
+          const run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
+          for (const o of connectorBlockers) if (intersects(run, o)) { if (!routes.has(o)) return Infinity; crossed++ }
+        }
+        return crossed
+      }
+      const reachOther = noteGap + UNSEATED_NOTE_SLACK
+      const besideOther = (x: number, y: number): number => nodes.some(other => {
+        if (other.id === spec.target || encloses(anchorBox, rectangleFromSize(other.x, other.y, other.width, other.height))) return false
+        const facing = spec.side === 'right' ? x - (other.x + other.width) : other.x - (x + w)
+        return facing >= 0 && facing <= reachOther && y < other.y + other.height && other.y < y + h
+      }) ? 1 : 0
+      const consider = (x: number, y: number): void => {
+        if (outside(x, y)) return
+        const crossed = crossings(x, y)
+        if (crossed === Infinity) return
+        const seat: FallbackSeat = { x, y, cost: [crossed, besideOther(x, y), Math.abs(x - x0) + Math.abs(y - centredY)] }
+        if (!fallback || fewerFallbackCost(seat.cost, fallback.cost)) fallback = seat
+      }
+      const top = Math.min(anchor.y, ...obstacles.map(o => o.box.y)) - h - noteGap, bottom = Math.max(anchor.y + anchor.height, ...obstacles.map(o => o.box.bottom)) + noteGap
+      for (let step = 0; centredY - step * NOTE_SEAT_STEP >= top || centredY + step * NOTE_SEAT_STEP <= bottom; step++) {
+        for (const dy of step === 0 ? [0] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) consider(pushed(centredY + dy), centredY + dy)
+      }
+      if (room) {
+        const slot = rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
+        if (!blockers.some(o => intersects(slot, o))) consider(room.x, slotY)
+      }
+    }
+    return { best, fallback, pushed }
     }
     const inside = content === undefined ? undefined : search(true)
-    const { best, pushed } = inside?.best ? inside : search(false)
-    const seat = best ?? (room ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
+    const { best, fallback: outerFallback, pushed } = inside?.best ? inside : search(false)
+    // The frame's own fallback wins unless the seat outside crosses fewer
+    // transitions or reads as no other state's.
+    const fallback = !inside?.fallback || outerFallback && fewerFallbackCost([outerFallback.cost[0], outerFallback.cost[1], Infinity], [inside.fallback.cost[0], inside.fallback.cost[1], 0]) ? outerFallback : inside.fallback
+    const seat = best ?? fallback ?? (room ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
     if (!best) unseated++
     else excess += Math.max(0, Math.hypot(Math.max(0, seat.x - anchorBox.right, anchorBox.x - seat.x - w), Math.max(0, seat.y - anchorBox.bottom, anchorBox.y - seat.y - h)) - noteGap - UNSEATED_NOTE_SLACK)
 
