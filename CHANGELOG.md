@@ -365,6 +365,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- State: in a left-to-right or right-to-left diagram, a note on one of several
+  sibling states, or on a state inside a composite, now sits beside its own
+  state (inside the composite) with its dashed connector, instead of past the
+  end of the row or beside another state.
+- Class: a third note on a class in a tight namespace now sits just outside
+  the namespace beside its class, instead of a whole note lane away.
 - Flowchart shapes no longer draw their own outline, rule or brace through the label. Small marks (hourglass, bolt, small, filled, crossed and framed circle, fork) put the label beside the symbol, and enclosing shapes (divided and window-pane rectangles, braces, horizontal cylinder, triangles, cloud) grow to hold it.
 - Manual input (`sl-rect`), framed stop (`fr-circ`), lined process (`lin-rect`) and tagged process (`tag-rect`) draw their own symbols instead of duplicating the parallelogram, double circle, subroutine and card.
 - Stacked rectangles, stacked documents, disk storage and horizontal cylinders hide the layers behind them and fill evenly.
