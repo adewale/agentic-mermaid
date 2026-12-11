@@ -298,6 +298,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Paint certification: a later solid card drawn over an earlier card is now
+  reported, unless the two share an owner, one is nested in the other, or the
+  producer declared the overlap with the new `ShapeMark.overlapGroup` (Venn
+  sets and regions declare it). A marker entering a concave card is proved
+  from its whole hull instead of its corners; shapes drawn as a bare fill plus
+  side lines (curved trapezoid, display) have their arrow contacts proved; a
+  multi-segment straight connector is bounded by each bend's own join instead
+  of the widest miter.
 - Terminal output draws one glyph per edge meaning in every family: filled
   arrowheads are `►◄▲▼` (the sequence `▶◀` set is gone), Swimlane `-->` has a
   filled head and `==>` a heavy line, and Block and Swimlane `--o` ends match

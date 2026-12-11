@@ -26,6 +26,7 @@ definition against the implementation.
 | **Probation** | A small tier of the layout cache where a new layout waits while the cache is full, so a long rotation of new diagrams cannot evict every entry before it is reused. | `src/experimental/position-cache.ts` |
 | **Divergence** | A deliberate difference from Mermaid's behaviour, recorded with its reason. A divergence is not a backlog item. | [Divergences](../project/divergences.md) |
 | **Portable** | Output that external Mermaid 12.2.0 reads with the same meaning. Typed edits only write portable source. | `CLAUDE.md` ("Write strictly, read generously") |
+| **Overlap group** | A name shared by Scene shapes drawn to overlap one another on purpose (Venn sets and regions). A later group member's fill over an earlier one's ink is the drawing, not an occlusion, for paint certification. | `ShapeMark.overlapGroup` in `src/scene/ir.ts`; card-over-card check in `src/scene/paint-certification.ts` |
 | **Solid mark** | A Scene shape that carries its meaning by being filled: a state start dot or fork bar, a flowchart filled circle, a journey actor dot, a timeline period core. A family declares it with `solidFill: true` on the mark; every look then draws its filled pieces as the crisp element, never as hachure or a glaze. Node bodies, cards and containers are not solid marks, even when filled. | `ShapeMark.solidFill` in `src/scene/ir.ts`; `sketchShape` in `src/scene/rough-backend.ts` |
 
 ## Adding or changing a term
