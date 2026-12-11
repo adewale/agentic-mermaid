@@ -48,6 +48,8 @@ import {
   projectNativePngOutputPolicyInput,
   type PngOutputPolicyInput,
   type PngRuntimeProvenance,
+  nativePngRasterizerLoadStage,
+  PngRasterizerError,
   withPngRasterizer,
 } from '../png-contract.ts'
 import { finalizePngRasterSvg, renderPngGraphicalProjection } from '../png-graphical.ts'
@@ -58,6 +60,19 @@ import { snapshotHostBackendPolicy, type HostBackendPolicy } from '../scene/back
 import { snapshotTextMeasurementProfile, type TextMeasurementProfile } from '../text-measurement-profile.ts'
 export type { PngFontWarning, PngRasterWarning } from '../shared/png-font-warnings.ts'
 export type { PngLegibilityWarning } from '../shared/png-legibility-warnings.ts'
+
+/** The rasterizer loads on the first PNG, so a missing install fails here and
+ * nowhere else. */
+function loadNativeRasterizer(): typeof import('@resvg/resvg-js') {
+  try {
+    // Bun needs a literal require to embed the addon in the standalone CLI.
+    return (typeof Bun !== 'undefined'
+      ? require('@resvg/resvg-js')
+      : createRequire(import.meta.url)('@resvg/resvg-js')) as typeof import('@resvg/resvg-js')
+  } catch (error) {
+    throw new PngRasterizerError(nativePngRasterizerLoadStage(error), error)
+  }
+}
 
 export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
   /** Receives glyph-coverage and legibility warnings instead of the default
@@ -330,10 +345,7 @@ export function renderMermaidPNGWithReceiptForHost(
     },
   }
 
-  // Bun needs a literal require to embed the addon in the standalone CLI.
-  const { Resvg: NativeResvg } = (typeof Bun !== 'undefined'
-    ? require('@resvg/resvg-js')
-    : createRequire(import.meta.url)('@resvg/resvg-js')) as typeof import('@resvg/resvg-js')
+  const { Resvg: NativeResvg } = loadNativeRasterizer()
   const png = withPngRasterizer('rasterizing', () => {
     const image = new NativeResvg(svg, resvgOpts).render()
     reportNativePixmapToGc(image)

@@ -496,6 +496,21 @@ export class PngRasterizerError extends Error {
   }
 }
 
+/** The stage a failed load of the native rasterizer reports. Every other
+ * output works where `@resvg/resvg-js` or its prebuilt binary is not installed
+ * (package managers skip the binary under `--omit=optional` and on a platform
+ * without one), so that case says what to install. */
+export function nativePngRasterizerLoadStage(error: unknown): string {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+  const missing = (code === 'MODULE_NOT_FOUND' || code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (?:module|package)/.test(String(message)))
+    && String(message).includes('@resvg/resvg-js')
+  const rasterizer = `@resvg/resvg-js ${PNG_NAPI_RUNTIME.engineVersion}`
+  return missing
+    ? `loading ${rasterizer}, which is not installed for this platform. Install it with \`npm install @resvg/resvg-js@${PNG_NAPI_RUNTIME.engineVersion}\` `
+      + '(its prebuilt binary is an optional dependency); SVG and terminal output do not need it'
+    : `loading ${rasterizer}`
+}
+
 /** Run one rasterizer-substrate step, attributing any failure to it. */
 export function withPngRasterizer<T>(stage: string, step: () => T): T {
   try {

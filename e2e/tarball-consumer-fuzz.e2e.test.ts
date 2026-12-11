@@ -254,6 +254,20 @@ try {
     }
   }, RUN_TIMEOUT_MS)
 
+  test.each([
+    ['the rasterizer package', '@resvg/resvg-js'],
+    ['its prebuilt binary', '@resvg/resvg-js-'],
+  ])('SVG and terminal output work without %s, and PNG says what to install', (_missing, hidden) => {
+    expect(haveConsumer).toBe(true)
+    const result = spawnSync(NODE!, [consumerProgram('png-without-rasterizer.mjs'), hidden], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    const { png, ...others } = JSON.parse(result.stdout) as { svg: boolean; terminal: boolean; png: { name?: string; code?: string; message?: string } }
+    expect(others).toEqual({ svg: true, terminal: true })
+    expect({ name: png.name, code: png.code }).toEqual({ name: 'PngRasterizerError', code: 'PNG_RASTERIZER_FAILED' })
+    expect(png.message).toContain('is not installed for this platform')
+    expect(png.message).toContain('npm install @resvg/resvg-js@2.6.2')
+  }, RUN_TIMEOUT_MS)
+
   test('resolved scenes ship typed, synchronous and browser-free through the main entry', () => {
     expect(haveConsumer).toBe(true)
     const consumer = join(work, 'resolved-scene.mts')

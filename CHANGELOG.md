@@ -296,6 +296,12 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- PNG output where the native rasterizer is not installed (a package manager
+  run with `--omit=optional`, or a platform without a prebuilt
+  `@resvg/resvg-js` binary) now fails with `PNG_RASTERIZER_FAILED` and the
+  install command, instead of a bare `Cannot find module`. The CLI reports it
+  as `INTERNAL_ERROR` (exit 4), not as a source error. SVG and terminal output
+  never load the rasterizer and are unaffected.
 - A source-preserving edit refused because it would introduce an engine
   defect now exits 4, like the canonical path (it exited 3).
 - The render-options contract (`docs/api.md`, the JSON schema and
