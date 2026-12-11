@@ -111,7 +111,8 @@ describe('Class terminal namespace frames (B05/CL4)', () => {
       expect(result.text).toContain(id)
       contained(bounds(member!), namespace)
     }
-    expect(result.text).toMatch(/\+[-]+ Domain [-]+\+/)
+    // The namespace title sits centred just inside the top border.
+    expect(result.text).toMatch(/\|\s+Domain\s+\|/)
   })
 
   test('keeps nested namespace frames and class boxes spatially contained', () => {

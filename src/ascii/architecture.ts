@@ -8,6 +8,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // detached endpoint edge list.
 // ============================================================================
 
+import { containerTitleCells, paintContainerTitle } from './container-title.ts'
 import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import type {
@@ -97,9 +98,9 @@ export function renderArchitectureTerminal(
   })
   const facePort = (box: CellBox, side: ArchitectureEndpoint['side'], index: number): GridCoord => {
     const count = faceDemand.get(box.id)?.[side] ?? 1
-    // Group titles replace top-border ink. Attach beyond their complete
-    // display width, where the physical contact is still an owned frame.
-    const header = box.kind === 'group' && side === 'T' ? visualWidth(box.labelLines[0] ?? '') + 3 : 0
+    // A group title sits just inside the top border. Attach beyond its
+    // complete display width, so the route's first step clears it.
+    const header = box.kind === 'group' && side === 'T' ? Math.max(0, ...containerTitleCells('group', box, box.labelLines).map(cell => cell.x + visualWidth(cell.line) + 1 - box.x)) : 0
     return allocateFacePort(header ? { ...box, x: box.x + header, width: box.width - header } : box, side, index, count)
   }
   const allPixelBounds = [
@@ -213,7 +214,7 @@ export function renderArchitectureTerminal(
     )
     for (const group of groupBoxes.values()) {
       const topDemand = faceDemand.get(group.id)?.T ?? 0
-      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 3 + facePortExtent(topDemand) : 0)
+      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 4 + 2 * facePortExtent(topDemand) : 0)
       group.height = Math.max(group.height, minimum(group.id).height)
     }
     const allBoxes = [...groupBoxes.values(), ...serviceBoxes.values(), ...junctionBoxes.values()]
@@ -455,8 +456,10 @@ export function renderArchitectureTerminal(
     for (const box of groupBoxes.values()) {
       // Endpoint ancestors are permeable frames, but their complete headers
       // remain obstacles just like a service label.
-      if (excludedGroups.has(box.id)) mark({ ...box, height: Math.max(1, box.labelLines.length) })
-      else mark(box)
+      if (excludedGroups.has(box.id)) {
+        mark({ ...box, height: 1 })
+        for (const cell of containerTitleCells('group', box, box.labelLines)) mark({ ...box, x: cell.x - 1, y: cell.y, width: visualWidth(cell.line) + 2, height: 1 })
+      } else mark(box)
     }
     return occupied
   }
@@ -493,8 +496,7 @@ export function renderArchitectureTerminal(
     paintTerminalFrame(canvas, box, activeOwner!, config.useAscii, !group)
 
     if (group) {
-      const start = box.x + 2
-      canvas.scope(activeOwner!, () => box.labelLines.forEach((header, index) => writeText({ x: start, y: box.y + index }, header, true)))
+      paintContainerTitle(canvas, 'group', box, box.labelLines, activeOwner!)
       return
     }
     const startY = box.y + Math.max(1, Math.floor((box.height - box.labelLines.length) / 2))
@@ -560,7 +562,7 @@ function buildGroupBoxes(
     let x = projectX(source.x)
     let y = projectY(source.y)
     let width = Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), Math.ceil(source.width / xScale))
-    let height = Math.max(labelLines.length + BOX_GAP + 2, Math.ceil(source.height / yScale) + 1)
+    let height = Math.max(labelLines.length + BOX_GAP + 3, Math.ceil(source.height / yScale) + 1)
     const children = [
       ...[...services.values()].filter(child => child.parentId === group.id),
       ...[...junctions.values()].filter(child => child.parentId === group.id),
@@ -612,7 +614,8 @@ function settleArchitectureBoxes(boxes: CellBox[]): void {
     const ordered = siblings.sort((a, b) => a.y - b.y || a.x - b.x || compareCodePointStrings(a.id, b.id))
     for (const box of ordered) {
       // Every header line is occupied geometry, including an empty group header.
-      if (parent && box.y < parent.y + parent.labelLines.length + BOX_GAP) move(box, parent.y + parent.labelLines.length + BOX_GAP - box.y)
+      // The title takes the rows just inside the top border (container-title.ts).
+      if (parent && box.y < parent.y + 1 + parent.labelLines.length + BOX_GAP) move(box, parent.y + 1 + parent.labelLines.length + BOX_GAP - box.y)
       for (;;) {
         // Port envelopes may meet, but two frames never share or abut a line:
         // a frame touching its sibling reads as one merged border.
@@ -739,10 +742,11 @@ function preferredDirection(side: ArchitectureEndpoint['side']): Direction {
   return Down
 }
 
-/** The four one-cell sides of a group box. */
+/** The four one-cell sides of a group box, and its title's cells. */
 function groupFrame(box: CellBox): Rectangle[] {
   return [
-    rectangleFromSize(box.x, box.y, box.width, Math.max(1, box.labelLines.length)),
+    rectangleFromSize(box.x, box.y, box.width, 1),
+    ...containerTitleCells('group', box, box.labelLines).map(cell => rectangleFromSize(cell.x, cell.y, visualWidth(cell.line), 1)),
     rectangleFromSize(box.x, bottom(box), box.width, 1),
     rectangleFromSize(box.x, box.y, 1, box.height),
     rectangleFromSize(right(box), box.y, 1, box.height),

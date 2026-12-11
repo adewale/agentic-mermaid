@@ -24,6 +24,7 @@ import { visualWidth } from './width.ts'
 import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
+import { paintContainerTitle } from './container-title.ts'
 import { measuredText, terminalCellConnections, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
@@ -1380,7 +1381,7 @@ export function drawSubgraphBox(sg: AsciiSubgraph, graph: AsciiGraph): Canvas {
   return canvas
 }
 
-/** Draw a subgraph label centered in its header area. Supports multi-line labels. */
+/** Draw a subgraph label where a plain group's title goes (container-title.ts). */
 export function drawSubgraphLabel(sg: AsciiSubgraph, graph: AsciiGraph, containerKind: 'subgraph' | 'cluster' = 'subgraph'): [Canvas, DrawingCoord] {
   const width = sg.maxX - sg.minX
   const height = sg.maxY - sg.minY
@@ -1391,14 +1392,8 @@ export function drawSubgraphLabel(sg: AsciiSubgraph, graph: AsciiGraph, containe
   // Support multi-line subgraph labels
   const lines = splitLines(sg.name)
 
-  // Start at row 1 inside subgraph, expand downward for multiple lines
-  canvas.scope({ id: sg.id, kind: containerKind }, () => { for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
-    const labelY = 1 + i
-    let labelX = Math.floor(width / 2) - Math.floor(visualWidth(line) / 2)
-    if (labelX < 1) labelX = 1
-    if (labelY < height) drawText(canvas, { x: labelX, y: labelY }, line, true)
-  } })
+  // A subgraph, State composite or system boundary is a plain group.
+  paintContainerTitle(canvas, 'group', { x: 0, y: 0, width: width + 1, height: height + 1 }, lines, { id: sg.id, kind: containerKind })
 
   return [canvas, { x: sg.minX, y: sg.minY }]
 }

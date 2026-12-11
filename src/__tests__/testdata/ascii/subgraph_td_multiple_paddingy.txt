@@ -10,7 +10,7 @@ subgraph Backend
 end
 ---
 +--------------+
-|  Frontend    |
+|   Frontend   |
 |              |
 |              |
 | +----------+ |

@@ -331,6 +331,37 @@ describe('canonical terminal output policy', () => {
   // Every family drawn as an indented outline spells its guides one way: a
   // branch for each child but the last, a last-branch for the last, rails
   // and runs from one set, and a flow's tip as the filled arrowhead.
+  // A container's title sits where its meaning puts it, the same in every
+  // family: a plain group's title centred on the row just inside its top
+  // border, a lane or column header at the left of that row, a combined
+  // fragment's operator on its top border.
+  test.each([false, true])('container titles sit where their kind places them (ASCII=%p)', useAscii => {
+    const cases: readonly (readonly [string, string, string, string, 'centre' | 'left' | 'border'])[] = [
+      ['flowchart subgraph', 'flowchart TD\nsubgraph G[Group title]\nA-->B\nend', 'G', 'Group title', 'centre'],
+      ['state composite', 'stateDiagram-v2\nstate Group_title {\nA-->B\n}', 'Group_title', 'Group_title', 'centre'],
+      ['use case boundary', 'usecase-beta\nsystemBoundary S["Group title"]\nU("A long use case name")\nend', 'S', 'Group title', 'centre'],
+      ['block composite', 'block-beta\nblock:G["Group title"]\nA B C\nend', 'G', 'Group title', 'centre'],
+      ['class namespace', 'classDiagram\nnamespace GroupTitle {\nclass A\nclass B\n}\nA --> B', 'GroupTitle', 'GroupTitle', 'centre'],
+      ['architecture group', 'architecture-beta\ngroup api[Group title]\nservice db(database)[Database] in api\nservice s(server)[Server] in api\ndb:R -- L:s', 'api', 'Group title', 'centre'],
+      ['swimlane lane', 'swimlane-beta LR\nsubgraph L1[Lane title]\nA\nend\nsubgraph L2[Other]\nB\nend\nA --> B', 'L1', 'Lane title', 'left'],
+      ['kanban column', 'kanban\n  Todo\n    t1[A long task title]', 'Todo', 'Todo', 'left'],
+      ['sequence fragment', 'sequenceDiagram\nloop Every minute\nA->>B: ping\nend', 'block:0', 'loop', 'border'],
+    ]
+    for (const [name, source, id, title, placement] of cases) {
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      const rows = result.text.split('\n')
+      const frame = terminalDocumentOf(result)!.regions().find(region => region.id === id || region.id.endsWith(id))!
+      expect(frame, name).toBeDefined()
+      const top = frame.canvasRow, left = frame.canvasColStart, right = frame.canvasColEnd
+      const row = rows.findIndex((line, index) => index >= top && line.includes(title))
+      const before = [...rows[row]!].slice(0, rows[row]!.indexOf(title)).length
+      const message = `${name}\n${result.text}`
+      expect(row - top, message).toBe(placement === 'border' ? 0 : 1)
+      if (placement === 'centre') expect(Math.abs((before - left - 1) - (right - 1 - (before + title.length))), message).toBeLessThanOrEqual(1)
+      else expect(before - left, message).toBeLessThanOrEqual(2)
+    }
+  })
+
   test.each([false, true])('outline families draw branch and last-branch guides from one set (ASCII=%p)', useAscii => {
     const guide = useAscii ? /([|`])-+>? $/ : /([├└])─+►? $/
     const allowed = useAscii ? new Set([...'|`-> ']) : new Set([...'├└─│► '])

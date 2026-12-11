@@ -533,7 +533,7 @@ namespace Beta["Second<br/>complete header"] {
 }
 A --> B : edge`)
   expect(output).toContain('complete header')
-  expect(doc.regions().filter(region => region.kind === 'cluster').map(region => region.projectedText)).toEqual(expect.arrayContaining([' First \n complete header ', ' Second \n complete header ']))
+  expect(doc.regions().filter(region => region.kind === 'cluster').map(region => region.projectedText)).toEqual(expect.arrayContaining(['First\ncomplete header', 'Second\ncomplete header']))
   const edge = doc.regions().find(region => region.kind === 'edge')!
   expect(hasOwnedRoute(doc, edge)).toBe(true)
   expect(doc.diagnostics.filter(diagnostic => /COLLISION|OVERLAP/.test(diagnostic.code))).toEqual([])

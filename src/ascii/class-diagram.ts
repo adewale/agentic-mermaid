@@ -1,3 +1,4 @@
+import { paintContainerTitle } from './container-title.ts'
 import { classRoutesDecision, classLinkFooterText, namespaceHeaderLabel } from './class-route-contract.ts'
 // Class layout keeps integer cards, endpoint demand and label rectangles
 // authoritative before emitting owned terminal primitives.
@@ -327,7 +328,9 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       // Keep normal port approaches and a free routing row inside each frame.
       const frameClearance = 4 + channel
       const depthOf = (items: ClassNamespace[], depth = 1): number => Math.max(depth, ...items.map(ns => depthOf(ns.children, depth + 1)))
-      const headerHeight = (items: ClassNamespace[]): number => Math.max(1, ...items.flatMap(ns => [header(ns).length, headerHeight(ns.children)]))
+      // A namespace title sits inside the frame (container-title.ts): its rows
+      // are the frame's header, below the top border.
+      const headerHeight = (items: ClassNamespace[]): number => Math.max(1, ...items.flatMap(ns => [header(ns).length + 1, headerHeight(ns.children)]))
       const inset = depthOf(diagram.namespaces) * (headerHeight(diagram.namespaces) + frameClearance)
       for (const box of placed.values()) {
         box.x += inset
@@ -343,13 +346,13 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         const bounds = [...children, ...members, ...members.flatMap(anchoredNotesOf)]
         const labelLines = header(ns)
         if (!bounds.length) {
-          const empty: PlacedNamespace = { id, parentId, depth, members: [], labelLines, x: 4 + channel, y: emptyY, width: Math.max(6, ...labelLines.map(line => visualWidth(line) + 4)), height: labelLines.length + 3 }
+          const empty: PlacedNamespace = { id, parentId, depth, members: [], labelLines, x: 4 + channel, y: emptyY, width: Math.max(6, ...labelLines.map(line => visualWidth(line) + 4)), height: labelLines.length + 4 }
           emptyY += empty.height + 4 + channel
           namespaces.push(empty)
           return empty
         }
         const x = Math.min(...bounds.map(box => box.x)) - frameClearance,
-          y = Math.min(...bounds.map(box => box.y)) - labelLines.length - frameClearance
+          y = Math.min(...bounds.map(box => box.y)) - labelLines.length - 1 - frameClearance
         const right = Math.max(...bounds.map(box => box.x + box.width + frameClearance - 1), x + Math.max(...labelLines.map(visualWidth)) + 4)
         const bottom = Math.max(...bounds.map(box => box.y + box.height + frameClearance - 1))
         const frame: PlacedNamespace = { id, parentId, depth, members: [...ns.classIds, ...children.map(child => child.id)], labelLines, x, y, width: right - x + 1, height: bottom - y + 1 }
@@ -400,7 +403,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         if (parent && children.length) {
           const extents = [...children, ...cards.flatMap(anchoredNotesOf)]
           parent.x = Math.min(...extents.map(box => box.x)) - frameClearance
-          parent.y = Math.min(...extents.map(box => box.y)) - parent.labelLines.length - frameClearance
+          parent.y = Math.min(...extents.map(box => box.y)) - parent.labelLines.length - 1 - frameClearance
           parent.width = Math.max(...extents.map(box => box.x + box.width + frameClearance), parent.x + Math.max(...parent.labelLines.map(visualWidth)) + 4) - parent.x
           parent.height = Math.max(...extents.map(box => box.y + box.height + frameClearance)) - parent.y
         }
@@ -484,7 +487,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     set.add(member)
     descendants.set(at, set)
   }
-  return { boxes: [...placed.values(), ...noteBoxes], obstacles: namespaces.map(box => ({ ...box, container: true, headerHeight: box.labelLines.length, headerLabel: namespaceHeaderLabel(box), encloses: descendants.get(box.id) ?? new Set<string>() })) }
+  return { boxes: [...placed.values(), ...noteBoxes], obstacles: namespaces.map(box => ({ ...box, container: true, headerHeight: box.labelLines.length + 1, headerLabel: namespaceHeaderLabel(box), encloses: descendants.get(box.id) ?? new Set<string>() })) }
   }
   // Select one complete layout before painting: routes widen their corridors
   // until every relation routes within the class route contract, or the
@@ -507,7 +510,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   for (const box of namespaces.sort((a, b) => a.depth - b.depth || compareCodePointStrings(a.id, b.id))) {
     const owner = doc.element({ id: box.id, kind: 'cluster', parent: box.parentId === undefined ? undefined : { id: box.parentId, kind: 'cluster' }, members: box.members })
     frame(box, owner)
-    doc.scope(owner, () => box.labelLines.forEach((line, row) => doc.text(box.x + Math.max(1, Math.floor((box.width - visualWidth(line) - 2) / 2)), box.y + row, ` ${line} `)))
+    paintContainerTitle(doc, 'group', box, box.labelLines, owner)
   }
   const routeAt = new Map(routes.map(route => [route.relation.id, route]))
   const relationOwner = (route: (typeof routes)[number], rel: (typeof diagram.relationships)[number]) => {

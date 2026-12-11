@@ -1,6 +1,7 @@
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // Terminal sequence layout owns cell bounds before painting. Lexical fragment
 // boundaries distinguish notes and empty sections sharing a message cursor.
+import { paintContainerTitle } from './container-title.ts'
 import { parseSequenceDiagram, displayMessageContent, getSequenceBlockBoundaries } from '../sequence/parser.ts'
 import { resolveSequenceBlockScopes } from '../sequence/geometry.ts'
 import type { SequenceActorType, SequenceDiagram, SequenceMessageHead } from '../sequence/types.ts'
@@ -584,7 +585,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   for (const positioned of [...closedFrames].reverse()) {
     const element = owner(blockId(positioned.index), 'compartment', positioned.parentId === undefined ? undefined : { id: positioned.parentId, kind: 'compartment' })
     frame(positioned, element)
-    doc.textBlock(positioned.x + 1, positioned.y, positioned.header, { owner: element, role: 'text', kind: 'text' })
+    paintContainerTitle(doc, 'fragment', positioned, positioned.header, element)
     positioned.dividers.forEach(divider => {
       if (diagram.blocks[positioned.index]!.type !== 'par_over') {
         for (let x = positioned.x; x < positioned.x + positioned.width; x++) stroke(x, divider.y, 10, 'line', element, ascii ? 'solid' : 'dashed')

@@ -4,6 +4,7 @@ import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
 import { drawNode } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
+import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner } from './terminal-document.ts'
 import { facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { prepareCellText } from './prepared-text.ts'
@@ -268,7 +269,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   for (const box of boxes.filter(box => box.container)) {
     const owner: TerminalOwner = { id: box.id, kind: 'subgraph', ...(box.parent ? { parent: { id: box.parent, kind: 'subgraph' } } : {}), members: box.children.map(child => child.id) }
     paintTerminalFrame(document, box, owner, config.useAscii)
-    document.textBlock(box.x + 2, box.y + 1, box.lines, { owner, role: 'text' })
+    paintContainerTitle(document, 'lane', box, box.lines, owner)
   }
   for (const [index, route] of routes.entries()) {
     const edge = parsed.edges[index]!

@@ -3,6 +3,7 @@ import { parseBlockDiagram } from '../block/parser.ts'
 import { layout as layoutGrid, type Cell } from '../block/grid.ts'
 import type { Block } from '../block/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
+import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
@@ -99,7 +100,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     // Registered once: the frame paints every perimeter cell with this owner.
     const owner = doc.element({ id: box.id, kind: 'cluster', parent: box.parentId ? { id: box.parentId, kind: 'cluster' } : undefined, members: members.get(box.id) ?? [] })
     paintTerminalFrame(doc, box, owner, config.useAscii)
-    if (box.block.label) doc.textBlock(box.x + 2, box.y + 1, box.lines, { owner })
+    if (box.block.label) paintContainerTitle(doc, 'group', box, box.lines, owner)
   }
   // A bus's members are painted together, at its first member, each keeping
   // its own connected route through the shared ink.
