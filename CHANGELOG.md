@@ -298,6 +298,15 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Block `==>` links are drawn heavy in terminal output, and in the SVG at
+  Flowchart's thick width (twice the line width; it was a fixed 3px).
+- Terminal Use Case actors are labelled with a `<<actor>>` keyword line and
+  `[icon] label`, instead of `[actor] label [icon]`.
+- Terminal container titles follow one rule: plain groups (subgraph, state
+  composite, use case boundary, block composite, class namespace,
+  architecture group) centre their title just inside the top border. Lanes
+  and columns keep a left header, sequence fragments keep their border tab,
+  and C4 boundaries keep their authored alignment.
 - Paint certification: a later solid card drawn over an earlier card is now
   reported, unless the two share an owner, one is nested in the other, or the
   producer declared the overlap with the new `ShapeMark.overlapGroup` (Venn
