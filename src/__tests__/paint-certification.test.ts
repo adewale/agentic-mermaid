@@ -1488,6 +1488,25 @@ test.each([
   else expect(proof.status).not.toBe('passed')
 })
 
+// An arrowhead entering an L-shaped card at its reflex corner, its tip 1.41px
+// from the corner, past both sides' ends: a round join paints over it there;
+// a bevel (or a miter past its limit) stops at its chord, 1.06px from the
+// corner, and leaves the tip showing.
+test.each([
+  ['round', '4', true],
+  ['miter', '1.2', false],
+  ['bevel', '4', false],
+] as const)('a reflex corner under a %s join (limit %s) proves an entering marker covered only by the join it draws', (join, limit, visible) => {
+  const marker = tipAnchoredArrow('reflex-arrow', { width: 12, height: 8 }, 'end', { fill: '#111' }, 'userSpaceOnUse')
+  const card = marks.shape({ id: 'card', role: 'node', paint: { fill: '#fff', stroke: '#111', strokeWidth: '3', strokeLinejoin: join, strokeMiterlimit: limit },
+    geometry: { kind: 'polygon', points: [{ x: 20, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 75 }, { x: 60, y: 75 }, { x: 60, y: 40 }, { x: 20, y: 40 }] } })
+  const edge = marks.connector({ id: 'card-edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 46, y1: 64.98, x2: 61, y2: 39 }, paint: { stroke: '#111', strokeWidth: '1' },
+    endpoints: { from: 'outside', to: 'card' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (visible) expect(proof.status).toBe('passed')
+  else expect(proof.status).not.toBe('passed')
+})
+
 // A card drawn as one path (a document's wavy foot, a delay's arc, a brace's
 // open curve) painted over an arrowhead. The tip rests on a stroked straight
 // side or on a brace's cusp (whose bevelled stroke stops there), or the whole

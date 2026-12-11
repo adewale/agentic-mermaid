@@ -390,13 +390,14 @@ interface CurvePiece { readonly points: readonly ScenePoint[]; readonly grow: nu
  * whether the subpath returns to its start; and its curve pieces. A filled
  * point has a nonzero winding in some subpath; off every piece, that equals
  * its chord ring's winding. */
-interface PathRing { readonly points: ScenePoint[]; readonly slack: number[]; readonly closed: boolean; readonly pieces: CurvePiece[]; readonly elements: PathElement[]; readonly joints: ReadonlySet<number>; readonly regular: boolean }
+interface PathRing { readonly points: ScenePoint[]; readonly slack: number[]; readonly closed: boolean; readonly pieces: CurvePiece[]; readonly elements: PathElement[]; readonly joints: ReadonlySet<number>; readonly regular: boolean; readonly joined: boolean }
 /** One drawn piece of a subpath, in order: element `i` runs from ring point
  * `i` to the next (a straight segment's two ends, or a curve piece's control
  * points). `joints` holds the ring points that end a segment (and the
  * start), where the stroke joins or caps; the rest only split a curve.
  * `regular` says every drawn piece has its own element, so each joint's
- * neighbours give the stroke's join there. */
+ * neighbours give the stroke's join there. `joined` says a closed subpath
+ * ends with Z, so its start is a join rather than two caps. */
 interface PathElement { readonly points: readonly ScenePoint[]; readonly grow: number }
 
 const PATH_NUMBER = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?'
@@ -514,7 +515,7 @@ function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) =
     const closed = points.length > 1 && same(points.at(-1)!, start)
     if (closed) points.pop()
     else slack.push(Infinity)
-    rings.push({ points, slack, closed, pieces, elements, joints, regular })
+    rings.push({ points, slack, closed, pieces, elements, joints, regular, joined: closed && /Z\s*$/i.test(chunk) })
   }
   return rings
 }
@@ -972,8 +973,29 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // a side's band short of an end its stroke does not cover around (a
     // butt-capped line past which no stroke turns the corner): what is left
     // is the band of the side's core, ends included.
-    const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number, trim: (side: number) => readonly [number, number] = () => [0, 0]): boolean => {
-      const bands = points.map((_, side) => band(side)), trims = points.map((_, side) => trim(side))
+    // `joins` names the stroke whose joins turn the ring's corners (those
+    // `at` says are joins): at a reflex corner the join, not a full disc,
+    // covers the fill past both sides' ends. A round join, or a miter within
+    // its limit, covers the disc; a bevel (a miter past its limit, an
+    // unknown join) only the triangle to its chord, which stands cos(phi/2)
+    // of the half width from the corner, phi the turn there. Each side's
+    // band shrinks to what its corners' joins cover: its capsule is then
+    // inside the stroke. A corner that is not a join is the trim's to cut.
+    const ringClear = (points: readonly ScenePoint[], band: (side: number) => number, direction: number, trim: (side: number) => readonly [number, number] = () => [0, 0], joins?: { readonly paint: MarkPaint; readonly at: (corner: number) => boolean }): boolean => {
+      const n = points.length
+      const cover = points.map((v, corner) => {
+        if (!joins?.at(corner)) return 1
+        const a = points[(corner + n - 1) % n]!, b = points[(corner + 1) % n]!
+        if (!(direction * cross(a, v, b) < 0)) return 1
+        const join = joins.paint.strokeLinejoin ?? 'miter', limit = Number(joins.paint.strokeMiterlimit ?? 4)
+        if (join === 'round') return 1
+        const cosine = ((v.x - a.x) * (b.x - v.x) + (v.y - a.y) * (b.y - v.y)) / (Math.hypot(v.x - a.x, v.y - a.y) * Math.hypot(b.x - v.x, b.y - v.y))
+        const chord = Math.sqrt(Math.max(0, (1 + cosine) / 2))
+        if (!Number.isFinite(chord)) return 0
+        if (join === 'miter-clip' && limit >= 1 || join === 'miter' && limit >= 1 && chord * limit >= 1 + 1e-9) return 1
+        return chord
+      })
+      const bands = points.map((_, side) => band(side) * Math.min(cover[side]!, cover[(side + 1) % n]!)), trims = points.map((_, side) => trim(side))
       const at = (a: ScenePoint, b: ScenePoint, t: number): ScenePoint => { const length = Math.hypot(b.x - a.x, b.y - a.y); return { x: a.x + (b.x - a.x) * t / length, y: a.y + (b.y - a.y) * t / length } }
       // A convex ring's sides are all stroked alike: ink within the band of
       // one side's line is within the band of its outline.
@@ -1159,7 +1181,11 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         ? strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1) : 0
       return rings.every(ring => ring.pieces.every(piece => inset > 0 && 2 * pieceFlatness(piece) <= inset || apart(piece.points, piece.grow))
         && (ring.closed || !openStroke || openStrokeClear(ring, openStroke))
-        && ringClear(ring.points, side => Math.max(0, inset - ring.slack[side]!), Math.sign(ringArea(ring.points))))
+        && ringClear(ring.points, side => Math.max(0, inset - ring.slack[side]!), Math.sign(ringArea(ring.points)), side => {
+          const capped = !['round', 'square'].includes(paint.strokeLinecap ?? 'butt'), cut = Math.max(0, inset - ring.slack[side]!), last = ring.points.length - 1
+          if (!capped || ring.joined) return [0, 0]
+          return ring.closed ? [side === 0 ? cut : 0, side === last ? cut : 0] : [side === 0 ? cut : 0, side === last - 1 ? cut : 0]
+        }, { paint, at: corner => ring.joined || corner !== 0 && (ring.closed || corner !== ring.points.length - 1) }))
     }
     const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }] : g.kind === 'polygon' ? g.points : undefined
     if (!points || points.length < 3 || points.length > 64) return false
@@ -1190,7 +1216,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
           : [turned(side, side, (side + n - 1) % n) ? 0 : bands[side]!, turned(side, (side + 1) % n, (side + 1) % n) ? 0 : bands[side]!])
       }
     }
-    return ringClear(points, () => inset, direction)
+    return ringClear(points, () => inset, direction, undefined, { paint, at: () => true })
   }
   // A contact allowance cannot establish visibility by itself. At least one
   // actual marker-ink point must clear every emitted endpoint piece, including
