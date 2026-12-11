@@ -258,8 +258,8 @@ api:B -["async fan-out"]-> T:bus`
     const siblings = capture(config => renderArchitectureAscii(source.split('\n'), config), useAscii)
     const edge = siblings.region('edge'), app = siblings.region('app')
     expect(edge.canvasRow + (edge.rowSpan ?? 1)).toBeLessThan(app.canvasRow)
-    expect(siblings.output).toContain('(cloud) Edge')
-    expect(siblings.output).toContain('(server) Application')
+    expect(siblings.output).toContain('[cloud] Edge')
+    expect(siblings.output).toContain('[server] Application')
     expect(siblings.doc.diagnostics).toEqual([])
 
     const nested = capture(config => renderArchitectureAscii(`architecture-beta
@@ -279,7 +279,7 @@ db:L --> R:api`.split('\n'), config), useAscii)
       expect(child.canvasRow + (child.rowSpan ?? 1)).toBeLessThan(parent.canvasRow + (parent.rowSpan ?? 1))
     }
     expect(nested.region('outer').members).toEqual(['inner', 'db'])
-    expect(nested.region('inner').projectedText).toBe('(server) First header\nSecond complete header')
+    expect(nested.region('inner').projectedText).toBe('[server] First header\nSecond complete header')
     expect(nested.region('api').canvasRow).toBeGreaterThan(nested.region('inner').canvasRow + 2)
     expect(nested.output).toContain('A child much wider than its initial slot')
     expect(nested.doc.diagnostics).toEqual([])
