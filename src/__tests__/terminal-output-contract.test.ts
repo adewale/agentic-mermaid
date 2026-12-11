@@ -316,6 +316,18 @@ describe('canonical terminal output policy', () => {
     for (const keyword of keywords) expect(text).toContain(keyword)
   })
 
+  // Keyword brackets are one terminal rule: every family that adds a keyword
+  // writes `<<word>>` in Unicode output too, never a second spelling.
+  test.each([
+    ['class annotation', 'classDiagram\n  class Shape {\n    <<interface>>\n    draw()\n  }', ['<<interface>>']],
+    ['sequence participant type', 'sequenceDiagram\n  participant A@{ "type" : "boundary" }\n  A->>A: go', ['<<boundary>>']],
+    ['ZenUML creation and stereotype', 'zenuml\n@Database <<inventory>> Stock\nA.order() {\n  new B(x)\n  Stock.check()\n}', ['<<inventory>>', '<<create>>(x)']],
+  ] as const)('Unicode output writes renderer-added keywords in the same brackets: %s', (_, source, keywords) => {
+    const text = renderMermaidASCIIWithReceipt(source, { useAscii: false, colorMode: 'none' }).text
+    expect(text).not.toContain('«')
+    for (const keyword of keywords) expect(text).toContain(keyword)
+  })
+
   test('terminal cell rendering does not depend on optional graphical hooks', () => {
     const descriptor = getFamily('flowchart')!
     const originalAscii = descriptor.renderAscii!

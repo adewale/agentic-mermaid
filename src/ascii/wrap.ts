@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { prepareCellText } from './prepared-text.ts'
-import { ASCII_LABEL_PUNCTUATION } from '../shared/label-punctuation.ts'
+import { terminalLabelPunctuation } from '../shared/label-punctuation.ts'
 import type { DisplayTextInput } from '../shared/display-text.ts'
 
 export { graphemes } from '../shared/graphemes.ts'
@@ -37,7 +37,9 @@ export function breakWord(word: string, maxWidth: number, options?: WrapOptions)
 /** The keyword brackets the renderer puts around a word it adds to a label (a
  * class annotation, a requirement or relationship type, a sequence
  * participant type): `<<word>>` in both charsets, as the SVG writes class and
- * requirement keywords, so this chrome stays ASCII. The word stays as written. */
+ * requirement keywords, so this chrome stays ASCII. The word stays as written.
+ * The brackets come from the terminal punctuation, the one owner every
+ * terminal family reads (ZenUML and Event Modeling pass it to their text). */
 export function terminalKeyword(word: string): string {
-  return ASCII_LABEL_PUNCTUATION.keyword(word)
+  return terminalLabelPunctuation(false).keyword(word)
 }
