@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { copyFileSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -39,6 +39,7 @@ import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
 import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
 import { assessPngFontCoverage } from './font-coverage.ts'
+import { maskFallbackFont, type CoverageFaceTiers } from './font-coverage-core.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
 import { applyPngColorProfile, inspectPngDimensions } from '../output-color-profile.ts'
@@ -163,13 +164,20 @@ const systemFallbackDirectories = new Map<string, string>()
  * gets its own private directory, holding a link to it, appended after the
  * caller directories: one file per directory keeps the load order exact.
  *
+ * The file placed there is a copy that maps only the scalars the faces loaded
+ * before it (`earlier`: the bundled files, then the caller directories) leave
+ * unmapped, so it fills their missing glyphs and never redraws text they
+ * cover (see maskFallbackFont). A file that copy cannot be made of is linked
+ * as it is. Copies are cached per file and caller directories.
+ *
  * Every directory gets a fresh mkdtemp name and enters the cache only once
  * its file is in place, so an attempt that fails part-way is removed and can
  * never collide with a later one. A file that cannot be linked or copied
  * yields undefined: that render goes without it, and later renders try again.
  */
-function systemFallbackDirectory(file: string): string | undefined {
-  const cached = systemFallbackDirectories.get(file)
+function systemFallbackDirectory(file: string, earlier: CoverageFaceTiers, callerDirectories: readonly string[]): string | undefined {
+  const key = systemFallbackKey(file, callerDirectories)
+  const cached = systemFallbackDirectories.get(key)
   if (cached) return cached
   let directory: string | undefined
   try {
@@ -182,11 +190,16 @@ function systemFallbackDirectory(file: string): string | undefined {
     }
     directory = mkdtempSync(join(systemFallbackRoot, 'font-'))
     const link = join(directory, basename(file))
-    try {
-      symlinkSync(file, link)
-    } catch {
-      // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
-      copyFileSync(file, link)
+    const masked = maskFallbackFont(readFileSync(file), earlier)
+    if (masked) {
+      writeFileSync(link, masked, { flag: 'wx', mode: 0o400 })
+    } else {
+      try {
+        symlinkSync(file, link)
+      } catch {
+        // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
+        copyFileSync(file, link)
+      }
     }
   } catch {
     if (directory) {
@@ -194,8 +207,12 @@ function systemFallbackDirectory(file: string): string | undefined {
     }
     return undefined
   }
-  systemFallbackDirectories.set(file, directory)
+  systemFallbackDirectories.set(key, directory)
   return directory
+}
+
+function systemFallbackKey(file: string, callerDirectories: readonly string[]): string {
+  return JSON.stringify([file, ...callerDirectories])
 }
 
 const NATIVE_PIXMAP_ACCOUNT = Symbol('agentic-mermaid.nativePixmapAccount')
@@ -310,12 +327,12 @@ export function renderMermaidPNGWithReceiptForHost(
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
     outputPolicy.fonts.systemFonts,
-    file => systemFallbackDirectory(file) !== undefined,
+    (file, earlier) => systemFallbackDirectory(file, earlier, outputPolicy.fonts.callerDirectories) !== undefined,
   )
   for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
   // Every chosen file was prepared during the assessment, so each is cached.
-  const systemFontDirs = coverage.systemFontFiles.map(file => systemFallbackDirectories.get(file)!)
+  const systemFontDirs = coverage.systemFontFiles.map(file => systemFallbackDirectories.get(systemFallbackKey(file, outputPolicy.fonts.callerDirectories))!)
 
   const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
     background: graphical.rasterBackground,

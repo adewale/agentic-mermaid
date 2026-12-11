@@ -299,7 +299,10 @@ function systemFontCandidates(directories: readonly string[]): FallbackCandidate
  * names the scripts an installed font would cover, so the warning can say so.
  *
  * `prepareSystemFile` makes a chosen file loadable and reports whether it
- * could. A file it refuses is dropped and the choice is made again from the
+ * could. It receives the bundled and caller tiers loaded before the file, so
+ * the copy it loads can map only what they leave unmapped
+ * (`maskFallbackFont`): a fallback face then fills missing glyphs and never
+ * redraws a run those faces cover. A file it refuses is dropped and the choice is made again from the
  * remaining files, so another installed file can still draw those scalars;
  * what none can draw stays uncovered and is named in `unpreparedBySystemFonts`.
  */
@@ -308,7 +311,7 @@ export function assessPngFontCoverage(
   callerFontDirectories: readonly string[],
   verifiedFontBuffers: readonly Uint8Array[],
   policy: PngSystemFontPolicy,
-  prepareSystemFile: (file: string) => boolean = () => true,
+  prepareSystemFile: (file: string, earlier: CoverageFaceTiers) => boolean = () => true,
 ): PngFontCoverage {
   // Bundled files load first in a fixed order, then caller directories.
   const loaded: CoverageFaceTiers = [
@@ -342,7 +345,7 @@ export function assessPngFontCoverage(
   // Each refusal removes one candidate, so this ends within candidates.length rounds.
   const refused: string[] = []
   let chosen = selectFallbackCandidates(svg, loaded, candidates)
-  for (let failed = chosen.filter(file => !prepareSystemFile(file)); failed.length > 0; failed = chosen.filter(file => !prepareSystemFile(file))) {
+  for (let failed = chosen.filter(file => !prepareSystemFile(file, loaded)); failed.length > 0; failed = chosen.filter(file => !prepareSystemFile(file, loaded))) {
     refused.push(...failed)
     chosen = selectFallbackCandidates(svg, loaded, candidates.filter(candidate => !refused.includes(candidate.key)))
   }

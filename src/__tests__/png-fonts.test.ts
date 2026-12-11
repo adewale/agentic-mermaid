@@ -385,7 +385,57 @@ function renamedFace(bytes: Uint8Array, family: string): Uint8Array {
   return Buffer.concat([font, Buffer.alloc(tableOffset - font.length), name])
 }
 
+/** Replace a TrueType face's cmap with one format 12 subtable mapping each
+ *  of `codepoints` to `glyph`. */
+function cmapFace(bytes: Uint8Array, codepoints: readonly number[], glyph: number): Uint8Array {
+  const cmap = Buffer.alloc(28 + codepoints.length * 12)
+  cmap.writeUInt16BE(1, 2)
+  cmap.writeUInt16BE(3, 4)
+  cmap.writeUInt16BE(10, 6)
+  cmap.writeUInt32BE(12, 8)
+  cmap.writeUInt16BE(12, 12)
+  cmap.writeUInt32BE(16 + codepoints.length * 12, 16)
+  cmap.writeUInt32BE(codepoints.length, 24)
+  ;[...codepoints].sort((a, b) => a - b).forEach((codepoint, index) => {
+    cmap.writeUInt32BE(codepoint, 28 + index * 12)
+    cmap.writeUInt32BE(codepoint, 32 + index * 12)
+    cmap.writeUInt32BE(glyph, 36 + index * 12)
+  })
+  const font = Buffer.from(bytes)
+  const tableOffset = (font.length + 3) & ~3
+  for (let index = 0; index < font.readUInt16BE(4); index++) {
+    const record = 12 + index * 16
+    if (font.toString('latin1', record, record + 4) !== 'cmap') continue
+    font.writeUInt32BE(tableOffset, record + 8)
+    font.writeUInt32BE(cmap.length, record + 12)
+  }
+  return Buffer.concat([font, Buffer.alloc(tableOffset - font.length), cmap])
+}
+
 describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
+  // resvg shapes a whole text chunk with the fallback face its first missing
+  // glyph picks and keeps every glyph when that face maps them all, so a CJK
+  // face that also maps Latin drew the Latin of "Login 登录" in its own
+  // glyphs. Two installed faces draw 登 alike; one also maps every printable
+  // ASCII scalar to that glyph. Text the bundled faces cover is theirs, so
+  // both render the same bytes: the Latin stays Inter.
+  test('a system fallback face draws only what the bundled faces lack', () => {
+    const dejavu = renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe')
+    const ascii = Array.from({ length: 0x7e - 0x20 + 1 }, (_, index) => 0x20 + index)
+    const render = (codepoints: readonly number[]): ChildRender => {
+      const dir = temp.dir('am-fallback-probe-')
+      writeFileSync(join(dir, 'probe.ttf'), cmapFace(dejavu, codepoints, 100))
+      return renderWithSystemFonts([dir], { auto: {} }, 'flowchart LR\n  A["Login 登 page"]').auto!
+    }
+    const renders = { onlyGap: render([0x767b]), alsoLatin: render([0x767b, ...ascii]) }
+    for (const render of Object.values(renders)) {
+      expect(render.error).toBeUndefined()
+      expect(render.fontSources).toEqual(['verified-files', 'system-fonts'])
+      expect(render.warnings).toEqual([])
+    }
+    expect(renders.alsoLatin.sha).toBe(renders.onlyGap.sha)
+  })
+
   test('by default installed families answer no family request; an explicit true lets them', () => {
     // The raster mono stack names JetBrains Mono before bundled Share Tech
     // Mono, so an installed face of that family captures member text whenever
