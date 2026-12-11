@@ -298,6 +298,8 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Paint certification proves an arrowhead resting on a brace's point, and no
+  longer over-claims stroke cover at a bevelled reflex corner.
 - Terminal (Unicode): in Flowchart, State, Use Case and Event Modeling, an
   edge end without a marker now joins its node's border with a junction at the
   target as well as at the source (`│ A ├─────┤ B │`); ends with markers keep
@@ -400,6 +402,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
+  on the painted outline instead of standing up to 2px short; an edge end's
+  crossing with an ellipse or curve is solved exactly from the painted path.
+- Flowchart: document, tagged-document, lined-document, multi-document and
+  paper-tape labels no longer overlap their wavy edges; these nodes are
+  taller.
 - State: a note with no room beside its state now sits where a dashed
   connector can reach its own state, in every direction, instead of beside
   another state with no connector.
