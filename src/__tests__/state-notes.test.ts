@@ -408,11 +408,27 @@ describe('state notes — beside their own state with a connector, in every dire
   A --> C
   E --> [*]
   note left of D : mid note`
-  const cases: Array<{ direction: string; name: string; body: string; hemmed?: true }> = [
+  // In TB the note left of F has F's sibling C and the transitions into C
+  // beside it, above and below: no seat near F is clear. It once kept the
+  // seat level with C, crossing C, and drew no connector; it now sits
+  // below (above, in BT) the column, its connector crossing no transition.
+  const HEMMED_COLUMN = `  [*] --> A
+  A --> B
+  B --> C
+  A --> D
+  C --> E : go
+  D --> F
+  D --> C
+  F --> [*]
+  note left of B : mid note
+  note left of F : a somewhat longer note text`
+  const cases: Array<{ direction: string; name: string; body: string; hemmed?: number }> = [
     ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
     ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN], ['siblings', SIBLINGS], ['nested fan', NESTED_FAN], ['facing notes', FACING], ['nested pair', NESTED_PAIR]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
-    { direction: 'LR', name: 'hemmed', body: HEMMED, hemmed: true },
+    { direction: 'LR', name: 'hemmed', body: HEMMED, hemmed: 50 },
     { direction: 'RL', name: 'hemmed', body: HEMMED },
+    { direction: 'TB', name: 'hemmed', body: HEMMED_COLUMN, hemmed: 120 },
+    { direction: 'BT', name: 'hemmed', body: HEMMED_COLUMN, hemmed: 120 },
   ]
   test.each(cases)('$direction $name', ({ direction, body, hemmed }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
@@ -434,7 +450,7 @@ describe('state notes — beside their own state with a connector, in every dire
       for (const g of groups) if (overlaps(note, g) && !(encloses(g, anchor) && g.id !== note.target && encloses({ x: g.x, y: g.y + (g.headerHeight ?? 0), width: g.width, height: g.height - (g.headerHeight ?? 0) }, note))) findings.push(`${name}: over group ${g.id}`)
       const gap = Math.hypot(Math.max(0, note.x - (anchor.x + anchor.width), anchor.x - (note.x + note.width)), Math.max(0, note.y - (anchor.y + anchor.height), anchor.y - (note.y + note.height)))
       // A hemmed note may sit farther out, its connector crossing one transition.
-      if (gap > (hemmed ? 50 : 40)) findings.push(`${name}: ${gap.toFixed(1)}px from its state`)
+      if (gap > (hemmed ?? 40)) findings.push(`${name}: ${gap.toFixed(1)}px from its state`)
       for (const pill of pills) if (overlaps(note, pill)) findings.push(`${name}: over an edge label`)
       for (const e of p.edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
       for (const other of p.notes!) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)

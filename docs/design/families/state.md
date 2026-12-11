@@ -139,8 +139,8 @@ that same state.
   order that seats more of them nearer. Where no seat within 40px has a box
   and connector clear of states, routes and other notes (a fan filling the
   side, a gap narrower than the note), the note takes the nearest clear seat.
-  Where no seat near the state is clear at all, every height on the
-  declared side is tried: the note sits where its dashed connector crosses
+  Where no seat near the state is clear at all (in any direction), every
+  height on the declared side is tried: the note sits where its dashed connector crosses
   no state, frame, edge label or other note, crossing the fewest
   transitions, then not level with another state's side, then nearest. Only
   when no such seat exists does a note keep a seat without a connector.

@@ -1993,14 +1993,14 @@ function placeStateNotes(
       const slot = rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
       if ((!best || cost < best.cost) && !outside(room.x, slotY) && !blockers.some(o => intersects(slot, o)) && connectorClear(room.x, slotY)) best = { x: room.x, y: slotY, cost }
     }
-    // No seat near the state is clear: in a left-to-right (or right-to-left)
-    // diagram the note still needs a connector to its own state, so every
-    // height beside the layout (and the room) is tried. A connector may cross
-    // no state, frame, edge label or other note; the seat whose connector
-    // crosses fewest transitions wins, then one not level with another
-    // state's side (where it would read as that state's), then the nearer.
+    // No seat near the state is clear: the note still needs a connector to
+    // its own state, so every height beside the layout (and the room) is
+    // tried. A connector may cross no state, frame, edge label or other
+    // note; the seat whose connector crosses fewest transitions wins, then
+    // one not level with another state's side (where it would read as that
+    // state's), then the nearer.
     let fallback: FallbackSeat | undefined
-    if (!best && (graph.direction === 'LR' || graph.direction === 'RL')) {
+    if (!best) {
       const routes = new Set(obstacles.filter(o => o.route).map(o => o.box))
       const crossings = (x: number, y: number): number => {
         const points = stateNoteConnector({ x, y, width: w, height: h, side: spec.side }, anchor)
