@@ -12,7 +12,7 @@ import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, type BusChoice, TerminalBoxRouteUnavailable, BOX_ROUTE_APPROACH_DISTANCE, type BoxRelation, type BoxSide, boxFaceDemands, boxFaceSizes, paintClassLikeCard, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox } from './class-like-layout.ts'
 import { terminalIds } from './identity.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
-import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, type TerminalMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { faceSize, paintTerminalFrame, paintTerminalNote } from './terminal-geometry.ts'
 import { TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
@@ -41,7 +41,7 @@ function classSections(cls: ClassNode, width?: number): string[][] {
 function classMarker(type: RelationshipType, side: BoxSide, ascii: boolean): TerminalMarker | undefined {
   if (type === 'link-solid' || type === 'link-dashed') return undefined
   const shape = type === 'inheritance' || type === 'realization' ? 'open-arrow' : type === 'composition' ? 'filled-diamond' : type === 'aggregation' ? 'hollow-diamond' : type === 'lollipop' ? 'lollipop' : 'arrow'
-  return { shape, direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[side], ascii }
+  return { shape, direction: oppositeTerminalSide(side), ascii }
 }
 
 export function renderClassTerminal(text: string, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, targetWidth?: number, authoredText?: string): TerminalArtifact {

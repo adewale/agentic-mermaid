@@ -4,7 +4,7 @@ import { layout as layoutGrid, type Cell } from '../block/grid.ts'
 import type { Block } from '../block/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { paintContainerTitle } from './container-title.ts'
-import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
@@ -124,7 +124,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
       ['end', route.target, edge.arrowTypeEnd],
     ] as const) {
       const meaning = type === 'arrow_point' ? 'arrow' as const : type === 'arrow_circle' ? 'circle' as const : type === 'arrow_cross' ? 'cross' as const : undefined,
-        marker = meaning ? terminalEdgeMarker(meaning, ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], config.useAscii) : undefined
+        marker = meaning ? terminalEdgeMarker(meaning, oppositeTerminalSide(port.side), config.useAscii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
     }

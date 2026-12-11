@@ -85,6 +85,10 @@ export interface TerminalStroke {
   style?: TerminalLineStyle
   rounded?: boolean
 }
+/** The side facing `side`: the direction a marker on that face points (inward). */
+export function oppositeTerminalSide(side: TerminalSide): TerminalSide {
+  return ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[side]
+}
 /**
  * The line style of a graph edge's authored pattern (`-->`, `-.->`, `==>`),
  * read by every family that draws Flowchart-style links: Flowchart, State,
@@ -1092,7 +1096,7 @@ export class TerminalDocument {
             cell = this.cell(x, y)
           sites.add(`${x},${y}`)
           if (x >= (this.lineWidths?.[y] ?? this.width) || !owns(cell) || cell?.kind !== 'marker' || !cell.marker || cell.marker.shape !== marker.shape || (cell.marker.direction ?? 'R') !== (marker.direction ?? 'R') || !!cell.marker.ascii !== !!marker.ascii || cell.glyph !== markerGlyph(marker)) fail()
-          if (['arrow', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side!]) fail()
+          if (['arrow', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== oppositeTerminalSide(port.side!)) fail()
         }
       }
     }

@@ -1,6 +1,6 @@
 import { parseRequirementDiagram } from '../requirement/parser.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
-import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { drawMultiBox } from './draw.ts'
 import { visualWidth } from './width.ts'
@@ -150,7 +150,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     }
     const end = edge.type === 'contains' ? 'start' : 'end',
       port = end === 'start' ? route.source : route.target,
-      marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii }
+      marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: oppositeTerminalSide(port.side), ascii: config.useAscii }
     doc.expectMarkers(owner, end, [marker])
     doc.expectMarkers(owner, end === 'start' ? 'end' : 'start', [])
     doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
