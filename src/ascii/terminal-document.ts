@@ -1952,6 +1952,18 @@ export class TerminalDocument {
     const diagnosticCount = this.diagnostics.length
     const diagnosticSites = new Set(this.diagnostics.flatMap(diagnostic => (diagnostic.cell ? [`${diagnostic.cell.column},${diagnostic.cell.row}`] : [])))
     const movedSites = new Map<string, { column: number; row: number }>()
+    // A carried mark that replaced one of its node's border strokes (a
+    // note's fold over the frame's top-right corner) keeps its cell, so the
+    // mirrored stroke that would land there is carried with the node
+    // unreflected instead, into the corner the mark vacated: the node's
+    // border stays closed around its mark.
+    const carriedMarks = new Set<string>()
+    for (const [y, row] of this.rows)
+      for (const [x, cell] of row) {
+        const markNode = shapeMark(cell) ? nodeKey(cell) : undefined
+        const ink = markNode === undefined ? undefined : nodeInk.get(markNode)
+        if (ink) carriedMarks.add(`${markNode}\u0000${carriedX(ink, x, cell.width)},${carriedY(ink, y, 1)}`)
+      }
     for (const [y, row] of this.rows)
       for (const [x, cell] of row) {
         if (cell.glyph === WIDE_CHAR_CONTINUATION) continue
@@ -1959,6 +1971,12 @@ export class TerminalDocument {
         const ink = markNode === undefined ? undefined : nodeInk.get(markNode)
         let nx = carriedX(ink, x, cell.width)
         let ny = carriedY(ink, y, 1)
+        const strokeNode = cell.stroke && cell.role === 'border' ? nodeKey(cell) : undefined
+        const strokeInk = strokeNode === undefined ? undefined : nodeInk.get(strokeNode)
+        if (strokeInk && carriedMarks.has(`${strokeNode}\u0000${nx},${ny}`)) {
+          moved.push({ x: carriedX(strokeInk, x, cell.width), y: carriedY(strokeInk, y, 1), cell: { ...cell, head: carriedX(strokeInk, x, cell.width) } })
+          continue
+        }
         let block: TextBlock | undefined
         let glyph = cell.glyph
         let stroke = cell.stroke,

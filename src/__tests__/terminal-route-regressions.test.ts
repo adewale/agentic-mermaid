@@ -232,6 +232,7 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
   for (const [source, relationships] of [
     [`classDiagram\ndirection ${direction}\nDuck -- Pond\nDuck .. Lake\nnote for Duck "a note"`, { 'relationship:0': [['─', '│'], ['-', '|']], 'relationship:1': NOTE_CONNECTOR_GLYPHS }],
     [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'edge#0:A->B': [['─', '│'], ['-', '|']] }],
+    ['sequenceDiagram\nA->>B: hi\nNote right of A: a note', {}],
   ] as const) {
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
     expect(result.receipt.layoutCertification?.status, source).toBe('passed')
@@ -239,8 +240,16 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
     const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
     const fold = { x: note.canvasColEnd - 1, y: note.canvasRow }
     expect(doc.get(fold.x, fold.y), source).toBe(NOTE_FOLD[useAscii ? 1 : 0])
+    // The rest of the frame is closed: three square corners and unbroken sides.
+    const [left, right, top, bottom] = [note.canvasColStart, note.canvasColEnd - 1, note.canvasRow, note.canvasRow + note.rowSpan! - 1]
+    const [tl, bl, br] = useAscii ? ['+', '+', '+'] : ['┌', '└', '┘']
+    expect([doc.get(left, top), doc.get(left, bottom), doc.get(right, bottom)], source).toEqual([tl, bl, br])
+    for (let x = left + 1; x < right; x++) for (const y of [top, bottom]) expect(doc.cell(x, y)?.stroke?.mask! & 10, `${source}\n${x},${y}`).toBe(10)
+    for (let y = top + 1; y < bottom; y++) for (const x of [left, right]) expect(doc.cell(x, y)?.stroke?.mask! & 5, `${source}\n${x},${y}`).toBe(5)
     for (const card of regions.filter(region => region.kind === 'node' && region.id !== note.id))
       expect(doc.get(card.canvasColEnd - 1, card.canvasRow), `${source}\n${card.id}`).not.toBe(NOTE_FOLD[useAscii ? 1 : 0])
+    // A sequence note sits on its lifelines and has no connector.
+    if (source.startsWith('sequenceDiagram')) continue
     const connector = regions.find(region => region.kind === 'edge' && (region.to === note.id || region.from === note.id))!
     expect(visibleEndpointMarkers(doc, connector), source).toEqual([])
     // Straight cells an edge owns; corners and junctions keep the solid box set.
