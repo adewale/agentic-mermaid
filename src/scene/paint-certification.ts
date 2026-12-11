@@ -11,6 +11,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
+import { joinCoverRatio, joinMayMiter, joinReachRatio, strokeJoinModel } from './stroke-joins.ts'
 export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -137,16 +138,12 @@ function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width
     if (i === 0 || i === points.length - 1) return cap
     const a = points[i - 1]!, b = points[i + 1]!, u = Math.hypot(a.x - v.x, a.y - v.y), w = Math.hypot(b.x - v.x, b.y - v.y)
     if (!(u > 0) || !(w > 0)) return extent
-    // A dash may end at the bend, so its cap reaches as far as an end's.
-    if (join === 'round' || join === 'bevel') return cap
-    if (join !== 'miter' || !(limit >= 1)) return extent
     // The miter ratio is 1 / sin(theta / 2) for the angle theta between the
     // two segments at the vertex; sin(theta / 2) = sqrt((1 - cos theta) / 2).
+    // A dash may end at the bend, so its cap reaches as far as an end's.
     const cosine = ((a.x - v.x) * (b.x - v.x) + (a.y - v.y) * (b.y - v.y)) / (u * w)
-    const sine = Math.sqrt(Math.max(0, (1 - cosine) / 2))
-    // Near the limit either outcome is possible, so the larger reach is kept.
-    if (sine > 0 && 1 / sine > limit * (1 + 1e-9)) return cap
-    return sine > 0 ? Math.min(extent, Math.max(cap, Math.min(half / sine, half * limit))) : extent
+    const ratio = joinReachRatio(join, limit, Math.sqrt(Math.max(0, (1 - cosine) / 2)))
+    return ratio === undefined ? extent : Math.min(extent, Math.max(cap, half * Math.min(ratio, limit)))
   })
 }
 
@@ -232,7 +229,7 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
     // Closed curves have no joins; the other kinds keep the full cap/join
     // extent unless their miter corners are bounded exactly below.
     const half = paintedStrokeExtent(paint, false)
-    const miter = (paint.strokeLinejoin ?? 'miter') === 'miter'
+    const miter = strokeJoinModel(paint.strokeLinejoin)?.reach === 'miter'
     const grow = paintedStrokeExtent(paint, !['circle', 'ellipse', 'rect'].includes(g.kind))
     if (grow === undefined || half === undefined || !Number.isFinite(grow) || !Number.isFinite(half)) return undefined
     if (g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'rect') {
@@ -244,7 +241,7 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
       const cx = g.kind === 'rect' ? g.x + g.width / 2 : g.cx, cy = g.kind === 'rect' ? g.y + g.height / 2 : g.cy
       // A square corner's join reaches the corner of the rectangle grown by
       // half the width on each side, past a round offset.
-      const square = g.kind === 'rect' && rx === 0 && !['round', 'bevel'].includes(paint.strokeLinejoin ?? 'miter'), extra = square ? half : 0
+      const square = g.kind === 'rect' && rx === 0 && joinMayMiter(paint.strokeLinejoin), extra = square ? half : 0
       const hw = g.kind === 'rect' ? g.width / 2 - rx + extra : 0, hh = g.kind === 'rect' ? g.height / 2 - ry + extra : 0, reach = half - extra
       if (![cx, cy, hw, hh, rx, ry].every(Number.isFinite) || hw < 0 || hh < 0 || rx < 0 || ry < 0) return undefined
       out.push({
@@ -987,13 +984,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         if (!joins?.at(corner)) return 1
         const a = points[(corner + n - 1) % n]!, b = points[(corner + 1) % n]!
         if (!(direction * cross(a, v, b) < 0)) return 1
-        const join = joins.paint.strokeLinejoin ?? 'miter', limit = Number(joins.paint.strokeMiterlimit ?? 4)
-        if (join === 'round') return 1
         const cosine = ((v.x - a.x) * (b.x - v.x) + (v.y - a.y) * (b.y - v.y)) / (Math.hypot(v.x - a.x, v.y - a.y) * Math.hypot(b.x - v.x, b.y - v.y))
-        const chord = Math.sqrt(Math.max(0, (1 + cosine) / 2))
-        if (!Number.isFinite(chord)) return 0
-        if (join === 'miter-clip' && limit >= 1 || join === 'miter' && limit >= 1 && chord * limit >= 1 + 1e-9) return 1
-        return chord
+        return joinCoverRatio(joins.paint.strokeLinejoin, Number(joins.paint.strokeMiterlimit ?? 4), Math.sqrt(Math.max(0, (1 + cosine) / 2)))
       })
       const bands = points.map((_, side) => band(side) * Math.min(cover[side]!, cover[(side + 1) % n]!)), trims = points.map((_, side) => trim(side))
       const at = (a: ScenePoint, b: ScenePoint, t: number): ScenePoint => { const length = Math.hypot(b.x - a.x, b.y - a.y); return { x: a.x + (b.x - a.x) * t / length, y: a.y + (b.y - a.y) * t / length } }
@@ -1098,11 +1090,9 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         if (!ring.regular || ring.elements.length !== ring.points.length - 1) return uniform
         const incoming = index > 0 ? ends(ring.elements[index - 1]!).end : undefined, outgoing = index < ring.elements.length ? ends(ring.elements[index]!).start : undefined
         if (!incoming || !outgoing) return index > 0 && index < ring.elements.length ? uniform : body
-        if (join === 'round' || join === 'bevel') return body
-        if (join !== 'miter' || !(limit >= 1)) return uniform
         const cosine = (incoming.x * outgoing.x + incoming.y * outgoing.y) / (Math.hypot(incoming.x, incoming.y) * Math.hypot(outgoing.x, outgoing.y))
-        const ratio = 1 / Math.sqrt(Math.max(0, (1 + cosine) / 2))
-        return Number.isFinite(cosine) ? Math.max(body, ratio <= limit * (1 + 1e-6) ? half * ratio : half) : uniform
+        const ratio = Number.isFinite(cosine) ? joinReachRatio(join, limit, Math.sqrt(Math.max(0, (1 + cosine) / 2))) : undefined
+        return ratio === undefined ? uniform : Math.max(body, half * ratio)
       }
       // A point that only splits a curve has no join; every other reaches
       // as its join or cap does, beyond the pieces' own band only past it.
@@ -1110,9 +1100,11 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const conventional = (element: PathElement) => apart(element.points, element.grow + body)
       const joinApart = (index: number) => !reaches[index] || apart([ring.points[index]!], reaches[index]!)
       if (elements.every(conventional) && ring.points.every((_, index) => reaches[index]! <= body || joinApart(index))) return true
-      // The slab: an axial heading, butt caps, and a miter or bevel join
-      // (a cusp's miter is past every limit).
-      if (nonScaling || (paint.strokeLinecap ?? 'butt') !== 'butt' || !['miter', 'bevel'].includes(join) || !ring.regular || ring.elements.length !== ring.points.length - 1) return false
+      // The slab: an axial heading, butt caps, and a join that bevels at a
+      // cusp in every renderer (a miter's is past every limit; a round join
+      // or a clipped miter reaches past the cusp).
+      const model = strokeJoinModel(join)
+      if (nonScaling || (paint.strokeLinecap ?? 'butt') !== 'butt' || !model || model.cover === 'disc' || model.reach === 'clipped' || !ring.regular || ring.elements.length !== ring.points.length - 1) return false
       const scale = 1e-9 * Math.max(1, ...ring.points.map(p => Math.max(Math.abs(p.x), Math.abs(p.y))))
       return ring.points.some((v, at) => {
         if (!work()) return false

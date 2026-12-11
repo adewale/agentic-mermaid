@@ -1331,6 +1331,24 @@ test.each([
   expect(certifyScenePaint(scene([edge, card])).status).toBe(status)
 })
 
+// A curve at y=6 passes above a diamond card's top corner (50,10). Its
+// sides meet there at 2·atan(6/20), so the miter ratio is 3.48: within the
+// limit 4, the miter tip of a width-4 stroke reaches y=3.04 and paints over
+// the curve (y 5.5 to 6.5) in every renderer. `arcs` is drawn as a miter by
+// resvg and computed to `miter` by the browsers; `miter-clip` within its
+// limit draws the same tip. A round join reaches only y=8.
+const diamond = [{ x: 50, y: 10 }, { x: 56, y: 30 }, { x: 50, y: 50 }, { x: 44, y: 30 }]
+test.each([
+  ['a miter', 'miter', diamond, 'unverified'],
+  ['an arcs join', 'arcs', diamond, 'unverified'],
+  ['a miter-clip join', 'miter-clip', diamond, 'unverified'],
+  ['a round join', 'round', diamond, 'passed'],
+] as const)('a curve above a diamond card\'s corner under %s is proved clear only past the join\'s reach', (_name, strokeLinejoin, points, status) => {
+  const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'polygon', points: [...points] }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '4', strokeLinejoin } })
+  const route = marks.connector({ id: 'route', role: 'edge', lineStyle: 'solid', paint: { stroke: '#111', strokeWidth: '1' }, endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'path', d: 'M0 6 C33 6 66 6 100 6', points: [{ x: 0, y: 6 }, { x: 100, y: 6 }] } })
+  expect(certifyScenePaint(scene([route, card])).status).toBe(status)
+})
+
 test('closed, bent and path connectors retain conservative painted bounds and card warnings', () => {
   const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', x: 40, y: 10, width: 10, height: 10 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } })
   // Width 1 and miter limit 4 retain a 2 px envelope. The quadratic's control
@@ -1495,6 +1513,10 @@ test.each([
 test.each([
   ['round', '4', true],
   ['miter', '1.2', false],
+  // The browsers compute miter-clip to miter, which bevels past the limit;
+  // arcs is drawn as a miter everywhere.
+  ['miter-clip', '1.2', false],
+  ['arcs', '1.2', false],
   ['bevel', '4', false],
 ] as const)('a reflex corner under a %s join (limit %s) proves an entering marker covered only by the join it draws', (join, limit, visible) => {
   const marker = tipAnchoredArrow('reflex-arrow', { width: 12, height: 8 }, 'end', { fill: '#111' }, 'userSpaceOnUse')

@@ -8,6 +8,7 @@ import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { joinMayMiter } from './stroke-joins.ts'
 
 function pointsBounds(points: Array<{ x: number; y: number }>): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -343,7 +344,7 @@ function connectorLocalBounds(node: ConnectorMark): Rectangle | undefined {
 
   const width = numericStrokeWidth(node.stroke.width)
   const halfWidth = width / 2
-  const joinExtent = node.stroke.lineJoin === 'miter' || node.stroke.lineJoin === 'miter-clip'
+  const joinExtent = joinMayMiter(node.stroke.lineJoin)
     ? halfWidth * Math.max(1, node.stroke.miterLimit)
     : halfWidth
   local = expandSceneBounds(local, joinExtent)
@@ -584,7 +585,9 @@ export function paintedStrokeExtent(paint: MarkPaint, hasJoins: boolean): number
   const miter = paint.strokeLinejoin ?? 'miter'
   const limit = Number(paint.strokeMiterlimit ?? 4)
   if (!Number.isFinite(limit) || limit < 1) return undefined
-  const join = hasJoins && (miter === 'miter' || miter === 'miter-clip') ? half * limit : half
+  // Every join that may miter in some renderer (`arcs` and `miter-clip`
+  // included) may reach the limit.
+  const join = hasJoins && joinMayMiter(miter) ? half * limit : half
   // A square cap rotated relative to the axes can extend sqrt(2)*half on
   // either axis. Round/butt caps stay inside the half-width envelope.
   const extent = Math.max(join, paint.strokeLinecap === 'square' ? half * Math.SQRT2 : half)
