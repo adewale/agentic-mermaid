@@ -204,7 +204,8 @@ style Account fill:#aabbcc`
     expect(namespaceRow).toBeGreaterThanOrEqual(0)
     expect(accountRow).toBeGreaterThan(namespaceRow)
     expect(ledgerRow).toBeGreaterThan(namespaceRow)
-    expect(terminal[namespaceRow]).toMatch(/\+[-]+ Domain [-]+\+/)
+    expect(terminal[namespaceRow]).toMatch(/\| +Domain +\|/)
+    expect(terminal[namespaceRow - 1]).toMatch(/\+-+\+/)
   })
 
   test('hierarchicalNamespaces:false lays nested namespace compounds out as siblings and is not warned', () => {
