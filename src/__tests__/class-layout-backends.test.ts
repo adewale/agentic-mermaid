@@ -1026,9 +1026,10 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
 // canvas room beyond the leftmost card), so a note farther out is the defect:
 // a second note on a class went to a far lane, past a free west side. A
 // namespace frame is wholly around a note or wholly clear of it; with two
-// notes on a framed class the frame's padding can leave the second no seat
-// within 24px of the class, so that case checks the note sits within 24px of
-// the frame it had to leave: a seat a whole note lane out is the defect.
+// or three notes on a framed class the frame's padding can leave the later
+// ones no seat within 24px of the class, so those cases check each note sits
+// within 24px of the frame it had to leave: a seat a whole note lane out is
+// the defect.
 describe('class notes sit beside their own class on a free side', () => {
   type Box = { x: number; y: number; width: number; height: number }
   const bodies: Record<string, string> = {
@@ -1039,8 +1040,9 @@ describe('class notes sit beside their own class on a free side', () => {
     'class inside a namespace': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"',
     'free-standing and attached': 'A --> B\nnote "free standing"\nnote for B "on B"',
     'two notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"',
+    'three notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"\nnote for Line "third"',
   }
-  const unreached = new Set(['two notes on a framed class'])
+  const unreached = new Set(['two notes on a framed class', 'three notes on a framed class'])
   const cases = ['TB', 'BT', 'LR', 'RL'].flatMap(direction => Object.entries(bodies).map(([name, body]) => ({ direction, name, body })))
   const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
   const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)))

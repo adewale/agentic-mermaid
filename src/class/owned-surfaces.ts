@@ -641,6 +641,8 @@ export function repairClassHeaderRoutes(diagram: PositionedClassDiagram, style: 
 }
 /** Notes no farther than this from their class sit beside it. */
 export const CLASS_NOTE_ADJACENT=24
+/** How far from a side's end a connector reaching it near that end meets it. */
+const CLASS_NOTE_SIDE_INSET=12
 /** Clear distance between a note box and its class box. */
 function classNoteReach(note:{x:number;y:number;width:number;height:number},node:{x:number;y:number;width:number;height:number}):number{
   return Math.hypot(Math.max(0,note.x-(node.x+node.width),node.x-(note.x+note.width)),Math.max(0,note.y-(node.y+node.height),node.y-(note.y+note.height)))
@@ -698,7 +700,16 @@ export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height
     const sx=seat.x+w/2,sy=seat.y+h/2
     for(const[dx,dy]of[[0,sy>cy?frame.y+frame.height+12-seat.y:0],[0,sy<cy?frame.y-12-h-seat.y:0],[sx>cx?frame.x+frame.width+12-seat.x:0,0],[sx<cx?frame.x-12-w-seat.x:0,0]] as const){
       pay()
-      if((dx!==0||dy!==0)&&dx*(sx-cx)>=0&&dy*(sy-cy)>=0)seats.push({...seat,x:seat.x+dx,y:seat.y+dy,noteX:seat.noteX+dx,noteY:seat.noteY+dy})
+      if(!((dx!==0||dy!==0)&&dx*(sx-cx)>=0&&dy*(sy-cy)>=0))continue
+      const moved={...seat,x:seat.x+dx,y:seat.y+dy,noteX:seat.noteX+dx,noteY:seat.noteY+dy}
+      seats.push(moved)
+      // A side seat moved past the frame's top or bottom border may also be
+      // reached from the end of that side nearer it, clear of a relationship
+      // that meets the side's middle.
+      if(dy!==0&&seat.targetY===cy&&(seat.targetX===node.x||seat.targetX===node.x+node.width)){
+        const inset=Math.max(radius,CLASS_NOTE_SIDE_INSET)
+        seats.push({...moved,targetY:dy>0?node.y+node.height-inset:node.y+inset})
+      }
     }
   }
   seats.push({x:canvasWidth+24,y:node.y,targetX:node.x+node.width,targetY:node.y+node.height/2,noteX:canvasWidth+24,noteY:node.y+h/2})
