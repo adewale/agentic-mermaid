@@ -407,6 +407,10 @@ read **Breaking changes** before upgrading.
 
 - Terminal: a note in a bottom-to-top State diagram keeps its closed frame;
   it had lost its bottom-right corner.
+- Terminal: a short edge with markers at both ends, or a dotted or thick
+  line, keeps at least one line cell between its markers at every padding
+  (`│ B │◯╌◯│ C │`), so its line style still shows; tight paddings had drawn
+  the two markers touching.
 - Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
   on the painted outline instead of standing up to 2px short; an edge end's
   crossing with an ellipse or curve is solved exactly from the painted path.

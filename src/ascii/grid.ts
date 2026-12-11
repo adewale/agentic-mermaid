@@ -147,6 +147,30 @@ function reserveMarkerPorts(graph: AsciiGraph): void {
   }
 }
 
+/** A straight edge between two faces asks for room for what it draws there:
+ * each marker stands one cell off its face, and an edge that has markers at
+ * both ends or a line style other than solid keeps at least one line cell
+ * between them, so `o-.-o`, `<-.->` and `x==x` never collapse into two
+ * touching markers whatever the padding. A bent route already has a line
+ * cell at its corner. */
+function reserveStraightEdgeSpans(graph: AsciiGraph): void {
+  for (const edge of graph.edges) {
+    if (edge.style === 'invisible' || edge.path.length !== 2 || edge.from === edge.to) continue
+    const [a, b] = edge.path as [GridCoord, GridCoord]
+    const horizontal = a.y === b.y
+    if (!horizontal && a.x !== b.x) continue
+    const markers = (edge.hasArrowStart ? 1 : 0) + (edge.hasArrowEnd ? 1 : 0)
+    const demand = markers + (markers === 2 || edge.style !== 'solid' ? 1 : 0)
+    const dimensions = horizontal ? graph.columnWidth : graph.rowHeight
+    const [from, to] = horizontal ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    if (to - from < 2) continue
+    let gap = 0
+    for (let index = from + 1; index < to; index++) gap += dimensions.get(index) ?? 0
+    const middle = Math.floor((from + to) / 2)
+    if (gap < demand) dimensions.set(middle, (dimensions.get(middle) ?? 0) + demand - gap)
+  }
+}
+
 /** Ensure grid has width/height entries for all cells along an edge path. */
 export function increaseGridSizeForPath(graph: AsciiGraph, path: GridCoord[]): void {
   for (const c of path) {
@@ -1007,6 +1031,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
 
   shareSiblingEdgeTrunks(graph)
   reserveMarkerPorts(graph)
+  reserveStraightEdgeSpans(graph)
 
   if (graph.config.reverseDirection) {
     mirrorHorizontalGrid(graph)

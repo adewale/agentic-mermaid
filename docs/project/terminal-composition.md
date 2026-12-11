@@ -91,6 +91,12 @@ border keeps a double tee, a dashed or dotted border takes the solid tee as ever
 corner and junction of a broken line does, and a port on a compartment divider
 row becomes `┼`. Note connectors are anchors, not edges, and stay unjoined.
 
+A marker stands one cell off its face. A straight graph edge asks the grid for
+room for what it draws between its faces: one cell per marker, plus one line
+cell when it has markers at both ends or a line style other than solid. The
+grid widens the gap to meet that demand at any padding, so two markers never
+touch and a dotted or thick line keeps a visible cell of its own style.
+
 Family layouts keep their own constraints. Class and ER share card-face demand,
 port allocation, immutable allocated label rectangles and the existing bounded
 A* search. A validated route binds endpoint identities, allocated face ports

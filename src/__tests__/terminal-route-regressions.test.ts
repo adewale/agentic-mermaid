@@ -393,13 +393,18 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['text', 'br
   expect(distance(`B@{ shape: ${shape}, label: "Zq" }`)).toBe(distance('B[Zq]') - 1)
 })
 
-test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['<-->', 'o--o', 'x--x'] as const).flatMap(link => [false, true].map(useAscii => [direction, link, useAscii] as const))))('start and end markers stand at the same distance from their nodes (%s, %s, ASCII=%p)', (direction, link, useAscii) => {
+// A short edge keeps its line between its markers at every padding, so a
+// dotted, thick or solid line still reads as itself: [unicode, ascii] line
+// glyphs across and along the flow.
+const SHORT_EDGE_LINE = { '<-->': [['─', '│'], ['-', '|']], 'o--o': [['─', '│'], ['-', '|']], 'x--x': [['─', '│'], ['-', '|']], '<-.->': [['╌', '╎'], ['.', ':']], 'o-.-o': [['╌', '╎'], ['.', ':']], 'x==x': [['━', '┃'], ['=', '|']] } as const
+test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (Object.keys(SHORT_EDGE_LINE) as (keyof typeof SHORT_EDGE_LINE)[]).flatMap(link => [false, true].map(useAscii => [direction, link, useAscii] as const))))('start and end markers stand at the same distance from their nodes with a line between them (%s, %s, ASCII=%p)', (direction, link, useAscii) => {
   const [dx, dy] = ({ LR: [1, 0], RL: [-1, 0], TB: [0, 1], BT: [0, -1] } as const)[direction]
   const arrows = useAscii ? { LR: '<>', RL: '><', TB: '^v', BT: 'v^' }[direction] : { LR: '◄►', RL: '►◄', TB: '▲▼', BT: '▼▲' }[direction]
-  const glyphs = link === '<-->' ? [...arrows] : link === 'o--o' ? Array(2).fill(useAscii ? 'o' : '◯') : Array(2).fill(useAscii ? 'x' : '✕')
-  // A framed face and an open face (a text block draws no border).
-  for (const node of ['[Zq]', '@{ shape: text, label: "Zq" }']) {
-    const lines = renderMermaidASCII(`flowchart ${direction}\n  A${node} ${link} B${node}`, { useAscii, colorMode: 'none' }).split('\n')
+  const glyphs = link.startsWith('<') ? [...arrows] : link.startsWith('o') ? Array(2).fill(useAscii ? 'o' : '◯') : Array(2).fill(useAscii ? 'x' : '✕')
+  const line = SHORT_EDGE_LINE[link][useAscii ? 1 : 0][dx ? 0 : 1]
+  // A framed face and an open face (a text block draws no border), at the default and at tight paddings.
+  for (const node of ['[Zq]', '@{ shape: text, label: "Zq" }']) for (const padding of [undefined, 0, 1, 2]) {
+    const lines = renderMermaidASCII(`flowchart ${direction}\n  A${node} ${link} B${node}`, { useAscii, colorMode: 'none', ...(padding === undefined ? {} : { paddingX: padding, paddingY: padding }) }).split('\n')
     const at = (x: number, y: number): string => [...(lines[y] ?? '')][x] ?? ' '
     // Cells strictly between a marker and the label of the node it faces:
     // the start marker (first along the flow) faces A, the end marker faces B.
@@ -416,6 +421,10 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['<-->', 'o-
       return step - 1
     })
     expect(gaps[0], lines.join('\n')).toBe(gaps[1])
+    const between: string[] = []
+    for (let [x, y] = [markers[0]![0] + dx, markers[0]![1] + dy]; x !== markers[1]![0] || y !== markers[1]![1]; x += dx, y += dy) between.push(at(x, y))
+    expect(between.length, lines.join('\n')).toBeGreaterThan(0)
+    for (const glyph of between) expect(glyph, lines.join('\n')).toBe(line)
   }
 })
 
