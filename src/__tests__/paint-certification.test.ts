@@ -1800,9 +1800,9 @@ const noteSubject = (id: string, x: number) => marks.shape({
   id: `subject:${id}`, role: 'node', owner: { id, role: 'node' },
   geometry: { kind: 'rect', x, y: 30, width: 10, height: 20 }, paint: { fill: '#fff' },
 })
-const noteCrossing = () => marks.connector({
-  id: 'S-to-T', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 15, y1: 40, x2: 85, y2: 40 },
-  paint: { stroke: '#111', strokeWidth: '1' },
+const noteCrossing = (dashed = false) => marks.connector({
+  id: 'S-to-T', role: 'edge', lineStyle: dashed ? 'dashed' : 'solid', geometry: { kind: 'line', x1: 15, y1: 40, x2: 85, y2: 40 },
+  paint: { stroke: '#111', strokeWidth: '1', ...(dashed ? { strokeDasharray: '6 4' } : {}) },
   endpoints: { from: 'S', to: 'T', start: { owner: { id: 'S', role: 'node' } }, end: { owner: { id: 'T', role: 'node' } } },
 })
 
@@ -1813,10 +1813,20 @@ test.each([false, true])('known semantic shafts cannot cross an unrelated opaque
   expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', id: 'S-to-T', by: 'note:N:body' }))
 })
 
-test('a typed annotation connector may touch its own opaque note', () => {
+// A dashed shaft (a sequence reply, a class note's leader) has no exact ink
+// to prove a crossing, but its dashes still pass under or over the note's
+// opaque core: never proved clear.
+test.each([false, true])('a dashed semantic shaft across an unrelated opaque note stays unverified (note paints later: %s)', later => {
+  const note = opaqueNoteCore(), edge = noteCrossing(true)
+  const proof = certifyScenePaint(scene([noteSubject('S', 5), noteSubject('T', 85), ...(later ? [edge, note] : [note, edge])]))
+  expect(proof.status).toBe('unverified')
+  expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'S-to-T', by: 'note:N:body' }))
+})
+
+test.each([false, true])('a typed annotation connector may touch its own opaque note (dashed: %s)', dashed => {
   const attachment = marks.connector({
-    id: 'S-to-note', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 15, y1: 40, x2: 30, y2: 40 },
-    paint: { stroke: '#111', strokeWidth: '1' },
+    id: 'S-to-note', role: 'edge', lineStyle: dashed ? 'dashed' : 'solid', geometry: { kind: 'line', x1: 15, y1: 40, x2: 30, y2: 40 },
+    paint: { stroke: '#111', strokeWidth: '1', ...(dashed ? { strokeDasharray: '6 4' } : {}) },
     endpoints: { from: 'S', to: 'N', start: { owner: { id: 'S', role: 'node' } }, end: { owner: { id: 'N', role: 'note' } } },
   })
   expect(certifyScenePaint(scene([noteSubject('S', 5), opaqueNoteCore(), attachment])).status).toBe('passed')

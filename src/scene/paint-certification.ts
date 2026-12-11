@@ -2042,7 +2042,8 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     // Known stroke geometry and paint can prove the shaft apart from a card;
     // proving a crossing also needs solid ink and owned endpoints.
     const knownStroke = options.outputSupported !== false && !scene.family.startsWith('family:') && alpha !== undefined && alpha > 0 && width > 0 && opacity > 0
-    const exactInk = knownStroke && !!node.endpoints?.from && !!node.endpoints.to && !node.stroke.dash
+    const semanticInk = knownStroke && !!node.endpoints?.from && !!node.endpoints.to
+    const exactInk = semanticInk && !node.stroke.dash
     const matrix = scenePrimitiveMatrix(primitive)!
     const [a, b, c, d, e, f] = matrix
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
@@ -2063,7 +2064,9 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
           if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
           // Notes participate only for known semantic ink and a proved opaque
           // core. This does not turn lifelines or decorative rails into routes.
-          const noteCore = exactInk && surface.primitive.role === 'note' && !!surface.interiors?.length
+          // Dashed ink still meets the note: only a crossing finding needs it
+          // solid, and otherwise the intersection stays unverified.
+          const noteCore = semanticInk && surface.primitive.role === 'note' && !!surface.interiors?.length
           if ((!CARD_ROLES.has(surface.primitive.role) && !noteCore) || surface.primitive.owner.id === primitive.owner.id && surface.primitive.owner.role === primitive.owner.role || !overlaps(surface.bounds, bounds)) continue
           const relation = endpointRelation(node, surface.primitive.owner)
           if (relation === 'attached') continue
