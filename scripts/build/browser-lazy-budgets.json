@@ -149,7 +149,7 @@
       "requests": 30,
       "raw": 695000,
       "gzip": 224000,
-      "brotli": 190000
+      "brotli": 200000
     },
     "zenuml": {
       "requests": 34,

@@ -383,6 +383,17 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- In the sketch looks, gitGraph branch lines, the timeline rail and
+  sequence/ZenUML fragment dividers are now hand-drawn like the lines around
+  them instead of staying ruler-straight; branch lines and rail runs still end
+  exactly at the commits and period rings they meet.
+- In the open-box sketch looks, cylinders, horizontal and lined cylinders,
+  displays and database shapes are drawn open like other boxes; the body no
+  longer keeps a fill under an empty top cap.
+- PNG: a label mixing Latin and CJK (or another script only an installed font
+  covers) draws its Latin in the same face as pure Latin text; the installed
+  fallback font now only fills the glyphs the bundled faces lack. Fonts loaded
+  with `--font-dirs` or `--system-fonts` are not masked this way.
 - Terminal: an arrowhead at a face with no drawn border (text, brace) now
   stands where the border would be, instead of two blank cells from its label.
 - Terminal: Block shapes draw the same cue as the Flowchart shape they name;
