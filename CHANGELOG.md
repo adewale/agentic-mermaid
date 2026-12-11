@@ -59,6 +59,8 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
+  wholly inside a container it does not belong to.
 - PNG output (library, CLI, standalone binary, local and hosted MCP
   `render_png`) bundles Noto Emoji, a monochrome outline face, as its last
   fallback, so emoji draw without host fonts instead of as empty boxes. It
@@ -296,6 +298,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Terminal output draws one glyph per edge meaning in every family: filled
+  arrowheads are `►◄▲▼` (the sequence `▶◀` set is gone), Swimlane `-->` has a
+  filled head and `==>` a heavy line, and Block and Swimlane `--o` ends match
+  Flowchart's `◯`. Renderer-added keywords are `<<word>>` in both charsets,
+  including ZenUML and Event Modeling (Unicode wrote `«word»`). Architecture
+  group icons are written `[icon] label`, like services. Outline families
+  (Treeview, Railroad, Mindmap, Timeline, Treemap, Ishikawa, Sankey) share one
+  set of branch guides; Treemap and Ishikawa now mark the last child.
 - PNG output where the native rasterizer is not installed (a package manager
   run with `--omit=optional`, or a platform without a prebuilt
   `@resvg/resvg-js` binary) now fails with `PNG_RASTERIZER_FAILED` and the
@@ -365,6 +375,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Terminal: an arrowhead at a face with no drawn border (text, brace) now
+  stands where the border would be, instead of two blank cells from its label.
+- Terminal: Block shapes draw the same cue as the Flowchart shape they name;
+  sequence message labels clear stacked activation bars; a class note sits on
+  one line with its class, so its connector runs straight; a state note pushed
+  below its state keeps its connector when other notes are present.
 - State: in a left-to-right or right-to-left diagram, a note on one of several
   sibling states, or on a state inside a composite, now sits beside its own
   state (inside the composite) with its dashed connector, instead of past the
