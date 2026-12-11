@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="612.08" height="593.85" viewBox="0 0 612.08 593.85" style="--bg:#ffffff;--fg:#1f2328;--line:#d1d9e0;--accent:#0969da;--muted:#59636e;--surface:#ffffff;--border:#111111;--font:EB Garamond;background:#ffffff" class="am-0ddemd41lc9wta">
+<svg xmlns="http://www.w3.org/2000/svg" width="612.08" height="593.85" viewBox="0 0 612.08 593.85" style="--bg:#ffffff;--fg:#1f2328;--line:#d1d9e0;--accent:#0969da;--muted:#59636e;--surface:#ffffff;--border:#111111;--font:EB Garamond;background:#ffffff" class="am-1sejuqj1k5sccd">
 <style>
-  svg.am-0ddemd41lc9wta { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
-  svg.am-0ddemd41lc9wta {
+  svg.am-1sejuqj1k5sccd { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
+  svg.am-1sejuqj1k5sccd {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #1f2328;
     --_text-sec:      #59636e;
@@ -44,7 +44,8 @@
 <text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="306.04" y="41.7" class="diagram-title" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2328" data-id="diagram-title" data-role="title" data-prepared-text="true" dy="6.3" textLength="142.02" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Native Checkout</text>
 <g class="block" data-type="alt" data-label="available" data-id="statement:3" data-role="block">
   <path d="M165.08 215.38 C222.9 216.12, 279.87 216.18, 433.14 216 M433.56 215.32 C432.9 265.38, 433.25 315.88, 433.34 375.24 M433.75 375.9 C375.19 375.71, 316.26 375.72, 165.43 375.77 M164.64 375.89 C164.42 337.43, 164.51 299.58, 165.18 215.68" fill="none" stroke="#1f2328" stroke-width="1.8225" stroke-linecap="round" stroke-linejoin="round" data-id="statement:3:rect" data-role="block" />
-  <line x1="164.97" y1="317.65" x2="433.34" y2="317.65" stroke="#1f2328" stroke-width="1.0875" stroke-dasharray="6 4" data-relationship="block" data-direction="undirected" data-id="statement:3:divider#0" data-role="block" />
+  <line stroke-opacity="0" x1="164.97" y1="317.65" x2="433.34" y2="317.65" stroke="#1f2328" stroke-width="1.0875" stroke-dasharray="6 4" data-relationship="block" data-direction="undirected" data-id="statement:3:divider#0" data-role="block" />
+  <path d="M164.93 317.25 C258.39 317.91, 351.73 317.82, 433.65 318.11" fill="none" stroke="#1f2328" stroke-width="1.468125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" />
 </g>
 <line stroke-opacity="0" class="lifeline" data-actor="Buyer" x1="86.97" y1="110.4" x2="86.97" y2="563.85" stroke="#1f2328" stroke-width="1.0875" stroke-dasharray="6 4" data-relationship="lifeline" data-direction="undirected" />
 <path d="M87.04 110.42 C87.22 289.28, 86.99 468.42, 87.18 563.84" fill="none" stroke="#1f2328" stroke-width="1.468125" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" />

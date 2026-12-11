@@ -62,6 +62,9 @@ export interface RoughParams {
   hachureAngle: number
   hachureGap: number
   fillWeight: number
+  /** Keep every vertex where the geometry puts it (a line's ends meet the
+   * marks it runs between); otherwise ends jitter like the rest. */
+  preserveVertices?: boolean
 }
 
 /** SVG stroke fields that survive semantic connector lowering into a visible
@@ -157,7 +160,7 @@ function roughOptions(p: RoughParams, seed: number, stroke: string, strokeWidth:
     strokeWidth,
     disableMultiStroke: p.passes < 2,
     ...(fill ? { fill, fillStyle: p.fill === 'solid' ? 'solid' : 'hachure', fillWeight: p.fillWeight, hachureGap: p.hachureGap, hachureAngle: p.hachureAngle } : {}),
-    preserveVertices: false,
+    preserveVertices: p.preserveVertices ?? false,
   }
 }
 
@@ -394,7 +397,7 @@ function transformedStyledGeometry(svg: string, transform: SceneTransform | unde
   return `<g transform="${serializeTransform(transform)}">${svg}</g>`
 }
 
-function sketchShape(node: ShapeMark, walk: Walk): string {
+function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: SketchStrokeProjection }): string {
   const p = walk.p
   const sourceSvg = sceneNodeSerialization(node)
   const els = topLevelElements(sourceSvg)
@@ -460,7 +463,7 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
       continue
     }
     const width = Math.max(0.6, Math.min(p.strokeWidth * widthRatio, p.strokeWidth * 4))
-    const sketched = sketchGeometryVia(walk, geoms[i]!, seed, stroke!, width, wantFill, dash, undefined, opacity)
+    const sketched = sketchGeometryVia(walk, geoms[i]!, seed, stroke!, width, wantFill, dash, line?.projection, opacity)
     if (!sketched) { out.push(crispElementOf(i)); continue }
     // Value-colored solid fills stay: when the style suppresses sketch fills
     // but the element carries a non-default fill, under-paint it crisply so
@@ -471,9 +474,26 @@ function sketchShape(node: ShapeMark, walk: Walk): string {
     out.push(transformedStyledGeometry(hideBehind(i, sketched), node.transform))
   }
   const serialized = out.filter(Boolean).join('\n')
-  return node.identity && !/\sdata-id=/.test(serialized)
+  return !line && node.identity && !/\sdata-id=/.test(serialized)
     ? ensureSvgIdentity(serialized, node.identity)
     : serialized
+}
+
+/** A line role drawn as a shape (a timeline rail, a gitGraph branch line) is
+ * realized as a connector of that role is: its sketched stroke over the crisp
+ * element kept as an invisible carrier of its class/data-* hooks, identity and
+ * hit geometry. */
+function sketchLineShape(node: ShapeMark, walk: Walk): string {
+  const crisp = sceneNodeSerialization(node)
+  // Its runs end at the marks it runs between (a timeline period's ring, a
+  // commit), which are not opaque in every look: the sketch keeps every vertex
+  // and ends square on it, so no ink reaches past an end into a mark.
+  const projection: SketchStrokeProjection = { lineCap: 'butt' }
+  const sketched = sketchShape(node, { ...walk, p: { ...walk.p, preserveVertices: true } }, { projection })
+  if (sketched === crisp) return crisp
+  const carrier = crisp.replace(/<([\w-]+)\b([^>]*?)\s*(\/?)>/g, (_tag, tag: string, attrs: string, close: string) =>
+    `<${tag}${attrs.replace(/\s(?:stroke|fill)-opacity=(?:"[^"]*"|'[^']*')/g, '')} stroke-opacity="0" fill-opacity="0"${close ? ' />' : '>'}`)
+  return `${carrier}\n${sketched}`
 }
 
 /** Default node-surface fills we may drop when a style wants open boxes;
@@ -650,10 +670,16 @@ function drawNodeStyled(node: SceneNode, walk: Walk): string {
   switch (node.kind) {
     case 'document':
       return sceneNodeSerialization(node)
-    case 'shape':
-      return sceneRoleTraits(node.role).sketch === 'shape' ? sketchShape(node, walk) : sceneNodeSerialization(node)
+    // The role decides whether and how a mark is sketched, whatever the mark's
+    // kind: a role drawn as a shape in one family and as a connector in
+    // another (a rail, a sequence fragment and its dividers) looks the same in
+    // both. A connector is always drawn as a line.
+    case 'shape': {
+      const policy = sceneRoleTraits(node.role).sketch
+      return policy === 'shape' ? sketchShape(node, walk) : policy === 'connector' ? sketchLineShape(node, walk) : sceneNodeSerialization(node)
+    }
     case 'connector':
-      return sceneRoleTraits(node.role).sketch === 'connector' ? sketchConnector(node, walk) : sceneNodeSerialization(node)
+      return sceneRoleTraits(node.role).sketch !== 'none' ? sketchConnector(node, walk) : sceneNodeSerialization(node)
     case 'text':
       return sceneRoleTraits(node.role).textHalo ? haloText(node, walk) : sceneNodeSerialization(node)
     case 'group':

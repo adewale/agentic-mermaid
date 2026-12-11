@@ -394,13 +394,17 @@ describe('solid marks in every look', () => {
 // agree.
 describe('lines hidden behind markers', () => {
   const SCALE = 2, INK = 48
-  const RAIL = /<(?:path|line)\b[^>]*class="timeline-rail"[^>]*\/>/g
+  // The rail's carrier element and the sketched strokes drawn after it.
+  const RAIL = /<(?:path|line)\b[^>]*class="timeline-rail"[^>]*\/>(?:\s*<path\b[^>]*\/>)*/g
   // A lifeline's carrier element and the sketched strokes drawn after it.
   const LIFELINE = /<line\b[^>]*data-relationship="lifeline"[^>]*\/>(?:\s*<path\b[^>]*\/>)*/g
+  // A branch line's carrier element and the sketched strokes drawn after it.
+  const BRANCH = /<line\b[^>]*class="git-branch-line"[^>]*\/>(?:\s*<path\b[^>]*\/>)*/g
   const markerId = (id: string) => (node: ShapeMark) => node.id === id
   const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; line: RegExp; marker: (node: ShapeMark) => boolean }> = [
     { name: 'timeline rail (LR)', family: 'timeline', source: 'timeline\n  2002 : LinkedIn\n  2004 : Facebook\n  2005 : YouTube', line: RAIL, marker: node => node.id.startsWith('period-marker-ring') },
     { name: 'timeline rail (TD)', family: 'timeline', source: 'timeline TD\n  section Early\n  2002 : LinkedIn\n  2004 : Facebook\n  section Later\n  2005 : YouTube', line: RAIL, marker: node => node.id.startsWith('period-marker-ring') },
+    { name: 'gitGraph branch line under its commits', family: 'gitgraph', source: 'gitGraph\n  commit\n  commit type: HIGHLIGHT\n  branch dev\n  commit\n  commit type: REVERSE\n  checkout main\n  commit\n  merge dev\n  commit', line: BRANCH, marker: node => node.id.endsWith(':shape') && (node.geometry.kind === 'circle' || node.geometry.kind === 'rect') },
     { name: 'lifeline under an activation', family: 'sequence', source: 'sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n  activate B\n  B->>A: work\n  B-->>A: yo\n  deactivate B', line: LIFELINE, marker: markerId('activation:B#0') },
     { name: 'lifeline under a created participant\'s activation', family: 'sequence', source: 'sequenceDiagram\n  A->>B: hi\n  create participant C\n  B->>+C: make\n  C-->>B: ok\n  destroy C\n  B-xC: bye', line: LIFELINE, marker: markerId('activation:C#0') },
     { name: 'lifeline under a note', family: 'sequence', source: 'sequenceDiagram\n  A->>+B: hi\n  Note over B: thinking about it\n  Note over A,B: shared\n  B-->>-A: done', line: LIFELINE, marker: node => node.role === 'note' },
@@ -507,29 +511,48 @@ describe('mindmap node outlines in sketch looks', () => {
   })
 })
 
-// A divider between a box's compartments (a class's name, attributes and
-// methods; an entity's header and rows; a requirement's header and fields) is
-// part of the box's outline. A look that sketches strokes draws it as it
-// draws the box: no ruler-straight line may remain at the divider's
-// geometry, while the crisp look draws exactly that line.
-describe('box dividers in sketch looks', () => {
+// A look that sketches strokes sketches every line of a role it sketches,
+// whatever mark kind a family draws it with. A divider between a box's
+// compartments (a class's name, attributes and methods; an entity's header and
+// rows; a requirement's header and fields; a sequence fragment's sections) is
+// part of the box's outline and is drawn as the box is; a rail (a timeline's,
+// a gitGraph branch line, a journey baseline, an ishikawa spine, wardley axes)
+// is drawn as the lines it carries are. No ruler-straight line may remain at
+// the mark's geometry, while the crisp look draws exactly that line.
+describe('lines in sketch looks', () => {
   const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look' && (descriptor.spec.stroke === 'jittered' || descriptor.spec.stroke === 'freehand')).map(descriptor => descriptor.inputName)
   const classSource = 'classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }'
-  const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; divider: string }> = [
-    { name: 'class attributes divider', family: 'class', source: classSource, divider: 'class:Animal:divider:attrs' },
-    { name: 'class methods divider', family: 'class', source: classSource, divider: 'class:Animal:divider:methods' },
-    { name: 'ER entity divider', family: 'er', source: 'erDiagram\n  CUSTOMER {\n    string name PK\n  }', divider: 'entity-divider:CUSTOMER' },
-    { name: 'requirement header separator', family: 'requirement', source: 'requirementDiagram\n  requirement r {\n    id: 1\n    text: the text.\n  }', divider: 'separator:r' },
+  const cases: Array<{ name: string; family: BuiltinFamilyId; source: string; mark: string }> = [
+    { name: 'class attributes divider', family: 'class', source: classSource, mark: 'class:Animal:divider:attrs' },
+    { name: 'class methods divider', family: 'class', source: classSource, mark: 'class:Animal:divider:methods' },
+    { name: 'ER entity divider', family: 'er', source: 'erDiagram\n  CUSTOMER {\n    string name PK\n  }', mark: 'entity-divider:CUSTOMER' },
+    { name: 'requirement header separator', family: 'requirement', source: 'requirementDiagram\n  requirement r {\n    id: 1\n    text: the text.\n  }', mark: 'separator:r' },
+    { name: 'sequence fragment divider', family: 'sequence', source: 'sequenceDiagram\n  A->>B: hi\n  alt ok\n    B-->>A: yes\n  else no\n    B-->>A: no\n  end', mark: 'block:alt#0:divider#0' },
+    { name: 'timeline rail', family: 'timeline', source: 'timeline\n  2002 : LinkedIn\n  2004 : Facebook\n  2005 : YouTube', mark: 'rail' },
+    { name: 'gitGraph branch line', family: 'gitgraph', source: 'gitGraph\n  commit\n  branch dev\n  commit\n  checkout main\n  merge dev', mark: 'part:["branch:dev","line"]' },
+    { name: 'journey baseline', family: 'journey', source: 'journey\n  section S\n    Do: 5: Me', mark: 'journey-baseline' },
+    { name: 'ishikawa spine', family: 'ishikawa', source: 'ishikawa\n  Problem\n    Cause\n      Sub', mark: 'spine' },
   ]
-  test.each(cases.flatMap(entry => ['crisp', ...looks].map(look => ({ ...entry, look }))))('the $name is drawn like its box in the $look look', ({ family, source, divider, look }) => {
+  const number = (element: string, name: string) => Number(element.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1])
+  const numbers = (text: string | undefined) => (text ?? '').match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
+  const sameNumbers = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]!) < 0.01)
+  /** The visible SVG elements drawn exactly at a geometry. */
+  const drawnAt = (svg: string, geometry: Geometry) => [...svg.matchAll(/<(line|path|polyline)\b[^>]*>/g)]
+    .filter(([element, tag]) => !element.includes('stroke-opacity="0"') && (
+      geometry.kind === 'line' ? tag === 'line' && sameNumbers(['x1', 'y1', 'x2', 'y2'].map(name => number(element, name)), [geometry.x1, geometry.y1, geometry.x2, geometry.y2])
+        : geometry.kind === 'polyline' ? tag === 'polyline' && sameNumbers(numbers(element.match(/\spoints="([^"]*)"/)?.[1]), geometry.points.flatMap(point => [point.x, point.y]))
+          : geometry.kind === 'path' ? tag === 'path' && sameNumbers(numbers(element.match(/\sd="([^"]*)"/)?.[1]), numbers(geometry.d))
+            : false))
+  test.each(cases.flatMap(entry => ['crisp', ...looks].map(look => ({ ...entry, look }))))('the $name is sketched in the $look look', ({ family, source, mark, look }) => {
     const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
     const { scene } = familyScene(family, source, options)
-    let line: Geometry | undefined
-    visitSceneNodes(scene.parts, node => { if (node.kind === 'shape' && node.id === divider) line = node.geometry })
-    if (line?.kind !== 'line') throw new Error(`no divider line ${divider}`)
-    const want = { x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2 }
-    const straight = [...renderMermaidSVG(source, options).matchAll(/<line\b[^>]*>/g)].map(([element]) => element)
-      .filter(element => Object.entries(want).every(([name, value]) => Math.abs(Number(element.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]) - value) < 0.01) && !element.includes('stroke-opacity="0"'))
-    expect(straight.length).toBe(look === 'crisp' ? 1 : 0)
+    let geometry: Geometry | undefined
+    visitSceneNodes(scene.parts, node => {
+      if (node.id !== mark) return
+      if (node.kind === 'shape') geometry = node.geometry
+      if (node.kind === 'connector') geometry = node.route.geometry.kind === 'line' || node.route.geometry.kind === 'polyline' ? node.route.geometry : undefined
+    })
+    if (!geometry) throw new Error(`no line ${mark}`)
+    expect(drawnAt(renderMermaidSVG(source, options), geometry).length).toBe(look === 'crisp' ? 1 : 0)
   })
 })

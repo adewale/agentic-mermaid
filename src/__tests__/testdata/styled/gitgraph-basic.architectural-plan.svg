@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="593.424" height="351.492" viewBox="0 0 593.424 351.492" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" aria-labelledby="gitgraph-title" aria-roledescription="git graph" role="img" class="am-1h8tqd41ownkgd">
+<svg xmlns="http://www.w3.org/2000/svg" width="593.424" height="351.492" viewBox="0 0 593.424 351.492" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" aria-labelledby="gitgraph-title" aria-roledescription="git graph" role="img" class="am-16dpsx90k0t4ac">
 <style>
-  svg.am-1h8tqd41ownkgd { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-1h8tqd41ownkgd {
+  svg.am-16dpsx90k0t4ac { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-16dpsx90k0t4ac {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #202a2f;
     --_text-sec:      #60727a;
@@ -21,12 +21,14 @@
 <title id="gitgraph-title">Git graph</title>
 <g class="git-branch" data-id="branch:main" data-branch="main" data-role="group">
   <rect class="git-branch-label-background" x="81.24" y="44" width="40.21" height="17" rx="4" ry="4" fill="#e7ebe1" stroke="#1f6f8b" stroke-width="1" />
-  <line class="git-branch-line" data-branch="main" x1="131.45" y1="56" x2="479.978" y2="56" stroke="#1f6f8b" stroke-width="3" />
+  <line class="git-branch-line" data-branch="main" x1="131.45" y1="56" x2="479.978" y2="56" stroke="#1f6f8b" stroke-width="3" stroke-opacity="0" fill-opacity="0" />
+  <path d="M131.45 56 C209 56, 286.73 56.02, 479.98 56" fill="none" stroke="#1f6f8b" stroke-width="4.35" stroke-linecap="butt" stroke-linejoin="round" />
   <text paint-order="stroke" stroke="#fbf7ea" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="116.45" y="52.15" class="git-branch-label" data-branch="main" text-anchor="end" font-size="11" font-weight="700" letter-spacing="0.06" fill="#1f6f8b" data-prepared-text="true" dy="3.85"><tspan x="86.24" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="9.9" lengthAdjust="spacingAndGlyphs">M</tspan><tspan x="96.2" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">A</tspan><tspan x="104.18" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="2.64" lengthAdjust="spacingAndGlyphs">I</tspan><tspan x="106.88" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="9.57" lengthAdjust="spacingAndGlyphs">N</tspan></text>
 </g>
 <g class="git-branch" data-id="branch:feature" data-branch="feature" data-role="group">
   <rect class="git-branch-label-background" x="54" y="165.492" width="67.45" height="17" rx="4" ry="4" fill="#eaeee4" stroke="#3996a5" stroke-width="1" />
-  <line class="git-branch-line" data-branch="feature" x1="131.45" y1="177.492" x2="277.842" y2="177.492" stroke="#3996a5" stroke-width="3" />
+  <line class="git-branch-line" data-branch="feature" x1="131.45" y1="177.492" x2="277.842" y2="177.492" stroke="#3996a5" stroke-width="3" stroke-opacity="0" fill-opacity="0" />
+  <path d="M131.45 177.49 C175.32 177.27, 219.32 177.34, 277.84 177.49" fill="none" stroke="#3996a5" stroke-width="4.35" stroke-linecap="butt" stroke-linejoin="round" />
   <text paint-order="stroke" stroke="#fbf7ea" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="116.45" y="173.642" class="git-branch-label" data-branch="feature" text-anchor="end" font-size="11" font-weight="700" letter-spacing="0.06" fill="#317480" data-prepared-text="true" dy="3.85"><tspan x="59" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">F</tspan><tspan x="66.98" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">E</tspan><tspan x="74.96" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">A</tspan><tspan x="82.94" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">T</tspan><tspan x="90.92" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">U</tspan><tspan x="98.9" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="7.92" lengthAdjust="spacingAndGlyphs">R</tspan><tspan x="106.88" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="9.57" lengthAdjust="spacingAndGlyphs">E</tspan></text>
 </g>
 <polyline stroke-opacity="0" class="git-edge git-edge-parent" points="155.45,56 179.45,56 179.45,177.492 277.842,177.492" fill="none" stroke="#3996a5" stroke-width="2" data-relationship="parent" data-direction="forward" data-id="base-&gt;work" data-role="edge" data-from="base" data-to="work" role="graphics-symbol" aria-roledescription="relation" aria-label="base to work" />
