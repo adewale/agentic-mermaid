@@ -125,6 +125,10 @@ beside the box, the participants after it move over. A note names its first
 participant as its annotation target, so certification accepts it inside the
 box that holds that participant and across that box's border when its other
 participants stand outside.
+Certification reports a fragment frame whose stroke runs along a box border
+(the two frames merge and read as one); fragments are not yet inset from a box,
+so such a drawing fails. Routes that run along a container border are not yet
+detected or prevented.
 It reserves exact foreground text, note and card footprints before painting
 lifelines or activations. Intended background gaps are allocation decisions;
 foreign foreground text and route conflicts still reach ordinary admission.

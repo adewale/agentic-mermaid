@@ -318,6 +318,23 @@ describe('final terminal cell certification', () => {
     }
   })
 
+  // A fragment frame drawn along a box's border merges into it, so the two
+  // frames read as one. Sequence still lays a fragment over its participants'
+  // box border; until it insets the frame, certification reports it. A
+  // fragment beside the box, crossing nothing, passes.
+  test.each([
+    ['inside the box', 'alt ok\nA->>B: hi\nend', 'failed'],
+    ['across the box', 'loop every\nA->>C: hi\nend', 'failed'],
+    ['outside the box', 'loop every\nC->>C: hi\nend', 'passed'],
+  ] as const)('a sequence fragment %s', (_, fragment, status) => {
+    for (const useAscii of [false, true]) {
+      const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nbox Team\nparticipant A\nparticipant B\nend\nparticipant C\n${fragment}`, { useAscii, colorMode: 'none' })
+      const certification = result.receipt.layoutCertification!
+      expect(certification.status, result.text).toBe(status)
+      expect(certification.issues.map(issue => [issue.code, 'elementId' in issue ? issue.elementId : undefined]), result.text).toEqual(status === 'failed' ? certification.issues.map(() => ['TERMINAL_FRAME_OCCLUDED', 'block:0']) : [])
+    }
+  })
+
   test.each(['node', 'cluster'] as const)('annotation targets resolve by identity without implying %s containment', kind => {
     const target: TerminalOwner = { id: 'target', kind, members: [] }
     const valid = new TerminalDocument()

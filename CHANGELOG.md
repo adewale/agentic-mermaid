@@ -415,6 +415,9 @@ read **Breaking changes** before upgrading.
 - Terminal: a Sequence `box` widens to hold the notes on its participants,
   so a note no longer sits on the box's border, and a note over participants
   inside a box (or across its border) no longer fails layout certification.
+- Terminal certification: a Sequence fragment frame drawn along a `box`
+  border now fails with `TERMINAL_FRAME_OCCLUDED` instead of passing; the
+  layout still draws it there.
 - Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
   on the painted outline instead of standing up to 2px short; an edge end's
   crossing with an ellipse or curve is solved exactly from the painted path.

@@ -271,17 +271,24 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       // cross it and labels may sit on it.
       for (const [container, frame] of containers) {
         const key = keyOf(container)
-        const border = (x: number, y: number) => {
+        const border = (x: number, y: number, along: number) => {
           visit()
           const cell = document.cell(x, y)
-          if (!cell || (cell.kind !== 'text' && !cell.glyph.trim()) || cell.owners.some(owner => keyOf(owner) === key)) return
+          if (!cell || (cell.kind !== 'text' && !cell.glyph.trim())) return
+          if (cell.owners.some(owner => keyOf(owner) === key)) {
+            // Another frame drawn along this border merges into it, so the
+            // two frames read as one: a fragment frame runs along a box.
+            const merged = cell.owners.findIndex((owner, index) => owner.kind === 'compartment' && keyOf(owner) !== key && (terminalOwnedStrokeMask(cell, index) & along) !== 0)
+            if (merged >= 0) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A frame runs along another owner\'s container border.', cell.owners[merged]!.id, x, y)
+            return
+          }
           const card = cell.owners.find(owner => (owner.kind ?? 'node') === 'node' || owner.kind === 'compartment')
           // A note whose target the container holds sits with that target;
           // where its other targets lie outside, it crosses the border.
           if (card && !(card.annotationTarget && annotates(card, key))) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A card is painted over another owner\'s container border.', card.id, x, y)
         }
-        for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y); if (frame.height > 1) border(x, frame.y + frame.height - 1) }
-        for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y); if (frame.width > 1) border(frame.x + frame.width - 1, y) }
+        for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y, 10); if (frame.height > 1) border(x, frame.y + frame.height - 1, 10) }
+        for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y, 5); if (frame.width > 1) border(frame.x + frame.width - 1, y, 5) }
       }
       for (const [card, box] of cards) {
         for (const [container, frame] of containers) {
