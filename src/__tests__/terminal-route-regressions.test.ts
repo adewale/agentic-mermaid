@@ -467,8 +467,8 @@ test.each([
   ['Architecture marked', 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b', ['├', '│'], ['|', '|']],
   // A broken (dashed) border takes the solid tee, as every junction and corner of a broken line does.
   ['C4 dashed border', 'C4Context\n  System_Ext(b, "B")\n  System(a, "A")\n  Rel(b, a, "uses")', ['├', '│'], [':', '|']],
-  // A port on a compartment divider row: divider, border and edge all meet there; the marked end keeps the divider's tee.
-  ['Class divider row', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard {\n    -id : int\n  }\n  Student "1" --o "1" IdCard : carries', ['┼', '┤'], ['+', '+']],
+  // Ports seated on compartment divider rows: the unmarked end moves a row off its divider and joins a plain border; the marked end keeps the divider's tee.
+  ['Class divider row', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard {\n    -id : int\n  }\n  Student "1" --o "1" IdCard : carries', ['┤', '┤'], ['|', '+']],
   // A face the node does not draw keeps the route\'s plain line.
   ['Flowchart undrawn face', 'flowchart LR\n  A@{ shape: text, label: "Note" } --- B', ['─', '┤'], ['-', '|']],
 ] as const)('%s: each end draws the junction rule on its border', (_family, source, unicode, ascii) => {
@@ -525,6 +525,28 @@ test.each([
     }
     expect(along, result.text).toEqual([])
     expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+  }
+})
+
+// An unmarked end joins its card's border. On a compartment divider row that
+// join is a four-way crossing, read as the divider running on into the
+// route, so the port takes a row beside the divider when its face has room.
+const requirement = (id: number) => `requirement r${id} {\nid: ${id}\ntext: t${id}\nrisk: high\n}`
+test.each([
+  ['Class', 'classDiagram\ndirection RL\nclass Student {\n  -idCard : IdCard\n}\nclass IdCard{\n  -id : int\n  -name : string\n}\nclass Bike{\n  -id : int\n  -name : string\n}\nStudent "1" --o "1" IdCard : carries\nStudent "1" --o "1" Bike : rides'],
+  ['Requirement', `requirementDiagram\ndirection LR\n${[0, 1, 2].map(requirement).join('\n')}\nr1 - verifies -> r0\nr0 - copies -> r1`],
+] as const)('%s: an unmarked end joins its card off a divider row', (_name, source) => {
+  for (const useAscii of [false, true]) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const doc = terminalDocumentOf(result)!, crossings: string[] = []
+    for (const [owner, port] of doc.layoutEvidence().ports) {
+      if (owner.kind !== 'edge' || !port.side || doc.cell(port.x, port.y)?.kind === 'marker') continue
+      const [dx, dy] = ({ T: [0, 1], B: [0, -1], L: [1, 0], R: [-1, 0] } as const)[port.side]
+      const border = doc.cell(port.x + dx, port.y + dy)!
+      const dividerEnd = border.owners.some((other, index) => other.kind !== 'edge' && terminalOwnedStrokeMask(border, index) === (port.side === 'L' ? 7 : 13))
+      if (dividerEnd) crossings.push(`${owner.id} joins ${port.nodeId} on a divider row`)
+    }
+    expect(crossings, result.text).toEqual([])
   }
 })
 

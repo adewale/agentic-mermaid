@@ -28,12 +28,24 @@ export function facePortExtent(count: number): number {
 }
 
 /** A port is outside its card, away from corners and distinct from every
- * other allocation on that face. Insufficient capacity fails before paint. */
-export function allocateFacePort(box: TerminalBounds, side: TerminalSide, index: number, count: number): Readonly<{ x: number; y: number; side: TerminalSide }> {
+ * other allocation on that face. Insufficient capacity fails before paint.
+ * `avoid` lists offsets along the face this port should not take (a
+ * compartment divider meeting the border, where an unmarked end's join would
+ * read as the divider running on into the route): the port moves one cell
+ * on, else one back, when that keeps it off the corners and three cells from
+ * its neighbours, four from one that may itself move. Otherwise it keeps its
+ * offset. */
+export function allocateFacePort(box: TerminalBounds, side: TerminalSide, index: number, count: number, avoid?: ReadonlySet<number>): Readonly<{ x: number; y: number; side: TerminalSide }> {
   if (![box.x, box.y, box.width, box.height].every(value => Number.isSafeInteger(value) && value >= 0)) throw new RangeError('Terminal port allocation needs an integer card rectangle')
   const extent = side === 'T' || side === 'B' ? box.width : box.height
   if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count || extent < facePortExtent(count)) throw new RangeError('Terminal card face has insufficient allocated port capacity')
-  const along = Math.floor((index + 1) * (extent - 1) / (count + 1))
+  const offset = (slot: number) => Math.floor((slot + 1) * (extent - 1) / (count + 1))
+  let along = offset(index)
+  if (avoid?.has(along)) {
+    // A neighbour on an avoided offset may move one cell toward this port.
+    const clear = (candidate: number, slot: number) => slot < 0 || slot >= count || Math.abs(candidate - offset(slot)) >= (avoid.has(offset(slot)) ? 4 : 3)
+    along = [along + 1, along - 1].find(candidate => candidate >= 1 && candidate <= extent - 2 && !avoid.has(candidate) && clear(candidate, index - 1) && clear(candidate, index + 1)) ?? along
+  }
   const point = side === 'T' ? { x: box.x + along, y: box.y - 1 }
     : side === 'B' ? { x: box.x + along, y: box.y + box.height }
     : side === 'L' ? { x: box.x - 1, y: box.y + along }

@@ -302,28 +302,27 @@ export function drawMultiBox(
   }
 
   // Render sections with dividers
-  let row = 1 // current y position (starts after top border)
-  for (let s = 0; s < sections.length; s++) {
-    const section = sections[s]!
-    const lines = section.length > 0 ? section : ['']
-
-    // Draw section text lines
-    for (const line of lines) {
-      const startX = 1 + padding
-      drawText(canvas, { x: startX, y: row }, line, true)
-      row++
-    }
-
-    // Draw divider after each section except the last
-    if (s < sections.length - 1) {
-      canvas.stroke(0, row, 7, border)
-      for (let x = 1; x < boxWidth - 1; x++) canvas.stroke(x, row, 10, border)
-      canvas.stroke(boxWidth - 1, row, 13, border)
-      row++
-    }
+  const dividers = multiBoxDividerRows(sections)
+  sections.forEach((section, index) => {
+    const first = index === 0 ? 1 : dividers[index - 1]! + 1
+    ;(section.length > 0 ? section : ['']).forEach((line, row) => drawText(canvas, { x: 1 + padding, y: first + row }, line, true))
+  })
+  for (const row of dividers) {
+    canvas.stroke(0, row, 7, border)
+    for (let x = 1; x < boxWidth - 1; x++) canvas.stroke(x, row, 10, border)
+    canvas.stroke(boxWidth - 1, row, 13, border)
   }
 
   return canvas
+}
+
+/** Rows, from the card's top border, of the dividers drawMultiBox draws
+ * between its sections (each section takes at least one row). */
+export function multiBoxDividerRows(sections: readonly (readonly string[])[]): number[] {
+  const rows: number[] = []
+  let row = 1
+  for (const section of sections.slice(0, -1)) { row += Math.max(section.length, 1); rows.push(row); row++ }
+  return rows
 }
 
 // ============================================================================

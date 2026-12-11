@@ -5,7 +5,7 @@ import { classRoutesDecision, classLinkFooterText, namespaceHeaderLabel } from '
 // authoritative before emitting owned terminal primitives.
 import { classRelationshipLineStyle, parseClassDiagram } from '../class/parser.ts'
 import { memberToString } from '../class/text.ts'
-import type { ClassNamespace, ClassNode, RelationshipType } from '../class/types.ts'
+import type { ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from '../class/types.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
@@ -37,6 +37,15 @@ function classSections(cls: ClassNode, width?: number): string[][] {
   const attrs = cls.attributes.flatMap(member => wrapText(memberToString(member), width))
   const methods = cls.methods.flatMap(member => wrapText(memberToString(member), width))
   return methods.length ? [header, attrs, methods] : attrs.length ? [header, attrs] : [header]
+}
+
+/** A relationship's ends with the type each would mark and whether it
+ * marks it; an end that draws no marker joins its card's border. */
+function relationshipEnds(rel: ClassRelationship) {
+  return [
+    ['start', rel.fromType ?? rel.type, rel.markerAt === 'from' || rel.markerAt === 'both'],
+    ['end', rel.toType ?? rel.type, rel.markerAt === 'to' || rel.markerAt === 'both'],
+  ] as const
 }
 
 function classMarker(type: RelationshipType, side: BoxSide, ascii: boolean): TerminalMarker | undefined {
@@ -94,6 +103,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     ...(rel.label ? { lines: prepared(resolveLabelContent(rel.label, rel.labelContent)) } : {}),
     ...(rel.fromCardinality ? { fromLines: prepared(resolveLabelContent(rel.fromCardinality, rel.fromCardinalityContent)) } : {}),
     ...(rel.toCardinality ? { toLines: prepared(resolveLabelContent(rel.toCardinality, rel.toCardinalityContent)) } : {}),
+    joins: relationshipEnds(rel).flatMap(([end, type, enabled]) => (enabled && classMarker(type, 'L', false) ? [] : [end])),
   }))
   // A bus shares every drawn property of its members, which carry one label
   // and cardinality text (or none) and join cards of one namespace.
@@ -545,10 +555,8 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       paintBoxBus(doc, members, owners, ascii, classRelationshipLineStyle(rel) === 'dashed')
       paintBoxBusText(doc, members, (index, text) => (text === 'label' ? owners[index]! : cardinality(owners[index]!, text === 'fromLabel' ? 'from' : 'to')))
     }
-    for (const [end, port, type, enabled] of [
-      ['start', route.source, rel.fromType ?? rel.type, rel.markerAt === 'from' || rel.markerAt === 'both'],
-      ['end', route.target, rel.toType ?? rel.type, rel.markerAt === 'to' || rel.markerAt === 'both'],
-    ] as const) {
+    for (const [end, type, enabled] of relationshipEnds(rel)) {
+      const port = end === 'start' ? route.source : route.target
       const marker = enabled ? classMarker(type, port.side, ascii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })

@@ -23,7 +23,10 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     horizontal = direction === 'LR' || direction === 'RL',
     width = targetWidth ?? config.targetWidth ?? config.maxWidth
   const wrap = (value: string) => wrapText(displayText(value), width ? Math.max(1, width - 8) : undefined)
-  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [terminalKeyword(e.type)] })),
+  // A containment is marked at its container (start), every other relation
+  // at its target: the other end joins its card's border.
+  const markedEnd = (type: string): 'start' | 'end' => (type === 'contains' ? 'start' : 'end')
+  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [terminalKeyword(e.type)], joins: [markedEnd(e.type) === 'start' ? 'end' : 'start'] })),
     buses = choose(() => bipartiteBuses(relations, (_relation, index) => model.relations[index]!.type)),
     demand = boxFaceSizes(relations, direction, undefined, buses)
   const cards = [
@@ -149,7 +152,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
       paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, edge.type !== 'contains')
       paintBoxBusText(doc, members, member => owners[bus.members[member]!]!)
     }
-    const end = edge.type === 'contains' ? 'start' : 'end',
+    const end = markedEnd(edge.type),
       port = end === 'start' ? route.source : route.target,
       marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: oppositeTerminalSide(port.side), ascii: config.useAscii }
     doc.expectMarkers(owner, end, [marker])

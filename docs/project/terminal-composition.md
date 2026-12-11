@@ -91,7 +91,11 @@ and ASCII draws no junction. The junction is the union of
 the border's ports and the edge's, so stroke lowering picks its form: a double
 border keeps a double tee, a dashed or dotted border takes the solid tee as every
 corner and junction of a broken line does, and a port on a compartment divider
-row becomes `┼`. Note connectors are anchors, not edges, and stay unjoined.
+row would become `┼`, read as the divider running on into the route. A
+class-like card's unmarked end therefore takes its port one row off a divider
+when its face has room (`allocateFacePort`, a local choice at seat selection
+with no new search); a face too full to move it keeps the `┼`. Note connectors
+are anchors, not edges, and stay unjoined.
 
 A marker stands one cell off its face. A straight graph edge asks the grid for
 room for what it draws between its faces: one cell per marker, plus one line

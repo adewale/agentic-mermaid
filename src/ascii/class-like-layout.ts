@@ -7,7 +7,7 @@ import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
 import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalLineStyle, type TerminalOwner } from './terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalBus, paintTerminalRoute, type TerminalRoute } from './terminal-route.ts'
-import { drawMultiBox } from './draw.ts'
+import { drawMultiBox, multiBoxDividerRows } from './draw.ts'
 import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
 
 export type BoxSide = 'T' | 'B' | 'L' | 'R'
@@ -29,6 +29,9 @@ export interface TerminalBox extends TerminalBounds {
    * border is crossed only straight through, perpendicular to it and never
    * at a corner, so no route runs along it and reads as the border. */
   encloses?: ReadonlySet<string>
+  /** A compartment card's sections, as drawMultiBox draws them: their
+   * dividers meet its left and right borders. */
+  sections?: readonly (readonly string[])[]
 }
 /** The route cell a relation's caption is first sought beside, in place of
  * its route's middle cell; undefined keeps the middle. */
@@ -40,6 +43,9 @@ export interface BoxRelation {
   lines?: readonly string[]
   fromLines?: readonly string[]
   toLines?: readonly string[]
+  /** The ends drawn unmarked, which join their card's border: their ports
+   * keep off the card's divider rows where they can. */
+  joins?: readonly ('start' | 'end')[]
 }
 export interface BoxPort extends Readonly<GridCoord> { readonly side: BoxSide }
 /**
@@ -318,14 +324,18 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   }
   // A bus's relations at one face take the one port its first member takes.
   const sharedPorts = new Map<string, BoxPort>()
-  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string): BoxPort => {
+  // An unmarked end joins its card's border; on a divider row that join
+  // reads as the divider running on into the route, so its port keeps off
+  // the card's divider rows where its face has room (allocateFacePort).
+  const dividers = new Map(boxes.flatMap(box => box.sections ? [[box.id, new Set(multiBoxDividerRows(box.sections))] as const] : []))
+  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string, joins = false): BoxPort => {
     const known = shared === undefined ? undefined : sharedPorts.get(shared)
     if (known) return known
     const box = byId.get(id)!, count = counts.get(id)![side]
     if (loop !== undefined) return allocateFacePort(box, side, count - 1 - loop, count)
     const key = `${id}\0${side}`, index = slots.get(end) ?? cursors.get(key) ?? 0
     cursors.set(key, (cursors.get(key) ?? 0) + 1)
-    const allocated = allocateFacePort(box, side, index, count)
+    const allocated = allocateFacePort(box, side, index, count, joins && (side === 'L' || side === 'R') ? dividers.get(id) : undefined)
     if (shared !== undefined) sharedPorts.set(shared, allocated)
     return allocated
   }
@@ -333,7 +343,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     if (!byId.has(relation.from) || !byId.has(relation.to)) throw new Error(`Terminal route ${relation.id} has no allocated endpoint box`)
     const [from, to] = sides(relation, direction, byId)
     const loop = selfRank.get(relation), bus = member.get(index)
-    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`), ...(loop === undefined ? {} : { loop }) }
+    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`, relation.joins?.includes('start')), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`, relation.joins?.includes('end')), ...(loop === undefined ? {} : { loop }) }
   })
   // The map is a search adapter over cell rectangles; its payload is unused by
   // getPath. No family-specific node store or dense output canvas is copied.
