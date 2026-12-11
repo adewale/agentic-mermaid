@@ -333,6 +333,47 @@ describe('hidden ink of compound shapes', () => {
   })
 })
 
+// The pieces of one outline (a cylinder's body between its caps, a display's
+// screen) follow one fill policy: a look that sketches strokes either leaves
+// the box open or redraws its fill, for every piece. No piece may keep its
+// crisp filled element while the others lose theirs (an open-box cylinder with
+// a filled body under an empty top cap reads as half filled). The crisp look
+// draws each filled piece as its own element.
+describe('one fill policy for the pieces of an outline', () => {
+  const looks = knownStyleDescriptors().filter(descriptor => descriptor.kind === 'look' && (descriptor.spec.stroke === 'jittered' || descriptor.spec.stroke === 'freehand')).map(descriptor => descriptor.inputName)
+  const cases: Array<{ name: string; family: BuiltinFamilyId; id: string; source: string }> = [
+    { name: 'flowchart cylinder', family: 'flowchart', id: 'A', source: 'flowchart LR\n  A[(A database label)]' },
+    { name: 'block cylinder', family: 'block', id: 'b', source: 'block-beta\n  b[("A database label")]' },
+    { name: 'C4 database', family: 'c4', id: 'db', source: 'C4Container\nContainerDb(db, "Database", "Postgres", "Stores things")' },
+    ...['h-cyl', 'lin-cyl', 'curv-trap', 'docs'].map(shape => ({ name: shape, family: 'flowchart' as const, id: 'A', source: `flowchart LR\n  A@{ shape: ${shape}, label: "A longer label" }` })),
+  ]
+  test.each(cases.flatMap(entry => ['crisp', ...looks].map(look => ({ ...entry, look }))))('the $name pieces share one fill policy in the $look look', ({ family, id, source, look }) => {
+    const options = { embedFontImport: false, ...(look === 'crisp' ? {} : { style: look }) }
+    const { scene } = familyScene(family, source, options)
+    let shape: ShapeMark | undefined
+    visitSceneNodes(scene.parts, node => {
+      if (!shape && node.kind === 'shape' && node.geometry.kind === 'compound' && (node.owner?.id === id || node.identity?.id === id)) shape = node
+    })
+    const pieces = shape!.geometry.kind === 'compound' ? shape!.geometry.children : []
+    // One crisp element per piece, one per line.
+    const crisp = sceneNodeSerialization(shape!).split('\n')
+    const filled = pieces.map((_, i) => i).filter(i => {
+      const fill = crisp[i]!.match(/\sfill="([^"]*)"/)?.[1] ?? (shape!.childPaints?.[i] ?? shape!.paint).fill
+      return fill !== undefined && fill !== 'none'
+    })
+    expect(filled.length).toBeGreaterThan(1)
+    const svg = renderMermaidSVG(source, options)
+    // A piece keeps its crisp filled element when an element of the same tag
+    // and geometry paints a fill at full opacity.
+    const keptCrisp = filled.filter(i => {
+      const tag = crisp[i]!.trim().match(/^<(\w+)/)![1]!
+      const geometry = [...crisp[i]!.matchAll(/\s(?:x|y|width|height|cx|cy|r|rx|ry|points|d)="[^"]*"/g)].map(([attribute]) => attribute)
+      return [...svg.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].some(([element]) => geometry.every(attribute => element.includes(attribute)) && !/\sfill="none"/.test(element) && !/\sfill-opacity=/.test(element))
+    })
+    expect(keptCrisp).toEqual(look === 'crisp' ? filled : [])
+  })
+})
+
 // A mark that means by being filled (a start dot, a fork bar, an actor dot)
 // stays a filled mark in every look: hachure strokes or a glaze read as a
 // different mark, or, for keyed actor dots, as no color at all. Measured as

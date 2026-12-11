@@ -447,9 +447,12 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
 
     if (!hasStroke) {
       // Decomposing an outlined surface must not turn its fill-only pieces
-      // into semantic color plates. Open-box looks still suppress the default
-      // surface, while authored concrete colors retain their existing policy.
-      if (node.surfaceFragment && hasFill && p.fill === 'none' && isBoxFill(fill!)) continue
+      // into semantic color plates: the pieces of one outline (a cylinder's
+      // body under its stroked caps) and a surface fragment follow the
+      // outline's fill policy. Open-box looks suppress the default surface,
+      // while authored concrete colors retain their existing policy.
+      const outlinePiece = node.surfaceFragment || node.geometry.kind === 'compound'
+      if (outlinePiece && hasFill && p.fill === 'none' && isBoxFill(fill!)) continue
       // Stroke-less element (gantt bands, halo chips, width-0 borders): never
       // synthesize an outline (Phase 0 lesson b).
       if (wantFill) {
