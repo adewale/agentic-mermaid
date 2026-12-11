@@ -1388,6 +1388,23 @@ test.each(['butt', 'round', 'square'] as const)('%s dash caps remain inside the 
   expect(nodePaintBounds(polyline)).toEqual(nodePaintBounds(line))
 })
 
+// A width-6 arch whose dash (29.7121, the arc length to the apex) ends at
+// the apex (50, 31.5), beside a 3px card 3.36px from the curve. A square
+// cap there spans x 50..53, y 28.5..34.5 and paints into the card's corner
+// (52.7..53, 28.5..29.1); a butt cap adds nothing and a round cap's disc
+// stays within 3px of the curve, as does the undashed stroke.
+test.each([
+  ['square', '29.7121 200', 'unverified'],
+  ['round', '29.7121 200', 'passed'],
+  ['butt', '29.7121 200', 'passed'],
+  ['square', undefined, 'passed'],
+] as const)('a curved shaft with %s caps and dashes %s is proved apart from a card only past its dash caps', (strokeLinecap, strokeDasharray, status) => {
+  const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', x: 52.7, y: 26.1, width: 3, height: 3 }, paint: { fill: '#0ff' } })
+  const edge = marks.connector({ id: 'arch', role: 'edge', lineStyle: strokeDasharray ? 'dashed' : 'solid', geometry: { kind: 'path', d: 'M44 60 C47 22 53 22 56 60', points: [{ x: 44, y: 60 }, { x: 56, y: 60 }] },
+    paint: { stroke: '#f0f', strokeWidth: '6', strokeLinecap, ...(strokeDasharray ? { strokeDasharray } : {}) }, endpoints: { from: 'A', to: 'B' } })
+  expect(certifyScenePaint(scene([edge, card])).status).toBe(status)
+})
+
 test('a downscaled non-scaling two-point polyline still reports actual stroke/card overlap', () => {
   const edge = marks.connector({ id: 'scaled-polyline', role: 'edge', geometry: { kind: 'polyline', points: [{ x: 300, y: 100 }, { x: 700, y: 100 }] },
     lineStyle: 'dashed', paint: { stroke: '#f00', strokeWidth: '10', strokeDasharray: '6 4', vectorEffect: 'non-scaling-stroke' },

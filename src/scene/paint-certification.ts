@@ -574,7 +574,8 @@ function apartFromConvexInk(points: readonly ScenePoint[], grow: number, regions
 
 /** Whether a cubic stroke paints apart from a card. As for a straight
  * stroke, caps and joins stay within `extent` of the segment's two ends and
- * the body within half the width of the curve. A Bézier lies inside its
+ * the body within half the width of the curve (a dashed square cap's corner
+ * within its diagonal). A Bézier lies inside its
  * control hull, so the body is apart when every piece of a bounded halving
  * has a hull that, grown by half the width, misses the card: its painted
  * box, or else the convex regions that hold its possible ink, so a curve
@@ -595,7 +596,10 @@ function separatedCubicStroke(
     if (regions === null) regions = cardConvexInk(card)
     return regions !== undefined && apartFromConvexInk(points, grow, regions, work)
   }
-  const half = width / 2
+  // A dash ending part-way along the curve caps it there, turned along the
+  // curve: a square cap's corner stands half the width times sqrt(2) from
+  // the curve point (a round cap's disc stays within half the width).
+  const half = stroke.dash && stroke.lineCap === 'square' ? width / 2 * Math.SQRT2 : width / 2
   for (const point of [cubic[0], cubic[3]]) {
     if (!work()) return false
     const end = rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent)
