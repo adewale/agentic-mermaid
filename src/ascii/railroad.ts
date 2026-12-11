@@ -4,6 +4,7 @@ import { parseRailroad } from '../railroad/parser.ts'
 import type { RailroadNode } from '../railroad/types.ts'
 import { TerminalDocument } from './terminal-document.ts'
 import { terminalArtifact } from './terminal-artifact.ts'
+import { outlineBranch, outlineRail } from './outline-guides.ts'
 import { wrapText } from './wrap.ts'
 import { visualWidth } from './width.ts'
 
@@ -29,7 +30,7 @@ export function renderRailroadTerminal(ctx: AsciiContext) {
   }
   const children = (node: RailroadNode): RailroadNode[] => node.type === 'sequence' ? node.elements : node.type === 'choice' ? node.alternatives : node.type === 'optional' || node.type === 'repetition' || node.type === 'predicate' ? [node.element] : node.type === 'exception' ? [node.base, node.except] : []
   const draw = (node: RailroadNode, id: string, parent: string, prefix: string, last: boolean): void => {
-    const cue = ascii ? (last ? '`-- ' : '|-- ') : last ? '└── ' : '├── ', continuation = prefix + (last ? '    ' : ascii ? '|   ' : '│   ')
+    const cue = outlineBranch(ascii, last, 2), continuation = prefix + outlineRail(ascii, !last, 4)
     const lines = wrapText(label(node), width ? Math.max(1, width - visualWidth(prefix + cue)) : undefined)
     const owner = { id, kind: 'node' as const, parent: { id: parent, kind: 'node' as const } }
     lines.forEach((line, index) => document.line([{ text: index ? continuation : prefix + cue, kind: 'surface', owner }, { text: line, role: 'text', owner }]))

@@ -328,6 +328,34 @@ describe('canonical terminal output policy', () => {
     for (const keyword of keywords) expect(text).toContain(keyword)
   })
 
+  // Every family drawn as an indented outline spells its guides one way: a
+  // branch for each child but the last, a last-branch for the last, rails
+  // and runs from one set, and a flow's tip as the filled arrowhead.
+  test.each([false, true])('outline families draw branch and last-branch guides from one set (ASCII=%p)', useAscii => {
+    const guide = useAscii ? /([|`])-+>? $/ : /([├└])─+►? $/
+    const allowed = useAscii ? new Set([...'|`-> ']) : new Set([...'├└─│► '])
+    const [branch, last] = useAscii ? ['|', '`'] : ['├', '└']
+    const cases: readonly (readonly [string, string, string, string])[] = [
+      ['treeview', 'treeView-beta\n  "P"\n    "Xa"\n    "Ya"\n      "Za"', 'Xa', 'Ya'],
+      ['railroad', 'railroad-ebnf-beta\nentry = "Xa", "Ya";', 'terminal "Xa"', 'terminal "Ya"'],
+      ['mindmap', 'mindmap\n  root\n    P\n      Xa\n      Ya', 'Xa', 'Ya'],
+      ['timeline', 'timeline\n  2024 : Xa\n       : Ya', 'Xa', 'Ya'],
+      ['treemap', 'treemap\n"P"\n  "Xa": 1\n  "Ya": 2', 'Xa', 'Ya'],
+      ['ishikawa', 'ishikawa\n  E\n  Xa\n    Za\n  Ya', 'Xa', 'Ya'],
+      ['sankey', 'sankey-beta\n  P,Xa,1\n  P,Ya,2', 'Xa', 'Ya'],
+    ]
+    for (const [family, source, first, final] of cases) {
+      const rows = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }).text.split('\n')
+      for (const [label, junction] of [[first, branch], [final, last]] as const) {
+        const row = rows.find(line => line.includes(label))!
+        // A mindmap row opens with its side's marker, not an outline guide.
+        const before = row.slice(family === 'mindmap' ? 2 : 0, row.indexOf(label)).replace(/^\s*(Effect: )?/, '')
+        expect(before.match(guide)?.[1], `${family} ${label}\n${rows.join('\n')}`).toBe(junction)
+        expect([...before].filter(character => !allowed.has(character)), `${family} ${label}`).toEqual([])
+      }
+    }
+  })
+
   test('terminal cell rendering does not depend on optional graphical hooks', () => {
     const descriptor = getFamily('flowchart')!
     const originalAscii = descriptor.renderAscii!

@@ -2,6 +2,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import type { MindmapDiagram, MindmapNode } from '../mindmap/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { outlineBranch, outlineGuides } from './outline-guides.ts'
 import { wrapText } from './wrap.ts'
 import { visualWidth } from './width.ts'
 import { displayText } from '../multiline-utils.ts'
@@ -13,7 +14,7 @@ export function renderMindmapTerminal(diagram: MindmapDiagram, config: AsciiConf
   const generated = terminalIds(authored(diagram.root))
   const doc = new TerminalDocument()
   const visit = (node: MindmapNode, prefix: string, last: boolean, root = false, parentId?: string, rails: readonly number[] = [], side?: 'L' | 'R'): void => {
-    const connector = root ? '' : last ? (config.useAscii ? '`- ' : '└─ ') : (config.useAscii ? '+- ' : '├─ ')
+    const connector = root ? '' : outlineBranch(config.useAscii, last, 1)
     const branch = prefix + connector
     const icon = node.icon ? `{${node.icon}} ` : ''
     const available = targetWidth === undefined ? undefined : Math.max(1, targetWidth - visualWidth(branch) - visualWidth(icon) - 4)
@@ -38,7 +39,8 @@ export function renderMindmapTerminal(diagram: MindmapDiagram, config: AsciiConf
         else doc.marker(0, row, { shape: 'arrow', direction: side }, paint)
       }
       if (!root) {
-        if (config.useAscii && last) doc.put(prefixWidth, row, '`', { owner: edge, role: 'line', kind: 'marker' })
+        // ASCII outline guides are the classic `|-`/`` `- ``, not stroke corners.
+        if (config.useAscii) doc.put(prefixWidth, row, last ? outlineGuides(true).last : outlineGuides(true).branch, { owner: edge, role: 'line', kind: 'marker' })
         else doc.stroke(prefixWidth, row, last ? 3 : 7, paint)
         doc.stroke(prefixWidth + 1, row, 10, paint)
       }

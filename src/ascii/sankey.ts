@@ -8,9 +8,9 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // Branches carry individual link weights and value-proportional bars:
 //
 //   Electricity grid  626.591
-//     ├─▶ Industry           342.165  ████████
-//     ├─▶ Homes              113.726  ███
-//     └─▶ Losses              56.691  █
+//     ├─► Industry           342.165  ████████
+//     ├─► Homes              113.726  ███
+//     └─► Losses              56.691  █
 //
 // Sections follow first-appearance order (the SVG's node identity order) and
 // branches follow authored row order — never re-sorted, matching the
@@ -29,6 +29,7 @@ import { parseSankeyDiagram } from '../sankey/parser.ts'
 import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
+import { outlineBranch, outlineRail } from './outline-guides.ts'
 import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { terminalIds } from './identity.ts'
@@ -45,9 +46,9 @@ export function renderSankeyTerminal(lines: string[], config: AsciiConfig, color
   const identities = sankeyIdentities(diagram)
 
   const barChar = config.useAscii ? '#' : '█'
-  const branch = config.useAscii ? '|-> ' : '├─▶ '
-  const branchLast = config.useAscii ? '`-> ' : '└─▶ '
-  const continuation = config.useAscii ? '|   ' : '│   '
+  const branch = outlineBranch(config.useAscii, false, 1, true)
+  const branchLast = outlineBranch(config.useAscii, true, 1, true)
+  const continuation = outlineRail(config.useAscii, true, 4)
 
   const palette = pieSliceColors(diagram.nodes.length, {
     accent: theme.accent,

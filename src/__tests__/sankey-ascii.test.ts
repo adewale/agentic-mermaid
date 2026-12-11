@@ -8,8 +8,8 @@ describe('sankey ASCII renderer', () => {
   test('unicode charset renders a grouped flow list with branch glyphs and bars', () => {
     const out = renderMermaidASCII(BASIC)
     expect(out).toContain('Coal  127.93')
-    expect(out).toContain('└─▶ Electricity')
-    expect(out).toContain('├─▶ Homes')
+    expect(out).toContain('└─► Electricity')
+    expect(out).toContain('├─► Homes')
     expect(out).toContain('█')
   })
 
@@ -17,7 +17,7 @@ describe('sankey ASCII renderer', () => {
     const out = renderMermaidASCII(BASIC, { useAscii: true })
     expect(out).toContain('`-> Electricity')
     expect(out).toContain('#')
-    expect(out).not.toMatch(/[█├└─▶│]/)
+    expect(out).not.toMatch(/[█├└─►│]/)
   })
 
   test.each([['Unicode', false], ['ASCII', true]] as const)('%s node totals and individual link weights retain their own order', (_charset, useAscii) => {
