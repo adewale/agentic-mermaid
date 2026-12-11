@@ -1,4 +1,5 @@
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
+import { paintContainerTitle } from './container-title.ts'
 import type { C4Body } from '../c4/types.ts'
 import { TerminalDocument, measuredText, type TerminalOwner, type TerminalMarker } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
@@ -87,11 +88,10 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
     if (appearance.fill) doc.report({ code: 'TERMINAL_FILL_PROJECTED', feature: `c4.${item.id}.fill`, message: `C4 fill ${appearance.fill} on ${item.id} is represented by an unfilled terminal card; its semantic type remains in the label.` })
     if (appearance.fontSize || appearance.fontWeight || appearance.fontFamily) doc.report({ code: 'TERMINAL_TYPOGRAPHY_PROJECTED', feature: `c4.${item.id}.font`, message: `C4 typography on ${item.id} uses terminal character cells.` })
   }
-  const header = (id: string, itemOwner: TerminalOwner, alignment?: 'left' | 'right', top?: number) => {
+  // An element card's text block, centred at `top`.
+  const header = (id: string, itemOwner: TerminalOwner, top: number) => {
     const box = placement.boxes.get(id)!, block = blocks.get(id)!
-    const x = alignment === 'left' ? box.x + 2 : alignment === 'right' ? box.x + box.width - 2 - block.width : box.x + Math.floor((box.width - block.width) / 2)
-    if (alignment) block.lines.forEach((line, index) => doc.textBlock(alignment === 'left' ? box.x + 2 : box.x + box.width - 2 - visualWidth(line), (top ?? box.y + 1) + index, measuredText(line), { owner: itemOwner, role: 'text', textGroup: `${itemOwner.id}:header` }))
-    else doc.textBlock(x, top ?? box.y + 1, measuredText(block.lines), { owner: itemOwner, role: 'text' })
+    doc.textBlock(box.x + Math.floor((box.width - block.width) / 2), top, measuredText(block.lines), { owner: itemOwner, role: 'text' })
   }
   // Frames are transparent compound geometry. Parent and immediate member
   // metadata comes from the model, never from inferred coordinate containment.
@@ -101,7 +101,9 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
     paintTerminalFrame(doc, box, itemOwner, ascii)
     const y = box.y + box.headerHeight! - 1
     for (let x = box.x + 1; x < box.x + box.width - 1; x++) doc.stroke(x, y, 10, { owner: itemOwner, role: 'border', ascii })
-    header(item.id, itemOwner, item.alignment); styleFrame(item, itemOwner)
+    // The boundary's title cells come from the shared title table; the rule
+    // above closes C4's header.
+    paintContainerTitle(doc, 'boundary', box, blocks.get(item.id)!.lines, itemOwner, item.alignment); styleFrame(item, itemOwner)
   }
   const relationships = new Map<string, typeof body.relationships[number]>()
   for (const item of body.relationships) if (!relationships.has(item.id)) relationships.set(item.id, item)
@@ -138,7 +140,7 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
     } else if (shape === 'queue') {
       for (const x of [box.x + 2, box.x + box.width - 3]) for (let row = box.y + 1; row < box.y + box.height - 1; row++) doc.stroke(x, row, 5, { owner: itemOwner, role: 'border', ascii })
     }
-    header(item.id, itemOwner, undefined, y); styleFrame(item, itemOwner)
+    header(item.id, itemOwner, y); styleFrame(item, itemOwner)
   }
   observeWork('terminal-c4-style', styledCells)
   if (titleBlock) doc.textBlock(5, 1, measuredText(titleBlock.lines), { owner: { id: allocateGeneratedId(identities.generated, 'c4:title', ['c4', 'title']), kind: 'label' }, role: 'text' })
