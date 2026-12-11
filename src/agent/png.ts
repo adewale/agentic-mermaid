@@ -12,7 +12,10 @@
 //   chosen for glyphs no bundled or caller face covers load after them, and
 //   `loadSystemFonts: false` disables even that. An explicit
 //   `loadSystemFonts: true` restores resvg's full scan so a diagram can name
-//   an installed family.
+//   an installed family. Priority is bundled, then caller directories in
+//   order, then installed fonts: as a fallback, a face draws only scalars no
+//   earlier face maps; a face whose family the diagram names draws all of
+//   its text.
 // - SVG input rendered with embedFontImport: false so resvg doesn't fetch
 //   from Google Fonts at rasterization time (offline / CSP / sandbox safe).
 // - PNG bytes returned as Uint8Array (runtime-neutral, Code Mode friendly).
@@ -28,7 +31,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -155,40 +158,45 @@ function resolveBundledFonts(): BundledFonts {
   return cachedBundledFonts
 }
 
-let systemFallbackRoot: string | undefined
-const systemFallbackDirectories = new Map<string, string>()
+let fallbackRoot: string | undefined
+const fallbackDirectories = new Map<string, string>()
 
 /**
- * resvg-js loads `fontFiles` before `fontDirs`, so a system file passed as a
- * font file would precede caller directories. Each chosen system file instead
- * gets its own private directory, holding a link to it, appended after the
- * caller directories: one file per directory keeps the load order exact.
- *
- * The file placed there is a copy that maps only the scalars the faces loaded
- * before it (`earlier`: the bundled files, then the caller directories) leave
- * unmapped, so it fills their missing glyphs and never redraws text they
- * cover (see maskFallbackFont). A file that copy cannot be made of is linked
- * as it is. Copies are cached per file and caller directories.
+ * A private directory holding a fallback copy of a font file: a copy whose
+ * faces map only the scalars the faces loaded before it (`earlier`: the
+ * bundled files, then the caller directories `earlierDirectories`) leave
+ * unmapped, and answer no family query (see maskFallbackFont). It fills their
+ * missing glyphs and never redraws text they cover. A file that copy cannot
+ * be made of is linked as it is. resvg-js loads `fontFiles` before
+ * `fontDirs`, so each copy gets its own directory, placed in `fontDirs`
+ * where its priority puts it: one file per directory keeps the load order
+ * exact. Copies are cached per file version and earlier caller directories.
  *
  * Every directory gets a fresh mkdtemp name and enters the cache only once
  * its file is in place, so an attempt that fails part-way is removed and can
  * never collide with a later one. A file that cannot be linked or copied
  * yields undefined: that render goes without it, and later renders try again.
  */
-function systemFallbackDirectory(file: string, earlier: CoverageFaceTiers, callerDirectories: readonly string[]): string | undefined {
-  const key = systemFallbackKey(file, callerDirectories)
-  const cached = systemFallbackDirectories.get(key)
+function fallbackDirectory(file: string, earlier: CoverageFaceTiers, earlierDirectories: readonly string[]): string | undefined {
+  let key: string
+  try {
+    const stat = statSync(file)
+    key = JSON.stringify([file, `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`, ...earlierDirectories])
+  } catch {
+    return undefined
+  }
+  const cached = fallbackDirectories.get(key)
   if (cached) return cached
   let directory: string | undefined
   try {
-    if (!systemFallbackRoot) {
+    if (!fallbackRoot) {
       const root = mkdtempSync(join(tmpdir(), 'agentic-mermaid-system-fonts-'))
-      systemFallbackRoot = root
+      fallbackRoot = root
       process.once('exit', () => {
         try { rmSync(root, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
       })
     }
-    directory = mkdtempSync(join(systemFallbackRoot, 'font-'))
+    directory = mkdtempSync(join(fallbackRoot, 'font-'))
     const link = join(directory, basename(file))
     const masked = maskFallbackFont(readFileSync(file), earlier)
     if (masked) {
@@ -207,12 +215,8 @@ function systemFallbackDirectory(file: string, earlier: CoverageFaceTiers, calle
     }
     return undefined
   }
-  systemFallbackDirectories.set(key, directory)
+  fallbackDirectories.set(key, directory)
   return directory
-}
-
-function systemFallbackKey(file: string, callerDirectories: readonly string[]): string {
-  return JSON.stringify([file, ...callerDirectories])
 }
 
 const NATIVE_PIXMAP_ACCOUNT = Symbol('agentic-mermaid.nativePixmapAccount')
@@ -327,12 +331,11 @@ export function renderMermaidPNGWithReceiptForHost(
     outputPolicy.fonts.callerDirectories,
     bundledFonts.buffers,
     outputPolicy.fonts.systemFonts,
-    (file, earlier) => systemFallbackDirectory(file, earlier, outputPolicy.fonts.callerDirectories) !== undefined,
+    fallbackDirectory,
   )
   for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
   for (const warning of graphical.legibilityWarnings) emit(warning)
-  // Every chosen file was prepared during the assessment, so each is cached.
-  const systemFontDirs = coverage.systemFontFiles.map(file => systemFallbackDirectories.get(systemFallbackKey(file, outputPolicy.fonts.callerDirectories))!)
+  const systemFontDirs = coverage.systemFontDirectories
 
   const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
     background: graphical.rasterBackground,
@@ -342,13 +345,17 @@ export function renderMermaidPNGWithReceiptForHost(
     font: {
       // resvg's own system scan loads every installed face, each able to
       // answer family queries, so it runs only for an explicit
-      // loadSystemFonts: true. By default only the chosen fallback files
-      // load, after the bundled files and caller directories.
+      // loadSystemFonts: true, after every directory below. By default only
+      // the fallback copies of the chosen system files load.
       loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
       // These private files were materialized from the exact verified byte
       // snapshots. Explicit caller directories remain a host-controlled input.
       fontFiles: [...bundledFonts.files],
-      fontDirs: [...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
+      // Priority order: fallback copies of caller files (before the caller
+      // directories, so fallback reaches them first and each draws only what
+      // earlier faces lack), the caller directories (which answer family
+      // queries), then fallback copies of the chosen system files.
+      fontDirs: [...coverage.callerFallbackDirectories, ...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
       // Inter is the metrics font: src/text-metrics.ts is calibrated for it
       // and the SVG @import requests it, so rasterizing with anything else
       // (DejaVu is ~14% wider) pushes long labels outside their measured

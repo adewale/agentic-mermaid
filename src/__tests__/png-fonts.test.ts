@@ -416,24 +416,60 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
   // resvg shapes a whole text chunk with the fallback face its first missing
   // glyph picks and keeps every glyph when that face maps them all, so a CJK
   // face that also maps Latin drew the Latin of "Login 登录" in its own
-  // glyphs. Two installed faces draw 登 alike; one also maps every printable
-  // ASCII scalar to that glyph. Text the bundled faces cover is theirs, so
-  // both render the same bytes: the Latin stays Inter.
-  test('a system fallback face draws only what the bundled faces lack', () => {
+  // glyphs. Faces have a priority order (bundled, then caller directories in
+  // order, then installed faces), and a fallback face draws only what every
+  // earlier face lacks, wherever it is loaded from. In each row two probe
+  // faces draw the gap scalars alike; the greedy one also maps every
+  // printable ASCII scalar and what earlier faces map, to the same glyph.
+  // Both render the same bytes, and differ from a probe that maps nothing.
+  const ASCII = Array.from({ length: 0x7e - 0x20 + 1 }, (_, index) => 0x20 + index)
+  const DENG = 0x767b, LU = 0x5f55
+  const MIXED = 'flowchart LR\n  A["Login 登 page"]'
+  const fallbackRows: Array<{ name: string; gap: number[]; greedy: number[]; render: (probe: string, empty: string) => ChildRender }> = [
+    { name: 'an installed face', gap: [DENG], greedy: [DENG, ...ASCII], render: probe => renderWithSystemFonts([probe], { r: {} }, MIXED).r! },
+    { name: 'an installed face when every installed font loads', gap: [DENG], greedy: [DENG, ...ASCII], render: probe => renderWithSystemFonts([probe], { r: { loadSystemFonts: true } }, MIXED).r! },
+    { name: 'a caller directory face', gap: [DENG], greedy: [DENG, ...ASCII], render: (probe, empty) => renderWithSystemFonts([empty], { r: { fontDirs: [probe] } }, MIXED).r! },
+    {
+      name: 'a later caller directory face',
+      gap: [LU],
+      greedy: [LU, DENG, ...ASCII],
+      render: (probe, empty) => {
+        const first = temp.dir('am-fallback-first-')
+        writeFileSync(join(first, 'first.ttf'), cmapFace(renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'First Probe'), [DENG], 100))
+        return renderWithSystemFonts([empty], { r: { fontDirs: [first, probe] } }, 'flowchart LR\n  A["Login 登 page 录"]').r!
+      },
+    },
+  ]
+  test.each(fallbackRows)('$name draws only what earlier faces lack', ({ gap, greedy, render }) => {
     const dejavu = renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe')
-    const ascii = Array.from({ length: 0x7e - 0x20 + 1 }, (_, index) => 0x20 + index)
-    const render = (codepoints: readonly number[]): ChildRender => {
+    const empty = temp.dir('am-no-fonts-')
+    const draw = (codepoints: readonly number[]) => {
       const dir = temp.dir('am-fallback-probe-')
       writeFileSync(join(dir, 'probe.ttf'), cmapFace(dejavu, codepoints, 100))
-      return renderWithSystemFonts([dir], { auto: {} }, 'flowchart LR\n  A["Login 登 page"]').auto!
+      const result = render(dir, empty)
+      expect(result.error).toBeUndefined()
+      return result.sha
     }
-    const renders = { onlyGap: render([0x767b]), alsoLatin: render([0x767b, ...ascii]) }
-    for (const render of Object.values(renders)) {
-      expect(render.error).toBeUndefined()
-      expect(render.fontSources).toEqual(['verified-files', 'system-fonts'])
-      expect(render.warnings).toEqual([])
+    const shas = { gap: draw(gap), greedy: draw(greedy), nothing: draw([]) }
+    expect(shas.greedy).toBe(shas.gap)
+    expect(shas.gap).not.toBe(shas.nothing)
+  })
+
+  // The fallback copy of a caller file answers no family query: a diagram
+  // that names the caller family gets the whole original face, Latin too.
+  // Two named faces differ only in whether they map Latin: the one that does
+  // draws the Latin in its own glyph, so the renders differ.
+  test('a caller face named by the diagram draws all of its text', () => {
+    const dejavu = renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe')
+    const empty = temp.dir('am-no-fonts-')
+    const named = (codepoints: readonly number[]) => {
+      const probe = temp.dir('am-named-probe-')
+      writeFileSync(join(probe, 'probe.ttf'), cmapFace(dejavu, codepoints, 100))
+      const result = renderWithSystemFonts([empty], { r: { fontDirs: [probe], font: 'Fallback Probe' } }, MIXED).r!
+      expect(result.error).toBeUndefined()
+      return result.sha
     }
-    expect(renders.alsoLatin.sha).toBe(renders.onlyGap.sha)
+    expect(named([DENG, ...ASCII])).not.toBe(named([DENG]))
   })
 
   test('by default installed families answer no family request; an explicit true lets them', () => {

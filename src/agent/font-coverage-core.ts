@@ -25,6 +25,7 @@ const HEAD = 0x68656164
 const MAXP = 0x6d617870
 const CFF = 0x43464620
 const CFF2 = 0x43464632
+const NAME = 0x6e616d65
 const TTCF = 0x74746366
 const OTTO = 0x4f54544f
 const TRUE = 0x74727565
@@ -331,6 +332,17 @@ export function findUncoveredScriptsFromFaceTiers(svg: string, tiers: CoverageFa
   }))
 }
 
+/** The text's drawable scalars that no face of `tiers` maps: the scalars
+ * the rasterizer looks up a fallback face for. */
+export function scalarsUnmappedBy(svg: string, tiers: CoverageFaceTiers): ReadonlySet<number> {
+  const unmapped = new Set<number>()
+  for (const char of extractSvgTextContent(svg)) {
+    const codepoint = char.codePointAt(0)!
+    if (!ignorable(codepoint) && !tiers.some(tier => tier.some(face => face.maps(codepoint)))) unmapped.add(codepoint)
+  }
+  return unmapped
+}
+
 /** One fallback font file: its faces in collection order. */
 export interface FallbackCandidate<K> {
   readonly key: K
@@ -385,9 +397,12 @@ export function findUncoveredScriptsFromBuffers(svg: string, fontBuffers: readon
  * the chunk, keeps all of them: a CJK face that also maps Latin redrew the
  * Latin of a mixed label ("Login 登录") in its own Latin glyphs. A face that
  * maps nothing an earlier face maps can only fill the glyphs those faces
- * lack, which is what a fallback file is loaded for. Every other table keeps
- * its bytes; the copy appends a format 12 cmap per face and points each face's
- * cmap record at it. Undefined when the file is not a font this can rewrite.
+ * lack, which is what a fallback file is loaded for. The copy also names
+ * every face FALLBACK_FAMILY, so it answers no family query: a diagram that
+ * names the original family gets the original face, loaded after the copy,
+ * with its whole map. Every other table keeps its bytes; the copy appends a
+ * format 12 cmap per face and the shared name table, and points each face's
+ * records at them. Undefined when the file is not a font this can rewrite.
  */
 export function maskFallbackFont(bytes: Uint8Array, earlier: CoverageFaceTiers): Uint8Array | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -410,6 +425,8 @@ export function maskFallbackFont(bytes: Uint8Array, earlier: CoverageFaceTiers):
     const original = align(header)
     let end = align(original + bytes.byteLength)
     const cmaps = faces.map(face => { const at = end; end = align(end + face.cmap!.byteLength); return at })
+    const names = end
+    end = align(end + FALLBACK_NAME_TABLE.byteLength)
     const out = new Uint8Array(end)
     const write = new DataView(out.buffer)
     if (collection) {
@@ -424,19 +441,47 @@ export function maskFallbackFont(bytes: Uint8Array, earlier: CoverageFaceTiers):
       out.set(bytes.subarray(face.base, face.base + 12), at)
       face.records.forEach((record, k) => {
         const entry = at + 12 + k * 16
-        const cmap = record.tag === CMAP
+        const cmap = record.tag === CMAP, name = record.tag === NAME
         write.setUint32(entry, record.tag)
         write.setUint32(entry + 4, record.checksum)
-        write.setUint32(entry + 8, cmap ? cmaps[index]! : original + record.offset)
-        write.setUint32(entry + 12, cmap ? face.cmap!.byteLength : record.length)
+        write.setUint32(entry + 8, cmap ? cmaps[index]! : name ? names : original + record.offset)
+        write.setUint32(entry + 12, cmap ? face.cmap!.byteLength : name ? FALLBACK_NAME_TABLE.byteLength : record.length)
       })
       out.set(face.cmap!, cmaps[index]!)
     })
+    out.set(FALLBACK_NAME_TABLE, names)
     return out
   } catch {
     return undefined
   }
 }
+
+/** The family every masked fallback copy claims. No diagram names it. */
+export const FALLBACK_FAMILY = 'Agentic Mermaid Fallback'
+
+/** A name table naming a face FALLBACK_FAMILY Regular (Windows, Unicode BMP, en-US). */
+const FALLBACK_NAME_TABLE = ((): Uint8Array => {
+  const records: Array<[number, string]> = [[1, FALLBACK_FAMILY], [2, 'Regular'], [4, FALLBACK_FAMILY], [6, FALLBACK_FAMILY.replace(/\s+/g, '')]]
+  const strings = records.map(([, text]) => Uint8Array.from([...text].flatMap(char => [0, char.charCodeAt(0)])))
+  const header = 6 + records.length * 12
+  const out = new Uint8Array(header + strings.reduce((sum, text) => sum + text.byteLength, 0))
+  const view = new DataView(out.buffer)
+  view.setUint16(2, records.length)
+  view.setUint16(4, header)
+  let offset = 0
+  records.forEach(([id], index) => {
+    const at = 6 + index * 12
+    view.setUint16(at, 3)
+    view.setUint16(at + 2, 1)
+    view.setUint16(at + 4, 0x409)
+    view.setUint16(at + 6, id)
+    view.setUint16(at + 8, strings[index]!.byteLength)
+    view.setUint16(at + 10, offset)
+    out.set(strings[index]!, header + offset)
+    offset += strings[index]!.byteLength
+  })
+  return out
+})()
 
 /** A cmap table with one format 12 subtable: the face's Unicode map less what an earlier face maps. */
 function maskedCmap(face: SfntFace, mappedEarlier: (codepoint: number) => boolean): Uint8Array {

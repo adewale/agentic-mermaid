@@ -82,7 +82,11 @@ ${cliRenderFormatHelpLines()}
   --seed <N>        Re-roll ink wobble of styled looks; never moves layout
   --font-dirs <DIRS> PNG only: extra font directories (comma-separated) for
                     scripts the bundled Inter/DejaVu/Noto Emoji fonts don't
-                    cover (CJK); uncovered characters warn on stderr
+                    cover (CJK); uncovered characters warn on stderr. Fonts
+                    rank bundled, then these directories in order, then
+                    installed fonts: a fallback face draws only characters no
+                    earlier face covers (Latin stays Inter beside CJK); a
+                    family the diagram names draws all of its text
   --no-system-fonts PNG only: draw with bundled and --font-dirs faces only, so
                     the bytes never depend on the host's fonts. By default an
                     installed font draws only glyphs no bundled face covers

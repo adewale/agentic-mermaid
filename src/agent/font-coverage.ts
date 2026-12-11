@@ -10,6 +10,7 @@ import {
   findUncoveredScriptsFromFaceTiers,
   parseCompactCoverageFaces,
   parseCoverageFaces,
+  scalarsUnmappedBy,
   selectFallbackCandidates,
   type CoverageFace,
   type CoverageFaceTiers,
@@ -259,8 +260,13 @@ export interface PngFontCoverage {
   readonly systemFonts: SystemFontCoverage
   /** Uncovered scripts an installed system font would cover if fallback were allowed. */
   readonly coveredBySystemFonts: ReadonlySet<string>
+  /** Prepared fallback copies of caller font files, in load order: loaded
+   * after the bundled files and before the caller directories themselves. */
+  readonly callerFallbackDirectories: readonly string[]
   /** Installed system font files to load after the bundled and caller fonts, in order. */
   readonly systemFontFiles: readonly string[]
+  /** The prepared directory of each of `systemFontFiles`, in the same order. */
+  readonly systemFontDirectories: readonly string[]
   /** Uncovered scripts an installed system font covers but could not be prepared to draw. */
   readonly unpreparedBySystemFonts: ReadonlySet<string>
 }
@@ -287,23 +293,35 @@ function systemFontCandidates(directories: readonly string[]): FallbackCandidate
 }
 
 /**
- * Determine glyph coverage from the exact verified bundled buffers and fonts
- * in directories the caller opted into. Under the `fallback` policy, choose
- * the installed system font files that draw what they leave uncovered. Those
- * files are loaded after every bundled and caller face, so they only reach
- * scalars no earlier face maps: text the bundled and caller faces cover
- * renders as it would without them, and a render whose text they cover loads
- * no system font at all. Under `all` the rasterizer loads every installed
- * font itself, after the bundled and caller ones; each scanned directory is
- * one fallback tier. Under `none` nothing is loaded, but the result still
- * names the scripts an installed font would cover, so the warning can say so.
+ * A fallback face draws only scalars that no earlier face maps. Faces load in
+ * priority order: the bundled files, then the caller directories in order,
+ * then installed system files. resvg 2.6.2 looks a missing glyph up in the
+ * first loaded face that maps it and, when that face maps every glyph of the
+ * text chunk, redraws the whole chunk in it, so an unmasked later face that
+ * also maps Latin would redraw Latin an earlier face covers.
  *
- * `prepareSystemFile` makes a chosen file loadable and reports whether it
- * could. It receives the bundled and caller tiers loaded before the file, so
- * the copy it loads can map only what they leave unmapped
- * (`maskFallbackFont`): a fallback face then fills missing glyphs and never
- * redraws a run those faces cover. A file it refuses is dropped and the choice is made again from the
- * remaining files, so another installed file can still draw those scalars;
+ * `prepareFallbackFile` loads a copy of a file that maps only the scalars the
+ * tiers in `earlier` leave unmapped and answers no family query
+ * (`maskFallbackFont`); it returns the directory holding the copy, or
+ * undefined when it cannot. `earlierDirectories` names the caller directories
+ * whose faces are in `earlier` (the bundled faces always are).
+ *
+ * Caller files: each file of caller directory k that maps a text scalar no
+ * bundled face and no face of directories 0..k-1 maps gets a copy, and the
+ * copies load before every caller directory. Fallback lookup reaches the copy
+ * first, so it can only fill glyphs earlier faces lack; the original file,
+ * loaded after, still answers a diagram that names its family. A caller file
+ * that cannot be copied stays a fallback face as it is.
+ *
+ * System files: under `fallback`, choose the installed files that draw what
+ * the bundled and caller faces leave uncovered; only their copies load, after
+ * every bundled and caller face, and a render whose text those faces cover
+ * loads none. Under `all` the same copies load, and the rasterizer then loads
+ * every installed font itself, after them, so diagrams can name installed
+ * families while fallback still reaches the copies first. Under `none`
+ * nothing is loaded, but the result still names the scripts an installed font
+ * would cover, so the warning can say so. A system file that cannot be
+ * prepared is dropped and the choice is made again from the remaining files;
  * what none can draw stays uncovered and is named in `unpreparedBySystemFonts`.
  */
 export function assessPngFontCoverage(
@@ -311,25 +329,33 @@ export function assessPngFontCoverage(
   callerFontDirectories: readonly string[],
   verifiedFontBuffers: readonly Uint8Array[],
   policy: PngSystemFontPolicy,
-  prepareSystemFile: (file: string, earlier: CoverageFaceTiers) => boolean = () => true,
+  prepareFallbackFile: (file: string, earlier: CoverageFaceTiers, earlierDirectories: readonly string[]) => string | undefined,
 ): PngFontCoverage {
   // Bundled files load first in a fixed order, then caller directories.
-  const loaded: CoverageFaceTiers = [
-    ...verifiedFontBuffers.flatMap(facesForVerifiedBuffer).map(face => [face]),
-    ...tiersUnder(callerFontDirectories),
-  ]
+  const bundled: CoverageFaceTiers = verifiedFontBuffers.flatMap(facesForVerifiedBuffer).map(face => [face])
+  const callerTiers = tiersUnder(callerFontDirectories)
+  const loaded: CoverageFaceTiers = [...bundled, ...callerTiers]
+  const callerFallbackDirectories: string[] = []
+  callerFontDirectories.forEach((directory, index) => {
+    const earlier = [...bundled, ...callerTiers.slice(0, index)]
+    const unmapped = scalarsUnmappedBy(svg, earlier)
+    if (unmapped.size === 0) return
+    for (const file of fontFilesUnder(directory)) {
+      if (!facesForFile(file).some(face => [...unmapped].some(codepoint => face.maps(codepoint)))) continue
+      const prepared = prepareFallbackFile(file, earlier, callerFontDirectories.slice(0, index))
+      if (prepared !== undefined) callerFallbackDirectories.push(prepared)
+    }
+  })
   const uncovered = findUncoveredScriptsFromFaceTiers(svg, loaded)
   const none: ReadonlySet<string> = new Set()
   const systemFonts: SystemFontCoverage = policy === 'none' ? 'not-loaded' : 'loaded'
-  if (uncovered.length === 0) return { uncovered, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
+  const result = (fields: Omit<PngFontCoverage, 'callerFallbackDirectories' | 'systemFonts'> & { systemFonts?: SystemFontCoverage }): PngFontCoverage =>
+    ({ systemFonts, callerFallbackDirectories: Object.freeze(callerFallbackDirectories), ...fields })
+  if (uncovered.length === 0) return result({ uncovered, coveredBySystemFonts: none, systemFontFiles: [], systemFontDirectories: [], unpreparedBySystemFonts: none })
   const systemDirectories = systemFontDirectories()
   if (systemDirectories === undefined) {
     const unreproduced = policy === 'all' ? 'unknown' : policy === 'fallback' ? 'unavailable' : 'not-loaded'
-    return { uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
-  }
-  if (policy === 'all') {
-    const withAll = findUncoveredScriptsFromFaceTiers(svg, [...loaded, ...tiersUnder(systemDirectories)])
-    return { uncovered: withAll, systemFonts, coveredBySystemFonts: none, systemFontFiles: [], unpreparedBySystemFonts: none }
+    return result({ uncovered, systemFonts: unreproduced, coveredBySystemFonts: none, systemFontFiles: [], systemFontDirectories: [], unpreparedBySystemFonts: none })
   }
   const candidates = systemFontCandidates(systemDirectories)
   const byFile = new Map(candidates.map(candidate => [candidate.key, candidate.faces]))
@@ -340,21 +366,27 @@ export function assessPngFontCoverage(
   }
   if (policy === 'none') {
     const chosen = selectFallbackCandidates(svg, loaded, candidates)
-    return { uncovered, systemFonts, coveredBySystemFonts: scriptsCoveredBy(chosen, uncovered), systemFontFiles: [], unpreparedBySystemFonts: none }
+    return result({ uncovered, coveredBySystemFonts: scriptsCoveredBy(chosen, uncovered), systemFontFiles: [], systemFontDirectories: [], unpreparedBySystemFonts: none })
   }
   // Each refusal removes one candidate, so this ends within candidates.length rounds.
   const refused: string[] = []
+  const prepared = new Map<string, string>()
+  const prepare = (file: string) => {
+    const directory = prepared.get(file) ?? prepareFallbackFile(file, loaded, callerFontDirectories)
+    if (directory !== undefined) prepared.set(file, directory)
+    return directory !== undefined
+  }
   let chosen = selectFallbackCandidates(svg, loaded, candidates)
-  for (let failed = chosen.filter(file => !prepareSystemFile(file, loaded)); failed.length > 0; failed = chosen.filter(file => !prepareSystemFile(file, loaded))) {
+  for (let failed = chosen.filter(file => !prepare(file)); failed.length > 0; failed = chosen.filter(file => !prepare(file))) {
     refused.push(...failed)
     chosen = selectFallbackCandidates(svg, loaded, candidates.filter(candidate => !refused.includes(candidate.key)))
   }
-  const withSystem = findUncoveredScriptsFromFaceTiers(svg, tiersWith(chosen))
-  return {
+  const withSystem = findUncoveredScriptsFromFaceTiers(svg, policy === 'all' ? [...tiersWith(chosen), ...tiersUnder(systemDirectories)] : tiersWith(chosen))
+  return result({
     uncovered: withSystem,
-    systemFonts,
     coveredBySystemFonts: none,
     systemFontFiles: Object.freeze(chosen),
-    unpreparedBySystemFonts: refused.length === 0 ? none : scriptsCoveredBy([...chosen, ...refused], withSystem),
-  }
+    systemFontDirectories: Object.freeze(chosen.map(file => prepared.get(file)!)),
+    unpreparedBySystemFonts: refused.length === 0 || policy === 'all' ? none : scriptsCoveredBy([...chosen, ...refused], withSystem),
+  })
 }

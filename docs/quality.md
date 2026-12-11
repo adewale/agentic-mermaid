@@ -342,6 +342,15 @@ critic pass:
   provenance says so (`'system-fonts'`, `host-dependent`). Golden tests and
   other reproducible artifacts should pass `loadSystemFonts: false`
   (`--no-system-fonts`).
+- Faces rank bundled, then `fontDirs` in order, then installed fonts. resvg
+  redraws a whole text chunk in the fallback face its first missing glyph
+  picks when that face maps every glyph, so each caller or installed file
+  that can be a fallback loads first as a copy that maps only scalars no
+  earlier face maps and names no family the diagram could request; the
+  original caller file, loaded after it, still draws all text of a family
+  the diagram names. This holds for `--font-dirs` and for
+  `loadSystemFonts: true` (`--system-fonts`), whose full scan loads after
+  those copies.
 - Bundled `assets/fonts/Inter-*.ttf` (400/500/600/700) plus
   `DejaVuSans.ttf` + `-Bold.ttf` and `NotoEmoji-Regular.ttf` ship with the
   package. `defaultFontFamily: 'Inter'` — the family the SVG requests and the
