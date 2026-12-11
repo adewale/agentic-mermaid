@@ -43,10 +43,11 @@ export function stateNoteConnector(note: Pick<PositionedStateNote, 'x' | 'y' | '
 
 /**
  * The connector to draw for a placed note, or none when no clear seat was
- * found and it would run through another state or an unrelated frame: an
- * unowned line across a card would claim a relation the diagram lacks.
+ * found and it would run through another state, an unrelated frame or
+ * another note: an unowned line across a card would claim a relation the
+ * diagram lacks.
  */
-export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | 'groups'>, note: PositionedStateNote): Point[] | undefined {
+export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | 'groups' | 'notes'>, note: PositionedStateNote): Point[] | undefined {
   const frames: PositionedGroup[] = []
   const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
   flatten(graph.groups)
@@ -55,7 +56,7 @@ export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | '
   const points = stateNoteConnector(note, anchor)
   const inside = (box: { x: number; y: number; width: number; height: number }): boolean =>
     box.x <= anchor.x && box.y <= anchor.y && box.x + box.width >= anchor.x + anchor.width && box.y + box.height >= anchor.y + anchor.height
-  const others = [...graph.nodes, ...frames].filter(box => box.id !== note.target && !inside(box))
+  const others = [...graph.nodes, ...frames, ...graph.notes ?? []].filter(box => box !== note && box.id !== note.target && !inside(box))
   const crosses = points.slice(1).some((b, i) => {
     const a = points[i]!
     return others.some(o => Math.min(a.x, b.x) < o.x + o.width && Math.max(a.x, b.x) > o.x && Math.min(a.y, b.y) < o.y + o.height && Math.max(a.y, b.y) > o.y)

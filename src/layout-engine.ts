@@ -1892,10 +1892,13 @@ function placeStateNotes(
   // Notes land one at a time, each clear of those before it; `unseated`
   // counts notes no clear seat held and `excess` how far past the note gap
   // plus UNSEATED_NOTE_SLACK the seated ones sit.
-  const placeInOrder = (order: typeof specs): { placed: PositionedStateNote[]; unseated: number; excess: number } => {
+  const placeInOrder = (order: typeof specs): { placed: PositionedStateNote[]; unseated: number; excess: number; orphans: number } => {
   const placed: PositionedStateNote[] = []
+  // The connectors of the notes already placed: no later note's box may sit
+  // on one (a later note's own connector already keeps off their boxes).
+  const leaders: Rectangle[] = []
   const roomSlots = new Map<string, number>()
-  let unseated = 0, excess = 0
+  let unseated = 0, excess = 0, orphans = 0
   for (const spec of order) {
     // Anchor box: a leaf node, or the group box for a composite target.
     const node = nodes.find(n => n.id === spec.target)
@@ -1929,34 +1932,39 @@ function placeStateNotes(
     // reserves none for the others.
     const slotY = room === undefined ? 0 : room.y + (roomSlots.get(room.id) ?? 0)
     const ownSlot = room === undefined ? undefined : rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-    const slotBlockers = [...obstacles.filter(o => o.owner !== roomId && !(o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height))]
+    const slotBlockers = [...obstacles.filter(o => o.owner !== roomId && !(o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)), ...leaders]
     const slotConnector = room === undefined ? [] : stateNoteConnector({ x: room.x, y: slotY, width: w, height: h, side: spec.side }, anchor)
     const slotCrossable = new Set(obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
     const slotClear = ownSlot !== undefined && !slotBlockers.some(box => intersects(ownSlot, box)) && slotConnector.slice(1).every((b, i) => {
       const a = slotConnector[i]!, run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
-      return !slotBlockers.some(box => !slotCrossable.has(box) && intersects(run, box))
+      return !slotBlockers.some(box => !slotCrossable.has(box) && !leaders.includes(box) && intersects(run, box))
     })
     const laterSlots = room === undefined || !slotClear ? [] : [rectangleFromEdges(room.x, slotY + h + NOTE_CLEARANCE * 2, room.x + room.width, room.y + room.height)].filter(box => box.bottom > box.y)
     if (room) roomSlots.set(room.id, slotY - room.y + h + NOTE_CLEARANCE * 2)
     const search = (inFrame: boolean): { best?: { x: number; y: number; cost: number }; fallback?: FallbackSeat; pushed: (y: number) => number } => {
     const outside = (x: number, y: number): boolean => inFrame && content !== undefined
       && !(x - NOTE_CLEARANCE >= content.x && y - NOTE_CLEARANCE >= content.y && x + w + NOTE_CLEARANCE <= content.right && y + h + NOTE_CLEARANCE <= content.bottom)
-    const blockers = [...obstacles.filter(o => (o.owner === undefined || o.owner !== roomId) && !(inFrame && o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)), ...laterSlots]
+    const blockers = [...obstacles.filter(o => (o.owner === undefined || o.owner !== roomId) && !(inFrame && o.owner !== undefined && framed.has(o.owner))).map(o => o.box), ...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)), ...laterSlots, ...leaders]
     // The connector leaves the target and the frames enclosing it (a note
-    // for a nested state sits outside them); it may cross no other obstacle.
-    const crossable = new Set(obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
+    // for a nested state sits outside them); it may cross no other obstacle
+    // but the earlier notes' connectors.
+    const crossable = new Set([...obstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box), ...leaders])
     const connectorBlockers = blockers.filter(box => !crossable.has(box))
 
     // Push outward past obstacles at one height (monotone, hence
     // terminating). The anchor's own box lies behind the starting position
-    // by construction (noteGap > NOTE_CLEARANCE), so it never registers.
+    // by construction (noteGap > NOTE_CLEARANCE), so it never registers. A
+    // push that rounding leaves touching the obstacle it cleared steps a
+    // further hair outward, or the same obstacle would be found again and
+    // again while one behind it went unseen.
     const pushed = (y: number): number => {
       let x = x0
       for (let guard = 0; guard < blockers.length + 4; guard++) {
         const box = rectangleFromSize(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
         const hit = blockers.find(o => intersects(box, o))
         if (!hit) break
-        x = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
+        const next = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
+        x = next !== x ? next : spec.side === 'left' ? next - 1e-6 : next + 1e-6
       }
       return x
     }
@@ -2041,13 +2049,24 @@ function placeStateNotes(
     // The frame's own fallback wins unless the seat outside crosses fewer
     // transitions or reads as no other state's.
     const fallback = !inside?.fallback || outerFallback && fewerFallbackCost([outerFallback.cost[0], outerFallback.cost[1], Infinity], [inside.fallback.cost[0], inside.fallback.cost[1], 0]) ? outerFallback : inside.fallback
-    const seat = best ?? fallback ?? (room ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
+    // With no seat at all, the note keeps its room's slot while no earlier
+    // note or connector covers it, else the adjacent height pushed outward
+    // (clear of earlier notes and connectors too).
+    const slotBox = rectangleFromSize(room?.x ?? 0, slotY, w, h)
+    const roomFree = room !== undefined && ![...placed.map(p => rectangleFromSize(p.x, p.y, p.width, p.height)), ...leaders].some(box => intersects(slotBox, box))
+    const seat = best ?? fallback ?? (roomFree ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
     if (!best) unseated++
+    if (!best && !fallback) orphans++
     else excess += Math.max(0, Math.hypot(Math.max(0, seat.x - anchorBox.right, anchorBox.x - seat.x - w), Math.max(0, seat.y - anchorBox.bottom, anchorBox.y - seat.y - h)) - noteGap - UNSEATED_NOTE_SLACK)
 
     placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: seat.x, y: seat.y, width: w, height: h })
+    const leader = stateNoteConnector({ x: seat.x, y: seat.y, width: w, height: h, side: spec.side }, anchor)
+    for (let i = 1; i < leader.length; i++) {
+      const a = leader[i - 1]!, b = leader[i]!
+      leaders.push(rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1))
+    }
   }
-  return { placed, unseated, excess }
+  return { placed, unseated, excess, orphans }
   }
   // In a left-to-right (or right-to-left) diagram two notes can want one
   // gap, and the first to land can take the seat the other needed while a
@@ -2055,12 +2074,14 @@ function placeStateNotes(
   // note right of C between C and D). When a note lands unseated or that
   // far, the notes also land in the opposite order, and the
   // order leaving fewer unseated notes, then less excess distance, is kept;
-  // the notes keep their authored order.
-  const authored = placeInOrder(specs), { unseated, excess } = authored
+  // the notes keep their authored order. In any direction, a note left with
+  // no seat its connector can reach (an earlier note in the way) has the
+  // notes land in the opposite order too, and fewer such notes come first.
+  const authored = placeInOrder(specs), { unseated, excess, orphans } = authored
   let placed = authored.placed
-  if ((graph.direction === 'LR' || graph.direction === 'RL') && specs.length > 1 && (unseated > 0 || excess > 0)) {
+  if (specs.length > 1 && (orphans > 0 || (graph.direction === 'LR' || graph.direction === 'RL') && (unseated > 0 || excess > 0))) {
     const reversed = placeInOrder(specs.toReversed())
-    if (reversed.unseated < unseated || reversed.unseated === unseated && reversed.excess < excess - 0.5) placed = specs.map(spec => reversed.placed.find(note => note.id === spec.id)!)
+    if (reversed.orphans !== orphans ? reversed.orphans < orphans : reversed.unseated < unseated || reversed.unseated === unseated && reversed.excess < excess - 0.5) placed = specs.map(spec => reversed.placed.find(note => note.id === spec.id)!)
   }
 
   // Uniform shift when any note went negative (left-side notes beside the

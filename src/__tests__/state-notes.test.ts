@@ -495,6 +495,46 @@ describe('state notes — beside their own state with a connector, in every dire
 })
 
 // ---------------------------------------------------------------------------
+// Notes land one at a time. A later note kept off earlier notes' boxes but
+// not their connectors, and a push that rounding left touching a route
+// stopped there over an earlier note: a connector ran through another note,
+// or two notes overlapped. Reduced counterexamples from random diagrams; in
+// the last, a note's only seats were behind an earlier note's connector.
+describe('state notes — notes and connectors keep off each other', () => {
+  type Box = { x: number; y: number; width: number; height: number }
+  const cases: Array<[string, string]> = [
+    ['TB connector through a note', `direction TB\n[*] --> A\nA --> B\nA --> C\nB --> C\nB --> A\nnote left of B : a longer note here0\nnote right of B : a longer note here1\nnote left of B : n2`],
+    ['BT connector through a note', `direction BT\n[*] --> A\nA --> B\nB --> C\nB --> D\nC --> E\nD --> F\nA --> G\nG --> C\nnote left of D : n0\nnote left of G : note text1\nnote left of C : a longer note here2\nnote left of E : a longer note here3\nnote left of B : a longer note here4`],
+    ['LR connector through a note', `direction LR\n[*] --> A\nA --> B\nA --> C\nA --> D\nC --> E\nB --> F\nB --> D\nnote left of D : note text0\nnote right of B : a longer note here1\nnote right of A : a longer note here2\nnote right of E : note text3`],
+    ['RL connector through a note', `direction RL\n[*] --> A\nA --> B\nA --> C\nA --> D\nB --> A\nnote right of B : a longer note here0\nnote right of B : n1\nnote left of A : a longer note here2`],
+    ['TB overlapping notes', `direction TB\n[*] --> A\nA --> B\nB --> C\nA --> D\nA --> E\nB --> D\nnote left of C : n0\nnote right of A : note text1\nnote right of A : n2`],
+    ['LR note behind a connector', `direction LR\n[*] --> A\nA --> B\nA --> C\nC --> D\nA --> E\nC --> F\nE --> G\nG --> C\nG --> A\nB --> B\nstate K {\n  k1 --> k2\n  k1 --> k3\n  k3 --> k2\n}\nA --> K\nnote right of k1 : knote\nnote left of K : kcomp\nnote right of C : n0\nnote left of G : a longer note here1\nnote left of D : n2\nnote left of B : n3`],
+  ]
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  test.each(cases)('%s', (_, body) => {
+    const svg = renderMermaidSVG(`stateDiagram-v2\n${body}\n`)
+    const notes = [...svg.matchAll(/<g class="state-note" data-id="([^"]+)"[^>]*>([\s\S]*?)<\/g>/g)].map(([, id, group]) => {
+      const [, x, y, width, height] = group!.match(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/)!.map(Number)
+      const points = group!.match(/class="state-note-connector" points="([^"]+)"/)?.[1]!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+      return { id: id!, box: { x: x!, y: y!, width: width!, height: height! }, points }
+    })
+    const findings: string[] = []
+    for (const note of notes) {
+      if (!note.points) findings.push(`${note.id}: no connector`)
+      for (const other of notes) {
+        if (other === note) continue
+        if (overlaps(note.box, other.box)) findings.push(`${note.id} overlaps ${other.id}`)
+        // A connector segment as a thin box, against the other note's interior.
+        for (let i = 1; i < (note.points?.length ?? 0); i++) {
+          const [ax, ay] = note.points![i - 1]!, [bx, by] = note.points![i]!
+          if (overlaps({ x: Math.min(ax, bx) - 0.5, y: Math.min(ay, by) - 0.5, width: Math.abs(ax - bx) + 1, height: Math.abs(ay - by) + 1 }, other.box)) findings.push(`${note.id}'s connector crosses ${other.id}`)
+        }
+      }
+    }
+    expect(findings).toEqual([])
+  })
+})
+
 describe('state notes — SVG rendering', () => {
   test('note text renders, tagged with target and side', () => {
     const svg = renderMermaidSVG(SRC)

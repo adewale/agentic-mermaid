@@ -144,6 +144,14 @@ that same state.
   no state, frame, edge label or other note, crossing the fewest
   transitions, then not level with another state's side, then nearest. Only
   when no such seat exists does a note keep a seat without a connector.
+- **Notes and connectors (every direction)**: notes land one at a time, and
+  each placed note's connector is an obstacle for the boxes of the notes
+  after it, as its box is for their connectors; so no drawn connector runs
+  through another note and no note sits on one. When a note is left with no
+  seat its connector can reach, the notes also land in the opposite order and
+  the order leaving fewer such notes is kept. A note that still has none
+  keeps a seat clear of every note and connector and draws no connector
+  (drawnStateNoteConnector refuses one through a state, frame or note).
 
 ## Self-loop arcs (state AND flowchart; plan §State 6)
 

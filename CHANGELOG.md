@@ -414,6 +414,9 @@ read **Breaking changes** before upgrading.
 - State: a note with no room beside its state now sits where a dashed
   connector can reach its own state, in every direction, instead of beside
   another state with no connector.
+- State: a note's dashed connector no longer runs through another note, and
+  two notes beside one state no longer overlap; a later note keeps off the
+  connectors of the notes placed before it, in every direction.
 - Use case: in a left-right diagram, any number of arrivals on one side of a
   use case now meet its ellipse within 40° of square; a crowded use case grows
   taller to hold them. Two actors reaching one use case keep separate
