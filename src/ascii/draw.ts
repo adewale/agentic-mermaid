@@ -2068,13 +2068,23 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
       members: [...group.nodes.filter(node => !node.containerAnchor && parentFor.get(node.name) === group.id).map(node => node.name), ...group.children.map(child => child.id)],
     }
     document.region(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
-    if (!group.concurrencyRegion) document.overlay(drawSubgraphBox(group, graph).attribute(owner, { role: 'border' }), group.minX, group.minY)
+    if (!group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY) {
+      document.overlay(drawSubgraphBox(group, graph).attribute(owner, { role: 'border' }), group.minX, group.minY)
+      document.frame(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
+    }
   }
   document.overlay(drawConcurrencyRegionSeparators(graph, containerKind))
   for (const node of graph.nodes) {
     if (!node.drawn && node.drawingCoord && node.drawing) {
       const owner = { id: node.name, kind: 'node' as const, ...(parentFor.has(node.name) ? { parent: { id: parentFor.get(node.name)!, kind: containerKind } } : {}) }
       document.overlay(node.drawing.attribute(owner, { role: 'border' }), node.drawingCoord.x, node.drawingCoord.y)
+      // A rectangle may leave authored sides open (`borders`); those sides
+      // are openings of its frame, corners included.
+      const box = { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height }, sides = drawnSides(node, graph)
+      const openings: Array<{ x: number; y: number }> = []
+      for (let x = box.x; x < box.x + box.width; x++) for (const [side, y] of [['t', box.y], ['b', box.y + box.height - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
+      for (let y = box.y; y < box.y + box.height; y++) for (const [side, x] of [['l', box.x], ['r', box.x + box.width - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
+      document.frame(owner, box, openings)
       node.drawn = true
     }
   }

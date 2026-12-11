@@ -306,6 +306,30 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
             add('TERMINAL_FRAME_INTRUDED', 'failed', `A card sits inside container ${container.id}, which it does not belong to.`, card.id, box.x, box.y)
         }
       }
+      // A frame a producer declares is closed: its four corners join their two
+      // sides and its sides run unbroken. A cell may carry more ports (a
+      // route's junction, a divider's tee) or be replaced by the frame's own
+      // title, tab, fold or shape-cue corner, or by the end marker of a route
+      // to it; openings the producer declares stay open.
+      for (const [owner, box, openings] of evidence.frames) {
+        const key = keyOf(owner), open = new Set(openings.map(({ x, y }) => `${x},${y}`))
+        const right = box.x + box.width - 1, bottom = box.y + box.height - 1
+        const closed = (x: number, y: number, required: number): boolean => {
+          visit()
+          if (open.has(`${x},${y}`)) return true
+          const cell = document.cell(x, y)
+          if (!cell) return false
+          // The frame's own title (its spaces included), tab, fold or cue corner.
+          if ((cell.kind === 'text' || cell.kind === 'mark' || cell.kind === 'marker') && cell.owners.some(other => keyOf(other) === key)) return true
+          if (((terminalCellConnections(cell) | (cell.kind === 'stroke' ? cell.stroke?.mask ?? 0 : 0)) & required) === required) return true // a rounded corner's glyph has no port table
+          return cell.kind === 'marker' && cell.owners.some(other => other.kind === 'edge' && (other.from === owner.id || other.to === owner.id))
+        }
+        const report = (x: number, y: number, required: number, part: string) => { if (!closed(x, y, required)) add('TERMINAL_FRAME_OPEN', 'failed', `The frame of ${owner.id} is broken at its ${part}.`, owner.id, x, y) }
+        report(box.x, box.y, 6, 'top-left corner'); report(right, box.y, 12, 'top-right corner')
+        report(box.x, bottom, 3, 'bottom-left corner'); report(right, bottom, 9, 'bottom-right corner')
+        for (let x = box.x + 1; x < right; x++) { report(x, box.y, 10, 'top side'); report(x, bottom, 10, 'bottom side') }
+        for (let y = box.y + 1; y < bottom; y++) { report(box.x, y, 5, 'left side'); report(right, y, 5, 'right side') }
+      }
       type Witness = { admission: NonNullable<ReturnType<typeof terminalPathAdmission>>; dx: number; dy: number; start?: TerminalPort; end?: TerminalPort; valid: boolean; starts: number; ends: number }
       let candidates: Map<string, Witness | null> | undefined
       // Registration/overlay work is charged once in this same final operation budget.

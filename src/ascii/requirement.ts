@@ -163,6 +163,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     doc.region(owner, box)
     const card = drawMultiBox(box.sections, config.useAscii, 1, { width: box.width, height: box.height })
     doc.scope(owner, () => doc.overlay(card, box.x, box.y))
+    doc.frame(owner, { x: box.x, y: box.y, width: card.width, height: card.height })
   }
   joinUnmarkedEnds(doc, joins, config.useAscii)
   const title = frontmatterTitle(frontmatter) ?? config.title

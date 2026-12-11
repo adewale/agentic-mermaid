@@ -573,6 +573,7 @@ export class TerminalDocument {
   private alignedOwnerSets = new WeakMap<readonly TerminalOwner[], WeakMap<TerminalOwnerSet, boolean>>()
   private warningFeatures = new WeakMap<TerminalOwnerSet, { feature: string; keys: Partial<Record<TerminalCompositionDiagnostic['code'], string>> }>()
   private declared = new Map<string, TerminalBounds>()
+  private closedFrames: Array<{ key: string; bounds: TerminalBounds; openings: Array<{ x: number; y: number }> }> = []
   private ports = new Map<string, TerminalPort[]>()
   private activeOwner: TerminalOwner | undefined
   private activeTextBlock: TextBlock | undefined
@@ -941,6 +942,15 @@ export class TerminalDocument {
     this.resize(bounds.x + bounds.width, bounds.y + bounds.height)
     const previous = this.declared.get(key)
     this.declared.set(key, previous ? union(previous, bounds) : { ...bounds })
+  }
+
+  /** A closed rectangle the owner draws: four corners and unbroken sides,
+   * except the listed border cells it leaves open by design. Certification
+   * checks the drawn cells against it (TERMINAL_FRAME_OPEN). */
+  frame(owner: TerminalOwner, bounds: TerminalBounds, openings: Iterable<{ x: number; y: number }> = []): void {
+    for (const [label, value] of Object.entries({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height })) integer(value, label)
+    if (bounds.width < 2 || bounds.height < 2) return
+    this.closedFrames.push({ key: ownerKey(this.remember(owner)!), bounds: { ...bounds }, openings: [...openings].map(({ x, y }) => ({ x, y })) })
   }
 
   port(owner: TerminalOwner, port: TerminalPort): void {
@@ -1846,6 +1856,7 @@ export class TerminalDocument {
       }
     for (const owner of other.elements.values()) this.remember(owner)
     for (const [key, bounds] of other.declared) this.region(other.elements.get(key)!, { ...bounds, x: bounds.x + dx, y: bounds.y + dy })
+    for (const { key, bounds, openings } of other.closedFrames) this.frame(other.elements.get(key)!, { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, openings.map(({ x, y }) => ({ x: x + dx, y: y + dy })))
     for (const [key, ports] of other.ports) for (const port of ports) this.port(other.elements.get(key)!, { ...port, x: port.x + dx, y: port.y + dy })
     this.reserveStrokeProvenance(other.strokeProvenanceWork)
     this.reserveOwnerComposition(other.ownerCompositionWork)
@@ -2021,9 +2032,13 @@ export class TerminalDocument {
         }
       }
     this.rows = next
-    for (const bounds of this.declared.values()) {
+    for (const bounds of [...this.declared.values(), ...this.closedFrames.map(frame => frame.bounds)]) {
       if (horizontal) bounds.x = this.width - bounds.x - bounds.width
       if (vertical) bounds.y = this.height - bounds.y - bounds.height
+    }
+    for (const opening of this.closedFrames.flatMap(frame => frame.openings)) {
+      if (horizontal) opening.x = this.width - 1 - opening.x
+      if (vertical) opening.y = this.height - 1 - opening.y
     }
     for (const ports of this.ports.values())
       for (const port of ports) {
@@ -2170,6 +2185,9 @@ export class TerminalDocument {
       pathWitnesses: pathWitnessStates.get(this)?.witnesses.values(),
       declarations: (function* () {
         for (const [key, bounds] of document.declared) yield [document.elements.get(key)!, bounds] as const
+      })(),
+      frames: (function* () {
+        for (const { key, bounds, openings } of document.closedFrames) yield [document.elements.get(key)!, bounds, openings as readonly Readonly<{ x: number; y: number }>[]] as const
       })(),
       ports: (function* () {
         for (const [key, ports] of document.ports) for (const port of ports) yield [document.elements.get(key)!, port] as const

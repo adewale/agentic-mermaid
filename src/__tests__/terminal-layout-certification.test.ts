@@ -335,6 +335,40 @@ describe('final terminal cell certification', () => {
     expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)
   })
 
+  // A frame a producer declares is closed in the drawn cells: four corners
+  // and unbroken sides. Its own title or fold, a route's junction and the end
+  // marker of a route to it may replace border cells, and so may declared
+  // openings; anything else breaks it. Reflection carries the frame with its
+  // cells (a note's fold keeps its corner and the border stays closed).
+  const box = { x: 0, y: 0, width: 8, height: 5 }
+  const frame = (owner: TerminalOwner) => (document: TerminalDocument) => paintTerminalFrame(document, box, owner, false)
+  const group: TerminalOwner = { id: 'card', kind: 'group' }
+  test.each([
+    ['closed', frame(group), 'passed'],
+    ['under a foreign label on its top side', (document: TerminalDocument) => { frame(group)(document); document.text(2, 0, 'x', { owner: { id: 'label', kind: 'label' } }) }, 'failed'],
+    ['with a corner blanked by another owner', (document: TerminalDocument) => { frame(group)(document); document.put(7, 4, ' ', { owner: { id: 'other', kind: 'node' }, kind: 'mark' }) }, 'failed'],
+    ['titled on its top side, spaces included', (document: TerminalDocument) => { frame(group)(document); document.text(1, 0, 'a b', { owner: group }) }, 'passed'],
+    ['met by a route junction', (document: TerminalDocument) => { frame(group)(document); document.stroke(7, 2, 2, { owner: { id: 'route', kind: 'edge' } }); document.stroke(8, 2, 10, { owner: { id: 'route', kind: 'edge' } }) }, 'passed'],
+    ['replaced by the end marker of a route to it', (document: TerminalDocument) => { frame(group)(document); document.put(3, 4, '▲', { owner: { id: 'route', kind: 'edge', from: 'elsewhere', to: 'card' }, kind: 'marker' }) }, 'passed'],
+    ['replaced by the marker of a route to another card', (document: TerminalDocument) => { frame(group)(document); document.put(3, 4, '▲', { owner: { id: 'route', kind: 'edge', from: 'elsewhere', to: 'other' }, kind: 'marker' }) }, 'failed'],
+    ['folded as a note', (document: TerminalDocument) => paintTerminalNote(document, box, ['n'], { id: 'note', kind: 'node' }, false), 'passed'],
+  ] as const)('a declared frame %s', (_, paint, status) => {
+    for (const [horizontal, vertical] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      const document = new TerminalDocument()
+      paint(document)
+      document.flip(horizontal, vertical)
+      const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OPEN')
+      expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)
+    }
+  })
+
+  test('a frame opening its producer declares stays open', () => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, box, group, false, false, (x, y) => y === 0 && x > 1 && x < 5)
+    document.flip(true, false)
+    expect(inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OPEN')).toEqual([])
+  })
+
   // A fragment frame drawn along a box's border merges into it, so the two
   // frames read as one. Sequence still lays a fragment over its participants'
   // box border; until it insets the frame, certification reports it. A

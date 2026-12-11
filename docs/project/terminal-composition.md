@@ -140,6 +140,16 @@ ER, Block, C4, Requirement, Swimlane) cross every container border only
 straight through. Certification reports any route or frame stroke that still
 runs along a container border it does not own (`TERMINAL_FRAME_OCCLUDED`); an
 edge's own junction on a frame is not such a run.
+Every rectangle frame a producer paints (a card, note, container or fragment
+frame from `paintTerminalFrame`, a class, ER or requirement compartment card,
+a flowchart node or subgraph frame) is declared with the border cells it leaves
+open by design, such as an omitted rectangle side or a sequence box's gaps
+behind foreground content. Chart plot frames are not declared.
+Certification checks each declared frame in the final cells: its corners join
+their two sides and its sides run unbroken, where a cell may carry more ports (a
+route's junction, a divider's tee) or be replaced by the frame's own title,
+tab, fold or shape-cue corner, or by the end marker of a route to it. Anything
+else is reported as `TERMINAL_FRAME_OPEN`.
 It reserves exact foreground text, note and card footprints before painting
 lifelines or activations. Intended background gaps are allocation decisions;
 foreign foreground text and route conflicts still reach ordinary admission.

@@ -975,6 +975,7 @@ export function paintClassLikeCard(
     y += bounds.height + 1
   })
   doc.scope(owner, () => doc.overlay(card, box.x, box.y))
+  doc.frame(owner, { x: box.x, y: box.y, width: card.width, height: card.height })
 }
 
 /** Report only authored style properties whose terminal realization is lossy. */
