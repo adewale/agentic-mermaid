@@ -37,7 +37,11 @@ actor's envelope to reach it. In a left-right flow a use case whose flank holds
 two ports and a marked end is kept no flatter than a 2.2:1 ellipse, so both
 ports meet it within the arrival angle; with three or more, placement centres
 the flank's ports 10px apart and the ellipse grows, mostly in height, until
-the band where arrivals meet it within that angle holds them all. A markdown string ("`…`") label, on a
+the band where arrivals meet it within that angle holds them all. In a
+top-down flow the top or bottom face is that flank turned on its side: a use
+case keeps its label's proportions while the face's band holds the ports
+placement spreads over it, and past that its ports are centred and it grows,
+mostly in width, the same way. A markdown string ("`…`") label, on a
 node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
 and the writer emits it back unchanged. System boundaries retain owned members.

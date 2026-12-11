@@ -173,6 +173,15 @@ Early --> Inside`)
     // labels in a left-right flow.
     for (const direction of ['LR', 'RL']) for (const label of ['Pay', 'Browse', 'Checkout order', 'Browse catalogue']) for (let count = 3; count <= 8; count++) for (let first = 0; first < kinds.length; first++) add(direction, label, count, first)
     for (const direction of ['LR', 'RL']) for (let count = 5; count <= 8; count++) for (let first = 0; first < kinds.length; first++) add(direction, 'Refund a very long order with many items', count, first)
+    // A crowded top or bottom face of a small use case in a top-down flow,
+    // also with departures and a transition back (a reduced counterexample:
+    // twelve arrivals put arrowheads 5.7px apart).
+    for (const direction of ['TD', 'BT']) for (const count of [8, 12, 16]) for (let first = 0; first < kinds.length; first++) add(direction, 'Pay', count, first)
+    for (const direction of ['TD', 'BT']) for (const count of [12, 16]) {
+      add(direction, 'Pay', count, 0)
+      const [name, text] = cases.pop()!
+      cases.push([`${name} with departures`, `${text}\nO0("Out 0")\nO1("Out 1")\nO2("Out 2")\nT --> O0\nT --> O1\nT --> O2\nO0 --> T`])
+    }
     // The documentation's storefront: an association and an include share
     // the short use case's flank inside a boundary.
     cases.push(['storefront', 'usecase-beta\ndirection LR\nactor Customer\nsystemBoundary Storefront\n  T("Browse catalogue")\n  Checkout("Checkout")\nend\nCustomer --> T\nCustomer --> Checkout\nCheckout ..> : include T'])

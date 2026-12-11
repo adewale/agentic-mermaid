@@ -421,6 +421,9 @@ read **Breaking changes** before upgrading.
   use case now meet its ellipse within 40° of square; a crowded use case grows
   taller to hold them. Two actors reaching one use case keep separate
   arrowheads.
+- Use case: in a top-down diagram, a small use case with many arrivals on
+  its top or bottom grows wider to hold them, so their arrowheads stay apart
+  and meet the ellipse within 40° of square.
 - Flowchart: arrows sharing a curved side (stadium, ellipse, cylinder) are
   spaced within the curve's square-on stretch when it holds them.
 - State: in left-to-right diagrams, two notes competing for one gap, or

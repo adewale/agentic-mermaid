@@ -20,7 +20,8 @@ import { actorEnvelopeSide, attachUsecaseActor, usecaseActorGlyph } from './acto
  * this ratio, so both seats meet it within the arrival angle, with 2° to
  * spare. Top and
  * bottom faces, which top-down flows use, hold arrivals better the flatter
- * the ellipse is, so those flows keep the label's own proportions. */
+ * the ellipse is, so those flows keep the label's own proportions until a
+ * face's band cannot hold its ports. */
 const FLANK_ASPECT = Math.tan((MAX_ARRIVAL_ANGLE - ARRIVAL_ANGLE_MARGIN) * Math.PI / 180) * Math.sqrt(8)
 
 /** The ports placement gives `id` on its busiest flank (in a left-right
@@ -82,13 +83,23 @@ export function layoutUsecaseDiagram(body: UsecaseBody, options: RenderOptions =
     } else if (node.shape === 'ellipse') {
       graph.nodes.get(node.id)!.shape = 'ellipse'
       const width = Math.max(80, block.width * 1.5 + style.nodePaddingX * 2), height = Math.max(48, block.height * 1.5 + style.nodePaddingY * 2)
-      if (body.direction !== 'LR' && body.direction !== 'RL') {
-        nodeSizes.set(node.id, { width, height })
-        continue
-      }
       // The padded label box stays inscribed: (hw/a)² + (hh/b)² = 1.
       const hw = block.width / 2 + style.nodePaddingX, hh = block.height / 2 + style.nodePaddingY
       const { ports, marked } = flankPorts(graph, node.id)
+      if (body.direction !== 'LR' && body.direction !== 'RL') {
+        // A top or bottom face is a flank turned on its side: while its band
+        // holds the ports placement spreads over it, the label's proportions
+        // stay; past that the ports are centred and the ellipse grows, mostly
+        // in width, until the band holds them at ELK_PORT_SPACING.
+        const need = (ports - 1) * ELK_PORT_SPACING + 1
+        if (!marked || ports <= 2 || width * flankBand(height / width) >= need) {
+          nodeSizes.set(node.id, { width, height })
+          continue
+        }
+        const turned = flankEllipse(hh, hw, height / width, { width: height, height: width }, ports)
+        nodeSizes.set(node.id, { width: turned.height, height: turned.width, centrePorts: true })
+        continue
+      }
       if (!marked || ports < 2) {
         nodeSizes.set(node.id, { width, height })
         continue
