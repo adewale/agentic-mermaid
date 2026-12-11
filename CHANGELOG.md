@@ -298,6 +298,10 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Terminal: a marker at the start of an edge now stands one cell outside its
+  node's border, exactly like the end marker (and on the face of an open text
+  or brace node); the border under it stays plain. Bidirectional, circle and
+  cross edges are symmetric.
 - Block `==>` links are drawn heavy in terminal output, and in the SVG at
   Flowchart's thick width (twice the line width; it was a fixed 3px).
 - Terminal Use Case actors are labelled with a `<<actor>>` keyword line and
@@ -392,6 +396,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Use case: in a left-right diagram, any number of arrivals on one side of a
+  use case now meet its ellipse within 40° of square; a crowded use case grows
+  taller to hold them. Two actors reaching one use case keep separate
+  arrowheads.
+- Flowchart: arrows sharing a curved side (stadium, ellipse, cylinder) are
+  spaced within the curve's square-on stretch when it holds them.
+- State: in left-to-right diagrams, two notes competing for one gap, or
+  sharing one side of a busy state, now both sit beside their own states where
+  there is room.
 - In the sketch looks, gitGraph branch lines, the timeline rail and
   sequence/ZenUML fragment dividers are now hand-drawn like the lines around
   them instead of staying ruler-straight; branch lines and rail runs still end
