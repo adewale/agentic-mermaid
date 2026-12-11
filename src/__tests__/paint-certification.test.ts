@@ -1293,6 +1293,20 @@ test.each(['solid', 'dashed'] as const)('a genuinely entering %s two-point polyl
   expect(proof.issues).toContainEqual(expect.objectContaining({ code: lineStyle === 'solid' ? 'CONNECTOR_CARD_CROSSING' : 'POTENTIAL_OCCLUSION', id: 'entering', by: 'C' }))
 })
 
+// A bend's reach is its join's: a right-angle miter reaches half the width
+// times sqrt(2) from the vertex, a bevel half the width, a 39 degree miter
+// three half-widths (within the default limit 4). The ends reach their cap.
+test.each([
+  ['a right-angle miter bend beside a card at its corner', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 50, y: 78 }], {}, { x: 52, y: 40, width: 10, height: 8 }, 'passed'],
+  ['a square-capped end beside a card', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 50, y: 78 }], { strokeLinecap: 'square' }, { x: 2, y: 40, width: 6.4, height: 20 }, 'passed'],
+  ['an acute miter bend whose tip reaches the card', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 26.67, y: 68.84 }], {}, { x: 52.5, y: 40, width: 10, height: 9.5 }, 'unverified'],
+  ['the same acute bend with a bevel join', [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 26.67, y: 68.84 }], { strokeLinejoin: 'bevel' }, { x: 52.5, y: 40, width: 10, height: 9.5 }, 'passed'],
+] as const)('a straight multi-segment shaft proves %s from its joins and caps', (_name, points, paint, rect, status) => {
+  const edge = marks.connector({ id: 'bent', role: 'edge', lineStyle: 'solid', geometry: { kind: 'polyline', points: [...points] }, paint: { stroke: '#111', strokeWidth: '2', ...paint }, endpoints: { from: 'A', to: 'B' } })
+  const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', ...rect }, paint: { fill: '#fff' } })
+  expect(certifyScenePaint(scene([edge, card])).status).toBe(status)
+})
+
 test('closed, bent and path connectors retain conservative painted bounds and card warnings', () => {
   const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', x: 40, y: 10, width: 10, height: 10 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } })
   // Width 1 and miter limit 4 retain a 2 px envelope. The quadratic's control

@@ -115,8 +115,36 @@ function segmentRectangleDistance(a: ScenePoint, b: ScenePoint, rect: Rectangle)
   return Math.min(toRectangle(a), toRectangle(b), ...boxCorners(rect).map(toSegment))
 }
 
+/** How far an open straight route's stroke reaches from each vertex: its
+ * cap at the two ends, and at a bend its join: a miter's tip lies half the
+ * width over the sine of half the bend's angle from the vertex while within
+ * the miter limit, else (and for round or bevel joins) half the width; never
+ * less than the cap, as a dash may end at the bend. A
+ * closed route, or a bend beside a zero-length segment, keeps the uniform
+ * `extent`, which is never exceeded. */
+function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width: number, stroke: DirectConnectorPaintSource['stroke'], extent: number): number[] {
+  const half = width / 2, cap = stroke.lineCap === 'square' ? half * Math.SQRT2 : half
+  const limit = Number(stroke.miterLimit ?? 4), join = stroke.lineJoin ?? 'miter'
+  return points.map((v, i) => {
+    if (closed || !(half > 0) || !(cap <= extent)) return extent
+    if (i === 0 || i === points.length - 1) return cap
+    const a = points[i - 1]!, b = points[i + 1]!, u = Math.hypot(a.x - v.x, a.y - v.y), w = Math.hypot(b.x - v.x, b.y - v.y)
+    if (!(u > 0) || !(w > 0)) return extent
+    // A dash may end at the bend, so its cap reaches as far as an end's.
+    if (join === 'round' || join === 'bevel') return cap
+    if (join !== 'miter' || !(limit >= 1)) return extent
+    // The miter ratio is 1 / sin(theta / 2) for the angle theta between the
+    // two segments at the vertex; sin(theta / 2) = sqrt((1 - cos theta) / 2).
+    const cosine = ((a.x - v.x) * (b.x - v.x) + (a.y - v.y) * (b.y - v.y)) / (u * w)
+    const sine = Math.sqrt(Math.max(0, (1 - cosine) / 2))
+    // Near the limit either outcome is possible, so the larger reach is kept.
+    if (sine > 0 && 1 / sine > limit * (1 + 1e-9)) return cap
+    return sine > 0 ? Math.min(extent, Math.max(cap, Math.min(half / sine, half * limit))) : extent
+  })
+}
+
 /** A straight stroke is contained by its half-width body and endpoint
- * neighborhoods bounded by the original cap/join extent. The latter retain
+ * neighborhoods bounded by the cap/join extent at each end. The latter retain
  * every possible miter; they need not inflate the distant body. An
  * orthogonal body is a rectangle; a slanted one is every point within half
  * the width of the segment, so it is apart from the surface when the segment
@@ -125,13 +153,14 @@ function segmentRectangleDistance(a: ScenePoint, b: ScenePoint, rect: Rectangle)
  * preserves these world-space widths without additional proof. */
 function separatedStraightStroke(
   line: readonly [ScenePoint, ScenePoint], surface: Rectangle,
-  stroke: DirectConnectorPaintSource['stroke'], width: number, extent: number,
+  stroke: DirectConnectorPaintSource['stroke'], width: number, extents: number | readonly [number, number],
   matrix: readonly number[], work: () => boolean,
 ): boolean {
+  const ends = typeof extents === 'number' ? [extents, extents] as const : extents
   if (!work() || !matrix.every(Number.isFinite) || matrix[0] !== 1 || matrix[1] !== 0 || matrix[2] !== 0 || matrix[3] !== 1
     || stroke.nonScaling || !['butt', 'round', 'square'].includes(stroke.lineCap ?? 'butt')
     || !['miter', 'round', 'bevel'].includes(stroke.lineJoin ?? 'miter') || !Number.isFinite(width) || width <= 0
-    || !Number.isFinite(extent) || extent < width / 2) return false
+    || !ends.every(extent => Number.isFinite(extent) && extent >= width / 2)) return false
   const [first, last] = line
   if (![first.x, first.y, last.x, last.y].every(Number.isFinite) || first.x === last.x && first.y === last.y) return false
   const half = width / 2
@@ -142,7 +171,8 @@ function separatedStraightStroke(
       Math.max(first.x, last.x) + half, Math.max(first.y, last.y) + half)
     if (!work() || ![body.x, body.y, body.right, body.bottom].every(Number.isFinite) || overlaps(body, surface)) return false
   }
-  for (const point of line) {
+  for (let index = 0; index < 2; index++) {
+    const point = line[index]!, extent = ends[index]!
     if (!work()) return false
     const end = rectangleFromEdges(point.x - extent, point.y - extent, point.x + extent, point.y + extent)
     if (![end.x, end.y, end.right, end.bottom].every(Number.isFinite) || overlaps(end, surface)) return false
@@ -1823,7 +1853,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
     const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
     if (extent === undefined) { unmeasuredPaint(primitive.id, 'Final connector stroke has no bounded cap/join extent'); continue }
-    const visit = (part: TypedPathSegment): boolean => {
+    const visit = (part: TypedPathSegment, ends: number | readonly [number, number] = extent): boolean => {
       if (!work()) return false
       const bounds = node.stroke.nonScaling
         ? expandSceneBounds(transformedBounds(part.bounds, transform)!, extent)
@@ -1842,7 +1872,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
           if ((!CARD_ROLES.has(surface.primitive.role) && !noteCore) || surface.primitive.owner.id === primitive.owner.id && surface.primitive.owner.role === primitive.owner.role || !overlaps(surface.bounds, bounds)) continue
           const relation = endpointRelation(node, surface.primitive.owner)
           if (relation === 'attached') continue
-          if (knownStroke && line && separatedStraightStroke(line, surface.bounds, node.stroke, width, extent, matrix, work)) continue
+          if (knownStroke && line && separatedStraightStroke(line, surface.bounds, node.stroke, width, ends, matrix, work)) continue
           if (knownStroke && cubic && separatedCubicStroke(cubic, surface, node.stroke, width, extent, matrix, work)) continue
           if (exactInk && relation === 'unrelated' && line && surface.interiors?.some(interior => work() && lineCrossesInterior(line, interior))) issue({ code: 'CONNECTOR_CARD_CROSSING', id: primitive.id, by: surface.primitive.id, message: `Final connector shaft crosses opaque artwork owned by unrelated ${noteCore ? 'note' : 'card'} ${surface.primitive.owner.id}` }, true)
           else potentialOcclusion(primitive.id, surface.primitive.id, noteCore ? 'Final connector envelope intersects unrelated filled note artwork; actual route/note crossing is unverified' : 'Final connector envelope intersects unrelated filled card artwork; actual route/card crossing is unverified')
@@ -1856,9 +1886,10 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       if (!visitTypedPathSegments(geometry.d, visit, work) && !exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
     } else {
       const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
+      const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent)
       for (let i = 1; i < points.length; i++) {
         const first = points[i - 1]!, last = points[i]!
-        if (!visit({ bounds: rectangleFromEdges(Math.min(first.x, last.x), Math.min(first.y, last.y), Math.max(first.x, last.x), Math.max(first.y, last.y)), line: [first, last] })) break
+        if (!visit({ bounds: rectangleFromEdges(Math.min(first.x, last.x), Math.min(first.y, last.y), Math.max(first.x, last.x), Math.max(first.y, last.y)), line: [first, last] }, [reach[i - 1]!, reach[i]!])) break
       }
     }
   }
