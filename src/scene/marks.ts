@@ -90,6 +90,7 @@ export function shape(fields: {
   conditionalPaint?: MarkPaint
   surfaceFragment?: boolean
   solidFill?: boolean
+  overlapGroup?: string
   channels?: SemanticChannels
   transform?: SceneTransform
   attributes?: MarkAttributes
@@ -117,6 +118,7 @@ export function shape(fields: {
     ...(fields.conditionalPaint ? { conditionalPaint: fields.conditionalPaint } : {}),
     ...(fields.surfaceFragment !== undefined ? { surfaceFragment: fields.surfaceFragment } : {}),
     ...(fields.solidFill ? { solidFill: true } : {}),
+    ...(fields.overlapGroup !== undefined ? { overlapGroup: fields.overlapGroup } : {}),
     ...(fields.channels ? { channels: fields.channels } : {}),
     ...(fields.transform ? { transform: fields.transform } : {}),
     ...(fields.attributes ? { attributes: fields.attributes } : {}),

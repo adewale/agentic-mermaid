@@ -157,6 +157,10 @@ export interface ShapeMark extends SceneNodeBase {
    *  so every look paints each filled piece solid in its own color; a look may
    *  still sketch the outline. */
   solidFill?: boolean
+  /** Cards drawn to overlap one another (a Venn diagram's sets and regions)
+   *  share this name: a later one's fill over an earlier one's ink is then
+   *  the drawing, not an occlusion. Paint certification reads it. */
+  overlapGroup?: string
 }
 
 export interface ScenePoint {

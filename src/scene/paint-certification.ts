@@ -1828,6 +1828,39 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       else potentialOcclusion(primitive.id, surface.primitive.id, 'Later filled artwork overlaps the occupied text band; its exact ink intersection is unverified')
     }
   }
+  // A later card with a solid fill hides whatever of an earlier card's ink
+  // lies under it. Cards of one owner, a card nested inside another card's
+  // owner, and cards of one declared overlap group are drawn so. One later
+  // card is enough to leave an earlier one unverified, so a card's search
+  // stops at its first.
+  const same = (a: SceneOwner, b: SceneOwner): boolean => a.id === b.id && a.role === b.role
+  for (const primitive of inspection.primitives) {
+    if (exhausted) break
+    const node = paintPrimitiveSource(primitive), bounds = primitive.bounds
+    if (node?.kind !== 'shape' || !CARD_ROLES.has(primitive.role) || primitive.coverage !== 'measured' || primitive.visibility === 'conditional' || !bounds) continue
+    const hides = (surface: Surface): boolean => {
+      const later = surface.primitive, cover = paintPrimitiveSource(later)
+      if (cover?.kind !== 'shape' || !CARD_ROLES.has(later.role) || later.order <= primitive.order || !overlaps(surface.bounds, bounds)
+        || same(later.owner, primitive.owner) || later.ancestors.some(owner => same(owner, primitive.owner)) || primitive.ancestors.some(owner => same(owner, later.owner))
+        || node.overlapGroup !== undefined && node.overlapGroup === cover.overlapGroup) return false
+      const pieces = cover.geometry.kind === 'compound' ? cover.geometry.children : [cover.geometry]
+      return pieces.some((piece, index) => (surface.partFilled ? surface.partFilled[index] : possibleShapeFill(piece, cover.paint))
+        && overlaps(surface.partBounds?.[index] ?? surface.bounds, bounds))
+    }
+    const first = (branch: Tree | undefined): Surface | undefined => {
+      if (exhausted || !work() || !branch || branch.lastOrder <= primitive.order || !overlaps(branch.bounds, bounds)) return undefined
+      if (!branch.leaves) return first(branch.left) ?? first(branch.right)
+      for (const surface of branch.leaves) {
+        if (!work()) return undefined
+        if (hides(surface)) return surface
+      }
+      return undefined
+    }
+    const cover = first(surfaces)
+    if (!cover) continue
+    if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; break }
+    potentialOcclusion(primitive.id, cover.primitive.id, `Later solid card artwork owned by ${cover.primitive.owner.id} overlaps this card's ink; its exact intersection is unverified`)
+  }
   const strokeAlpha = new Map<string, number | undefined>()
   for (const primitive of connectors) {
     if (!work()) break

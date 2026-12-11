@@ -25,6 +25,7 @@ export function lowerVennDrawing<T>(marks: DrawingFactory<T>, { positioned: char
         role: 'node',
         owner: { id: circle.id, role: 'node' },
         geometry: { kind: 'circle', cx: circle.x, cy: circle.y, r: circle.r },
+        overlapGroup: 'venn',
         paint: { fill: paint.fill ?? style.nodeFillColor ?? 'var(--_arrow)', fillOpacity: paint['fill-opacity'] ?? '0.16', stroke: paint.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: paint['stroke-width'] ?? String(style.nodeLineWidth) },
       }),
     )
@@ -41,6 +42,7 @@ export function lowerVennDrawing<T>(marks: DrawingFactory<T>, { positioned: char
           owner: { id: region.id, role: 'node' },
           role: 'node',
           geometry: { kind: 'path', d: region.path },
+          overlapGroup: 'venn',
           paint: { fill: paint.fill ?? 'none', fillOpacity: paint['fill-opacity'] ?? '0.22', stroke: paint.stroke ?? 'none', strokeWidth: paint['stroke-width'] ?? String(style.lineWidth) },
           channels: { category: region.id },
         }),

@@ -912,6 +912,9 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     if (value.solidFill !== undefined && typeof value.solidFill !== 'boolean') {
       add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.solidFill`, 'must be boolean')
     }
+    if (value.overlapGroup !== undefined && typeof value.overlapGroup !== 'string') {
+      add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.overlapGroup`, 'must be a string')
+    }
     validateGeometry(value.geometry, `${path}.geometry`, state.diagnostics, false, 0, state.budget, state.external)
     if (state.external && record(value.geometry) && (value.geometry.kind === 'path' || value.geometry.kind === 'compound')) {
       add(state.diagnostics, 'SCENE_BOUNDS', `${path}.geometry`, 'external shapes must use a directly bounded structured geometry')

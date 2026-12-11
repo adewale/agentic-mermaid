@@ -98,7 +98,7 @@ test.each(['wide-sibling-set', 'dense-union-gap'] as const)('sparse %s keeps ind
   const groups = Array.from({ length: count }, (_, index) => {
     const x = mode === 'wide-sibling-set' ? 20 + index * 100 : 20
     const text = (id: string, y: number) => marks.text({ id, role: 'label', text: 'Read', block, x, y, fontSize: 12, anchor: 'start', paint: { fill: '#111' } })
-    const cover = marks.shape({ id: `card:${index}`, role: 'node', geometry: { kind: 'rect', x: x - 10, y: mode === 'wide-sibling-set' ? 10 : 42, width: 80, height: mode === 'wide-sibling-set' ? 60 : 2 }, paint: { fill: '#fff' } })
+    const cover = marks.shape({ id: `card:${index}`, role: 'chrome', geometry: { kind: 'rect', x: x - 10, y: mode === 'wide-sibling-set' ? 10 : 42, width: 80, height: mode === 'wide-sibling-set' ? 60 : 2 }, paint: { fill: '#fff' } })
     return mode === 'wide-sibling-set' ? [cover, text(`text:${index}`, 30)] : [marks.group({ id: `group:${index}`, role: 'chrome', open: '<g>', close: '</g>', children: [text(`first:${index}`, 30), cover, text(`second:${index}`, 60)].map(node => ({ node, indent: 0 })) })]
   }).flat()
   const parts = mode === 'wide-sibling-set' ? [marks.group({ id: 'wide', role: 'chrome', open: '<g>', close: '</g>', children: groups.map(node => ({ node, indent: 0 })) })] : groups
@@ -949,7 +949,7 @@ test.each(['before', 'after'] as const)('separated artwork painted %s text retai
   const parts: SceneNode[] = [], count = 2048
   for (let i = 0; i < count; i++) {
     const y = Math.floor(i / 8) % 2 === 0 ? 100 : -100
-    parts.push(marks.shape({ id: `surface:${i}`, role: 'node', geometry: { kind: 'rect', x: 0, y, width: 1000, height: 10 }, paint: { fill: '#fff' } }))
+    parts.push(marks.shape({ id: `surface:${i}`, role: 'chrome', geometry: { kind: 'rect', x: 0, y, width: 1000, height: 10 }, paint: { fill: '#fff' } }))
   }
   const block = preparePixelText('X', { fontSize: 12, fontWeight: 400 })
   for (let i = 0; i < count; i++) parts.push(marks.text({ id: `text:${i}`, role: 'label', text: 'X', block, x: 500, y: 0, fontSize: 12, anchor: 'start', paint: { fill: '#111' } }))
@@ -1291,6 +1291,30 @@ test.each(['solid', 'dashed'] as const)('a genuinely entering %s two-point polyl
   const proof = certifyScenePaint(scene([edge, card]))
   expect(proof.status).toBe(lineStyle === 'solid' ? 'failed' : 'unverified')
   expect(proof.issues).toContainEqual(expect.objectContaining({ code: lineStyle === 'solid' ? 'CONNECTOR_CARD_CROSSING' : 'POTENTIAL_OCCLUSION', id: 'entering', by: 'C' }))
+})
+
+// A later solid card hides the earlier card's ink beneath it, unless the
+// producer drew them to overlap: one owner, or one declared overlap group.
+test.each([
+  ['a solid card over another', {}, {}, 'unverified'],
+  ['a translucent card over another', {}, { paint: { fill: '#fff', fillOpacity: '0.5', stroke: '#111' } }, 'passed'],
+  ['cards apart', {}, { geometry: { kind: 'rect', x: 60, y: 10, width: 30, height: 30 } }, 'passed'],
+  ['cards of one owner', { owner: { id: 'X', role: 'node' }, identity: false }, { owner: { id: 'X', role: 'node' }, identity: false }, 'passed'],
+  ['cards of one declared overlap group', { overlapGroup: 'sets' }, { overlapGroup: 'sets' }, 'passed'],
+  ['cards of different overlap groups', { overlapGroup: 'sets' }, { overlapGroup: 'other' }, 'unverified'],
+  ['an overlap group declared by one card only', { overlapGroup: 'sets' }, {}, 'unverified'],
+] as const)('card over card: %s', (_name, first, second, status) => {
+  const base = { role: 'node' as const, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } }
+  const a = marks.shape({ id: 'A', ...base, geometry: { kind: 'rect', x: 10, y: 10, width: 40, height: 30 }, ...first } as Parameters<typeof marks.shape>[0])
+  const b = marks.shape({ id: 'B', ...base, geometry: { kind: 'rect', x: 30, y: 20, width: 40, height: 30 }, ...second } as Parameters<typeof marks.shape>[0])
+  const proof = certifyScenePaint(scene([a, b]))
+  expect(proof.status).toBe(status)
+  if (status === 'unverified') expect(proof.issues).toEqual([expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'A', by: 'B' })])
+})
+
+test('a Venn diagram with solid authored fills declares its sets and regions overlap', () => {
+  const issues = renderMermaidSVGWithReceipt('venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00, fill-opacity:1', { layoutSafety: 'report' }).receipt.layoutCertification?.issues ?? []
+  expect(issues.filter(issue => 'id' in issue && String(issue.id).startsWith('circle:'))).toEqual([])
 })
 
 // A bend's reach is its join's: a right-angle miter reaches half the width

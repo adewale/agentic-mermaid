@@ -55,7 +55,7 @@ export type ScenePaintGeometryInspection = Omit<ScenePaintInspection, 'primitive
 const sources = new WeakMap<ScenePaintGeometry, Exclude<SceneNode, { kind: 'group' }>>()
 /** Only fields consumed by final paint certification, never a retained Scene tree. */
 export type DirectConnectorPaintSource = Pick<ConnectorMark, 'kind' | 'lineStyle' | 'endpoints' | 'route' | 'stroke' | 'markers' | 'transform'>
-export type DirectPaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform'>
+export type DirectPaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform' | 'overlapGroup'>
   | DirectConnectorPaintSource | Pick<TextMark, 'kind' | 'paint'> | { readonly kind: 'document' }
 const directSources = new WeakMap<ScenePaintGeometry, DirectPaintSource>()
 export function paintPrimitiveSource(primitive: ScenePaintGeometry): DirectPaintSource | undefined {
@@ -204,7 +204,7 @@ export function inspectDirectPaintGeometry(header: PaintInspectionHeader, entrie
 
 function directPaintSource(node: Exclude<SceneNode, { kind: 'group' }>): DirectPaintSource {
   switch (node.kind) {
-    case 'shape': return Object.freeze({ kind: node.kind, geometry: node.geometry, paint: node.paint, ...(node.childPaints ? { childPaints: node.childPaints } : {}), ...(node.transform ? { transform: node.transform } : {}) })
+    case 'shape': return Object.freeze({ kind: node.kind, geometry: node.geometry, paint: node.paint, ...(node.childPaints ? { childPaints: node.childPaints } : {}), ...(node.transform ? { transform: node.transform } : {}), ...(node.overlapGroup !== undefined ? { overlapGroup: node.overlapGroup } : {}) })
     case 'connector': return Object.freeze({ kind: node.kind, lineStyle: node.lineStyle, endpoints: node.endpoints, route: node.route, stroke: node.stroke, markers: node.markers, ...(node.transform ? { transform: node.transform } : {}) })
     case 'text': return Object.freeze({ kind: node.kind, paint: node.paint })
     case 'document': return Object.freeze({ kind: node.kind })
