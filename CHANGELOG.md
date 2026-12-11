@@ -298,6 +298,10 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Terminal (Unicode): in Flowchart, State, Use Case and Event Modeling, an
+  edge end without a marker now joins its node's border with a junction at the
+  target as well as at the source (`│ A ├─────┤ B │`); ends with markers keep
+  a plain border, and ASCII output is unchanged.
 - Terminal: a marker at the start of an edge now stands one cell outside its
   node's border, exactly like the end marker (and on the face of an open text
   or brace node); the border under it stays plain. Bidirectional, circle and
