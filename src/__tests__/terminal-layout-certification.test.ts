@@ -266,6 +266,8 @@ describe('final terminal cell certification', () => {
     ['an unrelated card', { id: 'note', kind: 'node' }, ['card'], 'TERMINAL_FRAME_OCCLUDED'],
     ['a member card', { id: 'note', kind: 'node', parent: { id: 'outer', kind: 'group' } }, ['card', 'note'], 'TERMINAL_FRAME_OCCLUDED'],
     ['a route', { id: 'note', kind: 'edge' }, ['card'], undefined],
+    // A note crossing the border of the container that holds its target sits with that target.
+    ['a note on a member', { id: 'note', kind: 'node', annotationTarget: { id: 'card', kind: 'node' } }, ['card'], undefined],
   ] as const)('a container border painted over by %s', (_, painter, members, code) => {
     const document = new TerminalDocument()
     paintTerminalFrame(document, { x: 0, y: 0, width: 20, height: 8 }, { id: 'outer', kind: 'group', members: [...members] }, false)
@@ -295,6 +297,25 @@ describe('final terminal cell certification', () => {
     paintTerminalFrame(document, { x: 4, y: 4, width: 5, height: 3 }, { id: 'card', kind: 'node', ...(parent ? { parent } : {}), ...(annotates ? { annotationTarget: { id: annotates, kind: 'node' as const } } : {}) }, false, true)
     const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_INTRUDED')
     expect(issues.map(issue => [issue.elementId, issue.message.match(/container (\w+)/)?.[1]])).toEqual(intruded.map(frame => ['card', frame]))
+  })
+
+  // A sequence box holds its participants and the notes on them; a note over
+  // participants on both sides of its border crosses it.
+  test.each([
+    ['a note over both members', 'Note over A,B: shared note', true],
+    ['a wide note over the first member', 'Note over A: a note wider than its participant', true],
+    ['a note left of the first member', 'Note left of A: left note', true],
+    ['a note right of the last member', 'Note right of B: right of b', true],
+    ['a note across the border', 'Note over B,C: crosses box', false],
+  ] as const)('a sequence box certifies %s', (_, note, inside) => {
+    for (const useAscii of [false, true]) {
+      const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nbox Team\nparticipant A\nparticipant B\nend\nparticipant C\nA->>B: a longer message\n${note}`, { useAscii, colorMode: 'none' })
+      expect(result.receipt.layoutCertification, result.text).toMatchObject({ status: 'passed', issues: [] })
+      const regions = terminalDocumentOf(result)!.regions()
+      const box = regions.find(region => region.kind === 'group')!, card = regions.find(region => region.kind === 'node' && region.projectedText?.includes(note.split(': ')[1]!))!
+      const within = card.canvasColStart > box.canvasColStart && card.canvasColEnd < box.canvasColEnd
+      expect(within, result.text).toBe(inside)
+    }
   })
 
   test.each(['node', 'cluster'] as const)('annotation targets resolve by identity without implying %s containment', kind => {

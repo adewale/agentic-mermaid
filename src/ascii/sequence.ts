@@ -205,6 +205,46 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   if (maxDepth) leftMargin += maxDepth * 4
   const llX = [leftMargin]
   for (let index = 1; index < diagram.actors.length; index++) llX[index] = llX[index - 1]! + Math.max(halfBox[index - 1]! + halfBox[index]! + (diagram.actors[index - 1]!.box !== diagram.actors[index]!.box ? 4 : 2), gaps[index - 1]! + 2, 10)
+  // Where a note sits, from its participants' lifelines.
+  const noteSpan = (index: number): { x: number; width: number } => {
+    const note = diagram.notes[index]!
+    const first = llX[actorIndex.get(note.actorIds[0]!) ?? 0]!, last = llX[actorIndex.get(note.actorIds.at(-1)!) ?? 0]!
+    // An over-note's addressed lifelines are part of its geometry, even when
+    // the caption is short. Centering a text-sized box between them loses its
+    // visible owners; include both endpoints and all intervening lifelines.
+    const width = Math.max(Math.max(0, ...noteLines[index]!.map(visualWidth)) + 4, note.position === 'over' ? Math.abs(last - first) + 3 : 0)
+    // Cell-box centers use (width - 1) / 2; width / 2 loses the right
+    // interior margin when the addressed lifelines have odd separation.
+    const x = note.position === 'left' ? first - width - 1 : note.position === 'right' ? first + 2 : Math.floor((first + last - width + 1) / 2)
+    return { x, width }
+  }
+  // A box holds its participants and the notes that annotate only them: its
+  // frame runs one cell outside the widest of those. Where that frame would
+  // reach what stands beside the box, the participants after it move over,
+  // so a member's note never crosses its box's border.
+  const boxMembers = (diagram.boxes ?? []).map((_, index) => diagram.actors.flatMap((actor, ai) => actor.box === index ? [ai] : []))
+  const boxNotes = boxMembers.map((members, index) => diagram.notes.flatMap((note, ni) => note.actorIds.length && note.actorIds.every(id => diagram.actors[actorIndex.get(id) ?? -1]?.box === index) && members.length ? [ni] : []))
+  const boxExtent = (index: number): { x: number; right: number } => {
+    const members = boxMembers[index]!, spans = boxNotes[index]!.map(noteSpan)
+    return {
+      x: Math.min(...members.map(ai => llX[ai]! - halfBox[ai]! - 1), ...spans.map(span => span.x - 2)),
+      right: Math.max(...members.map(ai => llX[ai]! + halfBox[ai]! + 1), ...spans.map(span => span.x + span.width + 1)),
+    }
+  }
+  const shiftFrom = (actor: number, by: number) => { for (let ai = actor; ai < llX.length; ai++) llX[ai] = llX[ai]! + by }
+  boxMembers.forEach((members, index) => {
+    if (!members.length || !boxNotes[index]!.length) return
+    const first = Math.min(...members), last = Math.max(...members)
+    // Room on the left: the frame stays at column 0 or later, one blank cell
+    // clear of the participant before it and of that participant's box.
+    const before = first === 0 ? -2 : Math.max(llX[first - 1]! + halfBox[first - 1]!, ...boxMembers.flatMap((other, oi) => other.includes(first - 1) ? [boxExtent(oi).right] : []))
+    const left = before + 2 - boxExtent(index).x
+    if (left > 0) shiftFrom(first, left)
+    if (last + 1 >= llX.length) return
+    const after = Math.min(llX[last + 1]! - halfBox[last + 1]! - (diagram.actors[last + 1]!.box === undefined ? 0 : 1), ...diagram.notes.flatMap((note, ni) => note.position === 'left' && actorIndex.get(note.actorIds[0]!) === last + 1 ? [noteSpan(ni).x] : []))
+    const right = boxExtent(index).right + 2 - after
+    if (right > 0) shiftFrom(last + 1, right)
+  })
   // Where a message's arrow runs: from the sender's lifeline to the
   // receiver's, or to the side of the card it creates (a self-message that
   // creates its participant leaves from that side, `loopX`), its label
@@ -233,15 +273,8 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     const { x, right } = messageGeometry(index)
     return { x, width: right - x + 1 }
   })
-  const noteSpans = diagram.notes.map((note, index) => {
-    const first = llX[actorIndex.get(note.actorIds[0]!) ?? 0]!, last = llX[actorIndex.get(note.actorIds.at(-1)!) ?? 0]!
-    // An over-note's addressed lifelines are part of its geometry, even when
-    // the caption is short. Centering a text-sized box between them loses its
-    // visible owners; include both endpoints and all intervening lifelines.
-    const width = Math.max(Math.max(0, ...noteLines[index]!.map(visualWidth)) + 4, note.position === 'over' ? Math.abs(last - first) + 3 : 0)
-    // Cell-box centers use (width - 1) / 2; width / 2 loses the right
-    // interior margin when the addressed lifelines have odd separation.
-    const x = note.position === 'left' ? first - width - 1 : note.position === 'right' ? first + 2 : Math.floor((first + last - width + 1) / 2)
+  const noteSpans = diagram.notes.map((_, index) => {
+    const { x, width } = noteSpan(index)
     return { x: Math.max(0, x), width }
   })
   const frameSpans = new Map<number, { x: number; width: number }>()
@@ -444,10 +477,9 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
   }
   const footerY = cursor + 1
   const participantGroups = (diagram.boxes ?? []).flatMap((box, index) => {
-    const indices = diagram.actors.flatMap((actor, ai) => actor.box === index ? [ai] : [])
+    const indices = boxMembers[index]!
     if (!indices.length) return []
-    const x = Math.max(0, Math.min(...indices.map(ai => llX[ai]! - halfBox[ai]!)) - 1)
-    const right = Math.max(...indices.map(ai => llX[ai]! + halfBox[ai]!)) + 1
+    const extent = boxExtent(index), x = Math.max(0, extent.x), right = extent.right
     return [{ index, x, width: Math.max(right - x + 1, ...boxHeaders[index]!.map(line => visualWidth(line) + 2)), lines: boxHeaders[index]!, members: indices.map(ai => diagram.actors[ai]!.id) }]
   })
   const totalW = Math.max(...participantGroups.map(group => group.x + group.width),llX.at(-1)! + (halfBox.at(-1) ?? 0) + 2, ...messages.map(item => item.x + item.width + 2), ...notes.map(item => item.x + item.width + 1), ...closedFrames.map(item => item.x + item.width))
@@ -594,7 +626,16 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     })
   }
   for (const positioned of notes) {
-    const element = owner(diagram.notes[positioned.index]!.id ?? generated(`note:${positioned.index}`), 'node', positioned.parentId === undefined ? undefined : { id: positioned.parentId, kind: 'compartment' })
+    const note = diagram.notes[positioned.index]!
+    // A note annotates the participants it spans and sits with them, inside
+    // their box. A note over participants in different boxes spans past
+    // either box, so its first participant is target enough.
+    const target = note.actorIds[0]
+    const element = doc.element({
+      id: note.id ?? generated(`note:${positioned.index}`), kind: 'node',
+      ...(positioned.parentId === undefined ? {} : { parent: { id: positioned.parentId, kind: 'compartment' as const } }),
+      ...(target === undefined ? {} : { annotationTarget: { id: target, kind: 'node' as const } }),
+    })
     paintTerminalNote(doc, positioned, positioned.lines, element, ascii)
   }
   if (diagram.title) {

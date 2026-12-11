@@ -117,6 +117,12 @@ are published; a refused attachment leaves its note visible with a diagnostic.
 Batch cell and endpoint extents validate before mutation. Marker definitions
 are immutable snapshots at both route allocation and drawing import.
 Sequence lays out lexical fragment boundaries, notes and messages in order.
+A participant box holds its participants and the notes that annotate only
+them, one blank cell inside its frame; where that frame would reach what stands
+beside the box, the participants after it move over. A note names its first
+participant as its annotation target, so certification accepts it inside the
+box that holds that participant and across that box's border when its other
+participants stand outside.
 It reserves exact foreground text, note and card footprints before painting
 lifelines or activations. Intended background gaps are allocation decisions;
 foreign foreground text and route conflicts still reach ordinary admission.

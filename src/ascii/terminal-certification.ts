@@ -247,24 +247,9 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         if (['group', 'cluster', 'subgraph'].includes(owner.kind ?? '')) containers.push([owner, bounds])
         else if ((owner.kind ?? 'node') === 'node' || owner.kind === 'compartment') cards.push([owner, bounds])
       }
-      // A container's border shows where it ends. A card painted over that
-      // border hides it, whichever container the card belongs to; routes may
-      // cross it and labels may sit on it.
-      for (const [container, frame] of containers) {
-        const key = keyOf(container)
-        const border = (x: number, y: number) => {
-          visit()
-          const cell = document.cell(x, y)
-          if (!cell || (cell.kind !== 'text' && !cell.glyph.trim()) || cell.owners.some(owner => keyOf(owner) === key)) return
-          const card = cell.owners.find(owner => (owner.kind ?? 'node') === 'node' || owner.kind === 'compartment')
-          if (card) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A card is painted over another owner\'s container border.', card.id, x, y)
-        }
-        for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y); if (frame.height > 1) border(x, frame.y + frame.height - 1) }
-        for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y); if (frame.width > 1) border(frame.x + frame.width - 1, y) }
-      }
       // A container's interior shows what belongs to it. A card drawn wholly
       // inside a container that is not one of its declared ancestors reads as
-      // that container's member without touching the border checked above.
+      // that container's member without touching the border checked below.
       // A note sits with what it annotates, so it may share its target's
       // containers.
       const isAncestor = (card: TerminalOwner, container: string): boolean => {
@@ -278,6 +263,25 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           }
         }
         return false
+      }
+      // Whether a container holds what a card annotates (not the card's own parents).
+      const annotates = (card: TerminalOwner, container: string): boolean => isAncestor({ id: card.id, kind: card.kind, ...(card.annotationTarget ? { annotationTarget: card.annotationTarget } : {}) }, container)
+      // A container's border shows where it ends. A card painted over that
+      // border hides it, whichever container the card belongs to; routes may
+      // cross it and labels may sit on it.
+      for (const [container, frame] of containers) {
+        const key = keyOf(container)
+        const border = (x: number, y: number) => {
+          visit()
+          const cell = document.cell(x, y)
+          if (!cell || (cell.kind !== 'text' && !cell.glyph.trim()) || cell.owners.some(owner => keyOf(owner) === key)) return
+          const card = cell.owners.find(owner => (owner.kind ?? 'node') === 'node' || owner.kind === 'compartment')
+          // A note whose target the container holds sits with that target;
+          // where its other targets lie outside, it crosses the border.
+          if (card && !(card.annotationTarget && annotates(card, key))) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A card is painted over another owner\'s container border.', card.id, x, y)
+        }
+        for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y); if (frame.height > 1) border(x, frame.y + frame.height - 1) }
+        for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y); if (frame.width > 1) border(frame.x + frame.width - 1, y) }
       }
       for (const [card, box] of cards) {
         for (const [container, frame] of containers) {

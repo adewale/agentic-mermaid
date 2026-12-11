@@ -411,6 +411,9 @@ read **Breaking changes** before upgrading.
   line, keeps at least one line cell between its markers at every padding
   (`│ B │◯╌◯│ C │`), so its line style still shows; tight paddings had drawn
   the two markers touching.
+- Terminal: a Sequence `box` widens to hold the notes on its participants,
+  so a note no longer sits on the box's border, and a note over participants
+  inside a box (or across its border) no longer fails layout certification.
 - Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
   on the painted outline instead of standing up to 2px short; an edge end's
   crossing with an ellipse or curve is solved exactly from the painted path.
