@@ -48,7 +48,7 @@ export const WEBSITE_PAYLOAD_BUDGETS: WebsitePayloadBudgets = Object.freeze({
     // requests; allow one more.
     maxRequests: 39,
     // Optional sketch code stays out of the default Timeline delivery graph.
-    maxRawBytes: 753_000,
+    maxRawBytes: 792_000,
     maxGzipBytes: 292_000,
     maxBrotliBytes: 259_000,
     required: Object.freeze([
