@@ -304,7 +304,8 @@ read **Breaking changes** before upgrading.
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its
   node's border with a junction at the source and the target alike
-  (`│ A ├─────┤ B │`). Ends with markers keep a plain border, a dashed border
+  (`│ A ├─────┤ B │`), and a subgraph frame joins at either end. Ends with
+  markers keep a plain border, a dashed border
   takes the solid tee, a port on a class or requirement divider row becomes
   `┼`, and ASCII output is unchanged.
 - Terminal: a marker at the start of an edge now stands one cell outside its

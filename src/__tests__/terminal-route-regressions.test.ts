@@ -453,6 +453,9 @@ test.each([
   ['Use Case', 'usecase-beta\ndirection LR\nactor C\nC --- Login', ['├', '┤'], ['|', '|']],
   ['Event Modeling', 'eventmodeling\ntf 01 ui Screen\ntf 02 cmd Submit', ['├', '│'], ['|', '|']],
   ['Agentflow', 'agentflow-beta LR\na[A] --- b[B]', ['├', '┤'], ['|', '|']],
+  // A container frame is a drawn border at either end.
+  ['Flowchart subgraph frames', 'flowchart TD\nsubgraph S1 [Group one]\na\nend\nsubgraph S2 [Group two]\nb\nend\nS1 --- S2', ['┬', '┴'], ['-', '-']],
+  ['Flowchart subgraph frames LR', 'flowchart LR\nsubgraph S1 [Group one]\na\nend\nsubgraph S2 [Group two]\nb\nend\nS1 --- S2', ['├', '┤'], ['|', '|']],
   ['Swimlane', 'swimlane-beta LR\nsubgraph a[Lane A]\n  x[X]\nend\nsubgraph b[Lane B]\n  y[Y]\nend\nx --- y', ['┬', '┴'], ['-', '-']],
   ['Class', 'classDiagram\n  A -- B', ['┬', '┴'], ['-', '-']],
   ['ER', 'erDiagram\n  A ||--o{ B : has', ['│', '│'], ['|', '|']],

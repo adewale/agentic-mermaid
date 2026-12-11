@@ -84,8 +84,10 @@ Every family that routes an edge to a box follows one junction rule, owned by
 edge end with no marker that lands on a border its node draws turns that border
 cell into the junction facing the edge, at source and target alike. A marked end
 keeps its marker `markerOffset` cells off the face and leaves the border
-untouched. A face the node does not draw (a text shape, an open side) keeps the
-route's plain line, and ASCII draws no junction. The junction is the union of
+untouched. A container frame is a drawn border too: an unmarked end that
+leaves or reaches a subgraph frame joins it, but never over a title. A face the
+node does not draw (a text shape, an open side) keeps the route's plain line,
+and ASCII draws no junction. The junction is the union of
 the border's ports and the edge's, so stroke lowering picks its form: a double
 border keeps a double tee, a dashed or dotted border takes the solid tee as every
 corner and junction of a broken line does, and a port on a compartment divider

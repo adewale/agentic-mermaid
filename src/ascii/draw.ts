@@ -504,7 +504,7 @@ export function drawArrow(
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
     const start = drawFaceJunction(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
     const targetGroup = edge.attachToSubgraph || edge.toSubgraph
-    if (!targetGroup && edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), start)
+    if (targetGroup || (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end')) drawFaceJunction(graph, edge.endDir, poly.at(-1)!, targetGroup ? undefined : edge.to, edge.style, markedOutside(graph, edge, 'end'), start)
     const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, targetGroup ? lines.at(-1)! : endMarkerLine(graph, edge, lines.at(-1)!, poly.at(-1)!), directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
     const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [markerCell(poly[0]!, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
@@ -677,7 +677,8 @@ function drawContainerEdge(
   }
 
   const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? copyCanvas(graph.canvas) : drawFaceJunction(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
-  if (!targetGroup && edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
+  if (targetGroup) drawFaceJunction(graph, face(targetGroup, poly.at(-1)!, edge.endDir), poly.at(-1)!, undefined, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
+  else if (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
   return [pathCanvas, sourceJunction, arrowHeadEndCanvas, arrowHeadStartCanvas, cornersCanvas]
 }
 
@@ -926,6 +927,10 @@ function drawFaceJunction(
   const outgoing = directionMask(faceDir)
   // An invisible link draws nothing at either kind of face.
   if (!outgoing || style === 'invisible' || marked || (node && drawOpenFaceStart(graph, canvas, faceDir, facePoint, node, style)) || graph.config.useAscii) return canvas
+  // A container frame joins only where it draws a border across the face,
+  // never over its title.
+  const frameCell = node ? undefined : graph.canvas.cell(facePoint.x, facePoint.y), across = (outgoing & 5) ? 10 : 5
+  if (!node && (frameCell?.kind !== 'stroke' || !frameCell.stroke || (frameCell.stroke.mask & across) !== across)) return canvas
 
   // A stack's doubled right side stays double where the edge leaves it.
   const doubled = outgoing === 2 && node !== undefined && terminalShapeCue(node.shape, node.semanticShape).stacked
