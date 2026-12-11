@@ -75,7 +75,11 @@ function completeComposition(source: string, useAscii: boolean, labels: Record<s
       expect(cell.kind).toBe('marker'); expect(cell.glyph).toBe(glyph); expect(cell.width).toBe(1)
       expect(cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)).toBe(true)
     }
-    const exit = `${start.x + sx},${start.y + sy}`
+    // An arrowhead is never a transit cell: the walk starts beyond a start
+    // arrowhead exactly as it ends beyond an end arrowhead.
+    const startArrow = start.markers?.some(marker => marker.shape === 'arrow')
+    const startOffset = (start.markerOffset ?? 0) + (startArrow ? 1 : 0)
+    const exit = `${start.x + sx * Math.max(1, startOffset)},${start.y + sy * Math.max(1, startOffset)}`
     const markerX = end.x + tx * (end.markerOffset ?? 1), markerY = end.y + ty * (end.markerOffset ?? 1)
     const arrow = end.markers?.some(marker => marker.shape === 'arrow')
     const tip = `${markerX + (arrow ? tx : 0)},${markerY + (arrow ? ty : 0)}`

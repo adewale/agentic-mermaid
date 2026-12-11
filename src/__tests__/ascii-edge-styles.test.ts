@@ -43,7 +43,7 @@ describe('ASCII edge styles', () => {
 
     it('keeps bidirectional endpoint markers on the connector row in direction order', () => {
       const row = rowContaining(renderMermaidASCII('graph LR\n  A o--x B'), 'A', 'B')
-      expect(row).toContain('◯────✕')
+      expect(row).toContain('│◯───✕│')
       expect(row.indexOf('◯')).toBeLessThan(row.indexOf('✕'))
     })
 

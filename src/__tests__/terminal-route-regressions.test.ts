@@ -384,6 +384,32 @@ test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['text', 'br
   expect(distance(`B@{ shape: ${shape}, label: "Zq" }`)).toBe(distance('B[Zq]') - 1)
 })
 
+test.each((['LR', 'RL', 'TB', 'BT'] as const).flatMap(direction => (['<-->', 'o--o', 'x--x'] as const).flatMap(link => [false, true].map(useAscii => [direction, link, useAscii] as const))))('start and end markers stand at the same distance from their nodes (%s, %s, ASCII=%p)', (direction, link, useAscii) => {
+  const [dx, dy] = ({ LR: [1, 0], RL: [-1, 0], TB: [0, 1], BT: [0, -1] } as const)[direction]
+  const arrows = useAscii ? { LR: '<>', RL: '><', TB: '^v', BT: 'v^' }[direction] : { LR: '◄►', RL: '►◄', TB: '▲▼', BT: '▼▲' }[direction]
+  const glyphs = link === '<-->' ? [...arrows] : link === 'o--o' ? Array(2).fill(useAscii ? 'o' : '◯') : Array(2).fill(useAscii ? 'x' : '✕')
+  // A framed face and an open face (a text block draws no border).
+  for (const node of ['[Zq]', '@{ shape: text, label: "Zq" }']) {
+    const lines = renderMermaidASCII(`flowchart ${direction}\n  A${node} ${link} B${node}`, { useAscii, colorMode: 'none' }).split('\n')
+    const at = (x: number, y: number): string => [...(lines[y] ?? '')][x] ?? ' '
+    // Cells strictly between a marker and the label of the node it faces:
+    // the start marker (first along the flow) faces A, the end marker faces B.
+    const markers: Array<[number, number]> = []
+    lines.forEach((line, y) => [...line].forEach((glyph, x) => { if (glyphs.includes(glyph)) markers.push([x, y]) }))
+    expect(markers, lines.join('\n')).toHaveLength(2)
+    markers.sort((a, b) => (a[0] - b[0]) * dx + (a[1] - b[1]) * dy)
+    const gaps = markers.map(([x, y], end) => {
+      expect(at(x, y), lines.join('\n')).toBe(glyphs[end])
+      const sign = end === 0 ? -1 : 1
+      let step = 1
+      while (step < 12 && !/[Zq]/.test(at(x + sign * dx * step, y + sign * dy * step))) step++
+      expect(step, lines.join('\n')).toBeLessThan(12)
+      return step - 1
+    })
+    expect(gaps[0], lines.join('\n')).toBe(gaps[1])
+  }
+})
+
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)

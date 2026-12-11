@@ -232,8 +232,9 @@ for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const useAscii of [false,
         const expectedRelationship = relationships.find(([from, to, text]) => edge.from === from && edge.to === to && edge.projectedText === text)!
         const shape = expectedRelationship[3]
         if (shape) for (const port of edge.ports!) {
-          const dx = port.end === 'end' ? port.side === 'L' ? -1 : port.side === 'R' ? 1 : 0 : 0
-          const dy = port.end === 'end' ? port.side === 'T' ? -1 : port.side === 'B' ? 1 : 0 : 0
+          // Both ends keep their marker one cell outside the frame face.
+          const dx = port.side === 'L' ? -1 : port.side === 'R' ? 1 : 0
+          const dy = port.side === 'T' ? -1 : port.side === 'B' ? 1 : 0
           const marker = document.cell(port.x + dx, port.y + dy)!
           expect(marker?.kind).toBe('marker')
           expect(marker?.glyph).toBe(shape === 'circle' ? useAscii ? 'o' : '◯' : useAscii ? 'x' : '✕')

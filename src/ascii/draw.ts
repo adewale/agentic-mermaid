@@ -502,10 +502,10 @@ export function drawArrow(
     if (poly.length < 2) return Array.from({ length: 5 }, () => copyCanvas(graph.canvas)) as [Canvas, Canvas, Canvas, Canvas, Canvas]
     recordGraphPorts(graph, edge, poly[0]!, poly.at(-1)!)
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
-    const start = drawBoxStart(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style)
+    const start = drawBoxStart(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style, startMarkedOutside(graph, edge))
     const targetGroup = edge.attachToSubgraph || edge.toSubgraph
     const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, targetGroup ? lines.at(-1)! : endMarkerLine(graph, edge, lines.at(-1)!, poly.at(-1)!), directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
-    const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [poly[0]!], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
+    const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [markerCell(poly[0]!, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
   }
   if (!edge.path.length) {
@@ -544,7 +544,7 @@ export function drawArrow(
   const isStatePseudo = edge.from.shape === 'state-start' || edge.from.shape === 'state-end'
   const boxStartCanvas = isStatePseudo
     ? copyCanvas(graph.canvas)
-    : drawBoxStart(graph, edge.startDir, startPoint, edge.from, edge.style)
+    : drawBoxStart(graph, edge.startDir, startPoint, edge.from, edge.style, startMarkedOutside(graph, edge))
 
   // Draw end marker only if hasArrowEnd is true (default behavior)
   let arrowHeadEndCanvas: Canvas
@@ -561,7 +561,10 @@ export function drawArrow(
 
   // Allocated ports, not a possibly one-cell first segment, own start attachment.
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
-  if (edge.hasArrowStart) arrowHeadStartCanvas.marker(startPoint.x, startPoint.y, terminalEdgeMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
+  if (edge.hasArrowStart) {
+    const cell = markerCell(startPoint, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))
+    arrowHeadStartCanvas.marker(cell.x, cell.y, terminalEdgeMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
+  }
 
   const cornersCanvas = rerouted ? drawDrawingCorners(graph, feasiblePath) : drawCorners(graph, edge.path)
 
@@ -658,7 +661,7 @@ function drawContainerEdge(
     } else {
       // Terminal is a real node — draw the arrowhead one cell before its border
       // (matching standard edges, which use offsetTo=-1).
-      const tip = endMarkerOffset(graph, edge.to, edge.endDir) === 0 ? last : stepBack(last, arrowDir)
+      const tip = edgeMarkerOffset(graph, edge, 'end') === 0 ? last : stepBack(last, arrowDir)
       arrowHeadEndCanvas.marker(tip.x, tip.y, terminalEdgeMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     }
   }
@@ -666,13 +669,12 @@ function drawContainerEdge(
   // Marker at the START of the edge (container exit, or reversed real source).
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
   if (edge.hasArrowStart && poly.length >= 2) {
-    const first = poly[0]!
-    const second = poly[1]!
-    const startDir = determineDirection(second, first)
+    const first = markerCell(poly[0]!, sourceFace, edgeMarkerOffset(graph, edge, 'start'))
+    const startDir = determineDirection(poly[1]!, poly[0]!)
     arrowHeadStartCanvas.marker(first.x, first.y, terminalEdgeMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
   }
 
-  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style)
+  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style, startMarkedOutside(graph, edge))
   return [pathCanvas, sourceJunction, arrowHeadEndCanvas, arrowHeadStartCanvas, cornersCanvas]
 }
 
@@ -882,11 +884,13 @@ function drawBoxStart(
   startPoint: DrawingCoord,
   source?: AsciiNode,
   style: AsciiEdgeStyle = 'solid',
+  markedOutside = false,
 ): Canvas {
   const canvas = copyCanvas(graph.canvas)
   const outgoing = directionMask(startDir)
-  // An invisible link draws nothing at either kind of face.
-  if (!outgoing || style === 'invisible' || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
+  // An invisible link draws nothing at either kind of face. A marker standing
+  // outside the face leaves the border plain, as an end marker does.
+  if (!outgoing || style === 'invisible' || markedOutside || (source && drawOpenFaceStart(graph, canvas, startDir, startPoint, source, style)) || graph.config.useAscii) return canvas
 
   // A stack's doubled right side stays double where the edge leaves it.
   const doubled = outgoing === 2 && source !== undefined && terminalShapeCue(source.shape, source.semanticShape).stacked
@@ -896,24 +900,44 @@ function drawBoxStart(
 }
 
 /**
- * Cells from an edge's end port, the target's face cell, out to its end
- * marker. A face the target strokes keeps the marker one cell outside its
- * border; a face it leaves open (a text block, a brace's bare side, an
- * omitted rectangle border) has no border for the marker to sit against, so
- * the marker takes the face cell and meets the label across the same one
- * padding cell a border would. The route's line still reaches the cell
- * outside the face. Port records, marker painting and the connectivity check
- * all read this rule.
+ * Cells from an edge's port, the node's face cell, out to the marker at that
+ * end. Start and end read the same rule. A face the node strokes keeps the
+ * marker one cell outside its border; a face it leaves open (a text block, a
+ * brace's bare side, an omitted rectangle border) has no border for the
+ * marker to sit against, so the marker takes the face cell and meets the
+ * label across the same one padding cell a border would. The route's line
+ * still reaches the cell outside the face. Port records, marker painting and
+ * the connectivity check all read this rule.
  */
-function endMarkerOffset(graph: AsciiGraph, target: AsciiNode, endDir: Direction): 0 | 1 {
-  const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[directionMask(endDir)]
-  return face && !drawnSides(target, graph).includes(face) ? 0 : 1
+function markerOffset(graph: AsciiGraph, node: AsciiNode, face: Direction): 0 | 1 {
+  const side = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[directionMask(face)]
+  return side && !drawnSides(node, graph).includes(side) ? 0 : 1
+}
+
+/** markerOffset for one end of an edge. A container frame is always drawn:
+ * an allocated route keeps its marker outside the frame like a node's, while
+ * a route clipped at the frame paints its marker on the frame itself, at
+ * either end (drawContainerEdge). */
+function edgeMarkerOffset(graph: AsciiGraph, edge: AsciiEdge, end: 'start' | 'end'): 0 | 1 {
+  const group = end === 'start' ? edge.attachFromSubgraph || edge.fromSubgraph : edge.attachToSubgraph || edge.toSubgraph
+  if (group) return edge.cellRoute ? 1 : 0
+  return end === 'start' ? markerOffset(graph, edge.from, edge.startDir) : markerOffset(graph, edge.to, edge.endDir)
+}
+
+/** The cell `offset` steps out from a face port along the face's outward direction. */
+function markerCell(port: DrawingCoord, face: Direction, offset: 0 | 1): DrawingCoord {
+  return { x: port.x + (face.x - 1) * offset, y: port.y + (face.y - 1) * offset }
+}
+
+/** A start marker standing outside its face leaves the face's border plain. */
+function startMarkedOutside(graph: AsciiGraph, edge: AsciiEdge): boolean {
+  return edge.hasArrowStart && edge.style !== 'invisible' && edgeMarkerOffset(graph, edge, 'start') === 1
 }
 
 /** The last drawn line of a route ending at a node, extended onto the face
- * cell when the end marker belongs there (endMarkerOffset). */
+ * cell when the end marker belongs there (markerOffset). */
 function endMarkerLine(graph: AsciiGraph, edge: AsciiEdge, line: DrawingCoord[], end: DrawingCoord): DrawingCoord[] {
-  return endMarkerOffset(graph, edge.to, edge.endDir) === 0 ? [...line, end] : line
+  return edgeMarkerOffset(graph, edge, 'end') === 0 ? [...line, end] : line
 }
 
 /** Stroke the route's plain line on the source's face cell when that face is undrawn; reports whether it did. */
@@ -1247,8 +1271,8 @@ function drawBundleArrowhead(graph: AsciiGraph, bundle: EdgeBundle): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, bundle.sharedNode, entryDir)
-  // Outside the box border, or on an open face (endMarkerOffset).
-  const offset = endMarkerOffset(graph, bundle.sharedNode, entryDir)
+  // Outside the box border, or on an open face (markerOffset).
+  const offset = markerOffset(graph, bundle.sharedNode, entryDir)
   if (graphDir === 'TD') dc.y -= offset
   else dc.x -= offset
 
@@ -1274,8 +1298,8 @@ function drawBundledEdgeArrowhead(graph: AsciiGraph, edge: AsciiEdge): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, edge.to, entryDir)
-  // Outside the box border, or on an open face (endMarkerOffset).
-  const offset = endMarkerOffset(graph, edge.to, entryDir)
+  // Outside the box border, or on an open face (markerOffset).
+  const offset = markerOffset(graph, edge.to, entryDir)
   if (graphDir === 'TD') dc.y -= offset
   else dc.x -= offset
 
@@ -1459,10 +1483,8 @@ function recordGraphPorts(graph: AsciiGraph, edge: AsciiEdge, start: DrawingCoor
   const side = (direction: Direction) => dirEquals(direction, Up) ? 'T' as const : dirEquals(direction, Down) ? 'B' as const : dirEquals(direction, Left) ? 'L' as const : 'R' as const
   graph.canvas.port(owner, { nodeId: owner.from!, ...start, side: side(startDir), end: 'start' })
   graph.canvas.port(owner, { nodeId: owner.to!, ...end, side: side(endDir), end: 'end' })
-  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [terminalEdgeMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [])
-  // Allocated routes use the ordinary exterior marker cell; clipped container
-  // routes paint their marker directly on the frame instead.
-  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [terminalEdgeMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edge.attachToSubgraph || edge.toSubgraph ? (edge.cellRoute ? 1 : 0) : endMarkerOffset(graph, edge.to, endDir))
+  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [terminalEdgeMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [], edgeMarkerOffset(graph, edge, 'start'))
+  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [terminalEdgeMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edgeMarkerOffset(graph, edge, 'end'))
 }
 
 /** Resolve preallocated face slots and complete label rectangles against the
@@ -1890,24 +1912,41 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   }
   const normals = { T: [0, -1, 1, 4], R: [1, 0, 2, 8], B: [0, 1, 4, 1], L: [-1, 0, 8, 2] } as const
   const steps = Object.values(normals)
+  const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))
   for (const [id, ports] of edgeRegionPorts(projected)) {
     const edge = edges.get(id)
     if (!edge || edge.cellAllocation || edge.style === 'invisible' || overlapping.has(edge)) continue
     const start = ports?.find(port => port.end === 'start'), end = ports?.find(port => port.end === 'end')
     if (!start?.side || !end?.side) { conflicts.add(edge); continue }
     const [sx, sy, sourceOut, sourceContact] = normals[start.side], [tx, ty, , targetContact] = normals[end.side]
+    // Both ends read one rule (markerOffset): a marker stands markerOffset
+    // cells out from its face port. An arrowhead is never a transit cell, so
+    // the route's own stroke must make contact toward the node from the cell
+    // beyond an arrowhead, and from the cell beyond the face otherwise.
     const markerX = end.x + tx * (end.markerOffset ?? 1), markerY = end.y + ty * (end.markerOffset ?? 1)
+    const startMarkerX = start.x + sx * (start.markerOffset ?? 1), startMarkerY = start.y + sy * (start.markerOffset ?? 1)
     let exit = keyOf(start.x + sx, start.y + sy), tip = keyOf(markerX, markerY)
     let sourceRequired = sourceContact
     const cells = routes.get(edge)
     const opposite = { T: 'B', R: 'L', B: 'T', L: 'R' } as const
-    if (edge.hasArrowStart && (!edge.startMarker || edge.startMarker === 'arrow')) {
-      const marker = projected.cell(start.x + sx * (start.markerOffset ?? 0), start.y + sy * (start.markerOffset ?? 0))
+    // A marker outside its face stands on neither node's card, and the two
+    // ends never share one cell: a gap too narrow for both is a conflict.
+    const outsideCards = (x: number, y: number) => !cards.some(card => x >= card.x && x < card.x + card.width && y >= card.y && y < card.y + card.height)
+    if (edge.hasArrowStart && (start.markerOffset ?? 1) > 0 && !outsideCards(startMarkerX, startMarkerY)
+      || edge.hasArrowEnd && (end.markerOffset ?? 1) > 0 && !outsideCards(markerX, markerY)
+      || edge.hasArrowStart && edge.hasArrowEnd && startMarkerX === markerX && startMarkerY === markerY) { conflicts.add(edge); continue }
+    const startArrow = edge.hasArrowStart && (!edge.startMarker || edge.startMarker === 'arrow')
+    if (startArrow) {
+      const marker = projected.cell(startMarkerX, startMarkerY)
       if (marker?.marker?.shape !== 'arrow' || marker.marker.direction !== opposite[start.side]) { conflicts.add(edge); continue }
+      exit = keyOf(startMarkerX + sx, startMarkerY + sy)
     }
     if (edge.hasArrowEnd && (!edge.endMarker || edge.endMarker === 'arrow')) {
       const marker = projected.cell(markerX, markerY)
       if (marker?.marker?.shape !== 'arrow' || marker.marker.direction !== opposite[end.side]) { conflicts.add(edge); continue }
+      // Two arrowheads in adjacent cells, each facing its own node, are the
+      // whole route: no stroke lies between them to walk.
+      if (startArrow && startMarkerX + sx === markerX && startMarkerY + sy === markerY && markerX + tx === startMarkerX && markerY + ty === startMarkerY) continue
       tip = keyOf(markerX + tx, markerY + ty)
       // A one-cell arrow can meet its source face directly. Only an actual
       // owned junction on that face can supply its tail, never an invented port.
