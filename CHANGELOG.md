@@ -396,6 +396,9 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- State: a note with no room beside its state now sits where a dashed
+  connector can reach its own state, in every direction, instead of beside
+  another state with no connector.
 - Use case: in a left-right diagram, any number of arrivals on one side of a
   use case now meet its ellipse within 40° of square; a crowded use case grows
   taller to hold them. Two actors reaching one use case keep separate
