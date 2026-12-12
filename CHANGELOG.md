@@ -351,15 +351,16 @@ read **Breaking changes** before upgrading.
   reported as `local` while keeping the old order; they are now written in
   the edit's order, or canonically with the reason. A local Block or ER
   edit writes a new `style` or `class` line below the block or entity it
-  names (Mermaid 12.2.0 rejects or ignores it above), and never writes the
-  Block root's implied `columns auto`.
+  names (Mermaid 12.2.0 rejects or ignores it above), and no longer
+  repeats the Block root's implied `columns auto` inside a composite.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
   previously claimed 24 and 40 for every family.
 - PNG rendering keeps its font files (the bundled fonts and the fallback
   copies of system and `fontDirs` fonts) in one private per-user directory
-  under the OS temp directory, `agentic-mermaid-font-cache-<uid>`, and every
+  under the OS temp directory, `agentic-mermaid-font-cache-<uid>` (the
+  effective user id), and every
   process reuses them. Each process used to write its own 5 MB copy of the
   bundled fonts and remove it only on a clean exit, so killed or timed-out
   processes left theirs behind. Entries unused for a week are removed, a
@@ -372,10 +373,12 @@ read **Breaking changes** before upgrading.
   access for others, which is checked whenever an entry is looked up and
   after every draw, and it is created again if something deletes it; a
   process that cannot use it, and every process on a host without POSIX
-  user ids (Windows), keeps a directory of its own as before. An entry is
-  used only if nothing in it was made by, or can be changed by, another
-  user, so contents planted while the directory was open to others are
-  never read.
+  user ids (Windows), keeps a directory of its own as before. In the
+  shared directory a render reads only what a completed write by this user
+  put under that key: an entry needs its writer's completion record,
+  written after every file is flushed, and anything at the top of the
+  directory that is not this user's directory with no access for others is
+  moved aside and deleted without being read.
   A render checks that its entries are still the ones it validated once it
   has drawn: if another process removed one meanwhile it draws again from
   fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
