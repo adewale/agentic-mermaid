@@ -84,8 +84,8 @@ export { alignLayerNodes, orthogonalizeEdgePoints } from './layout/passes/index.
 interface LayoutEngineOptions extends RenderOptions {
   /** @internal Family-owned geometry for placement; labels do not size these
    * marks. `centrePorts` centres the node's ports on each face,
-   * ELK_PORT_SPACING apart. */
-  nodeSizes?: ReadonlyMap<string, { width: number; height: number; centrePorts?: boolean }>
+   * ELK_PORT_SPACING apart; `centreFaces` centres them on those faces only. */
+  nodeSizes?: ReadonlyMap<string, PlacementSize>
   /** @internal Preserve direct child order in compound nodes for projected families. */
   preserveSubgraphChildOrder?: boolean
   /** @internal Precomputed built-in style face for projected family layout. */
@@ -115,6 +115,8 @@ interface LayoutEngineOptions extends RenderOptions {
 }
 
 type MarkerPortDemand = { count: number; span: number }
+type PlacementSize = { width: number; height: number; centrePorts?: boolean; centreFaces?: ReadonlyArray<'N' | 'E' | 'S' | 'W'> }
+const ELK_FACE = { N: 'north', E: 'east', S: 'south', W: 'west' } as const
 type ElkConversionOptions = Required<Pick<RenderOptions, 'font' | 'padding' | 'nodeSpacing' | 'layerSpacing'>> &
   Pick<LayoutEngineOptions, 'preserveSubgraphChildOrder' | 'separateHierarchy' | 'disableCorankFanIn' | 'layoutHints' | 'nodeSizes' | 'preferModelOrder' | 'layoutCost'> & { stateVisual?: ResolvedStateVisualConfig; markerPortExtents?: ReadonlyMap<string, MarkerPortDemand> }
 
@@ -928,7 +930,7 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
  * port spacing, which this engine does not override. */
 export const ELK_PORT_SPACING = 10
 
-function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: { width: number; height: number; centrePorts?: boolean }, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
+function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: PlacementSize, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
   const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame, node.semanticShape)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
@@ -951,6 +953,9 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
   // each face (centrePorts) has them centred there, ELK_PORT_SPACING apart,
   // instead of spread over the whole face.
   if (placementSize?.centrePorts) elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), 'elk.portConstraints': 'FIXED_SIDE', 'elk.portAlignment.default': 'CENTER' }
+  // One that centres them on some faces only (centreFaces) leaves ELK to
+  // choose each port's face and order, and centres the ports on those faces.
+  if (placementSize?.centreFaces) elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), ...Object.fromEntries(placementSize.centreFaces.map(face => [`elk.portAlignment.${ELK_FACE[face]}`, 'CENTER'])) }
   const ports = hints.byNode.get(id)
   if (ports && ports.length > 0) {
     const constraint = ports.some(p => p.constraint === 'FIXED_ORDER') ? 'FIXED_ORDER' : 'FIXED_SIDE'
