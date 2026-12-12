@@ -47,6 +47,8 @@ export interface BlockStyleTarget {
   mermaid: 'drops' | 'misses' | 'rejects' | undefined
   unknown: boolean
   early: boolean
+  /** Mermaid reads a declaration of the name somewhere in the source. */
+  read: boolean
   offset: number | undefined
 }
 export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[]; styleTargets: BlockStyleTarget[] } {
@@ -56,7 +58,7 @@ export function readBlockDiagram(input: string | string[]): { body: BlockBody; r
   db.reservedIds = sourceNames(tokenize(source))
   parseBlock(source.endsWith('\n') ? source : source + '\n', db)
   const unknown = new Set(db.unresolvedStyleTargets())
-  const styleTargets = db.styleTargets.filter(t => t.mermaid || t.early || unknown.has(t.id)).map(t => ({ id: t.id, kind: t.kind, mermaid: t.mermaid, unknown: unknown.has(t.id), early: t.early, offset: db.offsets.get(t.statement) }))
+  const styleTargets = db.styleTargets.filter(t => t.mermaid || t.early || unknown.has(t.id)).map(t => ({ id: t.id, kind: t.kind, mermaid: t.mermaid, unknown: unknown.has(t.id), early: t.early, read: db.reads(t.id), offset: db.offsets.get(t.statement) }))
   for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
   const blocks = [db.root]
   for (let index = 0; index < blocks.length; index++) {
@@ -276,7 +278,9 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       case T.EOF:
         if (open.length > 0) fail(STATEMENT_START + ", 'end'")
         if (list.length === 0) fail(STATEMENT_START)
+        // Mermaid loses a block that only a composite header's link names.
         for (const target of targets) if (declared.has(target.id)) db.mentions?.add(target)
+        else db.unread?.add(target)
         db.setHierarchy(closeDocument(list))
         return
       default:

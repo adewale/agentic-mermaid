@@ -363,7 +363,7 @@ function sourceWarnings(source: string): LayoutWarning[] {
   }
   // A `class` or `style` line keeps the author's meaning wherever it stands; say where it has no
   // effect, and where pinned Mermaid reads it differently.
-  for (const { id, kind, mermaid, unknown, offset } of read.styleTargets) {
+  for (const { id, kind, mermaid, unknown, early, read: mermaidReads, offset } of read.styleTargets) {
     if (!mermaid && !unknown) continue
     const rejects = mermaid === 'rejects' ? ' Pinned Mermaid rejects a diagram whose `style` line names a block it has not read a declaration of above it, or more than one block.' : ''
     const message = unknown
@@ -372,7 +372,7 @@ function sourceWarnings(source: string): LayoutWarning[] {
         ? `Pinned Mermaid drops block \`${id}\`, and anything in it, because this \`class\` line names it before its declaration; Agentic Mermaid applies the class and keeps the block. Put the line below \`${id}\`'s declaration to read the same in both.`
         : mermaid === 'misses'
           ? `Pinned Mermaid looks up \`${id}\` with the space before it on this \`class\` line, so it does not apply the class to that block; Agentic Mermaid applies it. Write the names without spaces after the commas to read the same in both.`
-          : `Pinned Mermaid rejects this diagram: this \`style\` line names \`${id}\` before a declaration of it that Mermaid reads, or names more than one block. Agentic Mermaid applies the style; style each block on its own line below its declaration to read the same in both.`
+          : `Pinned Mermaid rejects this diagram: this \`style\` line names \`${id}\` ${!mermaidReads ? 'and Mermaid reads no declaration of it' : early ? 'before the declaration of it that Mermaid reads' : 'with other blocks'}. Agentic Mermaid applies the style; ${mermaidReads ? 'style each block on its own line below its declaration' : `declare \`${id}\` in a statement of its own`} to read the same in both.`
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_style_target', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message })
   }
   // The reader splits each statement as Mermaid does, so these agree with its redeclarations.

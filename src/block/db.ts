@@ -133,8 +133,8 @@ export class BlockDb implements BlockModel {
   // Where each statement block starts in the source, when the parser says.
   offsets = new WeakMap<Block, number>()
   // Declarations Mermaid does not read as blocks of their own: all but the last node of a statement
-  // with more than one link as Mermaid splits it (see startsMermaidStatement in the parser), and a
-  // composite whose header carries a link.
+  // with more than one link as Mermaid splits it (see startsMermaidStatement in the parser), a
+  // composite whose header carries a link, and a block only that link names.
   unread = new WeakSet<Block>()
   // Source offsets of the node statements in which Mermaid reads a statement with more than one link.
   chains: number[] = []
@@ -255,6 +255,10 @@ export class BlockDb implements BlockModel {
       this.pending.add(id)
     }
     return block
+  }
+  /** Whether Mermaid reads a declaration of this name anywhere in the source. */
+  reads(id: string): boolean {
+    return this.readIds.has(id)
   }
   unresolvedStyleTargets(): string[] {
     return [...this.pending]

@@ -457,7 +457,9 @@ describe('built-in block', () => {
   // and a name nothing declares (a generated id's spelling included) is no block, so the line has no
   // effect. verify names the line where it has none, where Mermaid drops the block (a `class` above
   // its declaration), misses it (a name after `, `), or rejects the diagram (a `style` above its
-  // declaration or naming more than one block). The writer puts each line below every declaration.
+  // declaration, naming more than one block, or naming a block Mermaid reads no declaration of: an
+  // inner node of a chained link, or one only a composite header's link names). The writer puts each
+  // line below every declaration.
   test.each<{ source: string; paint: Record<string, [string[], string[]]>; lines: [number, RegExp][] }>([
     { source: 'class A k\nA\nB', paint: { A: [['k'], []], B: [[], []] }, lines: [[2, /drops block `A`/]] },
     { source: 'class g k\nblock:g\nA\nend', paint: { g: [['k'], []], A: [[], []] }, lines: [[2, /drops block `g`/]] },
@@ -469,6 +471,8 @@ describe('built-in block', () => {
     { source: 'A\nB\nclass A,B k\nstyle A fill:#f00', paint: { A: [['k'], ['fill:#f00']], B: [['k'], []] }, lines: [] },
     { source: 'block\nA\nend\nstyle block_generated_1 fill:#f00', paint: { A: [[], []] }, lines: [[5, /names `block_generated_1`, which no statement declares/]] },
     { source: 'space\nB\nclass block_generated_1 k', paint: { B: [[], []] }, lines: [[4, /names `block_generated_1`, which no statement declares/]] },
+    { source: 'block:g --> h\nc\nend\nstyle h fill:#f00', paint: { g: [[], []], c: [[], []], h: [[], ['fill:#f00']] }, lines: [[5, /names `h` and Mermaid reads no declaration of it/]] },
+    { source: 'A --> B --> C\nstyle B fill:#f00', paint: { A: [[], []], B: [[], ['fill:#f00']], C: [[], []] }, lines: [[3, /names `B` and Mermaid reads no declaration of it/]] },
   ])('class and style lines in `$source` keep their meaning', ({ source, paint, lines }) => {
     const text = `block\n${source}\nclassDef k fill:#0f0\n`, parsed = structured(text), written = serializeMermaid(parsed)
     const paintOf = (body: BlockBody) => Object.fromEntries(blockEntries(body).filter(({ node }) => node.type !== 'space' && !node.id.startsWith('block_generated_')).map(({ node }) => [node.id, [node.classes ?? [], node.styles ?? []]]))

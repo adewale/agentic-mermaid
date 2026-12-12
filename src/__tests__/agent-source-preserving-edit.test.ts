@@ -764,6 +764,16 @@ describe('source-preserving typed edits of structured bodies', () => {
     expect(read!.ok).toBe(true)
   }, 20_000)
 
+  // Mermaid reads no declaration of a block only a composite header's link
+  // names, so it rejects any `style` line for it: a style for one is written
+  // where Mermaid reads it, declaring the block.
+  test('a Block style on a block only a header link names is written where Mermaid reads it', async () => {
+    const result = applyOps({ source: 'block\n  block:g --> h\n    c\n  end\n', ops: [{ kind: 'set_node_style', id: 'h', style: 'fill:#f00' }], mode: 'source-preserving' })
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    const [read] = await upstream.projectEach([result.source], snapshot)
+    expect(read!.ok).toBe(true)
+  }, 20_000)
+
   // A kept classDef that must follow a new cssClass, but would pass a
   // statement Mermaid reads in order with it: another classDef or a `style`
   // the canonical edit writes after it (the later one wins). Moving it would
