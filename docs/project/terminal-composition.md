@@ -158,8 +158,8 @@ else is reported as `TERMINAL_FRAME_OPEN`.
 A class-like box route avoids circling a card: a route found beside three
 sides of one (its own port's face counts as one), within its approach
 distance, searches again with crossings of earlier routes allowed, then also
-without the cells beside its endpoints' other faces, and takes the first path
-that does not circle. A route that every search leaves circling keeps its
+without the cells beside its endpoints' other faces, then also without those
+beside any other card, and takes the first path that does not circle. A route that every search leaves circling keeps its
 path; certification does not report it.
 This re-search and the divider-row seating are refinements: at each corridor
 width a refined attempt runs first, with a work ceiling of its own

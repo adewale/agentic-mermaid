@@ -914,12 +914,13 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     let middle = exitsClear ? search() : null
     if (refine && middle && plan.loop === undefined && circlesCard(middle, besideCards, ends)) {
       // Then, crossings included, without the cells beside its endpoints'
-      // other faces.
-      const off = (fromX: number, fromY: number, toX: number, toY: number) => {
+      // other faces; then also without those beside any other card.
+      const off = (anyCard: boolean) => (fromX: number, fromY: number, toX: number, toY: number) => {
         const key = toX * 0x4000000 + toY
-        return !(besideCards.get(key) ?? []).some(([card, side]) => ends.some(([end, port]) => end === card && port !== side)) || exits.has(gridKey({ x: toX, y: toY }))
+        return exits.has(gridKey({ x: toX, y: toY })) || !(besideCards.get(key) ?? []).some(([card, side]) => ends.some(([end, port]) => end === card ? port !== side : anyCard))
       }
-      const better = [() => crossing(policy), () => crossing(policy ? (fromX, fromY, toX, toY) => off(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : off)]
+      const within = (rule: RouteStep): RouteStep => policy ? (fromX, fromY, toX, toY) => rule(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : rule
+      const better = [() => crossing(policy), () => crossing(within(off(false))), () => crossing(within(off(true)))]
       for (const attempt of better) {
         const candidate = attempt()
         if (candidate && !circlesCard(candidate, besideCards, ends)) { middle = candidate; break }
