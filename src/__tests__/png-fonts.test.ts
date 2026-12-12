@@ -900,6 +900,34 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect((await render({ tmp, options })).sha).toBe(expected.sha)
   })
 
+  // A token directory names the key it was written for: one of this user's
+  // entries moved to another key's name is not used.
+  test.skipIf(typeof process.getuid !== 'function')("an entry moved to another key's name is not used", async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const theirs = temp.dir('am-font-cache-probe-')
+    writeFileSync(join(theirs, 'same.ttf'), cmapFace(renamedFace(dejavu, 'Fallback Probe'), [0x767b], 200))
+    const expected = await render({ tmp, options: { ...HERMETIC, fontDirs: [theirs] } })
+    const [target] = copiesOf(tmp, 'same.ttf')
+    await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('same.ttf')] } })
+    const moved = copiesOf(tmp, 'same.ttf').find(file => file.path !== target!.path)!
+    const targetEntry = dirname(dirname(target!.path))
+    rmSync(targetEntry, { recursive: true })
+    renameSync(dirname(dirname(moved.path)), targetEntry)
+    expect((await render({ tmp, options: { ...HERMETIC, fontDirs: [theirs] } })).sha).toBe(expected.sha)
+  })
+
+  // The kernel gives new files the effective user id; a process whose real
+  // id differs (a set-user-id program) names, checks and uses the shared
+  // directory by its effective id, and can use what it wrote there.
+  test.skipIf(typeof process.geteuid !== 'function')('a process whose real user id is not its effective one uses the shared directory', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('effective.ttf')] }
+    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options })
+    for (let run = 0; run < 2; run++) expect((await render({ tmp, options, script: 'render-with-other-real-user.ts' })).sha).toBe(expected.sha)
+    expect(readdirSync(tmp)).toEqual([`agentic-mermaid-font-cache-${process.geteuid!()}`])
+    expect(copiesOf(tmp, 'effective.ttf')).toHaveLength(1)
+  })
+
   // Without a user id (Windows), ownership of a shared directory cannot be
   // checked and its entry names are predictable, so it is never used.
   test('a host without user ids never uses a shared cache directory', async () => {

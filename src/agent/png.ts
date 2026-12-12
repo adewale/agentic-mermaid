@@ -36,6 +36,7 @@ import {
   closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
   readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs'
+import type { Stats } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -128,15 +129,19 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // (no user id, as on Windows) or does not hold, the process keeps a private
 // directory of its own, removed at exit.
 //
-// The directory can still have been open to others for a while, and what
-// they left there stays after its mode is put back. So, where user ids
-// exist, an entry is used only if it holds nothing another user made or can
-// change: its directory and token directory belong to this user with no
-// access for others, and each of its files belongs to this user, is
-// writable by no one else and has no other link. Another user can move
-// whole entries while the directory is open, but not into or within one, so
-// a token directory names the key it was written for, and an entry moved to
-// another key's name is not used.
+// The shared directory can still have been open to others for a while, and
+// what they left there stays after its mode is put back. So an entry there
+// is used only if it holds nothing another user made or can change: its
+// directory and token directory belong to this user with no access for
+// others, and each of its files belongs to this user, is writable by no one
+// else and has no other link. Another user can move whole entries while the
+// directory is open, but not into or within one, so a token directory names
+// the key it was written for, and an entry moved to another key's name is
+// not used. Owner checks compare with the effective user id, the one new
+// files get; where this user's fresh entries do not pass them (a file system
+// that forces owners or modes), the process keeps to its private directory.
+// The private directory needs none of this: this process made it, under an
+// unpredictable name, with no access for others.
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
@@ -162,10 +167,31 @@ const STAGING_PREFIX = '.staging-'
 const DEPENDENCY_RECORD = 'depends.json'
 const DISCARD_PREFIX = '.discard-'
 
-interface Directory { readonly path: string; readonly identity: string }
+interface Directory { readonly path: string; readonly identity: string; readonly shared: boolean }
 
 let sharedCacheRoot: Directory | undefined
 let privateCacheRoot: Directory | undefined
+/** This user's fresh entries failed the ownership rule in the shared
+ * directory: this process keeps to its private one. */
+let sharedRefused = false
+
+/** The user id new files get, or undefined where there are no user ids. */
+function fileOwner(): number | undefined {
+  return typeof process.geteuid === 'function' ? process.geteuid() : undefined
+}
+
+/** A directory this user owns, which no one else can open. */
+function ownDirectory(stat: Stats): boolean {
+  return stat.isDirectory() && stat.uid === fileOwner() && (stat.mode & 0o077) === 0
+}
+
+/** A file this user owns, which no one else can write and no other name
+ * links to (a link another user made to some file of this user's is not an
+ * entry file). A symbolic link, to a system font, is checked by its owner
+ * only: a link's own mode means nothing. */
+function ownFile(stat: Stats): boolean {
+  return stat.uid === fileOwner() && stat.nlink === 1 && (stat.isSymbolicLink() || (stat.isFile() && (stat.mode & 0o022) === 0))
+}
 
 /** A file's version as the cache keys it: device, inode, size and mtime. */
 function fileVersion(stat: { dev: number; ino: number; size: number; mtimeMs: number }): string {
@@ -284,7 +310,7 @@ function privateRoot(): Directory {
   process.once('exit', () => {
     try { rmSync(path, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
   })
-  privateCacheRoot = { path, identity: directoryIdentity(path)! }
+  privateCacheRoot = { path, identity: directoryIdentity(path)!, shared: false }
   return privateCacheRoot
 }
 
@@ -295,8 +321,8 @@ function privateRoot(): Directory {
 function fontCacheRoot(): Directory {
   // Without a user id, ownership of a shared directory cannot be checked, and
   // its entry names are predictable: it is never trusted.
-  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
-  if (uid === undefined) return privateRoot()
+  const uid = fileOwner()
+  if (uid === undefined || sharedRefused) return privateRoot()
   const path = join(tmpdir(), `agentic-mermaid-font-cache-${uid}`)
   if (sharedCacheRoot?.path === path && stillDirectory(sharedCacheRoot)) return sharedCacheRoot
   try {
@@ -305,10 +331,9 @@ function fontCacheRoot(): Directory {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    const stat = lstatSync(path)
-    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) throw new Error('font cache is not private')
+    if (!ownDirectory(lstatSync(path))) throw new Error('font cache is not private')
     sweepFontCache(path)
-    sharedCacheRoot = { path, identity: directoryIdentity(path)! }
+    sharedCacheRoot = { path, identity: directoryIdentity(path)!, shared: true }
     return sharedCacheRoot
   } catch {
     sharedCacheRoot = undefined
@@ -354,27 +379,6 @@ function entryIntact(entry: CacheEntry): boolean {
   }
 }
 
-/**
- * Where user ids exist, `entry`, its token `directory` and the files `names`
- * hold nothing another user made or can change (see the cache comment).
- * Directories: this user's, no access for others. Files: this user's,
- * writable by no one else, one link (a link another user made to some file
- * of this user's is not an entry file). A link to a system font is checked
- * by its owner only: a link's own mode means nothing.
- */
-function ownEntry(entry: string, directory: string, names: readonly string[]): boolean {
-  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
-  if (uid === undefined) return true
-  for (const path of [entry, directory]) {
-    const stat = lstatSync(path)
-    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) return false
-  }
-  return names.every(name => {
-    const stat = lstatSync(join(directory, name))
-    return stat.uid === uid && stat.nlink === 1 && (stat.isSymbolicLink() || (stat.isFile() && (stat.mode & 0o022) === 0))
-  })
-}
-
 /** Refresh an entry a render uses again; false when it is no longer intact. */
 function reuseEntry(entry: CacheEntry): boolean {
   refreshEntry(entry.entry)
@@ -418,12 +422,20 @@ function fontCacheEntry(
     return undefined
   }
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
+  // The token directory of an entry written for this key, or undefined. In
+  // the shared directory, the entry also holds nothing another user made or
+  // can change (see the cache comment).
+  const trusted = (entry: string): string | undefined => {
+    const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD)
+    if (tokens.length !== 1 || !tokens[0]!.startsWith(`${digest}.`)) return undefined
+    const directory = join(entry, tokens[0]!)
+    if (root.shared && !([entry, directory].every(path => ownDirectory(lstatSync(path))) && names.every(name => ownFile(lstatSync(join(directory, name)))))) return undefined
+    return directory
+  }
   const usable = (entry: string): CacheEntry | undefined => {
     try {
-      const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD)
-      if (tokens.length !== 1 || !tokens[0]!.startsWith(`${digest}.`)) return undefined
-      const directory = join(entry, tokens[0]!)
-      if (!ownEntry(entry, directory, names)) return undefined
+      const directory = trusted(entry)
+      if (directory === undefined) return undefined
       // The identity is read first: whatever `valid` then reads, a render
       // that finds this identity again afterwards used this directory.
       const identity = directoryIdentity(directory)
@@ -459,6 +471,16 @@ function fontCacheEntry(
       renameSync(staging, placed)
     }
     staging = undefined
+    let ours: string | undefined
+    try { ours = trusted(placed) } catch { /* removed meanwhile */ }
+    if (ours === undefined && root.shared && existsSync(placed)) {
+      // What this process just wrote fails the ownership rule here (a file
+      // system that forces owners or modes): it must not be unable to use
+      // its own write, so it keeps to its private directory from now on.
+      sharedRefused = true
+      discard(root.path, placed)
+      return fontCacheEntry(key, names, fill, valid, dependencies)
+    }
     heldEntries.add(placed)
     sweepFontCache(root.path)
     return usable(placed)
