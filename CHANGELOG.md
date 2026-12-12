@@ -406,6 +406,60 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Sketch looks: the drawn ink of every shape and connector carries the same
+  `class` and `data-*` hooks as the crisp look, so stylesheet selectors such
+  as `.edge` or `.pie-slice` reach it; `data-id` stays unique, on the
+  connector's carrier element.
+- PNG: with `--font-dirs` or `--system-fonts`, a CJK font no longer redraws
+  the Latin of a mixed Latin and CJK label. A fallback face draws only the
+  characters no earlier face covers (bundled faces, then font directories in
+  order, then installed fonts); a family the diagram names still draws all of
+  its text.
+- Terminal: a route no longer runs along a subgraph, group or boundary frame
+  in any family; it crosses the frame perpendicularly. Certification reports a
+  route or frame stroke drawn along a container border it does not own
+  (`TERMINAL_FRAME_OCCLUDED`).
+- Terminal certification checks that every card, note, container, fragment and
+  node frame is closed in the drawn cells (`TERMINAL_FRAME_OPEN`), allowing
+  only its own title, fold or tab, route junctions and declared openings.
+- Terminal: a Class or Requirement relation end without a marker takes its
+  port one row off a compartment divider when the card's side has room, so its
+  join no longer draws `┼`.
+- Terminal: a Class-like diagram no longer draws a route round a card it could
+  cross, and a lollipop interface no longer looks framed by a neighbouring
+  route.
+- Block: `A o--x B` and the other links with an `o` or `x` start marker draw
+  one edge from A to B with both markers, not a block named `o`; a labelled
+  link keeps its start marker. Mermaid reads these spellings differently, and
+  `verify` reports `block_link_start_marker` where it does.
+- SVG: Block composite and Use Case boundary titles start at the left like
+  every other plain group, so a Use Case title no longer sits where routes
+  cross the boundary header.
+- Flowchart: circles, stadiums and ellipses with a crowded face are sized so
+  every arrowhead on that face meets the outline within the arrival angle, and
+  an end that wrapped round its own curved node is re-seated when that removes
+  a crossing (mermaid#5094, mermaid-rs-renderer#29).
+- Flowchart: large diagrams with many fan-ins and fan-outs lay out faster;
+  bundling checks each trunk only against the routes beside it (150 nodes: 7.6
+  s, was 11.1 s). Output is unchanged.
+- gitGraph: commit-label tabs paint opaquely and hold their whole label, so
+  branch and cherry-pick lines no longer show through labels. Sequence: a
+  fragment title clears the lifelines under it whenever its tab does not hide
+  them.
+- Shapes and connectors are drawn with the numbers their SVG elements write,
+  so certification proves the geometry actually written; a thick arrow whose
+  end had a long binary tail no longer stays `unverified`.
+- Paint certification reports text drawn over earlier line ink with no opaque
+  cover between them, and proves cover by a rounded rectangle from its
+  outline.
+- Layout certificates state the smallest device scale their stroke-join proofs
+  hold at (`minimumDeviceScale`, 1/16). A PNG drawn below it reports its paint
+  certificate as `unverified` (`DEVICE_SCALE`).
+- Sketch looks (hand-drawn, excalidraw, freehand, watercolor, chalkboard and
+  the other rough and hybrid styles) get a paint certificate proved from the
+  ink the sketch draws, instead of always `unverified` with `OUTPUT_SCOPE`.
+  The SVG is unchanged; a sketched render takes roughly 10–20% longer, the cost
+  of the certification it used to skip.
 - Terminal: a note in a bottom-to-top State diagram keeps its closed frame;
   it had lost its bottom-right corner.
 - Terminal: a short edge with markers at both ends, or a dotted or thick
