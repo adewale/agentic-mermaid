@@ -345,14 +345,20 @@ read **Breaking changes** before upgrading.
   never load the rasterizer and are unaffected.
 - A source-preserving edit refused because it would introduce an engine
   defect now exits 4, like the canonical path (it exited 3).
-- A source-preserving edit is kept local only when it reads back in the
-  edit's order. Block moves and indexed inserts, mindmap child moves, and
-  edits that change a Class, ER or flowchart declaration order were
-  reported as `local` while keeping the old order; they are now written in
-  the edit's order, or canonically with the reason. A local Block or ER
-  edit writes a new `style` or `class` line below the block or entity it
-  names (Mermaid 12.2.0 rejects or ignores it above), and no longer
-  repeats the Block root's implied `columns auto` inside a composite.
+- A source-preserving edit is kept local only when the diagram it reads as
+  holds every ordered part of the edited model in the edit's order (a
+  Block's siblings, a mindmap's children, a graph's nodes), or in the order
+  the canonical output reads in. Block moves and indexed inserts, mindmap
+  child moves, and edits that change a Class, ER, Flowchart or AgentFlow
+  node or declaration order were reported as `local` while reading in
+  another order; they are now written in the edit's order, or canonically
+  with the reason. A local Block or ER edit writes a new `style` or
+  `class` line below the block or entity it names (Mermaid 12.2.0 rejects
+  or ignores it above), and no longer repeats the Block root's implied
+  `columns auto` inside a composite.
+- `rename_node` keeps a Flowchart or AgentFlow node in its place in the
+  node order; it moved the renamed node last, which could move it in the
+  drawing.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
@@ -500,8 +506,9 @@ read **Breaking changes** before upgrading.
   and `verify` reports `block_redeclared`, once per line, where Mermaid's
   reading differs: children it drops, a width it does not draw, or a leaf
   shape it draws in place of the composite, or a `columns` line it
-  ignores. A later declaration's `columns` never replaces one written
-  earlier, and applies where no earlier declaration of the block wrote one.
+  ignores. The `columns` of the first declaration Mermaid reads stand;
+  where that declaration writes none, the first `columns` written for the
+  block does, so a later declaration's only `columns` line is drawn.
 - Block: a composite with no children of its own (`block:g` holding only
   `columns 2`, or only a block placed earlier) keeps a typed body, and the
   writer spells it with its `columns` line (`columns auto` where it has
