@@ -145,7 +145,7 @@ function counts(lines: readonly string[]): Map<string, number> {
  * keeps them (a Gantt or sequence verbatim segment): the writer hoists the
  * others, a local edit keeps them where they were written. */
 export function sameProjectedDiagram(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts = describeMermaidFacts(expected), expectedLines = statements(expected)): boolean {
-  return projectedReading(candidate, expected, expectedFacts, expectedLines, () => canonicalReading(expected)) === 'same'
+  return ['same', 'as written'].includes(projectedReading(candidate, expected, expectedFacts, expectedLines, () => canonicalReading(expected)))
 }
 
 /** The model the canonical writer's output for a diagram reads as. */
@@ -158,9 +158,11 @@ function canonicalReading(d: ParsedDiagram): ParsedDiagram | undefined {
   }
 }
 
-/** How a candidate reads against the edit: the same diagram, the same facts,
- * statements and metadata with the model in another order, or otherwise. */
-function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined, canonical: () => ParsedDiagram | undefined): 'same' | 'reordered' | 'different' {
+/** How a candidate reads against the edit: the same diagram; the same
+ * diagram only in the order the canonical output reads in (`as written`);
+ * the same facts, statements and metadata with the model in another order;
+ * or otherwise. */
+function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined, canonical: () => ParsedDiagram | undefined): 'same' | 'as written' | 'reordered' | 'different' {
   if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return 'different'
   const lines = statements(candidate)
   if (!lines) return 'different'
@@ -174,7 +176,7 @@ function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, exp
   if (!sameSourceMeaning(meta(candidate), meta(expected))) return 'different'
   if (!modelDifference(candidate.body, expected.body)) return 'same'
   const written = canonical()
-  return written && written.body.kind === candidate.body.kind && !modelDifference(candidate.body, written.body) ? 'same' : 'reordered'
+  return written && written.body.kind === candidate.body.kind && !modelDifference(candidate.body, written.body) ? 'as written' : 'reordered'
 }
 
 /** Where and how a typed body records its statements were written, not
@@ -1713,6 +1715,7 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
   const facts = describeMermaidFacts(after)
   let canonical: { diagram: ParsedDiagram | undefined } | undefined
   const canonicalAfter = () => (canonical ??= { diagram: canonicalReading(after) }).diagram
+  let asWritten: { source: string; diagram: ParsedDiagram } | undefined
   const tried = new Set<string>()
   // The diff depends only on whether whitespace counts, so the variants
   // share two.
@@ -1784,6 +1787,9 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
         // there: the placement pass below writes that statement after it.
         const added = addedPremature(parsed.value)
         if (!added.length && reading === 'same') return { source, diagram: parsed.value }
+        // One that reads in the canonical output's order is kept in case no
+        // candidate of any pass reads in the edited model's.
+        if (!added.length && reading === 'as written') { asWritten ??= { source, diagram: parsed.value }; continue }
         if (!added.length) {
           const miss = misreading(parsed, after, c1, facts)
           for (const name of miss.names) misread.add(name)
@@ -1849,7 +1855,7 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
     }
     return undefined
   })()
-  if (projected) return ok(projected)
+  if (projected ?? asWritten) return ok(projected ?? asWritten!)
   if (closest) return err(`no local change to the authored source reads back as the edited diagram: ${closest.reason}`)
   return err(unplanned ?? 'the changed statements could not be traced to authored lines')
 }

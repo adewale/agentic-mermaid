@@ -678,6 +678,7 @@ describe('source-preserving AgentFlow edits keep the author\'s node order', () =
   test.each([
     ['add_edge', { kind: 'add_edge', from: 't', to: 'x' }, `${AGENTFLOW_AUTHOR_ORDER}  t --> x\n`, ['i', 't', 'x']],
     ['add_node', { kind: 'add_node', id: 'N', label: 'New' }, `${AGENTFLOW_AUTHOR_ORDER}  N[New]\n`, ['i', 't', 'x', 'N']],
+    ['rename_node', { kind: 'rename_node', from: 'i', to: 'z' }, 'agentflow-beta LR\n  z[I]\n  t[T]\n  flow box[Box]\n    x[X]\n  end\n  z --> t\n', ['z', 't', 'x']],
     ['set_shape', { kind: 'set_shape', id: 't', shape: 'double-circle' }, `${AGENTFLOW_AUTHOR_ORDER}  t@{\n    shape: "double-circle"\n    label: "T"\n  }\n`, ['i', 't', 'x']],
   ] as const)('%s', (_kind, op, expected, order) => {
     const result = applyOps({ source: AGENTFLOW_AUTHOR_ORDER, ops: [op], mode: 'source-preserving' })
