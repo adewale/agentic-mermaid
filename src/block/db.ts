@@ -126,8 +126,9 @@ export class BlockDb implements BlockModel {
   unread = new WeakSet<Block>()
   // Source offsets of the node statements in which Mermaid reads a statement with more than one link.
   chains: number[] = []
-  // The last declaration of each block that Mermaid reads with a type.
-  private typedLast = new Map<string, Block>()
+  // The last declaration of each block that Mermaid reads with a type, and that type: a later
+  // declaration Mermaid does not read can still change the block object ours keeps.
+  private typedLast = new Map<string, { declaration: Block; type: string }>()
   // Blocks with a declaration Mermaid reads; a later one is no block of its own to Mermaid.
   private readIds = new Set<string>()
   // Mermaid's width for each block (its first read declaration's), and the declaration ours takes it from.
@@ -292,7 +293,7 @@ export class BlockDb implements BlockModel {
         if (block.type === 'composite') block.colorIndex = this.colors++
         this.byId.set(block.id, block)
       }
-      if (block.type !== 'na' && block.type !== 'space' && !this.unread.has(block)) this.typedLast.set(block.id, block)
+      if (block.type !== 'na' && block.type !== 'space' && !this.unread.has(block)) this.typedLast.set(block.id, { declaration: block, type: block.type! })
       if (parserObservationActive('block')) observeParserMutation('block', 'upsert-block', { parentId: f.parent.id, block: this.byId.get(block.id) })
       const inner = block.children
       block.children = []
@@ -318,7 +319,7 @@ export class BlockDb implements BlockModel {
       const first = this.firstWidth.get(id)
       if (first !== undefined && first !== (this.byId.get(id)!.widthInColumns ?? 1)) this.redeclare(from, id, 'width')
     }
-    for (const [id, last] of this.typedLast) if (last.type !== 'composite' && this.byId.get(id)?.type === 'composite') this.redeclare(last, id, 'shape')
+    for (const [id, last] of this.typedLast) if (last.type !== 'composite' && this.byId.get(id)?.type === 'composite') this.redeclare(last.declaration, id, 'shape')
     this.blocks = this.root.children ?? []
     if (parserObservationActive('block')) observeParserMutation('block', 'complete-hierarchy', { root: this.root, edges: this.edges, classes: this.classes })
   }

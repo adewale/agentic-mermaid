@@ -257,6 +257,8 @@ describe('built-in block', () => {
     { source: 'block:B\nC\nend\nA --> B(("c")) <--> D', blocks: 'B"c"(C) A D' },
     { source: 'block:B\nC\nend\nA -- "l" x--> B(("c")) --> D', blocks: 'B"c"(C) A D' },
     { source: 'block:B\nC\nend\nblock:g --> B(("c")) x--> b\nd\nend', blocks: 'B"c"(C) g(x b d)' },
+    // Mermaid reads g as a square and loses the linked header's composite: g stays a leaf.
+    { source: 'A --- g["g"]\nblock:g --> h\nB\nend', blocks: 'A g(B) h', redeclared: [2, 3] },
     { source: 'A\nblock:g\nA\nend', blocks: 'A g()', empty: 'g' },
     { source: 'A("u"):2\nA:3\nblock:A:2\nclassDef q stroke:#222\nend', blocks: 'A:2()', empty: 'A' },
     { source: 'block:g\ncolumns 2\nend\nA', blocks: 'g() A', columns: { g: 2 }, empty: 'g' },
