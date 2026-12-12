@@ -126,6 +126,35 @@ describe('bundle complete foreign ink admission', () => {
     if (width !== '1px') for (let i = 0; i < edges.length; i++) expect(edges[i]!.points).toBe(before[i]!)
   })
 
+  // A bundle's trade is measured against the routes beside its members: far
+  // routes change neither the decision nor the work it charges.
+  test('a fan bundles with work independent of distant routes', () => {
+    const fan = (far: number) => {
+      const nodes: PositionedNode[] = [
+        { id: 'A', label: 'A', shape: 'rectangle', x: 40, y: 0, width: 40, height: 40 },
+        { id: 'B', label: 'B', shape: 'rectangle', x: 40, y: 100, width: 40, height: 40 },
+        { id: 'C', label: 'C', shape: 'rectangle', x: 140, y: 100, width: 40, height: 40 },
+        { id: 'E', label: 'E', shape: 'rectangle', x: -60, y: 50, width: 40, height: 20 },
+        { id: 'F', label: 'F', shape: 'rectangle', x: 200, y: 50, width: 40, height: 20 },
+      ]
+      const edges: PositionedEdge[] = ['B', 'C'].map(target => ({ source: 'A', target, points: [{ x: 80, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 120 }, { x: target === 'B' ? 80 : 140, y: 120 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true }))
+      // A foreign shaft across the fan, which the trade must measure.
+      edges.push({ source: 'E', target: 'F', points: [{ x: -20, y: 60 }, { x: 200, y: 60 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true })
+      for (let i = 0; i < far; i++) {
+        const x = 5000 + (i % 10) * 200, y = 5000 + Math.floor(i / 10) * 200
+        nodes.push({ id: `F${i}`, label: 'f', shape: 'rectangle', x, y, width: 40, height: 40 }, { id: `G${i}`, label: 'g', shape: 'rectangle', x: x + 100, y, width: 40, height: 40 })
+        edges.push({ source: `F${i}`, target: `G${i}`, points: [{ x: x + 40, y: y + 20 }, { x: x + 100, y: y + 20 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true })
+      }
+      let work = 0
+      const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle(), undefined, operations => { work += operations })
+      return { bundled: [...bundled].map(edge => `${edge.source}->${edge.target}`), routes: edges.slice(0, 3).map(edge => edge.points), work }
+    }
+    const near = fan(0)
+    expect(near.bundled).toEqual(['A->B', 'A->C'])
+    expect(near.work).toBeGreaterThan(0)
+    expect(fan(60)).toEqual(near)
+  })
+
   test.each([false, true])('a fan keeps its separate routes when the trunk would cross a foreign shaft they avoid (foreign=%s)', foreign => {
     const box = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 40, height: 20 })
     const nodes = [box('A', 40, 0), box('B', 40, 120), box('C', 240, 120), box('F', 140, 30), box('G', 140, 100)]
