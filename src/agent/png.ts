@@ -376,7 +376,13 @@ function fontCacheEntry(
   valid: (directory: string) => boolean,
   dependencies?: readonly (readonly [string, string])[],
 ): CacheEntry | undefined {
-  const root = fontCacheRoot()
+  let root: Directory
+  try {
+    root = fontCacheRoot()
+  } catch {
+    // Not even a private directory can be made.
+    return undefined
+  }
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
   const usable = (entry: string): CacheEntry | undefined => {
     try {
@@ -520,7 +526,7 @@ function fallbackMaskerCode(): string {
       try {
         hash.update(readFileSync(fileURLToPath(url)))
       } catch {
-        hash.update(`${url}\0${process.execPath}\0${fileVersion(statSync(process.execPath))}`)
+        hash.update(`${url}\0${process.execPath}\0${currentVersion(process.execPath)}`)
       }
     }
     maskerCode = hash.digest('hex')
@@ -557,7 +563,7 @@ function forgetCachedEntries(): void {
  * cannot be read, linked or copied yields undefined: that render goes
  * without it, and later renders try again.
  */
-function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest): CacheEntry | undefined {
+function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest, bundled: BundledFonts): CacheEntry | undefined {
   let version: string
   let fileSize: number
   try {
@@ -567,7 +573,6 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
   } catch {
     return undefined
   }
-  const bundled = resolveBundledFonts()
   const key = JSON.stringify(['fallback', source, file, version, bundled.identity, earlierCallerFiles, fallbackMaskerCode()])
   const cached = fallbackEntries.get(key)
   if (cached === null) return undefined
@@ -731,13 +736,20 @@ export function renderMermaidPNGWithReceiptForHost(
   // files. Only this user's processes can write such a directory, and they
   // never put an entry back once it is moved, so the files were in place
   // throughout. Otherwise the entries held in memory are dropped and the
-  // render is drawn again from fresh lookups. Only the kept attempt's
-  // warnings are reported. While it runs, this process's own sweeps never
-  // remove the entries it has chosen.
+  // render is drawn again from fresh lookups; a failure to make the fonts it
+  // needs ends the attempt the same way. Only the kept attempt's warnings are
+  // reported. While it runs, this process's own sweeps never remove the
+  // entries it has chosen.
   try {
     for (let attempt = 1; ; attempt++) {
       heldEntries.clear()
-      const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
+      let bundledFonts: BundledFonts
+      try {
+        bundledFonts = resolveBundledFonts()
+      } catch (error) {
+        if (attempt === MAX_RENDER_ATTEMPTS) throw new PngRasterizerError('loading bundled fonts', error)
+        continue
+      }
       const entries: CacheEntry[] = [bundledFonts.entry]
 
       // Choose the installed system files, if any, that draw what the bundled and
@@ -750,7 +762,7 @@ export function renderMermaidPNGWithReceiptForHost(
         bundledFonts.buffers,
         outputPolicy.fonts.systemFonts,
         request => {
-          const entry = fallbackEntry(request)
+          const entry = fallbackEntry(request, bundledFonts)
           if (entry) entries.push(entry)
           return entry?.directory
         },

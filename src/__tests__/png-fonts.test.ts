@@ -864,11 +864,11 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
   }
 
   /** Render `renders` times in one process; at each read of the configuration, `act` runs and returns what the read sees. The last render's result. */
-  const renderPaused = async (act: (read: number, tmp: string) => string, renders = 1): Promise<ChildRender> => {
+  const renderPaused = async (act: (read: number, tmp: string) => string, renders = 1, renderOptions: Record<string, unknown> = options): Promise<ChildRender> => {
     const tmp = temp.dir('am-font-cache-tmp-')
     const config = join(temp.dir('am-font-cache-fifo-'), 'fonts.conf')
     expect(spawnSync('mkfifo', [config]).status).toBe(0)
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(Object.fromEntries(Array.from({ length: renders }, (_, i) => [`r${i}`, options]))), SOURCE], {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(Object.fromEntries(Array.from({ length: renders }, (_, i) => [`r${i}`, renderOptions]))), SOURCE], {
       env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, FONTCONFIG_FILE: config }, stdout: 'pipe', stderr: 'pipe',
     })
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -990,6 +990,22 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
       return EMPTY
     }, 2)
     expect(result.sha).toBe(expected.sha)
+  })
+
+  // Fonts the render cannot make, here because the temp directory is gone
+  // when the copy of an installed font is made, end the attempt like a
+  // removed entry: the render draws again, then fails with the rasterizer's
+  // code.
+  test('a render that cannot make its fonts fails with the rasterizer\'s code', async () => {
+    const installed = fontDir([HANGUL])
+    const result = await renderPaused((read, tmp) => {
+      if (read > 0) return EMPTY
+      rmSync(tmp, { recursive: true })
+      writeFileSync(tmp, 'not a directory')
+      return `<fontconfig><dir>${installed}</dir></fontconfig>`
+    }, 1, { fontDirs: [caller] })
+    expect(result.sha).toBeUndefined()
+    expect(result.error).toContain('PNG_RASTERIZER_FAILED')
   })
 
   test('a render whose entries are swept every time fails instead of returning a PNG', async () => {
