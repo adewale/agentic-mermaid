@@ -364,11 +364,13 @@ read **Breaking changes** before upgrading.
   access for others, which is checked whenever an entry is looked up and
   after every draw, and it is created again if something deletes it; a
   process that cannot use it, and every process on a host without POSIX
-  user ids (Windows), keeps a directory of its own as before.
+  user ids (Windows), keeps a directory of its own as before. An entry is
+  used only if nothing in it was made by, or can be changed by, another
+  user, so contents planted while the directory was open to others are
+  never read.
   A render checks that its entries are still the ones it validated once it
-  has drawn: if another process removed one meanwhile, or its fonts could
-  not be made, it draws again from fresh files, and fails with
-  `PNG_RASTERIZER_FAILED` after three attempts
+  has drawn: if another process removed one meanwhile it draws again from
+  fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
   instead of returning an image with missing glyphs, and it reports only
   the warnings of the drawing it returns. PNG bytes are unchanged.
 - The standalone binary removes the embedded-font verification directories
