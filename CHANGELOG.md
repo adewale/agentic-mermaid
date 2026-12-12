@@ -366,9 +366,13 @@ read **Breaking changes** before upgrading.
   Canonical AgentFlow text is unchanged. Some edits still fall back to
   canonical output, with the reason: among them a shape or metadata edit
   to a node written with its `@{…}` properties on the declaration line.
-- A source-preserving batch that removes a statement and then edits again
-  (AgentFlow `remove_node` followed by `set_direction`) is applied; it
-  could be refused with an internal error.
+- A source-preserving batch that changes the diagram's first line (its
+  direction, orientation or `showData`) together with other edits is
+  applied; some such Flowchart, AgentFlow, Pie and XY chart batches threw
+  a `TypeError` (an internal error at the CLI).
+- A source-preserving edit that is written canonically returns the diagram
+  its text reads as, so a following edit gives the same result from the
+  returned diagram as from the returned text.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It

@@ -10,7 +10,7 @@
 //   4. new and rewritten lines are spelled and indented as in the reference
 //      edit (lines compared as a multiset: placement is checked by 1).
 import { afterAll, describe, expect, test } from 'bun:test'
-import { applyOps, describeMermaidFacts, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
+import { applyOps, describeMermaidFacts, mutateChecked, mutatePreservingSource, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
 import type { ParsedDiagram } from '../agent/types.ts'
 import { startUpstreamMermaid, type UpstreamDiagram } from './helpers/upstream-mermaid.ts'
 
@@ -703,6 +703,25 @@ test('a batch that removes an AgentFlow node and then turns the diagram is appli
   const canonical = applyOps({ source, ops, mode: 'structured' })
   if (!result.ok || !canonical.ok) throw new Error(JSON.stringify([result, canonical]))
   expect(describeMermaidFacts(parse(result.source))).toEqual(describeMermaidFacts(parse(canonical.source)))
+})
+
+// An edit written canonically returns the diagram its text reads as, so the
+// next edit is the same whether it starts from the returned diagram or from
+// the returned text. The AgentFlow writer puts flows first; the edited model
+// keeps the author's order.
+test('an edit written canonically returns the diagram its text reads as', () => {
+  const source = 'agentflow-beta LR\n  a[A] --> b[B]\n  c[C]\n  flow g[G]\n    d[D]\n    e[E]\n  end\n  d --> a\n  e --> c\n  linkStyle 0 interpolate basis\n'
+  const first = mutatePreservingSource(parse(source), { kind: 'remove_node', id: 'a' })
+  if (!first.ok) throw new Error(JSON.stringify(first.error))
+  expect(first.value.preservation?.method).toBe('canonical')
+  const nodes = (d: ParsedDiagram) => d.body.kind === 'agentflow' ? [...d.body.graph.nodes.keys()] : []
+  expect(nodes(first.value.diagram)).toEqual(nodes(parse(first.value.source)))
+  const next = [first.value.diagram, parse(first.value.source)].map(d => {
+    const second = mutatePreservingSource(d, { kind: 'remove_node', id: 'e' })
+    if (!second.ok) throw new Error(JSON.stringify(second.error))
+    return second.value.source
+  })
+  expect(next[0]).toBe(next[1]!)
 })
 
 describe('source-preserving typed edits of structured bodies', () => {

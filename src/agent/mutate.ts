@@ -354,13 +354,20 @@ const OP_BY_OP_PROJECTION_LIMIT = 16
  * written canonically with the reason.
  */
 export function preserveStructuredEdit(before: ParsedDiagram, after: ParsedDiagram, ops: readonly unknown[] = []): SourceMutationResult {
-  const canonical = (reason: string): SourceMutationResult => ({ source: serializeMermaid(after), diagram: after, preservation: { method: 'canonical', reason } })
-  const authored = authoredSourceOf(before.source)
-  if (authored === undefined) return canonical('the diagram was not parsed from source, so there are no authored lines to keep')
   const read = (source: string) => {
     const parsed = parseMermaid(source)
     return parsed.ok && parsed.value.kind === before.kind && parsed.value.body.kind === before.body.kind ? parsed.value : undefined
   }
+  // The diagram returned with canonical text is the one that text reads as:
+  // a writer may order its statements otherwise than the edited model (it
+  // writes a graph's nodes on their edges), and the next edit starts from
+  // the text.
+  const canonical = (reason: string): SourceMutationResult => {
+    const source = serializeMermaid(after)
+    return { source, diagram: read(source) ?? after, preservation: { method: 'canonical', reason } }
+  }
+  const authored = authoredSourceOf(before.source)
+  if (authored === undefined) return canonical('the diagram was not parsed from source, so there are no authored lines to keep')
   const original = read(authored)
   if (!original) return canonical('the authored source no longer reads as this diagram')
   const whole = projectStructuredEdit(authored, original, after)
