@@ -670,8 +670,9 @@ describe('PNG font files are cached across processes', () => {
   }
   interface Spawn { tmp: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string }
   const render = async ({ tmp, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts' }: Spawn): Promise<ChildRender> => {
+    // A render that never finishes fails here rather than at the test's timeout.
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', script), JSON.stringify({ r: options }), source], {
-      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, cwd, stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, cwd, stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
     })
     const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(status, stderr).toBe(0)
@@ -807,7 +808,7 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
       ...Array.from({ length: recent }, (_, i) => ({ name: `recent-${String(i).padStart(3, '0')}`, used: now - 10 * 1000 - i * 100 })),
     ]
     for (const { name, used } of entries) {
-      mkdirSync(join(root, name))
+      mkdirSync(join(root, name), { mode: 0o700 })
       const fd = openSync(join(root, name, 'font.ttc'), 'w')
       ftruncateSync(fd, 16 * MIB)
       closeSync(fd)
@@ -832,7 +833,7 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     return { root, entry: entry!, files: filesUnder(entry!), bytes: filesUnder(entry!).reduce((sum, file) => sum + lstatSync(file.path).size, 0) }
   }
   const sparse = (path: string, bytes: number, used: number) => {
-    mkdirSync(dirname(path), { recursive: true })
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     const fd = openSync(path, 'w')
     ftruncateSync(fd, bytes)
     closeSync(fd)
@@ -900,6 +901,25 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect((await render({ tmp, options })).sha).toBe(expected.sha)
   })
 
+  // An entry its writer did not finish (a staging directory abandoned
+  // mid-write and moved into an entry's place) lacks the completion record
+  // written last, so it is not used: the fallback copy is written again
+  // rather than drawn from, and so are the bundled fonts.
+  test.skipIf(typeof process.getuid !== 'function')('an entry its writer did not finish is not used', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('unfinished.ttf')] }
+    const expected = await render({ tmp, options })
+    const [copy] = copiesOf(tmp, 'unfinished.ttf')
+    const bundled = copiesOf(tmp, '8-DejaVuSans.ttf')
+    expect(bundled).toHaveLength(1)
+    for (const file of [copy!, bundled[0]!]) rmSync(join(dirname(dirname(file.path)), 'complete'), { force: true })
+    rmSync(copy!.path)
+    writeFileSync(copy!.path, Buffer.concat([cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200), Buffer.alloc(dejavu.length)]), { mode: 0o600 })
+    expect((await render({ tmp, options })).sha).toBe(expected.sha)
+    // Written again: under a token directory of a new name.
+    expect(copiesOf(tmp, '8-DejaVuSans.ttf').map(file => file.path)).not.toEqual([bundled[0]!.path])
+  })
+
   // A token directory names the key it was written for: one of this user's
   // entries moved to another key's name is not used.
   test.skipIf(typeof process.getuid !== 'function')("an entry moved to another key's name is not used", async () => {
@@ -914,6 +934,23 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     rmSync(targetEntry, { recursive: true })
     renameSync(dirname(dirname(moved.path)), targetEntry)
     expect((await render({ tmp, options: { ...HERMETIC, fontDirs: [theirs] } })).sha).toBe(expected.sha)
+  })
+
+  // Only this user's directories at the top of the shared directory, with no
+  // access for others, are opened, and in them only this user's regular
+  // files; anything else there is deleted unread, even a dependency record
+  // that would never finish reading.
+  const planted: Array<[string, number]> = [['an open directory', 0o777], ['a private directory', 0o700]]
+  test.skipIf(process.platform !== 'linux').each(planted)('%s whose dependency record is a FIFO is deleted unread', async (_name, mode) => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('beside-planted.ttf')] }
+    const expected = await render({ tmp, options })
+    const directory = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`, 'zz')
+    mkdirSync(directory, { mode })
+    chmodSync(directory, mode)
+    expect(spawnSync('mkfifo', [join(directory, 'depends.json')]).status).toBe(0)
+    expect((await render({ tmp, options })).sha).toBe(expected.sha)
+    expect(existsSync(directory)).toBe(false)
   })
 
   // The kernel gives new files the effective user id; a process whose real

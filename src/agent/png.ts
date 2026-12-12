@@ -130,11 +130,16 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // directory of its own, removed at exit.
 //
 // The shared directory can still have been open to others for a while, and
-// what they left there stays after its mode is put back. So an entry there
-// is used only if it holds nothing another user made or can change: its
-// directory and token directory belong to this user with no access for
-// others, and each of its files belongs to this user, is writable by no one
-// else and has no other link. Another user can move whole entries while the
+// what they left there stays after its mode is put back. In it, a render
+// reads only what a completed write by this user put under that key;
+// everything else is deleted unread. A top-level name is opened, read or
+// walked only if it is a directory this user owns with no access for
+// others; anything else there is moved aside and deleted. An entry is used
+// only if its token directory is likewise this user's alone, each file it
+// reads is this user's, writable by no one else and has no other link, and
+// it holds the completion record its writer puts there last, after flushing
+// every file: a staging directory abandoned mid-write and moved into an
+// entry's place lacks it. Another user can move whole entries while the
 // directory is open, but not into or within one, so a token directory names
 // the key it was written for, and an entry moved to another key's name is
 // not used. Owner checks compare with the effective user id, the one new
@@ -145,7 +150,7 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
-const FONT_CACHE_FORMAT = 4
+const FONT_CACHE_FORMAT = 5
 const DAY_MS = 24 * 60 * 60 * 1000
 /** An entry unused this long is removed; renders refresh entries they use. */
 const ENTRY_IDLE_MS = 7 * DAY_MS
@@ -165,6 +170,8 @@ const STAGING_ABANDONED_MS = 10 * 60 * 1000
 const STAGING_PREFIX = '.staging-'
 /** In a fallback entry, the path and version of each file its key names. */
 const DEPENDENCY_RECORD = 'depends.json'
+/** Written last into an entry, once every file of it is flushed. */
+const COMPLETION_RECORD = 'complete'
 const DISCARD_PREFIX = '.discard-'
 
 interface Directory { readonly path: string; readonly identity: string; readonly shared: boolean }
@@ -223,10 +230,13 @@ function discard(root: string, path: string): void {
 }
 
 /** A fallback entry is stale once a file its key names is gone or changed. */
-function dependencyChanged(entry: string): boolean {
+function dependencyChanged(entry: string, shared: boolean): boolean {
   let dependencies: unknown
   try {
-    dependencies = JSON.parse(readFileSync(join(entry, DEPENDENCY_RECORD), 'utf8'))
+    const record = join(entry, DEPENDENCY_RECORD)
+    const stat = lstatSync(record)
+    if (!stat.isFile() || (shared && !ownFile(stat))) return true
+    dependencies = JSON.parse(readFileSync(record, 'utf8'))
   } catch {
     return false
   }
@@ -252,7 +262,7 @@ function treeBytes(path: string): number {
 /** Entry directories the render in progress in this process has chosen. */
 const heldEntries = new Set<string>()
 
-function sweepFontCache(root: string): void {
+function sweepFontCache(root: string, shared: boolean): void {
   const now = Date.now()
   // Entries only: what is left aside could not be deleted, and staging
   // directories still being written cannot be; removing entries for them
@@ -262,14 +272,20 @@ function sweepFontCache(root: string): void {
   for (const name of readdirSync(root)) {
     const path = join(root, name)
     try {
+      // Deleting does not follow links, so it cannot be steered outside.
       if (name.startsWith(DISCARD_PREFIX)) {
         try { rmSync(path, { recursive: true, force: true }) } catch { /* held open or protected: a later sweep retries */ }
         continue
       }
-      const used = lstatSync(path).mtimeMs
+      const stat = lstatSync(path)
+      if (shared && !ownDirectory(stat)) {
+        discard(root, path)
+        continue
+      }
+      const used = stat.mtimeMs
       if (name.startsWith(STAGING_PREFIX)) {
         if (now - used > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
-      } else if (!heldEntries.has(path) && (now - used > ENTRY_IDLE_MS || dependencyChanged(path))) {
+      } else if (!heldEntries.has(path) && (now - used > ENTRY_IDLE_MS || dependencyChanged(path, shared))) {
         discard(root, path)
       } else {
         const bytes = treeBytes(path)
@@ -332,7 +348,7 @@ function fontCacheRoot(): Directory {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
     if (!ownDirectory(lstatSync(path))) throw new Error('font cache is not private')
-    sweepFontCache(path)
+    sweepFontCache(path, true)
     sharedCacheRoot = { path, identity: directoryIdentity(path)!, shared: true }
     return sharedCacheRoot
   } catch {
@@ -422,14 +438,20 @@ function fontCacheEntry(
     return undefined
   }
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
-  // The token directory of an entry written for this key, or undefined. In
-  // the shared directory, the entry also holds nothing another user made or
-  // can change (see the cache comment).
+  // The token directory of a finished entry written for this key, or
+  // undefined. In the shared directory nothing is read that the ownership
+  // rule has not passed (see the cache comment).
   const trusted = (entry: string): string | undefined => {
-    const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD)
+    const owned = (path: string, directory: boolean) => {
+      if (!root.shared) return directory || lstatSync(path).isFile()
+      const stat = lstatSync(path)
+      return directory ? ownDirectory(stat) : ownFile(stat) && !stat.isSymbolicLink()
+    }
+    if (!owned(entry, true) || !owned(join(entry, COMPLETION_RECORD), false)) return undefined
+    const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD && name !== COMPLETION_RECORD)
     if (tokens.length !== 1 || !tokens[0]!.startsWith(`${digest}.`)) return undefined
     const directory = join(entry, tokens[0]!)
-    if (root.shared && !([entry, directory].every(path => ownDirectory(lstatSync(path))) && names.every(name => ownFile(lstatSync(join(directory, name)))))) return undefined
+    if (root.shared && !(owned(directory, true) && names.every(name => ownFile(lstatSync(join(directory, name)))))) return undefined
     return directory
   }
   const usable = (entry: string): CacheEntry | undefined => {
@@ -458,6 +480,7 @@ function fontCacheEntry(
     mkdirSync(files, { mode: 0o700 })
     fill(files)
     if (dependencies) writeFlushed(join(staging, DEPENDENCY_RECORD), JSON.stringify(dependencies))
+    writeFlushed(join(staging, COMPLETION_RECORD), '')
     let placed = directory
     try {
       renameSync(staging, directory)
@@ -482,7 +505,7 @@ function fontCacheEntry(
       return fontCacheEntry(key, names, fill, valid, dependencies)
     }
     heldEntries.add(placed)
-    sweepFontCache(root.path)
+    sweepFontCache(root.path, root.shared)
     return usable(placed)
   } catch {
     return undefined
