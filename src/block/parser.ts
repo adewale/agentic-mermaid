@@ -74,7 +74,8 @@ export function parseBlock(src: string, db: BlockBuilder): void {
     }
     return { id }
   }
-  const nodeStatement = (): Statement => {
+  // A composite header is a node statement too; its first node keeps its width as the composite's.
+  const nodeStatement = (header = false): Statement => {
     const first = node()
     const size = types[i]! === T.SIZE ? parseInt(texts[i++]!, 10) : 1
     let from: Block = {
@@ -104,7 +105,7 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       const thickness = db.edgeStrToThickness(link)
       const pattern = db.edgeStrToPattern(link)
       // Mermaid keeps only the last link of `A --> B --> C` and loses its start. Here every link counts.
-      chain ??= [{ id: from.id, label: from.label, type: from.type, directions: from.directions }]
+      chain ??= [{ id: from.id, label: from.label, type: from.type, directions: from.directions, ...(header ? { widthInColumns: size } : {}) }]
       from = { id: to.id, label: to.label, type: db.typeStr2Type(to.typeStr), directions: to.directions }
       chain.push(
         {
@@ -155,7 +156,7 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         i++
         assertDiagramWorkLimit('nesting', open.length + 1)
         if (types[i]! !== T.NODE_ID) fail("'NODE_ID'")
-        open.push({ list, header: nodeStatement() })
+        open.push({ list, header: nodeStatement(true) })
         list = []
         break
       case T.end: {
@@ -165,7 +166,11 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         const id = db.generateId()
         const children = closeDocument(list) as Block[]
         list = frame.list
-        list.push(frame.header === undefined ? { id, type: 'composite', label: '', children } : ({ ...frame.header, type: 'composite', children } as Block))
+        // Mermaid spreads a header's link statement into the composite and loses its id, the link and
+        // the linked blocks. Here the header's first node is the composite, and its links follow it.
+        const header = Array.isArray(frame.header) ? frame.header[0] : frame.header
+        list.push(header === undefined ? { id, type: 'composite', label: '', children } : ({ ...header, type: 'composite', children } as Block))
+        if (Array.isArray(frame.header)) list.push(frame.header.slice(1))
         break
       }
       case T.CLASSDEF: {

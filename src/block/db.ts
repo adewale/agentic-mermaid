@@ -208,7 +208,7 @@ export class BlockDb implements BlockModel {
           continue
         }
       }
-      // A composite whose header was a link statement has no id of its own.
+      // A composite opened by a bare `block` has no id of its own.
       block.id ??= this.generateId()
       if (block.type !== 'space') this.admitNode(block.id)
       if (!block.label) block.label = block.type === 'composite' ? '' : block.id

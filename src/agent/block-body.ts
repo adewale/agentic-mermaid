@@ -293,7 +293,7 @@ export function verifyBlock(body: BlockBody, opts: VerifyOptions): LayoutWarning
   return warnings
 }
 export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  const warnings = linkStartMarkerWarnings(source)
+  const warnings = linkWarnings(source)
   if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return warnings
   const normalized = normalizeMermaidSource(source)
   if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
@@ -303,9 +303,11 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
   return warnings
 }
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
-// labelled link's start marker from its closing half. Ours draws the authored start marker.
-function linkStartMarkerWarnings(source: string): LayoutWarning[] {
-  if (!/[ox][-=]|<[-=.]/.test(source)) return []
+// labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid
+// also spreads a composite header's link statement into the composite, losing the composite's id,
+// the link and the linked blocks; ours keeps them.
+function linkWarnings(source: string): LayoutWarning[] {
+  if (!/[ox][-=]|<[-=.]/.test(source) && !/^\s*block:[^\n]*?[-=.][-=.]/m.test(source)) return []
   // Source neither reader accepts says nothing about a block named `o` or `x`.
   try {
     parseBlockDiagram(normalizeMermaidSource(source).familyLines)
@@ -318,11 +320,24 @@ function linkStartMarkerWarnings(source: string): LayoutWarning[] {
   const body = lines.slice(header).join('\n')
   const { types, texts, starts } = tokenize(body)
   const warnings: LayoutWarning[] = []
+  const lineOf = (k: number) => header + 1 + (body.slice(0, starts[k]!).match(/\n/g)?.length ?? 0)
   for (let k = 0; k < types.length; k++) {
+    if (types[k] === T.ID_BLOCK) {
+      let j = k + 2
+      const close = types[j] === T.NODE_DSTART ? T.NODE_DEND : types[j] === T.BLOCK_ARROW_START ? T.BLOCK_ARROW_END : undefined
+      if (close !== undefined) while (j < types.length && types[j] !== close) j++
+      if (close !== undefined) j++
+      if (types[j] === T.SIZE) j++
+      if (types[j] === T.LINK || types[j] === T.START_LINK) {
+        const id = texts[k + 1]!
+        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_header_link', line: lineOf(k), message: `Pinned Mermaid loses composite \`${id}\`'s id, this link and the blocks it links when a \`block:\` header carries a link; Agentic Mermaid keeps the composite and writes the link on its own line.` })
+      }
+      continue
+    }
     const type = types[k]!, marker = texts[k]!.trimStart().charAt(0)
     const opening = type === T.START_LINK || (type === T.LINK && types[k - 1] !== T.STR && types[k - 1] !== T.MD_STR)
     if (!opening || !(marker === 'o' || marker === 'x' || (marker === '<' && type === T.START_LINK))) continue
-    const line = header + 1 + (body.slice(0, starts[k]!).match(/\n/g)?.length ?? 0)
+    const line = lineOf(k)
     warnings.push({
       code: 'UNSUPPORTED_SYNTAX',
       syntax: 'block_link_start_marker',

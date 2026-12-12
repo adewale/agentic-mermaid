@@ -140,7 +140,9 @@ describe('built-in block', () => {
   // marker; a word that does not touch an operator, or starts a line, stays a block, as it does after a
   // composite header or a width, and wherever the diagram names a block with that letter. `blocks`
   // lists ids with widths and composite children; `warns` overrides when Mermaid reads the marker too.
-  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean }>([
+  // A composite header that carries a link keeps the composite and its links (`headerLink`), where
+  // Mermaid loses its id, the link and the linked blocks.
+  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean; headerLink?: boolean }>([
     { line: 'A o--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
     { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
@@ -165,7 +167,11 @@ describe('built-in block', () => {
     { line: 'a b\na x--> b\nstyle x fill:#f00', blocks: 'a b x', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'x\nA -- "l" x--> B', blocks: 'x A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', 'l']], warns: false },
     { line: 'A B\nA -- "l" <---o B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_circle', 'solid', 'normal', 'l']], warns: false },
-  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns }) => {
+    { line: 'block:g --> b\nc\nend', blocks: 'g(c) b', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g["G"]:2 -- "l" --> b --> d\nc\nend', blocks: 'g:2(c) b d', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', 'l'], ['b', 'd', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:o1\nblock:g --> b c\nend\nend', blocks: 'o1(g(c) b)', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g --> b\nb\nend', blocks: 'g(b)', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
     const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
     const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
@@ -174,7 +180,9 @@ describe('built-in block', () => {
     expect(tree(reread.body.root.children)).toBe(blocks)
     expect(fields(reread.body)).toEqual(edges)
     const marked = warns ?? edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
-    expect(verifyMermaid(`block\n${line}\n`).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(marked)
+    const warnings = verifyMermaid(`block\n${line}\n`).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
+    expect(warnings.some(w => w.syntax === 'block_link_start_marker')).toBe(marked)
+    expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
   })
   // Mermaid reads a labelled link's start marker from its closing half, and has no spelling for an
   // unlabelled link starting with a circle or cross, so the ops refuse to construct one. A link read
@@ -214,9 +222,10 @@ describe('built-in block', () => {
     expect(parsed.ok && asBlock(parsed.value) !== undefined && asBlock(parsed.value) !== null).toBe(false)
     expect(verifyMermaid(source).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toEqual([])
   })
-  test('link start and end markers agree across SVG and terminal output', () => {
-    const source = 'block\nA o-- "l" --x B\nC x==o D\n',
-      expected = [['A', 'B', 'circle', 'cross'], ['C', 'D', 'cross', 'circle']]
+  test.each<{ source: string; expected: (string | undefined)[][] }>([
+    { source: 'block\nA o-- "l" --x B\nC x==o D\n', expected: [['A', 'B', 'circle', 'cross'], ['C', 'D', 'cross', 'circle']] },
+    { source: 'block\nblock:g["G"]:2 --o b\nc\nend\n', expected: [['g', 'b', undefined, 'circle']] },
+  ])('link ends agree across SVG and terminal output for `$source`', ({ source, expected }) => {
     const tags = scanSvgStartTags(renderMermaidSVG(source)).filter(tag => tag.attributes.some(a => a.name === 'data-role' && a.value === 'edge'))
     const svg = tags.map(tag => {
       const attrs = Object.fromEntries(tag.attributes.map(a => [a.name, a.value]))
@@ -225,7 +234,7 @@ describe('built-in block', () => {
     expect(svg).toEqual(expected)
     const document = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { colorMode: 'none' }))!
     const terminal = document.regions().filter(region => region.kind === 'edge').map(edge => {
-      const shape = (end: string) => edge.ports?.find(port => port.end === end)?.markers?.map(m => m.shape.replace('wide-', '')).join()
+      const shape = (end: string) => edge.ports?.find(port => port.end === end)?.markers?.map(m => m.shape.replace('wide-', '')).join() || undefined
       return [edge.from, edge.to, shape('start'), shape('end')]
     })
     expect(terminal).toEqual(expected)
