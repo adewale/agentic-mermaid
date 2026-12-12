@@ -245,8 +245,12 @@ describe('built-in block', () => {
     { source: 'a b c\na o--x b', op: { kind: 'add_block', block: { id: 'd' } }, written: 'a o---x b' },
   ])('$op.kind on `$source` keeps writer and reader agreed on start markers', ({ source, op, written, refused }) => {
     const parsed = structured(`block\n${source}\n`), result = mutate(parsed, op)
+    const authored = parse(`block\n${source}\n`)
+    if (!authored.ok) throw Error('Block source must parse')
+    const preserved = mutatePreservingSource(authored.value, op)
     if (refused) {
       expect(result.ok ? 'accepted' : result.error.message).toMatch(refused)
+      expect(preserved.ok ? 'accepted' : preserved.error.message).toMatch(refused)
       return
     }
     expect(result.ok).toBe(true)
@@ -257,9 +261,6 @@ describe('built-in block', () => {
     expect(edges(structured(text).body)).toEqual(edges(asBlock(result.value)!.body))
     // Only source that wrote the marker before the link warns; writer output for a labelled link does not.
     expect(verifyMermaid(text).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(/ [ox]-/.test(source))
-    const authored = parse(`block\n${source}\n`)
-    if (!authored.ok) throw Error('Block source must parse')
-    const preserved = mutatePreservingSource(authored.value, op)
     expect(preserved.ok).toBe(true)
   })
   // `.->`, `.-` and `.-x` are no Block link to either reader, with or without
