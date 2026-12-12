@@ -773,14 +773,27 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     run(packageCopy(true))
     expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(2)
   })
+
+  // Without a user id (Windows), ownership of a shared directory cannot be
+  // checked and its entry names are predictable, so it is never used.
+  test('a host without user ids never uses a shared cache directory', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const shared = join(tmp, 'agentic-mermaid-font-cache-user')
+    mkdirSync(shared)
+    const fontDirs = [probe('uidless.ttf')]
+    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options: { ...HERMETIC, fontDirs } })
+    expect((await render({ tmp, options: { ...HERMETIC, fontDirs }, script: 'render-without-user-id.ts' })).sha).toBe(expected.sha)
+    expect(readdirSync(shared)).toEqual([])
+  })
 })
 
-// A sweep can remove an entry just after a render chose it. A render never
-// ships a PNG drawn while a font file it named was missing: it draws again
-// from fresh entries, or fails; and it reports only the warnings of the
-// drawing it keeps. The installed-font configuration is read after the
-// entries are chosen and before the rasterizer loads them, so a FIFO in its
-// place pauses the render there while the test acts.
+// A sweep can remove an entry just after a render chose it, and the cache
+// directory itself can be removed or replaced. A render never ships a PNG
+// drawn while a font file it named was missing: it draws again from fresh
+// entries, or fails; and it reports only the warnings of the drawing it
+// keeps. The installed-font configuration is read after the entries are
+// chosen and before the rasterizer loads them, so a FIFO in its place pauses
+// the render there while the test acts.
 describe.skipIf(process.platform !== 'linux')('font cache entries removed while a render uses them', () => {
   const HANGUL = 0xd55c
   const SOURCE = 'flowchart LR\n  A["Login 登 한"]'
@@ -862,6 +875,14 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
     })
     expect(result.sha).toBe(expected.sha)
     expect(result.warnings).toEqual(expected.warnings)
+  })
+
+  test.each([
+    ['removed', (tmp: string) => { for (const root of cacheRoots(tmp)) rmSync(root, { recursive: true }) }],
+    ['replaced by a file', (tmp: string) => { for (const root of cacheRoots(tmp)) { rmSync(root, { recursive: true }); writeFileSync(root, 'not a directory') } }],
+  ])('a cache directory %s while a render uses it is made again', async (_name, action) => {
+    const expected = await reference()
+    expect((await renderPaused(once(action))).sha).toBe(expected.sha)
   })
 
   test('a render whose entries are swept every time fails instead of returning a PNG', async () => {

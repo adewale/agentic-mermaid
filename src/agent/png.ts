@@ -116,9 +116,10 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // while the rasterizer may have been loading it, and the render is drawn
 // again (see renderMermaidPNGWithReceiptForHost).
 //
-// The cache directory is trusted only while it is a directory this user owns
-// that no one else can open; otherwise the process keeps a private directory
-// of its own, removed at exit.
+// The shared directory is used only while it is a directory this user owns
+// that no one else can open, checked again whenever an entry is looked up.
+// Where that cannot be checked (no user id, as on Windows) or does not hold,
+// the process keeps a private directory of its own, removed at exit.
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
@@ -143,7 +144,10 @@ const DISCARD_PREFIX = '.discard-'
 /** A removed entry is deleted this long after it was moved aside. */
 const DISCARD_DELAY_MS = 60 * 60 * 1000
 
-let fontCacheDirectory: string | undefined
+interface Directory { readonly path: string; readonly identity: string }
+
+let sharedCacheRoot: Directory | undefined
+let privateCacheRoot: Directory | undefined
 
 /** A file's version as the cache keys it: device, inode, size and mtime. */
 function fileVersion(stat: { dev: number; ino: number; size: number; mtimeMs: number }): string {
@@ -221,29 +225,52 @@ function directoryIdentity(directory: string): string | undefined {
   return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : undefined
 }
 
+/** `directory` is still `expected`. */
+function stillDirectory(expected: Directory | undefined): expected is Directory {
+  try {
+    return expected !== undefined && directoryIdentity(expected.path) === expected.identity
+  } catch {
+    return false
+  }
+}
+
+/** This process's own cache directory, made again if it was removed. */
+function privateRoot(): string {
+  if (stillDirectory(privateCacheRoot)) return privateCacheRoot.path
+  const path = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
+  process.once('exit', () => {
+    try { rmSync(path, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
+  })
+  privateCacheRoot = { path, identity: directoryIdentity(path)! }
+  return path
+}
+
+/**
+ * The cache directory: the shared one while it is provably this user's
+ * alone, made again if it was removed; otherwise this process's own.
+ */
 function fontCacheRoot(): string {
-  if (fontCacheDirectory) return fontCacheDirectory
+  // Without a user id, ownership of a shared directory cannot be checked, and
+  // its entry names are predictable: it is never trusted.
   const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
-  const shared = join(tmpdir(), `agentic-mermaid-font-cache-${uid ?? 'user'}`)
+  if (uid === undefined) return privateRoot()
+  const path = join(tmpdir(), `agentic-mermaid-font-cache-${uid}`)
+  if (sharedCacheRoot?.path === path && stillDirectory(sharedCacheRoot)) return path
   try {
     try {
-      mkdirSync(shared, { mode: 0o700 })
+      mkdirSync(path, { mode: 0o700 })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    const stat = lstatSync(shared)
-    if (!stat.isDirectory()) throw new Error('font cache is not a directory')
-    if (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0)) throw new Error('font cache is not private')
-    sweepFontCache(shared)
-    fontCacheDirectory = shared
+    const stat = lstatSync(path)
+    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) throw new Error('font cache is not private')
+    sweepFontCache(path)
+    sharedCacheRoot = { path, identity: directoryIdentity(path)! }
+    return path
   } catch {
-    const own = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
-    process.once('exit', () => {
-      try { rmSync(own, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
-    })
-    fontCacheDirectory = own
+    sharedCacheRoot = undefined
+    return privateRoot()
   }
-  return fontCacheDirectory
 }
 
 /** Mark an entry used, so no process removes it as idle. */
