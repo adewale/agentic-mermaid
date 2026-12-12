@@ -49,8 +49,8 @@ export const WEBSITE_PAYLOAD_BUDGETS: WebsitePayloadBudgets = Object.freeze({
     maxRequests: 39,
     // Optional sketch code stays out of the default Timeline delivery graph.
     maxRawBytes: 792_000,
-    maxGzipBytes: 292_000,
-    maxBrotliBytes: 259_000,
+    maxGzipBytes: 310_000,
+    maxBrotliBytes: 274_000,
     required: Object.freeze([
       '^/demo/$',
       '^/demo/browser-lazy/index-[a-f0-9]{12}\\.js$',

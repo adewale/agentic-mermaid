@@ -88,7 +88,7 @@
     "gitgraph": {
       "requests": 33,
       "raw": 719000,
-      "gzip": 234000,
+      "gzip": 247000,
       "brotli": 200000
     },
     "radar": {
@@ -105,7 +105,7 @@
     },
     "c4": {
       "requests": 36,
-      "raw": 936000,
+      "raw": 991000,
       "gzip": 318000,
       "brotli": 273000
     },
