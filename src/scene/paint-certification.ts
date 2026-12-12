@@ -2102,6 +2102,88 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       }
     }
   }
+  // Text over line ink painted before it is legible only where an opaque
+  // cover painted between the two hides that ink (a fragment tab over a
+  // lifeline, a label pill over its edge), or the text's own opaque halo
+  // does. A line proved apart from the occupied band needs neither. A line
+  // of the text's own owner (a connector and its labels) is the owner's
+  // composition, not a crossing.
+  const textInk = buildInkTree(texts.map(primitive => ({ primitive, bounds: primitive.bounds! })), item => item.bounds) as InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined
+  const haloed = new Map<ScenePaintPrimitive, boolean>()
+  const hasOpaqueHalo = (primitive: ScenePaintPrimitive): boolean => {
+    if (!haloed.has(primitive)) {
+      const node = paintPrimitiveSource(primitive)
+      const paint = node?.kind === 'text' ? node.paint : undefined
+      const color = paint?.stroke && paint.stroke !== 'none' ? resolveInlineColorAttribute(paint.stroke, scene.colors) : undefined
+      const width = Number.parseFloat(paint?.strokeWidth ?? '0')
+      haloed.set(primitive, !!paint && /^\s*stroke\b/.test(paint.paintOrder ?? '') && !!color && tryParseCssColor(color)?.[3] === 1
+        && width > 0 && sceneGroupOpacity(paint.opacity) === 1 && sceneGroupOpacity(paint.strokeOpacity) === 1 && primitive.groupOpacity === undefined)
+    }
+    return haloed.get(primitive)!
+  }
+  const coveredBetween = (band: Rectangle, after: number, before: number): boolean => {
+    let found = false
+    const walk = (branch: Tree | undefined): void => {
+      if (found || exhausted || !work() || !branch || branch.lastOrder <= after || !overlaps(branch.bounds, band)) return
+      if (!branch.leaves) { walk(branch.left); walk(branch.right); return }
+      for (const surface of branch.leaves) {
+        if (!work()) return
+        if (surface.primitive.order > after && surface.primitive.order < before && surface.interiors?.some(interior => contains(interior, band))) { found = true; return }
+      }
+    }
+    walk(surfaces)
+    return found
+  }
+  const ownedBy = (text: ScenePaintPrimitive, line: ScenePaintPrimitive): boolean =>
+    [text.owner, ...text.ancestors].some(owner => owner.id === line.owner.id && owner.role === line.owner.role)
+  for (const primitive of connectors) {
+    if (exhausted) break
+    const node = paintPrimitiveSource(primitive)
+    if (node?.kind !== 'connector' || node.lineStyle === 'invisible' || primitive.visibility === 'conditional' || primitive.coverage !== 'measured' || !primitive.bounds) continue
+    const width = Number.parseFloat(String(node.stroke.width)), opacity = Number(node.stroke.opacity ?? 1)
+    if (width === 0 || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
+    const color = resolveInlineColorAttribute(node.stroke.color, scene.colors)
+    if (color && tryParseCssColor(color)?.[3] === 0) continue
+    const matrix = scenePrimitiveMatrix(primitive)!
+    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+    const geometry = node.route.geometry
+    const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
+    const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent) : undefined
+    const apart = (band: Rectangle): boolean => {
+      if (extent === undefined || !Number.isFinite(width) || !matrix.every(Number.isFinite)) return false
+      if (points && reach) {
+        for (let i = 1; i < points.length; i++) {
+          const line = [transformPoint(points[i - 1]!, matrix), transformPoint(points[i]!, matrix)] as const
+          if (!separatedStraightStroke(line, band, node.stroke, width, [reach[i - 1]!, reach[i]!], matrix, work)) return false
+        }
+        return true
+      }
+      if (geometry.kind !== 'path') return false
+      let clear = true
+      const ok = visitTypedPathSegments(geometry.d, part => {
+        if (!work()) return false
+        const ink = transformedBounds(expandSceneBounds(part.bounds, extent), { kind: 'matrix', a: matrix[0]!, b: matrix[1]!, c: matrix[2]!, d: matrix[3]!, e: matrix[4]!, f: matrix[5]! })
+        if (!ink || overlaps(ink, band)) clear = false
+        return clear
+      }, work)
+      return ok && clear
+    }
+    const visitText = (branch: InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined): void => {
+      if (exhausted || !work() || !branch || !overlaps(branch.bounds, primitive.bounds!)) return
+      if (!branch.leaves) { visitText(branch.left as typeof branch); visitText(branch.right as typeof branch); return }
+      for (const { primitive: text, bounds: band } of branch.leaves) {
+        if (!work()) return
+        if (text.order <= primitive.order || !overlaps(band, primitive.bounds!) || ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
+        if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
+        if (apart(band)) continue
+        // Only the part of the text box the line's ink can reach needs a cover.
+        const ink = primitive.bounds!
+        if (coveredBetween(rectangleFromEdges(Math.max(band.x, ink.x), Math.max(band.y, ink.y), Math.min(band.right, ink.right), Math.min(band.bottom, ink.bottom)), primitive.order, text.order)) continue
+        potentialOcclusion(text.id, primitive.id, 'Earlier line ink runs under occupied text with no opaque cover painted between them; the text\'s legibility is unverified')
+      }
+    }
+    visitText(textInk)
+  }
   type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined

@@ -295,6 +295,21 @@ test.each([
   expect(checked).toBeGreaterThan(0)
 })
 
+// A fragment title is painted after the lifelines it spans. Its tab hides
+// them only while the tab fill is opaque; a see-through tab leaves the title
+// over line ink, which no later surface check sees.
+test.each([
+  ['the default opaque tab', undefined, 'passed'],
+  ['a transparent tab', 'transparent', 'unverified'],
+  ['an unfilled tab', 'none', 'unverified'],
+  ['a translucent tab', 'rgba(255,255,255,0.4)', 'unverified'],
+] as const)('a fragment title over lifelines with %s (fill %s) is %s', (_name, fill, status) => {
+  const source = 'sequenceDiagram\n  participant A\n  participant B\n  participant C\n  loop a long loop title that spans every lifeline\n  A->>C: tick\n  end'
+  const proof = renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) }).receipt.layoutCertification!
+  expect(proof.status).toBe(status)
+  if (status === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'block:loop#0:label', by: 'lifeline:A' }))
+})
+
 test.each(['horizontal-negative', 'horizontal-positive', 'vertical-negative', 'vertical-positive'] as const)('serialized marker ink, rather than its raw witness, retains %s translation uncertainty', mode => {
   const vertical = mode.startsWith('vertical'), negative = mode.endsWith('negative')
   // These two authored coordinates round in opposite directions by about

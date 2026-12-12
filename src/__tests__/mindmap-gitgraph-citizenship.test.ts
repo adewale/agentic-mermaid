@@ -979,11 +979,19 @@ describe('GitGraph full-family citizenship', () => {
   // a lower lane (#11), and of the previous commit's turned label (#27). The
   // second turned-back label of #11, #27 and #28 was kept on its connector's
   // side while proof used axis-aligned boxes, which overlapped a neighbour.
-  test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
+  // Earlier line ink under a label is reported apart from these: #9's dotted
+  // cherry-pick line runs through the see-through MERGE pill, and #11's
+  // branch-off line grazes the edge of the 'ci: ...' label's text box.
+  test.each([
+    ['#9', 1, [['MERGE:label', 'MERGE->c6']]],
+    ['#11', 2, [['part:["ci: ...","label"]', 'relation:["ci: ...","c8"]']]],
+    ['#27', 2, []],
+    ['#28', 2, []],
+  ] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack, earlierLines) => {
     const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
     const rendered = renderMermaidSVGWithReceipt(source)
     expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
-    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
+    expect(rendered.receipt.layoutCertification?.issues.map(issue => [issue.code, 'id' in issue ? issue.id : undefined, 'by' in issue ? issue.by : undefined])).toEqual(earlierLines.map(([text, line]) => ['POTENTIAL_OCCLUSION', text, line]))
   })
 
   test('supports typed replay mutations and property edits without exposing mutable history', () => {
