@@ -592,25 +592,21 @@ test.each([
   }
 })
 
-// A lollipop interface is its caption and its circle: no frame of its own,
-// and no route but its own within a cell of that ink.
-test.each([
-  ['beside a two-way inheritance', 'classDiagram\n  A ()-- B\n  C <|--|> D', 'A'],
-  ['provided on the right', 'classDiagram\n  Shape --() Drawable\n  Circle ..|> Shape\n  Square ..|> Shape\n  Circle --> Square', 'Drawable'],
-] as const)('Class: a lollipop interface %s occupies its drawn ink', (_name, source, caption) => {
-  for (const useAscii of [false, true]) {
-    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
-    const doc = terminalDocumentOf(result)!
-    const text = (id: string) => ownedInk(doc, 'node', id).filter(([x, y]) => doc.cell(x, y)!.kind === 'text').map(([x, y]) => doc.cell(x, y)!.glyph).join('')
-    const id = doc.regions().find(region => region.kind === 'node' && text(region.id) === caption)!.id
-    const ink = ownedInk(doc, 'node', id)
-    expect(ink.filter(([x, y]) => doc.cell(x, y)!.kind === 'stroke'), result.text).toEqual([])
-    const box = inkBox(ink), near: string[] = []
-    for (const edge of doc.regions().filter(region => region.kind === 'edge' && region.from !== id && region.to !== id))
-      for (const [x, y] of ownedInk(doc, 'edge', edge.id)) if (x >= box.left - 1 && x <= box.right + 1 && y >= box.top - 1 && y <= box.bottom + 1) near.push(`${edge.id} at ${x},${y}`)
-    expect(near, result.text).toEqual([])
-  }
-})
+// Refined routing (divider-row seating, re-searching circling routes) is an
+// improvement: a diagram whose refined attempt fails or runs out of work still
+// routes exactly as the plain search does. Reduced from a generated diagram
+// that the refined attempt alone left refused with a work limit.
+test('Class: a diagram the refined routing cannot finish still routes and certifies', () => {
+  const members = (id: string, lines: readonly string[]) => [`class ${id} {`, ...lines, '}']
+  const source = [
+    'classDiagram', 'direction TB',
+    ...[['C3', 'C6', 'C7', 'C14', 'C22'], ['C0', 'C2', 'C12'], ['C1', 'C13', 'C15', 'C16', 'C19', 'C21']].flatMap((ids, k) => [`namespace N${k} {`, ...ids.flatMap(id => members(id, [`+int f${k}`, '+m()'])), '}']),
+    ...['C4', 'C5', 'C8', 'C9', 'C10', 'C11', 'C17', 'C18', 'C20'].flatMap(id => members(id, ['+String a', '+run() void'])),
+    'C20 ..> C22', 'C8 -- C17 : uses', 'C0 ()-- C1 : uses', 'C4 *-- C12 : uses', 'C5 ()-- C10 : uses', 'C16 *-- C4', 'C17 ..|> C14', 'C22 o-- C4 : uses', 'C20 *-- C17',
+    'C14 ..> C7 : uses', 'C9 --> C17', 'C22 --> C11', 'C11 *-- C3 : uses', 'C16 -- C17', 'C7 ..> C6', 'C16 --> C14 : uses', 'C19 ()-- C3 : uses', 'C12 "1" --> "*" C16',
+  ].join('\n')
+  for (const useAscii of [false, true]) expect(renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }).receipt.layoutCertification).toMatchObject({ status: 'passed' })
+}, 30_000)
 
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {

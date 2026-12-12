@@ -22,10 +22,11 @@ export const TERMINAL_OWNER_COMPOSITION_LIMIT = 4_000_000
  * 12 million. */
 export const TERMINAL_ROUTE_SEARCH_LIMIT = 4_000_000
 
-/** Further cell-search pops card routing may spend, apart from
- * TERMINAL_ROUTE_SEARCH_LIMIT, searching again for routes that circle a card.
- * Once they are spent a route keeps the path it found first. */
-export const TERMINAL_ROUTE_RESEARCH_LIMIT = 1_000_000
+/** Cell-search pops card routing may spend, apart from
+ * TERMINAL_ROUTE_SEARCH_LIMIT, on refined attempts (allocateChannelledBoxRoutes),
+ * summed over every corridor width. Once they are spent only plain attempts
+ * run. */
+export const TERMINAL_ROUTE_REFINE_LIMIT = 1_000_000
 
 /** Extra cells card routing may add to every corridor before it stops widening. */
 export const TERMINAL_ROUTE_CHANNEL_LIMIT = 256

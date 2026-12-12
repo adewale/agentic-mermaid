@@ -10,7 +10,7 @@ import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
 import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
-import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, type BusChoice, TerminalBoxRouteUnavailable, BOX_ROUTE_APPROACH_DISTANCE, type BoxRelation, type BoxSide, boxFaceDemands, boxFaceSizes, captionOnlyText, paintClassLikeCard, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox } from './class-like-layout.ts'
+import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, type BusChoice, TerminalBoxRouteUnavailable, BOX_ROUTE_APPROACH_DISTANCE, type BoxRelation, type BoxSide, boxFaceDemands, boxFaceSizes, paintClassLikeCard, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox } from './class-like-layout.ts'
 import { terminalIds } from './identity.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument, type TerminalMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -263,7 +263,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
           cross += (horizontal ? box.height : box.width) + minimumRoutingGap + channel
         }
         if (looped.has(cls.id)) notes.forEach(seat)
-        placed.set(cls.id, { id: cls.id, cls, sections: sections.get(cls.id)!, x: horizontal ? axis : cross, y: horizontal ? cross : axis, ...size, ...(cls.isInterface ? { captionOnly: true } : {}) })
+        placed.set(cls.id, { id: cls.id, cls, sections: sections.get(cls.id)!, x: horizontal ? axis : cross, y: horizontal ? cross : axis, ...size })
         cross += horizontal ? size.height : size.width
         if (!looped.has(cls.id)) for (const note of notes) {
           cross += minimumRoutingGap + channel
@@ -596,7 +596,9 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
         doc.region(owner, surface)
         doc.attributeWithin(owner, surface)
       } else doc.region(owner, { x: box.x, y: box.y, width: box.width, height: box.height }) // Missing ink still fails the unchanged final checks.
-      for (const { x, y, line } of captionOnlyText(box)) doc.text(x, y, line, { owner })
+      const lines = box.sections[0] ?? []
+      const top = box.y + Math.floor((box.height - lines.length) / 2)
+      lines.forEach((line, index) => doc.text(box.x + Math.floor((box.width - visualWidth(line)) / 2), top + index, line, { owner }))
       continue
     }
     paintClassLikeCard(doc, box, owner, 'class', ascii, diagram.classDefs, box.cls, generated)
