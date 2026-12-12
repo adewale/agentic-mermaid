@@ -37,7 +37,7 @@ same list without the install step, then the website payload budgets that the
 the font subsets, Playwright's Chromium for the payload budgets) is skipped
 with a line saying so; CI always runs it. Unit tests stay
 with focused `bun test <file>` runs and CI's shards. Advisory CI jobs
-(`Layout backend review evidence`, `Generated layout diagnostic (advisory)`)
+(`Layout review evidence`, `Generated layout diagnostic (advisory)`)
 end green and report failed steps as warnings and in the job summary, so a red
 check always means a gating lane failed.
 

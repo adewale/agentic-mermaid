@@ -181,7 +181,7 @@ jobs:
         run: bun run test -- --shard=${{ matrix.shard }} --parallel=2
 
   layout-evidence:
-    name: Layout backend review evidence
+    name: Layout review evidence
     needs: scope
     if: needs.scope.outputs.layout == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -215,11 +215,11 @@ jobs:
             (cd "$layout_base" && bun install --frozen-lockfile)
           fi
           echo "LAYOUT_BASE_ROOT=$layout_base" >> "$GITHUB_ENV"
-      - name: Render graph backend comparison
-        id: backends
+      - name: Render layout review fixtures
+        id: fixtures
         continue-on-error: true
         env:
-          LAYOUT_REVIEW: ${{ runner.temp }}/layout-backends
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
         run: |
           mkdir -p "$LAYOUT_REVIEW"
           bun -e '
@@ -249,14 +249,14 @@ jobs:
               ["parallel-label-corridor", "flowchart BT\nn0 --> n6\nn0 -->|edge 4 xxxxxxx| n2\nn0 --> n6"],
             ];
             const directory = process.env.LAYOUT_REVIEW;
-            for (const [name, source] of fixtures) for (const backend of ["elk", "agentic"]) {
-              const options = { graphLayout: { backend }, security: "strict" };
+            for (const [name, source] of fixtures) {
+              const options = { security: "strict" };
               const pngOptions = { ...options, ...(name === "tree-300" ? { fitTo: { width: 1600 } } : {}) };
               const rendered = renderMermaidPNGWithReceipt(source, pngOptions);
               const vector = renderMermaidSVGWithReceipt(source, options);
-              await Bun.write(`${directory}/${name}-${backend}.svg`, vector.svg);
-              await Bun.write(`${directory}/${name}-${backend}.png`, rendered.png);
-              await Bun.write(`${directory}/${name}-${backend}.json`, JSON.stringify({ source, options: pngOptions, receipt: rendered.receipt, svgOptions: options, svgReceipt: vector.receipt, review: name === "tree-300" ? "PNG is an overview; zoom the full SVG for leaf labels and route crossings." : "Inspect labels, arrows and route clearance." }, null, 2));
+              await Bun.write(`${directory}/${name}.svg`, vector.svg);
+              await Bun.write(`${directory}/${name}.png`, rendered.png);
+              await Bun.write(`${directory}/${name}.json`, JSON.stringify({ source, options: pngOptions, receipt: rendered.receipt, svgOptions: options, svgReceipt: vector.receipt, review: name === "tree-300" ? "PNG is an overview; zoom the full SVG for leaf labels and route crossings." : "Inspect labels, arrows and route clearance." }, null, 2));
             }
             const samples = collectSamples({ includeStress: true });
             const advisory = [
@@ -270,10 +270,10 @@ jobs:
             const probe = `
               const { renderMermaidPNGWithReceipt, renderMermaidSVGWithReceipt, layoutMermaidWithReceipt, measureQuality } = await import(process.cwd() + "/src/agent/index.ts");
               const revision = new TextDecoder().decode(Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout).trim();
-              for (const { name, source } of JSON.parse(process.env.LAYOUT_REVIEW_INPUTS)) for (const backend of ["elk", "agentic"]) {
+              for (const { name, source } of JSON.parse(process.env.LAYOUT_REVIEW_INPUTS)) {
                 const label = process.env.LAYOUT_REVIEW_LABEL;
-                const path = process.env.LAYOUT_REVIEW + "/advisory-" + name + "-" + label + "-" + backend;
-                const options = { graphLayout: { backend }, security: "strict" };
+                const path = process.env.LAYOUT_REVIEW + "/advisory-" + name + "-" + label;
+                const options = { security: "strict" };
                 try {
                   const svg = renderMermaidSVGWithReceipt(source, options);
                   const png = renderMermaidPNGWithReceipt(source, { ...options, fitTo: { width: 1000 } });
@@ -297,7 +297,7 @@ jobs:
         id: edits
         continue-on-error: true
         env:
-          LAYOUT_REVIEW: ${{ runner.temp }}/layout-backends
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
         run: |
           bun -e '
             const inputs = [
@@ -335,8 +335,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: layout-backends-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/layout-backends/
+          name: layout-review-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/layout-review/
           retention-days: 14
       - name: Report advisory outcome
         if: always()
@@ -361,7 +361,7 @@ jobs:
           bun-version: 1.4.4
           no-cache: true
       - run: bun install --frozen-lockfile
-      - name: Record every generated input and backend outcome
+      - name: Record every generated input and its outcome
         id: record
         continue-on-error: true
         env:
@@ -369,11 +369,9 @@ jobs:
         run: |
           mkdir -p "$EVIDENCE_DIR"
           mkdir -p "$EVIDENCE_DIR/corpus"
-          for backend in elk agentic; do
-            bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-              --families flowchart,state,class,er,requirement,architecture --stress --label "$backend" \
-              --out "$EVIDENCE_DIR/corpus/$backend.json"
-          done
+          bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+            --families flowchart,state,class,er,requirement,architecture --stress --label elk \
+            --out "$EVIDENCE_DIR/corpus/elk.json"
           for start in 0 256 320; do
             count=256
             directory="$EVIDENCE_DIR"
@@ -385,21 +383,17 @@ jobs:
               directory="$EVIDENCE_DIR/development-320-383"
             fi
             mkdir -p "$directory"
-            for backend in elk agentic; do
-              bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-                --generated-start "$start" --generated-count "$count" --label "$backend" \
-                --out "$directory/$backend.json"
-            done
+            bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+              --generated-start "$start" --generated-count "$count" --label elk \
+              --out "$directory/elk.json"
           done
           for start in 0 64 128 192; do
             end=$((start + 63))
             directory="$EVIDENCE_DIR/independent-sha256-counter-v1-$start-$end"
             mkdir -p "$directory"
-            for backend in elk agentic; do
-              bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-                --generated-kind sha256-counter-v1 --generated-start "$start" --generated-count 64 --label "$backend" \
-                --out "$directory/$backend.json"
-            done
+            bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+              --generated-kind sha256-counter-v1 --generated-start "$start" --generated-count 64 --label elk \
+              --out "$directory/elk.json"
           done
           for cache in off normal; do
             cache_flag=0
@@ -411,22 +405,16 @@ jobs:
             AGENTIC_MERMAID_ELK_CACHE="$cache_flag" AGENTIC_MERMAID_EXPERIMENTS="$features" \
               bun run eval/layout-compare/edit-run.ts --out "$EVIDENCE_DIR/edits-$cache.json"
           done
-      - name: Compare backend readability and retain geometric tradeoffs
-        id: compare
+      - name: Report generated inputs that did not render
+        id: failures
         continue-on-error: true
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/generated-layouts
         run: |
           failed=0
           for directory in "$EVIDENCE_DIR/corpus" "$EVIDENCE_DIR" "$EVIDENCE_DIR/development-256-319" "$EVIDENCE_DIR/development-320-383" "$EVIDENCE_DIR/independent-sha256-counter-v1-0-63" "$EVIDENCE_DIR/independent-sha256-counter-v1-64-127" "$EVIDENCE_DIR/independent-sha256-counter-v1-128-191" "$EVIDENCE_DIR/independent-sha256-counter-v1-192-255"; do
-            # Both are supported first-party producers. A baseline failure must
-            # remain a finding even when the other backend improves support.
             if ! bun -e 'let failed = false; for (const path of process.argv.slice(1)) { const snapshot = await Bun.file(path).json(); for (const sample of snapshot.samples) if (!sample.ok) { console.error(path + ": " + sample.id + ": " + sample.error); failed = true; } } if (failed) process.exit(1);' \
-              "$directory/elk.json" "$directory/agentic.json"; then
-              failed=1
-            fi
-            if ! bun run eval/layout-compare/run.ts report --before "$directory/elk.json" \
-              --after "$directory/agentic.json" --comparison backend --out "$directory/report.html"; then
+              "$directory/elk.json"; then
               failed=1
             fi
           done
