@@ -115,11 +115,19 @@ export function renderBlock(body: BlockBody): string {
     } else if (node.type === 'space') lines.push(`${pad}space${node.width && node.width !== 1 ? `:${node.width}` : ''}`)
     else lines.push(`${pad}${declaration(node)}${node.widthInColumns && node.widthInColumns !== 1 ? `:${node.widthInColumns}` : ''}`)
   }
+  const named = body.edges.some(edge => edge.arrowTypeStart === 'arrow_circle' || edge.arrowTypeStart === 'arrow_cross') ? new Set(blockEntries(body).map(entry => entry.node.id)) : undefined
   for (const edge of body.edges) {
     const start = edge.arrowTypeStart === 'arrow_point' ? '<' : edge.arrowTypeStart === 'arrow_circle' ? 'o' : edge.arrowTypeStart === 'arrow_cross' ? 'x' : ''
     const end = edge.arrowTypeEnd === 'arrow_point' ? '>' : edge.arrowTypeEnd === 'arrow_circle' ? 'o' : edge.arrowTypeEnd === 'arrow_cross' ? 'x' : ''
     const base = edge.thickness === 'thick' ? '===' : edge.pattern === 'dotted' ? '-.-' : '---'
     const link = `${start}${base}${end}`
+    // The reader takes a leading `o` or `x` as a start marker only when no block has that name; a
+    // labelled link then carries the marker on its closing half, which both readers take as the start.
+    if (named?.has(start)) {
+      if (!edge.label) throw new Error(`Block edge ${edge.start} → ${edge.end} cannot start with \`${start}\`: this diagram has a block named \`${start}\`, so the marker would read back as that block`)
+      lines.push(`  ${id(edge.start!)} ${base.slice(0, 2)} ${quote(edge.label)} ${start}${base}${end} ${id(edge.end!)}`)
+      continue
+    }
     lines.push(`  ${id(edge.start!)} ${edge.label ? `${start}${base.slice(0, 2)} ${quote(edge.label)} ${base}${end}` : link} ${id(edge.end!)}`)
   }
   for (const def of body.classDefs) if (def.styles.length) lines.push(`  classDef ${def.id} ${def.styles.join(',')}`)

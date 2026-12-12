@@ -7,7 +7,7 @@ import { parseBlockDiagram } from '../block/parser.ts'
 import { blockDisplayText } from '../block/text.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
-import type { Block, BlockBody, PositionedBlockDiagram } from '../block/types.ts'
+import type { Block, BlockBody, BlockMutationOp, PositionedBlockDiagram } from '../block/types.ts'
 import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
@@ -137,14 +137,16 @@ describe('built-in block', () => {
     }
   })
   // A leading `o`/`x` touching a link operator after a block on the same line is the link's start
-  // marker; a word that does not touch an operator, or starts a line, stays a block.
-  test.each<{ line: string; blocks: string; edges: string[][] }>([
+  // marker; a word that does not touch an operator, or starts a line, stays a block, as it does after a
+  // composite header or a width, and wherever the diagram names a block with that letter. `blocks`
+  // lists ids with widths and composite children; `warns` overrides when Mermaid reads the marker too.
+  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean }>([
     { line: 'A o--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
     { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A <--> B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'A["a"]o--xB', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
-    { line: 'A:2 x-.->B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'dotted', 'normal', '']] },
+    { line: 'A:2 x-.->B', blocks: 'A:2 x B', edges: [['x', 'B', 'arrow_open', 'arrow_point', 'dotted', 'normal', '']] },
     { line: 'A o==o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'thick', '']] },
     { line: 'A o-- "l" --x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', 'l']] },
     { line: 'A <-- "l" --> B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_point', 'solid', 'normal', 'l']] },
@@ -153,14 +155,46 @@ describe('built-in block', () => {
     { line: 'o --> x', blocks: 'o x', edges: [['o', 'x', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'A o --> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'A\no--> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
-  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges }) => {
+    { line: 'a b\nblock:g:2 x--> b\nc\nend', blocks: 'a b g:2(x c)', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'a b\nblock:g["G"] o==o b\nc\nend', blocks: 'a b g(o c)', edges: [['o', 'b', 'arrow_open', 'arrow_circle', 'solid', 'thick', '']] },
+    { line: 'b\nblock:g\nblock:h x--> b\nc\nend\nend', blocks: 'b g(h(x c))', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'a b x["Exit"]\na x--> b', blocks: 'a b x', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'x:2\na b\na x--> b', blocks: 'x:2 a b', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'block:g\nx\nend\na b\na o--> b\na x--> b', blocks: 'g(x) a b', edges: [['a', 'b', 'arrow_circle', 'arrow_point', 'solid', 'normal', ''], ['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'a b\na x--> x', blocks: 'a b x', edges: [['x', 'x', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'a b\na x--> b\nstyle x fill:#f00', blocks: 'a b x', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'x\nA -- "l" x--> B', blocks: 'x A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', 'l']], warns: false },
+  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
-    const parsed = structured(`block\n${line}\n`)
-    expect((parsed.body.root.children ?? []).map(n => n.id).join(' ')).toBe(blocks)
+    const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
+    const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
+    expect(tree(parsed.body.root.children)).toBe(blocks)
     expect(fields(parsed.body)).toEqual(edges)
-    expect(fields(structured(serializeMermaid(parsed)).body)).toEqual(edges)
-    const marked = edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
+    expect(tree(reread.body.root.children)).toBe(blocks)
+    expect(fields(reread.body)).toEqual(edges)
+    const marked = warns ?? edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
     expect(verifyMermaid(`block\n${line}\n`).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(marked)
+  })
+  // With a block named `x`, an unlabelled cross-start link has no spelling that reads back; a
+  // labelled one carries its marker on the closing half.
+  test.each<{ source: string; op: BlockMutationOp; written?: string }>([
+    { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross' } },
+    { source: 'a b o\na o--> b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle' } },
+    { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } } },
+    { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' } },
+    { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross', label: 'l' }, written: 'a -- "l" x---> b' },
+  ])('$op.kind on `$source` keeps writer and reader agreed on start markers', ({ source, op, written }) => {
+    const result = mutate(structured(`block\n${source}\n`), op)
+    if (written === undefined) {
+      expect(result.ok ? 'accepted' : result.error.message).toMatch(/cannot start with `[ox]`: this diagram has a block named `[ox]`/)
+      return
+    }
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const text = serializeMermaid(result.value)
+    expect(text).toContain(written)
+    const edges = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.label])
+    expect(edges(structured(text).body)).toEqual(edges(asBlock(result.value)!.body))
   })
   // `.->`, `.-` and `.-x` are no Block link to either reader, with or without
   // a marker in front, and a statement that does not parse reads no marker.
