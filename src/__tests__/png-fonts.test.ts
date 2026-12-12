@@ -985,7 +985,8 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
       writeFileSync(join(path, 'complete'), '', { mode: 0o600 })
       writeFileSync(join(path, 'token', 'font.ttf'), dejavu, { mode: 0o600 })
       chmodSync(path, 0o755)
-      return () => {}
+      // Another user may have filled it, so it is left where it was moved.
+      return () => expect(filesUnder(dirname(path)).filter(file => file.path.includes(`${sep}.discard-`) && basename(file.path) === 'font.ttf')).toHaveLength(1)
     }],
     ['a link to a directory elsewhere', path => {
       const elsewhere = temp.dir('am-font-cache-outside-')
