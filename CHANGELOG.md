@@ -347,8 +347,9 @@ read **Breaking changes** before upgrading.
   defect now exits 4, like the canonical path (it exited 3).
 - A source-preserving edit is kept local only when the diagram it reads as
   holds every ordered part of the edited model in the edit's order (a
-  Block's siblings, a mindmap's children, a graph's nodes), or in the order
-  the canonical output reads in. Block moves and indexed inserts, mindmap
+  Block's siblings, a mindmap's children, a graph's nodes); one that reads
+  only in the order the canonical output reads in is used when no local
+  change reads in the edit's order. Block moves and indexed inserts, mindmap
   child moves, and edits that change a Class, ER, Flowchart or AgentFlow
   node or declaration order were reported as `local` while reading in
   another order; they are now written in the edit's order, or canonically
@@ -358,6 +359,13 @@ read **Breaking changes** before upgrading.
   `columns auto` inside a composite.
 - `rename_node` keeps a Flowchart node in its place in the node order; it
   moved the renamed node last, which could move it in the drawing.
+- An AgentFlow edit returns its nodes, flows and edges in the author's
+  order with the edit applied (it returned them in the canonical writer's
+  order), so `rename_node` keeps the node's place there too, and edits to
+  a source that declares nodes apart from their edges stay local.
+  Canonical AgentFlow text is unchanged. A shape or metadata edit to a
+  node written with its `@{…}` properties on the declaration line can
+  still fall back to canonical output.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
