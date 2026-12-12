@@ -309,6 +309,7 @@ const REDECLARED: Record<Redeclared, string> = {
   children: 'drops its children',
   width: 'keeps the first width',
   shape: 'draws the composite as this leaf shape',
+  columns: 'ignores its `columns` line',
 }
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
 // labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid

@@ -79,11 +79,13 @@ interface Frame {
   // The parent's own children array: every declaration of one block adds to it in source order.
   children: Block[]
   columns: number
+  // The declaration these statements belong to (the parent itself, or a later declaration of it).
+  declaration: Block
   // The later declaration whose children join an earlier block that Mermaid read, if these
   // statements are its: Mermaid drops them.
   merged: Block | undefined
 }
-function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
+function frame(statements: Statement[], parent: Block, declaration = parent, merged?: Block): Frame {
   const list = statements.flat()
   let columns = -1
   for (const block of list) {
@@ -92,9 +94,9 @@ function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
       break
     }
   }
-  return { list, at: 0, parent, children: (parent.children ??= []), columns, merged }
+  return { list, at: 0, parent, children: (parent.children ??= []), columns, declaration, merged }
 }
-export type Redeclared = 'children' | 'width' | 'shape'
+export type Redeclared = 'children' | 'width' | 'shape' | 'columns'
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -134,8 +136,13 @@ export class BlockDb implements BlockModel {
   // Mermaid's width for each block (its first read declaration's), and the declaration ours takes it from.
   private firstWidth = new Map<string, number>()
   private widthFrom = new Map<string, Block>()
-  // Later declarations that gave a block children or a width, and the leaf shape that Mermaid draws
-  // where ours keeps a composite. Mermaid keeps only the first declaration's width and columns, drops
+  // The first declaration of each block that Mermaid reads, the columns Mermaid takes from it, and
+  // the declaration whose `columns` ours draws.
+  private firstRead = new Map<string, Block>()
+  private firstColumns = new Map<string, number>()
+  private columnsFrom = new Map<string, Block>()
+  // Later declarations that gave a block children, a width or the columns ours draws, and the leaf
+  // shape that Mermaid draws where ours keeps a composite. Mermaid keeps only the first declaration's width and columns, drops
   // a later one's children, and takes a block's type from the last declaration it reads that has one.
   redeclared = new Map<Block, { id: string; what: Set<Redeclared> }>()
   private redeclare(declaration: Block, id: string, what: Redeclared): void {
@@ -239,12 +246,18 @@ export class BlockDb implements BlockModel {
         case 'applyStyles':
           if (block.stylesStr) this.addStyle2Node(block.id, block.stylesStr)
           continue
-        case 'column-setting':
-          // A later declaration adds children and width only: the columns of the first one Mermaid reads stand.
-          if (f.merged) continue
+        case 'column-setting': {
+          // Mermaid takes a block's columns from the first declaration it reads (its last `columns`
+          // line there) and ignores a later one's. Ours keeps those too, and a later declaration's
+          // `columns` where no earlier declaration of the block wrote one; it never replaces one.
+          const from = this.columnsFrom.get(f.parent.id)
+          if (this.firstRead.get(f.parent.id) === f.declaration) this.firstColumns.set(f.parent.id, block.columns ?? -1)
+          if (f.merged && from !== undefined && from !== f.declaration) continue
+          this.columnsFrom.set(f.parent.id, f.declaration)
           f.parent.columns = block.columns ?? -1
           if (parserObservationActive('block')) observeParserMutation('block', 'set-columns', { id: f.parent.id, columns: f.parent.columns })
           continue
+        }
         case 'edge': {
           assertDiagramWorkLimit('edges', this.edges.length + 1)
           const count = (this.edgeCount.get(block.id) ?? 0) + 1
@@ -273,7 +286,10 @@ export class BlockDb implements BlockModel {
       if (mention) this.fillIn(block, mention)
       // Mermaid takes a block's width, children and columns from the first declaration it reads.
       const superseded = this.readIds.has(block.id) || this.unread.has(block)
-      if (!superseded) this.firstWidth.set(block.id, block.widthInColumns ?? 1)
+      if (!superseded) {
+        this.firstWidth.set(block.id, block.widthInColumns ?? 1)
+        this.firstRead.set(block.id, block)
+      }
       if (!this.unread.has(block)) this.readIds.add(block.id)
       if (fresh) this.widthFrom.set(block.id, block)
       if (!fresh) {
@@ -313,11 +329,16 @@ export class BlockDb implements BlockModel {
         f.children.push(block)
         if (parserObservationActive('block')) observeParserMutation('block', 'attach-child', { parentId: f.parent.id, block })
       }
-      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, superseded ? block : undefined))
+      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, block, superseded ? block : undefined))
     }
     for (const [id, from] of this.widthFrom) {
       const first = this.firstWidth.get(id)
       if (first !== undefined && first !== (this.byId.get(id)!.widthInColumns ?? 1)) this.redeclare(from, id, 'width')
+    }
+    // A composite with children that ours lays out in columns Mermaid does not use for it.
+    for (const [id, from] of this.columnsFrom) {
+      const block = this.byId.get(id)
+      if (block?.type === 'composite' && block.children?.length && (block.columns ?? -1) !== (this.firstColumns.get(id) ?? -1)) this.redeclare(from, id, 'columns')
     }
     for (const [id, last] of this.typedLast) if (last.type !== 'composite' && this.byId.get(id)?.type === 'composite') this.redeclare(last.declaration, id, 'shape')
     this.blocks = this.root.children ?? []

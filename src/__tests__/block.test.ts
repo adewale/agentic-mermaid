@@ -237,6 +237,21 @@ describe('built-in block', () => {
     { source: 'block:B\ncolumns auto\nC\nend\nblock:B\ncolumns 2\nD\nend', blocks: 'B(C D)', redeclared: [6], columns: { B: -1 } },
     { source: 'block:g\ncolumns 2\nA\nblock:g\ncolumns 3\nB\nend\nend', blocks: 'g(A B)', redeclared: [5], columns: { g: 2 } },
     { source: 'block:g --> h\ncolumns 2\nc\nend\nblock:g\ncolumns 3\nd\nend', blocks: 'g(c d) h', columns: { g: 3 } },
+    // Mermaid takes D's columns from the first declaration it reads (auto here) and ignores a later
+    // one's `columns`. Ours draws the only `columns` written for D, and names where Mermaid ignores it.
+    { source: 'D(("c"))\nblock:D["G"]\ncolumns 2\nF\nG\nH\nend', blocks: 'D"G"(F G H)', redeclared: [3], columns: { D: 2 } },
+    { source: 'block:D\nF\nend\nblock:D\ncolumns 2\nG\nH\nend', blocks: 'D(F G H)', redeclared: [5], columns: { D: 2 } },
+    { source: 'block:D\nF\nG\nH\nend\nblock:D\ncolumns 2\nend', blocks: 'D(F G H)', redeclared: [7], columns: { D: 2 } },
+    { source: 'A o--> D(("c")) x-.- E\nblock:D["G"]\ncolumns 2\nF\nG\nH\nend', blocks: 'A D"G"(F G H) E', redeclared: [3], columns: { D: 2 } },
+    { source: 'block:o\nblock:D\nF\nend\nblock:D\ncolumns 2\nG\nH\nend\nend', blocks: 'o(D(F G H))', redeclared: [6], columns: { D: 2 } },
+    // Within one declaration the last `columns` line counts, in both.
+    { source: 'block:D\nF\nend\nblock:D\ncolumns 2\ncolumns 3\nG\nH\nend', blocks: 'D(F G H)', redeclared: [5], columns: { D: 3 } },
+    // Mermaid gives the linked header's `columns 2` to the composite it makes anonymous; g, read at
+    // its later declaration, has none. Ours draws g with them.
+    { source: 'block:g --> h\ncolumns 2\nc\nend\nblock:g\nd\nend', blocks: 'g(c d) h', redeclared: [2], columns: { g: 2 } },
+    // The same columns in both (auto), or no children to lay out: nothing to report about `columns`.
+    { source: 'block:D\nF\nend\nblock:D\ncolumns auto\nG\nend', blocks: 'D(F G)', redeclared: [5], columns: { D: -1 } },
+    { source: 'D(("c"))\nblock:D["G"]\ncolumns 2\nend', blocks: 'D"G"()', columns: { D: 2 }, empty: 'D' },
     { source: 'A --> B --> C\nA:2\nA:3', blocks: 'A:3 B C', redeclared: [4] },
     // Mermaid's lexer reads a link's leading `o` or `x` as a block, which ends the statement before it:
     // the node there is the last of its statement, so Mermaid reads it (B a circle, a diamond; B or D
