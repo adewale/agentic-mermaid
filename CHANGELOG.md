@@ -499,8 +499,9 @@ read **Breaking changes** before upgrading.
   composite stays a composite when a later statement gives it a leaf shape,
   and `verify` reports `block_redeclared`, once per line, where Mermaid's
   reading differs: children it drops, a width it does not draw, or a leaf
-  shape it draws in place of the composite. A later declaration's `columns`
-  does not replace the first one's, as in Mermaid.
+  shape it draws in place of the composite, or a `columns` line it
+  ignores. A later declaration's `columns` never replaces one written
+  earlier, and applies where no earlier declaration of the block wrote one.
 - Block: a composite with no children of its own (`block:g` holding only
   `columns 2`, or only a block placed earlier) keeps a typed body, and the
   writer spells it with its `columns` line (`columns auto` where it has
