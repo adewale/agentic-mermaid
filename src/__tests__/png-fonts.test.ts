@@ -11,8 +11,8 @@
 import { afterAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
-  appendFileSync, chmodSync, chownSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync,
-  readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
+  appendFileSync, chmodSync, chownSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, ftruncateSync, lstatSync, mkdirSync,
+  openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
 } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -697,11 +697,10 @@ describe('PNG font files are cached across processes', () => {
     // The font file of one copy is removed; a killed process abandoned a
     // staging directory; and no render has used an entry for a month.
     rmSync(removed, { recursive: true })
-    const orphaned = dirname(written.find(file => basename(file.path) === 'removed.ttf')!.path)
+    const orphaned = dirname(dirname(written.find(file => basename(file.path) === 'removed.ttf')!.path))
     const root = dirname(orphaned)
     const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-    // A removed entry is moved aside and deleted an hour later; this one
-    // was moved aside at the epoch.
+    // A removed entry is moved aside and deleted; this one was left aside.
     const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32)), join(root, '.discard-0-0-moved')]
     for (const directory of stale) {
       mkdirSync(directory)
@@ -711,7 +710,7 @@ describe('PNG font files are cached across processes', () => {
 
     expect((await render({ tmp, options: options(kept) })).sha).toBe(racing[0]!.sha)
     const inUse = (files: readonly Written[]) => files.filter(file => !file.path.slice(root.length).startsWith(`${sep}.discard-`))
-    expect(inUse(filesUnder(tmp))).toEqual(written.filter(file => dirname(file.path) !== orphaned))
+    expect(inUse(filesUnder(tmp))).toEqual(written.filter(file => !file.path.startsWith(orphaned + sep)))
     expect(readdirSync(root).filter(name => !name.startsWith('.discard-')).sort()).toEqual(readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).sort())
     expect(existsSync(stale[2]!)).toBe(false)
   })
@@ -772,6 +771,57 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(1)
     run(packageCopy(true))
     expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(2)
+  })
+
+  // A removed entry is deleted at once, not left aside: per-request caller
+  // directories deleted after each request leave one live copy, and nothing
+  // under the cache directory grows with the number of requests.
+  test('copies for caller directories deleted after each request are not kept aside', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    for (let request = 0; request < 6; request++) {
+      const caller = probe('request.ttf')
+      await render({ tmp, options: { ...HERMETIC, fontDirs: [caller] } })
+      rmSync(caller, { recursive: true })
+    }
+    const root = join(tmp, readdirSync(tmp).find(name => name.startsWith('agentic-mermaid-font'))!)
+    expect(readdirSync(root).filter(name => name.startsWith('.'))).toEqual([])
+    expect(copiesOf(tmp, 'request.ttf')).toHaveLength(1)
+  })
+
+  // Least recently used entries go first while the cache directory holds
+  // more than 512 MiB; entries used in the last minute are spared up to
+  // 1 GiB. Sparse files stand in for large entries.
+  const MIB = 1024 * 1024
+  test.skipIf(typeof process.getuid !== 'function').each([
+    { name: 'old entries go first, recent ones are spared', old: 35, recent: 5, limit: 512 },
+    { name: 'recent entries go too beyond the hard limit', old: 0, recent: 70, limit: 1024 },
+  ])('the cache size limit: $name', async ({ old, recent, limit }) => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const root = join(tmp, `agentic-mermaid-font-cache-${process.getuid!()}`)
+    mkdirSync(root, { mode: 0o700 })
+    const now = Date.now()
+    // Entry i was used i seconds before the others of its group: lower i is
+    // more recent.
+    const entries = [
+      ...Array.from({ length: old }, (_, i) => ({ name: `old-${String(i).padStart(3, '0')}`, used: now - 60 * 60 * 1000 - i * 1000 })),
+      ...Array.from({ length: recent }, (_, i) => ({ name: `recent-${String(i).padStart(3, '0')}`, used: now - 10 * 1000 - i * 100 })),
+    ]
+    for (const { name, used } of entries) {
+      mkdirSync(join(root, name))
+      const fd = openSync(join(root, name, 'font.ttc'), 'w')
+      ftruncateSync(fd, 16 * MIB)
+      closeSync(fd)
+      utimesSync(join(root, name), new Date(used), new Date(used))
+    }
+    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
+    const left = readdirSync(root)
+    const written = left.filter(name => !name.startsWith('.') && !entries.some(entry => entry.name === name))
+    const writtenBytes = filesUnder(root).filter(file => written.some(name => file.path.startsWith(join(root, name) + sep))).reduce((sum, file) => sum + lstatSync(file.path).size, 0)
+    // Kept: the bundled fonts the render wrote, and the most recently used
+    // of the others that fit beside them under the limit.
+    const fit = Math.floor((limit * MIB - writtenBytes) / (16 * MIB))
+    const byRecency = [...entries].sort((a, b) => b.used - a.used).map(entry => entry.name)
+    expect(left.filter(name => !written.includes(name)).sort()).toEqual(byRecency.slice(0, fit).sort())
   })
 
   // Without a user id (Windows), ownership of a shared directory cannot be

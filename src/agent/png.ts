@@ -101,20 +101,24 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // whole, so a reader never sees a partial entry and concurrent writers of
 // one entry leave one copy.
 //
-// Each process sweeps the cache when it first uses it and after it writes an
-// entry. A sweep removes staging directories abandoned for an hour (by a
-// process killed mid-write), entries no render has used for a week, fallback
-// entries any file of whose key is gone or changed, and then the least
-// recently used entries while the cache holds more than CACHE_SIZE_LIMIT
-// (entries used in the last minute excepted).
+// An entry keeps its files in a subdirectory named by a random token chosen
+// when the entry is written, so no file path is ever used by two entries:
+// an entry written again under the same key has new paths. Nothing changes
+// an entry once it is in place. Removal renames the entry aside and deletes
+// it at once. A render records the identity of each token directory it uses
+// when it validates it; if after rasterizing a file it named is gone, or its
+// directory is not the one validated, the entry was removed while the
+// rasterizer may have been loading it, and the render is drawn again (see
+// renderMermaidPNGWithReceiptForHost).
 //
-// Nothing changes an entry once it is in place, and nothing moves one back:
-// removal renames it aside, and the renamed directory is deleted only an hour
-// later, so its inode cannot name a new entry meanwhile. A render records the
-// identity of each entry it uses when it validates it; if after rasterizing
-// an entry is not still that directory with its files, a sweep moved it
-// while the rasterizer may have been loading it, and the render is drawn
-// again (see renderMermaidPNGWithReceiptForHost).
+// Each process sweeps the cache when it first uses it and after it writes an
+// entry. A sweep deletes entries moved aside, staging directories abandoned
+// for ten minutes (by a process killed mid-write), entries no render has used
+// for a week and fallback entries any file of whose key is gone or changed.
+// It then removes the least recently used entries while everything under the
+// cache directory exceeds CACHE_SIZE_LIMIT, sparing entries used in the last
+// minute up to CACHE_HARD_LIMIT, and never removing an entry the sweeping
+// process's own render in progress has chosen.
 //
 // The shared directory is used only while it is a directory this user owns
 // that no one else can open, checked again (owner and mode included) whenever
@@ -124,7 +128,7 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
-const FONT_CACHE_FORMAT = 2
+const FONT_CACHE_FORMAT = 3
 const DAY_MS = 24 * 60 * 60 * 1000
 /** An entry unused this long is removed; renders refresh entries they use. */
 const ENTRY_IDLE_MS = 7 * DAY_MS
@@ -134,16 +138,17 @@ const ENTRY_IDLE_MS = 7 * DAY_MS
  * several working sets while bounding what per-request caller directories
  * can accumulate. */
 const CACHE_SIZE_LIMIT = 512 * 1024 * 1024
-/** An entry used this recently is in use: the size limit spares it. */
+/** An entry used this recently is in use: the size limit spares it, but not
+ * beyond CACHE_HARD_LIMIT. A render whose entry another process removes
+ * draws again. */
 const ENTRY_IN_USE_MS = 60 * 1000
+const CACHE_HARD_LIMIT = 2 * CACHE_SIZE_LIMIT
 /** A staging directory this old was abandoned: writing an entry takes seconds. */
-const STAGING_ABANDONED_MS = 60 * 60 * 1000
+const STAGING_ABANDONED_MS = 10 * 60 * 1000
 const STAGING_PREFIX = '.staging-'
 /** In a fallback entry, the path and version of each file its key names. */
 const DEPENDENCY_RECORD = 'depends.json'
 const DISCARD_PREFIX = '.discard-'
-/** A removed entry is deleted this long after it was moved aside. */
-const DISCARD_DELAY_MS = 60 * 60 * 1000
 
 interface Directory { readonly path: string; readonly identity: string }
 
@@ -163,13 +168,20 @@ function currentVersion(path: string): string {
   }
 }
 
-/** Move `path` aside, named for when, to be deleted DISCARD_DELAY_MS later. */
+/**
+ * Remove an entry: move it aside whole, so no reader sees part of it, and
+ * delete it. What the host refuses to delete (files held open, on Windows)
+ * stays aside for a later sweep, which counts it toward the size limit.
+ */
 function discard(root: string, path: string): void {
+  const aside = join(root, `${DISCARD_PREFIX}${Date.now()}-${process.pid}-${randomBytes(6).toString('hex')}`)
   try {
-    renameSync(path, join(root, `${DISCARD_PREFIX}${Date.now()}-${process.pid}-${randomBytes(6).toString('hex')}`))
+    renameSync(path, aside)
   } catch {
     // Another process moved it first, or the host holds it open.
+    return
   }
+  try { rmSync(aside, { recursive: true, force: true }) } catch { /* deleted by a later sweep */ }
 }
 
 /** A fallback entry is stale once a file its key names is gone or changed. */
@@ -184,38 +196,53 @@ function dependencyChanged(entry: string): boolean {
     || dependencies.some(dependency => !Array.isArray(dependency) || currentVersion(String(dependency[0])) !== dependency[1])
 }
 
-function entryBytes(entry: string): number {
+/** Bytes held under `path`, a file or a directory tree. */
+function treeBytes(path: string): number {
+  const stat = lstatSync(path)
+  if (!stat.isDirectory()) return stat.size
   let total = 0
-  for (const name of readdirSync(entry)) total += lstatSync(join(entry, name)).size
+  for (const name of readdirSync(path)) {
+    try {
+      total += treeBytes(join(path, name))
+    } catch {
+      // Removed meanwhile.
+    }
+  }
   return total
 }
 
+/** Entry directories the render in progress in this process has chosen. */
+const heldEntries = new Set<string>()
+
 function sweepFontCache(root: string): void {
   const now = Date.now()
-  const kept: Array<{ path: string; used: number; bytes: number }> = []
+  let total = 0
+  const removable: Array<{ path: string; used: number; bytes: number }> = []
   for (const name of readdirSync(root)) {
     const path = join(root, name)
     try {
       if (name.startsWith(DISCARD_PREFIX)) {
-        const movedAt = Number(name.slice(DISCARD_PREFIX.length).split('-')[0])
-        if (!(now - movedAt < DISCARD_DELAY_MS)) rmSync(path, { recursive: true, force: true })
+        try { rmSync(path, { recursive: true, force: true }) } catch { /* held open: counted below */ }
+        if (existsSync(path)) total += treeBytes(path)
         continue
       }
       const used = lstatSync(path).mtimeMs
       if (name.startsWith(STAGING_PREFIX)) {
         if (now - used > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
-      } else if (now - used > ENTRY_IDLE_MS || dependencyChanged(path)) {
+        else total += treeBytes(path)
+      } else if (!heldEntries.has(path) && (now - used > ENTRY_IDLE_MS || dependencyChanged(path))) {
         discard(root, path)
       } else {
-        kept.push({ path, used, bytes: entryBytes(path) })
+        const bytes = treeBytes(path)
+        total += bytes
+        if (!heldEntries.has(path)) removable.push({ path, used, bytes })
       }
     } catch {
       // Removed by another process meanwhile.
     }
   }
-  let total = kept.reduce((sum, entry) => sum + entry.bytes, 0)
-  for (const entry of kept.sort((a, b) => a.used - b.used)) {
-    if (total <= CACHE_SIZE_LIMIT || now - entry.used < ENTRY_IN_USE_MS) break
+  for (const entry of removable.sort((a, b) => a.used - b.used)) {
+    if (total <= CACHE_SIZE_LIMIT || (now - entry.used < ENTRY_IN_USE_MS && total <= CACHE_HARD_LIMIT)) break
     discard(root, entry.path)
     total -= entry.bytes
   }
@@ -288,14 +315,20 @@ function refreshEntry(directory: string): void {
 
 /** A cache entry as a render validated it. */
 interface CacheEntry {
+  /** The entry, named for its key: what sweeps date and remove. */
+  readonly entry: string
+  /** Its token directory, holding the files: unique to this writing. */
   readonly directory: string
-  /** Device, inode and birth time of the directory when it was validated. */
+  /** The token directory's identity when it was validated. */
   readonly identity: string
   /** The files of the entry the rasterizer loads. */
   readonly files: readonly string[]
 }
 
-/** `entry` is still the directory that was validated, with its files. */
+/** `entry` is still the token directory that was validated, with its files.
+ * Its paths are unique to the entry as it was written, so they cannot name
+ * the files of a later one; its identity tells a directory planted at the
+ * same path apart. */
 function entryIntact(entry: CacheEntry): boolean {
   try {
     if (directoryIdentity(entry.directory) !== entry.identity) return false
@@ -308,13 +341,17 @@ function entryIntact(entry: CacheEntry): boolean {
 
 /** Refresh an entry a render uses again; false when it is no longer intact. */
 function reuseEntry(entry: CacheEntry): boolean {
-  refreshEntry(entry.directory)
-  return entryIntact(entry)
+  refreshEntry(entry.entry)
+  if (!entryIntact(entry)) return false
+  heldEntries.add(entry.entry)
+  return true
 }
 
-/** Write a new file and flush it to disk before it can be renamed into place. */
+/** Write a new file and flush it to disk before it can be renamed into place.
+ * Files are not made read-only: nothing writes an entry once it is placed,
+ * and read-only files can keep a Windows host from deleting them. */
 function writeFlushed(path: string, bytes: Uint8Array | string): void {
-  const fd = openSync(path, 'wx', 0o400)
+  const fd = openSync(path, 'wx', 0o600)
   try {
     writeFileSync(fd, bytes)
     fsyncSync(fd)
@@ -339,14 +376,18 @@ function fontCacheEntry(
 ): CacheEntry | undefined {
   const root = fontCacheRoot()
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
-  const usable = (directory: string): CacheEntry | undefined => {
+  const usable = (entry: string): CacheEntry | undefined => {
     try {
+      const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD)
+      if (tokens.length !== 1) return undefined
+      const directory = join(entry, tokens[0]!)
       // The identity is read first: whatever `valid` then reads, a render
       // that finds this identity again afterwards used this directory.
       const identity = directoryIdentity(directory)
       if (identity === undefined || !valid(directory)) return undefined
-      refreshEntry(directory)
-      return Object.freeze({ directory, identity, files: Object.freeze(names.map(name => join(directory, name))) })
+      refreshEntry(entry)
+      heldEntries.add(entry)
+      return Object.freeze({ entry, directory, identity, files: Object.freeze(names.map(name => join(directory, name))) })
     } catch {
       return undefined
     }
@@ -358,7 +399,9 @@ function fontCacheEntry(
   let staging: string | undefined
   try {
     staging = mkdtempSync(join(root, `${STAGING_PREFIX}${process.pid}-`))
-    fill(staging)
+    const files = join(staging, randomBytes(16).toString('hex'))
+    mkdirSync(files, { mode: 0o700 })
+    fill(files)
     if (dependencies) writeFlushed(join(staging, DEPENDENCY_RECORD), JSON.stringify(dependencies))
     let placed = directory
     try {
@@ -373,6 +416,7 @@ function fontCacheEntry(
       renameSync(staging, placed)
     }
     staging = undefined
+    heldEntries.add(placed)
     sweepFontCache(root)
     return usable(placed)
   } catch {
@@ -672,95 +716,102 @@ export function renderMermaidPNGWithReceiptForHost(
 
   // A cache entry can be swept after it is validated and before the
   // rasterizer has loaded it; a PNG drawn then could lack its glyphs. The
-  // render is returned only when every entry it named is still the directory
-  // it validated, so its files were in place throughout; otherwise it is
-  // drawn again from fresh entries. Only the kept attempt's warnings are
-  // reported.
-  for (let attempt = 1; ; attempt++) {
-    const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
-    const entries: CacheEntry[] = [bundledFonts.entry]
+  // render is returned only when every entry it named is still the token
+  // directory it validated, with its files: those paths are unique to the
+  // entries it validated, so the files were in place throughout. Otherwise it
+  // is drawn again from fresh entries. Only
+  // the kept attempt's warnings are reported. While it runs, this process's
+  // own sweeps never remove the entries it has chosen.
+  try {
+    for (let attempt = 1; ; attempt++) {
+      heldEntries.clear()
+      const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
+      const entries: CacheEntry[] = [bundledFonts.entry]
 
-    // Choose the installed system files, if any, that draw what the bundled and
-    // caller faces leave uncovered; the coverage that remains is reported
-    // before bytes ship. With system fallback disabled, an installed font that
-    // would cover a script is named as a remedy; it never changes the bytes.
-    const coverage = assessPngFontCoverage(
-      svg,
-      outputPolicy.fonts.callerDirectories,
-      bundledFonts.buffers,
-      outputPolicy.fonts.systemFonts,
-      request => {
-        const entry = fallbackEntry(request)
-        if (entry) entries.push(entry)
-        return entry?.directory
-      },
-    )
-    const systemFontDirs = coverage.systemFontDirectories
+      // Choose the installed system files, if any, that draw what the bundled and
+      // caller faces leave uncovered; the coverage that remains is reported
+      // before bytes ship. With system fallback disabled, an installed font that
+      // would cover a script is named as a remedy; it never changes the bytes.
+      const coverage = assessPngFontCoverage(
+        svg,
+        outputPolicy.fonts.callerDirectories,
+        bundledFonts.buffers,
+        outputPolicy.fonts.systemFonts,
+        request => {
+          const entry = fallbackEntry(request)
+          if (entry) entries.push(entry)
+          return entry?.directory
+        },
+      )
+      const systemFontDirs = coverage.systemFontDirectories
 
-    const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
-      background: graphical.rasterBackground,
-      // The shared contract already projected and pinned exact integer root
-      // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
-      fitTo: { mode: 'zoom', value: 1 },
-      font: {
-        // resvg's own system scan loads every installed face, each able to
-        // answer family queries, so it runs only for an explicit
-        // loadSystemFonts: true, after every directory below. By default only
-        // the fallback copies of the chosen system files load.
-        loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
-        // These private files were materialized from the exact verified byte
-        // snapshots. Explicit caller directories remain a host-controlled input.
-        fontFiles: [...bundledFonts.files],
-        // Priority order: fallback copies of caller files (before the caller
-        // directories, so fallback reaches them first and each draws only what
-        // earlier faces lack), the caller directories (which answer family
-        // queries), then fallback copies of the chosen system files.
-        fontDirs: [...coverage.callerFallbackDirectories, ...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
-        // Inter is the metrics font: src/text-metrics.ts is calibrated for it
-        // and the SVG @import requests it, so rasterizing with anything else
-        // (DejaVu is ~14% wider) pushes long labels outside their measured
-        // boxes. resvg falls back per-glyph across every loaded font, so
-        // DejaVu still covers glyphs Inter lacks (arrows, math, Armenian, …).
-        // resvg-js also maps every generic family (serif, sans-serif,
-        // monospace, cursive, fantasy) to this family, and family queries take
-        // the first loaded match, so generics resolve to bundled Inter whatever
-        // fallback files follow it.
-        defaultFontFamily: outputPolicy.fonts.defaultFamily,
-      },
-    }
-
-    const { Resvg: NativeResvg } = loadNativeRasterizer()
-    const png = withPngRasterizer('rasterizing', () => {
-      const image = new NativeResvg(svg, resvgOpts).render()
-      reportNativePixmapToGc(image)
-      const rasterized = applyPngColorProfile(image.asPng())
-      const actualDimensions = inspectPngDimensions(rasterized)
-      if (actualDimensions.width !== graphical.rasterDimensions.width
-        || actualDimensions.height !== graphical.rasterDimensions.height) {
-        throw new Error(
-          `native PNG rasterizer returned ${actualDimensions.width}×${actualDimensions.height}; `
-          + `expected ${graphical.rasterDimensions.width}×${graphical.rasterDimensions.height}`,
-        )
+      const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
+        background: graphical.rasterBackground,
+        // The shared contract already projected and pinned exact integer root
+        // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
+        fitTo: { mode: 'zoom', value: 1 },
+        font: {
+          // resvg's own system scan loads every installed face, each able to
+          // answer family queries, so it runs only for an explicit
+          // loadSystemFonts: true, after every directory below. By default only
+          // the fallback copies of the chosen system files load.
+          loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
+          // These private files were materialized from the exact verified byte
+          // snapshots. Explicit caller directories remain a host-controlled input.
+          fontFiles: [...bundledFonts.files],
+          // Priority order: fallback copies of caller files (before the caller
+          // directories, so fallback reaches them first and each draws only what
+          // earlier faces lack), the caller directories (which answer family
+          // queries), then fallback copies of the chosen system files.
+          fontDirs: [...coverage.callerFallbackDirectories, ...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
+          // Inter is the metrics font: src/text-metrics.ts is calibrated for it
+          // and the SVG @import requests it, so rasterizing with anything else
+          // (DejaVu is ~14% wider) pushes long labels outside their measured
+          // boxes. resvg falls back per-glyph across every loaded font, so
+          // DejaVu still covers glyphs Inter lacks (arrows, math, Armenian, …).
+          // resvg-js also maps every generic family (serif, sans-serif,
+          // monospace, cursive, fantasy) to this family, and family queries take
+          // the first loaded match, so generics resolve to bundled Inter whatever
+          // fallback files follow it.
+          defaultFontFamily: outputPolicy.fonts.defaultFamily,
+        },
       }
-      return rasterized
-    })
 
-    const fontDirs = new Set(resvgOpts.font!.fontDirs)
-    if (entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory)).every(entryIntact)) {
-      for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
-      for (const warning of graphical.legibilityWarnings) emit(warning)
-      // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.
-      return {
-        png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
-        receipt: graphical.receipt,
-        runtime: pngNapiRuntimeProvenance({
-          callerDirectories: outputPolicy.fonts.callerDirectories,
-          loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
-        }),
+      const { Resvg: NativeResvg } = loadNativeRasterizer()
+      const png = withPngRasterizer('rasterizing', () => {
+        const image = new NativeResvg(svg, resvgOpts).render()
+        reportNativePixmapToGc(image)
+        const rasterized = applyPngColorProfile(image.asPng())
+        const actualDimensions = inspectPngDimensions(rasterized)
+        if (actualDimensions.width !== graphical.rasterDimensions.width
+          || actualDimensions.height !== graphical.rasterDimensions.height) {
+          throw new Error(
+            `native PNG rasterizer returned ${actualDimensions.width}×${actualDimensions.height}; `
+            + `expected ${graphical.rasterDimensions.width}×${graphical.rasterDimensions.height}`,
+          )
+        }
+        return rasterized
+      })
+
+      const fontDirs = new Set(resvgOpts.font!.fontDirs)
+      if (entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory)).every(entryIntact)) {
+        for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
+        for (const warning of graphical.legibilityWarnings) emit(warning)
+        // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.
+        return {
+          png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
+          receipt: graphical.receipt,
+          runtime: pngNapiRuntimeProvenance({
+            callerDirectories: outputPolicy.fonts.callerDirectories,
+            loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
+          }),
+        }
+      }
+      if (attempt === MAX_RENDER_ATTEMPTS) {
+        throw new PngRasterizerError('loading fonts', new Error('font cache entries were removed while the rasterizer loaded them'))
       }
     }
-    if (attempt === MAX_RENDER_ATTEMPTS) {
-      throw new PngRasterizerError('loading fonts', new Error('font cache entries were removed while the rasterizer loaded them'))
-    }
+  } finally {
+    heldEntries.clear()
   }
 }
