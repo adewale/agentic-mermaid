@@ -550,6 +550,68 @@ test.each([
   }
 })
 
+// A route that runs beside three sides of a card reads as a frame round it.
+// A route's own port face counts as one of the three; a self-relation's loop
+// is exempt. Card extents are their owned ink.
+const ownedInk = (doc: TerminalDocument, kind: string, id: string) => {
+  const cells: Array<[number, number]> = []
+  for (const [x, y, cell] of doc.entries()) if (cell.glyph.trim() && cell.owners.some(owner => owner.kind === kind && owner.id === id)) cells.push([x, y])
+  return cells
+}
+const inkBox = (cells: ReadonlyArray<[number, number]>) => {
+  const xs = cells.map(([x]) => x), ys = cells.map(([, y]) => y)
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+}
+test.each([
+  ['dependencies converging on a shared card', 'classDiagram\n  Client ..> Server : uses\n  Client ..> Logger\n  Server ..> Logger'],
+  ['a two-way inheritance beside a lollipop interface', 'classDiagram\n  A ()-- B\n  C <|--|> D'],
+  ['a lollipop interface with a realization beside it', 'classDiagram\n  Shape --() Drawable\n  Circle ..|> Shape\n  Square ..|> Shape\n  Circle --> Square'],
+] as const)('Class: no route circles a card, %s', (_name, source) => {
+  for (const useAscii of [false, true]) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const doc = terminalDocumentOf(result)!, regions = doc.regions(), circled: string[] = []
+    const cards = regions.filter(region => region.kind === 'node').map(region => ({ id: region.id, box: inkBox(ownedInk(doc, 'node', region.id)) }))
+    const ports = [...doc.layoutEvidence().ports]
+    for (const edge of regions.filter(region => region.kind === 'edge')) {
+      const ink = ownedInk(doc, 'edge', edge.id), own = ports.filter(([owner]) => owner.id === edge.id).map(([, port]) => port)
+      if (new Set(own.map(port => port.nodeId)).size < 2) continue
+      for (const { id, box } of cards) {
+        const sides = new Set(own.filter(port => port.nodeId === id).map(port => port.side))
+        for (const [x, y] of ink) {
+          const alongX = x >= box.left && x <= box.right, alongY = y >= box.top && y <= box.bottom
+          if (alongX && y < box.top && y >= box.top - 3) sides.add('T')
+          if (alongX && y > box.bottom && y <= box.bottom + 3) sides.add('B')
+          if (alongY && x < box.left && x >= box.left - 3) sides.add('L')
+          if (alongY && x > box.right && x <= box.right + 3) sides.add('R')
+        }
+        if (sides.size >= 3) circled.push(`${edge.id} circles ${id}`)
+      }
+    }
+    expect(circled, result.text).toEqual([])
+    expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  }
+})
+
+// A lollipop interface is its caption and its circle: no frame of its own,
+// and no route but its own within a cell of that ink.
+test.each([
+  ['beside a two-way inheritance', 'classDiagram\n  A ()-- B\n  C <|--|> D', 'A'],
+  ['provided on the right', 'classDiagram\n  Shape --() Drawable\n  Circle ..|> Shape\n  Square ..|> Shape\n  Circle --> Square', 'Drawable'],
+] as const)('Class: a lollipop interface %s occupies its drawn ink', (_name, source, caption) => {
+  for (const useAscii of [false, true]) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const doc = terminalDocumentOf(result)!
+    const text = (id: string) => ownedInk(doc, 'node', id).filter(([x, y]) => doc.cell(x, y)!.kind === 'text').map(([x, y]) => doc.cell(x, y)!.glyph).join('')
+    const id = doc.regions().find(region => region.kind === 'node' && text(region.id) === caption)!.id
+    const ink = ownedInk(doc, 'node', id)
+    expect(ink.filter(([x, y]) => doc.cell(x, y)!.kind === 'stroke'), result.text).toEqual([])
+    const box = inkBox(ink), near: string[] = []
+    for (const edge of doc.regions().filter(region => region.kind === 'edge' && region.from !== id && region.to !== id))
+      for (const [x, y] of ownedInk(doc, 'edge', edge.id)) if (x >= box.left - 1 && x <= box.right + 1 && y >= box.top - 1 && y <= box.bottom + 1) near.push(`${edge.id} at ${x},${y}`)
+    expect(near, result.text).toEqual([])
+  }
+})
+
 test.each([false, true])('existing AI/AR contact-sheet routes retain every marked built-in endpoint (ASCII=%s)', useAscii => {
   for (const letter of ['AI', 'AR']) for (const direction of ['TD', 'BT', 'LR', 'RL']) {
     const source = contactSheetScenarios().find(scenario => scenario.letter === letter)!.source.replace(/^flowchart \w+/, `flowchart ${direction}`)

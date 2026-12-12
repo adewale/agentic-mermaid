@@ -154,6 +154,15 @@ their two sides and its sides run unbroken, where a cell may carry more ports (a
 route's junction, a divider's tee) or be replaced by the frame's own title,
 tab, fold or shape-cue corner, or by the end marker of a route to it. Anything
 else is reported as `TERMINAL_FRAME_OPEN`.
+A class-like box route does not circle a card: a route found beside three
+sides of one (its own port's face counts as one), within its approach
+distance, searches again with crossings of earlier routes allowed, then also
+without the cells beside its endpoints' other faces, and takes the first path
+that does not circle. Those searches spend their own work ceiling, and a
+corridor width whose attempt failed after one is tried again without them. A
+lollipop interface draws only its caption and its circle, so routes avoid that
+ink and a cell round it rather than its packing rectangle. A route that every
+search leaves circling keeps its path; certification does not report it.
 It reserves exact foreground text, note and card footprints before painting
 lifelines or activations. Intended background gaps are allocation decisions;
 foreign foreground text and route conflicts still reach ordinary admission.

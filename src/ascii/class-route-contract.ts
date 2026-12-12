@@ -2,7 +2,7 @@ import { containerTitleCells } from './container-title.ts'
 import type { TerminalBounds } from './terminal-document.ts'
 import { TERMINAL_CERTIFICATION_LIMITS as LIMITS } from './terminal-limits.ts'
 import { visualWidth } from './width.ts'
-import type { TerminalBox, BoxRoute, BoxText } from './class-like-layout.ts'
+import { captionOnlyFootprint, type TerminalBox, type BoxRoute, type BoxText } from './class-like-layout.ts'
 interface Frame extends TerminalBox {
   labelLines: string[]
   parentId?: string
@@ -45,6 +45,11 @@ function inspectClassRoutes(routes: readonly BoxRoute[], boxes: readonly Termina
     }
     return result
   }
+  // A caption-only card (a lollipop interface) occupies its drawn ink and a
+  // cell round it, not its whole packing rectangle.
+  const portsOf = new Map<string, Array<BoxRoute['source']>>()
+  for (const route of routes) for (const [id, port] of [[route.relation.from, route.source], [route.relation.to, route.target]] as const) portsOf.set(id, [...(portsOf.get(id) ?? []), port])
+  const bodies = boxes.map(box => (box.captionOnly ? captionOnlyFootprint(box, portsOf.get(box.id) ?? []) : box))
   for (const route of routes) {
     const relation = route.relation.id,
       bus = buses.get(relation),
@@ -76,7 +81,7 @@ function inspectClassRoutes(routes: readonly BoxRoute[], boxes: readonly Termina
         if (inspected.has(seenCell)) continue
         inspected.add(seenCell)
       }
-      for (const box of boxes) {
+      for (const box of bodies) {
         visit()
         if (p.x >= box.x && p.x < box.x + box.width && p.y >= box.y && p.y < box.y + box.height) return { reason: 'card body contact ' + relation, relation }
       }
