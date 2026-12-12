@@ -12,11 +12,12 @@ export type ContainerTitlePlacement = 'inside-centre' | 'inside-left' | 'border-
 
 /**
  * The one placement table for container titles. A plain group's title is
- * centred in the rows just inside its top border. The SVGs give no single
- * rule to follow (Flowchart, State, Class and Architecture start a group
- * title at the left, Block and Use Case centre it); the terminal keeps the
- * centred title its Flowchart routing already keeps lines clear of, for
- * every plain group. Every other placement carries its reason.
+ * centred in the rows just inside its top border. The SVGs start every plain
+ * group's title at the left (groupTitleStartX in src/shared/group-title.ts,
+ * Block composites and Use Case boundaries included; a Sequence box title
+ * stays centred); the terminal keeps the centred title its Flowchart routing
+ * already keeps lines clear of, for every plain group. Every other placement
+ * carries its reason.
  */
 export const CONTAINER_TITLE_PLACEMENT: Readonly<Record<ContainerTitleKind, { readonly placement: ContainerTitlePlacement; readonly reason?: string }>> = Object.freeze({
   group: { placement: 'inside-centre' },
