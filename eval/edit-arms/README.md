@@ -184,10 +184,11 @@ per-run assumption (see PREREGISTRATION.md §8).
   opaque. Agentic Mermaid fails to verify two diagrams that Mermaid 12.2.0
   accepts (`fluid-remote-message-processor`, dotted state ids;
   `airflow-dagrun-metrics`, a `2min` duration). Both arms meet those failures
-  when they verify. `am mutate` re-serializes a structured body canonically by default;
-  `--preserve-source` (and MCP `mode: "source-preserving"`) keeps untouched
-  authored lines for structured bodies too, so arm B's preservation depends on
-  which mode agents choose.
+  when they verify. At that revision `am mutate` re-serialized a structured
+  body canonically unless `--preserve-source` (MCP `mode: "source-preserving"`)
+  was given, so arm B's preservation depended on which mode agents chose. Since
+  0.6.0 both keep untouched authored lines by default, `--canonical` (MCP
+  `mode: "structured"`) selects the rewrite, and `--preserve-source` is refused.
 
 ## Pilot (2026-11-13) and why the full run is deferred
 
