@@ -356,11 +356,12 @@ read **Breaking changes** before upgrading.
   bundled fonts and remove it only on a clean exit, so killed or timed-out
   processes left theirs behind. Entries unused for a week are removed, a
   fallback copy goes as soon as any font file it was made from is gone or
-  changed, and the directory is capped at 512 MiB (least recently used
-  first). Copies are keyed on the shipped coverage and masking code, so two
+  changed, and everything under the directory is kept within 512 MiB,
+  least recently used first (entries used in the last minute are spared up
+  to 1 GiB). Copies are keyed on the shipped coverage and masking code, so two
   releases never share them. The directory is used only while the user owns
-  it with no access for others, and is created again if something deletes
-  it; a process that cannot use it, and every process on a host without
+  it with no access for others, which is checked at every lookup, and is
+  created again if something deletes it; a process that cannot use it, and every process on a host without
   POSIX user ids (Windows), keeps a directory of its own as before.
   A render checks that its entries are still the ones it validated once it
   has drawn: if another process removed one meanwhile it draws again from
