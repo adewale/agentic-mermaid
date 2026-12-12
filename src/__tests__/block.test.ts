@@ -136,6 +136,48 @@ describe('built-in block', () => {
       expect(result.svg).toContain('Second')
     }
   })
+  // A leading `o`/`x` touching a link operator after a block on the same line is the link's start
+  // marker; a word that does not touch an operator, or starts a line, stays a block.
+  test.each<{ line: string; blocks: string; edges: string[][] }>([
+    { line: 'A o--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
+    { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
+    { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
+    { line: 'A <--> B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'A["a"]o--xB', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
+    { line: 'A:2 x-.->B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'dotted', 'normal', '']] },
+    { line: 'A o==o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'thick', '']] },
+    { line: 'A o-- "l" --x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', 'l']] },
+    { line: 'A <-- "l" --> B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_point', 'solid', 'normal', 'l']] },
+    { line: 'A x--> B o--o C', blocks: 'A B C', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
+    { line: 'ox --> B', blocks: 'ox B', edges: [['ox', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'o --> x', blocks: 'o x', edges: [['o', 'x', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'A o --> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'A\no--> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges }) => {
+    const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
+    const parsed = structured(`block\n${line}\n`)
+    expect((parsed.body.root.children ?? []).map(n => n.id).join(' ')).toBe(blocks)
+    expect(fields(parsed.body)).toEqual(edges)
+    expect(fields(structured(serializeMermaid(parsed)).body)).toEqual(edges)
+    const marked = edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
+    expect(verifyMermaid(`block\n${line}\n`).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(marked)
+  })
+  test('link start and end markers agree across SVG and terminal output', () => {
+    const source = 'block\nA o-- "l" --x B\nC x==o D\n',
+      expected = [['A', 'B', 'circle', 'cross'], ['C', 'D', 'cross', 'circle']]
+    const tags = scanSvgStartTags(renderMermaidSVG(source)).filter(tag => tag.attributes.some(a => a.name === 'data-role' && a.value === 'edge'))
+    const svg = tags.map(tag => {
+      const attrs = Object.fromEntries(tag.attributes.map(a => [a.name, a.value]))
+      return [attrs['data-from'], attrs['data-to'], /block-(\w+)-start/.exec(attrs['marker-start'] ?? '')?.[1], /block-(\w+)-end/.exec(attrs['marker-end'] ?? '')?.[1]]
+    })
+    expect(svg).toEqual(expected)
+    const document = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { colorMode: 'none' }))!
+    const terminal = document.regions().filter(region => region.kind === 'edge').map(edge => {
+      const shape = (end: string) => edge.ports?.find(port => port.end === end)?.markers?.map(m => m.shape.replace('wide-', '')).join()
+      return [edge.from, edge.to, shape('start'), shape('end')]
+    })
+    expect(terminal).toEqual(expected)
+  })
   test('typed edits preserve nested titled composites, gap cells and edge identity', () => {
     const first = structured('block\ncolumns 2\nblock:g["Measured group"]\na["First"] b["Second"]\nend\nspace\na --> b\na -- "second link" --> b\n'),
       renamed = mutate(first, { kind: 'rename_block', from: 'a', to: 'api' })

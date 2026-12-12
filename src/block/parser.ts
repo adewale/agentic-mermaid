@@ -87,7 +87,9 @@ export function parseBlock(src: string, db: BlockBuilder): void {
     let chain: Block[] | undefined
     while (types[i]! === T.LINK || types[i]! === T.START_LINK) {
       let label = ''
+      let opening = ''
       if (types[i++]! === T.START_LINK) {
+        opening = texts[i - 1]!
         expect(T.LINK_LABEL)
         label = readBlockText(expect(T.STR))
         expect(T.LINK)
@@ -95,7 +97,10 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       const link = texts[i - 1]!
       const to = node()
       const arrowTypeEnd = db.edgeStrToEdgeData(link)
-      const arrowTypeStart = db.edgeStrToEdgeStartData(link)
+      // Mermaid takes a labelled link's start marker from its closing half, so `A <-- "l" --> B` loses
+      // the `<`. Here the opening half's marker counts; the closing half's is the fallback.
+      const openingStart = opening ? db.edgeStrToEdgeStartData(opening) : 'arrow_open'
+      const arrowTypeStart = openingStart !== 'arrow_open' ? openingStart : db.edgeStrToEdgeStartData(link)
       const thickness = db.edgeStrToThickness(link)
       const pattern = db.edgeStrToPattern(link)
       // Mermaid keeps only the last link of `A --> B --> C` and loses its start. Here every link counts.

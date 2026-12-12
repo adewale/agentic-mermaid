@@ -105,7 +105,8 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
   const link = (): boolean => {
     const e = linkEnd(p)
     if (e >= 0) return emit(T.LINK, ws(e))
-    const q = src.charCodeAt(p) === 60 ? p + 1 : p
+    const m = src.charCodeAt(p)
+    const q = m === 60 || m === 111 || m === 120 ? p + 1 : p
     const a = src.charCodeAt(q)
     const b = src.charCodeAt(q + 1)
     if ((a === 45 && (b === 45 || b === 46)) || (a === 61 && b === 61)) {
@@ -113,6 +114,14 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
       return emit(T.START_LINK, ws(q + 2))
     }
     return false
+  }
+  // A link may follow the node that ends the previous token on this line. Mermaid's lexer reads a
+  // leading `o` or `x` there as a block named `o` or `x`; here it is the link's start marker.
+  const afterNode = (): boolean => {
+    const last = types.length - 1
+    if (last < 0) return false
+    const t = types[last]!
+    return (t === T.NODE_ID || t === T.NODE_DEND || t === T.BLOCK_ARROW_END || t === T.SIZE) && src.lastIndexOf('\n', p - 1) < starts[last]!
   }
   const lineState = (type: number): true => {
     let e = src.indexOf('\n', p)
@@ -253,6 +262,10 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
         push(S.NODE)
         return emit(T.NODE_DSTART, d === 91 || d === 124 || d === 40 || d === 92 || d === 47 ? p + 2 : p + 1)
       }
+      case 111:
+      case 120:
+        if (afterNode() && link()) return true
+        break
       case 58: {
         const e = digits(p + 1)
         if (e > p + 1) return put(T.SIZE, src.slice(p + 1, e), e)

@@ -3,6 +3,8 @@ import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '..
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
+import { tokenize } from '../block/lexer.ts'
+import { T } from '../block/tokens.ts'
 import type { Block, BlockBody, BlockInput, BlockMutationOp } from '../block/types.ts'
 import type { Accessibility, LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
@@ -282,12 +284,38 @@ export function verifyBlock(body: BlockBody, opts: VerifyOptions): LayoutWarning
   return warnings
 }
 export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return []
+  const warnings = linkStartMarkerWarnings(source)
+  if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return warnings
   const normalized = normalizeMermaidSource(source)
-  const warnings: LayoutWarning[] = []
   if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
   try {
     if (source.includes('%%{') && hasDirectiveLabel(parseBlockDiagram(normalized.familyLines))) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_directive_text', message: 'Block labels containing a directive opener are read literally. The writer protects their quoted payloads with entity codes for pinned Mermaid.' })
   } catch { /* Grammar failures are diagnosed by the render path. */ }
+  return warnings
+}
+// Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
+// labelled link's start marker from its closing half. Ours draws the authored start marker.
+function linkStartMarkerWarnings(source: string): LayoutWarning[] {
+  if (!/[ox]=|[ox]-|[ox]\.|<[-=.]/.test(source)) return []
+  const lines = source.split(/\r?\n/)
+  const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
+  if (header < 0) return []
+  const body = lines.slice(header).join('\n')
+  const { types, texts, starts } = tokenize(body)
+  const warnings: LayoutWarning[] = []
+  for (let k = 0; k < types.length; k++) {
+    const type = types[k]!, marker = texts[k]!.trimStart().charAt(0)
+    const opening = type === T.START_LINK || (type === T.LINK && types[k - 1] !== T.STR && types[k - 1] !== T.MD_STR)
+    if (!opening || !(marker === 'o' || marker === 'x' || (marker === '<' && type === T.START_LINK))) continue
+    const line = header + 1 + (body.slice(0, starts[k]!).match(/\n/g)?.length ?? 0)
+    warnings.push({
+      code: 'UNSUPPORTED_SYNTAX',
+      syntax: 'block_link_start_marker',
+      line,
+      message: marker === '<'
+        ? 'Pinned Mermaid takes a labelled Block link\'s start marker from its closing half and drops this `<`; Agentic Mermaid draws it.'
+        : `Pinned Mermaid reads the \`${marker}\` before this Block link as a block named \`${marker}\`; Agentic Mermaid reads it as the link's start marker.`,
+    })
+  }
   return warnings
 }
