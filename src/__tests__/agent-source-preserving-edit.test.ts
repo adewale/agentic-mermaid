@@ -714,7 +714,10 @@ test('an edit written canonically returns the diagram its text reads as', () => 
   const first = mutatePreservingSource(parse(source), { kind: 'remove_node', id: 'a' })
   if (!first.ok) throw new Error(JSON.stringify(first.error))
   expect(first.value.preservation?.method).toBe('canonical')
-  const nodes = (d: ParsedDiagram) => d.body.kind === 'agentflow' ? [...d.body.graph.nodes.keys()] : []
+  const nodes = (d: ParsedDiagram) => {
+    if (d.body.kind !== 'agentflow') throw new Error('not AgentFlow')
+    return [...d.body.graph.nodes.keys()]
+  }
   expect(nodes(first.value.diagram)).toEqual(nodes(parse(first.value.source)))
   const next = [first.value.diagram, parse(first.value.source)].map(d => {
     const second = mutatePreservingSource(d, { kind: 'remove_node', id: 'e' })
