@@ -3,6 +3,7 @@ import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '..
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
+import type { Redeclared } from '../block/db.ts'
 import { tokenize } from '../block/lexer.ts'
 import { T } from '../block/tokens.ts'
 import type { Block, BlockBody, BlockInput, BlockMutationOp } from '../block/types.ts'
@@ -295,12 +296,7 @@ export function verifyBlock(body: BlockBody, opts: VerifyOptions): LayoutWarning
   return warnings
 }
 export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  // Source neither reader accepts says nothing about how Mermaid reads it.
-  let read: ReturnType<typeof readBlockDiagram> | undefined
-  try {
-    read = readBlockDiagram(normalizeMermaidSource(source).familyLines)
-  } catch { /* Grammar failures are diagnosed by the render path. */ }
-  const warnings = read ? sourceWarnings(source, read.redeclared) : []
+  const warnings = sourceWarnings(source)
   if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return warnings
   const normalized = normalizeMermaidSource(source)
   if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
@@ -309,32 +305,34 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
   } catch { /* Grammar failures are diagnosed by the render path. */ }
   return warnings
 }
+const REDECLARED: Record<Redeclared, string> = {
+  children: 'drops its children',
+  width: 'keeps the first width',
+}
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
 // labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid
 // also spreads a composite header's link statement into the composite, losing the composite's id,
 // the link and the linked blocks; ours keeps them. Mermaid keeps only a block's first declaration
 // and drops a later one's width and children; ours keeps them.
-function sourceWarnings(source: string, redeclared: ReadonlyMap<string, ReadonlySet<'children' | 'width'>>): LayoutWarning[] {
+function sourceWarnings(source: string): LayoutWarning[] {
   const lines = source.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
   if (header < 0) return []
   const body = lines.slice(header).join('\n')
+  // Source neither reader accepts says nothing about how Mermaid reads it.
+  let read: ReturnType<typeof readBlockDiagram>
+  try {
+    read = readBlockDiagram(body)
+  } catch {
+    return []
+  }
   const { types, texts, starts } = tokenize(body)
   const warnings: LayoutWarning[] = []
-  const lineOf = (k: number) => header + 1 + (body.slice(0, starts[k]!).match(/\n/g)?.length ?? 0)
-  for (const [id, what] of redeclared) {
-    // The last declaration of the block that carries what Mermaid drops: a composite header, or a width.
-    let at = -1
-    for (let k = 0; k < types.length; k++) {
-      if (types[k] !== T.NODE_ID || texts[k] !== id) continue
-      let j = k + 1
-      const close = types[j] === T.NODE_DSTART ? T.NODE_DEND : types[j] === T.BLOCK_ARROW_START ? T.BLOCK_ARROW_END : undefined
-      if (close !== undefined) while (j < types.length && types[j] !== close) j++
-      if (close !== undefined) j++
-      if ((what.has('children') && types[k - 1] === T.ID_BLOCK) || (what.has('width') && types[j] === T.SIZE)) at = k
-    }
-    const dropped = [...what].map(w => (w === 'children' ? 'children' : 'width')).join(' and ')
-    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(at >= 0 ? { line: lineOf(at) } : {}), message: `Block \`${id}\` is declared more than once; pinned Mermaid keeps only its first declaration and drops this one's ${dropped}. Agentic Mermaid keeps them; declare \`${id}\` once to read the same in both.` })
+  const lineAt = (offset: number) => header + 1 + (body.slice(0, offset).match(/\n/g)?.length ?? 0)
+  const lineOf = (k: number) => lineAt(starts[k]!)
+  for (const { id, what, offset } of read.redeclared) {
+    const parts = what.map(w => REDECLARED[w]).join(' and ')
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it; declare \`${id}\` once to read the same in both.` })
   }
   // Links in the statement Mermaid reads: a node after a link continues it, and a link whose start
   // marker Mermaid reads as a block (`x-->`) starts a new one there.

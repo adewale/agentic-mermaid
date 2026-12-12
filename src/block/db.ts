@@ -76,12 +76,13 @@ interface Frame {
   list: Block[]
   at: number
   parent: Block
+  // The parent's own children array: every declaration of one block adds to it in source order.
   children: Block[]
   columns: number
-  // Set when these statements are a later declaration's children joining an earlier block.
-  merged: boolean
+  // The later declaration whose children join an earlier block, if these statements are its.
+  merged: Block | undefined
 }
-function frame(statements: Statement[], parent: Block, merged = false): Frame {
+function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
   const list = statements.flat()
   let columns = -1
   for (const block of list) {
@@ -90,15 +91,9 @@ function frame(statements: Statement[], parent: Block, merged = false): Frame {
       break
     }
   }
-  return { list, at: 0, parent, children: [], columns, merged }
+  return { list, at: 0, parent, children: (parent.children ??= []), columns, merged }
 }
-function fillIn(block: Block, mention: Block): void {
-  if (block.type === 'na' && mention.type !== 'na') {
-    block.type = mention.type
-    block.directions = mention.directions
-  }
-  if ((!block.label || block.label === block.id) && mention.label) block.label = mention.label
-}
+export type Redeclared = 'children' | 'width'
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -117,16 +112,30 @@ export class BlockDb implements BlockModel {
   // Ids that a class or style statement named before any block had them.
   private pending = new Set<string>()
   // Composite-header link targets that a statement elsewhere declares. They place nothing; their
-  // shape and label fill in only what that declaration leaves unsaid.
+  // shape and label fill in only what that declaration leaves unsaid (no shape, or no label written).
   mentions = new WeakSet<Block>()
   private mentioned = new Map<string, Block>()
-  // Blocks that a later declaration gave children or a width. Mermaid keeps only the first
+  // Declarations that wrote a label, so a header mention does not replace it.
+  private labelled = new WeakSet<Block>()
+  // Where each statement block starts in the source, when the parser says.
+  offsets = new WeakMap<Block, number>()
+  // Later declarations that gave a block children or a width. Mermaid keeps only the first
   // declaration's width and drops a later one's children.
-  redeclared = new Map<string, Set<'children' | 'width'>>()
-  private redeclare(id: string, what: 'children' | 'width'): void {
-    let found = this.redeclared.get(id)
-    if (!found) this.redeclared.set(id, (found = new Set()))
-    found.add(what)
+  redeclared = new Map<Block, { id: string; what: Set<Redeclared> }>()
+  private redeclare(declaration: Block, id: string, what: Redeclared): void {
+    let found = this.redeclared.get(declaration)
+    if (!found) this.redeclared.set(declaration, (found = { id, what: new Set() }))
+    found.what.add(what)
+  }
+  private fillIn(block: Block, mention: Block): void {
+    if (block.type === 'na' && mention.type !== 'na') {
+      block.type = mention.type
+      block.directions = mention.directions
+    }
+    if (!this.labelled.has(block) && mention.label) {
+      block.label = mention.label
+      this.labelled.add(block)
+    }
   }
   private workIds = new Set<string>()
 
@@ -196,9 +205,6 @@ export class BlockDb implements BlockModel {
     while (stack.length > 0) {
       const f = stack[stack.length - 1]!
       if (f.at === f.list.length) {
-        // Children that a later declaration added (even while this frame was open) stay first.
-        const before = f.parent.children ?? []
-        f.parent.children = before.length ? before.concat(f.children) : f.children
         if (parserObservationActive('block')) observeParserMutation('block', 'set-children', { id: f.parent.id, children: f.children.map(n => n.id) })
         stack.pop()
         continue
@@ -232,26 +238,28 @@ export class BlockDb implements BlockModel {
         }
       }
       if (this.mentions.has(block)) {
-        const known = this.byId.get(block.id)
-        if (known) fillIn(known, block)
+        // A class or style line leaves a placeholder that the declaration replaces.
+        const known = this.pending.has(block.id) ? undefined : this.byId.get(block.id)
+        if (known) this.fillIn(known, block)
         else if (!this.mentioned.has(block.id)) this.mentioned.set(block.id, block)
         continue
       }
       // A composite opened by a bare `block` has no id of its own.
       block.id ??= this.generateId()
       if (block.type !== 'space') this.admitNode(block.id)
-      if (!block.label) block.label = block.type === 'composite' ? '' : block.id
+      if (block.label) this.labelled.add(block)
+      else block.label = block.type === 'composite' ? '' : block.id
       const known = this.byId.get(block.id)
       const fresh = known === undefined || this.pending.delete(block.id)
       const mention = fresh ? this.mentioned.get(block.id) : undefined
-      if (mention) fillIn(block, mention)
+      if (mention) this.fillIn(block, mention)
       if (!fresh) {
+        // A block declared again keeps the author's later width and children.
         if (block.type !== 'na') known.type = block.type
         if (block.label !== block.id) known.label = block.label
-        // A block declared again keeps the author's later width and children.
         if (block.widthInColumns !== undefined && block.widthInColumns !== 1 && block.widthInColumns !== known.widthInColumns) {
           known.widthInColumns = block.widthInColumns
-          this.redeclare(known.id, 'width')
+          this.redeclare(block, known.id, 'width')
         }
       } else {
         if (known) {
@@ -267,7 +275,7 @@ export class BlockDb implements BlockModel {
       if (block.type === 'space') {
         const width = block.width ?? 1
         assertDiagramWorkLimit('nodes', this.workIds.size + Math.max(width, 0))
-        if (f.merged && width > 0) this.redeclare(f.parent.id, 'children')
+        if (f.merged && width > 0) this.redeclare(f.merged, f.parent.id, 'children')
         for (let j = 0; j < width; j++) {
           const copy = { ...block, id: block.id + '-' + j, width: 1, children: [] }
           this.admitNode(copy.id)
@@ -276,11 +284,11 @@ export class BlockDb implements BlockModel {
           if (parserObservationActive('block')) observeParserMutation('block', 'attach-space', { parentId: f.parent.id, block: copy })
         }
       } else if (fresh) {
-        if (f.merged) this.redeclare(f.parent.id, 'children')
+        if (f.merged) this.redeclare(f.merged, f.parent.id, 'children')
         f.children.push(block)
         if (parserObservationActive('block')) observeParserMutation('block', 'attach-child', { parentId: f.parent.id, block })
       }
-      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, true))
+      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, block))
     }
     this.blocks = this.root.children ?? []
     if (parserObservationActive('block')) observeParserMutation('block', 'complete-hierarchy', { root: this.root, edges: this.edges, classes: this.classes })

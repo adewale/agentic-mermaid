@@ -147,7 +147,7 @@ describe('built-in block', () => {
   // lists ids with widths and composite children; `warns` overrides when Mermaid reads the marker too.
   // A composite header that carries a link keeps the composite and its links (`headerLink`), where
   // Mermaid loses its id, the link and the linked blocks.
-  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean; headerLink?: boolean; chain?: boolean }>([
+  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean; headerLink?: boolean; chain?: number }>([
     { line: 'A o--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
     { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
@@ -184,11 +184,11 @@ describe('built-in block', () => {
     { line: 'block:g --> h["Hdr"]\nc\nend\nh("Decl")', blocks: 'g(c) h"Decl"', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     { line: 'h\nblock:g --> h["Hdr"]\nc\nend', blocks: 'h"Hdr" g(c)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     // Mermaid keeps only the last link of a chained statement; a start marker it reads as a block splits one.
-    { line: 'A --> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: true },
-    { line: 'block:g\nA --> B -- "m" --> C\nend', blocks: 'g(A B C)', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', 'm']], chain: true },
+    { line: 'A --> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: 2 },
+    { line: 'block:g\nA --> B -- "m" --> C\nend', blocks: 'g(A B C)', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', 'm']], chain: 3 },
     { line: 'A --> B x--> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_cross', 'arrow_point', 'solid', 'normal', '']] },
-    { line: 'A x--> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: true },
-  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false, chain = false }) => {
+    { line: 'A x--> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: 2 },
+  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false, chain }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
     const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
     expect(blockTree(parsed.body.root.children)).toBe(blocks)
@@ -199,23 +199,28 @@ describe('built-in block', () => {
     const warnings = verifyMermaid(`block\n${line}\n`).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.some(w => w.syntax === 'block_link_start_marker')).toBe(marked)
     expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
-    expect(warnings.some(w => w.syntax === 'block_link_chain')).toBe(chain)
+    expect(warnings.find(w => w.syntax === 'block_link_chain')?.line).toBe(chain)
   })
-  // Mermaid keeps a block's first declaration and drops a later one's width and children; ours keeps
-  // them (and warns), placing the block where it first appears. A composite left with no children has
-  // no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
-  test.each<{ source: string; blocks?: string; redeclared?: boolean }>([
-    { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: true },
-    { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: true },
-    { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: true },
-    { source: 'A:2\nA', blocks: 'A:2', redeclared: false },
-    { source: 'block:g\nX\nend\nblock:g\nx --> xo\nend', blocks: 'g(X x xo)', redeclared: true },
-    { source: 'A --> B\nblock:B\nd\nend\nblock:B["b"]:2\ne\nend', blocks: 'A B"b":2(d e)', redeclared: true },
-    { source: 'block:g\nA\nend\nblock:k\nA\nB\nend', blocks: 'g(A) k(B)', redeclared: false },
+  // Mermaid keeps a block's first declaration: a later one's width and children are lost. Ours keeps
+  // the block where it first appears, with every declaration's children in source order and a later
+  // width; verify names each declaration that added something. A composite left with no children
+  // has no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
+  test.each<{ source: string; blocks?: string; redeclared?: number[] }>([
+    { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
+    { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: [3] },
+    { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: [3] },
+    { source: 'A:2\nA', blocks: 'A:2' },
+    { source: 'block:g\nX\nend\nblock:g\nx --> xo\nend', blocks: 'g(X x xo)', redeclared: [5] },
+    { source: 'A --> B\nblock:B\nd\nend\nblock:B["b"]:2\ne\nend', blocks: 'A B"b":2(d e)', redeclared: [3, 6] },
+    { source: 'block:g\nX\nend\nblock:g\nY\nend\nblock:g\nX\nend', blocks: 'g(X Y)', redeclared: [5] },
+    { source: 'block:g\nA\nend\nblock:k\nA\nB\nend', blocks: 'g(A) k(B)' },
+    { source: 'block:g\nA\nblock:g\nB\nend\nC\nend', blocks: 'g(A B C)', redeclared: [4] },
+    { source: 'block:g\nA\nblock:k\nK\nblock:g\nB\nend\nend\nC\nend', blocks: 'g(A k(K) B C)', redeclared: [6] },
+    { source: 'g\nblock:g\nA\nend\nblock:g\nB\nend', blocks: 'g(A B)', redeclared: [3, 6] },
     { source: 'A\nblock:g\nA\nend' },
-  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = false }) => {
-    const text = `block\n${source}\n`
-    expect(verifyMermaid(text).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_redeclared')).toBe(redeclared)
+  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [] }) => {
+    const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
+    expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line)).toEqual(redeclared)
     const result = parse(text)
     if (!result.ok) throw Error(JSON.stringify(result.error))
     if (blocks === undefined) {
@@ -229,6 +234,25 @@ describe('built-in block', () => {
     expect(serializeMermaid(reread)).toBe(written)
     const ids = new Set(blockEntries(parsed.body).map(entry => entry.node.id))
     expect(parsed.body.edges.filter(edge => !ids.has(edge.start!) || !ids.has(edge.end!))).toEqual([])
+  })
+  // A header's link target takes its shape and label from the header only where its declaration
+  // writes none, whatever the order of the declaration, the header and any class or style line.
+  test.each<{ source: string; h: [string, string, string[], string[]] }>([
+    { source: 'class h foo\nblock:g --> h(("H"))\nX\nend\nh', h: ['circle', 'H', ['foo'], []] },
+    { source: 'style h fill:#f00\nblock:g --> h(("H"))\nX\nend\nh', h: ['circle', 'H', [], ['fill:#f00']] },
+    { source: 'block:g --> h(("H"))\nX\nend\nclass h foo\nh', h: ['circle', 'H', ['foo'], []] },
+    { source: 'block:g --> h(("H"))\nX\nend\nh\nstyle h fill:#f00', h: ['circle', 'H', [], ['fill:#f00']] },
+    { source: 'h\nclass h foo\nblock:g --> h(("H"))\nX\nend', h: ['circle', 'H', ['foo'], []] },
+    { source: 'block:g --> h["H"]\nX\nend\nh["h"]', h: ['square', 'h', [], []] },
+    { source: 'block:g --> h["H"]\nX\nend\nh', h: ['square', 'H', [], []] },
+  ])('header link target `h` in `$source` keeps its declaration', ({ source, h }) => {
+    const fields = (body: BlockBody) => {
+      const node = blockEntries(body).find(entry => entry.node.id === 'h')!.node
+      return [node.type, node.label, node.classes ?? [], node.styles ?? []]
+    }
+    const parsed = structured(`block\n${source}\n`)
+    expect(fields(parsed.body)).toEqual(h)
+    expect(fields(structured(serializeMermaid(parsed)).body)).toEqual(h)
   })
   // Mermaid reads a labelled link's start marker from its closing half, and has no spelling for an
   // unlabelled link starting with a circle or cross, so the ops refuse to construct one. A link read
