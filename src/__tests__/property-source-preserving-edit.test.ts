@@ -1,10 +1,16 @@
 // Generated op sequences on generated diagrams with interleaved comments,
-// blank lines and uneven indentation. Independent of the projection code:
+// blank lines and uneven indentation. Independent of the projection code and
+// of the canonical writer's statement order:
 //  - the source-preserving edit succeeds exactly when the canonical edit does;
-//  - each step reads back as the same diagram as the canonical edit of the
-//    same diagram: the same facts, and `am format` of the two sources writes
-//    the same statements in the same order (comments aside), so an order the
-//    facts do not state (a Block's sibling order, its grid position) counts;
+//  - each step reads back as the edited diagram: the same facts and the same
+//    canonical statements (as a multiset, spacing and comments aside), and
+//    every list and table of the typed body in the same order, entry by
+//    entry, as the edited model or as the canonical output reads (the
+//    fallback; a Flowchart writes an isolated node after the edges, an
+//    AgentFlow its nodes on their edges), so an order the facts do not
+//    state (a Block's sibling order, its grid position; a graph's node
+//    order, the layout's) counts. Tables only looked up by key (a graph's
+//    styles and classes, AgentFlow's metadata) are compared as sets;
 //  - a local step writes no statement line the edit does not need, which the
 //    reading cannot show: no more immediately repeated statement lines than
 //    the authored source or the canonical output has, and no statement more
@@ -39,6 +45,7 @@ const FAMILIES: Family[] = [
   { family: 'er', header: 'erDiagram', statements: ['CUSTOMER ||--o{ ORDER : places', 'CUSTOMER {', 'string name', 'string email PK', '}', 'ORDER {', 'int id', '}', 'ITEM["Line item"]'], ids: ['CUSTOMER', 'ORDER', 'ITEM'], quiet: [2, 3, 4, 6, 7] },
   { family: 'gantt', header: 'gantt', statements: ['title Plan', 'dateFormat YYYY-MM-DD', 'section Build', 'Design :des, 2024-01-01, 5d', 'Code :code, after des, 10d', 'section Ship', 'Release :milestone, rel, 2024-01-20, 0d'], ids: ['des', 'code', 'rel'] },
   { family: 'block', header: 'block', statements: ['A["Alpha"]', 'B:2', 'block:G', 'C', 'end', 'D', 'A --> B', 'style A fill:#f96'], ids: ['A', 'B', 'C', 'D', 'G'] },
+  { family: 'agentflow', header: 'agentflow-beta LR', statements: ['connector llm["LLM API"]', 'i[Input]@{ shape: input }', 't[Task]', 'i --> t', 'flow box["Box"]', 'x["Inside"]', 'end', 't --> llm'], ids: ['i', 't', 'x', 'box', 'llm'] },
 ]
 
 /** One authored line between statements: a comment, a blank line or nothing. */
@@ -93,10 +100,68 @@ function parse(source: string): ParsedDiagram {
   return parsed.value
 }
 
-const model = (d: ParsedDiagram) => ({
-  facts: describeMermaidFacts(d).sort(),
-  statements: serializeMermaid(d).split('\n').filter(line => line.trim() && !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')),
+const sorted = (values: readonly string[]) => [...values].sort()
+const meaning = (d: ParsedDiagram) => ({
+  facts: sorted(describeMermaidFacts(d)),
+  statements: sorted(serializeMermaid(d).split('\n').filter(line => line.trim() && !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, ''))),
 })
+/** Where a body records how its statements were written: source positions
+ * (C4's spans, AgentFlow's mappings), authored spellings kept verbatim (C4's
+ * raw arguments, signatures, argument lists and spelling diagnostics, a
+ * sequence fragment's raw lines, its comments and other verbatim lines),
+ * which the facts and statements compare as read. */
+const WRITTEN = new Set(['span', 'mappings', 'raw', 'signature', 'rawLines', 'rawLine', 'args', 'diagnostics'])
+/** Where two typed bodies first hold entries in another order: every list
+ * entry by identity (a record's id, else the scalar fields both entries set;
+ * a value), every table by key (in order for a graph's nodes, which the
+ * layout places in order; as a set for tables only looked up by key), how
+ * the body was written aside. Undefined when they hold them in one order. */
+function orderDifference(found: unknown, wanted: unknown, path = 'body'): string | undefined {
+  const isObject = (value: unknown): value is object => value !== null && typeof value === 'object'
+  if (wanted instanceof Map || wanted instanceof Set) {
+    if (!(found instanceof Map || found instanceof Set)) return path
+    const keys = (table: Map<unknown, unknown> | Set<unknown>) => [...table.keys()].map(String)
+    const ordered = path.endsWith('.nodes')
+    if (JSON.stringify(ordered ? keys(found) : keys(found).sort()) !== JSON.stringify(ordered ? keys(wanted) : keys(wanted).sort())) return path
+    if (wanted instanceof Map) for (const [key, entry] of wanted) {
+      const inner = orderDifference((found as Map<unknown, unknown>).get(key), entry, `${path}.${String(key)}`)
+      if (inner) return inner
+    }
+    return undefined
+  }
+  if (Array.isArray(wanted)) {
+    if (!Array.isArray(found) || found.length !== wanted.length) return path
+    for (const [index, entry] of wanted.entries()) {
+      const other: unknown = found[index]
+      if (!isObject(entry)) {
+        if (!Object.is(entry, other)) return `${path}[${index}]`
+        continue
+      }
+      if (!isObject(other)) return `${path}[${index}]`
+      const a = other as Record<string, unknown>, b = entry as Record<string, unknown>
+      const scalar = (key: string) => key in a && key in b && !isObject(b[key]) && !WRITTEN.has(key)
+      if ('id' in b ? a.id !== b.id : Object.keys(b).filter(scalar).some(key => !Object.is(a[key], b[key]))) return `${path}[${index}]`
+      const inner = orderDifference(other, entry, `${path}[${index}]`)
+      if (inner) return inner
+    }
+    return undefined
+  }
+  if (!isObject(wanted)) return undefined
+  if (!isObject(found)) return path
+  if ((wanted as { kind?: unknown }).kind === 'opaque-block') return undefined
+  for (const [key, entry] of Object.entries(wanted)) {
+    if (WRITTEN.has(key) || !isObject(entry)) continue
+    const other = (found as Record<string, unknown>)[key]
+    if (other === undefined && ((Array.isArray(entry) && !entry.length) || ((entry instanceof Map || entry instanceof Set) && !entry.size))) continue
+    const inner = orderDifference(other, entry, `${path}.${key}`)
+    if (inner) return inner
+  }
+  return undefined
+}
+/** Where a step's body first holds entries in another order than both the
+ * edited model and the canonical output's reading of it. */
+const misordered = (written: ParsedDiagram, edited: ParsedDiagram) =>
+  orderDifference(written.body, edited.body) && orderDifference(written.body, parse(serializeMermaid(edited)).body)
 
 const statementLines = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%'))
 /** Statement lines that repeat the one before them. */
@@ -169,6 +234,10 @@ const EXAMPLES: Array<[Case]> = [
   [['mindmap', { source: 'mindmap\n  root\n    Delivery\n      Launch\n    Research\n      Interviews\n', comments: [] }, [{ kind: 'move_node', id: 'Research', parent: 'root', index: 0 }]]],
   [['class', { source: 'classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  class Dog {\n    +bark()\n  }\n  class Cat {\n    +meow()\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
   [['er', { source: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains\n  CUSTOMER {\n    string name\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
+  // An AgentFlow node added with a shape was written first, where the
+  // writer's statements read in its order but the layout's node order puts
+  // the new node first.
+  [['agentflow', { source: 'agentflow-beta LR\n  i[Input]@{ shape: input }\n  t[Task]\n  i --> t\n', comments: [] }, [{ kind: 'add_node', id: 'N', label: 'New', shape: 'double-circle' }]]],
 ]
 
 describe('source-preserving edits agree with canonical edits', () => {
@@ -183,7 +252,9 @@ describe('source-preserving edits agree with canonical edits', () => {
         const preserved = mutatePreservingSource(current, op)
         expect({ op, ok: preserved.ok }).toEqual({ op, ok: canonical.ok })
         if (!canonical.ok || !preserved.ok) break
-        expect({ op, model: model(parse(preserved.value.source)) }).toEqual({ op, model: model(canonical.value) })
+        const written = parse(preserved.value.source)
+        expect({ op, meaning: meaning(written) }).toEqual({ op, meaning: meaning(canonical.value) })
+        expect({ op, misordered: misordered(written, canonical.value) }).toEqual({ op, misordered: undefined })
         if (preserved.value.preservation?.method === 'canonical') {
           allLocal = false
           expect(preserved.value.source).toBe(serializeMermaid(canonical.value))

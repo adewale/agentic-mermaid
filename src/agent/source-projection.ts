@@ -19,10 +19,10 @@
 // The projection only proposes. A few placement variants are tried, those
 // that rewrite the fewest authored lines first (ties in a fixed order), and
 // a candidate is returned only when the shared parser reads it back as the
-// same diagram as the canonical result: the same facts and the same canonical
-// statements in the same order (an authored line's place is free only where
-// the reader gives the same model for it). When no
-// candidate does, a second pass traces statements written over several
+// same diagram as the canonical result: the same facts and canonical
+// statements, and the typed model in the edited model's order, or in the
+// order the canonical output reads in (an authored line's place is free only
+// where the reader gives the same model for it). When no candidate does, a second pass traces statements written over several
 // physical lines as one authored line, and traces a statement the parser
 // merges from several declarations (a label given again, a class named by
 // each `Class : member` line, a block opened twice) to every line it is read
@@ -74,7 +74,7 @@
 
 import { describeMermaidFacts } from './facts.ts'
 import { parseRegisteredMermaid } from './parse.ts'
-import { serializeBodyStatements, wrapperPrefix } from './serialize.ts'
+import { serializeBodyStatements, serializeMermaid, wrapperPrefix } from './serialize.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
 import type { DiagramBody, ParsedDiagram, Result, SourceMap } from './types.ts'
 import { err, ok } from './types.ts'
@@ -129,22 +129,38 @@ function counts(lines: readonly string[]): Map<string, number> {
   return result
 }
 
-/** The same diagram: identical facts and the same canonical statements in the
- * same order. The facts do not carry every ordered meaning (a Block's sibling
- * order is its grid position, a mindmap's child order its drawing order, a
- * class or entity's declaration order its place in the layout), but the
- * canonical writer writes the model in its order, so equal statements in
- * order are an equal model. An authored line's place stays free wherever the
- * reader gives the same model for it (an edge line among unrelated node
- * declarations). Comments are not compared: the writer hoists them, a local
- * edit keeps them where they were written. */
+/** The same diagram: identical facts and canonical statements, and the
+ * same typed model in every order it holds. The facts do not carry every
+ * ordered meaning (a Block's sibling order is its grid position, a mindmap's
+ * child order its drawing order, a class or entity's declaration order its
+ * place in the layout), and the canonical writer's statement order is not
+ * the model's (AgentFlow writes nodes on their edges and its `@{}` blocks
+ * last, Flowchart its isolated nodes after the edges), so the model itself
+ * is compared, in order, without where its statements were written: with the
+ * edited model, or with the model the canonical writer's output reads as,
+ * which is what the canonical fallback would give (a Flowchart node the edit
+ * leaves isolated, read after the edges). An authored line's place stays
+ * free wherever the reader gives the same model for it (an edge line among
+ * unrelated node declarations). Comments count only where the typed body
+ * keeps them (a Gantt or sequence verbatim segment): the writer hoists the
+ * others, a local edit keeps them where they were written. */
 export function sameProjectedDiagram(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts = describeMermaidFacts(expected), expectedLines = statements(expected)): boolean {
-  return projectedReading(candidate, expected, expectedFacts, expectedLines) === 'same'
+  return projectedReading(candidate, expected, expectedFacts, expectedLines, () => canonicalReading(expected)) === 'same'
+}
+
+/** The model the canonical writer's output for a diagram reads as. */
+function canonicalReading(d: ParsedDiagram): ParsedDiagram | undefined {
+  try {
+    const parsed = parseRegisteredMermaid(serializeMermaid(d))
+    return parsed.ok ? parsed.value : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** How a candidate reads against the edit: the same diagram, the same facts,
- * statements and metadata in another statement order, or otherwise. */
-function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined): 'same' | 'reordered' | 'different' {
+ * statements and metadata with the model in another order, or otherwise. */
+function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined, canonical: () => ParsedDiagram | undefined): 'same' | 'reordered' | 'different' {
   if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return 'different'
   const lines = statements(candidate)
   if (!lines) return 'different'
@@ -153,11 +169,83 @@ function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, exp
   // A segment kept verbatim and the same statements written canonically differ
   // only in spacing; the facts above still compare every label exactly.
   const spelled = (values: readonly string[]) => values.filter(line => !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')).filter(Boolean)
-  const found = spelled(lines), wanted = spelled(expectedLines)
-  if (!sameSourceMeaning(sorted(found), sorted(wanted))) return 'different'
+  if (!sameSourceMeaning(sorted(spelled(lines)), sorted(spelled(expectedLines)))) return 'different'
   const meta = (d: ParsedDiagram) => ({ frontmatter: d.meta.frontmatter, accessibility: d.meta.accessibility, init: d.meta.initDirectives.map(layer => layer.parsed) })
   if (!sameSourceMeaning(meta(candidate), meta(expected))) return 'different'
-  return sameSourceMeaning(found, wanted) ? 'same' : 'reordered'
+  if (!modelDifference(candidate.body, expected.body)) return 'same'
+  const written = canonical()
+  return written && written.body.kind === candidate.body.kind && !modelDifference(candidate.body, written.body) ? 'same' : 'reordered'
+}
+
+/** Where and how a typed body records its statements were written, not
+ * what they mean: source positions (C4's statement spans, AgentFlow's source
+ * mappings), authored spellings kept to write unchanged statements back
+ * (C4's raw arguments and signatures, a sequence fragment's raw lines), and
+ * C4's argument lists and reader diagnostics, which say how a macro was
+ * spelled (positional or named, over several lines) where its fields, the
+ * facts and the statements say what it means. */
+const AS_WRITTEN: ReadonlySet<string> = new Set(['span', 'mappings', 'raw', 'signature', 'rawLines', 'rawLine', 'args', 'diagnostics'])
+/** A typed body's maps and sets are tables looked up by key, whose order no
+ * drawing reads (a graph's class definitions and styles, AgentFlow's
+ * metadata and roles), except a graph's node table: the layout places nodes
+ * in its order. */
+const ORDERED_TABLES: ReadonlySet<string> = new Set(['nodes'])
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
+
+/** Where two typed models first differ: lists and ordered tables in order,
+ * other tables by entry, records by field, how statements were written
+ * aside. Undefined for equal models, else the innermost list element or
+ * table entry (its key) found and wanted there, when there is one. */
+interface ModelDifference { readonly path: string; readonly found: unknown; readonly wanted: unknown; readonly entry: boolean }
+function modelDifference(left: unknown, right: unknown, path = '', ordered = false): ModelDifference | undefined {
+  if (Object.is(left, right)) return undefined
+  const differ: ModelDifference = { path, found: left, wanted: right, entry: false }
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return differ
+  // An entry differs where its own key, item or value does, unless a list
+  // or table inside it already names an entry.
+  const within = (inner: ModelDifference | undefined, at: string, found: unknown, wanted: unknown) => !inner || inner.entry ? inner : { path: at, found, wanted, entry: true }
+  if (left instanceof Map || right instanceof Map || left instanceof Set || right instanceof Set) {
+    const table = (value: object) => value instanceof Map ? [...value] as Array<readonly [unknown, unknown]> : value instanceof Set ? [...value].map(item => [item, item] as const) : undefined
+    const found = table(left), wanted = table(right)
+    if (!found || !wanted || left.constructor !== right.constructor) return differ
+    const lookup = new Map(wanted)
+    for (const [index, [key, value]] of found.entries()) {
+      if (ordered ? !Object.is(key, wanted[index]?.[0]) : !lookup.has(key)) return { path, found: key, wanted: ordered ? wanted[index]?.[0] : undefined, entry: true }
+      const inner = within(modelDifference(value, lookup.get(key), `${path}.${String(key)}`), path, key, key)
+      if (inner) return inner
+    }
+    const missing = wanted.find(([key]) => !found.some(([other]) => Object.is(other, key)))
+    return missing ? { path, found: undefined, wanted: missing[0], entry: true } : undefined
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) return differ
+    for (let index = 0; index < Math.max(left.length, right.length); index++) {
+      if (index >= left.length || index >= right.length) return { path, found: left[index], wanted: right[index], entry: true }
+      const inner = within(modelDifference(left[index], right[index], `${path}[${index}]`), path, left[index], right[index])
+      if (inner) return inner
+    }
+    return undefined
+  }
+  if (Object.getPrototypeOf(left) !== Object.getPrototypeOf(right)) return differ
+  // A field the edit leaves unset is the reader's to fill (a sequence
+  // message's arrow spelling, read from its style), and one it leaves empty
+  // the reader may leave unset (a sequence branch's emptied statements); the
+  // facts and statements compared before this already hold what they mean.
+  const empty = (value: unknown) => (Array.isArray(value) && !value.length) || ((value instanceof Map || value instanceof Set) && !value.size)
+  const fields = (value: object) => Object.entries(value).filter(([key, field]) => field !== undefined && !AS_WRITTEN.has(key))
+  // An entry with an identity is compared by it and the order of what it
+  // holds; what its own fields say is in the facts and statements, read the
+  // same however it is spelled (a Block written bare reads as no shape, its
+  // canonical spelling as a square, which draws the same).
+  const identified = isRecord(right) && (typeof right.id === 'string' || typeof right.id === 'number')
+  const wanted = fields(right).filter(([key, value]) => !identified || key === 'id' || (typeof value === 'object' && value !== null)), found = new Map(fields(left))
+  for (const [key, value] of wanted) {
+    if (!found.has(key) && empty(value)) continue
+    const inner = modelDifference(found.get(key), value, path ? `${path}.${key}` : key, ORDERED_TABLES.has(key))
+    if (inner) return inner
+  }
+  return undefined
 }
 
 interface Trace {
@@ -1623,6 +1711,8 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
   const eol = /\r\n/.test(authored) ? '\r\n' : '\n'
   const reader = lineReader(wrapper, lines[0]?.text ?? '', [...lines.slice(1).map(line => line.text), ...c0.slice(1)])
   const facts = describeMermaidFacts(after)
+  let canonical: { diagram: ParsedDiagram | undefined } | undefined
+  const canonicalAfter = () => (canonical ??= { diagram: canonicalReading(after) }).diagram
   const tried = new Set<string>()
   // The diff depends only on whether whitespace counts, so the variants
   // share two.
@@ -1687,15 +1777,15 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
       }
       tried.add(source)
       const parsed = parseRegisteredMermaid(source)
-      const reading = parsed.ok ? projectedReading(parsed.value, after, facts, c1) : 'different'
+      const reading = parsed.ok ? projectedReading(parsed.value, after, facts, c1, canonicalAfter) : 'different'
       if (parsed.ok && reading !== 'different') {
-        // A candidate whose statements read in another order may owe it to a
+        // A candidate whose model reads in another order may owe it to a
         // statement left before an entity's first mention, which declares it
         // there: the placement pass below writes that statement after it.
         const added = addedPremature(parsed.value)
         if (!added.length && reading === 'same') return { source, diagram: parsed.value }
         if (!added.length) {
-          const miss = misreading(parsed, c1, facts)
+          const miss = misreading(parsed, after, c1, facts)
           for (const name of miss.names) misread.add(name)
           if (!closest || miss.size < closest.size) closest = miss
           continue
@@ -1715,7 +1805,7 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
         if (!closest || closest.size > 0) closest = { size: 0, reason: `the closest local change leaves ${follows !== undefined ? reason : `${quote(statement)} ${reason}`}` }
         continue
       }
-      const miss = misreading(parsed, c1, facts)
+      const miss = misreading(parsed, after, c1, facts)
       for (const name of miss.names) misread.add(name)
       if (!closest || miss.size < closest.size) closest = miss
     }
@@ -1770,9 +1860,10 @@ const quote = (statement: string) => JSON.stringify(statement.trim().length > 60
 /** How a rejected candidate reads differently from the edit: a parse
  * failure, else the canonical statements it gains and lacks, saying when it
  * has the edit's facts (a kept line now declares something where it stands),
- * else the facts it reads otherwise (statements in another order); and the
- * names in the statements it gains and lacks. */
-function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: string }>>, expected: readonly string[], facts: readonly string[]): { size: number; reason: string; names: readonly string[] } {
+ * else the facts it reads otherwise, else where its model first differs
+ * (an entry in another order); and the names in the statements it gains and
+ * lacks, or in the entries that differ. */
+function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: string }>>, edited: ParsedDiagram, expected: readonly string[], facts: readonly string[]): { size: number; reason: string; names: readonly string[] } {
   if (!parsed.ok) return { size: Infinity, reason: `the closest local change does not parse (${parsed.error[0]?.message ?? 'parse error'})`, names: [] }
   const found = statements(parsed.value)
   if (!found) return { size: Infinity, reason: `the closest local change no longer reads as a structured ${parsed.value.kind} diagram`, names: [] }
@@ -1788,18 +1879,22 @@ function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: strin
   const list = (values: readonly string[]) => `${quote(values[0]!)}${values.length > 1 ? ` and ${values.length - 1} more` : ''}`
   const foundFacts = describeMermaidFacts(parsed.value)
   if (!extra.length && !missing.length) {
-    // The same statements: name the first fact that differs, else the first
-    // statement read out of the edit's order.
+    // The same statements: name the first fact that differs, else where the
+    // model it reads first differs from the edit's.
     const gained = foundFacts.filter(fact => !facts.includes(fact)), lost = facts.filter(fact => !foundFacts.includes(fact))
-    const order = (values: readonly string[]) => values.slice(1).filter(line => line.trim() && !line.trim().startsWith('%%'))
-    const got = order(found), want = order(expected)
-    const at = want.findIndex((line, index) => spell(line) !== spell(got[index] ?? ''))
-    const reason = gained.length && lost.length ? `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}`
-      : at >= 0 ? `the closest local change writes the edited statements, but reads ${quote(got[at]!)} where the edit has ${quote(want[at]!)}, in another order`
-        : 'the closest local change writes the edited statements, but they read with different metadata or facts'
+    if (gained.length && lost.length) return { size: 0, reason: `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}`, names: [] }
+    const difference = modelDifference(parsed.value.body, edited.body)
+    if (!difference) return { size: 0, reason: 'the closest local change writes the edited statements, but they read with different metadata or facts', names: [] }
+    const name = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value)
+      : isRecord(value) && (typeof value.id === 'string' || typeof value.id === 'number') ? String(value.id) : JSON.stringify(value) ?? 'nothing'
+    const found = difference.found === undefined ? 'nothing' : quote(name(difference.found)), wanted = difference.wanted === undefined ? 'nothing' : quote(name(difference.wanted))
     // The names first read out of the edit's order: a kept line may now
     // declare one where it stands.
-    return { size: 0, reason, names: at >= 0 && !(gained.length && lost.length) ? [...got[at]!.match(WORDS) ?? [], ...want[at]!.match(WORDS) ?? []] : [] }
+    return {
+      size: 0,
+      reason: `the closest local change writes the edited statements, but its ${difference.path || 'body'} has ${found} where the edit has ${wanted}`,
+      names: difference.entry ? [difference.found, difference.wanted].flatMap(value => value === undefined ? [] : name(value).match(WORDS) ?? []) : [],
+    }
   }
   const sorted = (values: readonly string[]) => [...values].sort()
   const closest = sameSourceMeaning(sorted(foundFacts), sorted(facts)) ? 'the closest local change has the edit\'s facts but' : 'the closest local change'
