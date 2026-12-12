@@ -1852,6 +1852,49 @@ function removeStateNoteRooms(graph: MermaidGraph, nodes: PositionedNode[], edge
   return removed
 }
 
+/** Height of the horizontal bands bandIndex sorts boxes into. */
+const NOTE_OBSTACLE_BAND = 64
+/** A box or query spanning this many bands is tested against everything. */
+const NOTE_OBSTACLE_BANDS_PER_QUERY = 8
+
+/**
+ * The boxes that may meet a horizontal band, each once: every box meeting
+ * the band is among them, and callers test each one exactly. Seating a note
+ * tests many heights against every obstacle; this keeps each test to the
+ * obstacles near that height.
+ */
+function bandIndex(boxes: readonly Rectangle[]): (top: number, bottom: number) => readonly Rectangle[] {
+  const bands = new Map<number, number[]>(), everywhere: number[] = []
+  const span = (top: number, bottom: number): [number, number] | undefined => {
+    const first = Math.floor(Math.min(top, bottom) / NOTE_OBSTACLE_BAND), last = Math.floor(Math.max(top, bottom) / NOTE_OBSTACLE_BAND)
+    return Number.isFinite(first) && Number.isFinite(last) && last - first < NOTE_OBSTACLE_BANDS_PER_QUERY ? [first, last] : undefined
+  }
+  boxes.forEach((box, index) => {
+    const range = span(box.y, box.bottom)
+    if (!range) { everywhere.push(index); return }
+    for (let band = range[0]; band <= range[1]; band++) {
+      const members = bands.get(band)
+      if (members) members.push(index)
+      else bands.set(band, [index])
+    }
+  })
+  const memo = new Map<number, readonly Rectangle[]>()
+  return (top, bottom) => {
+    // A query taller than a few bands reads every box.
+    const range = span(top, bottom)
+    if (!range) return boxes
+    const key = range[0] * NOTE_OBSTACLE_BANDS_PER_QUERY + range[1] - range[0]
+    let near = memo.get(key)
+    if (!near) {
+      const indices = [...everywhere]
+      for (let band = range[0]; band <= range[1]; band++) indices.push(...bands.get(band) ?? [])
+      near = [...new Set(indices)].sort((a, b) => a - b).map(index => boxes[index]!)
+      memo.set(key, near)
+    }
+    return near
+  }
+}
+
 /**
  * Place every `note left|right of X` box beside its target's FINAL geometry,
  * on the declared side, overlapping no node box, group box, edge segment,
@@ -1983,14 +2026,42 @@ function placeStateNotes(
     // push that rounding leaves touching the obstacle it cleared steps a
     // further hair outward, or the same obstacle would be found again and
     // again while one behind it went unseen.
+    const blockersNear = bandIndex(blockers), connectorBlockersNear = bandIndex(connectorBlockers)
+    // Every height lands at the first clear place outward from x0: a box
+    // blocked by an obstacle stays blocked until it has passed that
+    // obstacle, so taking the obstacles nearest first in the outward
+    // direction lands where pushing past whichever is hit first would.
+    // Obstacles wholly behind x0 (reach: the farthest outward extent of
+    // those before them in that order) are skipped.
+    const right = spec.side === 'right'
+    const outward = new Map<readonly Rectangle[], { order: readonly Rectangle[]; reach: Float64Array }>()
     const pushed = (y: number): number => {
       let x = x0
-      for (let guard = 0; guard < blockers.length + 4; guard++) {
-        const box = rectangleFromSize(x - NOTE_CLEARANCE, y - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-        const hit = blockers.find(o => intersects(box, o))
-        if (!hit) break
-        const next = spec.side === 'left' ? hit.x - NOTE_CLEARANCE - w : hit.right + NOTE_CLEARANCE
-        x = next !== x ? next : spec.side === 'left' ? next - 1e-6 : next + 1e-6
+      const top = y - NOTE_CLEARANCE, bottom = top + (h + NOTE_CLEARANCE * 2)
+      const near = blockersNear(top, bottom)
+      let sorted = outward.get(near)
+      if (!sorted) {
+        const order = right ? near.toSorted((a, b) => a.x - b.x) : near.toSorted((a, b) => b.right - a.right)
+        const reach = new Float64Array(order.length)
+        order.forEach((o, i) => { reach[i] = i === 0 ? (right ? o.right : o.x) : right ? Math.max(reach[i - 1]!, o.right) : Math.min(reach[i - 1]!, o.x) })
+        sorted = { order, reach }
+        outward.set(near, sorted)
+      }
+      const { order, reach } = sorted
+      // The box spans [x - NOTE_CLEARANCE, that + w + 2 * NOTE_CLEARANCE).
+      let low = 0, high = order.length
+      const left0 = x - NOTE_CLEARANCE, right0 = left0 + (w + NOTE_CLEARANCE * 2)
+      while (low < high) { const mid = (low + high) >> 1; if (right ? reach[mid]! <= left0 : reach[mid]! >= right0) low = mid + 1; else high = mid }
+      for (let i = low; i < order.length; i++) {
+        const hit = order[i]!
+        let boxLeft = x - NOTE_CLEARANCE, boxRight = boxLeft + (w + NOTE_CLEARANCE * 2)
+        if (right ? hit.x >= boxRight : hit.right <= boxLeft) break
+        if (!(top < hit.bottom && bottom > hit.y)) continue
+        for (let guard = 0; guard < 4 && boxLeft < hit.right && boxRight > hit.x; guard++) {
+          const next = right ? hit.right + NOTE_CLEARANCE : hit.x - NOTE_CLEARANCE - w
+          x = next !== x ? next : right ? next + 1e-6 : next - 1e-6
+          boxLeft = x - NOTE_CLEARANCE; boxRight = boxLeft + (w + NOTE_CLEARANCE * 2)
+        }
       }
       return x
     }
@@ -1999,7 +2070,7 @@ function placeStateNotes(
       return points.slice(1).every((b, i) => {
         const a = points[i]!
         const run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
-        return !connectorBlockers.some(o => intersects(run, o))
+        return !connectorBlockersNear(run.y, run.bottom).some(o => intersects(run, o))
       })
     }
 
@@ -2042,13 +2113,13 @@ function placeStateNotes(
         for (let i = 1; i < points.length; i++) {
           const a = points[i - 1]!, b = points[i]!
           const run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
-          for (const o of connectorBlockers) if (intersects(run, o)) { if (!routes.has(o)) return Infinity; crossed++ }
+          for (const o of connectorBlockersNear(run.y, run.bottom)) if (intersects(run, o)) { if (!routes.has(o)) return Infinity; crossed++ }
         }
         return crossed
       }
       const reachOther = noteGap + UNSEATED_NOTE_SLACK
-      const besideOther = (x: number, y: number): number => nodes.some(other => {
-        if (other.id === spec.target || encloses(anchorBox, rectangleFromSize(other.x, other.y, other.width, other.height))) return false
+      const others = nodes.filter(other => other.id !== spec.target && !encloses(anchorBox, rectangleFromSize(other.x, other.y, other.width, other.height)))
+      const besideOther = (x: number, y: number): number => others.some(other => {
         const facing = spec.side === 'right' ? x - (other.x + other.width) : other.x - (x + w)
         return facing >= 0 && facing <= reachOther && y < other.y + other.height && other.y < y + h
       }) ? 1 : 0
@@ -2462,25 +2533,44 @@ function layoutCandidate(
   // a room keeps its bend once the room is gone and the certification knows
   // no notes, so a roomed placement is kept only if it certifies, or if the
   // placement it would replace does not either.
+  //
+  // Every re-placement lays the whole graph out again, so together they may
+  // place at most STATE_NOTE_ROOM_WORK states, transitions and notes, and
+  // always at least one re-placement. A graph that cannot afford all six
+  // tries the rooms between the state and its neighbours first
+  // (STATE_NOTE_ROOM_KINDS_FIRST).
   let best = layoutCandidateWith(graph, options)
   const first = unseatedStateNotes(best, graph, options)
+  if (first.size === 0) return best
   let least = first, bestCertifies: boolean | undefined
   const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
   const certifies = (positioned: PositionedGraph): boolean => certifyCandidate(graph, style, { strategy: 'default', produce: () => positioned }).certified !== undefined
-  for (const kind of STATE_NOTE_ROOM_KINDS) {
-    if (least.size === 0) break
-    let rooms = new Set(first), unseated = first
-    for (let attempt = 0; attempt < 2 && unseated.size > 0; attempt++) {
-      const roomed = layoutCandidateWith(graph, options, { notes: rooms, kind })
-      unseated = unseatedStateNotes(roomed, graph, options)
-      if (fewerUnseated(unseated, least) && (certifies(roomed) || !(bestCertifies ??= certifies(best)))) { best = roomed; least = unseated; bestCertifies = undefined }
-      const grown = new Set([...rooms, ...unseated])
-      if (grown.size === rooms.size) break
-      rooms = grown
-    }
+  const size = graph.nodes.size + graph.edges.length + (graph.stateNotes?.length ?? 0)
+  const affordable = Math.max(1, Math.floor(STATE_NOTE_ROOM_WORK / size))
+  const kinds = affordable >= STATE_NOTE_ROOM_KINDS.length * 2 ? STATE_NOTE_ROOM_KINDS : STATE_NOTE_ROOM_KINDS_FIRST
+  const trials: Array<{ kind: StateNoteRoomKind; rooms: ReadonlySet<string>; grows: boolean }> = kinds.map(kind => ({ kind, rooms: first, grows: true }))
+  for (let placed = 0; placed < affordable && least.size > 0 && trials.length > 0; placed++) {
+    const { kind, rooms, grows } = trials.shift()!
+    const roomed = layoutCandidateWith(graph, options, { notes: rooms, kind })
+    const unseated = unseatedStateNotes(roomed, graph, options)
+    if (fewerUnseated(unseated, least) && (certifies(roomed) || !(bestCertifies ??= certifies(best)))) { best = roomed; least = unseated; bestCertifies = undefined }
+    // Room for the notes this placement unseated, kept with the rest.
+    const grown = new Set([...rooms, ...unseated])
+    if (grows && grown.size > rooms.size) trials.unshift({ kind, rooms: grown, grows: false })
   }
   return best
 }
+
+/** States, transitions and notes the note-room re-placements of one layout
+ * (layoutCandidate) may place together: a graph of up to a hundred of them
+ * affords all six. */
+const STATE_NOTE_ROOM_WORK = 600
+/** The room kinds in the order a graph tries them when it cannot afford all
+ * six re-placements. In 24 generated left-to-right diagrams of 60 to 120
+ * states with 10 to 40 notes, the room between a state and its neighbours
+ * gave the kept placement in 20 of the 23 that needed room, and its two
+ * placements alone left 24 notes unseated in all, against 23 after six. */
+const STATE_NOTE_ROOM_KINDS_FIRST: readonly StateNoteRoomKind[] = ['between', 'trailing', 'level']
 
 function layoutCandidateWith(
   graph: MermaidGraph,

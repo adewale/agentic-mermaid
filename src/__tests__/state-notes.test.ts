@@ -8,9 +8,10 @@
 // open placement bug (#3782). Invariant gates (not just snapshots): the note
 // box sits on the declared side, overlaps no node box, and stays on-canvas.
 
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, spyOn } from 'bun:test'
 import { parseMermaid as parseLegacy } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
+import * as elkAdapter from '../elk-instance.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
@@ -557,6 +558,21 @@ describe('state notes — work grows with the diagram', () => {
     const double = work('terminal-route-search', () => renderMermaidASCII(notedChain(100), { colorMode: 'none' }))
     expect(single).toBeGreaterThan(0)
     expect(double / single).toBeLessThan(2.5)
+  })
+
+  test('room for unseated notes lays a large diagram out again at most twice', () => {
+    // Each room kind laid the whole diagram out again, twice when its rooms
+    // grew: up to seven layouts of a 100-state chain whose notes found no
+    // seat (four for the chain, seven with transitions back along it).
+    const back = `${notedChain(100)}\n${Array.from({ length: 20 }, (_, i) => `S${i * 5 + 4} --> S${i * 5}`).join('\n')}`
+    for (const source of [notedChain(100), back]) {
+      const elk = spyOn(elkAdapter, 'elkLayoutSync')
+      try {
+        expect(renderMermaidSVG(source)).toContain('class="state-note"')
+        expect(elk.mock.calls.length).toBeGreaterThan(1)
+        expect(elk.mock.calls.length).toBeLessThanOrEqual(3)
+      } finally { elk.mockRestore() }
+    }
   })
 })
 
