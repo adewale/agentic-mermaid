@@ -34,7 +34,7 @@ import { basename, dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
-  readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  lutimesSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import type { Stats } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
@@ -142,9 +142,11 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // entry's place lacks it. Another user can move whole entries while the
 // directory is open, but not into or within one, so a token directory names
 // the key it was written for, and an entry moved to another key's name is
-// not used. Owner checks compare with the effective user id, the one new
-// files get; where this user's fresh entries do not pass them (a file system
-// that forces owners or modes), the process keeps to its private directory.
+// not used. Nothing is written through a name before it is checked, and
+// dating an entry does not follow a link put in its place. Owner checks
+// compare with the effective user id, the one new files get; where this
+// user's fresh entries do not pass them (a file system that forces owners or
+// modes), the process keeps to its private directory.
 // The private directory needs none of this: this process made it, under an
 // unpredictable name, with no access for others.
 // ---------------------------------------------------------------------------
@@ -361,7 +363,8 @@ function fontCacheRoot(): Directory {
 function refreshEntry(directory: string): void {
   try {
     const now = new Date()
-    utimesSync(directory, now, now)
+    // Dates the name itself: a link put in an entry's place is not followed.
+    lutimesSync(directory, now, now)
   } catch {
     // Gone, or a host that cannot date directories: the caller checks its files.
   }
@@ -397,8 +400,8 @@ function entryIntact(entry: CacheEntry): boolean {
 
 /** Refresh an entry a render uses again; false when it is no longer intact. */
 function reuseEntry(entry: CacheEntry): boolean {
-  refreshEntry(entry.entry)
   if (!entryIntact(entry)) return false
+  refreshEntry(entry.entry)
   heldEntries.add(entry.entry)
   return true
 }

@@ -668,11 +668,14 @@ describe('PNG font files are cached across processes', () => {
     writeFileSync(join(dir, name), cmapFace(renamedFace(dejavu, 'Fallback Probe'), codepoints, 100))
     return dir
   }
-  interface Spawn { tmp: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string }
-  const render = async ({ tmp, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts' }: Spawn): Promise<ChildRender> => {
+  // With `pause`, the process renders twice, pausing between the renders
+  // until `resume` appears in that directory (see the child).
+  interface Spawn { tmp: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string; pause?: string }
+  const render = async ({ tmp, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts', pause }: Spawn): Promise<ChildRender> => {
+    const renders = pause ? { first: options, r: options } : { r: options }
     // A render that never finishes fails here rather than at the test's timeout.
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', script), JSON.stringify({ r: options }), source], {
-      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, cwd, stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', script), JSON.stringify(renders), source], {
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...(pause ? { AM_PAUSE_BETWEEN: pause } : {}), ...env }, cwd, stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
     })
     const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(status, stderr).toBe(0)
@@ -918,6 +921,29 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect((await render({ tmp, options })).sha).toBe(expected.sha)
     // Written again: under a token directory of a new name.
     expect(copiesOf(tmp, '8-DejaVuSans.ttf').map(file => file.path)).not.toEqual([bundled[0]!.path])
+  })
+
+  // A long-running process dates the entries it uses again, but only once
+  // it has checked them, and never through a link: a link put in a held
+  // entry's place between two of its renders leaves the file it names as it
+  // was.
+  test.skipIf(process.platform === 'win32')("a link in a held entry's place is not followed when the entry is used again", async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('held.ttf')] }
+    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options })
+    const target = join(temp.dir('am-font-cache-outside-'), 'target')
+    writeFileSync(target, 'outside')
+    const then = new Date('2001-01-01T00:00:00Z')
+    utimesSync(target, then, then)
+    const pause = temp.dir('am-font-cache-pause-')
+    const running = render({ tmp, options, pause })
+    while (!existsSync(join(pause, 'paused'))) await Bun.sleep(5)
+    const entry = dirname(dirname(copiesOf(tmp, 'held.ttf')[0]!.path))
+    renameSync(entry, join(dirname(entry), 'moved'))
+    symlinkSync(target, entry)
+    writeFileSync(join(pause, 'resume'), '')
+    expect((await running).sha).toBe(expected.sha)
+    expect(lstatSync(target).mtimeMs).toBe(then.getTime())
   })
 
   // A token directory names the key it was written for: one of this user's
