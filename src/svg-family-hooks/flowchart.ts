@@ -6,6 +6,8 @@ import { resolveFlowchartRenderOptions, applyFlowchartLabelWrapping } from '../f
 import { flowchartStatementEnds } from '../flowchart-lexer.ts'
 import { flowchartLayoutGraph } from '../flowchart/subgraph-direction.ts'
 import { layoutFlowchartViewport } from '../layout/flowchart-viewport.ts'
+import { curvedPortSizes } from '../layout/curved-port-sizing.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseFlowchartRenderSource } from '../parser.ts'
 import { lowerGraphScene } from '../renderer.ts'
@@ -38,7 +40,7 @@ export const FLOWCHART_SVG_HOOKS = {
     if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutFlowchartLanes(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
     return layoutResult(ctx.renderOptions.graphLayout?.viewport
       ? layoutFlowchartViewport(graph, ctx.renderOptions, ctx.styleFace, diagramTitle)
-      : layoutGraphSync(graph, { ...ctx.renderOptions, styleFace: ctx.styleFace, ...(diagramTitle ? { diagramTitle } : {}) }))
+      : layoutGraphSync(graph, { ...ctx.renderOptions, styleFace: ctx.styleFace, ...(diagramTitle ? { diagramTitle } : {}), nodeSizes: curvedPortSizes(graph, resolveRenderStyle(ctx.renderOptions, undefined, ctx.styleFace)) }))
   },
   projectPositioned: positionedView(projectGraphPositioned),
   lowerScene: scene(lowerGraphScene),

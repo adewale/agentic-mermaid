@@ -552,6 +552,11 @@ function routeClearsTitleBands(pts: readonly Point[], groups: readonly Positione
 
 const TERMINAL_STUB = 12
 
+/** @internal The ends the endpoint repair has moved since the module
+ * loaded, by fault. Evidence for producers that seat ends by construction,
+ * read as a difference across one layout; layout never reads it. */
+export const endpointRepairMoves = { broken: 0, tooSteep: 0, wrapped: 0 }
+
 /**
  * Post-freeze repair for an endpoint whose terminal shaft approaches its card
  * from inside or along the border (the rubric's endpointApproaches check).
@@ -567,7 +572,10 @@ const TERMINAL_STUB = 12
  * Bundle-owned routes and self-loops keep their own owners. Fires only on an
  * invalid approach, which no certified layout has. Runs after marker
  * terminals are repaired, and also tries a halfway jog that keeps the clear
- * point's own arrival axis (the point may be the far endpoint).
+ * point's own arrival axis (the point may be the far endpoint). A marked end
+ * on a curved face that its route wraps round its own node to reach moves
+ * only to a seat that crosses fewer routes and adds nothing else the rubric
+ * counts.
  *
  * Work: an end with a fault tries at most its own point, four cardinal ports
  * and 40 spread seats (five faces, four steps, two signs), each with at most
@@ -606,17 +614,40 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
   // A too-steep or co-seated end: a seating fault, not a broken approach.
   const seatFaults = (edge: PositionedEdge, points: readonly Point[], source?: PositionedNode, target?: PositionedNode): number =>
     steepArrivals({ ...edge, points: [...points] }, source, target) + coSeated(edge, points, source, target)
+  // A marked end on a curved face whose route reaches it from beyond the
+  // node's far face has wrapped round its own node (ELK seats a feedback
+  // edge on the flow face it leaves from). A curved node sized to hold its
+  // ends near the middle of each face seats it within the arrival angle,
+  // so it is no seating fault; it moves only onto a seat that crosses fewer
+  // routes (mermaid#3739: Worker Job-2's "Succeeded" under Velero Controller).
+  const wraps = (edge: PositionedEdge, points: readonly Point[], source?: PositionedNode, target?: PositionedNode): number =>
+    ([[source, true], [target, false]] as const).filter(([node, start]) => {
+      if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd) || !CURVED_BOUNDARIES.has(shapeRoutingProfile(node).boundary.kind)) return false
+      const oriented = start ? points : points.toReversed(), end = oriented[0]!, normal = normals[nearestSide(node, end)]
+      const depth = normal.x === 0 ? node.height : node.width
+      return oriented.some(point => (point.x - end.x) * normal.x + (point.y - end.y) * normal.y < -depth - 1)
+    }).length
+  // The other captions `edge`'s caption meets at the middle of `route`,
+  // where the caption pass first seats it and from where it parts pills
+  // that meet (measureLabelConflicts).
+  const captionClashes = (edge: PositionedEdge, route: Point[]): number => {
+    const trial = { ...edge, points: route, labelPosition: calculatePathMidpoint(route) }
+    const rest = edges.filter(other => other !== edge)
+    chargeWork?.(edges.length)
+    return measureLabelConflicts({ nodes, edges: [trial, ...rest] }, style, TRIAL_ROUTE).labelLabel
+  }
   let repairs = 0
   for (const edge of edges) {
     if (edge.source === edge.target || edge.style === 'invisible' || edge.points.length < 2 || skipEdge(edge)) continue
     const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
     let invalid = invalidEndpointApproaches(edge, source, target), faults = seatFaults(edge, edge.points, source, target)
-    if (invalid === 0 && faults === 0) continue
+    if (invalid === 0 && faults === 0 && wraps(edge, edge.points, source, target) === 0) continue
     let points = edge.points
     for (const start of [true, false]) {
       const node = start ? source : target
       const one = { ...edge, points }, alone: [PositionedNode | undefined, PositionedNode | undefined] = start ? [node, undefined] : [undefined, node]
-      if (!node || invalidEndpointApproaches(one, ...alone) === 0 && seatFaults(edge, points, ...alone) === 0) continue
+      const wrapOnly = !!node && invalidEndpointApproaches(one, ...alone) === 0 && seatFaults(edge, points, ...alone) === 0
+      if (!node || wrapOnly && wraps(edge, points, ...alone) === 0) continue
       const oriented = start ? points : points.toReversed()
       const end = oriented[0]!
       const profile = shapeRoutingProfile(node), ports = profile.sides
@@ -708,7 +739,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
             // A broken end must leave fewer broken ends; an end with a seating
             // fault may break none and must leave fewer seating faults.
             const trialInvalid = invalidEndpointApproaches({ ...edge, points: route }, source, target)
-            if (steepOnly ? trialInvalid > invalid || seatFaults(edge, route, source, target) >= faults : trialInvalid >= invalid) continue
+            if (steepOnly ? trialInvalid > invalid || (wrapOnly ? seatFaults(edge, route, source, target) > faults : seatFaults(edge, route, source, target) >= faults) : trialInvalid >= invalid) continue
             // A tail ending at the far endpoint re-draws its arrival too: that
             // arrival must then meet the approach rule, never trade one bad
             // end for another (a shaft from inside the far card).
@@ -718,7 +749,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
             // Among cardinal ports, their order (own side first); among spread
             // seats, the shortest route.
             const found = before ? local.findings(before, route) : undefined
-            if (before && found && (found.routes > before.routes || found.titles > before.titles || found.captions > before.captions || found.crossings > before.crossings)) continue
+            if (before && found && (found.routes > before.routes || found.titles > before.titles || found.captions > before.captions || found.crossings > before.crossings - (wrapOnly ? 1 : 0))) continue
             // A broken end takes the first route that works: nothing to rank.
             const crossings = found ? found.crossings : 0, length = index < cardinal ? index : 1e6 + routeLength(route)
             if (!best || crossings < best.crossings || crossings === best.crossings && length < best.length - 1e-6) best = { route, crossings, length }
@@ -727,7 +758,11 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
         }
       }
       repaired = best?.route
+      // A wrapped end's caption may meet no more captions on the new route
+      // than on the old: parted from them, it would leave its route.
+      if (repaired && wrapOnly && edge.label && captionClashes(edge, repaired) > captionClashes(edge, points)) repaired = undefined
       if (!repaired) continue
+      endpointRepairMoves[wrapOnly ? 'wrapped' : steepOnly ? 'tooSteep' : 'broken']++
       points = repaired
       invalid = invalidEndpointApproaches({ ...edge, points }, source, target)
       faults = seatFaults(edge, points, source, target)
@@ -741,6 +776,9 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
   }
   return repairs
 }
+
+/** The outlines whose faces curve, where an end can meet a face too steeply. */
+const CURVED_BOUNDARIES: ReadonlySet<string> = new Set(['ellipse', 'stadium', 'cylinder'])
 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number }
 const boundsOfPoints = new WeakMap<readonly Point[], Bounds>()

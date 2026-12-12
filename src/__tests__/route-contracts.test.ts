@@ -29,7 +29,7 @@ import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
-import { repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { endpointRepairMoves, repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
 import { bentArrowheads } from '../../eval/quality/score.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
@@ -110,6 +110,58 @@ describe('outward exact endpoint approaches', () => {
     expect(alone.work).toBeGreaterThan(0)
     expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
     expect(seat(60)).toEqual(alone)
+  })
+  // A curved flowchart node in a loop with each of its k steps (a captioned
+  // edge out to each and one back) is laid out so every arrow meets its
+  // outline within the arrival angle (40° of the outline's normal) where the
+  // layout first seats it: the endpoint repair moves no end for being too
+  // steep. The normal is the shape's own, taken from the node's box: an
+  // ellipse's (a circle's), or a stadium's round cap or flat side.
+  const outwardAngle = (node: { x: number; y: number; w: number; h: number }, shape: string, end: readonly number[], prior: readonly number[]): number => {
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2, dx = end[0]! - cx, dy = end[1]! - cy
+    let normal: [number, number]
+    if (shape === 'stadium') {
+      const core = node.w / 2 - node.h / 2
+      normal = Math.abs(dx) <= core ? [0, Math.sign(dy)] : [dx - Math.sign(dx) * core, dy]
+    } else normal = [dx / (node.w / 2) ** 2, dy / (node.h / 2) ** 2]
+    const run = [prior[0]! - end[0]!, prior[1]! - end[1]!]
+    const cosine = (run[0]! * normal[0] + run[1]! * normal[1]) / Math.hypot(...run) / Math.hypot(...normal)
+    return Math.acos(Math.min(1, cosine)) * 180 / Math.PI
+  }
+  it.each([
+    { shape: 'circle', node: '((Seat hub))', steps: 5 },
+    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4 },
+    { shape: 'stadium', node: '([Seat hub])', steps: 4 },
+  ])('seats the marked ends of a $shape looping through $steps steps within the arrival angle', ({ shape, node, steps }) => {
+    const loops = Array.from({ length: steps }, (_, i) => `B -->|go ${i}| T${i}[step ${i}]\nT${i} -->|back ${i}| B`).join('\n')
+    const parsed = agentParse(`flowchart LR\nB${node}\nA[start] --> B\n${loops}`)
+    if (!parsed.ok) throw new Error('parse failed')
+    const moved = endpointRepairMoves.tooSteep
+    const layout = layoutMermaid(parsed.value)
+    expect(endpointRepairMoves.tooSteep - moved).toBe(0)
+    const hub = layout.nodes.find(candidate => candidate.id === 'B')!
+    const ends = layout.edges.filter(edge => edge.to === 'B').map(edge => outwardAngle(hub, shape, edge.path.at(-1)!, edge.path.at(-2)!))
+    expect(ends).toHaveLength(steps + 1)
+    for (const angle of ends) expect(angle).toBeLessThanOrEqual(40)
+  })
+  // mermaid#3739: Velero Controller, a circle with three arrivals and three
+  // departures, takes a feedback edge back from each departure's target.
+  // Drawn by hand, Job-1's return runs over the circle, Job-3's under it and
+  // Job-2's "Succeeded" into the east face between the departures; the one
+  // crossing left is that return leaving Job-2's own east face across its
+  // "Create" to Worker Pod#1. A crossing more is a feedback end wrapped
+  // round the circle to its west face, under the departures.
+  it('lays out feedback edges into a curved hub with one crossing (mermaid#3739)', () => {
+    const parsed = agentParse(readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8'))
+    if (!parsed.ok) throw new Error('parse failed')
+    const segments = layoutMermaid(parsed.value).edges.flatMap((edge, route) => edge.path.slice(1).map((point, i) => ({ route, a: edge.path[i]!, b: point })))
+    const between = (value: number, p: number, q: number) => value > Math.min(p, q) + 0.5 && value < Math.max(p, q) - 0.5
+    let crossings = 0
+    for (const level of segments) for (const upright of segments) {
+      if (level.route === upright.route || level.a[1] !== level.b[1] || upright.a[0] !== upright.b[0]) continue
+      if (between(upright.a[0]!, level.a[0]!, level.b[0]!) && between(level.a[1]!, upright.a[1]!, upright.b[1]!)) crossings++
+    }
+    expect(crossings).toBe(1)
   })
   // A seat the arrival rule gives an end keeps a last run long enough for
   // its whole marker (terminalHookLength): a thick arrowhead, or one in a
