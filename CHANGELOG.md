@@ -467,7 +467,16 @@ read **Breaking changes** before upgrading.
 - Block: a composite header that carries a link (`block:g["G"]:2 --> b`)
   keeps the composite's id, label and width, the link and the linked block,
   where Mermaid loses them. `verify` reports `block_header_link`, and the
-  writer puts the link on its own line.
+  writer puts the link on its own line. The linked block is placed and
+  shaped by its own declaration wherever that stands, so a later `block:b`
+  keeps its children, label and width.
+- Block: a block declared again keeps the later declaration's children and
+  width, where Mermaid drops them (`A --> h` followed by `block:h` with
+  children), and `verify` reports `block_redeclared`. The writer never
+  writes an empty composite, which Mermaid cannot read: `remove_block` of a
+  composite's last child is refused (`INVALID_OP`).
+- Block: `verify` reports `block_link_chain` where Mermaid keeps only the
+  last link of a chained statement such as `A --> B --> C`.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
