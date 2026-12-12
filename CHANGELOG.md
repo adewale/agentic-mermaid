@@ -431,14 +431,18 @@ read **Breaking changes** before upgrading.
 - Block: `A o--x B` and the other links with an `o` or `x` start marker draw
   one edge from A to B with both markers, not a block named `o`; a labelled
   link keeps its start marker. Mermaid reads these spellings differently, and
-  `verify` reports `block_link_start_marker` where it does.
+  `verify` reports `block_link_start_marker` where it does. The marker is read
+  only before a `--`, `==` or `-.` link: `A x.-> B`, which Mermaid rejects,
+  stays rejected.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
 - Flowchart: circles, stadiums and ellipses with a crowded face are sized so
   every arrowhead on that face meets the outline within the arrival angle, and
   an end that wrapped round its own curved node is re-seated when that removes
-  a crossing (mermaid#5094, mermaid-rs-renderer#29).
+  a crossing (mermaid#5094, mermaid-rs-renderer#29). Arrowheads that share
+  such a face are spaced by the marker the look draws, and lane alignment does
+  not pack them closer.
 - Flowchart: large diagrams with many fan-ins and fan-outs lay out faster;
   bundling checks each trunk only against the routes beside it (150 nodes: 7.6
   s, was 11.1 s). Output is unchanged.
@@ -459,7 +463,8 @@ read **Breaking changes** before upgrading.
   the other rough and hybrid styles) get a paint certificate proved from the
   ink the sketch draws, instead of always `unverified` with `OUTPUT_SCOPE`.
   The SVG is unchanged; a sketched render takes roughly 10–20% longer, the cost
-  of the certification it used to skip.
+  of the certification it used to skip. With `layoutSafety: 'strict'`, a
+  sketched render that certifies is now drawn; it used to be refused.
 - Terminal: a note in a bottom-to-top State diagram keeps its closed frame;
   it had lost its bottom-right corner.
 - Terminal: a short edge with markers at both ends, or a dotted or thick
