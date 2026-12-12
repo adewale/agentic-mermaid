@@ -5,6 +5,7 @@ import { graphTextBlock } from './graph-text.ts'
 import type { Point, PositionedGroup } from './types.ts'
 import { segmentEntersBox } from './shared/frame-containment.ts'
 import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
+import { groupTitleStartX } from './shared/group-title.ts'
 
 /** Painted header geometry of a graph group: the band the renderer fills
  * across the top of the frame and the start-anchored, vertically centred
@@ -26,7 +27,7 @@ export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width
     block,
     angle: 0,
     band: rectangleFromSize(group.x, group.y, group.width, height),
-    title: rectangleFromSize(group.x + style.groupLabelPaddingX, group.y + height / 2 - block.height / 2, block.width, block.height),
+    title: rectangleFromSize(groupTitleStartX(group.x, style), group.y + height / 2 - block.height / 2, block.width, block.height),
   }
 }
 

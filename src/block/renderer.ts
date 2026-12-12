@@ -16,6 +16,7 @@ import { arrowMask, arrowSize, blockArrowPoints } from './arrows.ts'
 import { blockShapeNode } from './layout.ts'
 import type { PositionedBlockDiagram } from './types.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
+import { groupTitleStartX } from '../shared/group-title.ts'
 
 export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedBlockDiagram>): DrawingDocument<T> {
   const { positioned: p, colors } = ctx,
@@ -81,10 +82,10 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
                   owner: { id: node.id, role },
                   text: node.label.text,
                   block: node.label,
-                  x: node.x + node.width / 2 + s.dx,
+                  x: composite ? groupTitleStartX(node.x, p.style) : node.x + node.width / 2 + s.dx,
                   y: composite ? node.y + node.label.height / 2 + 8 : node.y + node.height / 2 + s.dy,
                   fontSize: node.label.fontSize,
-                  anchor: 'middle',
+                  anchor: composite ? 'start' : 'middle',
                   paint: { fill: ink },
                 }),
               },
@@ -153,7 +154,7 @@ export function renderBlockSvg(ctx: RenderContext<PositionedBlockDiagram>): stri
 export function projectBlockPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedBlockDiagram>): FamilyPositionedView {
   const textAt = (n: (typeof p.nodes)[number]) => {
     const s = n.block.type === 'block_arrow' ? arrowSize(arrowMask(n.block.directions), n.label.width, n.label.height) : { dx: 0, dy: 0 }
-    return { x: n.x + n.width / 2 + s.dx, y: n.block.type === 'composite' ? n.y + n.label.height / 2 + 8 : n.y + n.height / 2 + s.dy }
+    return n.block.type === 'composite' ? { x: groupTitleStartX(n.x, p.style) + n.label.width / 2, y: n.y + n.label.height / 2 + 8 } : { x: n.x + n.width / 2 + s.dx, y: n.y + n.height / 2 + s.dy }
   }
   const labels = p.nodes
     .filter(n => n.block.type === 'composite' && n.label.text)

@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { buildMermaid, layoutMermaid, mutate, parseRegisteredMermaid, parseUsecaseModel, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, renderResolvedScene, serializeMermaid, verifyMermaid } from '../agent/core.ts'
+import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
 import { layoutUsecaseDiagram } from '../usecase/layout.ts'
 import { parseUsecaseDiagram } from '../usecase/parser.ts'
@@ -442,6 +445,31 @@ test('UseCase routes meet an actor from the side without running along its strok
       checked++
     }
     expect(checked).toBeGreaterThan(0)
+  }
+})
+
+// Graph routing may cross a boundary's header band beside the title it keeps
+// clear at the band's left; the painted title must be that title.
+test.each([
+  ['direction TB', 'C --> U'],
+  ['direction TB', 'D --> V\nC --> U'],
+  ['direction BT', 'U --> C'],
+])('UseCase boundary titles stay clear of routes crossing their header (%s, %s)', (direction, links) => {
+  const request = resolveRenderRequestForExecution(`usecase-beta\n${direction}\nactor C\nactor D\nsystemBoundary S["A fairly long system boundary title"]\n  U("Use one")\n  V("Use two")\nend\n${links}\n`, {}, 'svg'),
+    scene = lowerPositionedFamilyScene(request, positionResolvedFamily('usecase', request))
+  type Part = { kind: string; id?: string; x?: number; y?: number; anchor?: string; block?: { width: number; height: number }; route?: { geometry?: { points?: { x: number; y: number }[] } }; children?: { node: Part }[] }
+  const parts: Part[] = []
+  const walk = (part: Part): void => { parts.push(part); for (const child of part.children ?? []) walk(child.node) }
+  for (const part of scene.parts as unknown as Part[]) walk(part)
+  const title = parts.find(part => part.kind === 'text' && part.id === 'label:S')!
+  const left = title.x! - (title.anchor === 'middle' ? title.block!.width / 2 : title.anchor === 'end' ? title.block!.width : 0)
+  const box = { x0: left, x1: left + title.block!.width, y0: title.y! - title.block!.height / 2, y1: title.y! + title.block!.height / 2 }
+  const routes = parts.filter(part => part.kind === 'connector').map(part => part.route?.geometry?.points ?? [])
+  expect(routes.length).toBeGreaterThan(0)
+  for (const points of routes) expect(points.length).toBeGreaterThan(1)
+  for (const points of routes) for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!
+    expect(Math.max(a.x, b.x) <= box.x0 || Math.min(a.x, b.x) >= box.x1 || Math.max(a.y, b.y) <= box.y0 || Math.min(a.y, b.y) >= box.y1).toBe(true)
   }
 })
 

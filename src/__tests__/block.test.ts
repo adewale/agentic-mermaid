@@ -602,6 +602,18 @@ describe('built-in block', () => {
     expect(sx).toBeLessThanOrEqual(c.x + c.w * 3 / 4 + 1)
     expect(Math.abs(tx - peer.at(-1)![0]!)).toBeGreaterThanOrEqual(14)
   })
+  test.each([{}, { style: { roles: { group: { paddingX: 30 } } } }])('a composite title starts where a Flowchart subgraph title does (%j)', options => {
+    const request = resolveRenderRequestForExecution('block\nblock:g["Group title"]\na b\nend\n', options, 'svg'),
+      group = lowerPositionedFamilyScene(request, positionResolvedFamily('block', request)).parts.find(node => node.kind === 'group' && node.id === 'block:g') as GroupMark,
+      frame = group.children.find(({ node }) => node.kind === 'shape')!.node as { geometry: { kind: string; x?: number; d?: string } },
+      title = group.children.find(({ node }) => node.kind === 'text')!.node as { x: number; anchor: string },
+      frameX = frame.geometry.x ?? Number(/^M\s*([-\d.]+)/.exec(frame.geometry.d ?? '')?.[1])
+    const flowchart = scanSvgStartTags(renderMermaidSVG('flowchart LR\nsubgraph g[Group title]\na --> b\nend\n', options)),
+      rect = flowchart.findIndex(tag => tag.attributes.some(a => a.name === 'data-id' && a.value === 'group-rect:g')),
+      at = (index: number, name: string) => flowchart[index]!.attributes.find(a => a.name === name)?.value,
+      text = flowchart.findIndex((tag, index) => index > rect && tag.name === 'text')
+    expect({ anchor: title.anchor, inset: title.x - frameX }).toEqual({ anchor: at(text, 'text-anchor')!, inset: Number(at(text, 'x')) - Number(at(rect, 'x')) })
+  })
   test('nested composites retain actual Scene containment and independent semantic Style roles', () => {
     const source = 'block\nblock:outer["Outer"]\nblock:inner["Inner"]\nA["API"]\nend\nend',
       options = { style: { roles: { node: { textColor: '#b91c1c' }, group: { textColor: '#174ea6', fontSize: 22, fontWeight: 800, paddingX: 36, paddingY: 28, cornerRadius: 17, lineWidth: 3, borderColor: '#008800', headerFillColor: '#fef3c7' } } } },

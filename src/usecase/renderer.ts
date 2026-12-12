@@ -6,6 +6,7 @@ import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-reso
 import { LABEL_PILL_PADDING, labelHaloExtension } from '../shared/edge-label-geometry.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { drawingDocument } from '../shared/scene-document.ts'
+import { groupTitleStartX } from '../shared/group-title.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { PositionedGroup, RenderContext } from '../types.ts'
 import type { PositionedUsecase } from './types.ts'
@@ -81,11 +82,11 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
           owner,
           text: group.labelBlock.text,
           block: group.labelBlock,
-          x: group.x + group.width / 2,
+          x: groupTitleStartX(group.x, style),
           y: group.y + header / 2,
           fontSize: group.labelBlock.fontSize,
           fontWeight: group.labelBlock.fontWeight,
-          anchor: 'middle',
+          anchor: 'start',
           paint: { fill: style.groupTextColor ?? ink },
         }),
       )
