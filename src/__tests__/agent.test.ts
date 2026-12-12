@@ -755,9 +755,8 @@ describe('round-trip stability', () => {
             model.nodes.set(action.id, action.label.trim())
             break
           case 'rename_node': {
-            const oldLabel = model.nodes.get(action.from)!
-            model.nodes.delete(action.from)
-            model.nodes.set(action.to, oldLabel === action.from ? action.to : oldLabel)
+            // The renamed node keeps its place in the node order.
+            model.nodes = new Map([...model.nodes].map(([id, label]) => id === action.from ? [action.to, label === action.from ? action.to : label] : [id, label]))
             for (const edge of model.edges) {
               if (edge.from === action.from) edge.from = action.to
               if (edge.to === action.from) edge.to = action.to

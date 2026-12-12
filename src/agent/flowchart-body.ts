@@ -903,9 +903,10 @@ function mutateFlowchartGraph(graph: MermaidGraph, op: FlowchartMutationOp): Res
       if (!graph.nodes.has(op.from)) return err({ code: 'NODE_NOT_FOUND', message: `Node "${op.from}" not found` })
       if (graph.nodes.has(op.to)) return err({ code: 'DUPLICATE_NODE', message: `Cannot rename to "${op.to}" — already exists` })
       if (findSubgraph(graph, op.to)) return err({ code: 'INVALID_OP', message: `Identifier "${op.to}" is already a subgraph — subgraph ids and node ids share one namespace` })
-      const node = graph.nodes.get(op.from)!
-      graph.nodes.delete(op.from)
-      graph.nodes.set(op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label })
+      // The renamed node keeps its place: the layout reads nodes in order.
+      const nodes = [...graph.nodes].map(([id, node]): [string, typeof node] => id === op.from ? [op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label }] : [id, node])
+      graph.nodes.clear()
+      for (const [id, node] of nodes) graph.nodes.set(id, node)
       for (const e of graph.edges) {
         if (e.source === op.from) e.source = op.to
         if (e.target === op.from) e.target = op.to
