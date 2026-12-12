@@ -345,6 +345,14 @@ read **Breaking changes** before upgrading.
   never load the rasterizer and are unaffected.
 - A source-preserving edit refused because it would introduce an engine
   defect now exits 4, like the canonical path (it exited 3).
+- A source-preserving edit is kept local only when it reads back in the
+  edit's order. Block moves and indexed inserts, mindmap child moves, and
+  edits that change a Class, ER or flowchart declaration order were
+  reported as `local` while keeping the old order; they are now written in
+  the edit's order, or canonically with the reason. A local Block or ER
+  edit writes a new `style` or `class` line below the block or entity it
+  names (Mermaid 12.2.0 rejects or ignores it above), and never writes the
+  Block root's implied `columns auto`.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
