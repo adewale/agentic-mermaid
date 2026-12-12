@@ -308,6 +308,7 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
 const REDECLARED: Record<Redeclared, string> = {
   children: 'drops its children',
   width: 'keeps the first width',
+  shape: 'draws the composite as this leaf shape',
 }
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
 // labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid
@@ -332,7 +333,7 @@ function sourceWarnings(source: string): LayoutWarning[] {
   const lineOf = (k: number) => lineAt(starts[k]!)
   for (const { id, what, offset } of read.redeclared) {
     const parts = what.map(w => REDECLARED[w]).join(' and ')
-    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it; declare \`${id}\` once to read the same in both.` })
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
   }
   // Links in the statement Mermaid reads: a node after a link continues it, and a link whose start
   // marker Mermaid reads as a block (`x-->`) starts a new one there.

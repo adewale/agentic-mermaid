@@ -201,9 +201,10 @@ describe('built-in block', () => {
     expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
     expect(warnings.find(w => w.syntax === 'block_link_chain')?.line).toBe(chain)
   })
-  // Mermaid keeps a block's first declaration: a later one's width and children are lost. Ours keeps
-  // the block where it first appears, with every declaration's children in source order and a later
-  // width; verify names each declaration that added something. A composite left with no children
+  // Mermaid keeps a block's first declaration: a later one's width and children are lost, and a later
+  // leaf shape replaces a composite. Ours keeps the block where it first appears, with every
+  // declaration's children in source order, a later width, and a composite's children (with a later
+  // label); verify names each declaration that added something. A composite left with no children
   // has no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
   test.each<{ source: string; blocks?: string; redeclared?: number[] }>([
     { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
@@ -217,6 +218,8 @@ describe('built-in block', () => {
     { source: 'block:g\nA\nblock:g\nB\nend\nC\nend', blocks: 'g(A B C)', redeclared: [4] },
     { source: 'block:g\nA\nblock:k\nK\nblock:g\nB\nend\nend\nC\nend', blocks: 'g(A k(K) B C)', redeclared: [6] },
     { source: 'g\nblock:g\nA\nend\nblock:g\nB\nend', blocks: 'g(A B)', redeclared: [3, 6] },
+    { source: 'block:g\nB\nend\ng(("r"))', blocks: 'g"r"(B)', redeclared: [5] },
+    { source: 'block:g\nB\nend\nA --> g(("r"))', blocks: 'g"r"(B) A', redeclared: [5] },
     { source: 'A\nblock:g\nA\nend' },
   ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [] }) => {
     const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')

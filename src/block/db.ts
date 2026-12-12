@@ -93,7 +93,7 @@ function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
   }
   return { list, at: 0, parent, children: (parent.children ??= []), columns, merged }
 }
-export type Redeclared = 'children' | 'width'
+export type Redeclared = 'children' | 'width' | 'shape'
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -119,8 +119,9 @@ export class BlockDb implements BlockModel {
   private labelled = new WeakSet<Block>()
   // Where each statement block starts in the source, when the parser says.
   offsets = new WeakMap<Block, number>()
-  // Later declarations that gave a block children or a width. Mermaid keeps only the first
-  // declaration's width and drops a later one's children.
+  // Later declarations that gave a block children or a width, or a shape its composite keeps from
+  // them. Mermaid keeps only the first declaration's width, drops a later one's children, and lets a
+  // later shape replace a composite.
   redeclared = new Map<Block, { id: string; what: Set<Redeclared> }>()
   private redeclare(declaration: Block, id: string, what: Redeclared): void {
     let found = this.redeclared.get(declaration)
@@ -254,8 +255,11 @@ export class BlockDb implements BlockModel {
       const mention = fresh ? this.mentioned.get(block.id) : undefined
       if (mention) this.fillIn(block, mention)
       if (!fresh) {
-        // A block declared again keeps the author's later width and children.
-        if (block.type !== 'na') known.type = block.type
+        // A block declared again keeps what the author gave it: a later width and children, and a
+        // composite keeps its children when a later statement gives it a leaf shape.
+        if (known.type === 'composite' && block.type !== 'composite') {
+          if (block.type !== 'na') this.redeclare(block, known.id, 'shape')
+        } else if (block.type !== 'na') known.type = block.type
         if (block.label !== block.id) known.label = block.label
         if (block.widthInColumns !== undefined && block.widthInColumns !== 1 && block.widthInColumns !== known.widthInColumns) {
           known.widthInColumns = block.widthInColumns
