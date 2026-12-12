@@ -349,6 +349,15 @@ read **Breaking changes** before upgrading.
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
   previously claimed 24 and 40 for every family.
+- PNG rendering keeps its font files (the bundled fonts and the fallback
+  copies of system and `fontDirs` fonts) in one private per-user directory
+  under the OS temp directory, `agentic-mermaid-font-cache-<uid>`, and every
+  process reuses them. Each process used to write its own 5 MB copy of the
+  bundled fonts and remove it only on a clean exit, so killed or timed-out
+  processes left theirs behind. Entries unused for a week are removed; the
+  directory is used only while the user owns it with no access for others,
+  and a process that cannot use it keeps a directory of its own as before.
+  PNG bytes are unchanged.
 - Native PNG output falls back to installed system fonts automatically, so
   CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
   YaHei) instead of as empty boxes. Bundled faces are tried first and decide
@@ -438,7 +447,12 @@ read **Breaking changes** before upgrading.
   link keeps its start marker. Mermaid reads these spellings differently, and
   `verify` reports `block_link_start_marker` where it does. The marker is read
   only before a `--`, `==` or `-.` link: `A x.-> B`, which Mermaid rejects,
-  stays rejected.
+  stays rejected. It is read only in a plain statement and only when no block
+  has that name, so `block:g:2 x--> b` still opens `g` with a first statement
+  `x --> b`, and `a x--> b` beside a block `x` still links `x` to `b`, as in
+  Mermaid. Given a block named `o` or `x`, the writer puts a labelled link's
+  start marker on its closing half and refuses an unlabelled one
+  (`INVALID_OP`) instead of writing a different diagram.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
@@ -566,7 +580,8 @@ read **Breaking changes** before upgrading.
 - Class: a second note on a class inside a tight namespace frame sits just outside the frame beside its class, instead of a whole note lane away.
 - Radar ring labels sit on the ring they name. They were placed at the circle's radius, which on a polygon graticule falls outside the ring's straight edge.
 - State notes sit beside the state they annotate in every direction and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
-- State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged.
+- State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged. Finding that room lays the diagram out again, so a diagram with unseated notes takes longer (a 100-state chain with 40 wide notes: about 0.28 s to 0.47 s); a diagram of more than about a hundred states, transitions and notes tries fewer kinds of room, at most three layouts in all.
+- Terminal: a State note's connector search no longer tests every box for every cell it visits. A 100-state top-to-bottom chain with 40 notes and transitions back along it renders in about 0.7 s instead of 5 s; output is unchanged.
 - Class notes sit beside the class they annotate on the nearest free side, including west of the leftmost class, instead of a far lane or a column past the diagram, and never straddle a namespace frame.
 - Top-to-bottom and bottom-to-top gitGraph lanes are spaced by their commit labels as well as their branch names, so a commit id or tag no longer runs across the next lane, and merge and branch routes go around the labels.
 - The C4 legend draws each swatch as a miniature of the element it names: only external elements are dashed, the stroke matches the cards, and the person swatch is the same figure as a person card.
