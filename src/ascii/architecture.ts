@@ -342,10 +342,12 @@ export function renderArchitectureTerminal(
     separated.delete(gridKey(start)); separated.delete(gridKey(end))
     const same = (a: GridCoord, b: GridCoord) => a.x === b.x && a.y === b.y
     // A route crosses a permeable group frame perpendicularly where it enters
-    // or leaves; a step along its border would read as part of the frame.
-    const alongFrame = (a: GridCoord, b: GridCoord): boolean => frames.some(box => a.y === b.y
+    // or leaves, never at a corner; a step along its border, or one that
+    // enters or leaves a corner cell, would read as part of the frame.
+    const corner = (point: GridCoord, box: CellBox): boolean => (point.x === box.x || point.x === right(box)) && (point.y === box.y || point.y === bottom(box))
+    const alongFrame = (a: GridCoord, b: GridCoord): boolean => frames.some(box => corner(a, box) || corner(b, box) || (a.y === b.y
       ? (a.y === box.y || a.y === bottom(box)) && Math.min(a.x, b.x) >= box.x && Math.max(a.x, b.x) <= right(box)
-      : (a.x === box.x || a.x === right(box)) && Math.min(a.y, b.y) >= box.y && Math.max(a.y, b.y) <= bottom(box))
+      : (a.x === box.x || a.x === right(box)) && Math.min(a.y, b.y) >= box.y && Math.max(a.y, b.y) <= bottom(box)))
     const endpointStep = (a: GridCoord, b: GridCoord): boolean => !alongFrame(a, b) && (!same(a, start) || !edge.hasArrowStart || same(b, startExit)) && (!same(b, end) || !edge.hasArrowEnd || same(a, endExit))
     const crossingStep = (a: GridCoord, b: GridCoord): boolean => endpointStep(a, b) && [a, b].every(point => {
       const dirs = connections.get(gridKey(point))

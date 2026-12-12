@@ -634,6 +634,20 @@ test.each([false, true])('Flowchart: a route keeps out of a container that holds
   expect(inside, result.text).toEqual([])
 })
 
+// An Architecture route crosses a group frame straight through a side, never
+// through a corner, where it would read as part of the frame.
+test.each([false, true])('Architecture: no route enters or turns on a group frame corner (ASCII=%s)', useAscii => {
+  const source = ['architecture-beta', 'group g1(cloud)[Cloud]', 'group g2(server)[Inner] in g1', 'service a(server)[A] in g1', 'service b(database)[B] in g2', 'service c(disk)[C] in g2',
+    'service d(internet)[D]', 'group g3(cloud)[Other]', 'service e(server)[E] in g3', 'b:R --> R:c', 'b:B --> L:a', 'd:R -- B:b', 'b:L --> R:e', 'e:L -- L:c'].join('\n')
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+  expect(result.receipt.layoutCertification, result.text).toMatchObject({ status: 'passed', issues: [] })
+  const doc = terminalDocumentOf(result)!, corners: string[] = []
+  for (const [owner, box] of doc.layoutEvidence().declarations) if (owner.kind === 'group')
+    for (const [x, y] of [[box.x, box.y], [box.x + box.width - 1, box.y], [box.x, box.y + box.height - 1], [box.x + box.width - 1, box.y + box.height - 1]] as const)
+      if (doc.cell(x, y)?.owners.some(other => other.kind === 'edge')) corners.push(`${owner.id} at ${x},${y}`)
+  expect(corners, result.text).toEqual([])
+})
+
 test.each([false, true])('Architecture preserves authored arrow faces, ends and parallel routes (ASCII=%s)', useAscii => {
   const inward = { T: 'B', R: 'L', B: 'T', L: 'R' } as const
   for (const [from, to] of [['L', 'R'], ['R', 'L'], ['T', 'B'], ['B', 'T']] as const) {
