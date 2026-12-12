@@ -347,6 +347,26 @@ describe('canonical PNG output-option authority', () => {
     expect(portable.receipt).toEqual(native.receipt)
   })
 
+  // The paint certificate holds down to the device scale it states. A raster
+  // drawn smaller (a tiny scale or fit width) cannot carry its `passed`;
+  // every substrate shares the one projection that knows the raster size.
+  test.each([
+    ['the default scale', {}, 'passed'],
+    ['the stated minimum scale', { scale: 1 / 16 }, 'passed'],
+    ['scale 0.05', { scale: 0.05 }, 'unverified'],
+    ['an 8px fit width', { fitTo: { width: 8 } }, 'unverified'],
+  ] as const)('a PNG rasterized at %s (%o) carries a %s paint certificate', (_name, output, status) => {
+    const source = 'flowchart LR\n  A --> B'
+    for (const projection of [renderPngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 }), renderPortablePngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 })]) {
+      const certification = projection.receipt.layoutCertification as unknown as { status: string; minimumDeviceScale: number; issues: { code: string }[] }
+      const viewBox = projection.svg.match(/viewBox="[^"]*? [^"]*? ([^" ]+) ([^" ]+)"/)!.slice(1).map(Number)
+      const scale = Math.min(projection.rasterDimensions.width / viewBox[0]!, projection.rasterDimensions.height / viewBox[1]!)
+      expect(scale < certification.minimumDeviceScale).toBe(status === 'unverified')
+      expect(certification.status).toBe(status)
+      expect(certification.issues.some(issue => issue.code === 'DEVICE_SCALE')).toBe(status === 'unverified')
+    }
+  })
+
   test('a transparent artifact rasterizes unpainted on every substrate unless a PNG background mattes it', () => {
     const options = { style: 'dracula', transparent: true } as const
     expect(renderPngGraphicalProjection(SOURCE, options, { scale: 0.1 }).rasterBackground).toBe('#00000000')

@@ -285,6 +285,13 @@ function positiveSvgPixels(raw: string | undefined, field: string): number {
   return value
 }
 
+/** Device pixels per user unit of a raster drawn at `dimensions`: the root
+ * viewBox is fitted uniformly (preserveAspectRatio's default `meet`). */
+export function pngDeviceScale(svg: string, dimensions: Pick<PngRasterDimensions, 'width' | 'height'>): number {
+  const viewBox = svgRootViewBoxDimensions(svgRootTag(svg))
+  return Math.min(dimensions.width / viewBox.width, dimensions.height / viewBox.height)
+}
+
 function svgRootViewBoxDimensions(root: SvgStartTagToken): { readonly width: number; readonly height: number } {
   const values = svgRootAttribute(root, 'viewBox')?.trim().split(/[\s,]+/).map(Number)
   const width = values?.[2]

@@ -16,7 +16,7 @@ export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface PaintCertificationIssue {
-  readonly code: 'UNMEASURED_PAINT' | 'UNPREPARED_TEXT' | 'CONDITIONAL_PAINT' | 'LABEL_CONTAINMENT' | 'TEXT_OCCLUDED' | 'CHECK_BUDGET' | 'OUTPUT_SCOPE' | 'POTENTIAL_OCCLUSION' | 'MARKER_OCCLUDED' | 'CONNECTOR_CARD_CROSSING'
+  readonly code: 'UNMEASURED_PAINT' | 'UNPREPARED_TEXT' | 'CONDITIONAL_PAINT' | 'LABEL_CONTAINMENT' | 'TEXT_OCCLUDED' | 'CHECK_BUDGET' | 'OUTPUT_SCOPE' | 'POTENTIAL_OCCLUSION' | 'MARKER_OCCLUDED' | 'CONNECTOR_CARD_CROSSING' | 'DEVICE_SCALE'
   readonly id?: string
   readonly by?: string
   readonly message: string
@@ -50,6 +50,18 @@ export interface PaintLayoutCertification {
   /** Present when the graph exceeded a layout cost threshold: its estimate,
    * the ELK options relaxed and the bounded candidate search. */
   readonly layoutCost?: import('../layout/layout-cost.ts').LayoutCostReceipt
+}
+
+/** The certificate a raster drawn at `scale` device pixels per user unit
+ * carries: below the certificate's minimumDeviceScale its stroke-join proofs
+ * do not hold, so a `passed` proof becomes `unverified` (DEVICE_SCALE). */
+export function paintCertificationAtDeviceScale(certification: PaintLayoutCertification, scale: number): PaintLayoutCertification {
+  if (scale >= certification.minimumDeviceScale) return certification
+  return Object.freeze({
+    ...certification,
+    status: certification.status === 'passed' ? 'unverified' : certification.status,
+    issues: Object.freeze([...certification.issues, Object.freeze({ code: 'DEVICE_SCALE' as const, message: `Rasterized at ${scale} device pixels per user unit, below the ${certification.minimumDeviceScale} its stroke-join proofs hold at` })]),
+  })
 }
 
 const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification>()
