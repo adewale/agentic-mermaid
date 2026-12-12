@@ -115,10 +115,12 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // entry. A sweep deletes entries moved aside, staging directories abandoned
 // for ten minutes (by a process killed mid-write), entries no render has used
 // for a week and fallback entries any file of whose key is gone or changed.
-// It then removes the least recently used entries while everything under the
-// cache directory exceeds CACHE_SIZE_LIMIT, sparing entries used in the last
-// minute up to CACHE_HARD_LIMIT, and never removing an entry the sweeping
-// process's own render in progress has chosen.
+// It then removes the least recently used entries while the entries exceed
+// CACHE_SIZE_LIMIT, sparing entries used in the last minute up to
+// CACHE_HARD_LIMIT, and never removing an entry the sweeping process's own
+// render in progress has chosen. What a sweep cannot delete (entries moved
+// aside whose files the host holds open or protects, staging directories
+// still being written) is not counted: removing entries would not free it.
 //
 // The shared directory is used only while it is a directory this user owns
 // that no one else can open, checked again (owner and mode included) whenever
@@ -171,7 +173,7 @@ function currentVersion(path: string): string {
 /**
  * Remove an entry: move it aside whole, so no reader sees part of it, and
  * delete it. What the host refuses to delete (files held open, on Windows)
- * stays aside for a later sweep, which counts it toward the size limit.
+ * stays aside for a later sweep to retry.
  */
 function discard(root: string, path: string): void {
   const aside = join(root, `${DISCARD_PREFIX}${Date.now()}-${process.pid}-${randomBytes(6).toString('hex')}`)
@@ -216,20 +218,21 @@ const heldEntries = new Set<string>()
 
 function sweepFontCache(root: string): void {
   const now = Date.now()
+  // Entries only: what is left aside could not be deleted, and staging
+  // directories still being written cannot be; removing entries for them
+  // would free nothing they hold.
   let total = 0
   const removable: Array<{ path: string; used: number; bytes: number }> = []
   for (const name of readdirSync(root)) {
     const path = join(root, name)
     try {
       if (name.startsWith(DISCARD_PREFIX)) {
-        try { rmSync(path, { recursive: true, force: true }) } catch { /* held open: counted below */ }
-        if (existsSync(path)) total += treeBytes(path)
+        try { rmSync(path, { recursive: true, force: true }) } catch { /* held open or protected: a later sweep retries */ }
         continue
       }
       const used = lstatSync(path).mtimeMs
       if (name.startsWith(STAGING_PREFIX)) {
         if (now - used > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
-        else total += treeBytes(path)
       } else if (!heldEntries.has(path) && (now - used > ENTRY_IDLE_MS || dependencyChanged(path))) {
         discard(root, path)
       } else {

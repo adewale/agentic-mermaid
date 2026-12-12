@@ -855,6 +855,28 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect(filesUnder(bundled.entry)).toEqual(bundled.files)
   })
 
+  // Content a sweep cannot delete does not count toward the limit: removing
+  // entries could not free it.
+  test.skipIf(typeof process.getuid !== 'function')('content a sweep cannot delete does not evict entries', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const bundled = await bundledEntry(tmp)
+    const locked = join(bundled.root, '.discard-0-0-locked', 'locked')
+    sparse(join(locked, 'font.ttc'), 1100 * MIB, Date.now())
+    // Root deletes past permissions, so it gets an immutable file instead.
+    const asRoot = process.getuid!() === 0
+    const lock = (on: boolean) => asRoot
+      ? expect(spawnSync('chattr', [on ? '+i' : '-i', join(locked, 'font.ttc')]).status).toBe(0)
+      : chmodSync(locked, on ? 0o500 : 0o700)
+    lock(true)
+    try {
+      await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('beside.ttf')] } })
+      expect(existsSync(locked)).toBe(true)
+      expect(filesUnder(bundled.entry)).toEqual(bundled.files)
+    } finally {
+      lock(false)
+    }
+  })
+
   // Without a user id (Windows), ownership of a shared directory cannot be
   // checked and its entry names are predictable, so it is never used.
   test('a host without user ids never uses a shared cache directory', async () => {
