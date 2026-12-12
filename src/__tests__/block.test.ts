@@ -4,6 +4,7 @@ import fc from 'fast-check'
 import { asBlock, describeMermaidFacts, layoutMermaid, mutate, mutatePreservingSource, parseRegisteredMermaid as parse, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { blockShapeNode, layoutBlockDiagram } from '../block/layout.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
+import { blockEntries } from '../agent/block-body.ts'
 import { blockDisplayText } from '../block/text.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
@@ -58,6 +59,10 @@ function normalizePaint(value: unknown): unknown {
       ]),
     )
   return value
+}
+// Block ids with labels that differ from the id, widths and composite children, in document order.
+function blockTree(nodes: Block[] = []): string {
+  return nodes.map(n => `${n.id}${n.label && n.label !== n.id ? `"${n.label}"` : ''}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${blockTree(n.children)})` : ''}`).join(' ')
 }
 function structured(source: string) {
   const result = parse(source)
@@ -180,16 +185,44 @@ describe('built-in block', () => {
     { line: 'h\nblock:g --> h["Hdr"]\nc\nend', blocks: 'h"Hdr" g(c)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
   ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
-    const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${n.label && n.label !== n.id ? `"${n.label}"` : ''}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
     const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
-    expect(tree(parsed.body.root.children)).toBe(blocks)
+    expect(blockTree(parsed.body.root.children)).toBe(blocks)
     expect(fields(parsed.body)).toEqual(edges)
-    expect(tree(reread.body.root.children)).toBe(blocks)
+    expect(blockTree(reread.body.root.children)).toBe(blocks)
     expect(fields(reread.body)).toEqual(edges)
     const marked = warns ?? edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
     const warnings = verifyMermaid(`block\n${line}\n`).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.some(w => w.syntax === 'block_link_start_marker')).toBe(marked)
     expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
+  })
+  // Mermaid keeps a block's first declaration and drops a later one's width and children; ours keeps
+  // them (and warns), placing the block where it first appears. A composite left with no children has
+  // no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
+  test.each<{ source: string; blocks?: string; redeclared?: boolean }>([
+    { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: true },
+    { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: true },
+    { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: true },
+    { source: 'A:2\nA', blocks: 'A:2', redeclared: false },
+    { source: 'block:g\nX\nend\nblock:g\nx --> xo\nend', blocks: 'g(X x xo)', redeclared: true },
+    { source: 'A --> B\nblock:B\nd\nend\nblock:B["b"]:2\ne\nend', blocks: 'A B"b":2(d e)', redeclared: true },
+    { source: 'block:g\nA\nend\nblock:k\nA\nB\nend', blocks: 'g(A) k(B)', redeclared: false },
+    { source: 'A\nblock:g\nA\nend' },
+  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = false }) => {
+    const text = `block\n${source}\n`
+    expect(verifyMermaid(text).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_redeclared')).toBe(redeclared)
+    const result = parse(text)
+    if (!result.ok) throw Error(JSON.stringify(result.error))
+    if (blocks === undefined) {
+      expect(asBlock(result.value)).toBeFalsy()
+      expect(serializeMermaid(result.value)).toBe(text)
+      return
+    }
+    const parsed = structured(text), written = serializeMermaid(parsed), reread = structured(written)
+    expect(blockTree(parsed.body.root.children)).toBe(blocks)
+    expect(blockTree(reread.body.root.children)).toBe(blocks)
+    expect(serializeMermaid(reread)).toBe(written)
+    const ids = new Set(blockEntries(parsed.body).map(entry => entry.node.id))
+    expect(parsed.body.edges.filter(edge => !ids.has(edge.start!) || !ids.has(edge.end!))).toEqual([])
   })
   // Mermaid reads a labelled link's start marker from its closing half, and has no spelling for an
   // unlabelled link starting with a circle or cross, so the ops refuse to construct one. A link read
@@ -199,6 +232,7 @@ describe('built-in block', () => {
     { source: 'a b o', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', style: 'thick' }, refused: /Mermaid cannot write an unlabelled Block link that starts with arrow_circle/ },
     { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } }, refused: /cannot start with `x`: this diagram has a block named `x`/ },
     { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' }, refused: /cannot start with `o`: this diagram has a block named `o`/ },
+    { source: 'block:g\na\nend\nb', op: { kind: 'remove_block', id: 'a' }, refused: /Composite block g has no children; Mermaid cannot write an empty composite/ },
     { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross', label: 'l' }, written: 'a -- "l" x---> b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', arrowEnd: 'arrow_cross', style: 'dotted', label: 'l' }, written: 'a -. "l" o-.-x b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_point', style: 'thick', label: 'l' }, written: 'a == "l" <===> b' },

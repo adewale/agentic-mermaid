@@ -2,7 +2,7 @@ export { BLOCK_OP_SCHEMAS, BLOCK_OP_KINDS } from '../block/ops.ts'
 import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { parseBlockDiagram } from '../block/parser.ts'
+import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
 import { tokenize } from '../block/lexer.ts'
 import { T } from '../block/tokens.ts'
 import type { Block, BlockBody, BlockInput, BlockMutationOp } from '../block/types.ts'
@@ -106,6 +106,8 @@ export function renderBlock(body: BlockBody): string {
       continue
     }
     if (node === body.root || node.type === 'composite') {
+      // Mermaid needs a statement between `block:` and `end`, and has no spelling for an empty composite.
+      if (node !== body.root && !node.children?.length) throw new Error(`Composite block ${node.id} has no children; Mermaid cannot write an empty composite. Add a child or remove the composite`)
       if (node !== body.root) lines.push(`${pad}block:${id(node.id)}${node.label ? `[${quote(node.label)}]` : ''}${node.widthInColumns && node.widthInColumns !== 1 ? `:${node.widthInColumns}` : ''}`)
       const inner = node === body.root ? depth + 1 : depth + 1
       if (node.columns !== undefined) lines.push(`${'  '.repeat(inner)}columns ${node.columns < 0 ? 'auto' : node.columns}`)
@@ -293,7 +295,12 @@ export function verifyBlock(body: BlockBody, opts: VerifyOptions): LayoutWarning
   return warnings
 }
 export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  const warnings = linkWarnings(source)
+  // Source neither reader accepts says nothing about how Mermaid reads it.
+  let read: ReturnType<typeof readBlockDiagram> | undefined
+  try {
+    read = readBlockDiagram(normalizeMermaidSource(source).familyLines)
+  } catch { /* Grammar failures are diagnosed by the render path. */ }
+  const warnings = read ? sourceWarnings(source, read.redeclared) : []
   if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return warnings
   const normalized = normalizeMermaidSource(source)
   if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
@@ -305,15 +312,10 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
 // labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid
 // also spreads a composite header's link statement into the composite, losing the composite's id,
-// the link and the linked blocks; ours keeps them.
-function linkWarnings(source: string): LayoutWarning[] {
-  if (!/[ox][-=]|<[-=.]/.test(source) && !/^\s*block:[^\n]*?[-=.][-=.]/m.test(source)) return []
-  // Source neither reader accepts says nothing about a block named `o` or `x`.
-  try {
-    parseBlockDiagram(normalizeMermaidSource(source).familyLines)
-  } catch {
-    return []
-  }
+// the link and the linked blocks; ours keeps them. Mermaid keeps only a block's first declaration
+// and drops a later one's width and children; ours keeps them.
+function sourceWarnings(source: string, redeclared: ReadonlyMap<string, ReadonlySet<'children' | 'width'>>): LayoutWarning[] {
+  if (!redeclared.size && !/[ox][-=]|<[-=.]/.test(source) && !/^\s*block:[^\n]*?[-=.][-=.]/m.test(source)) return []
   const lines = source.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
   if (header < 0) return []
@@ -321,6 +323,20 @@ function linkWarnings(source: string): LayoutWarning[] {
   const { types, texts, starts } = tokenize(body)
   const warnings: LayoutWarning[] = []
   const lineOf = (k: number) => header + 1 + (body.slice(0, starts[k]!).match(/\n/g)?.length ?? 0)
+  for (const [id, what] of redeclared) {
+    // The last declaration of the block that carries what Mermaid drops: a composite header, or a width.
+    let at = -1
+    for (let k = 0; k < types.length; k++) {
+      if (types[k] !== T.NODE_ID || texts[k] !== id) continue
+      let j = k + 1
+      const close = types[j] === T.NODE_DSTART ? T.NODE_DEND : types[j] === T.BLOCK_ARROW_START ? T.BLOCK_ARROW_END : undefined
+      if (close !== undefined) while (j < types.length && types[j] !== close) j++
+      if (close !== undefined) j++
+      if ((what.has('children') && types[k - 1] === T.ID_BLOCK) || (what.has('width') && types[j] === T.SIZE)) at = k
+    }
+    const dropped = [...what].map(w => (w === 'children' ? 'children' : 'width')).join(' and ')
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(at >= 0 ? { line: lineOf(at) } : {}), message: `Block \`${id}\` is declared more than once; pinned Mermaid keeps only its first declaration and drops this one's ${dropped}. Agentic Mermaid keeps them; declare \`${id}\` once to read the same in both.` })
+  }
   for (let k = 0; k < types.length; k++) {
     if (types[k] === T.ID_BLOCK) {
       let j = k + 2

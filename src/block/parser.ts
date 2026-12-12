@@ -19,6 +19,10 @@ interface NodeInfo {
   directions?: string[]
 }
 export function parseBlockDiagram(input: string | string[]): BlockBody {
+  return readBlockDiagram(input).body
+}
+/** The body, and the blocks a later declaration gave children or a width (read differently by Mermaid). */
+export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: ReadonlyMap<string, ReadonlySet<'children' | 'width'>> } {
   const source = Array.isArray(input) ? input.join('\n') : input
   const db = new Database()
   const tokens = tokenize(source)
@@ -32,7 +36,7 @@ export function parseBlockDiagram(input: string | string[]): BlockBody {
     checkedAuthoredStyle(parseStyleProps((block.styles ?? []).join(',')), `style ${block.id}`)
     blocks.push(...block.children ?? [])
   }
-  return { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }
+  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared: db.redeclared }
 }
 interface Frame {
   list: Statement[]
