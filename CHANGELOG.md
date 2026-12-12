@@ -474,12 +474,17 @@ read **Breaking changes** before upgrading.
   where Mermaid loses them. `verify` reports `block_header_link`, and the
   writer puts the link on its own line. The linked block is placed and
   shaped by its own declaration wherever that stands, so a later `block:b`
-  keeps its children, label and width.
+  keeps its children, label and width; a shape or label written in the
+  header is used only where the declaration writes none.
 - Block: a block declared again keeps the later declaration's children and
   width, where Mermaid drops them (`A --> h` followed by `block:h` with
-  children), and `verify` reports `block_redeclared`. The writer never
-  writes an empty composite, which Mermaid cannot read: `remove_block` of a
-  composite's last child is refused (`INVALID_OP`).
+  children). Its children keep the order they have in the source, a
+  composite stays a composite when a later statement gives it a leaf shape,
+  and `verify` reports `block_redeclared` on each declaration that added
+  something. The writer never writes an empty composite, which Mermaid
+  cannot read: `remove_block` of a composite's last child is refused
+  (`INVALID_OP`) with the way round it, and a source whose composite is
+  empty is kept as authored, with `block_empty_composite` saying why.
 - Block: `verify` reports `block_link_chain` where Mermaid keeps only the
   last link of a chained statement such as `A --> B --> C`.
 - SVG: Block composite and Use Case boundary titles start at the left like
