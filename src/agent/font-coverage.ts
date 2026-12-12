@@ -19,6 +19,9 @@ import {
 } from './font-coverage-core.ts'
 import type { PngSystemFontPolicy } from '../png-contract.ts'
 
+/** The file this module's code was loaded from. */
+export const FONT_COVERAGE_MODULE_URL = import.meta.url
+
 // fontdb 0.14.1 (inside resvg-js 2.6.2) loads exactly these extensions.
 const FONT_EXTENSIONS = new Set(['ttf', 'ttc', 'TTF', 'TTC', 'otf', 'otc', 'OTF', 'OTC'])
 
@@ -96,24 +99,31 @@ function readCoverageRegions(path: string): Uint8Array {
   }
 }
 
-interface CachedFontFile { readonly path: string; readonly identity: string; readonly faces: readonly CoverageFace[] }
+interface CachedFontFile {
+  /** The file's absolute path. */
+  readonly path: string
+  /** Device, inode, size and mtime, or `missing`. */
+  readonly version: string
+  readonly faces: readonly CoverageFace[]
+}
 
 // Coverage is cached as compact scalar ranges keyed by file identity, so
 // repeated renders neither re-read font files nor retain their bytes.
 const fontFileCoverage = new Map<string, CachedFontFile>()
 
-/** A font file's path and version, and its faces' coverage at that version. */
-function fontFile(path: string): CachedFontFile {
+/** A font file's absolute path and version, and its faces' coverage at that version. */
+function fontFile(relativeOrAbsolute: string): CachedFontFile {
+  const path = resolve(relativeOrAbsolute)
   try {
     const stat = statSync(path)
-    const identity = `${path}\0${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
+    const version = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
     const cached = fontFileCoverage.get(path)
-    if (cached?.identity === identity) return cached
-    const file = { path, identity, faces: Object.freeze(parseCompactCoverageFaces(readCoverageRegions(path))) }
+    if (cached?.version === version) return cached
+    const file = { path, version, faces: Object.freeze(parseCompactCoverageFaces(readCoverageRegions(path))) }
     fontFileCoverage.set(path, file)
     return file
   } catch {
-    return { path, identity: `${path}\0missing`, faces: [] }
+    return { path, version: 'missing', faces: [] }
   }
 }
 
@@ -283,13 +293,14 @@ export interface PngFontCoverage {
 
 /** A font file to load as a fallback copy (see assessPngFontCoverage). */
 export interface FallbackFileRequest {
+  /** The file's absolute path. */
   readonly file: string
   /** The faces loaded before the copy: the bundled faces, then earlier caller directories. */
   readonly earlier: CoverageFaceTiers
-  /** The path and version of every caller font file whose faces are in
-   * `earlier`, in load order. With the bundled files and `file`'s own
-   * version, they determine the copy. */
-  readonly earlierCallerFiles: readonly string[]
+  /** The absolute path and version of every caller font file whose faces
+   * are in `earlier`, in load order. With the bundled files, `file`'s own
+   * version and the code that reads and masks them, they determine the copy. */
+  readonly earlierCallerFiles: readonly (readonly [string, string])[]
   /** A caller file that cannot be masked gets no copy; a system file that
    * cannot be masked is loaded as it is. */
   readonly source: 'caller' | 'system'
@@ -359,7 +370,7 @@ export function assessPngFontCoverage(
   const bundled: CoverageFaceTiers = verifiedFontBuffers.flatMap(facesForVerifiedBuffer).map(face => [face])
   const callerFiles = filesUnder(callerFontDirectories)
   const callerTiers: CoverageFaceTiers = callerFiles.map(files => files.flatMap(file => file.faces))
-  const callerIdentities = (directories: number) => callerFiles.slice(0, directories).flatMap(files => files.map(file => file.identity))
+  const callerVersions = (directories: number) => callerFiles.slice(0, directories).flatMap(files => files.map(file => [file.path, file.version] as const))
   const loaded: CoverageFaceTiers = [...bundled, ...callerTiers]
   const callerFallbackDirectories: string[] = []
   callerFiles.forEach((files, index) => {
@@ -368,7 +379,7 @@ export function assessPngFontCoverage(
     if (unmapped.size === 0) return
     for (const { path: file, faces } of files) {
       if (!faces.some(face => [...unmapped].some(codepoint => face.maps(codepoint)))) continue
-      const prepared = prepareFallbackFile({ file, earlier, earlierCallerFiles: callerIdentities(index), source: 'caller' })
+      const prepared = prepareFallbackFile({ file, earlier, earlierCallerFiles: callerVersions(index), source: 'caller' })
       if (prepared !== undefined) callerFallbackDirectories.push(prepared)
     }
   })
@@ -398,7 +409,7 @@ export function assessPngFontCoverage(
   const refused: string[] = []
   const prepared = new Map<string, string>()
   const prepare = (file: string) => {
-    const directory = prepared.get(file) ?? prepareFallbackFile({ file, earlier: loaded, earlierCallerFiles: callerIdentities(callerFiles.length), source: 'system' })
+    const directory = prepared.get(file) ?? prepareFallbackFile({ file, earlier: loaded, earlierCallerFiles: callerVersions(callerFiles.length), source: 'system' })
     if (directory !== undefined) prepared.set(file, directory)
     return directory !== undefined
   }

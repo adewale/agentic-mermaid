@@ -8,11 +8,11 @@
 // legitimate renders right of a single-section, single-task journey box, so
 // any ink there is label overflow.
 
-import { describe, test, expect } from 'bun:test'
+import { afterAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
-  closeSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync,
-  rmSync, utimesSync, writeFileSync, writeSync,
+  appendFileSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
 } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -24,6 +24,18 @@ import { decodePng, inkColumns } from './helpers/png-pixels.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs()
+
+// In-process renders keep their font cache under a private temp directory,
+// so entries left in the real one cannot reach these tests.
+const realTmp = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP }
+const privateTmp = temp.dir('am-png-fonts-tmp-')
+Object.assign(process.env, { TMPDIR: privateTmp, TEMP: privateTmp, TMP: privateTmp })
+afterAll(() => {
+  for (const [name, value] of Object.entries(realTmp)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+})
 
 const JOURNEY_LONG_LABEL = `journey
   title Onboarding
@@ -639,8 +651,9 @@ describe('caller fallback copies follow the earlier caller directories', () => {
 
 // resvg-js loads fonts from paths, so every font it draws from is a file in a
 // per-user cache under the OS temp directory. A process writes a file only
-// when no earlier process left it, and the next process clears what a killed
-// one abandoned and what has gone unused for a week.
+// when no earlier process left it, and the cache drops what can no longer be
+// used: entries a killed process abandoned, entries unused for a week, and
+// copies whose font files are gone or changed.
 describe('PNG font files are cached across processes', () => {
   interface Written { readonly path: string; readonly ino: number; readonly mtimeMs: number }
   const filesUnder = (directory: string): Written[] => readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -648,31 +661,34 @@ describe('PNG font files are cached across processes', () => {
     .map(entry => join(entry.parentPath, entry.name))
     .map(path => { const stat = lstatSync(path); return { path, ino: stat.ino, mtimeMs: stat.mtimeMs } })
     .sort((a, b) => a.path.localeCompare(b.path))
+  const copiesOf = (tmp: string, name: string) => filesUnder(tmp).filter(file => basename(file.path) === name && !file.path.includes(`${sep}.discard-`))
+  const dejavu = readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf'))
+  const probe = (name: string, codepoints: readonly number[] = [0x767b]) => {
+    const dir = temp.dir('am-font-cache-probe-')
+    writeFileSync(join(dir, name), cmapFace(renamedFace(dejavu, 'Fallback Probe'), codepoints, 100))
+    return dir
+  }
+  interface Spawn { tmp: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string }
+  const render = async ({ tmp, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts' }: Spawn): Promise<ChildRender> => {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', script), JSON.stringify({ r: options }), source], {
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, cwd, stdout: 'pipe', stderr: 'pipe',
+    })
+    const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    expect(status, stderr).toBe(0)
+    const result = (JSON.parse(stdout) as Record<string, ChildRender>).r!
+    expect(result.error).toBeUndefined()
+    return result
+  }
 
-  test('a later process reuses every file; abandoned, idle and orphaned entries are removed', async () => {
+  test('racing first renders leave one copy of each font; a later process reuses every file; abandoned, idle and orphaned entries are removed', async () => {
     const tmp = temp.dir('am-font-cache-tmp-')
-    const probe = (name: string) => {
-      const dir = temp.dir('am-font-cache-probe-')
-      writeFileSync(join(dir, name), cmapFace(renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe'), [0x767b], 100))
-      return dir
-    }
     const kept = probe('kept.ttf')
     const removed = probe('removed.ttf')
-    const render = async (fontDir: string): Promise<ChildRender> => {
-      const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify({ r: { ...HERMETIC, fontDirs: [fontDir] } }), 'flowchart LR\n  A["Login 登"]'], {
-        env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }, stdout: 'pipe', stderr: 'pipe',
-      })
-      const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-      expect(status, stderr).toBe(0)
-      const result = (JSON.parse(stdout) as Record<string, ChildRender>).r!
-      expect(result.error).toBeUndefined()
-      return result
-    }
+    const options = (fontDir: string) => ({ ...HERMETIC, fontDirs: [fontDir] })
 
-    // Three first renders race to create the same files; each font is written once.
-    const racing = await Promise.all([render(kept), render(kept), render(kept)])
+    const racing = await Promise.all([render({ tmp, options: options(kept) }), render({ tmp, options: options(kept) }), render({ tmp, options: options(kept) })])
     for (const result of racing) expect(result.sha).toBe(racing[0]!.sha)
-    await render(removed)
+    await render({ tmp, options: options(removed) })
     const written = filesUnder(tmp)
     const fonts = written.map(file => basename(file.path)).filter(name => /\.ttf$/.test(name))
     expect(fonts.filter(name => name === 'kept.ttf')).toHaveLength(1)
@@ -693,11 +709,69 @@ describe('PNG font files are cached across processes', () => {
       utimesSync(directory, monthAgo, monthAgo)
     }
 
-    expect((await render(kept)).sha).toBe(racing[0]!.sha)
+    expect((await render({ tmp, options: options(kept) })).sha).toBe(racing[0]!.sha)
     const inUse = (files: readonly Written[]) => files.filter(file => !file.path.slice(root.length).startsWith(`${sep}.discard-`))
     expect(inUse(filesUnder(tmp))).toEqual(written.filter(file => dirname(file.path) !== orphaned))
     expect(readdirSync(root).filter(name => !name.startsWith('.discard-')).sort()).toEqual(readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).sort())
     expect(existsSync(stale[2]!)).toBe(false)
+  })
+
+  // A copy of a system font is keyed by every caller file loaded before it.
+  // Renders with per-request caller directories leave one copy each, removed
+  // once a caller file it was made against is gone or changed.
+  test.skipIf(process.platform !== 'linux')('a copy is removed once a caller file it was made against is gone or changed', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const config = join(temp.dir('am-font-cache-config-'), 'fonts.conf')
+    writeFileSync(config, `<fontconfig><dir>${probe('installed.ttf')}</dir></fontconfig>`)
+    const callers = [probe('caller.ttf', [0x41]), probe('caller.ttf', [0x41]), probe('caller.ttf', [0x41])]
+    const env = { FONTCONFIG_FILE: config }
+    for (const caller of callers) await render({ tmp, options: { fontDirs: [caller] }, env })
+    expect(copiesOf(tmp, 'installed.ttf')).toHaveLength(3)
+    rmSync(callers[0]!, { recursive: true })
+    writeFileSync(join(callers[1]!, 'caller.ttf'), cmapFace(renamedFace(dejavu, 'Fallback Probe'), [0x42], 100))
+    await render({ tmp, options: { fontDirs: [callers[2]!] }, env })
+    expect(copiesOf(tmp, 'installed.ttf')).toHaveLength(1)
+  })
+
+  test('a copy made for a relative font directory survives a process started elsewhere', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const project = probe('relative.ttf')
+    const options = { ...HERMETIC, fontDirs: ['.'] }
+    const first = await render({ tmp, options, cwd: project })
+    const [copy] = copiesOf(tmp, 'relative.ttf')
+    await render({ tmp, options: HERMETIC, cwd: temp.dir('am-font-cache-elsewhere-') })
+    expect((await render({ tmp, options, cwd: project })).sha).toBe(first.sha)
+    expect(copiesOf(tmp, 'relative.ttf')).toEqual([copy!])
+  })
+
+  // Masked copies made by different code never share an entry: the key
+  // holds the bytes of the modules that parse coverage and mask. An
+  // unchanged copy of the package shares the entry; an edited one does not.
+  test('copies made by different code never share an entry', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const repo = join(import.meta.dir, '..', '..')
+    const fontDir = probe('versioned.ttf')
+    const packageCopy = (edit: boolean) => {
+      const root = temp.dir('am-font-cache-package-')
+      cpSync(join(repo, 'src'), join(root, 'src'), { recursive: true, filter: path => !path.includes(`${sep}__tests__`) })
+      cpSync(join(repo, 'assets', 'fonts'), join(root, 'assets', 'fonts'), { recursive: true })
+      for (const file of ['package.json', 'tsconfig.json']) copyFileSync(join(repo, file), join(root, file))
+      symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction')
+      if (edit) appendFileSync(join(root, 'src', 'agent', 'font-coverage-core.ts'), '\n// edited\n')
+      const script = join(root, 'render.ts')
+      writeFileSync(script, `const { renderMermaidPNG } = await import('./src/agent/png.ts')
+renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fontDirs: [${JSON.stringify(fontDir)}], onWarning: () => {} })\n`)
+      return script
+    }
+    const run = (script: string) => {
+      const child = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp } })
+      expect(child.status, child.stderr).toBe(0)
+    }
+    run(packageCopy(false))
+    run(packageCopy(false))
+    expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(1)
+    run(packageCopy(true))
+    expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(2)
   })
 })
 
@@ -799,7 +873,6 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
     expect(result.error).toContain('PNG_RASTERIZER_FAILED')
   })
 })
-
 
 // ---------------------------------------------------------------------------
 // CLI plumbing: --font-dirs / --system-fonts and the stderr warning channel.

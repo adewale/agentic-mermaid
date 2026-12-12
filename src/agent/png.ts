@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import {
-  closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
+  closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
   readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
@@ -45,8 +45,8 @@ import type { RenderRequestReceipt } from '../render-contract.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
 import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
-import { assessPngFontCoverage, type FallbackFileRequest } from './font-coverage.ts'
-import { maskFallbackFont, parseCoverageFaces } from './font-coverage-core.ts'
+import { assessPngFontCoverage, FONT_COVERAGE_MODULE_URL, type FallbackFileRequest } from './font-coverage.ts'
+import { FONT_COVERAGE_CORE_MODULE_URL, maskFallbackFont } from './font-coverage-core.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
 import { applyPngColorProfile, inspectPngDimensions } from '../output-color-profile.ts'
@@ -97,12 +97,16 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // user under the OS temp directory, in entries named by a digest of
 // everything their bytes depend on, and every process reuses them: a render
 // writes a font file only when no earlier render left it. An entry is built
-// in a staging directory and renamed into place whole, so a reader never sees
-// a partial entry and concurrent writers of one entry leave one copy. Each
-// process, on its first use, removes staging directories abandoned for an
-// hour (by a process killed mid-write), entries no render has used for a
-// week, and fallback entries whose font file is gone, so what dead processes
-// leave is bounded by what renders use.
+// in a staging directory, each file flushed to disk, and renamed into place
+// whole, so a reader never sees a partial entry and concurrent writers of
+// one entry leave one copy.
+//
+// Each process sweeps the cache when it first uses it and after it writes an
+// entry. A sweep removes staging directories abandoned for an hour (by a
+// process killed mid-write), entries no render has used for a week, fallback
+// entries any file of whose key is gone or changed, and then the least
+// recently used entries while the cache holds more than CACHE_SIZE_LIMIT
+// (entries used in the last minute excepted).
 //
 // Nothing changes an entry once it is in place, and nothing moves one back:
 // removal renames it aside, and the renamed directory is deleted only an hour
@@ -118,20 +122,41 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
-const FONT_CACHE_FORMAT = 1
+const FONT_CACHE_FORMAT = 2
 const DAY_MS = 24 * 60 * 60 * 1000
 /** An entry unused this long is removed; renders refresh entries they use. */
 const ENTRY_IDLE_MS = 7 * DAY_MS
+/** Beyond this total size, least recently used entries are removed. A
+ * render's working set is the bundled fonts (5 MB) and a few fallback copies
+ * (up to about 60 MB each for the largest CJK collections), so this keeps
+ * several working sets while bounding what per-request caller directories
+ * can accumulate. */
+const CACHE_SIZE_LIMIT = 512 * 1024 * 1024
+/** An entry used this recently is in use: the size limit spares it. */
+const ENTRY_IN_USE_MS = 60 * 1000
 /** A staging directory this old was abandoned: writing an entry takes seconds. */
 const STAGING_ABANDONED_MS = 60 * 60 * 1000
 const STAGING_PREFIX = '.staging-'
-/** In a fallback entry, the path of the file it was made from. */
-const SOURCE_RECORD = 'source.txt'
+/** In a fallback entry, the path and version of each file its key names. */
+const DEPENDENCY_RECORD = 'depends.json'
 const DISCARD_PREFIX = '.discard-'
 /** A removed entry is deleted this long after it was moved aside. */
 const DISCARD_DELAY_MS = 60 * 60 * 1000
 
 let fontCacheDirectory: string | undefined
+
+/** A file's version as the cache keys it: device, inode, size and mtime. */
+function fileVersion(stat: { dev: number; ino: number; size: number; mtimeMs: number }): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
+}
+
+function currentVersion(path: string): string {
+  try {
+    return fileVersion(statSync(path))
+  } catch {
+    return 'missing'
+  }
+}
 
 /** Move `path` aside, named for when, to be deleted DISCARD_DELAY_MS later. */
 function discard(root: string, path: string): void {
@@ -142,19 +167,27 @@ function discard(root: string, path: string): void {
   }
 }
 
-/** A fallback entry whose source file is gone can never be used again. */
-function sourceIsGone(entry: string): boolean {
-  let source: string
+/** A fallback entry is stale once a file its key names is gone or changed. */
+function dependencyChanged(entry: string): boolean {
+  let dependencies: unknown
   try {
-    source = readFileSync(join(entry, SOURCE_RECORD), 'utf8')
+    dependencies = JSON.parse(readFileSync(join(entry, DEPENDENCY_RECORD), 'utf8'))
   } catch {
     return false
   }
-  return !existsSync(source)
+  return !Array.isArray(dependencies)
+    || dependencies.some(dependency => !Array.isArray(dependency) || currentVersion(String(dependency[0])) !== dependency[1])
+}
+
+function entryBytes(entry: string): number {
+  let total = 0
+  for (const name of readdirSync(entry)) total += lstatSync(join(entry, name)).size
+  return total
 }
 
 function sweepFontCache(root: string): void {
   const now = Date.now()
+  const kept: Array<{ path: string; used: number; bytes: number }> = []
   for (const name of readdirSync(root)) {
     const path = join(root, name)
     try {
@@ -163,16 +196,29 @@ function sweepFontCache(root: string): void {
         if (!(now - movedAt < DISCARD_DELAY_MS)) rmSync(path, { recursive: true, force: true })
         continue
       }
-      const age = now - lstatSync(path).mtimeMs
+      const used = lstatSync(path).mtimeMs
       if (name.startsWith(STAGING_PREFIX)) {
-        if (age > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
-      } else if (age > ENTRY_IDLE_MS || sourceIsGone(path)) {
+        if (now - used > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
+      } else if (now - used > ENTRY_IDLE_MS || dependencyChanged(path)) {
         discard(root, path)
+      } else {
+        kept.push({ path, used, bytes: entryBytes(path) })
       }
     } catch {
       // Removed by another process meanwhile.
     }
   }
+  let total = kept.reduce((sum, entry) => sum + entry.bytes, 0)
+  for (const entry of kept.sort((a, b) => a.used - b.used)) {
+    if (total <= CACHE_SIZE_LIMIT || now - entry.used < ENTRY_IN_USE_MS) break
+    discard(root, entry.path)
+    total -= entry.bytes
+  }
+}
+
+function directoryIdentity(directory: string): string | undefined {
+  const stat = lstatSync(directory)
+  return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : undefined
 }
 
 function fontCacheRoot(): string {
@@ -219,11 +265,6 @@ interface CacheEntry {
   readonly files: readonly string[]
 }
 
-function directoryIdentity(directory: string): string | undefined {
-  const stat = lstatSync(directory)
-  return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : undefined
-}
-
 /** `entry` is still the directory that was validated, with its files. */
 function entryIntact(entry: CacheEntry): boolean {
   try {
@@ -241,21 +282,34 @@ function reuseEntry(entry: CacheEntry): boolean {
   return entryIntact(entry)
 }
 
+/** Write a new file and flush it to disk before it can be renamed into place. */
+function writeFlushed(path: string, bytes: Uint8Array | string): void {
+  const fd = openSync(path, 'wx', 0o400)
+  try {
+    writeFileSync(fd, bytes)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /**
- * The cache entry for `key`: a directory `fill` writes, holding `names`. An
- * existing entry is used only when `valid` accepts it; one it rejects is
- * replaced. Undefined when the entry can be neither found nor written.
+ * The cache entry for `key`: a directory `fill` writes, holding `names`, and
+ * for a fallback copy a record of `dependencies` (path and version of each
+ * file the key names). An existing entry is used only when `valid` accepts
+ * it; one it rejects is replaced. Undefined when the entry can be neither
+ * found nor written.
  */
 function fontCacheEntry(
   key: unknown,
   names: readonly string[],
   fill: (directory: string) => void,
   valid: (directory: string) => boolean,
+  dependencies?: readonly (readonly [string, string])[],
 ): CacheEntry | undefined {
   const root = fontCacheRoot()
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
-  const directory = join(root, digest)
-  const usable = (): CacheEntry | undefined => {
+  const usable = (directory: string): CacheEntry | undefined => {
     try {
       // The identity is read first: whatever `valid` then reads, a render
       // that finds this identity again afterwards used this directory.
@@ -267,23 +321,37 @@ function fontCacheEntry(
       return undefined
     }
   }
-  const found = usable()
+  const directory = join(root, digest)
+  const found = usable(directory)
   if (found) return found
   if (existsSync(directory)) discard(root, directory)
   let staging: string | undefined
   try {
     staging = mkdtempSync(join(root, `${STAGING_PREFIX}${process.pid}-`))
     fill(staging)
-    renameSync(staging, directory)
+    if (dependencies) writeFlushed(join(staging, DEPENDENCY_RECORD), JSON.stringify(dependencies))
+    let placed = directory
+    try {
+      renameSync(staging, directory)
+    } catch {
+      // A concurrent writer placed the entry first, or a rejected entry the
+      // host holds open (Windows) could not be moved aside: then this copy
+      // goes in place under a name of its own.
+      const theirs = usable(directory)
+      if (theirs) return theirs
+      placed = join(root, `${digest}-${randomBytes(6).toString('hex')}`)
+      renameSync(staging, placed)
+    }
     staging = undefined
+    sweepFontCache(root)
+    return usable(placed)
   } catch {
-    // Another process may have placed the entry first.
+    return undefined
   } finally {
     if (staging) {
       try { rmSync(staging, { recursive: true, force: true }) } catch { /* swept by a later process */ }
     }
   }
-  return usable()
 }
 
 /** `path` is a regular file holding exactly `bytes`. */
@@ -318,7 +386,7 @@ function materializeVerifiedFontSnapshot(
   const entry = fontCacheEntry(
     ['bundled', identity],
     names,
-    staging => buffers.forEach((bytes, index) => writeFileSync(join(staging, names[index]!), bytes, { flag: 'wx', mode: 0o400 })),
+    staging => buffers.forEach((bytes, index) => writeFlushed(join(staging, names[index]!), bytes)),
     entry => names.every((name, index) => holdsBytes(join(entry, name), buffers[index]!)),
   )
   if (entry === undefined) throw new Error('bundled fonts could not be written to the font cache')
@@ -359,21 +427,29 @@ function resolveBundledFonts(): BundledFonts {
   return cachedBundledFonts
 }
 
-let maskerFingerprint: string | undefined
+let maskerCode: string | undefined
 
 /**
- * A digest of what maskFallbackFont makes of a fixed input (the smallest
- * bundled file against the others), so copies an older masker wrote to the
- * cache are not reused once its output changes.
+ * A digest of the shipped code that reads font coverage and writes masked
+ * copies: the module files it was loaded from (in the standalone binary, the
+ * embedded bundle, hashed whole). Copies made by different code never share
+ * an entry. Where a module is not a readable file, the running executable's
+ * path and version stand in. Computed once per process, when the first
+ * fallback copy is looked up.
  */
-function fallbackMaskerFingerprint(bundled: BundledFonts): string {
-  if (maskerFingerprint === undefined) {
-    const smallest = bundled.buffers.reduce((min, bytes) => bytes.byteLength < min.byteLength ? bytes : min)
-    const others = bundled.buffers.filter(bytes => bytes !== smallest).flatMap(bytes => parseCoverageFaces(bytes))
-    const probe = maskFallbackFont(smallest, [others])
-    maskerFingerprint = probe ? createHash('sha256').update(probe).digest('hex') : 'none'
+function fallbackMaskerCode(): string {
+  if (maskerCode === undefined) {
+    const hash = createHash('sha256')
+    for (const url of new Set([FONT_COVERAGE_CORE_MODULE_URL, FONT_COVERAGE_MODULE_URL, import.meta.url])) {
+      try {
+        hash.update(readFileSync(fileURLToPath(url)))
+      } catch {
+        hash.update(`${url}\0${process.execPath}\0${fileVersion(statSync(process.execPath))}`)
+      }
+    }
+    maskerCode = hash.digest('hex')
   }
-  return maskerFingerprint
+  return maskerCode
 }
 
 /** Prepared fallback entries, or null for a caller file that cannot be masked. */
@@ -389,26 +465,27 @@ const fallbackEntries = new Map<string, CacheEntry | null>()
  * where its priority puts it: one file per directory keeps the load order
  * exact.
  *
- * The copy is a cache entry keyed by the file's path and version, the
- * versions of the bundled and earlier caller files, and the masker, which
- * together determine its bytes. A system file that cannot be masked is
- * linked as it is; a caller file that cannot be masked gets no copy. A file
- * that cannot be read, linked or copied yields undefined: that render goes
+ * The copy is a cache entry keyed by the file's absolute path and version,
+ * the bundled files, the path and version of each earlier caller file, and
+ * the code that reads and masks them, which together determine its bytes.
+ * The entry records the files it depends on, so a sweep removes it once any
+ * of them is gone or changed. A system file that cannot be masked is linked
+ * as it is; a caller file that cannot be masked gets no copy. A file that
+ * cannot be read, linked or copied yields undefined: that render goes
  * without it, and later renders try again.
  */
 function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest): CacheEntry | undefined {
-  const version = (stat: { dev: number; ino: number; size: number; mtimeMs: number }) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
-  let fileVersion: string
+  let version: string
   let fileSize: number
   try {
     const stat = statSync(file)
-    fileVersion = version(stat)
+    version = fileVersion(stat)
     fileSize = stat.size
   } catch {
     return undefined
   }
   const bundled = resolveBundledFonts()
-  const key = JSON.stringify(['fallback', source, file, fileVersion, bundled.identity, earlierCallerFiles, fallbackMaskerFingerprint(bundled)])
+  const key = JSON.stringify(['fallback', source, file, version, bundled.identity, earlierCallerFiles, fallbackMaskerCode()])
   const cached = fallbackEntries.get(key)
   if (cached === null) return undefined
   if (cached !== undefined && reuseEntry(cached)) return cached
@@ -423,15 +500,14 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
       let bytes: Uint8Array
       try {
         // The key names the version read here, or nothing is written.
-        if (version(fstatSync(fd)) !== fileVersion) throw new Error('font file changed while it was read')
+        if (fileVersion(fstatSync(fd)) !== version) throw new Error('font file changed while it was read')
         bytes = readFileSync(fd)
       } finally {
         closeSync(fd)
       }
       const masked = maskFallbackFont(bytes, earlier)
-      writeFileSync(join(staging, SOURCE_RECORD), file, { flag: 'wx', mode: 0o400 })
       if (masked) {
-        writeFileSync(target, masked, { flag: 'wx', mode: 0o400 })
+        writeFlushed(target, masked)
       } else if (source === 'caller') {
         unmaskable = true
         throw new Error('caller font file cannot be masked')
@@ -440,7 +516,7 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
           symlinkSync(file, target)
         } catch {
           // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
-          copyFileSync(file, target)
+          writeFlushed(target, bytes)
         }
       }
     },
@@ -452,6 +528,7 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
       if (stat.isSymbolicLink()) return source === 'system' && readlinkSync(target) === file
       return stat.isFile() && (stat.size > fileSize || (source === 'system' && stat.size === fileSize))
     },
+    [[file, version], ...earlierCallerFiles],
   )
   if (entry !== undefined) fallbackEntries.set(key, entry)
   else if (unmaskable) fallbackEntries.set(key, null)

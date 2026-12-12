@@ -2,6 +2,10 @@
 import { decodeXML } from 'entities'
 import { graphemes } from '../shared/graphemes.ts'
 
+/** The file this module's code was loaded from; Node hosts hash it to tell
+ * apart masked copies made by different versions of this code. */
+export const FONT_COVERAGE_CORE_MODULE_URL = import.meta.url
+
 /** One loaded face as the pinned rasterizer sees it. */
 export interface CoverageFace {
   /** The cmap maps the scalar, so font fallback may select this face for it. */
