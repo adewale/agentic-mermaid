@@ -1857,6 +1857,11 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
         if (!closest || closest.size > 0) closest = { size: 0, reason: `the closest local change leaves ${follows !== undefined ? reason : `${quote(statement)} ${reason}`}` }
         continue
       }
+      // Where our reader also ignores a statement left before its entity's
+      // first mention (an ER `class`), the candidate reads otherwise, and the
+      // placement pass writes that statement after it all the same.
+      const ignored = parsed.ok ? addedPremature(parsed.value).filter(({ follows }) => follows === undefined) : []
+      if (ignored.length) { leftEarly.set(source, ignored); early?.(variant, plan, ignored) }
       const miss = misreading(parsed, after, c1, facts)
       for (const name of miss.names) misread.add(name)
       if (!closest || miss.size < closest.size) closest = miss
