@@ -1095,7 +1095,7 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   for (const [line, into] of folded) if (into.every(index => gone.has(index))) plan.removed.add(line)
   // So does every line a removed statement is read from that reads nothing
   // else that stays.
-  for (const del of parts ? gone : []) for (const line of partsOf(del)) if (roles.get(line)!.every(index => gone.has(index))) plan.removed.add(line)
+  for (const del of parts ? gone : []) for (const line of partsOf(del)) if (roles.get(line)?.every(index => gone.has(index))) plan.removed.add(line)
   // A kept statement whose redeclaring line goes is rewritten whole, in the
   // rewriting variant; so is one written on a line that also redeclares a
   // removed statement (`id1 space id2` once `id1` goes), which kept would

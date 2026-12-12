@@ -361,11 +361,14 @@ read **Breaking changes** before upgrading.
   moved the renamed node last, which could move it in the drawing.
 - An AgentFlow edit returns its nodes, flows and edges in the author's
   order with the edit applied (it returned them in the canonical writer's
-  order), so `rename_node` keeps the node's place there too, and edits to
-  a source that declares nodes apart from their edges stay local.
-  Canonical AgentFlow text is unchanged. A shape or metadata edit to a
-  node written with its `@{…}` properties on the declaration line can
-  still fall back to canonical output.
+  order), so `rename_node` keeps the node's place there too, and more
+  edits to a source that declares nodes apart from their edges stay local.
+  Canonical AgentFlow text is unchanged. Some edits still fall back to
+  canonical output, with the reason: among them a shape or metadata edit
+  to a node written with its `@{…}` properties on the declaration line.
+- A source-preserving batch that removes a statement and then edits again
+  (AgentFlow `remove_node` followed by `set_direction`) is applied; it
+  could be refused with an internal error.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It

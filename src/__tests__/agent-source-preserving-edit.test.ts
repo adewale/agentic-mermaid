@@ -692,6 +692,19 @@ describe('source-preserving AgentFlow edits keep the author\'s node order', () =
   })
 })
 
+// A batch that does not project whole is projected op by op, each step from
+// the text the step before wrote. A removed statement read from one line
+// only is planned like any other: the batch is applied, never refused as an
+// internal error.
+test('a batch that removes an AgentFlow node and then turns the diagram is applied', () => {
+  const source = 'agentflow-beta LR\ni[Input]@{ shape: input }\nflow box["Box"]\n  x["Inside"]\nend\nt --> llm\n'
+  const ops = [{ kind: 'remove_node', id: 't' }, { kind: 'set_direction', direction: 'TD' }]
+  const result = applyOps({ source, ops, mode: 'source-preserving' })
+  const canonical = applyOps({ source, ops, mode: 'structured' })
+  if (!result.ok || !canonical.ok) throw new Error(JSON.stringify([result, canonical]))
+  expect(describeMermaidFacts(parse(result.source))).toEqual(describeMermaidFacts(parse(canonical.source)))
+})
+
 describe('source-preserving typed edits of structured bodies', () => {
   const upstream = startUpstreamMermaid()
   afterAll(() => upstream.close())
