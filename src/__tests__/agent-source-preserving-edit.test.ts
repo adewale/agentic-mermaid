@@ -450,6 +450,14 @@ const BLOCK_CLASSDEF_ABOVE = `block
   columns 3
   g{"d"}
 `
+// A composite header's link names `h` before the declaration Mermaid reads:
+// Mermaid loses the header's link, so a new line for `h` goes after `h`.
+const BLOCK_HEADER_LINK_TARGET = `block
+  block:g --> h
+    c
+  end
+  h
+`
 const ER_CLASSDEF_ABOVE = `erDiagram
   classDef k fill:#f00
   A ||--o{ B : x
@@ -614,6 +622,8 @@ const CASES: Case[] = [
   { name: 'class define_class is written after the cssClass that gives a class its style class', source: STYLE_CLASS_BEFORE_DEF, op: { kind: 'define_class', name: 'hot', style: 'fill:#f96' }, reference: [['  cssClass "B" hot\n', '  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
   { name: 'block set_node_style beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_style', id: 'g', style: 'stroke:#00f' }, reference: [['  g{"d"}\n', '  g{"d"}\n  style g stroke:#00f\n']] },
   { name: 'block set_node_class beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_class', id: 'g', className: 'k' }, reference: [['  g{"d"}\n', '  g{"d"}\n  class g k\n']] },
+  { name: 'block set_node_style on a header link target is written after the declaration Mermaid reads', source: BLOCK_HEADER_LINK_TARGET, op: { kind: 'set_node_style', id: 'h', style: 'fill:#f00' }, reference: [['  h\n', '  h\n  style h fill:#f00\n']] },
+  { name: 'block set_node_class on a header link target is written after the declaration Mermaid reads', source: BLOCK_HEADER_LINK_TARGET, op: { kind: 'set_node_class', id: 'h', className: 'k' }, reference: [['  h\n', '  h\n  class h k\n']] },
   { name: 'er set_entity_style beside a classDef above the entity is written after its first mention', source: ER_CLASSDEF_ABOVE, op: { kind: 'set_entity_style', entity: 'A', style: 'fill:#0f0' }, reference: [['  A ||--o{ B : x\n', '  A ||--o{ B : x\n  style A fill:#0f0;\n']] },
   { name: 'class set_class_style beside a classDef above the class is written after the class\'s first mention', source: CLASSDEF_ABOVE_RELATION, op: { kind: 'set_class_style', class: 'B', style: 'fill:#0f0' }, reference: [['  A <|-- B\n', '  A <|-- B\n  style B fill:#0f0\n']] },
   { name: 'class set_class_style beside a style above the classDef of the class\'s style class is written after the classDef', source: STYLE_ABOVE_CLASSDEF, op: { kind: 'set_class_style', class: 'B', style: 'fill:#000' }, reference: [['  classDef hot fill:#f96\n', '  classDef hot fill:#f96\n  style B fill:#000\n']] },
