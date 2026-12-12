@@ -22,6 +22,7 @@ import type { StateValidDiagram, StateMutationOp, MutationError } from '../agent
 import { describeMermaid, describeMermaidFacts, renderMermaidASCII } from '../agent/core.ts'
 import { stateStatementEnds } from '../state/parse-core.ts'
 import { withPerformanceObserver, type PerformanceWorkOwner } from '../performance-observations.ts'
+import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 
 const SRC = `stateDiagram-v2
   [*] --> Active
@@ -559,6 +560,23 @@ describe('state notes — notes and connectors keep off each other', () => {
       }
     }
     expect(findings).toEqual([])
+  })
+})
+
+// A terminal connector's first and last cells also stub to the port and to
+// the note. A connector leaving a bottom face right under a transition's
+// port ran its stub up along that transition and turned on it. Reduced from
+// random diagrams.
+describe('state notes — terminal connectors cross routes, never run along them', () => {
+  const cases: Array<[string, string]> = [
+    ['a short note below its state', 'stateDiagram-v2\nRunning4 --> Wait5\nS14 --> B15\nS14 --> Wait5\nnote left of S14 : short'],
+    ['a tall note beside a labelled transition', 'stateDiagram-v2\nVeryLongStateNameThatIsWide13 --> LongerName_ABC14 : a long transition label\nIdle15 --> Running16\nRunning16 --> Q17 : x\nQ17 --> Wait18 : a long transition label\nWait18 --> Idle19\n处理中6 --> Q17 : lbl0\nIdle5 --> X10\nIdle15 --> Idle19\nnote left of Running16 : Tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall'],
+  ]
+  test.each(cases)('%s', (_, source) => {
+    for (const useAscii of [false, true]) {
+      const certification = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', useAscii }).receipt.layoutCertification
+      expect(certification).toMatchObject({ status: 'passed' })
+    }
   })
 })
 

@@ -200,16 +200,26 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     return !cell || !!cell.stroke && cell.owners.length > 0 && cell.owners.every(element => element.kind === 'edge'
       || element.kind === 'cluster' && frames.has(element.id))
   }
+  // Whether the connector may run along `mask`'s axis (5 vertical, 10
+  // horizontal) through a free cell: only across a route already there,
+  // never along or onto one, unless it is this connector's own bundle.
+  const clearAlong = (point: GridCoord, mask: number): boolean => {
+    if (!free(point)) return false
+    const cell = background.cell(point.x, point.y), above = layer.cell(point.x, point.y)
+    if (cell?.stroke && (cell.stroke.mask & mask)) return false
+    return !above || !!above.stroke && above.owners.length > 0 && above.owners.every(element => element.kind === 'edge')
+      && (!(above.stroke.mask & mask) || !!owner.bundle && above.owners.every(element => element.bundle === owner.bundle))
+  }
   const canStep = (ax: number, ay: number, bx: number, by: number): boolean => {
     const mask = ax === bx ? 5 : 10
-    return [{ x: ax, y: ay }, { x: bx, y: by }].every(point => {
-      if (!free(point)) return false
-      const cell = background.cell(point.x, point.y), above = layer.cell(point.x, point.y)
-      if (cell?.stroke && (cell.stroke.mask & mask)) return false
-      return !above || !!above.stroke && above.owners.length > 0 && above.owners.every(element => element.kind === 'edge')
-        && (!(above.stroke.mask & mask) || !!owner.bundle && above.owners.every(element => element.bundle === owner.bundle))
-    })
+    return clearAlong({ x: ax, y: ay }, mask) && clearAlong({ x: bx, y: by }, mask)
   }
+  // The route's first and last cells also draw a stub to the port and to
+  // the note: the first along the face's normal, the last level into the
+  // note. A stub, like a step, may not run along a route, so the connector
+  // never turns on, or ends on, a cell another route already strokes; a
+  // turn there takes both axes, one of which that stroke holds.
+  const startAxis = below ? 5 : 10
   const occupancy = { extent, has: (key: string) => { const [x, y] = key.split(',').map(Number); return !free({ x: x!, y: y! }) }, hasCell: (x: number, y: number) => !free({ x, y }) }
   // A search that finds no route floods its start's whole side of the
   // canvas, and each further start along the face would flood it again.
@@ -239,7 +249,7 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     const endpoint = background.cell(port.x, port.y)
     if (endpoint?.kind !== 'stroke' || !endpoint.glyph.trim() || !endpoint.owners.some(element => element.kind === target.kind && element.id === owner.from)) continue
     const before = searched.pops
-    const path = free(start) && free(end) && reaches(start) ? getPath(occupancy, start, end, below ? Down : right ? Right : Left, canStep, searched) : null
+    const path = clearAlong(start, startAxis) && clearAlong(end, 10) && reaches(start) ? getPath(occupancy, start, end, below ? Down : right ? Right : Left, canStep, searched) : null
     if (!path && searched.pops > before && settles(start)) {
       // The failed search popped every cell its start reaches, unless it
       // stopped at its cap: the flood then does not finish, or meets the end.
