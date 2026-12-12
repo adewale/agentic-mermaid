@@ -81,10 +81,20 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
     const blocked = [...occupied, ...footprints, ...exits]
     const columns = ink.within(footprint.x, footprint.x + footprint.width)
     const candidates = new Set([preferred.y, ...blocked.map(other => other.y + other.height + 1), ...columns.flatMap(rows => rows.map(y => y + 2))])
-    const box = rectangleFromSize(preferred.x, [...candidates].filter(y => y >= preferred.y).sort((a, b) => a - b).find(y => {
+    const dropped = [...candidates].filter(y => y >= preferred.y).sort((a, b) => a - b).find(y => {
       const candidate = rectangleFromSize(footprint.x, y, footprint.width, footprint.height)
       return !blocked.some(other => intersects(candidate, other)) && !columns.some(rows => inkBetween(rows, y, y + footprint.height))
-    })!, preferred.width, preferred.height)
+    })!
+    // Transitions running down beside the state (back transitions along a
+    // chain) ink the note's columns at nearly every height, so the drop
+    // took the next gap below the earlier notes, ever farther from its
+    // state, its connector ever longer. Level with its state, a right note
+    // may instead step rightward past that ink, never past a state or
+    // frame, where that is nearer than the drop. Left notes keep the drop.
+    const shift = below || note.side !== 'right' || dropped === preferred.y ? undefined : rightwardShift(footprint, preferred.y, dropped - preferred.y, blocked, occupied, ink)
+    const box = shift === undefined
+      ? rectangleFromSize(preferred.x, dropped, preferred.width, preferred.height)
+      : rectangleFromSize(preferred.x + shift, preferred.y, preferred.width, preferred.height)
     paintTerminalNote(layer, box, canvas.lines, layer.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }), graph.config.useAscii)
     plans.push({ note, target, box, below })
     placed.push(box)
@@ -102,17 +112,55 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
   graph.canvas.overlay(layer)
 }
 
-/** The background's ink, by column: each column's rows in ascending order,
- * so a note's candidate seats read only the columns under its footprint. */
-function inkColumns(background: TerminalDocument): { within(left: number, right: number): number[][] } {
-  const columns = new Map<number, number[]>()
+interface InkIndex {
+  /** The rows of each inked column in [left, right), ascending. */
+  within(left: number, right: number): number[][]
+  /** The inked columns in rows [top, bottom). */
+  across(top: number, bottom: number): number[]
+}
+
+/** The background's ink, by column (each column's rows in ascending order,
+ * so a note's candidate seats read only the columns under its footprint)
+ * and by row (so a seat level with its state reads only its own rows). */
+function inkColumns(background: TerminalDocument): InkIndex {
+  const columns = new Map<number, number[]>(), rowsOf = new Map<number, number[]>()
   for (const [x, y] of background.entries()) {
     const rows = columns.get(x)
     if (rows) rows.push(y)
     else columns.set(x, [y])
+    const row = rowsOf.get(y)
+    if (row) row.push(x)
+    else rowsOf.set(y, [x])
   }
   for (const rows of columns.values()) rows.sort((a, b) => a - b)
-  return { within: (left, right) => [...columns].filter(([x]) => x >= left && x < right).map(([, rows]) => rows) }
+  return {
+    within: (left, right) => [...columns].filter(([x]) => x >= left && x < right).map(([, rows]) => rows),
+    across: (top, bottom) => { const inked: number[] = []; for (let y = top; y < bottom; y++) inked.push(...rowsOf.get(y) ?? []); return inked },
+  }
+}
+
+/**
+ * How far rightward a right note's footprint at row `y` moves to the first
+ * place clear of `blocked` and of ink, or undefined when that is `reach`
+ * cells or more or the move would pass a state or frame (`barriers`). Each
+ * step jumps past what the footprint meets, so it lands where stepping a
+ * cell at a time would.
+ */
+function rightwardShift(footprint: Rectangle, y: number, reach: number, blocked: readonly Rectangle[], barriers: readonly Rectangle[], ink: InkIndex): number | undefined {
+  const { width, height } = footprint
+  const inked = ink.across(y, y + height)
+  let x = footprint.x
+  for (;;) {
+    const shift = x - footprint.x
+    if (shift >= reach) return undefined
+    if (shift > 0 && barriers.some(other => intersects(rectangleFromSize(footprint.x, y, width + shift, height), other))) return undefined
+    const candidate = rectangleFromSize(x, y, width, height)
+    let next = x
+    for (const other of blocked) if (intersects(candidate, other)) next = Math.max(next, other.x + other.width)
+    for (const column of inked) if (column >= x && column < x + width) next = Math.max(next, column + 1)
+    if (next === x) return shift
+    x = next
+  }
 }
 
 /** Whether ascending `rows` hold a row in [top, bottom). */
