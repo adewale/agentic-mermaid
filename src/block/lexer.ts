@@ -263,9 +263,13 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
         return emit(T.NODE_DSTART, d === 91 || d === 124 || d === 40 || d === 92 || d === 47 ? p + 2 : p + 1)
       }
       case 111:
-      case 120:
-        if (afterNode() && link()) return true
+      case 120: {
+        // Only before an operator that is a Block link without the marker:
+        // `--`, `==` and `-.` forms. `x.->` is no link to either reader.
+        const op = src.charCodeAt(p + 1)
+        if ((op === 45 || op === 61) && afterNode() && link()) return true
         break
+      }
       case 58: {
         const e = digits(p + 1)
         if (e > p + 1) return put(T.SIZE, src.slice(p + 1, e), e)

@@ -162,6 +162,13 @@ describe('built-in block', () => {
     const marked = edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
     expect(verifyMermaid(`block\n${line}\n`).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(marked)
   })
+  // `.->`, `.-` and `.-x` are no Block link to either reader, with or without
+  // a marker in front, and a statement that does not parse reads no marker.
+  test.each(['A x.-> B', 'A o.- B', 'A x.-x B', 'A o.-o B', 'A .-> B', 'A o--o', 'A x-- text --> B'])('`%s` keeps no typed Block body and reports no start marker', line => {
+    const source = `block\n${line}\n`, parsed = parse(source)
+    expect(parsed.ok && asBlock(parsed.value) !== undefined && asBlock(parsed.value) !== null).toBe(false)
+    expect(verifyMermaid(source).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toEqual([])
+  })
   test('link start and end markers agree across SVG and terminal output', () => {
     const source = 'block\nA o-- "l" --x B\nC x==o D\n',
       expected = [['A', 'B', 'circle', 'cross'], ['C', 'D', 'cross', 'circle']]

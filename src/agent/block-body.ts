@@ -296,7 +296,13 @@ export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
 // Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
 // labelled link's start marker from its closing half. Ours draws the authored start marker.
 function linkStartMarkerWarnings(source: string): LayoutWarning[] {
-  if (!/[ox]=|[ox]-|[ox]\.|<[-=.]/.test(source)) return []
+  if (!/[ox][-=]|<[-=.]/.test(source)) return []
+  // Source neither reader accepts says nothing about a block named `o` or `x`.
+  try {
+    parseBlockDiagram(normalizeMermaidSource(source).familyLines)
+  } catch {
+    return []
+  }
   const lines = source.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
   if (header < 0) return []
