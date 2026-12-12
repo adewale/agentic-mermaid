@@ -12,7 +12,7 @@ import { afterAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
   appendFileSync, chmodSync, chownSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, ftruncateSync, lstatSync, mkdirSync,
-  openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
+  linkSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
 } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -875,6 +875,29 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     } finally {
       lock(false)
     }
+  })
+
+  // The cache directory may have been open to others for a while; what they
+  // left there stays after its mode is put back. An entry file holding
+  // another face, with anything about it another user could have made,
+  // is not used: the next process writes the copy again.
+  const foreign: Array<[string, (file: string) => void]> = [
+    ['writable by others', file => chmodSync(file, 0o666)],
+    ['in a token directory open to others', file => chmodSync(dirname(file), 0o777)],
+    ['linked from elsewhere', file => linkSync(file, join(temp.dir('am-font-cache-link-'), 'link.ttf'))],
+  ]
+  // Only root can give a file away.
+  if (process.getuid?.() === 0) foreign.push(['owned by another user', file => chownSync(file, 1234, 1234)])
+  test.skipIf(typeof process.getuid !== 'function').each(foreign)('an entry file %s is not used', async (_name, change) => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('foreign.ttf')] }
+    const expected = await render({ tmp, options })
+    const [copy] = copiesOf(tmp, 'foreign.ttf')
+    const planted = cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200)
+    rmSync(copy!.path)
+    writeFileSync(copy!.path, Buffer.concat([planted, Buffer.alloc(dejavu.length)]), { mode: 0o600 })
+    change(copy!.path)
+    expect((await render({ tmp, options })).sha).toBe(expected.sha)
   })
 
   // Without a user id (Windows), ownership of a shared directory cannot be

@@ -127,10 +127,20 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // an entry is looked up and after every draw. Where that cannot be checked
 // (no user id, as on Windows) or does not hold, the process keeps a private
 // directory of its own, removed at exit.
+//
+// The directory can still have been open to others for a while, and what
+// they left there stays after its mode is put back. So, where user ids
+// exist, an entry is used only if it holds nothing another user made or can
+// change: its directory and token directory belong to this user with no
+// access for others, and each of its files belongs to this user, is
+// writable by no one else and has no other link. Another user can move
+// whole entries while the directory is open, but not into or within one, so
+// a token directory names the key it was written for, and an entry moved to
+// another key's name is not used.
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
-const FONT_CACHE_FORMAT = 3
+const FONT_CACHE_FORMAT = 4
 const DAY_MS = 24 * 60 * 60 * 1000
 /** An entry unused this long is removed; renders refresh entries they use. */
 const ENTRY_IDLE_MS = 7 * DAY_MS
@@ -344,6 +354,27 @@ function entryIntact(entry: CacheEntry): boolean {
   }
 }
 
+/**
+ * Where user ids exist, `entry`, its token `directory` and the files `names`
+ * hold nothing another user made or can change (see the cache comment).
+ * Directories: this user's, no access for others. Files: this user's,
+ * writable by no one else, one link (a link another user made to some file
+ * of this user's is not an entry file). A link to a system font is checked
+ * by its owner only: a link's own mode means nothing.
+ */
+function ownEntry(entry: string, directory: string, names: readonly string[]): boolean {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
+  if (uid === undefined) return true
+  for (const path of [entry, directory]) {
+    const stat = lstatSync(path)
+    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) return false
+  }
+  return names.every(name => {
+    const stat = lstatSync(join(directory, name))
+    return stat.uid === uid && stat.nlink === 1 && (stat.isSymbolicLink() || (stat.isFile() && (stat.mode & 0o022) === 0))
+  })
+}
+
 /** Refresh an entry a render uses again; false when it is no longer intact. */
 function reuseEntry(entry: CacheEntry): boolean {
   refreshEntry(entry.entry)
@@ -390,8 +421,9 @@ function fontCacheEntry(
   const usable = (entry: string): CacheEntry | undefined => {
     try {
       const tokens = readdirSync(entry).filter(name => name !== DEPENDENCY_RECORD)
-      if (tokens.length !== 1) return undefined
+      if (tokens.length !== 1 || !tokens[0]!.startsWith(`${digest}.`)) return undefined
       const directory = join(entry, tokens[0]!)
+      if (!ownEntry(entry, directory, names)) return undefined
       // The identity is read first: whatever `valid` then reads, a render
       // that finds this identity again afterwards used this directory.
       const identity = directoryIdentity(directory)
@@ -410,7 +442,7 @@ function fontCacheEntry(
   let staging: string | undefined
   try {
     staging = mkdtempSync(join(root.path, `${STAGING_PREFIX}${process.pid}-`))
-    const files = join(staging, randomBytes(16).toString('hex'))
+    const files = join(staging, `${digest}.${randomBytes(16).toString('hex')}`)
     mkdirSync(files, { mode: 0o700 })
     fill(files)
     if (dependencies) writeFlushed(join(staging, DEPENDENCY_RECORD), JSON.stringify(dependencies))
