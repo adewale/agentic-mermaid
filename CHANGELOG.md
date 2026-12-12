@@ -407,6 +407,10 @@ read **Breaking changes** before upgrading.
   fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
   instead of returning an image with missing glyphs, and it reports only
   the warnings of the drawing it returns. PNG bytes are unchanged.
+- A PNG process that keeps a font directory of its own
+  (`agentic-mermaid-fonts-<pid>-…`) reuses it for every render, removes it at
+  exit, and removes one a process left behind once that process has ended,
+  including one made in a worker thread or by a killed process.
 - The standalone binary removes the embedded-font verification directories
   that a killed process left in the OS temp directory, once they are an hour
   old.
@@ -537,6 +541,27 @@ read **Breaking changes** before upgrading.
   are reported at their authored lines in diagrams with `accTitle` or
   `accDescr`, and `A <== "l" <==> B` no longer draws a
   `block_link_start_marker` warning.
+- Block: a `class` or `style` line is read wherever it stands, before or
+  after the block it names, and `verify` reports `block_style_target` where
+  Mermaid reads it differently: a `class` above the block's declaration
+  (Mermaid drops that block), a `class a, b` list (Mermaid misses `b`), and a
+  `style` on a block Mermaid has not read yet, never declares, or names in a
+  list (Mermaid rejects the whole diagram). A `class` or `style` naming an
+  undeclared id no longer rejects the diagram; it has no effect and is
+  reported. A block only a composite header's link names counts as one
+  Mermaid never declares.
+- Block: a new `style` or `class` line written by a source-preserving edit
+  goes below the declaration Mermaid reads, so Mermaid applies it.
+- Block: a class or style naming a generated id such as `block_generated_1`
+  no longer attaches to an anonymous composite or spacer; generated ids avoid
+  every name the source uses.
+- Block: `update_block` works on a composite that holds a `space`, and an
+  edit that would need a spacer's name is refused with a reason.
+- Block: a link between a composite and a block inside it is drawn inside the
+  composite's frame, so `add_edge` from a composite to its own child no longer
+  fails verification; where another route or a label would meet it there, it
+  takes another side, or the whole diagram keeps the earlier routes. The
+  terminal output still routes such a link out of the frame and back in.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
@@ -666,6 +691,29 @@ read **Breaking changes** before upgrading.
 - State notes sit beside the state they annotate in every direction and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
 - State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged. Finding that room lays the diagram out again, so a diagram with unseated notes takes longer (a 100-state chain with 40 wide notes: about 0.3 s to 0.45 s for the first render in a process, 0.09 s to 0.15 s after it); a diagram of more than about a hundred states, transitions and notes tries fewer kinds of room the larger it is: at most three layouts in all past about 200, and two past about 300. The seat search indexes the states and transitions once per placement and drops a candidate seat as soon as it can no longer be chosen; the seats chosen are the same.
 - Terminal: a State note's connector search no longer tests every box for every cell it visits. A 100-state top-to-bottom chain with 40 notes and transitions back along it renders in about 0.7 s instead of 5 s; output is unchanged.
+- State: `verify` names a note the layout could not seat beside its own
+  state (`LAYOUT_UNCERTIFIED`, reason `stateNoteSeat`, naming the note, its
+  state and the state it reads as belonging to), and strict layout safety
+  refuses such a drawing. Like every `LAYOUT_UNCERTIFIED`, it makes a typed
+  edit of that diagram fail with `VERIFY_FAILED`.
+- Terminal: a State note connector no longer turns or ends on a transition's
+  stroke (for example when it starts under a transition's port); it takes the
+  next port and crosses straight.
+- Terminal: a State note on the right of its state stays level with it when
+  transitions run back past it, stepping right past their strokes instead of
+  dropping below earlier notes, so long noted chains with back transitions
+  render in linear time (400 states: about 12.5 s before, 1.2 s now).
+- Canonical Flowchart text names nodes in the model's order, so written and
+  formatted diagrams draw as the model does; isolated nodes used to be
+  written after the edges and read back later.
+- Source-preserving edits place a new ER `class` after its entity instead of
+  falling back to canonical text.
+- Mutation results in every channel (library `applyOps`, CLI, MCP, hosted MCP
+  and Code Mode) report warnings on the lines of the text they return; a
+  warning's `line` could count lines differently from that text (comments
+  and frontmatter included).
+- Setting an AgentFlow node's shape keeps it in its flow and edits an inline
+  `@{ shape }` in place; a node declared with `@{…}` used to leave its flow.
 - Class notes sit beside the class they annotate on the nearest free side, including west of the leftmost class, instead of a far lane or a column past the diagram, and never straddle a namespace frame.
 - Top-to-bottom and bottom-to-top gitGraph lanes are spaced by their commit labels as well as their branch names, so a commit id or tag no longer runs across the next lane, and merge and branch routes go around the labels.
 - The C4 legend draws each swatch as a miniature of the element it names: only external elements are dashed, the stroke matches the cards, and the person swatch is the same figure as a person card.
