@@ -528,6 +528,10 @@ jobs:
       # Windows has no user ids, so PNG fonts always go to a private directory
       # named for the process; these rows check it is reused and cleaned up.
       - name: Keep PNG font directories private to their process
+        env:
+          # The test file asks CI for a CJK-capable font directory; both
+          # runners ship CJK faces in their system font directory.
+          AM_CJK_FONT_DIR: ${{ runner.os == 'Windows' && 'C:\Windows\Fonts' || '/System/Library/Fonts' }}
         run: bun test src/__tests__/png-fonts.test.ts -t "private cache directory|host without user ids" --timeout 60000
 
   mcp-conformance:
