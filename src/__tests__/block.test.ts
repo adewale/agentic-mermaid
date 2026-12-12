@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
-import { asBlock, describeMermaidFacts, layoutMermaid, mutate, parseRegisteredMermaid as parse, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
+import { asBlock, describeMermaidFacts, layoutMermaid, mutate, mutatePreservingSource, parseRegisteredMermaid as parse, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { blockShapeNode, layoutBlockDiagram } from '../block/layout.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { blockDisplayText } from '../block/text.ts'
@@ -164,6 +164,7 @@ describe('built-in block', () => {
     { line: 'a b\na x--> x', blocks: 'a b x', edges: [['x', 'x', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'a b\na x--> b\nstyle x fill:#f00', blocks: 'a b x', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'x\nA -- "l" x--> B', blocks: 'x A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', 'l']], warns: false },
+    { line: 'A B\nA -- "l" <---o B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_circle', 'solid', 'normal', 'l']], warns: false },
   ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
     const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
@@ -175,26 +176,36 @@ describe('built-in block', () => {
     const marked = warns ?? edges.some(edge => edge[2] === 'arrow_circle' || edge[2] === 'arrow_cross' || (edge[2] === 'arrow_point' && edge[6] !== ''))
     expect(verifyMermaid(`block\n${line}\n`).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(marked)
   })
-  // With a block named `x`, an unlabelled cross-start link has no spelling that reads back; a
-  // labelled one carries its marker on the closing half.
-  test.each<{ source: string; op: BlockMutationOp; written?: string }>([
-    { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross' } },
-    { source: 'a b o\na o--> b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle' } },
-    { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } } },
-    { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' } },
+  // Mermaid reads a labelled link's start marker from its closing half, and has no spelling for an
+  // unlabelled link starting with a circle or cross, so the ops refuse to construct one. A link read
+  // from such source keeps our spelling while no block takes the marker's letter as a name.
+  test.each<{ source: string; op: BlockMutationOp; written?: string; refused?: RegExp }>([
+    { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross' }, refused: /Mermaid cannot write an unlabelled Block link that starts with arrow_cross; give the edge a label/ },
+    { source: 'a b o', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', style: 'thick' }, refused: /Mermaid cannot write an unlabelled Block link that starts with arrow_circle/ },
+    { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } }, refused: /cannot start with `x`: this diagram has a block named `x`/ },
+    { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' }, refused: /cannot start with `o`: this diagram has a block named `o`/ },
     { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross', label: 'l' }, written: 'a -- "l" x---> b' },
-  ])('$op.kind on `$source` keeps writer and reader agreed on start markers', ({ source, op, written }) => {
-    const result = mutate(structured(`block\n${source}\n`), op)
-    if (written === undefined) {
-      expect(result.ok ? 'accepted' : result.error.message).toMatch(/cannot start with `[ox]`: this diagram has a block named `[ox]`/)
+    { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', arrowEnd: 'arrow_cross', style: 'dotted', label: 'l' }, written: 'a -. "l" o-.-x b' },
+    { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_point', style: 'thick', label: 'l' }, written: 'a == "l" <===> b' },
+    { source: 'a b c\na o--x b', op: { kind: 'add_block', block: { id: 'd' } }, written: 'a o---x b' },
+  ])('$op.kind on `$source` keeps writer and reader agreed on start markers', ({ source, op, written, refused }) => {
+    const parsed = structured(`block\n${source}\n`), result = mutate(parsed, op)
+    if (refused) {
+      expect(result.ok ? 'accepted' : result.error.message).toMatch(refused)
       return
     }
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const text = serializeMermaid(result.value)
-    expect(text).toContain(written)
+    expect(text).toContain(written!)
     const edges = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.label])
     expect(edges(structured(text).body)).toEqual(edges(asBlock(result.value)!.body))
+    // Only source that wrote the marker before the link warns; writer output for a labelled link does not.
+    expect(verifyMermaid(text).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(/ [ox]-/.test(source))
+    const authored = parse(`block\n${source}\n`)
+    if (!authored.ok) throw Error('Block source must parse')
+    const preserved = mutatePreservingSource(authored.value, op)
+    expect(preserved.ok).toBe(true)
   })
   // `.->`, `.-` and `.-x` are no Block link to either reader, with or without
   // a marker in front, and a statement that does not parse reads no marker.

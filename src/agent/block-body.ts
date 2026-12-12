@@ -121,14 +121,12 @@ export function renderBlock(body: BlockBody): string {
     const end = edge.arrowTypeEnd === 'arrow_point' ? '>' : edge.arrowTypeEnd === 'arrow_circle' ? 'o' : edge.arrowTypeEnd === 'arrow_cross' ? 'x' : ''
     const base = edge.thickness === 'thick' ? '===' : edge.pattern === 'dotted' ? '-.-' : '---'
     const link = `${start}${base}${end}`
-    // The reader takes a leading `o` or `x` as a start marker only when no block has that name; a
-    // labelled link then carries the marker on its closing half, which both readers take as the start.
-    if (named?.has(start)) {
-      if (!edge.label) throw new Error(`Block edge ${edge.start} → ${edge.end} cannot start with \`${start}\`: this diagram has a block named \`${start}\`, so the marker would read back as that block`)
-      lines.push(`  ${id(edge.start!)} ${base.slice(0, 2)} ${quote(edge.label)} ${start}${base}${end} ${id(edge.end!)}`)
-      continue
-    }
-    lines.push(`  ${id(edge.start!)} ${edge.label ? `${start}${base.slice(0, 2)} ${quote(edge.label)} ${base}${end}` : link} ${id(edge.end!)}`)
+    // A labelled link carries its start marker on its closing half, which both readers take as the
+    // start. An unlabelled `o` or `x` start has no Mermaid spelling: only a link read from such source
+    // has one, and ours reads it back only while no block has that name.
+    if (edge.label) lines.push(`  ${id(edge.start!)} ${base.slice(0, 2)} ${quote(edge.label)} ${link} ${id(edge.end!)}`)
+    else if (named?.has(start)) throw new Error(`Block edge ${edge.start} → ${edge.end} cannot start with \`${start}\`: this diagram has a block named \`${start}\`, so the marker would read back as that block`)
+    else lines.push(`  ${id(edge.start!)} ${link} ${id(edge.end!)}`)
   }
   for (const def of body.classDefs) if (def.styles.length) lines.push(`  classDef ${def.id} ${def.styles.join(',')}`)
   for (const { node } of blockEntries(body)) {
@@ -228,6 +226,9 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
         find(op.from)
         find(op.to)
         for (const marker of [op.arrowStart, op.arrowEnd]) if (marker !== undefined && !BLOCK_EDGE_MARKERS.includes(marker)) throw new Error(`Block edge marker ${JSON.stringify(marker)} is not one of ${BLOCK_EDGE_MARKERS.join(', ')}`)
+        // Mermaid reads a leading `o` or `x` as a block of that name; only a labelled link's closing
+        // half carries a circle or cross start that Mermaid reads.
+        if ((op.arrowStart === 'arrow_circle' || op.arrowStart === 'arrow_cross') && !op.label) throw new Error(`Mermaid cannot write an unlabelled Block link that starts with ${op.arrowStart}; give the edge a label to make it writable`)
         if (op.label !== undefined) quote(op.label)
         let i = 1
         while (next.edges.some(e => e.id === `edge-${i}`)) i++
