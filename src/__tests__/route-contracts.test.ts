@@ -128,21 +128,30 @@ describe('outward exact endpoint approaches', () => {
     const cosine = (run[0]! * normal[0] + run[1]! * normal[1]) / Math.hypot(...run) / Math.hypot(...normal)
     return Math.acos(Math.min(1, cosine)) * 180 / Math.PI
   }
+  // Neighbouring arrowheads on the face stay at least one arrowhead apart
+  // across their runs: 5.75 stroke widths, 6px in the default look (1px
+  // stroke) and 15px in accessible-high-contrast (2.6px).
   it.each([
-    { shape: 'circle', node: '((Seat hub))', steps: 5 },
-    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4 },
-    { shape: 'stadium', node: '([Seat hub])', steps: 4 },
-  ])('seats the marked ends of a $shape looping through $steps steps within the arrival angle', ({ shape, node, steps }) => {
+    { shape: 'circle', node: '((Seat hub))', steps: 5, look: undefined, apart: 6 },
+    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4, look: undefined, apart: 6 },
+    { shape: 'stadium', node: '([Seat hub])', steps: 4, look: undefined, apart: 6 },
+    { shape: 'circle', node: '((Seat hub))', steps: 5, look: 'accessible-high-contrast', apart: 15 },
+    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4, look: 'accessible-high-contrast', apart: 15 },
+    { shape: 'stadium', node: '([Seat hub])', steps: 4, look: 'accessible-high-contrast', apart: 15 },
+  ])('seats the marked ends of a $shape looping through $steps steps within the arrival angle ($look)', ({ shape, node, steps, look, apart }) => {
     const loops = Array.from({ length: steps }, (_, i) => `B -->|go ${i}| T${i}[step ${i}]\nT${i} -->|back ${i}| B`).join('\n')
     const parsed = agentParse(`flowchart LR\nB${node}\nA[start] --> B\n${loops}`)
     if (!parsed.ok) throw new Error('parse failed')
     const moved = endpointRepairMoves.tooSteep
-    const layout = layoutMermaid(parsed.value)
+    const layout = layoutMermaid(parsed.value, look ? { style: [look] } : {})
     expect(endpointRepairMoves.tooSteep - moved).toBe(0)
     const hub = layout.nodes.find(candidate => candidate.id === 'B')!
-    const ends = layout.edges.filter(edge => edge.to === 'B').map(edge => outwardAngle(hub, shape, edge.path.at(-1)!, edge.path.at(-2)!))
+    const arrivals = layout.edges.filter(edge => edge.to === 'B')
+    const ends = arrivals.map(edge => outwardAngle(hub, shape, edge.path.at(-1)!, edge.path.at(-2)!))
     expect(ends).toHaveLength(steps + 1)
     for (const angle of ends) expect(angle).toBeLessThanOrEqual(40)
+    const west = arrivals.map(edge => edge.path.at(-1)!).filter(end => end[0]! < hub.x + hub.w / 2).map(end => end[1]!).sort((a, b) => a - b)
+    for (let i = 1; i < west.length; i++) expect(west[i]! - west[i - 1]!).toBeGreaterThanOrEqual(apart)
   })
   // mermaid#3739: Velero Controller, a circle with three arrivals and three
   // departures, takes a feedback edge back from each departure's target.
@@ -162,6 +171,27 @@ describe('outward exact endpoint approaches', () => {
       if (between(upright.a[0]!, level.a[0]!, level.b[0]!) && between(level.a[1]!, upright.a[1]!, upright.b[1]!)) crossings++
     }
     expect(crossings).toBe(1)
+  })
+  // Arrowheads on one curved face stay distinct, and no closer than ELK's
+  // spread of the face put them before the circle was sized: Velero
+  // Controller takes six arrivals on its west face, spread over its unsized
+  // diameter in seven steps (157px in the default look, 214px in
+  // accessible-high-contrast, 192px in publication-figure), so the three
+  // Backup CRs' arrowheads stay at least 22px, 30px and 27px apart. That is
+  // more than one arrowhead across (5.75 stroke widths: 6px, 15px and
+  // 8.4px), and the looks' paint certificate passes, as it did before.
+  it.each([
+    { look: undefined, apart: 22 },
+    { look: 'accessible-high-contrast', apart: 30 },
+    { look: 'publication-figure', apart: 27 },
+  ])('keeps arrowheads on a curved face a marker apart (mermaid#3739, $look)', ({ look, apart }) => {
+    const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8')
+    const parsed = agentParse(source)
+    if (!parsed.ok) throw new Error('parse failed')
+    const seats = layoutMermaid(parsed.value, look ? { style: [look] } : {}).edges.filter(edge => edge.to === 'B' && ['A', 'C', 'M'].includes(edge.from)).map(edge => edge.path.at(-1)![1]!).sort((a, b) => a - b)
+    expect(seats).toHaveLength(3)
+    expect(Math.min(seats[1]! - seats[0]!, seats[2]! - seats[1]!)).toBeGreaterThanOrEqual(apart)
+    expect(renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {}).receipt.layoutCertification?.status).toBe('passed')
   })
   // A seat the arrival rule gives an end keeps a last run long enough for
   // its whole marker (terminalHookLength): a thick arrowhead, or one in a

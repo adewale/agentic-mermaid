@@ -185,6 +185,7 @@ export function alignPortLanes(
   style: PortLaneStyle,
   terminals: TerminalAssignment = terminalAssignment(edges),
   reservedRoom: readonly Rectangle[] = [],
+  reservedPitch: ReadonlyMap<string, number> = new Map(),
 ): void {
   if (!withinPortLaneBudget(nodes, edges, groups)) return
   const { nodes: candidateNodes, edges: candidateEdges } = portLaneCandidate(nodes, edges)
@@ -219,11 +220,38 @@ export function alignPortLanes(
   // No later pass separates arrivals left on one arrowhead that cannot
   // stand for both; such a candidate is not published.
   if (misleadingSharedArrivals(candidateEdges) > misleadingSharedArrivals(edges)) return
+  // On a node whose ports were centred a pitch apart (curved-port-sizing),
+  // a slide may not draw two marked ends closer than that pitch: their
+  // arrowheads would crowd or touch (mermaid#3739's Backup CR-3, slid to
+  // 5px under CR-1 on Velero Controller in a thick look).
+  const slid = new Set<number>()
+  candidateEdges.forEach((edge, index) => { if (routeChanged(edge, edges[index]!)) slid.add(index) })
+  if (slid.size > 0 && closerThanPitch(edges, candidateEdges, slid, reservedPitch)) return
   // Room layout reserved beside a node (a state note's seat) stays free: a
   // slide may not move another node into it.
   const enters = (node: PositionedNode, room: Rectangle): boolean => node.x < room.right && node.x + node.width > room.x && node.y < room.bottom && node.y + node.height > room.y
   if (reservedRoom.some(room => candidateNodes.some((node, index) => enters(node, room) && !enters(nodes[index]!, room)))) return
   publishPortLaneCandidate(nodes, edges, candidateNodes, candidateEdges)
+}
+
+/** Whether two marked ends on a node with a reserved pitch, one of them on
+ * a route in `involved`, are closer in `after` than in `before` and closer
+ * than that pitch. */
+function closerThanPitch(before: readonly PositionedEdge[], after: readonly PositionedEdge[], involved: ReadonlySet<number>, pitch: ReadonlyMap<string, number>): boolean {
+  if (pitch.size === 0) return false
+  const ends = (edges: readonly PositionedEdge[]) => edges.flatMap((edge, index) => edge.style === 'invisible' || edge.source === edge.target || edge.points.length < 2 ? [] : [
+    ...edge.hasArrowStart && pitch.has(edge.source) ? [{ node: edge.source, index, at: edge.points[0]! }] : [],
+    ...edge.hasArrowEnd && pitch.has(edge.target) ? [{ node: edge.target, index, at: edge.points.at(-1)! }] : [],
+  ])
+  const was = ends(before), now = ends(after)
+  if (was.length !== now.length) return false
+  for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+    const a = now[i]!, b = now[j]!
+    if (a.node !== b.node || a.index === b.index || !involved.has(a.index) && !involved.has(b.index)) continue
+    const gap = Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y)
+    if (gap < pitch.get(a.node)! - 0.5 && gap < Math.hypot(was[i]!.at.x - was[j]!.at.x, was[i]!.at.y - was[j]!.at.y) - 0.5) return true
+  }
+  return false
 }
 
 export function alignPortLaneCandidate(

@@ -4,9 +4,13 @@
 // must meet the outline within the arrival angle, so it lies in the face's
 // band (curved-face-band). ELK spreads a face's ports evenly over it, where
 // the outer ones of many meet a curve too steeply. A face whose spread
-// leaves a marked end outside its band has its ports centred instead,
-// ELK_PORT_SPACING apart, and the node grows (keeping its proportions) until
-// the band holds them. ELK still chooses each port's face and order, and a
+// leaves a marked end outside its band has its ports centred instead, a
+// pitch apart, and the node grows (keeping its proportions) until the band
+// holds them. The pitch is the room ELK's spread gave each end on the unsized
+// face, and never less than ELK_PORT_SPACING or the breadth of the markers
+// the look draws: neighbouring arrowheads stay as far apart as they were and
+// their paint (which certification checks) never meets. Later passes keep
+// that pitch (port-lanes). ELK still chooses each port's face and order, and a
 // face whose spread already fits keeps it: a feedback arrival then finds a
 // seat between the spread ends (mermaid#3739's Velero Controller).
 
@@ -16,6 +20,8 @@ import { resolveLabelContent } from '../shared/display-text.ts'
 import { estimateNodeSize } from './graph-measurement.ts'
 import { curvedFaceBand } from './curved-face-band.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
+import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 
 /** ELK's port spacing (layout-engine's ELK_PORT_SPACING). */
 const PORT_SPACING = 10
@@ -24,11 +30,23 @@ const PORT_SPACING = 10
  * a face), so a spread end is taken to fit only this far inside the band. */
 const SPREAD_MARGIN = PORT_SPACING / 2
 
-export type CurvedPortSize = { width: number; height: number; centreFaces: ReadonlyArray<'N' | 'E' | 'S' | 'W'> }
+export type CurvedPortSize = { width: number; height: number; centreFaces: ReadonlyArray<'N' | 'E' | 'S' | 'W'>; portSpacing: number }
 
 export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle): Map<string, CurvedPortSize> {
   const sizes = new Map<string, CurvedPortSize>()
   const visible = graph.edges.filter(edge => edge.style !== 'invisible' && edge.source !== edge.target)
+  // The breadth across its run of the marker an end draws, as painted on a
+  // straight level run (0 for an unmarked end).
+  const breadth = (edge: MermaidGraph['edges'][number], start: boolean): number => {
+    if (!(start ? edge.hasArrowStart : edge.hasArrowEnd)) return 0
+    const painted = { ...edge, curve: undefined, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], inlineStyle: resolveEdgeInlineStyle(graph.edges.indexOf(edge), graph) }
+    const bounds = graphEdgeMarkerPaintRegions(painted, { ...style, edgeBendRadius: 0 }).find(region => region.position === (start ? 'start' : 'end'))?.bounds
+    return bounds && Number.isFinite(bounds.bottom - bounds.y) ? bounds.bottom - bounds.y : 0
+  }
+  // Neighbouring ends on a face sit a pitch apart: ELK's spacing, or a
+  // marker's breadth and a pixel where markers are wider.
+  const pitchOf = (ends: readonly MermaidGraph['edges'][number][], start: boolean): number =>
+    Math.max(PORT_SPACING, ...ends.map(edge => breadth(edge, start) + 1))
   // ELK enters every arrival (a feedback one too) on the face the flow
   // enters by and leaves every departure by the face it leaves by.
   const [entry, exit] = ({ LR: ['W', 'E'], RL: ['E', 'W'], TB: ['N', 'S'], TD: ['N', 'S'], BT: ['S', 'N'] } as const)[graph.direction] ?? ['N', 'S']
@@ -42,8 +60,8 @@ export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle)
     if (grouped.has(id)) continue
     const arrivals = visible.filter(edge => edge.target === id), departures = visible.filter(edge => edge.source === id)
     const faces = [
-      { side: entry, ports: arrivals.length, marked: arrivals.some(edge => edge.hasArrowEnd) },
-      { side: exit, ports: departures.length, marked: departures.some(edge => edge.hasArrowStart) },
+      { side: entry, ports: arrivals.length, marked: arrivals.some(edge => edge.hasArrowEnd), pitch: pitchOf(arrivals, false) },
+      { side: exit, ports: departures.length, marked: departures.some(edge => edge.hasArrowStart), pitch: pitchOf(departures, true) },
     ].filter(face => face.marked && face.ports >= 2)
     if (faces.length === 0) continue
     const base = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, node.imageFrame, node.semanticShape)
@@ -59,7 +77,9 @@ export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle)
       const length = side === 'N' || side === 'S' ? base.width * scale : base.height * scale
       return band[0] + SPREAD_MARGIN <= length / (ports + 1) && band[1] - SPREAD_MARGIN >= length * ports / (ports + 1)
     }
-    const centred = faces.filter(face => !spreadFits(1, face.side, face.ports))
+    // Centred ends keep at least the room ELK's spread gave them, so no two
+    // arrowheads are drawn closer than they were.
+    const centred = faces.filter(face => !spreadFits(1, face.side, face.ports)).map(face => ({ ...face, pitch: Math.max(face.pitch, (face.side === 'N' || face.side === 'S' ? base.width : base.height) / (face.ports + 1)) }))
     if (centred.length === 0) continue
     // A cylinder's flanks are straight: only its caps make an angle claim.
     if (kind === 'cylinder' && (entry === 'W' || entry === 'E')) continue
@@ -67,13 +87,13 @@ export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle)
     // stop circle) gains no band as the box grows: its size is its meaning.
     const span = (scale: number) => Math.min(...centred.map(({ side }) => { const band = curvedFaceBand(at(scale), side); return band ? band[1] - band[0] : Infinity }))
     if (!(span(2) > 1.5 * span(1))) continue
-    const holds = (scale: number) => centred.every(({ side, ports }) => {
+    const holds = (scale: number) => centred.every(({ side, ports, pitch }) => {
       const band = curvedFaceBand(at(scale), side)
-      return !band || band[1] - band[0] >= (ports - 1) * PORT_SPACING + 1
+      return !band || band[1] - band[0] >= (ports - 1) * pitch + 1
     })
     let scale = 1
     while (!holds(scale) && scale < 8) scale += 0.05
-    sizes.set(id, { width: base.width * scale, height: base.height * scale, centreFaces: centred.map(face => face.side) })
+    sizes.set(id, { width: base.width * scale, height: base.height * scale, centreFaces: centred.map(face => face.side), portSpacing: Math.max(...centred.map(face => face.pitch)) })
   }
   return sizes
 }

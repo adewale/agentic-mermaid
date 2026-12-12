@@ -84,7 +84,8 @@ export { alignLayerNodes, orthogonalizeEdgePoints } from './layout/passes/index.
 interface LayoutEngineOptions extends RenderOptions {
   /** @internal Family-owned geometry for placement; labels do not size these
    * marks. `centrePorts` centres the node's ports on each face,
-   * ELK_PORT_SPACING apart; `centreFaces` centres them on those faces only. */
+   * ELK_PORT_SPACING apart; `centreFaces` centres them on those faces only,
+   * `portSpacing` apart where that is wider. */
   nodeSizes?: ReadonlyMap<string, PlacementSize>
   /** @internal Preserve direct child order in compound nodes for projected families. */
   preserveSubgraphChildOrder?: boolean
@@ -115,7 +116,7 @@ interface LayoutEngineOptions extends RenderOptions {
 }
 
 type MarkerPortDemand = { count: number; span: number }
-type PlacementSize = { width: number; height: number; centrePorts?: boolean; centreFaces?: ReadonlyArray<'N' | 'E' | 'S' | 'W'> }
+type PlacementSize = { width: number; height: number; centrePorts?: boolean; centreFaces?: ReadonlyArray<'N' | 'E' | 'S' | 'W'>; portSpacing?: number }
 const ELK_FACE = { N: 'north', E: 'east', S: 'south', W: 'west' } as const
 type ElkConversionOptions = Required<Pick<RenderOptions, 'font' | 'padding' | 'nodeSpacing' | 'layerSpacing'>> &
   Pick<LayoutEngineOptions, 'preserveSubgraphChildOrder' | 'separateHierarchy' | 'disableCorankFanIn' | 'layoutHints' | 'nodeSizes' | 'preferModelOrder' | 'layoutCost'> & { stateVisual?: ResolvedStateVisualConfig; markerPortExtents?: ReadonlyMap<string, MarkerPortDemand> }
@@ -926,6 +927,25 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
   }
 }
 
+/** The pitch a family reserved between the ports it centres on a node's
+ * faces (nodeSizes' centrePorts or centreFaces): the node's own port spacing,
+ * else ELK_PORT_SPACING. Later passes keep its ends at least that far apart. */
+function reservedPortPitches(elk: ElkNode): Map<string, number> {
+  const pitches = new Map<string, number>()
+  const visit = (node: ElkNode): void => {
+    for (const child of node.children ?? []) {
+      const options = (child as { layoutOptions?: Record<string, string> }).layoutOptions ?? {}
+      if (Object.entries(options).some(([key, value]) => key.startsWith('elk.portAlignment.') && value === 'CENTER')) {
+        const spacing = Number((child as { individualSpacings?: Record<string, string> }).individualSpacings?.['elk.spacing.portPort'])
+        pitches.set(child.id, Number.isFinite(spacing) ? spacing : ELK_PORT_SPACING)
+      }
+      visit(child)
+    }
+  }
+  visit(elk)
+  return pitches
+}
+
 /** The gap ELK leaves between neighbouring ports on one face: ELK's default
  * port spacing, which this engine does not override. */
 export const ELK_PORT_SPACING = 10
@@ -956,6 +976,7 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
   // One that centres them on some faces only (centreFaces) leaves ELK to
   // choose each port's face and order, and centres the ports on those faces.
   if (placementSize?.centreFaces) elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), ...Object.fromEntries(placementSize.centreFaces.map(face => [`elk.portAlignment.${ELK_FACE[face]}`, 'CENTER'])) }
+  if (placementSize?.portSpacing !== undefined && placementSize.portSpacing > ELK_PORT_SPACING) (elkNode as unknown as Record<string, unknown>).individualSpacings = { 'elk.spacing.portPort': String(placementSize.portSpacing) }
   const ports = hints.byNode.get(id)
   if (ports && ports.length > 0) {
     const constraint = ports.some(p => p.constraint === 'FIXED_ORDER') ? 'FIXED_ORDER' : 'FIXED_SIDE'
@@ -1466,7 +1487,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     id: 'alignPortLanes', doc: 'slide one endpoint node so a floating-straight edge becomes port-exact (Ruegg GD15)',
     after: ['equalizePeerNodeDimensions'], mutates: ['positions', 'edges'],
     mayChangeMetrics: { straight: 'improve-only', portRate: 'improve-only', bends: 'improve-only' },
-    run: c => { alignPortLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.style, c.terminals, stateNoteRoom(c.nodes, c.groups, c.graph, c.style, c.stateNoteMargin)) },
+    run: c => { alignPortLanes(c.nodes, c.edges, c.groups, c.graph.direction, c.style, c.terminals, stateNoteRoom(c.nodes, c.groups, c.graph, c.style, c.stateNoteMargin), reservedPortPitches(c.elkResult)) },
   },
   {
     id: 'centerPeerBarycenters', proposal: true, doc: 'center peer fan-in/fan-out trunks over their peer barycenters (#57/#61)',
