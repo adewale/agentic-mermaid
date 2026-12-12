@@ -62,6 +62,7 @@ import { parseErBody, renderEr, verifyErBody } from './er-body.ts'
 import type { ExtractedLabel, FamilyOperations } from './families.ts'
 import { extractLabelsGeneric } from './family-labels.ts'
 import { buildFlowchartSourceMap, type FlowchartBody, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
+import { erExistingTargets, erPrematureStatements } from './er-existing-targets.ts'
 import { containsFlowchartOpaqueSyntax, flowchartExistingTargets, flowchartPrematureStatements } from './flowchart-unsupported.ts'
 import { ganttAxisFormatWrittenAsConfig, parseGanttBody, renderGantt, verifyGantt } from './gantt-body.ts'
 import { parseGitGraphBody, renderGitGraphBody, verifyGitGraph } from './gitgraph-body.ts'
@@ -837,6 +838,7 @@ export const ER_SOURCE_HOOKS = {
   // removed the duplicate per-body branch in verify.ts).
   verify: (body, opts) => (body.kind === 'er' ? verifyErBody(body, opts) : []),
   buildSourceMap: buildErSourceMap,
+  existingTargets: { targets: erExistingTargets, premature: erPrematureStatements },
   .../* @__PURE__ */ structuredFamilyHooks('er', {
     // Source normalization moves a statement written on the header line
     // (`erDiagram subgraph X`, repo #103) onto a line of its own

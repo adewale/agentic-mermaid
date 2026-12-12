@@ -13,6 +13,7 @@ import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { maskAccessibilityDirectivesForSourceMap } from '../family-detection.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
 import { blockEntries, parseBlockBody, renderBlock, verifyBlock } from './block-body.ts'
+import { blockExistingTargets, blockPrematureStatements } from './block-existing-targets.ts'
 import type { ExtractedLabel, FamilyOperations, FamilySourceMapContext } from './families.ts'
 import { parseIshikawaBody, renderIshikawa, verifyIshikawa } from './ishikawa-body.ts'
 import { parseKanbanBody, renderKanban, verifyKanban } from './kanban-body.ts'
@@ -463,7 +464,9 @@ export const REQUIREMENT_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('require
 export const REQUIREMENT_SOURCE_HOOKS = REQUIREMENT_SOURCE_ADAPTER.operations
 
 export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines.slice(1), accessibility), renderBlock, verifyBlock, undefined, true)
-export const BLOCK_SOURCE_HOOKS = BLOCK_SOURCE_ADAPTER.operations
+// Mermaid builds blocks in statement order; a source-preserving edit keeps
+// each `style` and `class` below the block it names.
+export const BLOCK_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...BLOCK_SOURCE_ADAPTER.operations, existingTargets: { targets: blockExistingTargets, premature: blockPrematureStatements } }
 
 export const TREEMAP_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('treemap', lines => parseTreemapBody(lines.slice(1)), renderTreemap, verifyTreemap, undefined, true)
 export const TREEMAP_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...TREEMAP_SOURCE_ADAPTER.operations, renderSource: () => 'serialized' }

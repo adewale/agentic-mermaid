@@ -430,6 +430,21 @@ const STYLE_CLASS_BEFORE_DEF = `classDiagram
   cssClass "B" hot
 `
 
+// A classDef above the block or entity a new `style` or `class` names:
+// Mermaid builds Blocks and ER entities in statement order, failing a Block
+// `style` above its block and dropping the others, so the new line goes after
+// the block or entity it names, not beside the classDef.
+const BLOCK_CLASSDEF_ABOVE = `block
+  classDef k stroke:#222
+  h:3
+  columns 3
+  g{"d"}
+`
+const ER_CLASSDEF_ABOVE = `erDiagram
+  classDef k fill:#f00
+  A ||--o{ B : x
+`
+
 const CLASSDEF_ABOVE_RELATION = `classDiagram
   classDef hot fill:#f96
   A <|-- B
@@ -586,6 +601,9 @@ const CASES: Case[] = [
   { name: 'class set_css_class moves the classDef above the class verbatim after the new cssClass', source: CLASSDEF_ABOVE_CLASS, op: { kind: 'set_css_class', class: 'B', className: 'hot' }, touched: ['  classDef hot fill:#f96'], reference: [['  classDef hot fill:#f96\n', ''], ['  B --> C\n', '  B --> C\n  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
   { name: 'class set_css_class is written after its class and before the classDef it uses', source: CLASSDEFS_AROUND_CLASS, op: { kind: 'set_css_class', class: 'B', className: 'hot' }, reference: [['  class B\n', '  class B\n  cssClass "B" hot\n']] },
   { name: 'class define_class is written after the cssClass that gives a class its style class', source: STYLE_CLASS_BEFORE_DEF, op: { kind: 'define_class', name: 'hot', style: 'fill:#f96' }, reference: [['  cssClass "B" hot\n', '  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
+  { name: 'block set_node_style beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_style', id: 'g', style: 'stroke:#00f' }, reference: [['  g{"d"}\n', '  g{"d"}\n  style g stroke:#00f\n']] },
+  { name: 'block set_node_class beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_class', id: 'g', className: 'k' }, reference: [['  g{"d"}\n', '  g{"d"}\n  class g k\n']] },
+  { name: 'er set_entity_style beside a classDef above the entity is written after its first mention', source: ER_CLASSDEF_ABOVE, op: { kind: 'set_entity_style', entity: 'A', style: 'fill:#0f0' }, reference: [['  A ||--o{ B : x\n', '  A ||--o{ B : x\n  style A fill:#0f0;\n']] },
   { name: 'class set_class_style beside a classDef above the class is written after the class\'s first mention', source: CLASSDEF_ABOVE_RELATION, op: { kind: 'set_class_style', class: 'B', style: 'fill:#0f0' }, reference: [['  A <|-- B\n', '  A <|-- B\n  style B fill:#0f0\n']] },
   { name: 'class set_class_style beside a style above the classDef of the class\'s style class is written after the classDef', source: STYLE_ABOVE_CLASSDEF, op: { kind: 'set_class_style', class: 'B', style: 'fill:#000' }, reference: [['  classDef hot fill:#f96\n', '  classDef hot fill:#f96\n  style B fill:#000\n']] },
   { name: 'class set_class_style adding the property a later classDef sets moves the style after it', source: STROKE_ABOVE_CLASSDEF, op: { kind: 'set_class_style', class: 'B', style: 'fill:#000,stroke:#333' }, touched: ['  style B stroke:#333'], reference: [['  style B stroke:#333\n', ''], ['  classDef hot fill:#f96\n', '  classDef hot fill:#f96\n  style B fill:#000,stroke:#333\n']] },
