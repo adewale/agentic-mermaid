@@ -6,6 +6,7 @@ import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
 import type { Point2D } from '../shared/transformed-bounds.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
+import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -215,7 +216,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   const documentFont = header.colors?.font
   const primitives: ScenePaintGeometry[] = []
   const coverage = { measured: 0, unmeasured: 0, nonPainting: 0, preparedText: 0, fallbackText: 0 }
-  const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): void => {
+  const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): ScenePaintGeometry => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
     const hidden = groupOpacity === 0 || nonPainting(node)
@@ -285,6 +286,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
         else coverage.fallbackText++
       }
     })
+    return primitive
   }
   return {
     leaf,
@@ -292,8 +294,27 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   }
 }
 
-function inspectScene(scene: SceneDoc, retainText?: TextDetails): ScenePaintGeometryInspection {
+const sketchInk = new WeakMap<ScenePaintGeometry, NonNullable<SketchPaintLeaf['ink']>>()
+/** Sketched line ink: `stroke` along its geometry, or `filled` over the
+ * region its geometry encloses (a freehand ribbon). */
+export function scenePrimitiveSketchInk(primitive: ScenePaintGeometry): SketchPaintLeaf['ink'] {
+  return sketchInk.get(primitive)
+}
+
+/** Inspect what a sketch backend painted: each Scene leaf it drew
+ * differently is replaced, in place and with the leaf's own ancestry, by the
+ * marks its evidence reports, and its backdrop lines lie under every part. */
+export function inspectSketchedScenePaintGeometry(scene: SceneDoc, evidence: SketchPaintEvidence): ScenePaintGeometryInspection {
+  return inspectScene(scene, undefined, evidence)
+}
+
+function inspectScene(scene: SceneDoc, retainText?: TextDetails, evidence?: SketchPaintEvidence): ScenePaintGeometryInspection {
   const recorder = createPaintRecorder(scene, retainText)
+  const record = (leaf: SketchPaintLeaf, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, untransformed: boolean): void => {
+    const primitive = recorder.leaf(leaf.node, key, parent, ancestors, conditional, groupOpacity, undefined, untransformed)
+    if (leaf.ink) sketchInk.set(primitive, leaf.ink)
+  }
+  evidence?.backdrop.forEach((leaf, index) => record(leaf, `backdrop.${index}`, IDENTITY_MATRIX, Object.freeze([]), false, 1, true))
   const walk = (nodes: readonly SceneNode[], prefix: string, parent: AffineMatrix, ancestors: readonly SceneOwner[], conditional = false, groupOpacity = 1, untransformed = true): void => {
     nodes.forEach((node, index) => {
       const key = `${prefix}.${index}`
@@ -301,7 +322,11 @@ function inspectScene(scene: SceneDoc, retainText?: TextDetails): ScenePaintGeom
         const emitted = assertInertGroup(node)
         const own = node.identity ?? { id: node.id, role: node.role }
         walk(node.children.map(child => child.node), key, composeMatrices(parent, transformMatrix(node.transform)), Object.freeze([...ancestors, ownerSnapshot(own)]), conditional || node.visibility === 'conditional' || emitted.style || node.paint?.fill !== undefined, multiplySceneOpacity(groupOpacity, sceneGroupOpacity(node.paint?.opacity)), untransformed && !node.transform)
-      } else recorder.leaf(node, key, parent, ancestors, conditional, groupOpacity, undefined, untransformed)
+      } else {
+        const sketched = evidence?.leaves.get(key)
+        if (sketched) sketched.forEach((leaf, index) => record(leaf, `${key}.sketch.${index}`, parent, ancestors, conditional, groupOpacity, untransformed))
+        else recorder.leaf(node, key, parent, ancestors, conditional, groupOpacity, undefined, untransformed)
+      }
     })
   }
   walk(scene.parts, 'scene', IDENTITY_MATRIX, Object.freeze([]))

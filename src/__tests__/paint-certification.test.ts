@@ -13,7 +13,7 @@ import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../i
 import { lowerPositionedFamilyScene, renderedSvgDigest } from '../graphical-render.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
-import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry } from '../scene/inspection.ts'
+import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry, inspectSketchedScenePaintGeometry } from '../scene/inspection.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
@@ -2262,4 +2262,40 @@ test.each(['exact', 'rounded'].flatMap(pose => ['known', 'known-vars', 'known-tr
     if (status === 'unverified') expect(proof.issues.some(issue => issue.code === 'POTENTIAL_OCCLUSION' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
     else expect(proof.issues).toEqual([])
   }
+})
+
+// A sketch backend replaces a crisp leaf with the ink it actually draws. The
+// text "Read" at (20, 30) sits inside the ring below and under the bar.
+const sketchedCertificate = (d: string, ink: 'stroke' | 'filled', options: { readonly halo?: boolean; readonly gaps?: readonly { readonly id: string; readonly message: string }[] } = {}) => {
+  const crisp = marks.shape({ id: 'outline', role: 'node', geometry: { kind: 'rect', x: 12, y: 12, width: 50, height: 30 }, paint: { fill: 'none', stroke: '#111', strokeWidth: '2' } })
+  const text = marks.text({ ...label(), owner: { id: 'outline', role: 'node' }, ...(options.halo ? { paint: { fill: '#111', stroke: '#fff', strokeWidth: '3', paintOrder: 'stroke' } } : {}) })
+  const doc = scene([crisp, text])
+  const drawn = marks.shape({ id: 'outline', role: 'node', geometry: { kind: 'path', d }, paint: ink === 'filled' ? { fill: '#111', stroke: 'none' } : { fill: 'none', stroke: '#111', strokeWidth: '2' } })
+  const evidence = { leaves: new Map([['scene.0', [{ node: drawn, ink }]]]), backdrop: [], unproved: options.gaps ?? [] }
+  return certifyDirectPaint(doc, inspectSketchedScenePaintGeometry(doc, evidence), undefined, { outputGaps: evidence.unproved, fixedViewport: true })
+}
+const RING = 'M 12 12 L 62 12 L 62 42 L 12 42 Z'
+test.each([
+  ['a jittered outline around its own label', RING, 'stroke', {}, 'passed', []],
+  ['sketched ink through its own unhaloed label', 'M 12 26 L 62 26', 'stroke', {}, 'unverified', ['POTENTIAL_OCCLUSION']],
+  ['sketched ink under a haloed label', 'M 12 26 L 62 26', 'stroke', { halo: true }, 'passed', []],
+  ['a ribbon whose region covers the label', RING, 'filled', {}, 'unverified', ['POTENTIAL_OCCLUSION']],
+  ['a drawing the evidence does not describe', RING, 'stroke', { gaps: [{ id: 'edge', message: 'Inline connector label paint is not described' }] }, 'unverified', ['OUTPUT_SCOPE']],
+] as const)('sketch paint evidence: %s', (_name, d, ink, options, status, codes) => {
+  const proof = sketchedCertificate(d, ink, options)
+  expect(proof.status).toBe(status)
+  expect([...new Set(proof.issues.map(issue => issue.code))]).toEqual([...codes])
+})
+
+test('a fixed canvas leaves sketched paint past its edge unverified instead of repairing the viewport', () => {
+  const doc = scene([surface()])
+  const evidence = { leaves: new Map([['scene.0', [{ node: marks.shape({ id: 'cover', role: 'node', geometry: { kind: 'path', d: 'M 10 10 L 130 10' }, paint: { fill: 'none', stroke: '#111', strokeWidth: '2' } }), ink: 'stroke' as const }]]]), backdrop: [], unproved: [] }
+  const inspection = inspectSketchedScenePaintGeometry(doc, evidence)
+  expect(certifyDirectPaint(doc, inspection, undefined, { fixedViewport: true })).toMatchObject({ status: 'unverified', repairs: [], viewport: { width: 100, height: 80 }, issues: [expect.objectContaining({ code: 'UNMEASURED_PAINT' })] })
+  expect(certifyDirectPaint(doc, inspection)).toMatchObject({ status: 'passed', repairs: ['expand-viewport'] })
+})
+
+test.each(['hand-drawn', 'freehand', 'watercolor', 'chalkboard'])('a %s render is certified from the ink it draws', look => {
+  const proof = renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] }).receipt.layoutCertification!
+  expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })

@@ -13,10 +13,13 @@ import { sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
 import { certifyDirectPaint, certifyScenePaint, type PaintLayoutCertification } from './paint-certification.ts'
+import { inspectSketchedScenePaintGeometry } from './inspection.ts'
+import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
+import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
 import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } from '../experimental/position-cache.ts'
 
-interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification }
+interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'>
 interface PositionedDirect { drawing: RenderableDirectDrawing; producer: DrawingProducer; evidence?: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
@@ -150,6 +153,30 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'scene')
   if (entry.certification) return entry.certification
   const plan = resolvedRenderExecutionPlanOf(request)
+  // A sketch is certified from what it painted, which it reports as it draws.
+  const sketch = !request.appearance.colors.shadow ? retainedSketchRender(request, layout) : undefined
+  if (sketch) return entry.certification = withGeometryCertification(certifyDirectPaint(scene, inspectSketchedScenePaintGeometry(scene, sketch.evidence), retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), layout)
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
   return entry.certification = withGeometryCertification(certifyScenePaint(scene, retainedFamilyProjection(layout), { outputSupported: supported }), layout)
+}
+
+/** The context a Scene render hands its backend. */
+export function sceneBackendContext(request: ResolvedRenderRequest): StyleBackendContext {
+  return {
+    seed: (request.renderOptions as { seed?: number }).seed ?? 0,
+    ...(request.appearance.styled ? { style: request.appearance.style } : {}),
+  }
+}
+
+/** A built-in sketch backend's drawing of the retained Scene with the paint
+ * evidence it reports, drawn once per request and layout and shared by the
+ * certificate and the output. Undefined for every other backend, so crisp
+ * renders never sketch. */
+export function retainedSketchRender(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SketchRender | undefined {
+  const plan = resolvedRenderExecutionPlanOf(request)
+  const renderer = plan.mode === 'scene' ? sketchEvidenceRendererOf(plan.backend?.backend) : undefined
+  if (!renderer) return undefined
+  const scene = retainedPositionedScene(request, layout)
+  const entry = retained.get(layout)!.get(request)!
+  return entry.sketch ??= renderer(scene, sceneBackendContext(request))
 }

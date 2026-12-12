@@ -5,7 +5,7 @@ import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bound
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
-import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
+import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
@@ -72,6 +72,7 @@ export const MAX_OCCLUSION_PAIRS = 100_000
 const MAX_ISSUES = 64
 const CLIPPED_RETAINED_PAINT = 'Final viewport does not contain retained paint'
 const CLIPPED_MARKER_PAINT = 'Final viewport does not contain serialized marker paint'
+const FIXED_VIEWPORT_PAINT = 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified'
 const TOLERANCE = 0.5
 /** Floating-point noise in layout arithmetic (a legend top at -3.6e-15); ink
  * within it of the canvas edge is on the canvas, not past it. */
@@ -1879,7 +1880,13 @@ export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLay
 export type DirectPaintHeader = Pick<SceneDoc, 'family' | 'width' | 'height' | 'colors'>
 
 /** Certify a direct drawing's flat paint evidence without constructing a Scene. */
-export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
+/** `outputSupported: false` says the inspected paint is not what the output
+ * draws. `outputGaps` names drawing the inspected paint does not describe;
+ * each leaves the proof unverified. `fixedViewport` says the output keeps its
+ * canvas (a sketch backend does not repair it): paint measured past the
+ * canvas is then unverified, as its bounds may overstate the ink, instead of
+ * repaired. */
+export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean; outputGaps?: readonly { readonly id: string; readonly message: string }[]; fixedViewport?: boolean } = {}): PaintLayoutCertification {
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
@@ -1906,9 +1913,10 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   }
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
+  for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
   x0 = Math.min(0, x0 + ARITHMETIC_NOISE); y0 = Math.min(0, y0 + ARITHMETIC_NOISE)
   x1 = Math.max(scene.width, x1 - ARITHMETIC_NOISE); y1 = Math.max(scene.height, y1 - ARITHMETIC_NOISE)
-  const repaired = x0 < 0 || y0 < 0 || x1 > scene.width || y1 > scene.height
+  const repaired = !options.fixedViewport && (x0 < 0 || y0 < 0 || x1 > scene.width || y1 > scene.height)
   // Outward rounding adds a bounded safety margin without moving semantic
   // geometry, chart coordinates, routes, dates or authored memberships.
   const expanded = { x: Math.floor(x0), y: Math.floor(y0), width: Math.ceil(x1) - Math.floor(x0), height: Math.ceil(y1) - Math.floor(y0) }
@@ -2063,8 +2071,11 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     // shafts paint above those cards. Missing endpoint ownership leaves an
     // intersection unverified; chrome rails retain their separate semantics.
     if (node?.kind !== 'connector' || !['edge', 'relationship'].includes(primitive.role) || node.lineStyle === 'invisible' || primitive.visibility === 'conditional' || primitive.coverage !== 'measured') continue
+    // A freehand ribbon fills the outline its route traces: nothing proves its
+    // region apart from a card, so every card its outline meets stays open.
+    const filled = scenePrimitiveSketchInk(primitive) === 'filled'
     const width = Number.parseFloat(String(node.stroke.width)), opacity = Number(node.stroke.opacity ?? 1)
-    if (width === 0 || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
+    if (width === 0 && !filled || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
     if (!strokeAlpha.has(node.stroke.color)) {
       const value = resolveInlineColorAttribute(node.stroke.color, scene.colors)
       strokeAlpha.set(node.stroke.color, value ? tryParseCssColor(value)?.[3] : undefined)
@@ -2073,7 +2084,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     if (alpha === 0) continue
     // Known stroke geometry and paint can prove the shaft apart from a card;
     // proving a crossing also needs solid ink and owned endpoints.
-    const knownStroke = options.outputSupported !== false && !scene.family.startsWith('family:') && alpha !== undefined && alpha > 0 && width > 0 && opacity > 0
+    const knownStroke = !filled && options.outputSupported !== false && !scene.family.startsWith('family:') && alpha !== undefined && alpha > 0 && width > 0 && opacity > 0
     const semanticInk = knownStroke && !!node.endpoints?.from && !!node.endpoints.to
     const exactInk = semanticInk && !node.stroke.dash
     const matrix = scenePrimitiveMatrix(primitive)!
@@ -2178,44 +2189,79 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   }
   const ownedBy = (text: ScenePaintPrimitive, line: ScenePaintPrimitive): boolean =>
     [text.owner, ...text.ancestors].some(owner => owner.id === line.owner.id && owner.role === line.owner.role)
-  for (const primitive of connectors) {
+  // Line ink is every connector's stroke and every path a sketch draws as
+  // line ink (an outline, a hachure line, a ribbon, a backdrop rule).
+  const lineInk = connectors.concat(inspection.primitives.filter(primitive => primitive.kind === 'shape' && scenePrimitiveSketchInk(primitive) !== undefined))
+  for (const primitive of lineInk) {
     if (exhausted) break
     const node = paintPrimitiveSource(primitive)
-    if (node?.kind !== 'connector' || node.lineStyle === 'invisible' || primitive.visibility === 'conditional' || primitive.coverage !== 'measured' || !primitive.bounds) continue
-    const width = Number.parseFloat(String(node.stroke.width)), opacity = Number(node.stroke.opacity ?? 1)
-    if (width === 0 || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
-    const color = resolveInlineColorAttribute(node.stroke.color, scene.colors)
-    if (color && tryParseCssColor(color)?.[3] === 0) continue
+    const sketched = scenePrimitiveSketchInk(primitive)
+    if (primitive.visibility === 'conditional' || primitive.coverage !== 'measured' || !primitive.bounds) continue
     const matrix = scenePrimitiveMatrix(primitive)!
-    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
-    const geometry = node.route.geometry
-    const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
-    const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
-    const apart = (band: Rectangle): boolean => {
-      if (extent === undefined || !Number.isFinite(width) || !matrix.every(Number.isFinite)) return false
-      if (points && reach) {
-        for (let i = 1; i < points.length; i++) {
-          const line = [transformPoint(points[i - 1]!, matrix), transformPoint(points[i]!, matrix)] as const
-          if (!separatedStraightStroke(line, band, node.stroke, width, [reach[i - 1]!, reach[i]!], matrix, work)) return false
-        }
-        return true
-      }
-      if (geometry.kind !== 'path') return false
+    // A segment's ink box: its bounds widened by the stroke, in world space.
+    const segmentInk = (bounds: Rectangle, extent: number, nonScaling: boolean): Rectangle | undefined => {
+      const transform: SceneTransform = { kind: 'matrix', a: matrix[0]!, b: matrix[1]!, c: matrix[2]!, d: matrix[3]!, e: matrix[4]!, f: matrix[5]! }
+      if (!nonScaling) return transformedBounds(expandSceneBounds(bounds, extent), transform)
+      const world = transformedBounds(bounds, transform)
+      return world && expandSceneBounds(world, extent)
+    }
+    const pathSegmentsApart = (d: string, extent: number, nonScaling: boolean, band: Rectangle): boolean => {
       let clear = true
-      const ok = visitTypedPathSegments(geometry.d, part => {
+      const ok = visitTypedPathSegments(d, part => {
         if (!work()) return false
-        const ink = transformedBounds(expandSceneBounds(part.bounds, extent), { kind: 'matrix', a: matrix[0]!, b: matrix[1]!, c: matrix[2]!, d: matrix[3]!, e: matrix[4]!, f: matrix[5]! })
+        const ink = segmentInk(part.bounds, extent, nonScaling)
         if (!ink || overlaps(ink, band)) clear = false
         return clear
       }, work)
       return ok && clear
     }
+    let apart: (band: Rectangle) => boolean
+    if (node?.kind === 'connector') {
+      if (node.lineStyle === 'invisible') continue
+      const width = Number.parseFloat(String(node.stroke.width)), opacity = Number(node.stroke.opacity ?? 1)
+      if (width === 0 && sketched !== 'filled' || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
+      const color = resolveInlineColorAttribute(node.stroke.color, scene.colors)
+      if (color && tryParseCssColor(color)?.[3] === 0) continue
+      const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+      const geometry = node.route.geometry
+      const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
+      const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
+      apart = (band: Rectangle): boolean => {
+        // A ribbon's region is not proved apart from what its outline encloses.
+        if (sketched === 'filled' || extent === undefined || !Number.isFinite(width) || !matrix.every(Number.isFinite)) return false
+        if (points && reach) {
+          for (let i = 1; i < points.length; i++) {
+            const line = [transformPoint(points[i - 1]!, matrix), transformPoint(points[i]!, matrix)] as const
+            if (!separatedStraightStroke(line, band, node.stroke, width, [reach[i - 1]!, reach[i]!], matrix, work)) return false
+          }
+          return true
+        }
+        return geometry.kind === 'path' && pathSegmentsApart(geometry.d, extent, node.stroke.nonScaling, band)
+      }
+    } else if (node?.kind === 'shape' && sketched) {
+      const paint = node.paint, geometry = node.geometry
+      const color = sketched === 'filled' ? paint.fill : paint.stroke
+      const resolved = color && color !== 'none' ? resolveInlineColorAttribute(color, scene.colors) : undefined
+      if (!color || color === 'none' || color === 'transparent' || resolved && tryParseCssColor(resolved)?.[3] === 0
+        || sceneGroupOpacity(paint.opacity) === 0 || sceneGroupOpacity(sketched === 'filled' ? paint.fillOpacity : paint.strokeOpacity) === 0) continue
+      const extent = paintedStrokeExtent(paint, geometry.kind !== 'line')
+      const nonScaling = paint.vectorEffect === 'non-scaling-stroke'
+      apart = (band: Rectangle): boolean => {
+        if (sketched === 'filled' || extent === undefined || !matrix.every(Number.isFinite)) return false
+        if (geometry.kind === 'path') return pathSegmentsApart(geometry.d, extent, nonScaling, band)
+        if (geometry.kind !== 'line') return false
+        const ink = segmentInk(rectangleFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2)), extent, nonScaling)
+        return !!ink && !overlaps(ink, band)
+      }
+    } else continue
     const visitText = (branch: InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined): void => {
       if (exhausted || !work() || !branch || !overlaps(branch.bounds, primitive.bounds!)) return
       if (!branch.leaves) { visitText(branch.left as typeof branch); visitText(branch.right as typeof branch); return }
       for (const { primitive: text, bounds: band } of branch.leaves) {
         if (!work()) return
-        if (text.order <= primitive.order || !overlaps(band, primitive.bounds!) || ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
+        // Sketched ink is not the owner's composition: the crisp mark it
+        // replaced did not draw there.
+        if (text.order <= primitive.order || !overlaps(band, primitive.bounds!) || !sketched && ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
         if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
         if (apart(band)) continue
         // Only the part of the text box the line's ink can reach needs a cover.
@@ -2385,8 +2431,9 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   }
   if (exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
   // Mandatory final certification of the chosen viewport, including markers.
-  for (const primitive of inspection.primitives) if (primitive.bounds && primitive.visibility !== 'conditional' && !contains(finalBounds, primitive.bounds, ARITHMETIC_NOISE)) unmeasuredPaint(primitive.id, CLIPPED_RETAINED_PAINT, true)
-  for (const target of markerTargets) if (target.primitive.visibility !== 'conditional' && !contains(finalBounds, target.bounds, ARITHMETIC_NOISE)) unmeasuredPaint(target.primitive.id, CLIPPED_MARKER_PAINT, true)
+  const clipped = (id: string, message: string): void => options.fixedViewport ? unmeasuredPaint(id, FIXED_VIEWPORT_PAINT) : unmeasuredPaint(id, message, true)
+  for (const primitive of inspection.primitives) if (primitive.bounds && primitive.visibility !== 'conditional' && !contains(finalBounds, primitive.bounds, ARITHMETIC_NOISE)) clipped(primitive.id, CLIPPED_RETAINED_PAINT)
+  for (const target of markerTargets) if (target.primitive.visibility !== 'conditional' && !contains(finalBounds, target.bounds, ARITHMETIC_NOISE)) clipped(target.primitive.id, CLIPPED_MARKER_PAINT)
   return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
 }
 

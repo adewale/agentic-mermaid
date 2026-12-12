@@ -15,6 +15,7 @@
 import type { Geometry, ScenePoint } from './ir.ts'
 import { visitTypedPathSegments } from './bounds.ts'
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
+import type { SketchInk } from './sketch-evidence.ts'
 
 type Pt = ScenePoint
 type Polygon = readonly Pt[]
@@ -336,42 +337,31 @@ function cutFill(contours: readonly Polygon[], occluders: readonly Occluder[]): 
   return region.length === original ? undefined : region.map(contour => `M${contour.map(pt).join('L')}Z`).join('')
 }
 
-const PATH_ELEMENT = /<path\b((?:[^>"']|"[^"]*"|'[^']*')*?)\/?>/g
-const ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-
-function withAttribute(element: string, name: string, value: string): string {
-  const pattern = new RegExp(`(\\s${name}=")[^"]*(")`)
-  return pattern.test(element) ? element.replace(pattern, `$1${value}$2`) : element.replace('<path ', `<path ${name}="${value}" `)
-}
-
-/** Remove from sketched SVG the ink that lies inside any of `occluders`.
- * Only `<path>` elements are cut; anything else passes through unchanged. */
-export function hideOccludedInk(svg: string, occluders: readonly Occluder[]): string {
-  if (occluders.length === 0 || svg === '') return svg
+/** Remove from sketched paths the ink that lies inside any of `occluders`.
+ * A stroke is cut where it enters a region; a fill loses the region by
+ * winding; a path that is both becomes a fill and a stroke. */
+export function hideOccludedInk(inks: readonly SketchInk[], occluders: readonly Occluder[]): SketchInk[] {
+  if (occluders.length === 0) return [...inks]
   const hidden = (p: Pt) => occluders.some(occluder => occluder.contains(p))
-  return svg.replace(PATH_ELEMENT, (element, body: string) => {
-    const attrs = new Map<string, string>()
-    for (const [, name, double, single] of body.matchAll(ATTRIBUTE)) attrs.set(name!, double ?? single!)
-    const d = attrs.get('d'), fill = attrs.get('fill'), stroke = attrs.get('stroke')
-    if (d === undefined || fill === undefined || (attrs.get('fill-rule') ?? 'nonzero') !== 'nonzero') return element
-    const segments = pathSegments(d)
-    if (!segments || segments.length === 0) return element
+  return inks.flatMap((ink): SketchInk[] => {
+    const segments = pathSegments(ink.d)
+    if (!segments || segments.length === 0) return [ink]
     const box = polygonBox(segments.flatMap(segment => 'line' in segment ? [...segment.line] : [...segment.cubic]))
     const reached = occluders.filter(occluder => rectanglesOverlap(occluder.box, box))
-    if (reached.length === 0) return element
-    const filled = fill !== 'none' && fill !== 'transparent'
-    const stroked = stroke !== undefined && stroke !== 'none'
-    const contours = filled ? pathContours(d) : undefined
-    if (filled && !contours) return element
+    if (reached.length === 0) return [ink]
+    const filled = ink.fill !== 'none' && ink.fill !== 'transparent'
+    const stroked = ink.stroke !== 'none'
+    const contours = filled ? pathContours(ink.d) : undefined
+    if (filled && !contours) return [ink]
     const region = contours && cutFill(contours, reached)
-    const ink = stroked ? cutStroke(segments, hidden) : undefined
-    if (region === undefined && ink === undefined) return element
-    if (!stroked) return withAttribute(element, 'd', region!)
-    if (!filled) return ink ? withAttribute(element, 'd', ink) : ''
+    const kept = stroked ? cutStroke(segments, hidden) : undefined
+    if (region === undefined && kept === undefined) return [ink]
+    if (!stroked) return [{ ...ink, d: region! }]
+    if (!filled) return kept ? [{ ...ink, d: kept }] : []
     // One element paints fill then stroke; cut, they become two.
     return [
-      withAttribute(withAttribute(element, 'd', region ?? d), 'stroke', 'none'),
-      ...(ink !== '' ? [withAttribute(withAttribute(element, 'd', ink ?? d), 'fill', 'none')] : []),
-    ].join('\n')
+      { ...ink, d: region ?? ink.d, stroke: 'none' },
+      ...(kept !== '' ? [{ ...ink, d: kept ?? ink.d, fill: 'none' }] : []),
+    ]
   })
 }

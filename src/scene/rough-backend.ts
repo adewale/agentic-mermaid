@@ -47,6 +47,8 @@ import { graphicalBackendCapabilityClaims } from './capabilities.ts'
 import { admitBackendSceneDocument } from './external-data-snapshot.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { hideOccludedInk, occluderOf, type Occluder } from './sketch-occlusion.ts'
+import { registerSketchEvidenceRenderer, type SketchInk, type SketchPaintLeaf, type SketchStrokeProjection } from './sketch-evidence.ts'
+export type { SketchInk, SketchStrokeProjection } from './sketch-evidence.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import { contrastRatio, WCAG_AA_LARGE_TEXT_CONTRAST, WCAG_AA_TEXT_CONTRAST } from '../shared/color-math.ts'
 import { resolvedColorValue, type DiagramColors } from '../theme.ts'
@@ -65,22 +67,6 @@ export interface RoughParams {
   /** Keep every vertex where the geometry puts it (a line's ends meet the
    * marks it runs between); otherwise ends jitter like the rest. */
   preserveVertices?: boolean
-}
-
-/** SVG stroke fields that survive semantic connector lowering into a visible
- * sketch path. Shape sketching leaves these unspecified and retains the
- * long-standing round-cap/round-join defaults. */
-export interface SketchStrokeProjection {
-  dashArray?: string
-  dashOffset?: string | number
-  lineCap?: 'butt' | 'round' | 'square'
-  lineJoin?: 'arcs' | 'bevel' | 'miter' | 'miter-clip' | 'round'
-  miterLimit?: number
-  opacity?: string | number
-  pathLength?: number
-  paintOrder?: string
-  mixBlendMode?: 'normal' | 'multiply'
-  nonScaling?: boolean
 }
 
 /** Semantic opacity of a replacement geometry's fill and of its stroke: a
@@ -109,6 +95,31 @@ function opaqueFill(attrs: ReadonlyMap<string, string>, paint: MarkPaint): boole
   return opacity === undefined || Number(opacity) >= 1
 }
 
+/** The one writer of a sketch path's markup. */
+export function writeSketchInk(ink: SketchInk): string {
+  const strokeOpacity = ink.strokeOpacity === undefined ? '' : ` stroke-opacity="${escapeAttr(ink.strokeOpacity)}"`
+  switch (ink.form) {
+    case 'stroke': return `<path d="${ink.d}" fill="none" stroke="${ink.stroke}" stroke-width="${ink.strokeWidth}" ${projectedStrokeAttributes(ink.projection)}${strokeOpacity} />`
+    case 'fill': return `<path d="${ink.d}" fill="${ink.fill}" fill-opacity="${escapeAttr(ink.fillOpacity!)}" stroke="none" />`
+    case 'line': return `<path d="${ink.d}" fill="${ink.fill}" stroke="${ink.stroke}" stroke-width="${ink.strokeWidth}"${strokeOpacity} />`
+    case 'glaze': return `<path d="${ink.d}" fill="${ink.fill}" fill-opacity="${escapeAttr(ink.fillOpacity!)}" stroke="${ink.stroke}" stroke-width="${ink.strokeWidth}"${strokeOpacity} />`
+    case 'ribbon': {
+      const projection = ink.projection
+      const attrs = projection ? [
+        ...(projection.opacity !== undefined ? [`opacity="${escapeAttr(String(projection.opacity))}"`] : []),
+        ...(projection.paintOrder !== undefined ? [`paint-order="${escapeAttr(projection.paintOrder)}"`] : []),
+        ...(projection.mixBlendMode !== undefined ? [`style="mix-blend-mode:${projection.mixBlendMode}"`] : []),
+      ].join(' ') : ''
+      const fillOpacity = ink.fillOpacity === undefined ? '' : ` fill-opacity="${escapeAttr(ink.fillOpacity)}"`
+      return `<path d="${ink.d}" fill="${ink.fill}" stroke="none"${fillOpacity}${attrs ? ` ${attrs}` : ''} />`
+    }
+  }
+}
+
+export function writeSketchInks(inks: readonly SketchInk[]): string {
+  return inks.map(writeSketchInk).join('\n')
+}
+
 /** A pluggable geometry renderer: return null to fall back to rough.js.
  *  HybridBackend supplies perfect-freehand ribbons and watercolor washes;
  *  RoughBackend uses pure rough.js. */
@@ -126,7 +137,7 @@ export type GeometrySketcher = (
     /** Semantic opacity for shape replacement geometry. */
     opacity: SketchOpacity | undefined
   },
-) => string | null
+) => readonly SketchInk[] | null
 
 /** Per-render walk state — threaded, never module-global, so backends can
  *  nest or interleave without clobbering each other's sketcher. */
@@ -136,6 +147,89 @@ interface Walk {
   sketcher?: GeometrySketcher
   /** The document palette, which resolves the page a text halo paints. */
   colors?: DiagramColors
+  /** Paint evidence, kept only when a render certifies the sketch. */
+  evidence?: { leaves: Map<string, readonly SketchPaintLeaf[]>; unproved: { id: string; message: string }[] }
+}
+
+/** Opacities as written: a whole opacity times a part's own. */
+function opacityProduct(whole: string | number | undefined, part: string | number | undefined): string | undefined {
+  if (whole === undefined) return part === undefined ? undefined : String(part)
+  return part === undefined ? String(whole) : String(Number(whole) * Number(part))
+}
+
+/** Whether a path has a join: two segments meeting at a point, where its
+ * stroke-linejoin paints. Rough sketches draw each stroke pass as its own
+ * single-segment subpath, where the join attribute paints nothing. Data that
+ * cannot be read counts as joined. */
+function inkHasJoins(d: string): boolean {
+  let last: ScenePoint | undefined, joined = false
+  const read = visitTypedPathSegments(d, segment => {
+    const ends = segment.line ?? (segment.cubic ? [segment.cubic[0], segment.cubic[3]] as const : undefined)
+    if (!ends || last && last.x === ends[0].x && last.y === ends[0].y) { joined = true; return false }
+    last = ends[1]
+    return true
+  })
+  return !read || joined
+}
+
+/** The paint a sketch path's markup writes. A join that the path never
+ * paints is reported as round, which paints the same. */
+function inkPaint(ink: SketchInk): MarkPaint {
+  const paint = writtenInkPaint(ink)
+  return paint.stroke !== 'none' && paint.strokeLinejoin !== 'round' && !inkHasJoins(ink.d)
+    ? { ...paint, strokeLinejoin: 'round' }
+    : paint
+}
+
+function writtenInkPaint(ink: SketchInk): MarkPaint {
+  const projection = ink.projection ?? {}
+  const strokeOpacity = opacityProduct(projection.opacity, ink.strokeOpacity)
+  switch (ink.form) {
+    case 'stroke': return {
+      fill: 'none', stroke: ink.stroke, strokeWidth: ink.strokeWidth!,
+      strokeLinecap: projection.lineCap ?? 'round', strokeLinejoin: projection.lineJoin ?? 'round',
+      ...(projection.miterLimit !== undefined ? { strokeMiterlimit: String(projection.miterLimit) } : {}),
+      ...(projection.dashArray !== undefined ? { strokeDasharray: projection.dashArray } : {}),
+      ...(projection.dashOffset !== undefined ? { strokeDashoffset: String(projection.dashOffset) } : {}),
+      ...(strokeOpacity !== undefined ? { strokeOpacity } : {}),
+      ...(projection.paintOrder !== undefined ? { paintOrder: projection.paintOrder } : {}),
+      ...(projection.nonScaling ? { vectorEffect: 'non-scaling-stroke' as const } : {}),
+    }
+    case 'fill': return { fill: ink.fill, fillOpacity: ink.fillOpacity!, stroke: 'none' }
+    case 'line': return { fill: ink.fill, stroke: ink.stroke, strokeWidth: ink.strokeWidth!, ...(ink.strokeOpacity !== undefined ? { strokeOpacity: ink.strokeOpacity } : {}) }
+    case 'glaze': return { fill: ink.fill, fillOpacity: ink.fillOpacity!, stroke: ink.stroke, strokeWidth: ink.strokeWidth!, ...(ink.strokeOpacity !== undefined ? { strokeOpacity: ink.strokeOpacity } : {}) }
+    case 'ribbon': return {
+      fill: ink.fill, stroke: 'none',
+      ...(ink.fillOpacity !== undefined ? { fillOpacity: ink.fillOpacity } : {}),
+      ...(projection.opacity !== undefined ? { opacity: String(projection.opacity) } : {}),
+      ...(projection.paintOrder !== undefined ? { paintOrder: projection.paintOrder } : {}),
+    }
+  }
+}
+
+/** Which line ink a sketch path is: a stroke along its data, or a ribbon
+ * filling the outline its data traces. A plain fill is not line ink. */
+function inkKind(ink: SketchInk): SketchPaintLeaf['ink'] {
+  return ink.form === 'ribbon' ? 'filled' : ink.stroke !== 'none' ? 'stroke' : undefined
+}
+
+/** A shape's sketch path as the mark it paints: the shape's own identity,
+ * ownership and transform, with exactly the path and paint written. */
+function shapeInkLeaf(node: ShapeMark, ink: SketchInk): SketchPaintLeaf {
+  const kind = inkKind(ink)
+  return { node: { ...node, geometry: { kind: 'path', d: ink.d }, paint: inkPaint(ink), childPaints: undefined }, ...(kind ? { ink: kind } : {}) }
+}
+
+/** One crisp element of a shape, drawn as its writer draws it. */
+function shapePieceLeaf(node: ShapeMark, index: number, paint?: MarkPaint): SketchPaintLeaf {
+  if (node.geometry.kind !== 'compound' && !paint) return { node }
+  const piece = node.geometry.kind === 'compound' ? node.geometry.children[index]! : node.geometry
+  const piecePaint = node.geometry.kind === 'compound' ? node.childPaints?.[index] ?? node.paint : node.paint
+  return { node: { ...node, geometry: piece, paint: paint ?? piecePaint, childPaints: undefined } }
+}
+
+function recordLeaves(walk: Walk, key: string | undefined, leaves: readonly SketchPaintLeaf[]): void {
+  if (key !== undefined) walk.evidence?.leaves.set(key, leaves)
 }
 
 function paramsOf(style: StyleSpec | undefined): RoughParams {
@@ -180,8 +274,8 @@ function projectedStrokeAttributes(projection: SketchStrokeProjection = {}): str
   return attrs.join(' ')
 }
 
-/** Serialize a rough Drawable's OpSets into <path> elements. */
-function opsToSvg(
+/** A rough Drawable's OpSets as typed sketch paths. */
+function opsToInk(
   sets: Array<{ type: string; ops: unknown[] }>,
   stroke: string,
   strokeWidth: number,
@@ -189,27 +283,20 @@ function opsToSvg(
   p: RoughParams,
   projection: SketchStrokeProjection = {},
   opacity?: SketchOpacity,
-): string {
-  const out: string[] = []
-  const strokeAttrs = projectedStrokeAttributes(projection)
-  // Preserve the historical whitespace for projection-free paths; only add
-  // the missing separator when projected attributes and semantic opacity
-  // are both present.
-  const projectedAttrs = strokeAttrs ? ` ${strokeAttrs}` : ' '
-  const opacityAttr = opacity?.stroke === undefined ? '' : ` stroke-opacity="${escapeAttr(String(opacity.stroke))}"`
-  const fillSketchOpacityAttr = opacity?.fill === undefined ? '' : ` stroke-opacity="${escapeAttr(String(opacity.fill))}"`
+): SketchInk[] {
+  const out: SketchInk[] = []
   for (const set of sets) {
     const d = gen.opsToPath(set as Parameters<typeof gen.opsToPath>[0], 2)
     if (!d) continue
     if (set.type === 'path') {
-      out.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${formatSvgNumber(strokeWidth)}"${projectedAttrs}${opacityAttr} />`)
+      out.push({ form: 'stroke', d, fill: 'none', stroke, strokeWidth: formatSvgNumber(strokeWidth), projection, ...(opacity?.stroke === undefined ? {} : { strokeOpacity: String(opacity.stroke) }) })
     } else if (set.type === 'fillPath') {
-      out.push(`<path d="${d}" fill="${fill}" fill-opacity="${escapeAttr(String(opacity?.fill ?? 0.92))}" stroke="none" />`)
+      out.push({ form: 'fill', d, fill: fill!, fillOpacity: String(opacity?.fill ?? 0.92), stroke: 'none' })
     } else if (set.type === 'fillSketch') {
-      out.push(`<path d="${d}" fill="none" stroke="${fill}" stroke-width="${formatSvgNumber(p.fillWeight)}"${fillSketchOpacityAttr} />`)
+      out.push({ form: 'line', d, fill: 'none', stroke: fill!, strokeWidth: formatSvgNumber(p.fillWeight), ...(opacity?.fill === undefined ? {} : { strokeOpacity: String(opacity.fill) }) })
     }
   }
-  return out.join('\n')
+  return out
 }
 
 function roundedRectPath(x: number, y: number, w: number, h: number, rx: number, ry: number): string {
@@ -234,7 +321,7 @@ export function sketchGeometryRough(
   dash?: string,
   strokeProjection?: SketchStrokeProjection,
   opacity?: SketchOpacity,
-): string {
+): SketchInk[] {
   return sketchGeometry(geom, seed, stroke, strokeWidth, fill, p, dash, strokeProjection, opacity)
 }
 
@@ -249,7 +336,7 @@ function sketchGeometry(
   dash?: string,
   strokeProjection?: SketchStrokeProjection,
   opacity?: SketchOpacity,
-): string {
+): SketchInk[] {
   const projection = { ...strokeProjection, ...(dash !== undefined ? { dashArray: dash } : {}) }
   const opts = roughOptions(p, seed, stroke, strokeWidth, fill)
   try {
@@ -258,28 +345,28 @@ function sketchGeometry(
         const rx = Math.min(geom.rx ?? geom.ry ?? 0, geom.width / 2)
         const ry = Math.min(geom.ry ?? geom.rx ?? 0, geom.height / 2)
         if (rx > 0 && ry > 0) {
-          return opsToSvg(gen.path(roundedRectPath(geom.x, geom.y, geom.width, geom.height, rx, ry), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+          return opsToInk(gen.path(roundedRectPath(geom.x, geom.y, geom.width, geom.height, rx, ry), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
         }
-        return opsToSvg(gen.rectangle(geom.x, geom.y, geom.width, geom.height, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        return opsToInk(gen.rectangle(geom.x, geom.y, geom.width, geom.height, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       }
       case 'circle':
-        return opsToSvg(gen.circle(geom.cx, geom.cy, geom.r * 2, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        return opsToInk(gen.circle(geom.cx, geom.cy, geom.r * 2, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       case 'ellipse':
-        return opsToSvg(gen.ellipse(geom.cx, geom.cy, geom.rx * 2, geom.ry * 2, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        return opsToInk(gen.ellipse(geom.cx, geom.cy, geom.rx * 2, geom.ry * 2, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       case 'line':
-        return opsToSvg(gen.line(geom.x1, geom.y1, geom.x2, geom.y2, opts).sets, stroke, strokeWidth, undefined, p, projection, opacity)
+        return opsToInk(gen.line(geom.x1, geom.y1, geom.x2, geom.y2, opts).sets, stroke, strokeWidth, undefined, p, projection, opacity)
       case 'polygon':
-        return opsToSvg(gen.polygon(geom.points.map(q => [q.x, q.y] as [number, number]), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        return opsToInk(gen.polygon(geom.points.map(q => [q.x, q.y] as [number, number]), opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       case 'polyline':
-        return opsToSvg(gen.linearPath(geom.points.map(q => [q.x, q.y] as [number, number]), opts).sets, stroke, strokeWidth, undefined, p, projection, opacity)
+        return opsToInk(gen.linearPath(geom.points.map(q => [q.x, q.y] as [number, number]), opts).sets, stroke, strokeWidth, undefined, p, projection, opacity)
       case 'path':
-        return opsToSvg(gen.path(geom.d, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
+        return opsToInk(gen.path(geom.d, opts).sets, stroke, strokeWidth, fill, p, projection, opacity)
       case 'compound':
         // Callers handle compound per-child (per-child paint differs).
-        return ''
+        return []
     }
   } catch {
-    return '' // unsupported path command → caller falls back to crisp
+    return [] // unsupported path command → caller falls back to crisp
   }
 }
 
@@ -293,11 +380,11 @@ function sketchGeometryVia(
   dash?: string,
   strokeProjection?: SketchStrokeProjection,
   opacity?: SketchOpacity,
-): string {
+): readonly SketchInk[] {
   const canonical = geometryBounds(geom)
   // Canonical paint is the geometry widened by half its own stroke.
   const allowed = canonical && expandSceneBounds(canonical, width / 2 + PAINT_MARGIN)
-  const fits = (sketched: string): boolean => !allowed || sketchInkWithin(sketched, allowed)
+  const fits = (sketched: readonly SketchInk[]): boolean => !allowed || sketchInkWithin(sketched, allowed)
   if (walk.sketcher) {
     const out = walk.sketcher(geom, { seed, stroke, width, fill, p: walk.p, style: walk.ctx.style, dash, strokeProjection, opacity })
     if (out !== null && fits(out)) return out
@@ -307,9 +394,9 @@ function sketchGeometryVia(
   for (const tame of [1, 0.5, 0.25]) {
     const p = tame === 1 ? walk.p : { ...walk.p, roughness: walk.p.roughness * tame, bowing: walk.p.bowing * tame }
     const out = sketchGeometry(geom, seed, stroke, width, fill, p, dash, strokeProjection, opacity)
-    if (!out || fits(out)) return out
+    if (out.length === 0 || fits(out)) return out
   }
-  return ''
+  return []
 }
 
 /** A cubic's exact extent: its ends plus the interior extrema where the
@@ -337,24 +424,15 @@ function cubicInkBounds([p0, p1, p2, p3]: readonly [ScenePoint, ScenePoint, Scen
   return rectangleFromEdges(x0, y0, x1, y1)
 }
 
-/** A `<path>` start tag; quoted values may hold `>`. */
-const PATH_TAG = /<path\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g
-/** One attribute of a start tag, in either quote. */
-const TAG_ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-
-/** Whether every path a sketcher emitted, widened by half its stroke, stays
- * inside `allowed`. Its attributes are read in any order; a path whose data
- * is missing or cannot be read does not fit. */
-function sketchInkWithin(sketched: string, allowed: Rectangle): boolean {
-  for (const [, body] of sketched.matchAll(PATH_TAG)) {
-    const attrs = new Map<string, string>()
-    for (const [, name, double, single] of body!.matchAll(TAG_ATTRIBUTE)) attrs.set(name!, double ?? single!)
-    const d = attrs.get('d')
-    let ink: Rectangle | undefined
-    if (d === undefined || !visitTypedPathSegments(d, segment => { ink = unionSceneBounds(ink, segment.cubic ? cubicInkBounds(segment.cubic) : segment.bounds); return true }) || !ink) return false
-    const half = attrs.get('stroke') === 'none' ? 0 : strokeWidthRatio(attrs.get('stroke-width')) / 2
-    const box = expandSceneBounds(ink, half)
-    if (box.x < allowed.x || box.y < allowed.y || box.right > allowed.right || box.bottom > allowed.bottom) return false
+/** Whether every sketched path, widened by half its stroke, stays inside
+ * `allowed`. A path whose data cannot be read does not fit. */
+function sketchInkWithin(sketched: readonly SketchInk[], allowed: Rectangle): boolean {
+  for (const ink of sketched) {
+    let box: Rectangle | undefined
+    if (!visitTypedPathSegments(ink.d, segment => { box = unionSceneBounds(box, segment.cubic ? cubicInkBounds(segment.cubic) : segment.bounds); return true }) || !box) return false
+    const half = ink.stroke === 'none' ? 0 : strokeWidthRatio(ink.strokeWidth) / 2
+    const painted = expandSceneBounds(box, half)
+    if (painted.x < allowed.x || painted.y < allowed.y || painted.right > allowed.right || painted.bottom > allowed.bottom) return false
   }
   return true
 }
@@ -397,7 +475,7 @@ function transformedStyledGeometry(svg: string, transform: SceneTransform | unde
   return `<g transform="${serializeTransform(transform)}">${svg}</g>`
 }
 
-function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: SketchStrokeProjection }): string {
+function sketchShape(node: ShapeMark, walk: Walk, key: string | undefined, line?: { readonly projection: SketchStrokeProjection }): string {
   const p = walk.p
   const sourceSvg = sceneNodeSerialization(node)
   const els = topLevelElements(sourceSvg)
@@ -410,11 +488,20 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
   // the ink of earlier pieces under it. Sketch fills do not hide, and open
   // boxes have none, so that ink is cut away instead.
   const regions = geoms.map((geom, i) => i > 0 && opaqueFill(els[i]!.attrs, node.paint) ? occluderOf(geom) : undefined)
-  const hideBehind = (i: number, sketched: string): string => {
+  const hideBehind = (i: number, sketched: readonly SketchInk[]): readonly SketchInk[] => {
     const later = regions.slice(i + 1).filter((region): region is Occluder => region !== undefined)
-    return later.length === 0 ? sketched : hideOccludedInk(sketched, later).split('\n').filter(Boolean).join('\n')
+    return later.length === 0 ? sketched : hideOccludedInk(sketched, later)
   }
   const out: string[] = []
+  const leaves: SketchPaintLeaf[] = []
+  const crisp = (i: number, paint?: MarkPaint): void => {
+    out.push(paint ? suppressStroke(crispElementOf(i), els[i]!.tag) : crispElementOf(i))
+    leaves.push(shapePieceLeaf(node, i, paint))
+  }
+  const ink = (i: number, sketched: readonly SketchInk[]): void => {
+    out.push(withHooks(transformedStyledGeometry(writeSketchInks(sketched), node.transform), els[i]!.attrs))
+    for (const path of sketched) leaves.push(shapeInkLeaf(node, path))
+  }
   for (let i = 0; i < geoms.length; i++) {
     const el = els[i]!
     const stroke = attrOrPaint(el.attrs.get('stroke'), node.paint.stroke)
@@ -432,7 +519,7 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
     // default surface (a framed dot's ring) is not what such a mark means and
     // is sketched as usual.
     if (node.solidFill && hasFill && !isBoxFill(fill!)) {
-      out.push(crispElementOf(i))
+      crisp(i)
       continue
     }
     // Fill policy: 'none' keeps boxes open (people write inside them);
@@ -457,25 +544,27 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
       // synthesize an outline (Phase 0 lesson b).
       if (wantFill) {
         const sketchedFill = sketchGeometryVia(walk, geoms[i]!, seed, 'none', 0, wantFill, dash, undefined, opacity)
-        if (sketchedFill) {
-          out.push(withHooks(transformedStyledGeometry(hideBehind(i, sketchedFill), node.transform), el.attrs))
+        if (sketchedFill.length) {
+          ink(i, hideBehind(i, sketchedFill))
           continue
         }
       }
-      out.push(crispElementOf(i))
+      crisp(i)
       continue
     }
     const width = Math.max(0.6, Math.min(p.strokeWidth * widthRatio, p.strokeWidth * 4))
     const sketched = sketchGeometryVia(walk, geoms[i]!, seed, stroke!, width, wantFill, dash, line?.projection, opacity)
-    if (!sketched) { out.push(crispElementOf(i)); continue }
+    if (!sketched.length) { crisp(i); continue }
     // Value-colored solid fills stay: when the style suppresses sketch fills
     // but the element carries a non-default fill, under-paint it crisply so
     // semantic color survives (status bars, quadrant plates).
     if (hasFill && p.fill === 'none' && !isBoxFill(fill!)) {
-      out.push(suppressStroke(crispElementOf(i), el.tag))
+      const piece = shapePieceLeaf(node, i).node as ShapeMark
+      crisp(i, { ...piece.paint, stroke: 'none' })
     }
-    out.push(withHooks(transformedStyledGeometry(hideBehind(i, sketched), node.transform), el.attrs))
+    ink(i, hideBehind(i, sketched))
   }
+  recordLeaves(walk, key, leaves)
   const serialized = out.filter(Boolean).join('\n')
   return !line && node.identity && !/\sdata-id=/.test(serialized)
     ? ensureSvgIdentity(serialized, node.identity)
@@ -485,14 +574,16 @@ function sketchShape(node: ShapeMark, walk: Walk, line?: { readonly projection: 
 /** A line role drawn as a shape (a timeline rail, a gitGraph branch line) is
  * realized as a connector of that role is: its sketched stroke over the crisp
  * element kept as an invisible carrier of its identity and hit geometry. */
-function sketchLineShape(node: ShapeMark, walk: Walk): string {
+function sketchLineShape(node: ShapeMark, walk: Walk, key: string | undefined): string {
   const crisp = sceneNodeSerialization(node)
   // Its runs end at the marks it runs between (a timeline period's ring, a
   // commit), which are not opaque in every look: the sketch keeps every vertex
   // and ends square on it, so no ink reaches past an end into a mark.
   const projection: SketchStrokeProjection = { lineCap: 'butt' }
-  const sketched = sketchShape(node, { ...walk, p: { ...walk.p, preserveVertices: true } }, { projection })
-  if (sketched === crisp) return crisp
+  const sketched = sketchShape(node, { ...walk, p: { ...walk.p, preserveVertices: true } }, key, { projection })
+  if (sketched === crisp) { if (key !== undefined) walk.evidence?.leaves.delete(key); return crisp }
+  // The carrier paints nothing (stroke and fill opacity 0): only the sketch
+  // drawn over it is evidence.
   const carrier = crisp.replace(/<([\w-]+)\b([^>]*?)\s*(\/?)>/g, (_tag, tag: string, attrs: string, close: string) =>
     `<${tag}${attrs.replace(/\s(?:stroke|fill)-opacity=(?:"[^"]*"|'[^']*')/g, '')} stroke-opacity="0" fill-opacity="0"${close ? ' />' : '>'}`)
   return `${carrier}\n${sketched}`
@@ -521,7 +612,18 @@ function isBoxFill(fill: string): boolean {
   return fill.startsWith('var(--_node-fill') || fill.startsWith('var(--_group') || fill === 'var(--bg)' || fill === 'var(--surface)'
 }
 
-function sketchConnector(node: ConnectorMark, walk: Walk): string {
+/** On-curve points of path data, in order. */
+function pathPoints(d: string): ScenePoint[] {
+  const points: ScenePoint[] = []
+  visitTypedPathSegments(d, segment => {
+    const ends = segment.line ?? (segment.cubic ? [segment.cubic[0], segment.cubic[3]] as const : undefined)
+    if (ends) { if (points.length === 0) points.push(ends[0]); points.push(ends[1]) }
+    return true
+  })
+  return points
+}
+
+function sketchConnector(node: ConnectorMark, walk: Walk, key: string | undefined): string {
   const serialized = sceneNodeSerialization(node)
   if (node.lineStyle === 'invisible' || serialized === '') return serialized
   const stroke = node.stroke.color
@@ -546,7 +648,7 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
     ...(node.stroke.mixBlendMode !== undefined ? { mixBlendMode: node.stroke.mixBlendMode } : {}),
     nonScaling: node.stroke.nonScaling,
   }
-  let sketched = ''
+  let sketched: readonly SketchInk[] = []
   const geom = node.route.geometry
   if (geom.kind === 'polyline') {
     sketched = sketchGeometryVia(walk, { kind: 'polyline', points: geom.points }, seed, stroke, width, undefined, dash, strokeProjection)
@@ -560,7 +662,7 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
       // bounds and hit testing, not a replacement drawing path.
       sketched = sketchGeometryVia(walk, { kind: 'path', d: geom.d }, seed, stroke, width, undefined, dash, strokeProjection)
     }
-    if (!sketched && geom.points.length > 1) {
+    if (!sketched.length && geom.points.length > 1) {
       // Sketch multiple typed contours independently so an SVG `M` can never
       // become a visible bridge. This also provides a bounded fallback when
       // rough.js cannot consume a supported single-contour path command.
@@ -581,10 +683,10 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
           strokeProjection,
         )
       })
-      sketched = projected.every(Boolean) ? projected.join('\n') : ''
+      sketched = projected.every(inks => inks.length > 0) ? projected.flat() : []
     }
   }
-  if (!sketched) return serialized
+  if (!sketched.length) return serialized
   // Keep the original element as an invisible carrier: class/data-*
   // attributes and hit geometry survive (stroke-opacity 0 hides the crisp
   // stroke).
@@ -595,7 +697,7 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
   const carrier = hidden === serialized
     ? injectAttrs(serialized, node.route.geometry.kind, 'stroke-opacity="0"')
     : hidden
-  const visible = withHooks(transformedStyledGeometry(sketched, node.transform), topLevelElements(serialized)[0]?.attrs)
+  const visible = withHooks(transformedStyledGeometry(writeSketchInks(sketched), node.transform), topLevelElements(serialized)[0]?.attrs)
   // An arrowhead is painted over its own line, as crisp paints a marker after
   // its stroke: the carrier gives its markers to an invisible twin drawn
   // after the sketch. The twin repeats only what places the markers
@@ -603,8 +705,42 @@ function sketchConnector(node: ConnectorMark, walk: Walk): string {
   // identity and takes no pointer events, so the carrier stays the
   // connector's one semantic element.
   const opening = carrier.match(/^<[^>]*>/)?.[0] ?? ''
-  if (!MARKER_ATTRIBUTE.test(opening)) return `${carrier}\n${visible}`
+  const twinned = MARKER_ATTRIBUTE.test(opening)
+  recordConnectorLeaves(node, walk, key, sketched, twinned)
+  if (!twinned) return `${carrier}\n${visible}`
   return `${carrier.replace(opening, opening.replace(MARKER_ATTRIBUTES, ''))}\n${visible}\n${markerTwin(opening, node.stroke.width)}`
+}
+
+/** What a sketched connector paints, in order: the carrier (its labels, no
+ * stroke), each sketched shaft path, then the twin that paints its markers
+ * on the exact route. */
+function recordConnectorLeaves(node: ConnectorMark, walk: Walk, key: string | undefined, sketched: readonly SketchInk[], twinned: boolean): void {
+  if (key === undefined || !walk.evidence) return
+  const none = { mid: [] }
+  const hiddenStroke = { ...node.stroke, opacity: 0 }
+  // A label the carrier draws lies under the sketched shaft, which no proof
+  // here reads; Scene families draw their labels as separate marks.
+  if (node.labels.some(label => label.visual?.kind === 'inline')) walk.evidence.unproved.push({ id: node.id, message: 'A sketched connector paints its shaft over the labels its carrier draws' })
+  const leaves: SketchPaintLeaf[] = [{ node: { ...node, stroke: hiddenStroke, ...(twinned ? { markers: none } : {}) } }]
+  for (const ink of sketched) {
+    const paint = inkPaint(ink)
+    const filled = ink.form === 'ribbon'
+    leaves.push({
+      node: {
+        ...node,
+        route: { ...node.route, geometry: { kind: 'path', d: ink.d, points: pathPoints(ink.d) }, closed: filled },
+        stroke: filled
+          // A ribbon fills the outline it traces; its route is that outline.
+          ? { ...node.stroke, color: ink.fill, width: 0, ...(opacityProduct(paint.opacity, ink.fillOpacity) !== undefined ? { opacity: opacityProduct(paint.opacity, ink.fillOpacity)! } : { opacity: undefined }), dash: undefined, lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false }
+          : { ...node.stroke, color: ink.stroke, width: Number(ink.strokeWidth), opacity: paint.strokeOpacity, lineCap: paint.strokeLinecap!, lineJoin: paint.strokeLinejoin!, miterLimit: Number(paint.strokeMiterlimit ?? 4) },
+        markers: none,
+        labels: [],
+      },
+      ink: filled ? 'filled' : 'stroke',
+    })
+  }
+  if (twinned) leaves.push({ node: { ...node, stroke: hiddenStroke, labels: [] } })
+  walk.evidence.leaves.set(key, leaves)
 }
 
 const MARKER_ATTRIBUTE = /\smarker-(?:start|mid|end)=(?:"[^"]*"|'[^']*')/
@@ -630,33 +766,40 @@ function markerTwin(opening: string, strokeWidth: string | number | undefined): 
 // mark beneath it takes page ink instead: the family's own page ink
 // (TextMark.pageFill) when it names one, else the page text color whenever the
 // ink would not read on the page (white on a hatched bar is white on paper).
-function haloText(node: TextMark, walk: Walk): string {
+/** The halo every haloed text element is written with. */
+const TEXT_HALO = { paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: '3', strokeLinejoin: 'round', strokeLinecap: 'round' } as const
+
+function haloText(node: TextMark, walk: Walk, key: string | undefined): string {
+  const fill = node.pageFill !== undefined ? node.pageFill : illegibleOnPage(node.paint.fill, node, walk) ? 'var(--_text)' : undefined
   const serialized = node.pageFill !== undefined
     ? withTextFill(sceneNodeSerialization(node), node.pageFill)
     : legibleOnPage(sceneNodeSerialization(node), node, walk)
+  recordLeaves(walk, key, [{ node: { ...node, paint: { ...node.paint, ...(fill !== undefined ? { fill } : {}), ...TEXT_HALO } } }])
   // A family's own halo (a sankey label's outline) gives way to this one
   // rather than duplicating its attributes.
   return serialized.replace(/<text\b[^>]*>/g, tag => tag
     .replace(/\s(?:paint-order|stroke|stroke-width|stroke-linejoin|stroke-linecap)="[^"]*"/g, '')
-    .replace(/^<text/, '<text paint-order="stroke" stroke="var(--bg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"'))
+    .replace(/^<text/, `<text paint-order="${TEXT_HALO.paintOrder}" stroke="${TEXT_HALO.stroke}" stroke-width="${TEXT_HALO.strokeWidth}" stroke-linejoin="${TEXT_HALO.strokeLinejoin}" stroke-linecap="${TEXT_HALO.strokeLinecap}"`))
+}
+
+/** Whether a text ink would not read on the page. */
+function illegibleOnPage(fill: string | undefined, node: TextMark, walk: Walk): boolean {
+  const colors = walk.colors
+  const page = colors === undefined ? undefined : resolvedColorValue('var(--bg)', colors)
+  if (colors === undefined || page === undefined || fill === undefined) return false
+  const minimum = node.fontSize >= 24 ? WCAG_AA_LARGE_TEXT_CONTRAST : WCAG_AA_TEXT_CONTRAST
+  const ink = resolvedColorValue(fill, colors)
+  return ink !== undefined && (contrastRatio(ink, page) ?? minimum) < minimum
 }
 
 /** Re-ink the text, and any tspan painted separately, that would not read on
  * the page; inks that already read keep their tone. */
 function legibleOnPage(serialized: string, node: TextMark, walk: Walk): string {
-  const colors = walk.colors
-  const page = colors === undefined ? undefined : resolvedColorValue('var(--bg)', colors)
-  if (colors === undefined || page === undefined) return serialized
-  const minimum = node.fontSize >= 24 ? WCAG_AA_LARGE_TEXT_CONTRAST : WCAG_AA_TEXT_CONTRAST
-  const fails = (fill: string): boolean => {
-    const ink = resolvedColorValue(fill, colors)
-    return ink !== undefined && (contrastRatio(ink, page) ?? minimum) < minimum
-  }
-  const text = node.paint.fill !== undefined && fails(node.paint.fill)
+  const text = illegibleOnPage(node.paint.fill, node, walk)
     ? withTextFill(serialized, 'var(--_text)')
     : serialized
   return text.replace(/(<tspan\b[^>]*?\sfill=")([^"]*)(")/g, (match, open: string, fill: string, close: string) =>
-    fails(fill) ? `${open}var(--_text)${close}` : match)
+    illegibleOnPage(fill, node, walk) ? `${open}var(--_text)${close}` : match)
 }
 
 function withTextFill(serialized: string, fill: string): string {
@@ -665,27 +808,41 @@ function withTextFill(serialized: string, fill: string): string {
     : serialized.replace(/<text /, `<text fill="${escapeAttr(fill)}" `)
 }
 
-function backdropFor(style: StyleSpec | undefined, doc: SceneDoc): string {
+/** A look's ruled or grid lines, drawn under every part. */
+function backdropLines(style: StyleSpec | undefined, doc: SceneDoc): { kind: string; opacity: string; lines: { x1: number; y1: number; x2: number; y2: number }[] } | undefined {
   const kind = style?.backdrop ?? 'plain'
+  const lines: { x1: number; y1: number; x2: number; y2: number }[] = []
   if (kind === 'paper-ruled') {
-    const lines: string[] = ['<g data-backdrop="paper-ruled">']
-    for (let y = 26; y < doc.height; y += 26) {
-      lines.push(`  <line x1="0" y1="${y}" x2="${doc.width}" y2="${y}" stroke="var(--_line)" stroke-width="0.5" opacity="0.14" />`)
-    }
-    lines.push('</g>')
-    return lines.join('\n')
+    for (let y = 26; y < doc.height; y += 26) lines.push({ x1: 0, y1: y, x2: doc.width, y2: y })
+    return { kind, opacity: '0.14', lines }
   }
   if (kind === 'grid') {
-    const lines: string[] = ['<g data-backdrop="grid">']
-    for (let x = 22; x < doc.width; x += 22) lines.push(`  <line x1="${x}" y1="0" x2="${x}" y2="${doc.height}" stroke="var(--_line)" stroke-width="0.5" opacity="0.10" />`)
-    for (let y = 22; y < doc.height; y += 22) lines.push(`  <line x1="0" y1="${y}" x2="${doc.width}" y2="${y}" stroke="var(--_line)" stroke-width="0.5" opacity="0.10" />`)
-    lines.push('</g>')
-    return lines.join('\n')
+    for (let x = 22; x < doc.width; x += 22) lines.push({ x1: x, y1: 0, x2: x, y2: doc.height })
+    for (let y = 22; y < doc.height; y += 22) lines.push({ x1: 0, y1: y, x2: doc.width, y2: y })
+    return { kind, opacity: '0.10', lines }
   }
-  return ''
+  return undefined
 }
 
-function drawNodeStyled(node: SceneNode, walk: Walk): string {
+const BACKDROP_PAINT = { stroke: 'var(--_line)', strokeWidth: '0.5' } as const
+
+function backdropFor(backdrop: ReturnType<typeof backdropLines>): string {
+  if (!backdrop) return ''
+  return [
+    `<g data-backdrop="${backdrop.kind}">`,
+    ...backdrop.lines.map(line => `  <line x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}" stroke="${BACKDROP_PAINT.stroke}" stroke-width="${BACKDROP_PAINT.strokeWidth}" opacity="${backdrop.opacity}" />`),
+    '</g>',
+  ].join('\n')
+}
+
+function backdropLeaves(backdrop: ReturnType<typeof backdropLines>): SketchPaintLeaf[] {
+  return (backdrop?.lines ?? []).map((line, index) => ({
+    node: { kind: 'shape', id: `backdrop:${index}`, role: 'chrome', owner: { id: 'backdrop', role: 'chrome' }, geometry: { kind: 'line', ...line }, paint: { ...BACKDROP_PAINT, opacity: backdrop!.opacity } },
+    ink: 'stroke',
+  }))
+}
+
+function drawNodeStyled(node: SceneNode, walk: Walk, key?: string): string {
   switch (node.kind) {
     case 'document':
       return sceneNodeSerialization(node)
@@ -695,46 +852,57 @@ function drawNodeStyled(node: SceneNode, walk: Walk): string {
     // both. A connector is always drawn as a line.
     case 'shape': {
       const policy = sceneRoleTraits(node.role).sketch
-      return policy === 'shape' ? sketchShape(node, walk) : policy === 'connector' ? sketchLineShape(node, walk) : sceneNodeSerialization(node)
+      return policy === 'shape' ? sketchShape(node, walk, key) : policy === 'connector' ? sketchLineShape(node, walk, key) : sceneNodeSerialization(node)
     }
     case 'connector':
-      return sceneRoleTraits(node.role).sketch !== 'none' ? sketchConnector(node, walk) : sceneNodeSerialization(node)
+      return sceneRoleTraits(node.role).sketch !== 'none' ? sketchConnector(node, walk, key) : sceneNodeSerialization(node)
     case 'text':
-      return sceneRoleTraits(node.role).textHalo ? haloText(node, walk) : sceneNodeSerialization(node)
+      return sceneRoleTraits(node.role).textHalo ? haloText(node, walk, key) : sceneNodeSerialization(node)
     case 'group':
       return composeGroup(
         node.open,
         node.close,
         node.join,
-        node.children.map(child => ({ serialized: drawNodeStyled(child.node, walk), indent: child.indent })),
+        node.children.map((child, index) => ({ serialized: drawNodeStyled(child.node, walk, key === undefined ? undefined : `${key}.${index}`), indent: child.indent })),
       )
   }
 }
 
 export function createSketchBackend(id: string, sketcher?: GeometrySketcher): StyleBackend {
-  return {
+  const render = (doc: SceneDoc, ctx: StyleBackendContext, evidence?: Walk['evidence']): { svg: string; backdrop: ReturnType<typeof backdropLines> } => {
+    const admitted = admitBackendSceneDocument(doc)
+    const walk: Walk = { ctx, p: paramsOf(ctx.style), sketcher, colors: admitted.colors, ...(evidence ? { evidence } : {}) }
+    const out: string[] = []
+    let drawnBackdrop: ReturnType<typeof backdropLines>
+    for (let i = 0; i < admitted.parts.length; i++) {
+      const part = admitted.parts[i]!
+      out.push(capturedPart(ctx, part, drawNodeStyled(part, walk, `scene.${i}`)))
+      if (i === 0 && part.kind === 'document' && part.element === 'open') {
+        const pageRect = pageRectFor(admitted, ctx)
+        if (pageRect) out.push(pageRect)
+        drawnBackdrop = backdropLines(ctx.style, admitted)
+        const backdrop = backdropFor(drawnBackdrop)
+        if (backdrop) out.push(backdrop)
+      }
+    }
+    return { svg: out.join('\n'), backdrop: drawnBackdrop }
+  }
+  const backend: StyleBackend = {
     id,
     capabilities: graphicalBackendCapabilityClaims(`backend:${id}`, 'sketch', sketcher ? 'hybrid' : 'rough'),
     drawNode(node: SceneNode, ctx: StyleBackendContext): string {
       return drawNodeStyled(node, { ctx, p: paramsOf(ctx.style), sketcher })
     },
     render(doc: SceneDoc, ctx: StyleBackendContext): string {
-      const admitted = admitBackendSceneDocument(doc)
-      const walk: Walk = { ctx, p: paramsOf(ctx.style), sketcher, colors: admitted.colors }
-      const out: string[] = []
-      for (let i = 0; i < admitted.parts.length; i++) {
-        const part = admitted.parts[i]!
-        out.push(capturedPart(ctx, part, drawNodeStyled(part, walk)))
-        if (i === 0 && part.kind === 'document' && part.element === 'open') {
-          const pageRect = pageRectFor(admitted, ctx)
-          if (pageRect) out.push(pageRect)
-          const backdrop = backdropFor(ctx.style, admitted)
-          if (backdrop) out.push(backdrop)
-        }
-      }
-      return out.join('\n')
+      return render(doc, ctx).svg
     },
   }
+  registerSketchEvidenceRenderer(backend, (doc, ctx) => {
+    const evidence = { leaves: new Map<string, readonly SketchPaintLeaf[]>(), unproved: [] as { id: string; message: string }[] }
+    const drawn = render(doc, ctx, evidence)
+    return { svg: drawn.svg, evidence: { leaves: evidence.leaves, backdrop: backdropLeaves(drawn.backdrop), unproved: evidence.unproved } }
+  })
+  return backend
 }
 
 export const RoughBackend: StyleBackend = createSketchBackend('rough')

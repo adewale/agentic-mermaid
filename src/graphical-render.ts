@@ -33,7 +33,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification } from './scene/positioned.ts'
+import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
 import { finishedDirectDrawing, retainFinishedDirectDrawing } from './experimental/position-cache.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
@@ -191,13 +191,13 @@ function renderPositionedWithTextMeasurement(
   if (executionPlan.mode === 'scene') {
     drawing = capture ? undefined : measureRenderStage('drawing', () => retainedDirectDrawing(request, layout))
     const scene = drawing ? undefined : measureRenderStage('scene', () => lowerPositionedFamilyScene(request, layout))
+    // A sketch is drawn before its certificate, which reads what it painted;
+    // the output reuses that drawing. A captured render draws its own copy.
+    const sketch = drawing || capture ? undefined : measureRenderStage('backend', () => retainedSketchRender(request, layout))
     layoutCertification = measureRenderStage('paint-certification', () => positionedPaintCertification(request, layout))
     if (paintCertificationRefuses(request, layoutCertification)) throw new PaintLayoutCertificationError(layoutCertification)
-    rawSvg = drawing?.svg ?? measureRenderStage('backend', () => {
-      const backendContext = {
-        seed: effectiveOptions.seed ?? 0,
-        ...(request.appearance.styled ? { style: request.appearance.style } : {}),
-      }
+    rawSvg = drawing?.svg ?? sketch?.svg ?? measureRenderStage('backend', () => {
+      const backendContext = sceneBackendContext(request)
       capture?.begin(backendContext, scene!)
       return executionPlan.backend!.backend.render(scene!, backendContext)
     })
