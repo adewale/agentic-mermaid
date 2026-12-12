@@ -429,6 +429,38 @@ describe('built-in block', () => {
     expect(new Set(body.body.root.children?.map(n => n.id)).size).toBe(4)
     expect(semantic(structured(serializeMermaid(body)).body)).toEqual(semantic(body.body))
   })
+  // A `class` or `style` line keeps its meaning wherever it stands: a block declared below it takes it,
+  // and a name nothing declares (a generated id's spelling included) is no block, so the line has no
+  // effect. verify names the line where it has none, where Mermaid drops the block (a `class` above
+  // its declaration), misses it (a name after `, `), or rejects the diagram (a `style` above its
+  // declaration or naming more than one block). The writer puts each line below every declaration.
+  test.each<{ source: string; paint: Record<string, [string[], string[]]>; lines: [number, RegExp][] }>([
+    { source: 'class A k\nA\nB', paint: { A: [['k'], []], B: [[], []] }, lines: [[2, /drops block `A`/]] },
+    { source: 'class g k\nblock:g\nA\nend', paint: { g: [['k'], []], A: [[], []] }, lines: [[2, /drops block `g`/]] },
+    { source: 'A\nclass Z k', paint: { A: [[], []] }, lines: [[3, /names `Z`, which no statement declares, so it has no effect\.$/]] },
+    { source: 'A\nstyle Z fill:#f00', paint: { A: [[], []] }, lines: [[3, /names `Z`, which no statement declares, so it has no effect\. Pinned Mermaid rejects/]] },
+    { source: 'style A fill:#f00\nA', paint: { A: [[], ['fill:#f00']] }, lines: [[2, /rejects this diagram: this `style` line names `A`/]] },
+    { source: 'A\nB\nstyle A, B fill:#f00', paint: { A: [[], ['fill:#f00']], B: [[], ['fill:#f00']] }, lines: [[4, /names `A`/], [4, /names `B`/]] },
+    { source: 'A\nB\nclass A, B k', paint: { A: [['k'], []], B: [['k'], []] }, lines: [[4, /does not apply the class to that block/]] },
+    { source: 'A\nB\nclass A,B k\nstyle A fill:#f00', paint: { A: [['k'], ['fill:#f00']], B: [['k'], []] }, lines: [] },
+    { source: 'block\nA\nend\nstyle block_generated_1 fill:#f00', paint: { A: [[], []] }, lines: [[5, /names `block_generated_1`, which no statement declares/]] },
+    { source: 'space\nB\nclass block_generated_1 k', paint: { B: [[], []] }, lines: [[4, /names `block_generated_1`, which no statement declares/]] },
+  ])('class and style lines in `$source` keep their meaning', ({ source, paint, lines }) => {
+    const text = `block\n${source}\nclassDef k fill:#0f0\n`, parsed = structured(text), written = serializeMermaid(parsed)
+    const paintOf = (body: BlockBody) => Object.fromEntries(blockEntries(body).filter(({ node }) => node.type !== 'space' && !node.id.startsWith('block_generated_')).map(({ node }) => [node.id, [node.classes ?? [], node.styles ?? []]]))
+    // Anonymous blocks take no paint from a line spelling a generated id.
+    const anonymous = blockEntries(parsed.body).filter(({ node }) => node.type === 'space' || node.id.startsWith('block_generated_')).map(({ node }) => [node.classes ?? [], node.styles ?? []])
+    expect(anonymous.flat(2)).toEqual([])
+    expect(paintOf(parsed.body)).toEqual(paint)
+    expect(paintOf(structured(written).body)).toEqual(paint)
+    const found = verifyMermaid(text).warnings.flatMap(w => (w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_style_target' ? [w] : []))
+    expect(found.length).toBe(lines.length)
+    lines.forEach(([line, message], k) => {
+      expect(found[k]!.line).toBe(line)
+      expect(found[k]!.message).toMatch(message)
+    })
+    expect(verifyMermaid(written).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_style_target')).toEqual([])
+  })
   test('closing brackets in block ids survive comments, nested groups and typed edits', async () => {
     const { startUpstreamMermaid } = await import('./helpers/upstream-mermaid.ts')
     const upstream = startUpstreamMermaid()
@@ -569,16 +601,6 @@ describe('built-in block', () => {
       expect(verifyMermaid(source).ok).toBe(true)
     }
   })
-  test('unresolved style targets retain their source as opaque', () => {
-    for (const source of ['block\nA\nstyle missing fill:#f00', 'block\nA\nclass missing hot']) {
-      const result = parse(source)
-      expect(result.ok).toBe(true)
-      if (result.ok) {
-        expect(result.value.body.kind).toBe('opaque')
-        expect(serializeMermaid(result.value)).toContain(source)
-      }
-    }
-  })
   test('all retained class and inline paints are admitted before output projection', () => {
     for (const value of ['notacolor', 'rgb(x)', '#12345']) {
       for (const directive of ['classDef unused', 'classDef hot', 'style A']) {
@@ -595,11 +617,10 @@ describe('built-in block', () => {
       expect(() => renderMermaidASCII(source)).not.toThrow()
     }
   })
-  test('unknown statements remain opaque and missing endpoints block partial rendering', () => {
+  test('unknown statements remain opaque', () => {
     const unknown = parse('block\nA\nunknown syntax {')
     expect(unknown.ok).toBe(true)
     if (unknown.ok) expect(unknown.value.body.kind).toBe('opaque')
-    expect(verifyMermaid('block\nA\nstyle missing fill:red').ok).toBe(false)
   })
   test('wrapped authored grid routes avoid occupied cells and retain measured paint', () => {
     const source = 'block\ncolumns 3\nA["Step 0"] B["Step 1"] C["Step 2"] D["Step 3"]\nA --> B\nB --> C\nC --> D',

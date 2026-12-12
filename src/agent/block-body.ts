@@ -316,27 +316,30 @@ const REDECLARED: Record<Redeclared, string> = {
 // also spreads a composite header's link statement into the composite, losing the composite's id,
 // the link and the linked blocks; ours keeps them. Mermaid keeps only a block's first declaration
 // and drops a later one's width and children; ours keeps them.
-function sourceWarnings(source: string): LayoutWarning[] {
+/** What the reader reads of a Block source (the family lines without accessibility statements), and
+ * the authored line each offset of it came from; nothing for source the reader does not accept. */
+export function readBlockSource(source: string): { read: ReturnType<typeof readBlockDiagram>; body: string; lineAt: (offset: number) => number } | undefined {
   const lines = source.split(/\r?\n/)
   // The header is the first line after any front matter that starts with the keyword.
   let after = 0
   if (/^\uFEFF?---\s*$/.test(lines[0] ?? '')) after = lines.findIndex((line, k) => k > 0 && /^---\s*$/.test(line)) + 1
   const header = lines.findIndex((line, k) => k >= after && /^\s*block(?:-beta)?\b/.test(line))
-  if (header < 0) return []
-  // Read what the reader reads, the family lines without accessibility statements, and report each
-  // offset at the authored line it came from.
+  if (header < 0) return undefined
   const scanned = scanAccessibilityDirectives(lines.slice(header))
   const body = scanned.familyLines.join('\n')
-  // Source neither reader accepts says nothing about how Mermaid reads it.
-  let read: ReturnType<typeof readBlockDiagram>
   try {
-    read = readBlockDiagram(body)
+    return { read: readBlockDiagram(body), body, lineAt: offset => header + 1 + (scanned.familyOrigins[body.slice(0, offset).match(/\n/g)?.length ?? 0] ?? 0) }
   } catch {
-    return []
+    return undefined
   }
+}
+function sourceWarnings(source: string): LayoutWarning[] {
+  // Source neither reader accepts says nothing about how Mermaid reads it.
+  const reading = readBlockSource(source)
+  if (!reading) return []
+  const { read, body, lineAt } = reading
   const { types, texts, starts } = tokenize(body)
   const warnings: LayoutWarning[] = []
-  const lineAt = (offset: number) => header + 1 + (scanned.familyOrigins[body.slice(0, offset).match(/\n/g)?.length ?? 0] ?? 0)
   const lineOf = (k: number) => lineAt(starts[k]!)
   // One warning for each block on each line that redeclares it.
   const redeclared = new Map<string, { id: string; line: number | undefined; what: Set<Redeclared> }>()
@@ -349,6 +352,20 @@ function sourceWarnings(source: string): LayoutWarning[] {
   for (const { id, line, what } of redeclared.values()) {
     const parts = [...what].map(w => REDECLARED[w]).join(' and ')
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(line !== undefined ? { line } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
+  }
+  // A `class` or `style` line keeps the author's meaning wherever it stands; say where it has no
+  // effect, and where pinned Mermaid reads it differently.
+  for (const { id, kind, mermaid, unknown, offset } of read.styleTargets) {
+    if (!mermaid && !unknown) continue
+    const rejects = mermaid === 'rejects' ? ' Pinned Mermaid rejects a diagram whose `style` line names a block it has not read a declaration of above it, or more than one block.' : ''
+    const message = unknown
+      ? `This \`${kind}\` line names \`${id}\`, which no statement declares, so it has no effect.${rejects}`
+      : mermaid === 'drops'
+        ? `Pinned Mermaid drops block \`${id}\`, and anything in it, because this \`class\` line names it before its declaration; Agentic Mermaid applies the class and keeps the block. Put the line below \`${id}\`'s declaration to read the same in both.`
+        : mermaid === 'misses'
+          ? `Pinned Mermaid looks up \`${id}\` with the space before it on this \`class\` line, so it does not apply the class to that block; Agentic Mermaid applies it. Write the names without spaces after the commas to read the same in both.`
+          : `Pinned Mermaid rejects this diagram: this \`style\` line names \`${id}\` before a declaration of it that Mermaid reads, or names more than one block. Agentic Mermaid applies the style; style each block on its own line below its declaration to read the same in both.`
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_style_target', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message })
   }
   // The reader splits each statement as Mermaid does, so these agree with its redeclarations.
   for (const offset of read.chains) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_link_chain', line: lineAt(offset), message: 'Pinned Mermaid keeps only the last link of a chained Block statement, from a block with no id, and drops the other links and the blocks they name; Agentic Mermaid keeps every link. Write one link per statement to read the same in both.' })

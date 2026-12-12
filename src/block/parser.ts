@@ -5,7 +5,7 @@ import { syntaxError } from './errors.ts'
 import type { BlockDb, Redeclared } from './db.ts'
 import { BlockDb as Database } from './db.ts'
 import type { BlockBody } from './types.ts'
-import { tokenize } from './lexer.ts'
+import { sourceNames, tokenize } from './lexer.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readBlockText } from './text-codec.ts'
@@ -38,13 +38,25 @@ export interface BlockRedeclaration {
 /** The body, the blocks Mermaid reads differently because they are declared again, and where each
  * node statement starts that has a Mermaid statement with more than one link (Mermaid keeps only its
  * last link). */
-export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[] } {
+/** A name a `class` or `style` line gives that no statement declares (`unknown`: the line has no
+ * effect on it), that pinned Mermaid reads differently, or that the line gives above every declaration
+ * of it Mermaid reads (`early`), and where the line starts. */
+export interface BlockStyleTarget {
+  id: string
+  kind: 'class' | 'style'
+  mermaid: 'drops' | 'misses' | 'rejects' | undefined
+  unknown: boolean
+  early: boolean
+  offset: number | undefined
+}
+export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[]; styleTargets: BlockStyleTarget[] } {
   const source = Array.isArray(input) ? input.join('\n') : input
   const db = new Database()
-  const tokens = tokenize(source)
-  db.reservedIds = new Set(tokens.texts.filter((_, i) => tokens.types[i] === T.NODE_ID))
+  // A generated id never takes a name the source gives anywhere, so it names only its own block.
+  db.reservedIds = sourceNames(tokenize(source))
   parseBlock(source.endsWith('\n') ? source : source + '\n', db)
-  if (db.unresolvedStyleTargets().length) throw new Error('Block style/class references undeclared targets: ' + db.unresolvedStyleTargets().join(', '))
+  const unknown = new Set(db.unresolvedStyleTargets())
+  const styleTargets = db.styleTargets.filter(t => t.mermaid || t.early || unknown.has(t.id)).map(t => ({ id: t.id, kind: t.kind, mermaid: t.mermaid, unknown: unknown.has(t.id), early: t.early, offset: db.offsets.get(t.statement) }))
   for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
   const blocks = [db.root]
   for (let index = 0; index < blocks.length; index++) {
@@ -54,7 +66,7 @@ export function readBlockDiagram(input: string | string[]): { body: BlockBody; r
   }
   const redeclared = [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) }))
   redeclared.sort((a, b) => (a.offset ?? Number.MAX_SAFE_INTEGER) - (b.offset ?? Number.MAX_SAFE_INTEGER))
-  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared, chains: db.chains }
+  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared, chains: db.chains, styleTargets }
 }
 interface Frame {
   list: Statement[]
@@ -248,13 +260,17 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       case T.CLASS: {
         i++
         const id = expect(T.CLASSENTITY_IDS).trim()
-        list.push({ type: 'applyClass', id, styleClass: expect(T.STYLECLASS).trim() })
+        const statement: Block = { type: 'applyClass', id, styleClass: expect(T.STYLECLASS).trim() }
+        db.offsets?.set(statement, starts[begin]!)
+        list.push(statement)
         break
       }
       case T.STYLE: {
         i++
         const id = expect(T.STYLE_ENTITY_IDS).trim()
-        list.push({ type: 'applyStyles', id, stylesStr: expect(T.STYLE_DEFINITION_DATA).trim() })
+        const statement: Block = { type: 'applyStyles', id, stylesStr: expect(T.STYLE_DEFINITION_DATA).trim() }
+        db.offsets?.set(statement, starts[begin]!)
+        list.push(statement)
         break
       }
       case T.EOF:

@@ -97,6 +97,16 @@ function frame(statements: Statement[], parent: Block, declaration = parent, mer
   return { list, at: 0, parent, children: (parent.children ??= []), columns, declaration, merged }
 }
 export type Redeclared = 'children' | 'width' | 'shape' | 'columns'
+/** A name a `class` or `style` line gives, whether pinned Mermaid has read a declaration of it above
+ * the line (`early` where not), and how Mermaid reads the line: it drops the block the name declares
+ * later (`drops`), does not find a block it has (`misses`), or fails the diagram (`rejects`). */
+export interface StyleTarget {
+  statement: Block
+  id: string
+  kind: 'class' | 'style'
+  early: boolean
+  mermaid?: 'drops' | 'misses' | 'rejects'
+}
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -198,19 +208,44 @@ export class BlockDb implements BlockModel {
       if (parserObservationActive('block')) observeParserMutation('block', 'define-class', { id, attribute: fixed })
     }
   }
-  addStyle2Node(id: string, styles = ''): void {
-    this.named(id).styles = styles.replace(/;\s*$/, '').split(',')
-    if (parserObservationActive('block')) observeParserMutation('block', 'set-node-style', { id, styles: this.named(id).styles })
-  }
-  // Mermaid looks each id up before trimming it, so `class a, b hot` misses b. Here it is trimmed first.
-  setCssClass(itemIds: string, cssClassName: string): void {
-    for (const id of itemIds.split(',')) {
-      ;(this.named(id.trim()).classes ??= []).push(cssClassName)
-      if (parserObservationActive('block')) observeParserMutation('block', 'add-node-class', { id: id.trim(), className: cssClassName })
+  // Mermaid looks the whole list up as one name, so it fails on `style a, b` and on a name it has not
+  // read a declaration of yet. Here each name is styled, and a block declared later takes the style.
+  addStyle2Node(itemIds: string, styles = '', statement?: Block): void {
+    const list = styles.replace(/;\s*$/, '').split(',')
+    const rejects = itemIds.includes(',') || !this.mermaidIds.has(itemIds)
+    for (const raw of itemIds.split(',')) {
+      const id = raw.trim()
+      this.named(id).styles = list
+      if (statement) this.styleTargets.push({ statement, id, kind: 'style', early: !this.readIds.has(id), ...(rejects ? { mermaid: 'rejects' as const } : {}) })
+      if (parserObservationActive('block')) observeParserMutation('block', 'set-node-style', { id, styles: list })
     }
   }
-  // Mermaid throws on a style for an unknown id, and a class for one makes the block of that id
-  // disappear when it is declared later. Here both wait for the block.
+  // Mermaid looks each id up before trimming it, so `class a, b hot` misses b, and makes an empty block
+  // of each name it does not find: a later declaration of that name is then no block of its own. Here
+  // the name is trimmed first, and a block declared later takes the class.
+  setCssClass(itemIds: string, cssClassName: string, statement?: Block): void {
+    for (const raw of itemIds.split(',')) {
+      const id = raw.trim()
+      const target: StyleTarget | undefined = statement && { statement, id, kind: 'class', early: !this.readIds.has(id) }
+      if (raw !== id || !this.mermaidIds.has(id)) {
+        if (target && this.mermaidIds.has(id)) target.mermaid = 'misses'
+        else if (target) this.early.set(id, target)
+        this.mermaidIds.add(id)
+      }
+      if (target) this.styleTargets.push(target)
+      ;(this.named(id).classes ??= []).push(cssClassName)
+      if (parserObservationActive('block')) observeParserMutation('block', 'add-node-class', { id, className: cssClassName })
+    }
+  }
+  // The names pinned Mermaid's database holds as the statements are read: the root, each block it
+  // reads a declaration of, and the empty block a `class` line makes of a name it does not find.
+  private mermaidIds = new Set<string>(['root'])
+  // Names a `class` line gave Mermaid an empty block for: Mermaid draws no later declaration of them.
+  private early = new Map<string, StyleTarget>()
+  // Every name each `class` and `style` line gives, in source order.
+  styleTargets: StyleTarget[] = []
+  // A class or style for a name not yet declared waits for the block; one for a name nothing declares
+  // has no effect.
   private named(id: string): Block {
     let block = this.byId.get(id)
     if (block === undefined) {
@@ -243,10 +278,10 @@ export class BlockDb implements BlockModel {
           this.addStyleClass(block.id, block.css)
           continue
         case 'applyClass':
-          this.setCssClass(block.id, block.styleClass ?? '')
+          this.setCssClass(block.id, block.styleClass ?? '', block)
           continue
         case 'applyStyles':
-          if (block.stylesStr) this.addStyle2Node(block.id, block.stylesStr)
+          if (block.stylesStr) this.addStyle2Node(block.id, block.stylesStr, block)
           continue
         case 'column-setting': {
           // Mermaid takes a block's columns from the first declaration it reads (its last `columns`
@@ -292,7 +327,13 @@ export class BlockDb implements BlockModel {
         this.firstWidth.set(block.id, block.widthInColumns ?? 1)
         this.firstRead.set(fresh ? block : known!, block)
       }
-      if (!this.unread.has(block)) this.readIds.add(block.id)
+      if (!this.unread.has(block)) {
+        this.readIds.add(block.id)
+        this.mermaidIds.add(block.id)
+        const early = this.early.get(block.id)
+        if (early) early.mermaid = 'drops'
+        this.early.delete(block.id)
+      }
       if (fresh) this.widthFrom.set(block.id, block)
       if (!fresh) {
         // A block declared again keeps what the author gave it: a later width and children, and a

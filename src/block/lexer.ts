@@ -45,15 +45,8 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
     if ((marker === 'o' || marker === 'x') && !used.includes(marker)) used += marker
   }
   if (used) {
-    // A block is named wherever its id is a node (declared, linked, or a composite header) or a
-    // style or class target, on any line. Disabling a marker only adds its letter as a node, so
-    // the second reading is final.
-    const named = new Set<string>()
-    for (let k = 0; k < tokens.types.length; k++) {
-      const type = tokens.types[k]!
-      if (type === T.NODE_ID) named.add(tokens.texts[k]!)
-      else if (type === T.STYLE_ENTITY_IDS || type === T.CLASSENTITY_IDS) for (const id of tokens.texts[k]!.split(',')) named.add(id.trim())
-    }
+    // Disabling a marker only adds its letter as a node, so the second reading is final.
+    const named = sourceNames(tokens)
     const markers = [...'ox'].filter(m => !(used.includes(m) && named.has(m))).join('')
     if (markers !== 'ox') {
       comments = []
@@ -63,7 +56,18 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
   for (let k = 0; k < comments.length; k += 2) onComment!(comments[k]!, comments[k + 1]!)
   return tokens
 }
-function lex(src: string, markers: string, onComment?: (start: number, end: number) => void): Tokens {
+/** Every name the source gives a block: a node (declared, linked, or a composite header) or a style
+ * or class target, on any line. */
+export function sourceNames(tokens: Tokens): Set<string> {
+  const named = new Set<string>()
+  for (let k = 0; k < tokens.types.length; k++) {
+    const type = tokens.types[k]!
+    if (type === T.NODE_ID) named.add(tokens.texts[k]!)
+    else if (type === T.STYLE_ENTITY_IDS || type === T.CLASSENTITY_IDS) for (const id of tokens.texts[k]!.split(',')) named.add(id.trim())
+  }
+  return named
+}
+function lex(src: string, markers: string,onComment?: (start: number, end: number) => void): Tokens {
   const n = src.length
   const types: number[] = []
   const texts: string[] = []
