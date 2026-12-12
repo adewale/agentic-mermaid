@@ -107,11 +107,12 @@ export function renderBlock(body: BlockBody): string {
       continue
     }
     if (node === body.root || node.type === 'composite') {
-      // Mermaid needs a statement between `block:` and `end`, and has no spelling for an empty composite.
-      if (node !== body.root && !node.children?.length) throw new Error(`Composite block ${node.id} has no children; Mermaid cannot write an empty composite. Add the replacement child before removing the last one (in one batch too: each edit is written), or remove the composite`)
       if (node !== body.root) lines.push(`${pad}block:${id(node.id)}${node.label ? `[${quote(node.label)}]` : ''}${node.widthInColumns && node.widthInColumns !== 1 ? `:${node.widthInColumns}` : ''}`)
       const inner = node === body.root ? depth + 1 : depth + 1
-      if (node.columns !== undefined) lines.push(`${'  '.repeat(inner)}columns ${node.columns < 0 ? 'auto' : node.columns}`)
+      // Both readers need a statement between `block:` and `end`: an empty composite is spelled with its
+      // columns, `auto` (the layout's reading of no setting) unless it has its own.
+      const columns = node.columns ?? (node.children?.length ? undefined : -1)
+      if (columns !== undefined) lines.push(`${'  '.repeat(inner)}columns ${columns < 0 ? 'auto' : columns}`)
       if (node !== body.root) stack.push({ node, depth, close: true })
       const items = spacerRuns(node.children ?? [])
       for (let i = items.length - 1; i >= 0; i--) stack.push({ node: items[i]!, depth: inner })
@@ -149,7 +150,6 @@ function checkedBlock(input: BlockInput, depth = 0): Block {
   if (input.directions?.some(d => !['right', 'left', 'up', 'down', 'x', 'y'].includes(d))) throw new Error('Invalid block arrow direction')
   if (input.children && (!Array.isArray(input.children) || input.children.length > 10000)) throw new Error('Block children exceed work limit')
   const children = (input.children ?? []).map(child => checkedBlock(child, depth + 1))
-  if (input.type === 'composite' && !children.length) throw new Error('A composite needs at least one child in pinned Mermaid; supply children with add_block')
   if (input.type !== 'composite' && children.length) throw new Error('Only composite blocks can contain children')
   if (input.width !== undefined && (!Number.isInteger(input.width) || input.width < 1 || input.width > 10000)) throw new Error('Space width must be 1..10000')
   return { type: 'square', label: input.id, widthInColumns: 1, ...input, children }
@@ -342,12 +342,6 @@ function sourceWarnings(source: string): LayoutWarning[] {
   for (const { id, line, what } of redeclared.values()) {
     const parts = [...what].map(w => REDECLARED[w]).join(' and ')
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(line !== undefined ? { line } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
-  }
-  // A composite whose only children are placed elsewhere first has no Mermaid spelling.
-  for (const { node } of blockEntries(read.body)) {
-    if (node.type !== 'composite' || node.children?.length) continue
-    const offset = /^block_generated_/.test(node.id) ? undefined : body.search(new RegExp(`block:\\s*${node.id.replace(/[^\w]/g, '\\$&')}(?![\\w])`))
-    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_empty_composite', ...(offset !== undefined && offset >= 0 ? { line: lineAt(offset) } : {}), message: `Composite \`${node.id}\` has no children of its own: each block it declares is placed where it first appears, elsewhere. Mermaid has no spelling for an empty composite, so this diagram is kept as authored and cannot be edited structurally; declare those blocks only inside the composite.` })
   }
   // Links in the statement Mermaid reads: a node after a link continues it, and a link whose start
   // marker Mermaid reads as a block (`x-->`) starts a new one there.

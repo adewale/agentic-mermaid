@@ -205,9 +205,9 @@ describe('built-in block', () => {
   // are lost, and the last leaf shape it reads replaces a composite. Ours keeps the block where it
   // first appears, with every declaration's children in source order, a later width, the first
   // columns, and a composite's children (with a later label); verify names each declaration that adds
-  // something Mermaid drops, and the leaf shape Mermaid draws. A composite left with no children has
-  // no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
-  test.each<{ source: string; blocks?: string; redeclared?: number[]; columns?: Record<string, number>; empty?: number }>([
+  // something Mermaid drops, and the leaf shape Mermaid draws. A composite with no children of its own
+  // (`empty`) is written with its columns, still renders, and reads back alike.
+  test.each<{ source: string; blocks: string; redeclared?: number[]; columns?: Record<string, number>; empty?: string }>([
     { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
     { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: [3] },
     { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: [3] },
@@ -228,18 +228,13 @@ describe('built-in block', () => {
     { source: 'block:g\ncolumns 2\nA\nblock:g\ncolumns 3\nB\nend\nend', blocks: 'g(A B)', redeclared: [5], columns: { g: 2 } },
     { source: 'block:g --> h\ncolumns 2\nc\nend\nblock:g\ncolumns 3\nd\nend', blocks: 'g(c d) h', columns: { g: 3 } },
     { source: 'A --> B --> C\nA:2\nA:3', blocks: 'A:3 B C', redeclared: [4] },
-    { source: 'A\nblock:g\nA\nend', empty: 3 },
+    { source: 'A\nblock:g\nA\nend', blocks: 'A g()', empty: 'g' },
+    { source: 'A("u"):2\nA:3\nblock:A:2\nclassDef q stroke:#222\nend', blocks: 'A:2()', empty: 'A' },
+    { source: 'block:g\ncolumns 2\nend\nA', blocks: 'g() A', columns: { g: 2 }, empty: 'g' },
+    { source: 'block:g\ncolumns auto\nend\nA', blocks: 'g() A', columns: { g: -1 }, empty: 'g' },
   ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], columns = {}, empty }) => {
     const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line)).toEqual(redeclared)
-    expect(warnings.find(w => w.syntax === 'block_empty_composite')?.line).toBe(empty)
-    const result = parse(text)
-    if (!result.ok) throw Error(JSON.stringify(result.error))
-    if (blocks === undefined) {
-      expect(asBlock(result.value)).toBeFalsy()
-      expect(serializeMermaid(result.value)).toBe(text)
-      return
-    }
     const parsed = structured(text), written = serializeMermaid(parsed), reread = structured(written)
     const columnsOf = (body: BlockBody) => Object.fromEntries(Object.keys(columns).map(id => [id, blockEntries(body).find(entry => entry.node.id === id)!.node.columns]))
     for (const body of [parsed.body, reread.body]) {
@@ -249,6 +244,9 @@ describe('built-in block', () => {
     expect(serializeMermaid(reread)).toBe(written)
     const ids = new Set(blockEntries(parsed.body).map(entry => entry.node.id))
     expect(parsed.body.edges.filter(edge => !ids.has(edge.start!) || !ids.has(edge.end!))).toEqual([])
+    if (empty === undefined) return
+    expect(scanSvgStartTags(renderMermaidSVG(text)).some(tag => tag.attributes.some(a => a.name === 'data-id' && a.value === empty))).toBe(true)
+    expect(terminalDocumentOf(renderMermaidASCIIWithReceipt(text, { colorMode: 'none' }))!.regions().some(region => region.id === empty)).toBe(true)
   })
   // A header's link target takes its shape and label from the header only where its declaration
   // writes none, whatever the order of the declaration, the header and any class or style line.
@@ -277,7 +275,8 @@ describe('built-in block', () => {
     { source: 'a b o', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', style: 'thick' }, refused: /Mermaid cannot write an unlabelled Block link that starts with arrow_circle/ },
     { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } }, refused: /cannot start with `x`: this diagram has a block named `x`/ },
     { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' }, refused: /cannot start with `o`: this diagram has a block named `o`/ },
-    { source: 'block:g\na\nend\nb', op: { kind: 'remove_block', id: 'a' }, refused: /Composite block g has no children; Mermaid cannot write an empty composite\. Add the replacement child before removing the last one/ },
+    { source: 'block:g\na\nend\nb', op: { kind: 'remove_block', id: 'a' }, written: 'block:g\n    columns auto\n  end' },
+    { source: 'a b', op: { kind: 'add_block', block: { id: 'g', type: 'composite' } }, written: 'block:g["g"]\n    columns auto\n  end' },
     { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross', label: 'l' }, written: 'a -- "l" x---> b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', arrowEnd: 'arrow_cross', style: 'dotted', label: 'l' }, written: 'a -. "l" o-.-x b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_point', style: 'thick', label: 'l' }, written: 'a == "l" <===> b' },
