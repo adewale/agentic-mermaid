@@ -22,6 +22,7 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { describeMermaidFacts, describeOps, mutateChecked, mutatePreservingSource, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
 import type { MutableFamilyId } from '../agent/mutation-ops.ts'
+import { renderMermaidSVG } from '../index.ts'
 import type { ParsedDiagram } from '../agent/types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
@@ -163,6 +164,19 @@ function orderDifference(found: unknown, wanted: unknown, path = 'body'): string
 const misordered = (written: ParsedDiagram, edited: ParsedDiagram) =>
   orderDifference(written.body, edited.body) && orderDifference(written.body, parse(serializeMermaid(edited)).body)
 
+/** Steps whose drawing the property compares, bounded for the suite's time. */
+const DRAWN_STEPS = 150
+/** An SVG without its generated ids and source-line attributes, or the
+ * code of the error that stops it (generated values can draw nothing: a
+ * Gantt end named by a task id). */
+function drawing(input: string | ParsedDiagram): string {
+  try {
+    return renderMermaidSVG(input).replace(/am-[a-z0-9]{10,}/g, 'am-X').replace(/ data-source-line="\d+"/g, '')
+  } catch (error) {
+    return `error ${(error as { code?: unknown }).code ?? (error as Error).name}`
+  }
+}
+
 const statementLines = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%'))
 /** Statement lines that repeat the one before them. */
 const repeats = (text: string) => statementLines(text).filter((line, index, lines) => index > 0 && lines[index - 1] === line)
@@ -242,7 +256,7 @@ const EXAMPLES: Array<[Case]> = [
 
 describe('source-preserving edits agree with canonical edits', () => {
   test('generated op sequences on commented, unevenly indented diagrams', () => {
-    let local = 0
+    let local = 0, drawn = 0
     fc.assert(fc.property(caseArb, ([family, { source, comments }, ops]) => {
       let current = parse(source), allLocal = true, text = source
       expect(current.kind).toBe(family)
@@ -262,6 +276,15 @@ describe('source-preserving edits agree with canonical edits', () => {
           expect(preserved.value.preservation).toEqual({ method: 'local' })
           expect({ op, unneeded: unneeded(text, preserved.value.source, serializeMermaid(current), serializeMermaid(canonical.value)) }).toEqual({ op, unneeded: [] })
           local++
+          // A check independent of both orders above, for a bounded number
+          // of steps: the drawing of the written source is the drawing of the
+          // edited model. Not for Flowchart or AgentFlow, whose edited model
+          // is drawn from the canonical text, which reads isolated nodes in
+          // the writer's order.
+          if (drawn < DRAWN_STEPS && family !== 'flowchart' && family !== 'agentflow') {
+            drawn++
+            expect({ op, drawing: drawing(preserved.value.source) === drawing(canonical.value) }).toEqual({ op, drawing: true })
+          }
         }
         current = preserved.value.diagram
         text = preserved.value.source
@@ -273,5 +296,6 @@ describe('source-preserving edits agree with canonical edits', () => {
       expect({ text, missing }).toEqual({ text, missing: [] })
     }), fcParameters({ numRuns: 1500, examples: EXAMPLES }))
     expect(local).toBeGreaterThan(300)
+    expect(drawn).toBe(DRAWN_STEPS)
   }, 180_000)
 })
