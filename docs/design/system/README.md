@@ -52,7 +52,7 @@ bun run bin/am.ts render docs/design/system/architecture.mmd --format svg --outp
 
 ## Read by topic
 
-- [`layout-backends.md`](layout-backends.md) — explicit ELK and Agentic graph producers, fallback evidence, and comparable measurements.
+- [`layout-backends.md`](layout-backends.md) — graph placement: ELK as the one general engine, the `graphLayout` preferences, and what replaced the retired Native backend.
 - [`route-contracts.md`](route-contracts.md) — the flowchart routing engine (edge classification, direct-lane proofs, certifying straightener).
 - [Layout-pass audit](layout-pass-audit-2026-10-29.md) — all 25 repair passes, order counterexamples, constraints, and staged refactoring recommendations.
 - [`layout-rubric.md`](layout-rubric.md) — the deterministic layout-quality rubric.
