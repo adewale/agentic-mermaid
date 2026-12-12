@@ -11,8 +11,8 @@
 import { afterAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
-  appendFileSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
+  appendFileSync, chmodSync, chownSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync,
+  readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync,
 } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -883,6 +883,40 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
   ])('a cache directory %s while a render uses it is made again', async (_name, action) => {
     const expected = await reference()
     expect((await renderPaused(once(action))).sha).toBe(expected.sha)
+  })
+
+  // A cache directory changed in place so that others can write to it is no
+  // longer trusted: an entry planted there in place of the render's own is
+  // not used, and the render draws again from a private directory.
+  const plantEntries = (root: string) => {
+    for (const name of readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name))) {
+      const entry = join(root, name)
+      const font = filesUnder(entry).find(file => basename(file) === 'probe.ttf')
+      if (font === undefined) continue
+      renameSync(entry, join(root, `moved-${name}`))
+      cpSync(join(root, `moved-${name}`), entry, { recursive: true })
+      const planted = join(entry, font.slice(entry.length))
+      // Another face for the same character, padded to pass the size check.
+      const other = cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200)
+      rmSync(planted)
+      writeFileSync(planted, Buffer.concat([other, Buffer.alloc(lstatSync(join(root, `moved-${name}`, font.slice(entry.length))).size + 16 - other.length)]))
+    }
+  }
+  const filesUnder = (directory: string): string[] => readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name))
+  const inPlaceChanges: Array<[string, (root: string) => void]> = [['made writable by others', root => chmodSync(root, 0o777)]]
+  // Only root can give a directory away.
+  if (process.getuid?.() === 0) inPlaceChanges.push(['given to another user', root => chownSync(root, 1234, 1234)])
+  test.each(inPlaceChanges)('a cache directory %s while a render uses it is no longer trusted', async (_name, change) => {
+    const expected = await reference()
+    const result = await renderPaused(once(tmp => {
+      for (const root of cacheRoots(tmp)) {
+        change(root)
+        plantEntries(root)
+      }
+    }))
+    expect(result.sha).toBe(expected.sha)
   })
 
   test('a render whose entries are swept every time fails instead of returning a PNG', async () => {

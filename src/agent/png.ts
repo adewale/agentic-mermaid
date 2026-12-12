@@ -117,9 +117,10 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // again (see renderMermaidPNGWithReceiptForHost).
 //
 // The shared directory is used only while it is a directory this user owns
-// that no one else can open, checked again whenever an entry is looked up.
-// Where that cannot be checked (no user id, as on Windows) or does not hold,
-// the process keeps a private directory of its own, removed at exit.
+// that no one else can open, checked again (owner and mode included) whenever
+// an entry is looked up. Where that cannot be checked (no user id, as on
+// Windows) or does not hold, the process keeps a private directory of its
+// own, removed at exit.
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
@@ -220,9 +221,11 @@ function sweepFontCache(root: string): void {
   }
 }
 
+/** A directory's identity, owner and permissions included: any change to it
+ * means it must be checked again. */
 function directoryIdentity(directory: string): string | undefined {
   const stat = lstatSync(directory)
-  return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : undefined
+  return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}:${stat.uid}:${stat.mode}` : undefined
 }
 
 /** `directory` is still `expected`. */
