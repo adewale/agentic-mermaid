@@ -355,8 +355,8 @@ read **Breaking changes** before upgrading.
   process reuses them. Each process used to write its own 5 MB copy of the
   bundled fonts and remove it only on a clean exit, so killed or timed-out
   processes left theirs behind. Entries unused for a week are removed, a
-  fallback copy goes as soon as any font file it was made from is gone or
-  changed, and everything under the directory is kept within 512 MiB,
+  fallback copy goes at the next sweep once any font file it was made from
+  is gone or changed, and everything under the directory is kept within 512 MiB,
   least recently used first (entries used in the last minute are spared up
   to 1 GiB). Copies are keyed on the shipped coverage and masking code, so two
   releases never share them. The directory is used only while the user owns
@@ -481,13 +481,21 @@ read **Breaking changes** before upgrading.
   width, where Mermaid drops them (`A --> h` followed by `block:h` with
   children). Its children keep the order they have in the source, a
   composite stays a composite when a later statement gives it a leaf shape,
-  and `verify` reports `block_redeclared` on each declaration that added
-  something. The writer never writes an empty composite, which Mermaid
-  cannot read: `remove_block` of a composite's last child is refused
-  (`INVALID_OP`) with the way round it, and a source whose composite is
-  empty is kept as authored, with `block_empty_composite` saying why.
+  and `verify` reports `block_redeclared`, once per line, where Mermaid's
+  reading differs: children it drops, a width it does not draw, or a leaf
+  shape it draws in place of the composite. A later declaration's `columns`
+  does not replace the first one's, as in Mermaid.
+- Block: a composite with no children of its own (`block:g` holding only
+  `columns 2`, or only a block placed earlier) keeps a typed body, and the
+  writer spells it with its `columns` line (`columns auto` where it has
+  none), which Mermaid 12.2.0 reads as the same empty composite.
+  `remove_block` of a composite's last child and `add_block` of a composite
+  without children are written that way.
 - Block: `verify` reports `block_link_chain` where Mermaid keeps only the
-  last link of a chained statement such as `A --> B --> C`.
+  last link of a chained statement such as `A --> B --> C`. Block warnings
+  are reported at their authored lines in diagrams with `accTitle` or
+  `accDescr`, and `A <== "l" <==> B` no longer draws a
+  `block_link_start_marker` warning.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
