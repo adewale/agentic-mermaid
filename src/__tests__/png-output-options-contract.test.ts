@@ -30,7 +30,6 @@ import { renderPngGraphicalProjection, renderPortablePngGraphicalProjection } fr
 import { decodePng } from './helpers/png-pixels.ts'
 import { createRenderPngTool, mcpToolValidationSchema, validateMcpToolArguments } from '../mcp/tool-surface.ts'
 import { PNG_CLI_FLAG_BINDINGS } from '../cli/index.ts'
-import { ensureWebsiteBuilt } from './website-public-fixture.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const SOURCE = 'flowchart LR\n  A[Start] --> B[Finish]'
@@ -38,7 +37,6 @@ const runChild = useTestChildren(30_000)
 
 describe('canonical PNG output-option authority', () => {
   test('initializes the hosted styled PNG adapter in a fresh process', async () => {
-    ensureWebsiteBuilt()
     const adapter = join(import.meta.dir, '..', '..', 'website', 'src', 'png-wasm.ts')
     const probe = join(import.meta.dir, 'children', 'png-output-options-contract', 'hosted-styled-png-adapter.ts')
     const result = await runChild(process.execPath, [probe, adapter])
