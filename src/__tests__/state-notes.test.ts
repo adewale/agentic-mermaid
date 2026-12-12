@@ -20,6 +20,7 @@ import { asState } from '../agent/types.ts'
 import type { StateValidDiagram, StateMutationOp, MutationError } from '../agent/types.ts'
 import { describeMermaid, describeMermaidFacts, renderMermaidASCII } from '../agent/core.ts'
 import { stateStatementEnds } from '../state/parse-core.ts'
+import { withPerformanceObserver, type PerformanceWorkOwner } from '../performance-observations.ts'
 
 const SRC = `stateDiagram-v2
   [*] --> Active
@@ -532,6 +533,30 @@ describe('state notes — notes and connectors keep off each other', () => {
       }
     }
     expect(findings).toEqual([])
+  })
+})
+
+// A left-to-right chain whose first states carry notes wider than a state.
+// Each transition holds its state's right face, so every note sits below
+// and its connector leaves the bottom face; earlier notes and connectors
+// seal some notes' approaches.
+const notedChain = (states: number, direction = 'LR'): string => ['stateDiagram-v2', `direction ${direction}`,
+  ...Array.from({ length: states - 1 }, (_, i) => `S${i} --> S${i + 1}`),
+  ...Array.from({ length: Math.round(states * 0.4) }, (_, i) => `note right of S${i} : A fairly long note text that is wider than a state ${i}`)].join('\n')
+const work = (owner: PerformanceWorkOwner, run: () => unknown): number => {
+  let units = 0
+  withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === owner) units += event.units }, run)
+  return units
+}
+
+describe('state notes — work grows with the diagram', () => {
+  test('terminal connector search grows linearly with a noted chain', () => {
+    // Each start along a sealed note's bottom face searched the whole canvas
+    // before giving up: about 4.3x the search work per doubling.
+    const single = work('terminal-route-search', () => renderMermaidASCII(notedChain(50), { colorMode: 'none' }))
+    const double = work('terminal-route-search', () => renderMermaidASCII(notedChain(100), { colorMode: 'none' }))
+    expect(single).toBeGreaterThan(0)
+    expect(double / single).toBeLessThan(2.5)
   })
 })
 
