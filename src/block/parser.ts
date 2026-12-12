@@ -11,12 +11,19 @@ import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readBlockText } from './text-codec.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import type { Block, Statement } from './types.ts'
-export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions' | 'offsets' | 'unread'>>
+export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions' | 'offsets' | 'unread' | 'chains'>>
 interface NodeInfo {
   id: string
   label?: string
   typeStr?: string
   directions?: string[]
+}
+/** Whether pinned Mermaid ends a node statement before this link (`LINK` or `START_LINK` text) and
+ * starts a new one at a block named by its leading `o` or `x`. Ours reads that letter as the link's
+ * start marker; the lexer leaves it out of the link wherever a block has that name. */
+export function startsMermaidStatement(link: string): boolean {
+  const marker = link.trimStart().charAt(0)
+  return marker === 'o' || marker === 'x'
 }
 export function parseBlockDiagram(input: string | string[]): BlockBody {
   return readBlockDiagram(input).body
@@ -28,7 +35,10 @@ export interface BlockRedeclaration {
   // Source offset of the declaration that added something.
   offset: number | undefined
 }
-export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[] } {
+/** The body, the blocks Mermaid reads differently because they are declared again, and where each
+ * node statement starts that has a Mermaid statement with more than one link (Mermaid keeps only its
+ * last link). */
+export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[] } {
   const source = Array.isArray(input) ? input.join('\n') : input
   const db = new Database()
   const tokens = tokenize(source)
@@ -44,7 +54,7 @@ export function readBlockDiagram(input: string | string[]): { body: BlockBody; r
   }
   const redeclared = [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) }))
   redeclared.sort((a, b) => (a.offset ?? Number.MAX_SAFE_INTEGER) - (b.offset ?? Number.MAX_SAFE_INTEGER))
-  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared }
+  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared, chains: db.chains }
 }
 interface Frame {
   list: Statement[]
@@ -105,7 +115,30 @@ export function parseBlock(src: string, db: BlockBuilder): void {
     }
     db.offsets?.set(from, at)
     let chain: Block[] | undefined
+    // The Mermaid statement this node is in: the chain index of its first node of ours, its link
+    // count, and where it starts.
+    let statement = 0,
+      links = 0,
+      statementAt = at,
+      chainedAt: number | undefined
+    const close = (end: number): void => {
+      if (links < 2 || !chain) return
+      // Mermaid reads only the last node of a statement with more than one link.
+      for (let k = statement; k < end; k += 2) db.unread?.add(chain[k]!)
+      chainedAt ??= statementAt
+    }
     while (types[i]! === T.LINK || types[i]! === T.START_LINK) {
+      const linkAt = starts[i]!
+      // Mermaid's lexer reads a link's leading `o` or `x` as a block of that name (ours reads it as a
+      // start marker only where no block has that name): Mermaid's statement ends before it, and a
+      // new one starts at that block, which is not ours.
+      if (startsMermaidStatement(texts[i]!)) {
+        close(chain ? chain.length - 1 : 0)
+        statement = chain ? chain.length + 1 : 2
+        links = 0
+        statementAt = linkAt
+      }
+      links++
       let label = ''
       let opening = ''
       if (types[i++]! === T.START_LINK) {
@@ -149,8 +182,9 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         from,
       )
     }
-    // Mermaid reads only the last node of a statement with more than one link.
-    if (chain && chain.length > 3) for (let k = 0; k < chain.length - 1; k += 2) db.unread?.add(chain[k]!)
+    if (chain) close(chain.length - 1)
+    // A header's link is reported as such: Mermaid loses all of it.
+    if (chainedAt !== undefined && !header) db.chains?.push(chainedAt)
     return chain ?? from
   }
   expect(T.KEY)

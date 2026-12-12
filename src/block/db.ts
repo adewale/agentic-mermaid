@@ -120,9 +120,12 @@ export class BlockDb implements BlockModel {
   private labelled = new WeakSet<Block>()
   // Where each statement block starts in the source, when the parser says.
   offsets = new WeakMap<Block, number>()
-  // Declarations Mermaid does not read as blocks of their own: all but the last node of a chained
-  // statement, and a composite whose header carries a link.
+  // Declarations Mermaid does not read as blocks of their own: all but the last node of a statement
+  // with more than one link as Mermaid splits it (see startsMermaidStatement in the parser), and a
+  // composite whose header carries a link.
   unread = new WeakSet<Block>()
+  // Source offsets of the node statements in which Mermaid reads a statement with more than one link.
+  chains: number[] = []
   // The last declaration of each block that Mermaid reads with a type.
   private typedLast = new Map<string, Block>()
   // Blocks with a declaration Mermaid reads; a later one is no block of its own to Mermaid.

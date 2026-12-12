@@ -238,6 +238,25 @@ describe('built-in block', () => {
     { source: 'block:g\ncolumns 2\nA\nblock:g\ncolumns 3\nB\nend\nend', blocks: 'g(A B)', redeclared: [5], columns: { g: 2 } },
     { source: 'block:g --> h\ncolumns 2\nc\nend\nblock:g\ncolumns 3\nd\nend', blocks: 'g(c d) h', columns: { g: 3 } },
     { source: 'A --> B --> C\nA:2\nA:3', blocks: 'A:3 B C', redeclared: [4] },
+    // Mermaid's lexer reads a link's leading `o` or `x` as a block, which ends the statement before it:
+    // the node there is the last of its statement, so Mermaid reads it (B a circle, a diamond; B or D
+    // a leaf whose later `block:` children it drops), and the nodes after it chain from that block.
+    { source: 'block:B\nC\nend\nA --> B(("c")) x--> D', blocks: 'B"c"(C) A D', redeclared: [5] },
+    { source: 'A --> B x--> D\nblock:B\nC\nend', blocks: 'A B(C) D', redeclared: [3] },
+    { source: 'block:B\nC\nend\nA --- B{"d"} o--o D', blocks: 'B"d"(C) A D', redeclared: [5] },
+    { source: 'block:B\nC\nend\nA -- "l" --> B(("c")) x-- "m" --> D', blocks: 'B"c"(C) A D', redeclared: [5] },
+    { source: 'block:B\nC\nend\nA --> B(("c")) x==> D', blocks: 'B"c"(C) A D', redeclared: [5] },
+    { source: 'block:B\nC\nend\nA --> B(("c")) o-.-> D', blocks: 'B"c"(C) A D', redeclared: [5] },
+    { source: 'A --> B o--o D(("c")) x--> E\nblock:D\nF\nend', blocks: 'A B D(F) E', redeclared: [3] },
+    // Mermaid reads `A(("c"))` alone and drops `x --> B`'s first link: A is a circle there.
+    { source: 'block:A\nC\nend\nA(("c")) x--> B --> D', blocks: 'A"c"(C) B D', redeclared: [5] },
+    // With a block named `x`, both read `x` as a block: the statement ends at B(("c")) in both.
+    { source: 'block:B\nC\nend\nx\nA --> B(("c")) x--> D', blocks: 'B"c"(C) x A D', redeclared: [6] },
+    // A `<` start, an `x` on a labelled link's closing half and a header's link split nothing:
+    // Mermaid drops B(("c")) with the chain or the header, and B stays a composite.
+    { source: 'block:B\nC\nend\nA --> B(("c")) <--> D', blocks: 'B"c"(C) A D' },
+    { source: 'block:B\nC\nend\nA -- "l" x--> B(("c")) --> D', blocks: 'B"c"(C) A D' },
+    { source: 'block:B\nC\nend\nblock:g --> B(("c")) x--> b\nd\nend', blocks: 'B"c"(C) g(x b d)' },
     { source: 'A\nblock:g\nA\nend', blocks: 'A g()', empty: 'g' },
     { source: 'A("u"):2\nA:3\nblock:A:2\nclassDef q stroke:#222\nend', blocks: 'A:2()', empty: 'A' },
     { source: 'block:g\ncolumns 2\nend\nA', blocks: 'g() A', columns: { g: 2 }, empty: 'g' },

@@ -2,7 +2,7 @@ export { BLOCK_OP_SCHEMAS, BLOCK_OP_KINDS } from '../block/ops.ts'
 import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
+import { parseBlockDiagram, readBlockDiagram, startsMermaidStatement } from '../block/parser.ts'
 import type { Redeclared } from '../block/db.ts'
 import { tokenize } from '../block/lexer.ts'
 import { T } from '../block/tokens.ts'
@@ -349,29 +349,9 @@ function sourceWarnings(source: string): LayoutWarning[] {
     const parts = [...what].map(w => REDECLARED[w]).join(' and ')
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(line !== undefined ? { line } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
   }
-  // Links in the statement Mermaid reads: a node after a link continues it, and a link whose start
-  // marker Mermaid reads as a block (`x-->`) starts a new one there.
-  let links = 0,
-    statement = -1,
-    inHeader = false,
-    chained = false
+  // The reader splits each statement as Mermaid does, so these agree with its redeclarations.
+  for (const offset of read.chains) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_link_chain', line: lineAt(offset), message: 'Pinned Mermaid keeps only the last link of a chained Block statement, from a block with no id, and drops the other links and the blocks they name; Agentic Mermaid keeps every link. Write one link per statement to read the same in both.' })
   for (let k = 0; k < types.length; k++) {
-    if (types[k] === T.NODE_ID && types[k - 1] !== T.LINK) {
-      links = 0
-      statement = k
-      inHeader = types[k - 1] === T.ID_BLOCK
-      chained = false
-    } else if (types[k] === T.LINK) {
-      let opening = k
-      if (types[k - 1] === T.STR || types[k - 1] === T.MD_STR) while (opening > 0 && types[opening] !== T.START_LINK) opening--
-      const marker = texts[opening]!.charAt(0)
-      links = marker === 'o' || marker === 'x' ? 1 : links + 1
-      // A header's link is reported as such; Mermaid loses all of it.
-      if (links === 2 && !inHeader && !chained) {
-        chained = true
-        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_link_chain', line: lineOf(statement), message: 'Pinned Mermaid keeps only the last link of a chained Block statement, from a block with no id, and drops the other links and the blocks they name; Agentic Mermaid keeps every link. Write one link per statement to read the same in both.' })
-      }
-    }
     if (types[k] === T.ID_BLOCK) {
       let j = k + 2
       const close = types[j] === T.NODE_DSTART ? T.NODE_DEND : types[j] === T.BLOCK_ARROW_START ? T.BLOCK_ARROW_END : undefined
@@ -386,7 +366,7 @@ function sourceWarnings(source: string): LayoutWarning[] {
     }
     const type = types[k]!, marker = texts[k]!.trimStart().charAt(0)
     const opening = type === T.START_LINK || (type === T.LINK && types[k - 1] !== T.STR && types[k - 1] !== T.MD_STR)
-    if (!opening || !(marker === 'o' || marker === 'x' || (marker === '<' && type === T.START_LINK))) continue
+    if (!opening || !(startsMermaidStatement(texts[k]!) || (marker === '<' && type === T.START_LINK))) continue
     // Mermaid reads a labelled link's start marker from its closing half: a `<` there too is read.
     if (marker === '<') {
       let closing = k + 1
