@@ -356,9 +356,8 @@ read **Breaking changes** before upgrading.
   `class` line below the block or entity it names (Mermaid 12.2.0 rejects
   or ignores it above), and no longer repeats the Block root's implied
   `columns auto` inside a composite.
-- `rename_node` keeps a Flowchart or AgentFlow node in its place in the
-  node order; it moved the renamed node last, which could move it in the
-  drawing.
+- `rename_node` keeps a Flowchart node in its place in the node order; it
+  moved the renamed node last, which could move it in the drawing.
 - The render-options contract (`docs/api.md`, the JSON schema and
   `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
   28 and 48 for Flowchart and State, and each other family's own default. It
@@ -380,11 +379,13 @@ read **Breaking changes** before upgrading.
   after every draw, and it is created again if something deletes it; a
   process that cannot use it, and every process on a host without POSIX
   user ids (Windows), keeps a directory of its own as before. In the
-  shared directory a render reads only what a completed write by this user
-  put under that key: an entry needs its writer's completion record,
-  written after every file is flushed, and anything at the top of the
-  directory that is not this user's directory with no access for others is
-  moved aside and deleted without being read.
+  shared directory a render reads and draws only from what a completed
+  write by this user put under that key: an entry needs its writer's
+  completion record, written after every file is flushed. Anything at the
+  top of the directory that is not this user's directory with no access
+  for others is moved aside without being read; files and links there are
+  deleted, and directories another user may have filled are left for
+  someone to delete, so no render pays for deleting them.
   A render checks that its entries are still the ones it validated once it
   has drawn: if another process removed one meanwhile it draws again from
   fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
