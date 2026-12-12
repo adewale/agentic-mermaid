@@ -122,9 +122,9 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 //
 // The shared directory is used only while it is a directory this user owns
 // that no one else can open, checked again (owner and mode included) whenever
-// an entry is looked up. Where that cannot be checked (no user id, as on
-// Windows) or does not hold, the process keeps a private directory of its
-// own, removed at exit.
+// an entry is looked up and after every draw. Where that cannot be checked
+// (no user id, as on Windows) or does not hold, the process keeps a private
+// directory of its own, removed at exit.
 // ---------------------------------------------------------------------------
 
 /** Changes whenever entry contents change meaning. */
@@ -265,27 +265,27 @@ function stillDirectory(expected: Directory | undefined): expected is Directory 
 }
 
 /** This process's own cache directory, made again if it was removed. */
-function privateRoot(): string {
-  if (stillDirectory(privateCacheRoot)) return privateCacheRoot.path
+function privateRoot(): Directory {
+  if (stillDirectory(privateCacheRoot)) return privateCacheRoot
   const path = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
   process.once('exit', () => {
     try { rmSync(path, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
   })
   privateCacheRoot = { path, identity: directoryIdentity(path)! }
-  return path
+  return privateCacheRoot
 }
 
 /**
  * The cache directory: the shared one while it is provably this user's
  * alone, made again if it was removed; otherwise this process's own.
  */
-function fontCacheRoot(): string {
+function fontCacheRoot(): Directory {
   // Without a user id, ownership of a shared directory cannot be checked, and
   // its entry names are predictable: it is never trusted.
   const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
   if (uid === undefined) return privateRoot()
   const path = join(tmpdir(), `agentic-mermaid-font-cache-${uid}`)
-  if (sharedCacheRoot?.path === path && stillDirectory(sharedCacheRoot)) return path
+  if (sharedCacheRoot?.path === path && stillDirectory(sharedCacheRoot)) return sharedCacheRoot
   try {
     try {
       mkdirSync(path, { mode: 0o700 })
@@ -296,7 +296,7 @@ function fontCacheRoot(): string {
     if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) throw new Error('font cache is not private')
     sweepFontCache(path)
     sharedCacheRoot = { path, identity: directoryIdentity(path)! }
-    return path
+    return sharedCacheRoot
   } catch {
     sharedCacheRoot = undefined
     return privateRoot()
@@ -315,6 +315,8 @@ function refreshEntry(directory: string): void {
 
 /** A cache entry as a render validated it. */
 interface CacheEntry {
+  /** The cache directory holding it, as validated when it was looked up. */
+  readonly root: Directory
   /** The entry, named for its key: what sweeps date and remove. */
   readonly entry: string
   /** Its token directory, holding the files: unique to this writing. */
@@ -387,18 +389,18 @@ function fontCacheEntry(
       if (identity === undefined || !valid(directory)) return undefined
       refreshEntry(entry)
       heldEntries.add(entry)
-      return Object.freeze({ entry, directory, identity, files: Object.freeze(names.map(name => join(directory, name))) })
+      return Object.freeze({ root, entry, directory, identity, files: Object.freeze(names.map(name => join(directory, name))) })
     } catch {
       return undefined
     }
   }
-  const directory = join(root, digest)
+  const directory = join(root.path, digest)
   const found = usable(directory)
   if (found) return found
-  if (existsSync(directory)) discard(root, directory)
+  if (existsSync(directory)) discard(root.path, directory)
   let staging: string | undefined
   try {
-    staging = mkdtempSync(join(root, `${STAGING_PREFIX}${process.pid}-`))
+    staging = mkdtempSync(join(root.path, `${STAGING_PREFIX}${process.pid}-`))
     const files = join(staging, randomBytes(16).toString('hex'))
     mkdirSync(files, { mode: 0o700 })
     fill(files)
@@ -412,12 +414,12 @@ function fontCacheEntry(
       // goes in place under a name of its own.
       const theirs = usable(directory)
       if (theirs) return theirs
-      placed = join(root, `${digest}-${randomBytes(6).toString('hex')}`)
+      placed = join(root.path, `${digest}-${randomBytes(6).toString('hex')}`)
       renameSync(staging, placed)
     }
     staging = undefined
     heldEntries.add(placed)
-    sweepFontCache(root)
+    sweepFontCache(root.path)
     return usable(placed)
   } catch {
     return undefined
@@ -528,6 +530,13 @@ function fallbackMaskerCode(): string {
 
 /** Prepared fallback entries, or null for a caller file that cannot be masked. */
 const fallbackEntries = new Map<string, CacheEntry | null>()
+
+/** Drop every entry held in memory: the next lookups start from the cache
+ * directory, checked again. */
+function forgetCachedEntries(): void {
+  cachedBundledFonts = undefined
+  fallbackEntries.clear()
+}
 
 /**
  * A directory holding the fallback copy of a font file: a copy whose faces
@@ -716,12 +725,15 @@ export function renderMermaidPNGWithReceiptForHost(
 
   // A cache entry can be swept after it is validated and before the
   // rasterizer has loaded it; a PNG drawn then could lack its glyphs. The
-  // render is returned only when every entry it named is still the token
-  // directory it validated, with its files: those paths are unique to the
-  // entries it validated, so the files were in place throughout. Otherwise it
-  // is drawn again from fresh entries. Only
-  // the kept attempt's warnings are reported. While it runs, this process's
-  // own sweeps never remove the entries it has chosen.
+  // render is returned only when, after drawing, each cache directory it
+  // drew from is still the one validated (owner and mode included), and
+  // every entry it named is still the token directory it validated, with its
+  // files. Only this user's processes can write such a directory, and they
+  // never put an entry back once it is moved, so the files were in place
+  // throughout. Otherwise the entries held in memory are dropped and the
+  // render is drawn again from fresh lookups. Only the kept attempt's
+  // warnings are reported. While it runs, this process's own sweeps never
+  // remove the entries it has chosen.
   try {
     for (let attempt = 1; ; attempt++) {
       heldEntries.clear()
@@ -794,7 +806,10 @@ export function renderMermaidPNGWithReceiptForHost(
       })
 
       const fontDirs = new Set(resvgOpts.font!.fontDirs)
-      if (entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory)).every(entryIntact)) {
+      const used = entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory))
+      const trusted = [...new Set(used.map(entry => entry.root))].every(stillDirectory)
+      if (!trusted) forgetCachedEntries()
+      if (trusted && used.every(entryIntact)) {
         for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
         for (const warning of graphical.legibilityWarnings) emit(warning)
         // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.

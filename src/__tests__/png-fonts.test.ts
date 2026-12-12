@@ -863,12 +863,12 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
     }
   }
 
-  /** Render once; at each read of the configuration, `act` runs and returns what the read sees. */
-  const renderPaused = async (act: (read: number, tmp: string) => string): Promise<ChildRender> => {
+  /** Render `renders` times in one process; at each read of the configuration, `act` runs and returns what the read sees. The last render's result. */
+  const renderPaused = async (act: (read: number, tmp: string) => string, renders = 1): Promise<ChildRender> => {
     const tmp = temp.dir('am-font-cache-tmp-')
     const config = join(temp.dir('am-font-cache-fifo-'), 'fonts.conf')
     expect(spawnSync('mkfifo', [config]).status).toBe(0)
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify({ r: options }), SOURCE], {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(Object.fromEntries(Array.from({ length: renders }, (_, i) => [`r${i}`, options]))), SOURCE], {
       env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, FONTCONFIG_FILE: config }, stdout: 'pipe', stderr: 'pipe',
     })
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -905,7 +905,7 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
     }
     const [stdout, stderr, status] = await output
     expect(status, stderr).toBe(0)
-    return (JSON.parse(stdout) as Record<string, ChildRender>).r!
+    return (JSON.parse(stdout) as Record<string, ChildRender>)[`r${renders - 1}`]!
   }
   const reference = () => renderPaused(() => EMPTY)
   const once = (action: (tmp: string) => void) => (read: number, tmp: string) => {
@@ -966,6 +966,29 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
         plantEntries(root)
       }
     }))
+    expect(result.sha).toBe(expected.sha)
+  })
+
+  // The same holds for entries a process already holds from an earlier
+  // render: a draw from them counts only while the cache directory is still
+  // the one validated. A font file rewritten in place, which no check of
+  // the entry itself can see, stands in for an entry moved out and back
+  // during the draw.
+  test('a cache directory made writable by others between renders is no longer trusted for entries already held', async () => {
+    const expected = await reference()
+    const planted = Buffer.from(cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200))
+    const result = await renderPaused((read, tmp) => {
+      if (read === 1) {
+        for (const root of cacheRoots(tmp)) {
+          chmodSync(root, 0o777)
+          for (const font of filesUnder(root).filter(file => basename(file) === 'probe.ttf')) {
+            rmSync(font)
+            writeFileSync(font, Buffer.concat([planted, Buffer.alloc(readFileSync(join(caller, 'probe.ttf')).length + 16)]))
+          }
+        }
+      }
+      return EMPTY
+    }, 2)
     expect(result.sha).toBe(expected.sha)
   })
 
