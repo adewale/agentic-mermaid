@@ -152,6 +152,16 @@ that same state.
   the order leaving fewer such notes is kept. A note that still has none
   keeps a seat clear of every note and connector and draws no connector
   (drawnStateNoteConnector refuses one through a state, frame or note).
+- **Notes the placement could not seat (every direction)**: seating is
+  bounded (room re-placements by STATE_NOTE_ROOM_WORK), so a note can still
+  land level with another state's or frame's facing side and not its own,
+  or farther than 40px from its state with another state nearer. The
+  drawing keeps that seat and its receipt is uncertified with one
+  `stateNoteSeat` violation per such note, naming the note, its state and
+  the state it reads as belonging to; verify reports it as
+  `LAYOUT_UNCERTIFIED`, and strict layout safety refuses. Frames enclosing
+  the note's state are not "another state", and a tall note level with its
+  own state as well as a neighbour reads as its own.
 
 ## Self-loop arcs (state AND flowchart; plan §State 6)
 

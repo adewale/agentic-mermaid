@@ -341,8 +341,8 @@ describe('checked graph layout selection', () => {
   test.each([
     { name: 'nested frames and directions', source: 'flowchart LR\nsubgraph Outer[A wide outer title]\n direction TB\n subgraph Left[Stage One]\n  direction RL\n  A([Begin]) -->|within| B\n end\n subgraph Right[Stage Two]\n  direction BT\n  C --> D{Finish}\n end\n Left -->|handoff| Right\nend\nStart --> Outer --> Done', nodes: 6, groups: 3, edges: 5, frame: 'Outer' },
     { name: 'State composites and notes', source: 'stateDiagram-v2\ndirection LR\nstate Composite {\n direction BT\n [*] --> A\n A --> [*]: finish\n note right of A : inner note\n}\n[*] --> Composite\nComposite --> Done\nDone --> [*]', nodes: 6, groups: 1, edges: 5, frame: 'Composite' },
-    { name: 'concurrent regions with reciprocal labels', source: 'stateDiagram-v2\n[*] --> Active\nstate Active {\n [*] --> NumLockOff\n NumLockOff --> NumLockOn : EvNumLockPressed\n NumLockOn --> NumLockOff : EvNumLockPressed\n note right of NumLockOff : inner note\n --\n [*] --> CapsLockOff\n CapsLockOff --> CapsLockOn : EvCapsLockPressed\n CapsLockOn --> CapsLockOff : EvCapsLockPressed\n --\n [*] --> ScrollLockOff\n ScrollLockOff --> ScrollLockOn : EvScrollLockPressed\n ScrollLockOn --> ScrollLockOff : EvScrollLockPressed\n}', nodes: 10, groups: 4, edges: 10, frame: 'Active' },
-  ])('retains $name without flattening frame endpoints', ({ source, nodes, groups, edges, frame: frameId }) => {
+    { name: 'concurrent regions with reciprocal labels', source: 'stateDiagram-v2\n[*] --> Active\nstate Active {\n [*] --> NumLockOff\n NumLockOff --> NumLockOn : EvNumLockPressed\n NumLockOn --> NumLockOff : EvNumLockPressed\n note right of NumLockOff : inner note\n --\n [*] --> CapsLockOff\n CapsLockOff --> CapsLockOn : EvCapsLockPressed\n CapsLockOn --> CapsLockOff : EvCapsLockPressed\n --\n [*] --> ScrollLockOff\n ScrollLockOff --> ScrollLockOn : EvScrollLockPressed\n ScrollLockOn --> ScrollLockOff : EvScrollLockPressed\n}', nodes: 10, groups: 4, edges: 10, frame: 'Active', unseatedNote: ['note#0', 'NumLockOff'] },
+  ])('retains $name without flattening frame endpoints', ({ source, nodes, groups, edges, frame: frameId, unseatedNote }) => {
     const stages: string[] = []
     const svg = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
     const result = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
@@ -369,7 +369,11 @@ describe('checked graph layout selection', () => {
     expect(quality.labelConflicts?.total).toBe(0)
     expect(quality.routeOverlaps?.opposing).toBe(0)
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
-    expect(layoutGraphSync(parseFlowchart(source), ELK).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
+    // The note in a concurrent region lands above the composite, its
+    // connector across the title band: drawn, and named as unseated.
+    const positioned = layoutGraphSync(parseFlowchart(source), ELK)
+    if (unseatedNote) expect(positioned.uncertifiedLayout?.violations).toEqual([expect.objectContaining({ kind: 'stateNoteSeat', targets: expect.arrayContaining(unseatedNote) })])
+    else expect(positioned.certification).toMatchObject({ status: 'passed', hardViolations: 0 })
     JSON.stringify(svg.receipt)
     JSON.stringify(result.receipt)
   })

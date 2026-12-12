@@ -497,6 +497,31 @@ describe('state notes — beside their own state with a connector, in every dire
 })
 
 // ---------------------------------------------------------------------------
+// Placement seats a note beside its own state within a bounded budget. A
+// note it could not seat is drawn where it landed, and verify names it, its
+// state and the state it reads as belonging to; strict safety refuses. A
+// note level with its own state reads as its own, even beside a neighbour.
+describe('state notes — verify names a note left unseated', () => {
+  const TALL = Array.from({ length: 12 }, (_, i) => i + 1).join('<br/>')
+  const cases: Array<{ name: string; source: string; named?: string[] }> = [
+    { name: 'a tall note beside another state', source: 'stateDiagram-v2\nDone3 --> Running4 : x\nRunning4 --> Wait5\nB7 --> Idle8\nRunning11 --> Wait12 : x\nRunning4 --> Idle6\nRunning4 --> A0\nnote right of Idle8 : Tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall', named: ['note#0', 'Idle8', 'Wait12'] },
+    { name: 'a region note above its composite, nearer another region', source: 'stateDiagram-v2\nstate P {\n a --> b\n --\n c --> d\n}\nnote right of a : region a\nnote left of d : region d', named: ['note#0', 'a', 'c'] },
+    { name: 'a tall note level with its own state and both neighbours', source: `stateDiagram-v2\nA --> B\nB --> C\nnote right of B : ${TALL}` },
+  ]
+  test.each(cases)('$name', ({ source, named }) => {
+    const seats = verifyMermaid(source).warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'stateNoteSeat')
+    if (!named) {
+      expect(seats).toEqual([])
+      expect(renderMermaidSVG(source, { layoutSafety: 'strict' })).toContain('class="state-note"')
+      return
+    }
+    expect(seats).toEqual([expect.objectContaining({ targets: expect.arrayContaining(named) })])
+    expect(verifyMermaid(source).ok).toBe(false)
+    expect(() => renderMermaidSVG(source, { layoutSafety: 'strict' })).toThrow(/state-note-seats/)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Notes land one at a time. A later note kept off earlier notes' boxes but
 // not their connectors, and a push that rounding left touching a route
 // stopped there over an earlier note: a connector ran through another note,
