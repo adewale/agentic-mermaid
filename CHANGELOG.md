@@ -357,7 +357,14 @@ read **Breaking changes** before upgrading.
   processes left theirs behind. Entries unused for a week are removed; the
   directory is used only while the user owns it with no access for others,
   and a process that cannot use it keeps a directory of its own as before.
-  PNG bytes are unchanged.
+  A render checks that its entries are still the ones it validated once it
+  has drawn: if another process removed one meanwhile it draws again from
+  fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
+  instead of returning an image with missing glyphs. PNG bytes are
+  unchanged.
+- The standalone binary removes the embedded-font verification directories
+  that a killed process left in the OS temp directory, once they are an hour
+  old.
 - Native PNG output falls back to installed system fonts automatically, so
   CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
   YaHei) instead of as empty boxes. Bundled faces are tried first and decide
@@ -450,9 +457,17 @@ read **Breaking changes** before upgrading.
   stays rejected. It is read only in a plain statement and only when no block
   has that name, so `block:g:2 x--> b` still opens `g` with a first statement
   `x --> b`, and `a x--> b` beside a block `x` still links `x` to `b`, as in
-  Mermaid. Given a block named `o` or `x`, the writer puts a labelled link's
-  start marker on its closing half and refuses an unlabelled one
-  (`INVALID_OP`) instead of writing a different diagram.
+  Mermaid. The writer puts a labelled link's start marker (`o`, `x`, `<`) on
+  its closing half (`A -- "l" o---> B`), which Mermaid 12.2.0 reads the same
+  way. Mermaid has no spelling for an unlabelled link that starts with a
+  circle or cross, so `add_edge` refuses to build one (`INVALID_OP`) and says
+  a label makes it writable (#640). A link read from authored `A o--x B`
+  keeps its spelling and its warning; it is refused only once a block takes
+  the marker's letter as its name.
+- Block: a composite header that carries a link (`block:g["G"]:2 --> b`)
+  keeps the composite's id, label and width, the link and the linked block,
+  where Mermaid loses them. `verify` reports `block_header_link`, and the
+  writer puts the link on its own line.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
