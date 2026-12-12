@@ -5,6 +5,10 @@
 //    same diagram: the same facts, and `am format` of the two sources writes
 //    the same statements in the same order (comments aside), so an order the
 //    facts do not state (a Block's sibling order, its grid position) counts;
+//  - a local step writes no statement line the edit does not need, which the
+//    reading cannot show: no more immediately repeated statement lines than
+//    the authored source or the canonical output has, and no statement more
+//    often than the canonical edit adds it;
 //  - a step that reports `canonical` returns exactly the canonical source;
 //  - while every step is `local`, every interleaved comment and blank line
 //    survives, in order.
@@ -34,7 +38,7 @@ const FAMILIES: Family[] = [
   { family: 'state', header: 'stateDiagram-v2', statements: ['[*] --> Idle', 'Idle --> Run: start', 'state Run {', 'Fast --> Slow', '}', 'Run --> Done: stop', 'Idle: Waiting', 'Done --> [*]'], ids: ['Idle', 'Run', 'Fast', 'Slow', 'Done'] },
   { family: 'er', header: 'erDiagram', statements: ['CUSTOMER ||--o{ ORDER : places', 'CUSTOMER {', 'string name', 'string email PK', '}', 'ORDER {', 'int id', '}', 'ITEM["Line item"]'], ids: ['CUSTOMER', 'ORDER', 'ITEM'], quiet: [2, 3, 4, 6, 7] },
   { family: 'gantt', header: 'gantt', statements: ['title Plan', 'dateFormat YYYY-MM-DD', 'section Build', 'Design :des, 2024-01-01, 5d', 'Code :code, after des, 10d', 'section Ship', 'Release :milestone, rel, 2024-01-20, 0d'], ids: ['des', 'code', 'rel'] },
-  { family: 'block', header: 'block', statements: ['columns 3', 'A["Alpha"]', 'B:2', 'block:G', 'C', 'D', 'end', 'A --> B', 'style A fill:#f96'], ids: ['A', 'B', 'C', 'D', 'G'] },
+  { family: 'block', header: 'block', statements: ['A["Alpha"]', 'B:2', 'block:G', 'C', 'end', 'D', 'A --> B', 'style A fill:#f96'], ids: ['A', 'B', 'C', 'D', 'G'] },
 ]
 
 /** One authored line between statements: a comment, a blank line or nothing. */
@@ -94,6 +98,22 @@ const model = (d: ParsedDiagram) => ({
   statements: serializeMermaid(d).split('\n').filter(line => line.trim() && !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')),
 })
 
+const statementLines = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('%%'))
+/** Statement lines that repeat the one before them. */
+const repeats = (text: string) => statementLines(text).filter((line, index, lines) => index > 0 && lines[index - 1] === line)
+const tally = (values: readonly string[]) => values.reduce((found, value) => found.set(value, (found.get(value) ?? 0) + 1), new Map<string, number>())
+/** Statements the `after` text writes more often than `before`. */
+const added = (before: string, after: string) => {
+  const was = tally(statementLines(before))
+  return [...tally(statementLines(after))].flatMap(([line, count]) => count > (was.get(line) ?? 0) ? [[line, count - (was.get(line) ?? 0)] as const] : [])
+}
+/** Lines a local edit writes that the edit does not need. */
+function unneeded(authored: string, written: string, canonicalBefore: string, canonicalAfter: string): string[] {
+  const extra = repeats(written).length > Math.max(repeats(authored).length, repeats(canonicalAfter).length) ? repeats(written) : []
+  const wrote = new Map(added(authored, written))
+  return [...extra, ...added(canonicalBefore, canonicalAfter).flatMap(([line, count]) => (wrote.get(line) ?? 0) > count ? [line] : [])]
+}
+
 /** `kept` lines that are missing from `lines` as an ordered subsequence. */
 function missingInOrder(kept: readonly string[], lines: readonly string[]): string[] {
   let at = 0
@@ -140,6 +160,12 @@ const EXAMPLES: Array<[Case]> = [
   [['block', { source: 'block\n  A\n  B\n', comments: [] }, [{ kind: 'add_block', index: 0, block: { id: 'N' } }]]],
   [['block', { source: 'block\n  A:3\n  B\n  block:A:3\n    g\n  end\n', comments: [] }, [{ kind: 'set_columns', columns: 2 }]]],
   [['block', { source: 'block\n  block:g --> b\n    C\n  end\n  D\n', comments: [] }, [{ kind: 'move_block', id: 'g' }]]],
+  // The root's `columns auto`, which the writer adds to every Block and no
+  // authored line spells, was traced to an authored line and written again
+  // where that line stood: inside a composite the edit empties, or for the
+  // only line read as anything else.
+  [['block', { source: 'block\n  block:g\n    A\n  end\n  B\n', comments: [] }, [{ kind: 'remove_block', id: 'A' }]]],
+  [['block', { source: 'block\nblock:r n\nend\n', comments: [] }, [{ kind: 'remove_block', id: 'n' }]]],
   [['mindmap', { source: 'mindmap\n  root\n    Delivery\n      Launch\n    Research\n      Interviews\n', comments: [] }, [{ kind: 'move_node', id: 'Research', parent: 'root', index: 0 }]]],
   [['class', { source: 'classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  class Dog {\n    +bark()\n  }\n  class Cat {\n    +meow()\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
   [['er', { source: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains\n  CUSTOMER {\n    string name\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
@@ -163,6 +189,7 @@ describe('source-preserving edits agree with canonical edits', () => {
           expect(preserved.value.source).toBe(serializeMermaid(canonical.value))
         } else {
           expect(preserved.value.preservation).toEqual({ method: 'local' })
+          expect({ op, unneeded: unneeded(text, preserved.value.source, serializeMermaid(current), serializeMermaid(canonical.value)) }).toEqual({ op, unneeded: [] })
           local++
         }
         current = preserved.value.diagram

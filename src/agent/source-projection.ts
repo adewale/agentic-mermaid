@@ -224,7 +224,7 @@ function difference(found: ReadonlyMap<string, number> | undefined, base: Readon
 }
 
 /** Isolated readings, cached by text: a fallback pass re-reads the same lines. */
-function lineReader(wrapper: string, header: string): LineReader {
+function lineReader(wrapper: string, header: string, body: readonly string[]): LineReader {
   const cache = new Map<string, Map<string, number> | undefined>()
   const sources = new Map<string, Map<string, number> | undefined>()
   const read = (source: string): Map<string, number> | undefined => {
@@ -235,22 +235,43 @@ function lineReader(wrapper: string, header: string): LineReader {
     }
     return sources.get(source)
   }
-  let base: Map<string, number> | undefined
-  const isolated = (text: string): Map<string, number> | undefined => {
-    base ??= read(`${wrapper}${header}\n`) ?? new Map<string, number>()
+  const closed = (text: string) => {
     for (const closer of ['', '\nend', '\n}']) {
       const reading = read(`${wrapper}${header}\n${text}${closer}`)
-      if (!reading) continue
-      const found = new Map(reading)
-      // A block closer is its own authored line, never part of another.
-      for (const [line, count] of [...base, ['end', Infinity], ['}', Infinity]] as const) {
-        const left = (found.get(line) ?? 0) - count
-        if (left > 0) found.set(line, left)
-        else found.delete(line)
-      }
-      return found
+      if (reading) return reading
     }
     return undefined
+  }
+  // The statements the writer adds to any diagram (a Block root's `columns
+  // auto`) are the header's own, never an authored line's: traced to one, a
+  // local edit would write them again where that line stands. A header that
+  // reads as no structured diagram alone (an empty Block) has them in the
+  // reading of every statement, so they are those the authored lines and
+  // the canonical statements read in common, when two read differently.
+  const implied = (): Map<string, number> => {
+    const readings = [...new Set(body.map(text => text.trim()).filter(text => !inert(text)))].flatMap(text => closed(text) ?? [])
+    if (new Set(readings.map(reading => JSON.stringify([...reading].sort()))).size < 2) return new Map()
+    const common = new Map(readings[0]!)
+    for (const reading of readings.slice(1)) for (const [line, count] of common) {
+      const left = Math.min(count, reading.get(line) ?? 0)
+      if (left > 0) common.set(line, left)
+      else common.delete(line)
+    }
+    return common
+  }
+  let base: Map<string, number> | undefined
+  const isolated = (text: string): Map<string, number> | undefined => {
+    base ??= read(`${wrapper}${header}\n`) ?? implied()
+    const reading = closed(text)
+    if (!reading) return undefined
+    const found = new Map(reading)
+    // A block closer is its own authored line, never part of another.
+    for (const [line, count] of [...base, ['end', Infinity], ['}', Infinity]] as const) {
+      const left = (found.get(line) ?? 0) - count
+      if (left > 0) found.set(line, left)
+      else found.delete(line)
+    }
+    return found
   }
   const block = (reading: ReadonlyMap<string, number>) => [...reading.keys()].some(closesBlock)
   return {
@@ -986,11 +1007,14 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   // else that stays.
   for (const del of parts ? gone : []) for (const line of partsOf(del)) if (roles.get(line)!.every(index => gone.has(index))) plan.removed.add(line)
   // A kept statement whose redeclaring line goes is rewritten whole, in the
-  // rewriting variant.
+  // rewriting variant; so is one written on a line that also redeclares a
+  // removed statement (`id1 space id2` once `id1` goes), which kept would
+  // declare it again.
   const rewritten = new Set<number>()
   if (variant.rewrite) {
+    const redeclaresGone = new Set([...gone].flatMap(del => partsOf(del).slice(1).filter(line => !plan.removed.has(line))))
     for (const [index, list] of parts ?? []) {
-      if (gone.has(index) || !list.slice(1).some(line => plan.removed.has(line))) continue
+      if (gone.has(index) || !(list.slice(1).some(line => plan.removed.has(line)) || redeclaresGone.has(list[0]!))) continue
       rewritten.add(index)
       for (const line of list) if ((roles.get(line) ?? []).every(other => gone.has(other) || other === index)) plan.removed.add(line)
       plan.removed.add(list[0]!)
@@ -1208,6 +1232,16 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
     }
   }
   if (stranded) return stranded
+  // An edit that leaves no authored statement keeps those the writer adds to
+  // any diagram (a Block root's `columns auto`), which no authored line
+  // spells, written after the header: a body without them reads as no
+  // diagram.
+  if (!placed.before.size && !placed.after.size && lines.every((line, at) => at === 0 || inert(line.text) || plan.removed.has(at))) {
+    for (let index = 1; index < c1.length; index++) {
+      const from = sourceOf.get(index)
+      if (c1[index]!.trim() && from !== undefined && owner[from]! < 0) push('after', 0, index)
+    }
+  }
   // Statements written where a removed line stood and beside it are one run
   // in canonical order (`A:::hot & B --> C` less `A --> C` writes `B --> C`,
   // then `A`, then `class A hot`).
@@ -1587,7 +1621,7 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
   }
   const lines = splitLines(authored.slice(wrapper.length))
   const eol = /\r\n/.test(authored) ? '\r\n' : '\n'
-  const reader = lineReader(wrapper, lines[0]?.text ?? '')
+  const reader = lineReader(wrapper, lines[0]?.text ?? '', [...lines.slice(1).map(line => line.text), ...c0.slice(1)])
   const facts = describeMermaidFacts(after)
   const tried = new Set<string>()
   // The diff depends only on whether whitespace counts, so the variants
