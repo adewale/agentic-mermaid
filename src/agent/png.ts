@@ -31,7 +31,11 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
+  readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+} from 'node:fs'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -41,8 +45,8 @@ import type { RenderRequestReceipt } from '../render-contract.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { prepareResvgMarkerOrientation } from '../resvg-marker-orientation.ts'
 import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
-import { assessPngFontCoverage } from './font-coverage.ts'
-import { maskFallbackFont, type CoverageFaceTiers } from './font-coverage-core.ts'
+import { assessPngFontCoverage, type FallbackFileRequest } from './font-coverage.ts'
+import { maskFallbackFont, parseCoverageFaces } from './font-coverage-core.ts'
 import { buildPngFontWarnings } from '../shared/png-font-warnings.ts'
 import type { PngRasterWarning } from '../shared/png-font-warnings.ts'
 import { applyPngColorProfile, inspectPngDimensions } from '../output-color-profile.ts'
@@ -85,46 +89,202 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
   onWarning?: (warning: PngRasterWarning) => void
 }
 
+// ---------------------------------------------------------------------------
+// Font file cache.
+//
+// resvg's synchronous N-API binding accepts font paths rather than buffers, so
+// every face it loads must be a file. Those files live in one directory per
+// user under the OS temp directory, in entries named by a digest of
+// everything their bytes depend on, and every process reuses them: a render
+// writes a font file only when no earlier render left it. An entry is built
+// in a staging directory and renamed into place whole, so a reader never sees
+// a partial entry and concurrent writers of one entry leave one copy. Each
+// process, on its first use, removes staging directories abandoned for an
+// hour (by a process killed mid-write), entries no render has used for a
+// week, and fallback entries whose font file is gone, so what dead processes
+// leave is bounded by what renders use.
+//
+// The cache directory is trusted only while it is a directory this user owns
+// that no one else can open; otherwise the process keeps a private directory
+// of its own, removed at exit.
+// ---------------------------------------------------------------------------
+
+/** Changes whenever entry contents change meaning. */
+const FONT_CACHE_FORMAT = 1
+const DAY_MS = 24 * 60 * 60 * 1000
+/** An entry unused this long is removed; renders refresh entries they use. */
+const ENTRY_IDLE_MS = 7 * DAY_MS
+/** A staging directory this old was abandoned: writing an entry takes seconds. */
+const STAGING_ABANDONED_MS = 60 * 60 * 1000
+const STAGING_PREFIX = '.staging-'
+/** In a fallback entry, the path of the file it was made from. */
+const SOURCE_RECORD = 'source.txt'
+const DISCARD_PREFIX = '.discard-'
+
+let fontCacheDirectory: string | undefined
+
+/** Remove `path` after moving it aside, so no reader finds it half-removed. */
+function discard(root: string, path: string): void {
+  let aside = path
+  try {
+    if (!basename(path).startsWith(DISCARD_PREFIX)) {
+      aside = join(root, `${DISCARD_PREFIX}${process.pid}-${randomBytes(6).toString('hex')}`)
+      renameSync(path, aside)
+    }
+    rmSync(aside, { recursive: true, force: true })
+  } catch {
+    // Another process removed or renamed it first, or the host holds it open.
+  }
+}
+
+/** A fallback entry whose source file is gone can never be used again. */
+function sourceIsGone(entry: string): boolean {
+  let source: string
+  try {
+    source = readFileSync(join(entry, SOURCE_RECORD), 'utf8')
+  } catch {
+    return false
+  }
+  return !existsSync(source)
+}
+
+function sweepFontCache(root: string): void {
+  const now = Date.now()
+  for (const name of readdirSync(root)) {
+    const path = join(root, name)
+    try {
+      const age = now - lstatSync(path).mtimeMs
+      const stale = name.startsWith(DISCARD_PREFIX)
+        || age > (name.startsWith(STAGING_PREFIX) ? STAGING_ABANDONED_MS : ENTRY_IDLE_MS)
+        || sourceIsGone(path)
+      if (stale) discard(root, path)
+    } catch {
+      // Removed by another process meanwhile.
+    }
+  }
+}
+
+function fontCacheRoot(): string {
+  if (fontCacheDirectory) return fontCacheDirectory
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
+  const shared = join(tmpdir(), `agentic-mermaid-font-cache-${uid ?? 'user'}`)
+  try {
+    try {
+      mkdirSync(shared, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    const stat = lstatSync(shared)
+    if (!stat.isDirectory()) throw new Error('font cache is not a directory')
+    if (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0)) throw new Error('font cache is not private')
+    sweepFontCache(shared)
+    fontCacheDirectory = shared
+  } catch {
+    const own = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
+    process.once('exit', () => {
+      try { rmSync(own, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
+    })
+    fontCacheDirectory = own
+  }
+  return fontCacheDirectory
+}
+
+/** Mark an entry used, so no process removes it as idle. */
+function refreshEntry(directory: string): void {
+  try {
+    const now = new Date()
+    utimesSync(directory, now, now)
+  } catch {
+    // Gone, or a host that cannot date directories: the caller checks its files.
+  }
+}
+
+/**
+ * The cache entry for `key`: a directory `fill` writes. An existing entry is
+ * used only when `valid` accepts it; one it rejects is replaced. Undefined
+ * when the entry can be neither found nor written.
+ */
+function fontCacheEntry(key: unknown, fill: (directory: string) => void, valid: (directory: string) => boolean): string | undefined {
+  const root = fontCacheRoot()
+  const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
+  const directory = join(root, digest)
+  const usable = () => {
+    try {
+      if (!lstatSync(directory).isDirectory() || !valid(directory)) return false
+      refreshEntry(directory)
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (usable()) return directory
+  if (existsSync(directory)) discard(root, directory)
+  let staging: string | undefined
+  try {
+    staging = mkdtempSync(join(root, `${STAGING_PREFIX}${process.pid}-`))
+    fill(staging)
+    renameSync(staging, directory)
+    staging = undefined
+  } catch {
+    // Another process may have placed the entry first.
+  } finally {
+    if (staging) {
+      try { rmSync(staging, { recursive: true, force: true }) } catch { /* swept by a later process */ }
+    }
+  }
+  return usable() ? directory : undefined
+}
+
+/** `path` is a regular file holding exactly `bytes`. */
+function holdsBytes(path: string, bytes: Uint8Array): boolean {
+  const stat = lstatSync(path)
+  return stat.isFile() && stat.size === bytes.byteLength && Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).equals(readFileSync(path))
+}
+
 /**
  * Locate and integrity-check the installed font manifest. Rasterization gets
  * the exact verified file set rather than trusting every file in a directory.
  */
 interface BundledFonts {
-  readonly snapshotDirectory: string
+  readonly directory: string
+  /** Manifest path and digest of each file, in load order. */
+  readonly identity: readonly (readonly [string, string])[]
   readonly buffers: readonly Uint8Array[]
   readonly files: readonly string[]
 }
 
 let cachedBundledFonts: BundledFonts | undefined
-let cleanupRegistered = false
 
 function materializeVerifiedFontSnapshot(
   resources: ReturnType<NodeResourceResolver['verifyInstalled']>['resources'],
 ): BundledFonts {
-  // resvg's synchronous N-API binding accepts paths rather than font buffers.
-  // Materialize private files from the verified snapshots, never from the
-  // original package paths; coverage continues to consume the buffers below.
-  const snapshotDirectory = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
-  try {
-    const buffers = resources.map(resource => resource.readBytes())
-    const files = buffers.map((bytes, index) => {
-      const file = join(snapshotDirectory, `${index}-${basename(resources[index]!.entry.path)}`)
-      writeFileSync(file, bytes, { flag: 'wx', mode: 0o400 })
-      return file
-    })
-    return Object.freeze({
-      snapshotDirectory,
-      buffers: Object.freeze(buffers),
-      files: Object.freeze(files),
-    })
-  } catch (error) {
-    try { rmSync(snapshotDirectory, { recursive: true, force: true }) } catch { /* retain the original materialization error */ }
-    throw error
-  }
+  // Cache files are written from, and on reuse compared with, the verified
+  // byte snapshots, never the original package paths; coverage continues to
+  // consume the buffers below.
+  const buffers = resources.map(resource => resource.readBytes())
+  const names = resources.map((resource, index) => `${index}-${basename(resource.entry.path)}`)
+  const identity = resources.map(resource => [resource.entry.path, resource.entry.sha256] as const)
+  const directory = fontCacheEntry(
+    ['bundled', identity],
+    staging => buffers.forEach((bytes, index) => writeFileSync(join(staging, names[index]!), bytes, { flag: 'wx', mode: 0o400 })),
+    entry => names.every((name, index) => holdsBytes(join(entry, name), buffers[index]!)),
+  )
+  if (directory === undefined) throw new Error('bundled fonts could not be written to the font cache')
+  return Object.freeze({
+    directory,
+    identity: Object.freeze(identity),
+    buffers: Object.freeze(buffers),
+    files: Object.freeze(names.map(name => join(directory, name))),
+  })
 }
 
 function resolveBundledFonts(): BundledFonts {
-  if (cachedBundledFonts) return cachedBundledFonts
+  if (cachedBundledFonts) {
+    // A long-lived process keeps its entry fresh, and rewrites it if removed.
+    refreshEntry(cachedBundledFonts.directory)
+    if (cachedBundledFonts.files.every(file => existsSync(file))) return cachedBundledFonts
+    cachedBundledFonts = undefined
+  }
   // import.meta.url works under Bun + Node ESM
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const here = typeof (import.meta as any).url === 'string' ? fileURLToPath((import.meta as any).url) : __filename
@@ -145,77 +305,107 @@ function resolveBundledFonts(): BundledFonts {
     if (embedded) cachedBundledFonts = materializeVerifiedFontSnapshot(embedded.resources)
   }
   if (!cachedBundledFonts) throw new Error('RESOURCE_MISSING: required bundled font manifest could not be located')
-  if (!cleanupRegistered) {
-    cleanupRegistered = true
-    process.once('exit', () => {
-      try {
-        if (cachedBundledFonts) rmSync(cachedBundledFonts.snapshotDirectory, { recursive: true, force: true })
-      } catch {
-        // Process exit must not be made exceptional by best-effort cleanup.
-      }
-    })
-  }
   return cachedBundledFonts
 }
 
-let fallbackRoot: string | undefined
-const fallbackDirectories = new Map<string, string>()
+let maskerFingerprint: string | undefined
 
 /**
- * A private directory holding a fallback copy of a font file: a copy whose
- * faces map only the scalars the faces loaded before it (`earlier`: the
- * bundled files, then the caller directories `earlierDirectories`) leave
- * unmapped, and answer no family query (see maskFallbackFont). It fills their
- * missing glyphs and never redraws text they cover. A file that copy cannot
- * be made of is linked as it is. resvg-js loads `fontFiles` before
+ * A digest of what maskFallbackFont makes of a fixed input (the smallest
+ * bundled file against the others), so copies an older masker wrote to the
+ * cache are not reused once its output changes.
+ */
+function fallbackMaskerFingerprint(bundled: BundledFonts): string {
+  if (maskerFingerprint === undefined) {
+    const smallest = bundled.buffers.reduce((min, bytes) => bytes.byteLength < min.byteLength ? bytes : min)
+    const others = bundled.buffers.filter(bytes => bytes !== smallest).flatMap(bytes => parseCoverageFaces(bytes))
+    const probe = maskFallbackFont(smallest, [others])
+    maskerFingerprint = probe ? createHash('sha256').update(probe).digest('hex') : 'none'
+  }
+  return maskerFingerprint
+}
+
+/** Prepared fallback directories, or null for a caller file that cannot be masked. */
+const fallbackDirectories = new Map<string, string | null>()
+
+/**
+ * A directory holding the fallback copy of a font file: a copy whose faces
+ * map only the scalars the faces loaded before it (`earlier`: the bundled
+ * files, then earlier caller directories) leave unmapped, and answer no
+ * family query (see maskFallbackFont). It fills their missing glyphs and
+ * never redraws text they cover. resvg-js loads `fontFiles` before
  * `fontDirs`, so each copy gets its own directory, placed in `fontDirs`
  * where its priority puts it: one file per directory keeps the load order
- * exact. Copies are cached per file version and earlier caller directories.
+ * exact.
  *
- * Every directory gets a fresh mkdtemp name and enters the cache only once
- * its file is in place, so an attempt that fails part-way is removed and can
- * never collide with a later one. A file that cannot be linked or copied
- * yields undefined: that render goes without it, and later renders try again.
+ * The copy is a cache entry keyed by the file's path and version, the
+ * versions of the bundled and earlier caller files, and the masker, which
+ * together determine its bytes. A system file that cannot be masked is
+ * linked as it is; a caller file that cannot be masked gets no copy. A file
+ * that cannot be read, linked or copied yields undefined: that render goes
+ * without it, and later renders try again.
  */
-function fallbackDirectory(file: string, earlier: CoverageFaceTiers, earlierDirectories: readonly string[]): string | undefined {
-  let key: string
+function fallbackDirectory({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest): string | undefined {
+  const version = (stat: { dev: number; ino: number; size: number; mtimeMs: number }) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
+  let fileVersion: string
+  let fileSize: number
   try {
     const stat = statSync(file)
-    key = JSON.stringify([file, `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`, ...earlierDirectories])
+    fileVersion = version(stat)
+    fileSize = stat.size
   } catch {
     return undefined
   }
+  const bundled = resolveBundledFonts()
+  const key = JSON.stringify(['fallback', source, file, fileVersion, bundled.identity, earlierCallerFiles, fallbackMaskerFingerprint(bundled)])
   const cached = fallbackDirectories.get(key)
-  if (cached) return cached
-  let directory: string | undefined
-  try {
-    if (!fallbackRoot) {
-      const root = mkdtempSync(join(tmpdir(), 'agentic-mermaid-system-fonts-'))
-      fallbackRoot = root
-      process.once('exit', () => {
-        try { rmSync(root, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
-      })
-    }
-    directory = mkdtempSync(join(fallbackRoot, 'font-'))
-    const link = join(directory, basename(file))
-    const masked = maskFallbackFont(readFileSync(file), earlier)
-    if (masked) {
-      writeFileSync(link, masked, { flag: 'wx', mode: 0o400 })
-    } else {
-      try {
-        symlinkSync(file, link)
-      } catch {
-        // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
-        copyFileSync(file, link)
-      }
-    }
-  } catch {
-    if (directory) {
-      try { rmSync(directory, { recursive: true, force: true }) } catch { /* the uncached name is never reused */ }
-    }
-    return undefined
+  if (cached === null) return undefined
+  if (cached !== undefined) {
+    refreshEntry(cached)
+    if (existsSync(join(cached, basename(file)))) return cached
   }
-  fallbackDirectories.set(key, directory)
+  fallbackDirectories.delete(key)
+  let unmaskable = false
+  const directory = fontCacheEntry(
+    key,
+    staging => {
+      const target = join(staging, basename(file))
+      const fd = openSync(file, 'r')
+      let bytes: Uint8Array
+      try {
+        // The key names the version read here, or nothing is written.
+        if (version(fstatSync(fd)) !== fileVersion) throw new Error('font file changed while it was read')
+        bytes = readFileSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+      const masked = maskFallbackFont(bytes, earlier)
+      writeFileSync(join(staging, SOURCE_RECORD), file, { flag: 'wx', mode: 0o400 })
+      if (masked) {
+        writeFileSync(target, masked, { flag: 'wx', mode: 0o400 })
+      } else if (source === 'caller') {
+        unmaskable = true
+        throw new Error('caller font file cannot be masked')
+      } else {
+        try {
+          symlinkSync(file, target)
+        } catch {
+          // Hosts that refuse unprivileged symlinks (Windows) get a private copy.
+          copyFileSync(file, target)
+        }
+      }
+    },
+    entry => {
+      const target = join(entry, basename(file))
+      // A masked copy holds the whole file and more; a system file that
+      // cannot be masked is a link to it or, where links are refused, a copy.
+      const stat = lstatSync(target)
+      if (stat.isSymbolicLink()) return source === 'system' && readlinkSync(target) === file
+      return stat.isFile() && (stat.size > fileSize || (source === 'system' && stat.size === fileSize))
+    },
+  )
+  if (directory !== undefined) fallbackDirectories.set(key, directory)
+  else if (unmaskable) fallbackDirectories.set(key, null)
   return directory
 }
 

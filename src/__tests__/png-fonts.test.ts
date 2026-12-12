@@ -10,8 +10,8 @@
 
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { renderMermaidPNG, type PngFontWarning } from '../agent/png.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -560,6 +560,136 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
       expect(render.sha).toBe(reference.sha)
       expect(render.fontSources).toEqual(['verified-files', 'system-fonts'])
     }
+  })
+})
+
+/** A font collection of `faces`, each a whole sfnt file, in order. */
+function fontCollection(faces: readonly Uint8Array[]): Uint8Array {
+  const bases: number[] = []
+  let end = (12 + faces.length * 4 + 3) & ~3
+  for (const face of faces) {
+    bases.push(end)
+    end = (end + face.byteLength + 3) & ~3
+  }
+  const out = Buffer.alloc(end)
+  out.write('ttcf', 0, 'latin1')
+  out.writeUInt32BE(0x00010000, 4)
+  out.writeUInt32BE(faces.length, 8)
+  faces.forEach((face, index) => {
+    const base = bases[index]!
+    out.writeUInt32BE(base, 12 + index * 4)
+    out.set(face, base)
+    // Table offsets in a collection count from the start of the file.
+    for (let table = 0; table < Math.min(out.readUInt16BE(base + 4), (face.byteLength - 12) >> 4); table++) {
+      const record = base + 12 + table * 16
+      out.writeUInt32BE(out.readUInt32BE(record + 8) + base, record + 8)
+    }
+  })
+  return out
+}
+
+// Caller directories load in order: a caller file loads before a later
+// directory's faces only as a fallback copy that draws what the bundled faces
+// and every earlier directory lack (see maskFallbackFont).
+describe('caller fallback copies follow the earlier caller directories', () => {
+  const DENG = 0x767b, LU = 0x5f55
+  const ASCII = Array.from({ length: 0x7e - 0x20 + 1 }, (_, index) => 0x20 + index)
+  const dejavu = readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf'))
+  const probe = (family: string, codepoints: readonly number[], glyph: number) => cmapFace(renamedFace(dejavu, family), codepoints, glyph)
+  // A face the coverage parser rejects, so a collection holding it cannot be masked.
+  const BROKEN_FACE = Uint8Array.from([0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0])
+  const fontDir = (name?: string, bytes?: Uint8Array) => {
+    const dir = temp.dir('am-caller-fallback-')
+    if (name && bytes) writeFileSync(join(dir, name), bytes)
+    return dir
+  }
+  const render = (source: string, fontDirs: readonly string[], font?: string) => createHash('sha256')
+    .update(renderMermaidPNG(source, { ...HERMETIC, fontDirs: [...fontDirs], ...(font ? { font } : {}), onWarning: () => {} }))
+    .digest('hex')
+
+  // Both directories hold a face of the family the diagram names. The first
+  // directory's must answer it ("Login"); the later one draws only 登.
+  test('a caller file that cannot be masked loads only from its own directory', () => {
+    const source = 'flowchart LR\n  A[Login] --> B[登]'
+    const first = fontDir('first.ttf', probe('Shared Probe', ASCII, 100))
+    const later = probe('Shared Probe', [...ASCII, DENG], 200)
+    const unmaskable = render(source, [first, fontDir('later.ttc', fontCollection([BROKEN_FACE, later]))], 'Shared Probe')
+    expect(unmaskable).toBe(render(source, [first, fontDir('later.ttf', later)], 'Shared Probe'))
+    expect(unmaskable).not.toBe(render(source, [fontDir('later.ttf', later)], 'Shared Probe'))
+  })
+
+  // resvg shapes a run with the face its first missing glyph (录) picks and
+  // keeps every glyph that face maps, so a copy that still maps 登 draws it.
+  test('a face added to an earlier directory takes its scalars back from a copy made before', () => {
+    const source = 'flowchart LR\n  A["录 登"]'
+    const first = probe('First Probe', [DENG], 100)
+    const later = probe('Second Probe', [DENG, LU], 200)
+    const earlier = fontDir()
+    const laterDir = fontDir('later.ttf', later)
+    const before = render(source, [earlier, laterDir])
+    writeFileSync(join(earlier, 'first.ttf'), first)
+    const after = render(source, [earlier, laterDir])
+    expect(after).toBe(render(source, [fontDir('first.ttf', first), fontDir('later.ttf', later)]))
+    expect(after).not.toBe(before)
+  })
+})
+
+// resvg-js loads fonts from paths, so every font it draws from is a file in a
+// per-user cache under the OS temp directory. A process writes a file only
+// when no earlier process left it, and the next process clears what a killed
+// one abandoned and what has gone unused for a week.
+describe('PNG font files are cached across processes', () => {
+  interface Written { readonly path: string; readonly ino: number; readonly mtimeMs: number }
+  const filesUnder = (directory: string): Written[] => readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() || entry.isSymbolicLink())
+    .map(entry => join(entry.parentPath, entry.name))
+    .map(path => { const stat = lstatSync(path); return { path, ino: stat.ino, mtimeMs: stat.mtimeMs } })
+    .sort((a, b) => a.path.localeCompare(b.path))
+
+  test('a later process reuses every file; abandoned, idle and orphaned entries are removed', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const probe = (name: string) => {
+      const dir = temp.dir('am-font-cache-probe-')
+      writeFileSync(join(dir, name), cmapFace(renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe'), [0x767b], 100))
+      return dir
+    }
+    const kept = probe('kept.ttf')
+    const removed = probe('removed.ttf')
+    const render = async (fontDir: string): Promise<ChildRender> => {
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify({ r: { ...HERMETIC, fontDirs: [fontDir] } }), 'flowchart LR\n  A["Login 登"]'], {
+        env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }, stdout: 'pipe', stderr: 'pipe',
+      })
+      const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+      expect(status, stderr).toBe(0)
+      const result = (JSON.parse(stdout) as Record<string, ChildRender>).r!
+      expect(result.error).toBeUndefined()
+      return result
+    }
+
+    // Three first renders race to create the same files; each font is written once.
+    const racing = await Promise.all([render(kept), render(kept), render(kept)])
+    for (const result of racing) expect(result.sha).toBe(racing[0]!.sha)
+    await render(removed)
+    const written = filesUnder(tmp)
+    const fonts = written.map(file => basename(file.path)).filter(name => /\.ttf$/.test(name))
+    expect(fonts.filter(name => name === 'kept.ttf')).toHaveLength(1)
+    expect(new Set(fonts).size).toBe(fonts.length)
+
+    // The font file of one copy is removed; a killed process abandoned a
+    // staging directory; and no render has used an entry for a month.
+    rmSync(removed, { recursive: true })
+    const orphaned = dirname(written.find(file => basename(file.path) === 'removed.ttf')!.path)
+    const root = dirname(orphaned)
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32))]
+    for (const directory of stale) {
+      mkdirSync(directory)
+      writeFileSync(join(directory, 'font.ttf'), 'stale')
+      utimesSync(directory, monthAgo, monthAgo)
+    }
+
+    expect((await render(kept)).sha).toBe(racing[0]!.sha)
+    expect(filesUnder(tmp)).toEqual(written.filter(file => dirname(file.path) !== orphaned))
   })
 })
 
