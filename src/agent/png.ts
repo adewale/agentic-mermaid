@@ -37,6 +37,7 @@ import {
   lutimesSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import type { Stats } from 'node:fs'
+import { isMainThread } from 'node:worker_threads'
 import type { Resvg } from '@resvg/resvg-js'
 import type { ParsedDiagram } from './types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -128,7 +129,8 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // that no one else can open, checked again (owner and mode included) whenever
 // an entry is looked up and after every draw. Where that cannot be checked
 // (no user id, as on Windows) or does not hold, the process keeps a private
-// directory of its own, removed at exit.
+// directory of its own, named for its process id: removed at exit, or by the
+// next process to keep one once this process has ended.
 //
 // The shared directory is this user's alone. The checks below exist so that
 // a directory that was open to other users for a while is still read safely
@@ -356,13 +358,53 @@ function stillDirectory(expected: Directory | undefined): expected is Directory 
   }
 }
 
-/** This process's own cache directory, made again if it was removed. */
+/** A private directory's name carries the id of the process that made it. */
+const PRIVATE_ROOT_NAME = /^agentic-mermaid-fonts-(\d+)-[A-Za-z0-9]+$/
+
+/** `pid` names a running process (one of another user's included). */
+function processRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * This process's own cache directory, made again if it was removed. It
+ * belongs to the process, not to a thread: every thread uses the one named
+ * for this process's id. The main thread removes it at exit. One whose
+ * process has ended without removing it (killed, or a worker thread's
+ * directory, whose exit hook Bun never runs) is removed by the next process
+ * that looks for its own; a running process's is never touched.
+ */
 function privateRoot(): Directory {
   if (stillDirectory(privateCacheRoot)) return privateCacheRoot
-  const path = mkdtempSync(join(tmpdir(), 'agentic-mermaid-fonts-'))
-  process.once('exit', () => {
-    try { rmSync(path, { recursive: true, force: true }) } catch { /* best-effort cleanup */ }
-  })
+  const base = tmpdir()
+  let path: string | undefined
+  let names: string[] = []
+  try { names = readdirSync(base) } catch { /* a temp directory that cannot be listed */ }
+  for (const name of names) {
+    const pid = Number(PRIVATE_ROOT_NAME.exec(name)?.[1])
+    if (!pid) continue
+    try {
+      const stat = lstatSync(join(base, name))
+      // Without user ids (Windows) the temp directory is the user's own.
+      if (!stat.isDirectory() || (fileOwner() !== undefined && !ownDirectory(stat))) continue
+      if (pid === process.pid) path ??= join(base, name)
+      else if (!processRunning(pid)) rmSync(join(base, name), { recursive: true, force: true })
+    } catch {
+      // Removed meanwhile, or held open: a later process retries.
+    }
+  }
+  path ??= mkdtempSync(join(base, `agentic-mermaid-fonts-${process.pid}-`))
+  if (isMainThread) {
+    const used = path
+    process.once('exit', () => {
+      try { rmSync(used, { recursive: true, force: true }) } catch { /* the next process removes it */ }
+    })
+  }
   privateCacheRoot = { path, identity: directoryIdentity(path)!, shared: false }
   return privateCacheRoot
 }

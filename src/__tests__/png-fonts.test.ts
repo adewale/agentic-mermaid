@@ -1030,6 +1030,29 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect(copiesOf(tmp, 'effective.ttf')).toHaveLength(1)
   })
 
+  // A private directory belongs to its process. One its process left behind
+  // (killed, or made in a worker thread, whose exit hook Bun never runs) is
+  // removed by the next process that keeps a private directory.
+  const ended: Array<[string, (tmp: string) => Promise<void>]> = [
+    ['a render in a worker thread', async tmp => { await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]', script: 'render-in-worker.ts' }) }],
+    ['a process killed after rendering', async tmp => {
+      const pause = temp.dir('am-font-cache-pause-')
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-without-user-id.ts'), JSON.stringify({ first: HERMETIC, r: HERMETIC }), 'flowchart LR\n  A[Login]'], {
+        env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, AM_PAUSE_BETWEEN: pause }, stdout: 'ignore', stderr: 'ignore',
+      })
+      while (!existsSync(join(pause, 'paused'))) await Bun.sleep(5)
+      child.kill('SIGKILL')
+      await child.exited
+    }],
+  ]
+  test.each(ended)('a private cache directory left by %s is removed by the next process', async (_name, end) => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    await end(tmp)
+    expect(readdirSync(tmp)).toHaveLength(1)
+    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]', script: 'render-without-user-id.ts' })
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
   // Without a user id (Windows), ownership of a shared directory cannot be
   // checked and its entry names are predictable, so it is never used.
   test('a host without user ids never uses a shared cache directory', async () => {
