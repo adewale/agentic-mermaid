@@ -625,6 +625,7 @@ const CASES: Case[] = [
   { name: 'class set_css_class is written after its class and before the classDef it uses', source: CLASSDEFS_AROUND_CLASS, op: { kind: 'set_css_class', class: 'B', className: 'hot' }, reference: [['  class B\n', '  class B\n  cssClass "B" hot\n']] },
   { name: 'class define_class is written after the cssClass that gives a class its style class', source: STYLE_CLASS_BEFORE_DEF, op: { kind: 'define_class', name: 'hot', style: 'fill:#f96' }, reference: [['  cssClass "B" hot\n', '  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
   { name: 'block set_node_style beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_style', id: 'g', style: 'stroke:#00f' }, reference: [['  g{"d"}\n', '  g{"d"}\n  style g stroke:#00f\n']] },
+  { name: 'agentflow set_shape of a node with inline metadata rewrites the metadata in place', source: 'agentflow-beta LR\n  i[Input]@{ shape: input }\n  t[Task]\n  i --> t\n', op: { kind: 'set_shape', id: 'i', shape: 'double-circle' }, touched: ['  i[Input]@{ shape: input }'], reference: [['shape: input', 'shape: double-circle']] },
   { name: 'block remove_block of a block declared on a line with another keeps that one', source: 'block\n  columns 2\n  A["API"] B["Database"]\n  A --> B\n', op: { kind: 'remove_block', id: 'A', cascade: true }, touched: ['  A["API"] B["Database"]', '  A --> B'], reference: [['  A["API"] B["Database"]\n  A --> B\n', '  B["Database"]\n']] },
   { name: 'block set_node_class beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_class', id: 'g', className: 'k' }, reference: [['  g{"d"}\n', '  g{"d"}\n  class g k\n']] },
   { name: 'block set_node_style on a header link target is written after the declaration Mermaid reads', source: BLOCK_HEADER_LINK_TARGET, op: { kind: 'set_node_style', id: 'h', style: 'fill:#f00' }, reference: [['  h\n', '  h\n  style h fill:#f00\n']] },
@@ -695,7 +696,7 @@ describe('source-preserving AgentFlow edits keep the author\'s node order', () =
     ['add_edge', { kind: 'add_edge', from: 't', to: 'x' }, `${AGENTFLOW_AUTHOR_ORDER}  t --> x\n`, ['i', 't', 'x']],
     ['add_node', { kind: 'add_node', id: 'N', label: 'New' }, `${AGENTFLOW_AUTHOR_ORDER}  N[New]\n`, ['i', 't', 'x', 'N']],
     ['rename_node', { kind: 'rename_node', from: 'i', to: 'z' }, 'agentflow-beta LR\n  z[I]\n  t[T]\n  flow box[Box]\n    x[X]\n  end\n  z --> t\n', ['z', 't', 'x']],
-    ['set_shape', { kind: 'set_shape', id: 't', shape: 'double-circle' }, `${AGENTFLOW_AUTHOR_ORDER}  t@{\n    shape: "double-circle"\n    label: "T"\n  }\n`, ['i', 't', 'x']],
+    ['set_shape', { kind: 'set_shape', id: 't', shape: 'double-circle' }, `${AGENTFLOW_AUTHOR_ORDER}  t@{\n    shape: "double-circle"\n  }\n`, ['i', 't', 'x']],
   ] as const)('%s', (_kind, op, expected, order) => {
     const result = applyOps({ source: AGENTFLOW_AUTHOR_ORDER, ops: [op], mode: 'source-preserving' })
     if (!result.ok) throw new Error(JSON.stringify(result.error))

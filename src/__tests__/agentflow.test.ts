@@ -5,6 +5,7 @@ import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMer
 import { agentflowMetadata, parseAgentflow } from '../agentflow/parser.ts'
 import { projectAgentflowGraph } from '../agentflow/projection.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
+import type { AgentflowBody } from '../agentflow/types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
@@ -400,6 +401,24 @@ test('shared shape aliases retain supported AgentFlow roles through output and c
   const reloaded = parseAgentflow(serializeMermaid(edited.value))
   expect([...reloaded.roles]).toEqual([['collect', 'tool'], ['decide', 'decision'], ['publish', 'action']])
   expect(reloaded.metadata).toEqual(edited.value.body.metadata)
+})
+
+// A shape edit is the node's metadata: written as `a@{ shape: … }` inside
+// its flow, the declaration would be an attachment and the node would leave.
+test.each([
+  ['a Flowchart-named shape on a member first linked inside its flow', 'agentflow-beta\nflow f["F"]\n  a[/Slanted/]\n  a --> b\nend\n', 'a', 'double-circle', 'task'],
+  ['a role shape on a member linked after its flow', 'agentflow-beta LR\n  flow g[G]\n    t[Task]\n    u[Tool]\n  end\n  t --> u\n', 'u', 'decision', 'decision'],
+  ['a role shape on a member with inline metadata', 'agentflow-beta LR\n  flow g[G]\n    t[Task]@{ shape: task }\n    u[Tool]\n  end\n  t --> u\n', 't', 'fr-rect', 'tool'],
+] as const)('set_shape keeps the node in its flow: %s', (_name, source, id, shape, role) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected editable AgentFlow')
+  const flowOf = (body: AgentflowBody) => body.graph.subgraphs.find(flow => flow.nodeIds.includes(id))?.id
+  const flow = flowOf(parsed.value.body)
+  expect(flow).toBeDefined()
+  const edited = mutateChecked(parsed.value, { kind: 'set_shape', id, shape })
+  if (!edited.ok || edited.value.body.kind !== 'agentflow') throw Error('Expected a checked shape edit')
+  const reread = parseAgentflow(serializeMermaid(edited.value))
+  expect({ flow: flowOf(edited.value.body), reread: flowOf(reread), role: reread.roles.get(id), shape: reread.metadata.get(id)?.shape }).toEqual({ flow, reread: flow, role, shape })
 })
 
 test('AgentFlow round metadata is a readable task alias without losing its authored spelling', async () => {

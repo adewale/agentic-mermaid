@@ -44,7 +44,10 @@ export function mutateAgentflow(body: AgentflowBody, op: AgentflowMutationOp): R
       const authored = new Set(body.graph.edges.map(agentflowLinkForm))
       const unwritable = result.value.graph.edges.find(edge => !authored.has(agentflowLinkForm(edge)) && !agentflowLinkWritable(edge))
       if (unwritable) return err({ code: 'INVALID_OP', message: `AgentFlow edges are -->, -.- or --x; Mermaid rejects the ${unwritable.source} -> ${unwritable.target} link this edit would write` })
-      draft.graph = result.value.graph
+      // An AgentFlow node's shape is its metadata (below), which owns its role
+      // and drawing, so its declaration keeps its bracket: written as
+      // `a@{ shape: … }` it would be an attachment and leave its flow.
+      if (op.kind !== 'set_shape') draft.graph = result.value.graph
       if (op.kind === 'rename_node') {
         // Renaming keeps authored metadata positions in insertion order.
         const renameKey = <T>(records: Map<string, T>): Map<string, T> => new Map([...records].map(([id, value]) => [id === op.from ? op.to : id, value]))
