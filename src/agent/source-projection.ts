@@ -270,6 +270,9 @@ interface Trace {
   /** Residual pass: the authored block structure, each line's innermost
    * enclosing block opener (or -1) and each opener's closer. */
   readonly nesting?: { readonly enclosing: readonly number[]; readonly closer: ReadonlyMap<number, number> }
+  /** A node's canonical declaration statement (naming no other node) the
+   * family source map locates at the authored line that first names it. */
+  readonly declaredAt?: ReadonlyMap<number, number>
 }
 
 interface LineReader {
@@ -438,6 +441,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
   const spans = before.source.spans
   let located: SourceMap | undefined
   try { located = spans ? getFamily(before.kind)?.buildSourceMap?.(before.body as DiagramBody, c0.join('\n') + '\n') : undefined } catch { located = undefined }
+  const declaredAt = new Map<number, number>()
   if (spans && located) {
     for (const collection of ['edges', 'groups', 'nodes'] as const) {
       for (const [key, location] of located[collection]) {
@@ -445,6 +449,15 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
         if (!span || index <= 0 || index >= c0.length || owner[index]! >= 0 || span.start.offset < wrapper.length) continue
         const line = lineAt(span.start.offset)
         if (line > 0 && !inert(lines[line]!.text)) owner[index] = line
+        if (collection !== 'nodes' || owner[index] !== line) continue
+        // A statement naming no other node is the node's declaration.
+        const alone = (at: number) => [...located.nodes.keys()].every(id => id === key || !containsToken(c0[at]!, id))
+        if (alone(index)) declaredAt.set(index, line)
+        // A node the writer names bare for its order is declared again where
+        // it would be anyway (a subgraph member `D[Skip]`), from the same line.
+        if (c0[index]!.trim() !== key) continue
+        const declared = c0.findIndex((statement, at) => at > index && owner[at]! < 0 && statement.trim().startsWith(key) && /^[[({>@]/.test(statement.trim().slice(key.length)) && alone(at))
+        if (declared > 0) { owner[declared] = line; declaredAt.set(declared, line) }
       }
     }
   }
@@ -503,7 +516,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
     const into = c0.flatMap((statement, index) => index > 0 && [...reading.keys()].some(read => read !== statement.trim() && containsToken(statement, read)) ? [index] : [])
     if (into.length) folded.set(line, into)
   })
-  if (!blocks) return { owner, folded }
+  if (!blocks) return { owner, folded, declaredAt }
   // Every authored line a statement is read from: its owner, lines whose
   // reading repeats it (attached to the nearest such statement before them),
   // lines folded into it, and the closers of blocks that redeclare it.
@@ -553,7 +566,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
       else if (!owners.has(close) && !list.includes(close)) list.push(close)
     }
   }
-  return { owner, folded, parts, implicit: blocks.implicit, readings, nesting: residual ? { enclosing: blocks.enclosing, closer: blocks.authoredCloser } : undefined }
+  return { owner, folded, parts, implicit: blocks.implicit, readings, nesting: residual ? { enclosing: blocks.enclosing, closer: blocks.authoredCloser } : undefined, declaredAt }
 }
 
 /**
@@ -771,8 +784,9 @@ function shortestEdit(a: readonly string[], b: readonly string[], prefix: number
   return ops
 }
 
-/** The changed middle of two canonical lines, widened to whole words. */
-function changedTokens(before: string, after: string): { removed: string; added: string; kept: number } {
+/** The changed middle of two canonical lines, widened to whole words, or
+ * with `spaced` to the whitespace around them (a node id spelled `a-1`). */
+function changedTokens(before: string, after: string, spaced = false): { removed: string; added: string; kept: number } {
   const a = before.trim(), b = after.trim()
   let prefix = 0
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++
@@ -786,6 +800,10 @@ function changedTokens(before: string, after: string): { removed: string; added:
     prefix--
     while (prefix > 0 && !isWord(a[prefix])) prefix--
     while (prefix > 0 && isWord(a[prefix - 1])) prefix--
+  }
+  if (spaced) {
+    while (prefix > 0 && /\S/.test(a[prefix - 1]!)) prefix--
+    while (suffix > 0 && /\S/.test(a[a.length - suffix]!)) suffix--
   }
   return { removed: a.slice(prefix, a.length - suffix), added: b.slice(prefix, b.length - suffix), kept }
 }
@@ -816,13 +834,14 @@ function occurrences(text: string, spelling: string): Array<[number, number]> {
   return found
 }
 
-/** Replace the one authored occurrence of a changed canonical token run. */
-function spliceLine(text: string, before: string, after: string): string | undefined {
-  const { removed, added } = changedTokens(before, after)
+/** Replace the one authored occurrence of a changed canonical token run;
+ * one spelled more than once is widened to the whitespace around it. */
+function spliceLine(text: string, before: string, after: string, spaced = false): string | undefined {
+  const { removed, added } = changedTokens(before, after, spaced)
   if (!removed) return undefined
   for (const spelling of authoredSpellings(removed)) {
     const found = occurrences(text, spelling)
-    if (found.length > 1) return undefined
+    if (found.length > 1) return spaced ? undefined : spliceLine(text, before, after, true)
     if (!found.length) continue
     let [start, end] = found[0]!, replacement = added
     const quoted = (value: string) => value.length >= 2 && value.startsWith('"') && value.endsWith('"')
@@ -939,7 +958,7 @@ function canonicalDiff(c0: readonly string[], c1: readonly string[], loose: bool
   return diffLines(c0.map(key), c1.map(key))
 }
 
-function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: readonly string[], ops: readonly DiffOp[] | undefined, { owner, folded, parts, implicit, readings, nesting }: Trace, variant: Variant, reader: LineReader): Plan | string {
+function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: readonly string[], ops: readonly DiffOp[] | undefined, { owner, folded, parts, implicit, readings, nesting, declaredAt }: Trace, variant: Variant, reader: LineReader): Plan | string {
   if (!ops) return 'the edit changes too many lines to compare'
   const plan: Plan = { removed: new Set(), text: new Map(), before: new Map(), after: new Map(), written: new Map() }
   const partsOf = (index: number): readonly number[] => parts?.get(index) ?? (owner[index]! >= 0 ? [owner[index]!] : [])
@@ -1086,9 +1105,15 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   }
   const gone = new Set<number>([...whole])
   for (const hunk of hunks) for (const del of hunk.dels) if (!pairOf.has(del) && !declared.has(del)) gone.add(del)
+  // A node declaration the writer no longer needs, located at the node's
+  // first mention on a line that keeps a statement naming the node (`a2`
+  // named ahead of the subgraphs, located at `c1-->a2`), goes without the
+  // line.
+  const keeps = (line: number, name: string) => owner.some((at, index) => index > 0 && at === line && !gone.has(index) && containsToken(c0[index]!, name))
   for (const del of gone) {
     const line = owner[del]!
     if (line < 0) return `the removed statement ${quote(c0[del]!)} was not traced to an authored line`
+    if (!whole.has(del) && declaredAt?.get(del) === line && keeps(line, c0[del]!.trim())) continue
     plan.removed.add(line)
   }
   // A declaration folded into statements that all go away goes with them.
@@ -1293,6 +1318,7 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   // A removed line that also carried surviving statements is rewritten as
   // those statements in canonical spelling, where it stood and indented as
   // it was.
+  const declarations = new Set<number>()
   for (let index = 0; index < c0.length; index++) {
     if (!c0[index]!.trim() || gone.has(index) || !plan.removed.has(owner[index]!)) continue
     // Another authored line still declares it.
@@ -1300,6 +1326,7 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
     const kept = keptAs.get(index) ?? pairOf.get(index)
     if (kept !== undefined && handled.has(kept)) continue
     if (kept === undefined) return `${quote(c0[index]!)} shares a removed authored line and has no counterpart in the edit`
+    if (declaredAt?.get(index) === owner[index] && /^[^\s[\](){}<>@:|"&;]+$/.test(c1[kept]!.trim())) declarations.add(kept)
     push('before', owner[index]!, kept, leading(lines[owner[index]!]!.text))
   }
   for (const hunk of hunks) {
@@ -1346,6 +1373,25 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   const carried = variant.place && nesting ? placeStatements(lines, c0, c1, plan, { placed, roles, partsOf, gone, rewritten, nesting, openerOf, canonicalOf: index => keptAs.get(index) ?? pairOf.get(index) }, variant.place, reader) : undefined
   if (typeof carried === 'string') return carried
   for (const where of ['before', 'after'] as const) for (const list of placed[where].values()) list.sort((a, b) => a[0] - b[0])
+  // A node named bare where a removed line stood (the writer names it ahead
+  // of its subgraphs for its order) is left out when the next statement
+  // written or kept starts with it.
+  if (declarations.size) {
+    // The text of each statement in the order it is written.
+    const run = lines.flatMap((line, at) => [
+      ...(placed.before.get(at) ?? []).map(([index]) => [index, c1[index]!] as const),
+      ...!plan.removed.has(at) && !inert(line.text) ? [[-1, plan.text.get(at) ?? line.text] as const] : [],
+      ...(placed.after.get(at) ?? []).map(([index]) => [index, c1[index]!] as const),
+    ])
+    const startsWith = (text: string, name: string) => text.trim().startsWith(name) && !/^[\p{L}\p{N}_.-]/u.test(text.trim().slice(name.length))
+    for (const list of [...placed.before.values(), ...placed.after.values()]) {
+      for (let at = list.length - 1; at >= 0; at--) {
+        const [index] = list[at]!
+        const next = run[run.findIndex(([written]) => written === index) + 1]
+        if (declarations.has(index) && next !== undefined && !declarations.has(next[0]) && startsWith(next[1], c1[index]!.trim())) list.splice(at, 1)
+      }
+    }
+  }
   // Mermaid reads some statements only after what they name (a `class`
   // line before its node is dropped), so new statements that share a word
   // keep their canonical order.

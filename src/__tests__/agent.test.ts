@@ -665,6 +665,23 @@ describe('round-trip stability', () => {
     if (d2.body.kind !== 'flowchart') throw new Error('x')
     expect(d2.body.graph.subgraphs[0]!.nodeIds.sort()).toEqual(['A', 'B'])
   })
+  // The layout places nodes in node-table order and the reader orders the
+  // table by first mention, so canonical text names the nodes in the order
+  // of the model it was written from: a node declared alone before the edges,
+  // subgraph members written before the edges that name other nodes first,
+  // nested blocks with reciprocal edges, and a shaped node named first bare.
+  test.each([
+    'flowchart TD\n  c[C]\n  A --> B\n',
+    'flowchart LR\n  A --> B\n  subgraph G\n    C\n  end\n  B --> C\n',
+    'flowchart TD\n  X((x))\n  subgraph S\n    A --> B\n  end\n  B --> X\n',
+    'flowchart TD\n  Z --> Y\n  Y --> Z\n  subgraph O\n    subgraph I\n      Y[why]\n    end\n    W{w}\n  end\n  W --> Z\n',
+  ])('canonical text reads back in the node order of its model: %j', source => {
+    const nodes = (d: FlowchartValidDiagram) => [...d.body.graph.nodes.keys()]
+    const d = flowchart(source)
+    const written = serializeMermaid(d)
+    expect(nodes(flowchart(written))).toEqual(nodes(d))
+    expect(serializeMermaid(flowchart(written))).toBe(written)
+  })
   test('typed mutations trim boundary whitespace in labels, as parsing does', () => {
     // Upstream's flowchart DB trims labels, so `C[" c "]` parses to "c"; a
     // typed edit stores what its serialized source re-parses to, and an edge
@@ -693,7 +710,7 @@ describe('round-trip stability', () => {
     expect(source).toContain('  subgraph G[g]\n    C[c]\n')
     expect(source).toContain('  A -->|a| A\n  A --> B\n')
     const reparsed = flowchart(source)
-    expect(labels(reparsed)).toEqual({ nodes: ['c', 'A', 'B'], edges: [undefined, 'a', undefined], subgraphs: ['g'] })
+    expect(labels(reparsed)).toEqual({ nodes: ['A', 'B', 'c'], edges: [undefined, 'a', undefined], subgraphs: ['g'] })
     expect(serializeMermaid(reparsed)).toBe(source)
   })
   test('property: flowchart mutation commands preserve a shadow model and stay parseable', () => {

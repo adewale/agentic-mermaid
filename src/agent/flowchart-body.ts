@@ -540,6 +540,13 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   const lines: string[] = [headerKind === 'state' ? 'stateDiagram-v2' : `flowchart ${graph.direction}`]
   const declaredInline = new Set<string>()
 
+  // The reader orders the node table by first mention, and the layout places
+  // nodes in that order, so the text reads back in the model's order: the
+  // nodes before the first one the statements below would mention out of
+  // order are named first, in order, each declared where it would be anyway.
+  const predeclared = new Set(nodesDeclaredFirst(graph))
+  for (const id of predeclared) lines.push(`  ${id}`)
+
   // Publish the resolved membership tree before its links. Edge endpoints
   // must not claim a node for another block before its owning block closes.
   const membersDeclared = new Set<string>()
@@ -577,7 +584,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   }
 
   for (const [id, node] of graph.nodes) {
-    if (declaredInline.has(id) || membersDeclared.has(id)) continue
+    if (declaredInline.has(id) || membersDeclared.has(id) || (predeclared.has(id) && !needsExplicitDeclaration(node))) continue
     const orphan = graph.edges.every(e => e.source !== id && e.target !== id)
     // An orphan labelled by an id that holds a `"` is written bare: in shape
     // text the `"` would be `#quot;`, which upstream keeps in its raw label.
@@ -602,6 +609,24 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   }
 
   return lines.join('\n') + '\n'
+}
+
+/** The nodes renderFlowchart declares before its subgraphs: the shortest
+ * prefix of the node table after which the order its statements first
+ * mention nodes in (subgraph members, inner blocks first, then link
+ * endpoints, then the rest in table order) is the table's own. Empty for
+ * a graph the statements already mention in order. */
+function nodesDeclaredFirst(graph: MermaidGraph): string[] {
+  const mentioned = new Map<string, number>()
+  const mention = (id: string) => { if (!mentioned.has(id)) mentioned.set(id, mentioned.size) }
+  const visit = (sg: MermaidSubgraph) => { sg.children.forEach(visit); sg.nodeIds.forEach(mention) }
+  graph.subgraphs.forEach(visit)
+  for (const edge of graph.edges) { mention(edge.source); mention(edge.target) }
+  const table = [...graph.nodes.keys()]
+  table.forEach(mention)
+  let first = 0
+  for (let index = 0; index + 1 < table.length; index++) if (mentioned.get(table[index]!)! > mentioned.get(table[index + 1]!)!) first = index + 1
+  return table.slice(0, first)
 }
 
 function needsExplicitDeclaration(node: MermaidNode): boolean {
