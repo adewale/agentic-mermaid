@@ -331,9 +331,17 @@ function sourceWarnings(source: string): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
   const lineAt = (offset: number) => header + 1 + (body.slice(0, offset).match(/\n/g)?.length ?? 0)
   const lineOf = (k: number) => lineAt(starts[k]!)
+  // One warning for each block on each line that redeclares it.
+  const redeclared = new Map<string, { id: string; line: number | undefined; what: Set<Redeclared> }>()
   for (const { id, what, offset } of read.redeclared) {
-    const parts = what.map(w => REDECLARED[w]).join(' and ')
-    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
+    const line = offset === undefined ? undefined : lineAt(offset), key = `${line}\u0000${id}`
+    const found = redeclared.get(key) ?? { id, line, what: new Set<Redeclared>() }
+    redeclared.set(key, found)
+    for (const w of what) found.what.add(w)
+  }
+  for (const { id, line, what } of redeclared.values()) {
+    const parts = [...what].map(w => REDECLARED[w]).join(' and ')
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(line !== undefined ? { line } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
   }
   // A composite whose only children are placed elsewhere first has no Mermaid spelling.
   for (const { node } of blockEntries(read.body)) {

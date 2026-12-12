@@ -11,7 +11,7 @@ import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readBlockText } from './text-codec.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import type { Block, Statement } from './types.ts'
-export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions' | 'offsets'>>
+export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions' | 'offsets' | 'unread'>>
 interface NodeInfo {
   id: string
   label?: string
@@ -42,7 +42,9 @@ export function readBlockDiagram(input: string | string[]): { body: BlockBody; r
     checkedAuthoredStyle(parseStyleProps((block.styles ?? []).join(',')), `style ${block.id}`)
     blocks.push(...block.children ?? [])
   }
-  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared: [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) })) }
+  const redeclared = [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) }))
+  redeclared.sort((a, b) => (a.offset ?? Number.MAX_SAFE_INTEGER) - (b.offset ?? Number.MAX_SAFE_INTEGER))
+  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared }
 }
 interface Frame {
   list: Statement[]
@@ -147,6 +149,8 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         from,
       )
     }
+    // Mermaid reads only the last node of a statement with more than one link.
+    if (chain && chain.length > 3) for (let k = 0; k < chain.length - 1; k += 2) db.unread?.add(chain[k]!)
     return chain ?? from
   }
   expect(T.KEY)
@@ -196,6 +200,7 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         const composite: Block = header === undefined ? { id, type: 'composite', label: '', children } : { ...(header as Block), type: 'composite', children }
         const offset = header === undefined ? undefined : db.offsets?.get(header as Block)
         if (offset !== undefined) db.offsets?.set(composite, offset)
+        if (Array.isArray(frame.header)) db.unread?.add(composite)
         list.push(composite)
         if (Array.isArray(frame.header)) list.push(frame.header.slice(1))
         break

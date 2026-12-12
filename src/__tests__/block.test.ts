@@ -201,12 +201,13 @@ describe('built-in block', () => {
     expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
     expect(warnings.find(w => w.syntax === 'block_link_chain')?.line).toBe(chain)
   })
-  // Mermaid keeps a block's first declaration: a later one's width and children are lost, and a later
-  // leaf shape replaces a composite. Ours keeps the block where it first appears, with every
-  // declaration's children in source order, a later width, and a composite's children (with a later
-  // label); verify names each declaration that added something. A composite left with no children
-  // has no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
-  test.each<{ source: string; blocks?: string; redeclared?: number[]; empty?: number }>([
+  // Mermaid keeps the first declaration of a block it reads: a later one's width, children and columns
+  // are lost, and the last leaf shape it reads replaces a composite. Ours keeps the block where it
+  // first appears, with every declaration's children in source order, a later width, the first
+  // columns, and a composite's children (with a later label); verify names each declaration that adds
+  // something Mermaid drops, and the leaf shape Mermaid draws. A composite left with no children has
+  // no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
+  test.each<{ source: string; blocks?: string; redeclared?: number[]; columns?: Record<string, number>; empty?: number }>([
     { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
     { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: [3] },
     { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: [3] },
@@ -220,8 +221,15 @@ describe('built-in block', () => {
     { source: 'g\nblock:g\nA\nend\nblock:g\nB\nend', blocks: 'g(A B)', redeclared: [3, 6] },
     { source: 'block:g\nB\nend\ng(("r"))', blocks: 'g"r"(B)', redeclared: [5] },
     { source: 'block:g\nB\nend\nA --> g(("r"))', blocks: 'g"r"(B) A', redeclared: [5] },
+    { source: 'block:g\nC\nend\ng("u")\nblock:g\nC\nend', blocks: 'g(C)' },
+    { source: 'block:g\nC\nend\ng("u") --> g(("c"))', blocks: 'g"c"(C)', redeclared: [5] },
+    { source: 'block:B\ncolumns 3\nC\nend\nblock:B\ncolumns 1\nC\nend', blocks: 'B(C)', columns: { B: 3 } },
+    { source: 'block:B\ncolumns auto\nC\nend\nblock:B\ncolumns 2\nD\nend', blocks: 'B(C D)', redeclared: [6], columns: { B: -1 } },
+    { source: 'block:g\ncolumns 2\nA\nblock:g\ncolumns 3\nB\nend\nend', blocks: 'g(A B)', redeclared: [5], columns: { g: 2 } },
+    { source: 'block:g --> h\ncolumns 2\nc\nend\nblock:g\ncolumns 3\nd\nend', blocks: 'g(c d) h', columns: { g: 3 } },
+    { source: 'A --> B --> C\nA:2\nA:3', blocks: 'A:3 B C', redeclared: [4] },
     { source: 'A\nblock:g\nA\nend', empty: 3 },
-  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], empty }) => {
+  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], columns = {}, empty }) => {
     const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line)).toEqual(redeclared)
     expect(warnings.find(w => w.syntax === 'block_empty_composite')?.line).toBe(empty)
@@ -233,8 +241,11 @@ describe('built-in block', () => {
       return
     }
     const parsed = structured(text), written = serializeMermaid(parsed), reread = structured(written)
-    expect(blockTree(parsed.body.root.children)).toBe(blocks)
-    expect(blockTree(reread.body.root.children)).toBe(blocks)
+    const columnsOf = (body: BlockBody) => Object.fromEntries(Object.keys(columns).map(id => [id, blockEntries(body).find(entry => entry.node.id === id)!.node.columns]))
+    for (const body of [parsed.body, reread.body]) {
+      expect(blockTree(body.root.children)).toBe(blocks)
+      expect(columnsOf(body)).toEqual(columns)
+    }
     expect(serializeMermaid(reread)).toBe(written)
     const ids = new Set(blockEntries(parsed.body).map(entry => entry.node.id))
     expect(parsed.body.edges.filter(edge => !ids.has(edge.start!) || !ids.has(edge.end!))).toEqual([])

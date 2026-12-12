@@ -79,7 +79,8 @@ interface Frame {
   // The parent's own children array: every declaration of one block adds to it in source order.
   children: Block[]
   columns: number
-  // The later declaration whose children join an earlier block, if these statements are its.
+  // The later declaration whose children join an earlier block that Mermaid read, if these
+  // statements are its: Mermaid drops them.
   merged: Block | undefined
 }
 function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
@@ -119,9 +120,19 @@ export class BlockDb implements BlockModel {
   private labelled = new WeakSet<Block>()
   // Where each statement block starts in the source, when the parser says.
   offsets = new WeakMap<Block, number>()
-  // Later declarations that gave a block children or a width, or a shape its composite keeps from
-  // them. Mermaid keeps only the first declaration's width, drops a later one's children, and lets a
-  // later shape replace a composite.
+  // Declarations Mermaid does not read as blocks of their own: all but the last node of a chained
+  // statement, and a composite whose header carries a link.
+  unread = new WeakSet<Block>()
+  // The last declaration of each block that Mermaid reads with a type.
+  private typedLast = new Map<string, Block>()
+  // Blocks with a declaration Mermaid reads; a later one is no block of its own to Mermaid.
+  private readIds = new Set<string>()
+  // Mermaid's width for each block (its first read declaration's), and the declaration ours takes it from.
+  private firstWidth = new Map<string, number>()
+  private widthFrom = new Map<string, Block>()
+  // Later declarations that gave a block children or a width, and the leaf shape that Mermaid draws
+  // where ours keeps a composite. Mermaid keeps only the first declaration's width and columns, drops
+  // a later one's children, and takes a block's type from the last declaration it reads that has one.
   redeclared = new Map<Block, { id: string; what: Set<Redeclared> }>()
   private redeclare(declaration: Block, id: string, what: Redeclared): void {
     let found = this.redeclared.get(declaration)
@@ -225,6 +236,8 @@ export class BlockDb implements BlockModel {
           if (block.stylesStr) this.addStyle2Node(block.id, block.stylesStr)
           continue
         case 'column-setting':
+          // A later declaration adds children and width only: the columns of the first one Mermaid reads stand.
+          if (f.merged) continue
           f.parent.columns = block.columns ?? -1
           if (parserObservationActive('block')) observeParserMutation('block', 'set-columns', { id: f.parent.id, columns: f.parent.columns })
           continue
@@ -254,16 +267,19 @@ export class BlockDb implements BlockModel {
       const fresh = known === undefined || this.pending.delete(block.id)
       const mention = fresh ? this.mentioned.get(block.id) : undefined
       if (mention) this.fillIn(block, mention)
+      // Mermaid takes a block's width, children and columns from the first declaration it reads.
+      const superseded = this.readIds.has(block.id) || this.unread.has(block)
+      if (!superseded) this.firstWidth.set(block.id, block.widthInColumns ?? 1)
+      if (!this.unread.has(block)) this.readIds.add(block.id)
+      if (fresh) this.widthFrom.set(block.id, block)
       if (!fresh) {
         // A block declared again keeps what the author gave it: a later width and children, and a
         // composite keeps its children when a later statement gives it a leaf shape.
-        if (known.type === 'composite' && block.type !== 'composite') {
-          if (block.type !== 'na') this.redeclare(block, known.id, 'shape')
-        } else if (block.type !== 'na') known.type = block.type
+        if (block.type !== 'na' && (known.type !== 'composite' || block.type === 'composite')) known.type = block.type
         if (block.label !== block.id) known.label = block.label
         if (block.widthInColumns !== undefined && block.widthInColumns !== 1 && block.widthInColumns !== known.widthInColumns) {
           known.widthInColumns = block.widthInColumns
-          this.redeclare(block, known.id, 'width')
+          this.widthFrom.set(block.id, block)
         }
       } else {
         if (known) {
@@ -273,6 +289,7 @@ export class BlockDb implements BlockModel {
         if (block.type === 'composite') block.colorIndex = this.colors++
         this.byId.set(block.id, block)
       }
+      if (block.type !== 'na' && block.type !== 'space' && !this.unread.has(block)) this.typedLast.set(block.id, block)
       if (parserObservationActive('block')) observeParserMutation('block', 'upsert-block', { parentId: f.parent.id, block: this.byId.get(block.id) })
       const inner = block.children
       block.children = []
@@ -292,8 +309,13 @@ export class BlockDb implements BlockModel {
         f.children.push(block)
         if (parserObservationActive('block')) observeParserMutation('block', 'attach-child', { parentId: f.parent.id, block })
       }
-      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, block))
+      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, superseded ? block : undefined))
     }
+    for (const [id, from] of this.widthFrom) {
+      const first = this.firstWidth.get(id)
+      if (first !== undefined && first !== (this.byId.get(id)!.widthInColumns ?? 1)) this.redeclare(from, id, 'width')
+    }
+    for (const [id, last] of this.typedLast) if (last.type !== 'composite' && this.byId.get(id)?.type === 'composite') this.redeclare(last, id, 'shape')
     this.blocks = this.root.children ?? []
     if (parserObservationActive('block')) observeParserMutation('block', 'complete-hierarchy', { root: this.root, edges: this.edges, classes: this.classes })
   }
