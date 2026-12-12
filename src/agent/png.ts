@@ -30,7 +30,7 @@
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
@@ -119,9 +119,10 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // It then removes the least recently used entries while the entries exceed
 // CACHE_SIZE_LIMIT, sparing entries used in the last minute up to
 // CACHE_HARD_LIMIT, and never removing an entry the sweeping process's own
-// render in progress has chosen. What a sweep cannot delete (entries moved
-// aside whose files the host holds open or protects, staging directories
-// still being written) is not counted: removing entries would not free it.
+// render in progress has chosen. What a sweep cannot or will not delete
+// (entries moved aside whose files the host holds open or protects, staging
+// directories still being written, what another user left; see below) is
+// not counted: removing entries would not free it.
 //
 // The shared directory is used only while it is a directory this user owns
 // that no one else can open, checked again (owner and mode included) whenever
@@ -129,25 +130,39 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // (no user id, as on Windows) or does not hold, the process keeps a private
 // directory of its own, removed at exit.
 //
-// The shared directory can still have been open to others for a while, and
-// what they left there stays after its mode is put back. In it, a render
-// reads only what a completed write by this user put under that key;
-// everything else is deleted unread. A top-level name is opened, read or
-// walked only if it is a directory this user owns with no access for
-// others; anything else there is moved aside and deleted. An entry is used
-// only if its token directory is likewise this user's alone, each file it
-// reads is this user's, writable by no one else and has no other link, and
-// it holds the completion record its writer puts there last, after flushing
-// every file: a staging directory abandoned mid-write and moved into an
-// entry's place lacks it. Another user can move whole entries while the
+// The shared directory is this user's alone. The checks below exist so that
+// a directory that was open to other users for a while is still read safely
+// afterwards; they do not make cleanup of what was planted in that window
+// free or complete.
+//
+// In the shared directory a render reads and draws only from what a
+// completed write by this user put under that key. An entry is used only if
+// it and its token directory are this user's with no access for others, each
+// file it reads is this user's, writable by no one else and has no other
+// link, and it holds the completion record its writer puts there last, after
+// flushing every file: a staging directory abandoned mid-write and moved into
+// an entry's place lacks it. Another user can move whole entries while the
 // directory is open, but not into or within one, so a token directory names
 // the key it was written for, and an entry moved to another key's name is
 // not used. Nothing is written through a name before it is checked, and
-// dating an entry does not follow a link put in its place. Owner checks
-// compare with the effective user id, the one new files get; where this
-// user's fresh entries do not pass them (a file system that forces owners or
-// modes), the process keeps to its private directory.
-// The private directory needs none of this: this process made it, under an
+// dating an entry does not follow a link put in its place.
+//
+// Cleanup there lists, opens or reads nothing under a top-level name unless
+// that name is this user's directory with no access for others, and reads a
+// dependency record only if it is this user's regular single-link file.
+// Anything else at the top, a name that is not UTF-8 included, is moved aside
+// under a `.discard-` name unread. There a file, link or FIFO is then deleted
+// (deleting does not follow links), and so is a directory that is this
+// user's alone; any other directory is left, as deleting what another user
+// planted in it could take any time. So directories planted while the
+// directory was open stay, unread, until someone deletes them, and this
+// user's own directories under names no key uses stay until they idle out or
+// the size limit removes them.
+//
+// Owner checks compare with the effective user id, the one new files get;
+// where this user's fresh entries do not pass them (a file system that
+// forces owners or modes), the process keeps to its private directory. The
+// private directory needs none of this: this process made it, under an
 // unpredictable name, with no access for others.
 // ---------------------------------------------------------------------------
 
@@ -218,9 +233,12 @@ function currentVersion(path: string): string {
 /**
  * Remove an entry: move it aside whole, so no reader sees part of it, and
  * delete it. What the host refuses to delete (files held open, on Windows)
- * stays aside for a later sweep to retry.
+ * stays aside for a later sweep to retry. In the shared directory, a
+ * directory that is not this user's alone is only moved aside, never
+ * deleted: what another user put in it could take any time to delete (see
+ * the cache comment).
  */
-function discard(root: string, path: string): void {
+function discard(root: string, path: string | Buffer, shared: boolean): void {
   const aside = join(root, `${DISCARD_PREFIX}${Date.now()}-${process.pid}-${randomBytes(6).toString('hex')}`)
   try {
     renameSync(path, aside)
@@ -228,7 +246,19 @@ function discard(root: string, path: string): void {
     // Another process moved it first, or the host holds it open.
     return
   }
-  try { rmSync(aside, { recursive: true, force: true }) } catch { /* deleted by a later sweep */ }
+  deleteAside(aside, shared)
+}
+
+/** Delete what was moved aside, unless it is a directory not this user's
+ * alone: a file, link or FIFO is removed by its name in one step. */
+function deleteAside(aside: string, shared: boolean): void {
+  try {
+    const stat = lstatSync(aside)
+    if (shared && stat.isDirectory() && !ownDirectory(stat)) return
+    rmSync(aside, { recursive: true, force: true })
+  } catch {
+    // Held open or protected: a later sweep retries.
+  }
 }
 
 /** A fallback entry is stale once a file its key names is gone or changed. */
@@ -271,24 +301,29 @@ function sweepFontCache(root: string, shared: boolean): void {
   // would free nothing they hold.
   let total = 0
   const removable: Array<{ path: string; used: number; bytes: number }> = []
-  for (const name of readdirSync(root)) {
+  for (const raw of readdirSync(root, { encoding: 'buffer' })) {
+    const name = raw.toString('utf8')
     const path = join(root, name)
     try {
-      // Deleting does not follow links, so it cannot be steered outside.
+      // A name that is not UTF-8 is no entry's, and has no string path.
+      if (!Buffer.from(name, 'utf8').equals(raw)) {
+        discard(root, Buffer.concat([Buffer.from(root + sep), raw]), shared)
+        continue
+      }
       if (name.startsWith(DISCARD_PREFIX)) {
-        try { rmSync(path, { recursive: true, force: true }) } catch { /* held open or protected: a later sweep retries */ }
+        deleteAside(path, shared)
         continue
       }
       const stat = lstatSync(path)
       if (shared && !ownDirectory(stat)) {
-        discard(root, path)
+        discard(root, path, shared)
         continue
       }
       const used = stat.mtimeMs
       if (name.startsWith(STAGING_PREFIX)) {
         if (now - used > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
       } else if (!heldEntries.has(path) && (now - used > ENTRY_IDLE_MS || dependencyChanged(path, shared))) {
-        discard(root, path)
+        discard(root, path, shared)
       } else {
         const bytes = treeBytes(path)
         total += bytes
@@ -300,7 +335,7 @@ function sweepFontCache(root: string, shared: boolean): void {
   }
   for (const entry of removable.sort((a, b) => a.used - b.used)) {
     if (total <= CACHE_SIZE_LIMIT || (now - entry.used < ENTRY_IN_USE_MS && total <= CACHE_HARD_LIMIT)) break
-    discard(root, entry.path)
+    discard(root, entry.path, shared)
     total -= entry.bytes
   }
 }
@@ -475,7 +510,7 @@ function fontCacheEntry(
   const directory = join(root.path, digest)
   const found = usable(directory)
   if (found) return found
-  if (existsSync(directory)) discard(root.path, directory)
+  if (existsSync(directory)) discard(root.path, directory, root.shared)
   let staging: string | undefined
   try {
     staging = mkdtempSync(join(root.path, `${STAGING_PREFIX}${process.pid}-`))
@@ -504,7 +539,7 @@ function fontCacheEntry(
       // system that forces owners or modes): it must not be unable to use
       // its own write, so it keeps to its private directory from now on.
       sharedRefused = true
-      discard(root.path, placed)
+      discard(root.path, placed, false)
       return fontCacheEntry(key, names, fill, valid, dependencies)
     }
     heldEntries.add(placed)

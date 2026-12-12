@@ -707,7 +707,7 @@ describe('PNG font files are cached across processes', () => {
     // A removed entry is moved aside and deleted; this one was left aside.
     const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32)), join(root, '.discard-0-0-moved')]
     for (const directory of stale) {
-      mkdirSync(directory)
+      mkdirSync(directory, { mode: 0o700 })
       writeFileSync(join(directory, 'font.ttf'), 'stale')
       utimesSync(directory, monthAgo, monthAgo)
     }
@@ -964,19 +964,57 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
 
   // Only this user's directories at the top of the shared directory, with no
   // access for others, are opened, and in them only this user's regular
-  // files; anything else there is deleted unread, even a dependency record
-  // that would never finish reading.
-  const planted: Array<[string, number]> = [['an open directory', 0o777], ['a private directory', 0o700]]
-  test.skipIf(process.platform !== 'linux').each(planted)('%s whose dependency record is a FIFO is deleted unread', async (_name, mode) => {
+  // files; anything else there is moved aside unread, even a dependency
+  // record that would never finish reading. Each row plants `path` and
+  // returns what must hold afterwards.
+  const planted: Array<[string, (path: string) => () => void]> = [
+    ['an open directory whose dependency record is a FIFO', path => {
+      mkdirSync(path, { mode: 0o777 })
+      chmodSync(path, 0o777)
+      expect(spawnSync('mkfifo', [join(path, 'depends.json')]).status).toBe(0)
+      return () => {}
+    }],
+    ['a private directory whose dependency record is a FIFO', path => {
+      mkdirSync(path, { mode: 0o700 })
+      expect(spawnSync('mkfifo', [join(path, 'depends.json')]).status).toBe(0)
+      return () => {}
+    }],
+    ['a directory open to others laid out as a finished entry', path => {
+      mkdirSync(join(path, 'token'), { recursive: true, mode: 0o700 })
+      writeFileSync(join(path, 'depends.json'), '[]', { mode: 0o600 })
+      writeFileSync(join(path, 'complete'), '', { mode: 0o600 })
+      writeFileSync(join(path, 'token', 'font.ttf'), dejavu, { mode: 0o600 })
+      chmodSync(path, 0o755)
+      return () => {}
+    }],
+    ['a link to a directory elsewhere', path => {
+      const elsewhere = temp.dir('am-font-cache-outside-')
+      writeFileSync(join(elsewhere, 'depends.json'), '[]')
+      symlinkSync(elsewhere, path)
+      return () => expect(readdirSync(elsewhere)).toEqual(['depends.json'])
+    }],
+  ]
+  test.skipIf(process.platform !== 'linux').each(planted)('%s at the top of the shared directory is moved aside unread', async (_name, plant) => {
     const tmp = temp.dir('am-font-cache-tmp-')
     const options = { ...HERMETIC, fontDirs: [probe('beside-planted.ttf')] }
     const expected = await render({ tmp, options })
-    const directory = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`, 'zz')
-    mkdirSync(directory, { mode })
-    chmodSync(directory, mode)
-    expect(spawnSync('mkfifo', [join(directory, 'depends.json')]).status).toBe(0)
+    const root = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`)
+    const holds = plant(join(root, 'zz'))
     expect((await render({ tmp, options })).sha).toBe(expected.sha)
-    expect(existsSync(directory)).toBe(false)
+    expect(readdirSync(root)).not.toContain('zz')
+    holds()
+  })
+
+  // A name that is not UTF-8 is no entry's; it is moved aside too.
+  test.skipIf(process.platform !== 'linux')('a name that is not UTF-8 at the top of the shared directory is moved aside', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const options = { ...HERMETIC, fontDirs: [probe('beside-odd.ttf')] }
+    const expected = await render({ tmp, options })
+    const root = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`)
+    const odd = Buffer.from([0xff, 0xfe])
+    mkdirSync(Buffer.concat([Buffer.from(root + sep), odd]), { mode: 0o700 })
+    expect((await render({ tmp, options })).sha).toBe(expected.sha)
+    expect(readdirSync(root, { encoding: 'buffer' }).some(name => name.equals(odd))).toBe(false)
   })
 
   // The kernel gives new files the effective user id; a process whose real
