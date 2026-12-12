@@ -771,20 +771,14 @@ export function renderMermaidPNGWithReceiptForHost(
   // files. Only this user's processes can write such a directory, and they
   // never put an entry back once it is moved, so the files were in place
   // throughout. Otherwise the entries held in memory are dropped and the
-  // render is drawn again from fresh lookups; a failure to make the fonts it
-  // needs ends the attempt the same way. Only the kept attempt's warnings are
+  // render is drawn again from fresh lookups. Bundled fonts that cannot be
+  // made fail the render at once. Only the kept attempt's warnings are
   // reported. While it runs, this process's own sweeps never remove the
   // entries it has chosen.
   try {
     for (let attempt = 1; ; attempt++) {
       heldEntries.clear()
-      let bundledFonts: BundledFonts
-      try {
-        bundledFonts = resolveBundledFonts()
-      } catch (error) {
-        if (attempt === MAX_RENDER_ATTEMPTS) throw new PngRasterizerError('loading bundled fonts', error)
-        continue
-      }
+      const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
       const entries: CacheEntry[] = [bundledFonts.entry]
 
       // Choose the installed system files, if any, that draw what the bundled and

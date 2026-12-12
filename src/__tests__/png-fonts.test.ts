@@ -1069,9 +1069,8 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
   })
 
   // Fonts the render cannot make, here because the temp directory is gone
-  // when the copy of an installed font is made, end the attempt like a
-  // removed entry: the render draws again, then fails with the rasterizer's
-  // code.
+  // when the copy of an installed font is made, fail the render with the
+  // rasterizer's code.
   test('a render that cannot make its fonts fails with the rasterizer\'s code', async () => {
     const installed = fontDir([HANGUL])
     const result = await renderPaused((read, tmp) => {
