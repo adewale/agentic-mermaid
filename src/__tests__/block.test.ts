@@ -217,7 +217,7 @@ describe('built-in block', () => {
   // columns, and a composite's children (with a later label); verify names each declaration that adds
   // something Mermaid drops, and the leaf shape Mermaid draws. A composite with no children of its own
   // (`empty`) is written with its columns, still renders, and reads back alike.
-  test.each<{ source: string; blocks: string; redeclared?: number[]; columns?: Record<string, number>; empty?: string }>([
+  test.each<{ source: string; blocks: string; redeclared?: number[]; columns?: Record<string, number>; rootColumns?: number; empty?: string }>([
     { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
     { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: [3] },
     { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: [3] },
@@ -252,6 +252,10 @@ describe('built-in block', () => {
     // The same columns in both (auto), or no children to lay out: nothing to report about `columns`.
     { source: 'block:D\nF\nend\nblock:D\ncolumns auto\nG\nend', blocks: 'D(F G)', redeclared: [5], columns: { D: -1 } },
     { source: 'D(("c"))\nblock:D["G"]\ncolumns 2\nend', blocks: 'D"G"()', columns: { D: 2 }, empty: 'D' },
+    // Mermaid drops a block named `root`, so ours follows its own rule: the root's `columns` and a
+    // composite called `root` are two blocks, in either order, and each warning names its line.
+    { source: 'columns 3\nblock:root\nX\nend\nblock:root\ncolumns 2\nY\nZ\nend', blocks: 'root(X Y Z)', redeclared: [6], columns: { root: 2 }, rootColumns: 3 },
+    { source: 'block:root\nX\nend\nblock:root\ncolumns 2\nY\nZ\nend\ncolumns 3', blocks: 'root(X Y Z)', redeclared: [5], columns: { root: 2 }, rootColumns: 3 },
     { source: 'A --> B --> C\nA:2\nA:3', blocks: 'A:3 B C', redeclared: [4] },
     // Mermaid's lexer reads a link's leading `o` or `x` as a block, which ends the statement before it:
     // the node there is the last of its statement, so Mermaid reads it (B a circle, a diamond; B or D
@@ -278,14 +282,16 @@ describe('built-in block', () => {
     { source: 'A("u"):2\nA:3\nblock:A:2\nclassDef q stroke:#222\nend', blocks: 'A:2()', empty: 'A' },
     { source: 'block:g\ncolumns 2\nend\nA', blocks: 'g() A', columns: { g: 2 }, empty: 'g' },
     { source: 'block:g\ncolumns auto\nend\nA', blocks: 'g() A', columns: { g: -1 }, empty: 'g' },
-  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], columns = {}, empty }) => {
+  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], columns = {}, rootColumns = -1, empty }) => {
     const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
-    expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line)).toEqual(redeclared)
+    // Every warning names its line (`null` would show one that does not).
+    expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line ?? null)).toEqual(redeclared)
     const parsed = structured(text), written = serializeMermaid(parsed), reread = structured(written)
     const columnsOf = (body: BlockBody) => Object.fromEntries(Object.keys(columns).map(id => [id, blockEntries(body).find(entry => entry.node.id === id)!.node.columns]))
     for (const body of [parsed.body, reread.body]) {
       expect(blockTree(body.root.children)).toBe(blocks)
       expect(columnsOf(body)).toEqual(columns)
+      expect(body.root.columns).toBe(rootColumns)
     }
     expect(serializeMermaid(reread)).toBe(written)
     const ids = new Set(blockEntries(parsed.body).map(entry => entry.node.id))

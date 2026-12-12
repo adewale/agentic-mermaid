@@ -137,10 +137,11 @@ export class BlockDb implements BlockModel {
   private firstWidth = new Map<string, number>()
   private widthFrom = new Map<string, Block>()
   // The first declaration of each block that Mermaid reads, the columns Mermaid takes from it, and
-  // the declaration whose `columns` ours draws.
-  private firstRead = new Map<string, Block>()
-  private firstColumns = new Map<string, number>()
-  private columnsFrom = new Map<string, Block>()
+  // the declaration whose `columns` ours draws. Keyed by the block ours keeps, not its id: the
+  // diagram root sets columns too, and its id `root` is one an author may give a composite.
+  private firstRead = new Map<Block, Block>()
+  private firstColumns = new Map<Block, number>()
+  private columnsFrom = new Map<Block, Block>()
   // Later declarations that gave a block children, a width or the columns ours draws, and the leaf
   // shape that Mermaid draws where ours keeps a composite. Mermaid keeps only the first declaration's width and columns, drops
   // a later one's children, and takes a block's type from the last declaration it reads that has one.
@@ -225,6 +226,7 @@ export class BlockDb implements BlockModel {
   }
   setHierarchy(statements: Statement[]): void {
     const stack = [frame(statements, this.root)]
+    this.firstRead.set(this.root, this.root)
     while (stack.length > 0) {
       const f = stack[stack.length - 1]!
       if (f.at === f.list.length) {
@@ -250,10 +252,10 @@ export class BlockDb implements BlockModel {
           // Mermaid takes a block's columns from the first declaration it reads (its last `columns`
           // line there) and ignores a later one's. Ours keeps those too, and a later declaration's
           // `columns` where no earlier declaration of the block wrote one; it never replaces one.
-          const from = this.columnsFrom.get(f.parent.id)
-          if (this.firstRead.get(f.parent.id) === f.declaration) this.firstColumns.set(f.parent.id, block.columns ?? -1)
+          const from = this.columnsFrom.get(f.parent)
+          if (this.firstRead.get(f.parent) === f.declaration) this.firstColumns.set(f.parent, block.columns ?? -1)
           if (f.merged && from !== undefined && from !== f.declaration) continue
-          this.columnsFrom.set(f.parent.id, f.declaration)
+          this.columnsFrom.set(f.parent, f.declaration)
           f.parent.columns = block.columns ?? -1
           if (parserObservationActive('block')) observeParserMutation('block', 'set-columns', { id: f.parent.id, columns: f.parent.columns })
           continue
@@ -288,7 +290,7 @@ export class BlockDb implements BlockModel {
       const superseded = this.readIds.has(block.id) || this.unread.has(block)
       if (!superseded) {
         this.firstWidth.set(block.id, block.widthInColumns ?? 1)
-        this.firstRead.set(block.id, block)
+        this.firstRead.set(fresh ? block : known!, block)
       }
       if (!this.unread.has(block)) this.readIds.add(block.id)
       if (fresh) this.widthFrom.set(block.id, block)
@@ -336,9 +338,8 @@ export class BlockDb implements BlockModel {
       if (first !== undefined && first !== (this.byId.get(id)!.widthInColumns ?? 1)) this.redeclare(from, id, 'width')
     }
     // A composite with children that ours lays out in columns Mermaid does not use for it.
-    for (const [id, from] of this.columnsFrom) {
-      const block = this.byId.get(id)
-      if (block?.type === 'composite' && block.children?.length && (block.columns ?? -1) !== (this.firstColumns.get(id) ?? -1)) this.redeclare(from, id, 'columns')
+    for (const [block, from] of this.columnsFrom) {
+      if (block.type === 'composite' && block.children?.length && (block.columns ?? -1) !== (this.firstColumns.get(block) ?? -1)) this.redeclare(from, block.id, 'columns')
     }
     for (const [id, last] of this.typedLast) if (last.type !== 'composite' && this.byId.get(id)?.type === 'composite') this.redeclare(last.declaration, id, 'shape')
     this.blocks = this.root.children ?? []
