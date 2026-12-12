@@ -10,7 +10,10 @@
 
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  closeSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync,
+  rmSync, utimesSync, writeFileSync, writeSync,
+} from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { renderMermaidPNG, type PngFontWarning } from '../agent/png.ts'
@@ -698,24 +701,105 @@ describe('PNG font files are cached across processes', () => {
   })
 })
 
-// A sweep can remove an idle entry just after a render chose it. A render
-// never ships a PNG drawn while a font file it named was missing: it draws
-// again from rewritten entries, or fails. The coverage warning for 한 runs
-// after the entries are chosen and before the rasterizer loads them.
-test('a font cache entry swept during a render is rewritten, or the render fails', () => {
-  const tmp = temp.dir('am-font-cache-swept-')
-  const probe = temp.dir('am-font-cache-probe-')
-  writeFileSync(join(probe, 'probe.ttf'), cmapFace(renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe'), [0x767b], 100))
-  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'png-fonts', 'sweep-mid-render.ts'), JSON.stringify({ ...HERMETIC, fontDirs: [probe] }), 'flowchart LR\n  A["Login 登 한"]'], {
-    encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+// A sweep can remove an entry just after a render chose it. A render never
+// ships a PNG drawn while a font file it named was missing: it draws again
+// from fresh entries, or fails; and it reports only the warnings of the
+// drawing it keeps. The installed-font configuration is read after the
+// entries are chosen and before the rasterizer loads them, so a FIFO in its
+// place pauses the render there while the test acts.
+describe.skipIf(process.platform !== 'linux')('font cache entries removed while a render uses them', () => {
+  const HANGUL = 0xd55c
+  const SOURCE = 'flowchart LR\n  A["Login 登 한"]'
+  const dejavu = readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf'))
+  const fontDir = (codepoints: readonly number[]) => {
+    const dir = temp.dir('am-font-cache-probe-')
+    writeFileSync(join(dir, 'probe.ttf'), cmapFace(renamedFace(dejavu, 'Fallback Probe'), codepoints, 100))
+    return dir
+  }
+  const caller = fontDir([0x767b])
+  const options = { ...HERMETIC, fontDirs: [caller] }
+  const EMPTY = '<fontconfig></fontconfig>'
+  const cacheRoots = (tmp: string) => readdirSync(tmp).filter(name => name.startsWith('agentic-mermaid-font')).map(name => join(tmp, name))
+  const sweep = (tmp: string) => {
+    for (const root of cacheRoots(tmp)) {
+      for (const name of readdirSync(root)) if (/^[0-9a-f]{32}/.test(name)) renameSync(join(root, name), join(root, `.discard-${Date.now()}-swept-${name}`))
+    }
+  }
+
+  /** Render once; at each read of the configuration, `act` runs and returns what the read sees. */
+  const renderPaused = async (act: (read: number, tmp: string) => string): Promise<ChildRender> => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const config = join(temp.dir('am-font-cache-fifo-'), 'fonts.conf')
+    expect(spawnSync('mkfifo', [config]).status).toBe(0)
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify({ r: options }), SOURCE], {
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, FONTCONFIG_FILE: config }, stdout: 'pipe', stderr: 'pipe',
+    })
+    const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    // A reader blocked opening the FIFO holds no descriptor yet; one that
+    // has it open does. The answer's writer stays open until the reader is
+    // seen holding the FIFO (it cannot reach end of file before then), and
+    // the next answer waits until that reader has closed it, so every read
+    // sees exactly one answer.
+    const readerHoldsConfig = () => {
+      try {
+        return readdirSync(`/proc/${child.pid}/fd`).some(fd => {
+          try { return readlinkSync(`/proc/${child.pid}/fd/${fd}`) === config } catch { return false }
+        })
+      } catch {
+        return false
+      }
+    }
+    let reads = 0
+    while (child.exitCode === null) {
+      let fd: number
+      try {
+        fd = openSync(config, fsConstants.O_WRONLY | fsConstants.O_NONBLOCK)
+      } catch {
+        await Bun.sleep(2)
+        continue
+      }
+      try {
+        writeSync(fd, act(reads++, tmp))
+        while (child.exitCode === null && !readerHoldsConfig()) await Bun.sleep(2)
+      } finally {
+        closeSync(fd)
+      }
+      while (child.exitCode === null && readerHoldsConfig()) await Bun.sleep(2)
+    }
+    const [stdout, stderr, status] = await output
+    expect(status, stderr).toBe(0)
+    return (JSON.parse(stdout) as Record<string, ChildRender>).r!
+  }
+  const reference = () => renderPaused(() => EMPTY)
+  const once = (action: (tmp: string) => void) => (read: number, tmp: string) => {
+    if (read === 0) action(tmp)
+    return EMPTY
+  }
+
+  test('a swept entry is drawn again, reporting only the kept drawing\'s warnings', async () => {
+    const expected = await reference()
+    // The first read names an installed font covering 한, so the drawing a
+    // sweep spoils would warn differently from the one kept.
+    const installed = fontDir([HANGUL])
+    const result = await renderPaused((read, tmp) => {
+      if (read > 0) return EMPTY
+      sweep(tmp)
+      return `<fontconfig><dir>${installed}</dir></fontconfig>`
+    })
+    expect(result.sha).toBe(expected.sha)
+    expect(result.warnings).toEqual(expected.warnings)
   })
-  expect(child.status, child.stderr).toBe(0)
-  const { untouched, swept, unwritable } = JSON.parse(child.stdout) as Record<string, { sha?: string; error?: string }>
-  expect(untouched!.sha).toBeDefined()
-  expect(swept).toEqual({ sha: untouched!.sha })
-  expect(unwritable!.sha).toBeUndefined()
-  expect(unwritable!.error).toContain('PNG_RASTERIZER_FAILED')
+
+  test('a render whose entries are swept every time fails instead of returning a PNG', async () => {
+    const result = await renderPaused((_read, tmp) => {
+      sweep(tmp)
+      return EMPTY
+    })
+    expect(result.sha).toBeUndefined()
+    expect(result.error).toContain('PNG_RASTERIZER_FAILED')
+  })
 })
+
 
 // ---------------------------------------------------------------------------
 // CLI plumbing: --font-dirs / --system-fonts and the stderr warning channel.

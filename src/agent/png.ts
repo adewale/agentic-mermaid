@@ -562,25 +562,19 @@ export function renderMermaidPNGWithReceiptForHost(
   )
 
   const emit = onWarning ?? ((w: PngRasterWarning) => process.stderr.write(`agentic-mermaid renderMermaidPNG: warning ${w.code}: ${w.message}\n`))
-  const emitted = new Set<string>()
-  const emitOnce = (warning: PngRasterWarning) => {
-    const key = JSON.stringify(warning)
-    if (emitted.has(key)) return
-    emitted.add(key)
-    emit(warning)
-  }
 
   // A cache entry can be swept after it is validated and before the
   // rasterizer has loaded it; a PNG drawn then could lack its glyphs. The
   // render is returned only when every entry it named is still the directory
   // it validated, so its files were in place throughout; otherwise it is
-  // drawn again from fresh entries.
+  // drawn again from fresh entries. Only the kept attempt's warnings are
+  // reported.
   for (let attempt = 1; ; attempt++) {
     const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
     const entries: CacheEntry[] = [bundledFonts.entry]
 
     // Choose the installed system files, if any, that draw what the bundled and
-    // caller faces leave uncovered, and surface the coverage that remains
+    // caller faces leave uncovered; the coverage that remains is reported
     // before bytes ship. With system fallback disabled, an installed font that
     // would cover a script is named as a remedy; it never changes the bytes.
     const coverage = assessPngFontCoverage(
@@ -594,8 +588,6 @@ export function renderMermaidPNGWithReceiptForHost(
         return entry?.directory
       },
     )
-    for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emitOnce(warning)
-    for (const warning of graphical.legibilityWarnings) emitOnce(warning)
     const systemFontDirs = coverage.systemFontDirectories
 
     const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
@@ -648,6 +640,8 @@ export function renderMermaidPNGWithReceiptForHost(
 
     const fontDirs = new Set(resvgOpts.font!.fontDirs)
     if (entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory)).every(entryIntact)) {
+      for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
+      for (const warning of graphical.legibilityWarnings) emit(warning)
       // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.
       return {
         png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
