@@ -354,14 +354,19 @@ read **Breaking changes** before upgrading.
   under the OS temp directory, `agentic-mermaid-font-cache-<uid>`, and every
   process reuses them. Each process used to write its own 5 MB copy of the
   bundled fonts and remove it only on a clean exit, so killed or timed-out
-  processes left theirs behind. Entries unused for a week are removed; the
-  directory is used only while the user owns it with no access for others,
-  and a process that cannot use it keeps a directory of its own as before.
+  processes left theirs behind. Entries unused for a week are removed, a
+  fallback copy goes as soon as any font file it was made from is gone or
+  changed, and the directory is capped at 512 MiB (least recently used
+  first). Copies are keyed on the shipped coverage and masking code, so two
+  releases never share them. The directory is used only while the user owns
+  it with no access for others, and is created again if something deletes
+  it; a process that cannot use it, and every process on a host without
+  POSIX user ids (Windows), keeps a directory of its own as before.
   A render checks that its entries are still the ones it validated once it
   has drawn: if another process removed one meanwhile it draws again from
   fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
-  instead of returning an image with missing glyphs. PNG bytes are
-  unchanged.
+  instead of returning an image with missing glyphs, and it reports only
+  the warnings of the drawing it returns. PNG bytes are unchanged.
 - The standalone binary removes the embedded-font verification directories
   that a killed process left in the OS temp directory, once they are an hour
   old.
@@ -604,7 +609,7 @@ read **Breaking changes** before upgrading.
 - Class: a second note on a class inside a tight namespace frame sits just outside the frame beside its class, instead of a whole note lane away.
 - Radar ring labels sit on the ring they name. They were placed at the circle's radius, which on a polygon graticule falls outside the ring's straight edge.
 - State notes sit beside the state they annotate in every direction and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
-- State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged. Finding that room lays the diagram out again, so a diagram with unseated notes takes longer (a 100-state chain with 40 wide notes: about 0.28 s to 0.47 s); a diagram of more than about a hundred states, transitions and notes tries fewer kinds of room, at most three layouts in all.
+- State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged. Finding that room lays the diagram out again, so a diagram with unseated notes takes longer (a 100-state chain with 40 wide notes: about 0.28 s to 0.47 s); a diagram of more than about a hundred states, transitions and notes tries fewer kinds of room, at most three layouts in all. The seat search indexes the states and transitions once per placement and drops a candidate seat as soon as it can no longer be chosen; the seats chosen are the same.
 - Terminal: a State note's connector search no longer tests every box for every cell it visits. A 100-state top-to-bottom chain with 40 notes and transitions back along it renders in about 0.7 s instead of 5 s; output is unchanged.
 - Class notes sit beside the class they annotate on the nearest free side, including west of the leftmost class, instead of a far lane or a column past the diagram, and never straddle a namespace frame.
 - Top-to-bottom and bottom-to-top gitGraph lanes are spaced by their commit labels as well as their branch names, so a commit id or tag no longer runs across the next lane, and merge and branch routes go around the labels.
