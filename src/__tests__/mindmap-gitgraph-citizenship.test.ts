@@ -979,19 +979,21 @@ describe('GitGraph full-family citizenship', () => {
   // a lower lane (#11), and of the previous commit's turned label (#27). The
   // second turned-back label of #11, #27 and #28 was kept on its connector's
   // side while proof used axis-aligned boxes, which overlapped a neighbour.
-  // Earlier line ink under a label is reported apart from these: #9's dotted
-  // cherry-pick line runs through the see-through MERGE pill, and #11's
-  // branch-off line grazes the edge of the 'ci: ...' label's text box.
-  test.each([
-    ['#9', 1, [['MERGE:label', 'MERGE->c6']]],
-    ['#11', 2, [['part:["ci: ...","label"]', 'relation:["ci: ...","c8"]']]],
-    ['#27', 2, []],
-    ['#28', 2, []],
-  ] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack, earlierLines) => {
+  // The opaque tab is also what keeps an earlier branch or cherry-pick line
+  // out from under a label (#9's dotted line under MERGE).
+  test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
     const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
     const rendered = renderMermaidSVGWithReceipt(source)
     expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
-    expect(rendered.receipt.layoutCertification?.issues.map(issue => [issue.code, 'id' in issue ? issue.id : undefined, 'by' in issue ? issue.by : undefined])).toEqual(earlierLines.map(([text, line]) => ['POTENTIAL_OCCLUSION', text, line]))
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
+  })
+
+  // An authored see-through label background is flattened over the diagram
+  // background, so the tab still hides the cherry-pick line under MERGE.
+  test.each(['rgba(255,255,255,0.3)', 'transparent'])('a commit label background of %s still covers the lines under its label', fill => {
+    const source = officialDiagrams().find(d => d.id === 'official/gitgraph:gitgraph.md#9')!.source
+    const rendered = renderMermaidSVGWithReceipt(`%%{init: {'themeVariables': {'commitLabelBackground': '${fill}'}}}%%\n${source}`)
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 
   test('supports typed replay mutations and property edits without exposing mutable history', () => {
@@ -1326,7 +1328,9 @@ describe('GitGraph full-family citizenship', () => {
         expect(found, String(far)).toContainEqual(['edgeThroughNode', 'a->b', 'mid'])
         expect(found, String(far)).toContainEqual(['collinearEdges', 'a->b', 'c->d'])
       }
-      expect(() => renderMermaidSVG('gitGraph\ncommit', { mermaidConfig: { themeVariables: { commitLabelFontSize: 1e20 } } } as never)).toThrow('No certified layout')
+      // The render is refused, by layout certification or, once the label's
+      // tab holds its whole text box on the canvas, by the Scene size limit.
+      expect(() => renderMermaidSVG('gitGraph\ncommit', { mermaidConfig: { themeVariables: { commitLabelFontSize: 1e20 } } } as never)).toThrow(/No certified layout|must not exceed 1000000 user units/)
     })
 
     // Routing and certification check each connector against nearby commits

@@ -793,11 +793,19 @@ function commitLabelBounds(commit: PositionedGitGraphCommit, direction: GitGraph
 
 function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, anchor: 'start' | 'middle' | 'end', angle: number): Rectangle {
   const block = typeof text === 'string' ? gitGraphText(text, fontSize, 500) : text
-  fontSize = block.fontSize
+  return rotateBoxBounds(gitCommitLabelTab(block, x, baselineY, anchor), { x, y: baselineY }, angle)
+}
+
+/** A commit label's tab, before its turn: the label's text box (drawn
+ * centred 0.35em above `baselineY`) with at least 1px to spare on every
+ * side, since the tab is the cover that keeps lines out from under it. */
+export function gitCommitLabelTab(block: PixelTextBlock, x: number, baselineY: number, anchor: 'start' | 'middle' | 'end'): Rectangle {
+  const fontSize = block.fontSize
   const extraHeight = block.height - block.lineHeight
   const width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
   const left = anchor === 'middle' ? -width / 2 : anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
-  return rotateBoxBounds(rectangleFromEdges(x + left, baselineY - fontSize - extraHeight / 2, x + left + width, baselineY + 6 + extraHeight / 2), { x, y: baselineY }, angle)
+  const center = baselineY - fontSize * 0.35
+  return rectangleFromEdges(x + left, Math.min(baselineY - fontSize - extraHeight / 2, center - block.height / 2 - 1), x + left + width, Math.max(baselineY + 6 + extraHeight / 2, center + block.height / 2 + 1))
 }
 
 function measuredTextBounds(text: string | PixelTextBlock, x: number, baselineY: number, fontSize: number, fontWeight: number, anchor: 'start' | 'middle' | 'end', angle: number): Rectangle {

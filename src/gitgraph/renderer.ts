@@ -5,13 +5,13 @@ import { semanticChildId, semanticNamespacedId, semanticRelationIds } from '../s
 import { generatedIds } from '../shared/generated-identity.ts'
 import type { Geometry } from '../scene/ir.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
-import { ensureContrast, isHexColor, mixHex } from '../shared/color-math.ts'
+import { compositeCssColor, ensureContrast, isHexColor, mixHex, toHex } from '../shared/color-math.ts'
 import { safeCssPaint } from '../shared/css-color.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
-import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
+import { buildShadowDefs, buildStyleBlock, opaqueFillValue, resolvedColorValue, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitBranchBadge, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
+import { gitBranchBadge, gitCommitLabelTab, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -182,21 +182,19 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
   if (diagram.showCommitLabel) {
     const block = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), paints.commitLabelFontSize, 500)
     const label = block.text
-    const extraHeight = block.height - block.lineHeight
     const place = gitCommitLabelPlacement(block, diagram.direction, diagram.rotateCommitLabel, commit.labelSide)
     const labelX = commit.x + place.dx
     const labelY = commit.y + place.dy
     const anchor = place.anchor
     const rotation = place.angle ? { kind: 'rotate' as const, angle: place.angle, cx: r(labelX), cy: r(labelY) } : undefined
     if (paints.commitLabelBackground) {
-      const width = r(Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2))
-      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : anchor === 'end' ? labelX + GITGRAPH_COMMIT_LABEL_PADDING_X - width : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
+      const tab = gitCommitLabelTab(block, labelX, labelY, anchor)
       children.push({
         node: marks.shape({
           id: semanticChildId(commit.id, 'label-bg'),
           role: 'chrome',
-          geometry: { kind: 'rect', x: backgroundX, y: r(labelY - block.fontSize - extraHeight / 2), width, height: r(block.fontSize + 6 + extraHeight), rx: 3, ry: 3 },
-          paint: { fill: paints.commitLabelBackground, fillOpacity: '0.94', stroke: branchPaint.line, strokeWidth: '0.75' },
+          geometry: { kind: 'rect', x: r(tab.x), y: r(tab.y), width: r(tab.width), height: r(tab.height), rx: 3, ry: 3 },
+          paint: { fill: paints.commitLabelBackground, stroke: branchPaint.line, strokeWidth: '0.75' },
           transform: rotation,
           attributes: { className: 'git-commit-label-background' },
         }),
@@ -288,9 +286,20 @@ function gitGraphPaints(diagram: PositionedGitGraphDiagram, raw: unknown, colors
   return {
     branches,
     commitLabelColor: safeCssPaint(vars.commitLabelColor) ?? 'var(--_text-sec)',
-    commitLabelBackground: safeCssPaint(vars.commitLabelBackground) ?? (isHexColor(bg) ? bg : 'var(--bg)'),
+    commitLabelBackground: labelCover(safeCssPaint(vars.commitLabelBackground) ?? (isHexColor(bg) ? bg : 'var(--bg)'), colors),
     commitLabelFontSize,
   }
+}
+
+/** A commit label's tab is the cover that keeps rails and connectors
+ * painted earlier out from under its text, so it paints opaquely: a
+ * translucent authored background is flattened over the diagram background
+ * it would show. A paint that cannot be resolved stays as authored. */
+function labelCover(value: string, colors: DiagramColors): string {
+  if (opaqueFillValue(value, colors)) return value
+  const background = resolvedColorValue(colors.bg, colors) ?? colors.bg
+  const flat = compositeCssColor(resolvedColorValue(value, colors) ?? value, background)
+  return flat ? toHex(...flat) : value
 }
 
 function r(value: number): number {

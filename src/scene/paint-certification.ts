@@ -2130,14 +2130,35 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     }
     return haloed.get(primitive)!
   }
-  const coveredBetween = (band: Rectangle, after: number, before: number): boolean => {
+  // An opaque rectangle covers a region whose corners all lie inside its
+  // rounded outline in its own frame, both being convex. This holds where
+  // the axis-aligned interiors do not: a turned rectangle (a rotated label
+  // tab) has none, and a rounded one keeps only its core clear of every
+  // corner (text near its bottom edge, mid-width, is still inside it).
+  const roundedCover = (surface: Surface, region: readonly Point2D[]): boolean => {
+    const shape = paintPrimitiveSource(surface.primitive)
+    if (shape?.kind !== 'shape' || shape.geometry.kind !== 'rect') return false
+    const g = shape.geometry, paint = shape.paint
+    const fill = paint.fill && paint.fill !== 'none' ? resolveInlineColorAttribute(paint.fill, scene.colors) : undefined
+    if (!fill || tryParseCssColor(fill)?.[3] !== 1 || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || surface.primitive.groupOpacity !== undefined) return false
+    const inverse = inverseMatrix(scenePrimitiveMatrix(surface.primitive)!)
+    if (!inverse) return false
+    const rx = Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0)), ry = Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
+    return region.every(point => {
+      const p = transformPoint(point, inverse)
+      if (!(p.x >= g.x && p.x <= g.x + g.width && p.y >= g.y && p.y <= g.y + g.height)) return false
+      const dx = Math.max(g.x + rx - p.x, 0, p.x - (g.x + g.width - rx)), dy = Math.max(g.y + ry - p.y, 0, p.y - (g.y + g.height - ry))
+      return dx === 0 && dy === 0 || rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 <= 1
+    })
+  }
+  const coveredBetween = (band: Rectangle, after: number, before: number, region: readonly Point2D[] = boxCorners(band)): boolean => {
     let found = false
     const walk = (branch: Tree | undefined): void => {
       if (found || exhausted || !work() || !branch || branch.lastOrder <= after || !overlaps(branch.bounds, band)) return
       if (!branch.leaves) { walk(branch.left); walk(branch.right); return }
       for (const surface of branch.leaves) {
         if (!work()) return
-        if (surface.primitive.order > after && surface.primitive.order < before && surface.interiors?.some(interior => contains(interior, band))) { found = true; return }
+        if (surface.primitive.order > after && surface.primitive.order < before && (surface.interiors?.some(interior => contains(interior, band)) || roundedCover(surface, region))) { found = true; return }
       }
     }
     walk(surfaces)
@@ -2187,7 +2208,8 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         if (apart(band)) continue
         // Only the part of the text box the line's ink can reach needs a cover.
         const ink = primitive.bounds!
-        if (coveredBetween(rectangleFromEdges(Math.max(band.x, ink.x), Math.max(band.y, ink.y), Math.min(band.right, ink.right), Math.min(band.bottom, ink.bottom)), primitive.order, text.order)) continue
+        const reached = rectangleFromEdges(Math.max(band.x, ink.x), Math.max(band.y, ink.y), Math.min(band.right, ink.right), Math.min(band.bottom, ink.bottom))
+        if (coveredBetween(reached, primitive.order, text.order, scenePrimitiveTurnedOutline(text) ?? boxCorners(reached))) continue
         potentialOcclusion(text.id, primitive.id, 'Earlier line ink runs under occupied text with no opaque cover painted between them; the text\'s legibility is unverified')
       }
     }

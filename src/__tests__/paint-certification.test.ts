@@ -296,18 +296,41 @@ test.each([
 })
 
 // A fragment title is painted after the lifelines it spans. Its tab hides
-// them only while the tab fill is opaque; a see-through tab leaves the title
-// over line ink, which no later surface check sees.
+// them only while the tab fill is opaque; under a see-through tab the
+// lifelines are cleared beneath the title, so every tab certifies.
 test.each([
-  ['the default opaque tab', undefined, 'passed'],
-  ['a transparent tab', 'transparent', 'unverified'],
-  ['an unfilled tab', 'none', 'unverified'],
-  ['a translucent tab', 'rgba(255,255,255,0.4)', 'unverified'],
-] as const)('a fragment title over lifelines with %s (fill %s) is %s', (_name, fill, status) => {
+  ['the default opaque tab', undefined],
+  ['a transparent tab', 'transparent'],
+  ['an unfilled tab', 'none'],
+  ['a translucent tab', 'rgba(255,255,255,0.4)'],
+] as const)('a fragment title over lifelines with %s (fill %s) is legible', (_name, fill) => {
   const source = 'sequenceDiagram\n  participant A\n  participant B\n  participant C\n  loop a long loop title that spans every lifeline\n  A->>C: tick\n  end'
   const proof = renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) }).receipt.layoutCertification!
+  expect({ status: proof.status, issues: proof.issues }).toEqual({ status: 'passed', issues: [] })
+})
+
+// Text painted over an earlier line is legible only where an opaque cover
+// painted between them hides the line's ink under it: an axis-aligned tab,
+// or a turned one (a rotated commit label) whose rounded outline holds the
+// turned text, or one whose corners round past the text's ends (an ER
+// entity's placeholder row). A translucent or absent cover leaves the line
+// under the text.
+test.each([
+  ['no cover', undefined, 0, 3, 'unverified'],
+  ['an opaque cover', '#fff', 0, 3, 'passed'],
+  ['an opaque cover rounded past the text\'s ends', '#fff', 0, 12, 'passed'],
+  ['a translucent cover', 'rgba(255,255,255,0.94)', 0, 3, 'unverified'],
+  ['an opaque turned cover', '#fff', -45, 3, 'passed'],
+  ['a translucent turned cover', 'rgba(255,255,255,0.94)', -45, 3, 'unverified'],
+] as const)('text over an earlier line with %s', (_name, fill, angle, radius, status) => {
+  const turn: SceneTransform | undefined = angle ? { kind: 'rotate', angle, cx: 100, cy: 100 } : undefined
+  const block = preparePixelText('Over the line', { fontSize: 12, fontWeight: 400 })
+  const line = marks.connector({ id: 'line', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 40, y1: 96, x2: 160, y2: 96 }, paint: { stroke: '#111', strokeWidth: '2' }, transform: turn, endpoints: { from: 'A', to: 'B' } })
+  const cover = fill ? [marks.shape({ id: 'tab', role: 'chrome', geometry: { kind: 'rect', x: 80, y: 84, width: block.width + 40, height: 28, rx: radius, ry: radius }, paint: { fill }, transform: turn })] : []
+  const text = marks.text({ id: 'text', role: 'label', text: block.text, block, x: 100, y: 100, fontSize: 12, anchor: 'start', paint: { fill: '#111' }, transform: turn })
+  const proof = certifyScenePaint({ ...scene([line, ...cover, text]), width: 240, height: 200 })
   expect(proof.status).toBe(status)
-  if (status === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'block:loop#0:label', by: 'lifeline:A' }))
+  if (status === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'text', by: 'line' }))
 })
 
 test.each(['horizontal-negative', 'horizontal-positive', 'vertical-negative', 'vertical-positive'] as const)('serialized marker ink, rather than its raw witness, retains %s translation uncertainty', mode => {

@@ -458,8 +458,9 @@ describe('sequence layout – render clearance', () => {
   // a connection to the DB]". The title is struck unless an opaque surface
   // painted above the lifelines covers it (the default look's header tab) or
   // no lifeline runs through it: a sketch look draws the tab open (hand-drawn)
-  // or hatched (excalidraw), so lifelines stop at the tab in every look.
-  for (const style of [undefined, 'hand-drawn', 'excalidraw']) it(`keeps lifelines out of a fragment title (${style ?? 'default'} look)`, () => {
+  // or hatched (excalidraw), and a style may give it a fill that does not
+  // hide (transparent), so lifelines stop at the title in every such look.
+  for (const [name, style] of [['default', undefined], ['hand-drawn', 'hand-drawn'], ['excalidraw', 'excalidraw'], ['transparent tab', { roles: { group: { headerFillColor: 'transparent' } } }]] as const) it(`keeps lifelines out of a fragment title (${name} look)`, () => {
     const source = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#29')!.source
     const svg = renderMermaidSVG(source, { ...(style ? { style } : {}), embedFontImport: false })
     const overlayAt = svg.indexOf('class="sequence-block-header-overlay"')

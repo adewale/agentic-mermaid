@@ -153,12 +153,15 @@ export function lowerSequenceDrawing<T>(
   // 2. Lifelines (dashed vertical lines from actor to bottom)
   // A fragment's section conditions (`[Alice to John]`) clear the lifelines
   // and activation bars under them like message captions. Its title sits on
-  // the opaque header tab painted above them, except where a sketch backend
-  // draws that tab open or hatched (it keeps no box fill): there the title
+  // the opaque header tab painted above them, except where the tab does not
+  // hide them: a sketch backend draws it open or hatched (it keeps no box
+  // fill), or a style gives it a fill that is not opaque (`none`,
+  // transparent, translucent, unresolved). There the title
   // (`critical [Establish a connection]`) clears them too.
   const sketched = resolved.paintBackendId === 'backend:rough' || resolved.paintBackendId === 'backend:hybrid'
+  const tabHides = !sketched && opaqueFillValue(headerTabFill(style), colors)
   const visibleSpans = messageLabelOcclusion(diagram.messages, diagram.blocks.flatMap(block => [
-    ...sketched && block.type !== 'rect' && block.header ? [{ key: `${blockSceneIds.get(block)!}:label`, bounds: block.header.label.bounds }] : [],
+    ...!tabHides && block.type !== 'rect' && block.header ? [{ key: `${blockSceneIds.get(block)!}:label`, bounds: block.header.label.bounds }] : [],
     ...block.dividers.flatMap((divider, index) =>
       divider.label && divider.labelPosition ? [{ key: `${blockSceneIds.get(block)!}:divider#${index}:label`, bounds: divider.labelPosition.bounds }] : []),
   ]))
