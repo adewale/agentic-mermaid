@@ -11,7 +11,7 @@
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { renderMermaidPNG, type PngFontWarning } from '../agent/png.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -681,7 +681,9 @@ describe('PNG font files are cached across processes', () => {
     const orphaned = dirname(written.find(file => basename(file.path) === 'removed.ttf')!.path)
     const root = dirname(orphaned)
     const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-    const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32))]
+    // A removed entry is moved aside and deleted an hour later; this one
+    // was moved aside at the epoch.
+    const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32)), join(root, '.discard-0-0-moved')]
     for (const directory of stale) {
       mkdirSync(directory)
       writeFileSync(join(directory, 'font.ttf'), 'stale')
@@ -689,8 +691,30 @@ describe('PNG font files are cached across processes', () => {
     }
 
     expect((await render(kept)).sha).toBe(racing[0]!.sha)
-    expect(filesUnder(tmp)).toEqual(written.filter(file => dirname(file.path) !== orphaned))
+    const inUse = (files: readonly Written[]) => files.filter(file => !file.path.slice(root.length).startsWith(`${sep}.discard-`))
+    expect(inUse(filesUnder(tmp))).toEqual(written.filter(file => dirname(file.path) !== orphaned))
+    expect(readdirSync(root).filter(name => !name.startsWith('.discard-')).sort()).toEqual(readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).sort())
+    expect(existsSync(stale[2]!)).toBe(false)
   })
+})
+
+// A sweep can remove an idle entry just after a render chose it. A render
+// never ships a PNG drawn while a font file it named was missing: it draws
+// again from rewritten entries, or fails. The coverage warning for 한 runs
+// after the entries are chosen and before the rasterizer loads them.
+test('a font cache entry swept during a render is rewritten, or the render fails', () => {
+  const tmp = temp.dir('am-font-cache-swept-')
+  const probe = temp.dir('am-font-cache-probe-')
+  writeFileSync(join(probe, 'probe.ttf'), cmapFace(renamedFace(readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf')), 'Fallback Probe'), [0x767b], 100))
+  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'png-fonts', 'sweep-mid-render.ts'), JSON.stringify({ ...HERMETIC, fontDirs: [probe] }), 'flowchart LR\n  A["Login 登 한"]'], {
+    encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+  })
+  expect(child.status, child.stderr).toBe(0)
+  const { untouched, swept, unwritable } = JSON.parse(child.stdout) as Record<string, { sha?: string; error?: string }>
+  expect(untouched!.sha).toBeDefined()
+  expect(swept).toEqual({ sha: untouched!.sha })
+  expect(unwritable!.sha).toBeUndefined()
+  expect(unwritable!.error).toContain('PNG_RASTERIZER_FAILED')
 })
 
 // ---------------------------------------------------------------------------

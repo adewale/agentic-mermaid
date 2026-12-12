@@ -104,6 +104,14 @@ export interface PngOptions extends RenderOptions, PngOutputPolicyInput {
 // week, and fallback entries whose font file is gone, so what dead processes
 // leave is bounded by what renders use.
 //
+// Nothing changes an entry once it is in place, and nothing moves one back:
+// removal renames it aside, and the renamed directory is deleted only an hour
+// later, so its inode cannot name a new entry meanwhile. A render records the
+// identity of each entry it uses when it validates it; if after rasterizing
+// an entry is not still that directory with its files, a sweep moved it
+// while the rasterizer may have been loading it, and the render is drawn
+// again (see renderMermaidPNGWithReceiptForHost).
+//
 // The cache directory is trusted only while it is a directory this user owns
 // that no one else can open; otherwise the process keeps a private directory
 // of its own, removed at exit.
@@ -120,20 +128,17 @@ const STAGING_PREFIX = '.staging-'
 /** In a fallback entry, the path of the file it was made from. */
 const SOURCE_RECORD = 'source.txt'
 const DISCARD_PREFIX = '.discard-'
+/** A removed entry is deleted this long after it was moved aside. */
+const DISCARD_DELAY_MS = 60 * 60 * 1000
 
 let fontCacheDirectory: string | undefined
 
-/** Remove `path` after moving it aside, so no reader finds it half-removed. */
+/** Move `path` aside, named for when, to be deleted DISCARD_DELAY_MS later. */
 function discard(root: string, path: string): void {
-  let aside = path
   try {
-    if (!basename(path).startsWith(DISCARD_PREFIX)) {
-      aside = join(root, `${DISCARD_PREFIX}${process.pid}-${randomBytes(6).toString('hex')}`)
-      renameSync(path, aside)
-    }
-    rmSync(aside, { recursive: true, force: true })
+    renameSync(path, join(root, `${DISCARD_PREFIX}${Date.now()}-${process.pid}-${randomBytes(6).toString('hex')}`))
   } catch {
-    // Another process removed or renamed it first, or the host holds it open.
+    // Another process moved it first, or the host holds it open.
   }
 }
 
@@ -153,11 +158,17 @@ function sweepFontCache(root: string): void {
   for (const name of readdirSync(root)) {
     const path = join(root, name)
     try {
+      if (name.startsWith(DISCARD_PREFIX)) {
+        const movedAt = Number(name.slice(DISCARD_PREFIX.length).split('-')[0])
+        if (!(now - movedAt < DISCARD_DELAY_MS)) rmSync(path, { recursive: true, force: true })
+        continue
+      }
       const age = now - lstatSync(path).mtimeMs
-      const stale = name.startsWith(DISCARD_PREFIX)
-        || age > (name.startsWith(STAGING_PREFIX) ? STAGING_ABANDONED_MS : ENTRY_IDLE_MS)
-        || sourceIsGone(path)
-      if (stale) discard(root, path)
+      if (name.startsWith(STAGING_PREFIX)) {
+        if (age > STAGING_ABANDONED_MS) rmSync(path, { recursive: true, force: true })
+      } else if (age > ENTRY_IDLE_MS || sourceIsGone(path)) {
+        discard(root, path)
+      }
     } catch {
       // Removed by another process meanwhile.
     }
@@ -199,25 +210,65 @@ function refreshEntry(directory: string): void {
   }
 }
 
+/** A cache entry as a render validated it. */
+interface CacheEntry {
+  readonly directory: string
+  /** Device, inode and birth time of the directory when it was validated. */
+  readonly identity: string
+  /** The files of the entry the rasterizer loads. */
+  readonly files: readonly string[]
+}
+
+function directoryIdentity(directory: string): string | undefined {
+  const stat = lstatSync(directory)
+  return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : undefined
+}
+
+/** `entry` is still the directory that was validated, with its files. */
+function entryIntact(entry: CacheEntry): boolean {
+  try {
+    if (directoryIdentity(entry.directory) !== entry.identity) return false
+    for (const file of entry.files) lstatSync(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Refresh an entry a render uses again; false when it is no longer intact. */
+function reuseEntry(entry: CacheEntry): boolean {
+  refreshEntry(entry.directory)
+  return entryIntact(entry)
+}
+
 /**
- * The cache entry for `key`: a directory `fill` writes. An existing entry is
- * used only when `valid` accepts it; one it rejects is replaced. Undefined
- * when the entry can be neither found nor written.
+ * The cache entry for `key`: a directory `fill` writes, holding `names`. An
+ * existing entry is used only when `valid` accepts it; one it rejects is
+ * replaced. Undefined when the entry can be neither found nor written.
  */
-function fontCacheEntry(key: unknown, fill: (directory: string) => void, valid: (directory: string) => boolean): string | undefined {
+function fontCacheEntry(
+  key: unknown,
+  names: readonly string[],
+  fill: (directory: string) => void,
+  valid: (directory: string) => boolean,
+): CacheEntry | undefined {
   const root = fontCacheRoot()
   const digest = createHash('sha256').update(JSON.stringify([FONT_CACHE_FORMAT, key])).digest('hex').slice(0, 32)
   const directory = join(root, digest)
-  const usable = () => {
+  const usable = (): CacheEntry | undefined => {
     try {
-      if (!lstatSync(directory).isDirectory() || !valid(directory)) return false
+      // The identity is read first: whatever `valid` then reads, a render
+      // that finds this identity again afterwards used this directory.
+      const identity = directoryIdentity(directory)
+      if (identity === undefined || !valid(directory)) return undefined
       refreshEntry(directory)
-      return true
+      return Object.freeze({ directory, identity, files: Object.freeze(names.map(name => join(directory, name))) })
     } catch {
-      return false
+      return undefined
     }
   }
-  if (usable()) return directory
+  const found = usable()
+  if (found) return found
   if (existsSync(directory)) discard(root, directory)
   let staging: string | undefined
   try {
@@ -232,7 +283,7 @@ function fontCacheEntry(key: unknown, fill: (directory: string) => void, valid: 
       try { rmSync(staging, { recursive: true, force: true }) } catch { /* swept by a later process */ }
     }
   }
-  return usable() ? directory : undefined
+  return usable()
 }
 
 /** `path` is a regular file holding exactly `bytes`. */
@@ -246,7 +297,7 @@ function holdsBytes(path: string, bytes: Uint8Array): boolean {
  * the exact verified file set rather than trusting every file in a directory.
  */
 interface BundledFonts {
-  readonly directory: string
+  readonly entry: CacheEntry
   /** Manifest path and digest of each file, in load order. */
   readonly identity: readonly (readonly [string, string])[]
   readonly buffers: readonly Uint8Array[]
@@ -264,25 +315,25 @@ function materializeVerifiedFontSnapshot(
   const buffers = resources.map(resource => resource.readBytes())
   const names = resources.map((resource, index) => `${index}-${basename(resource.entry.path)}`)
   const identity = resources.map(resource => [resource.entry.path, resource.entry.sha256] as const)
-  const directory = fontCacheEntry(
+  const entry = fontCacheEntry(
     ['bundled', identity],
+    names,
     staging => buffers.forEach((bytes, index) => writeFileSync(join(staging, names[index]!), bytes, { flag: 'wx', mode: 0o400 })),
     entry => names.every((name, index) => holdsBytes(join(entry, name), buffers[index]!)),
   )
-  if (directory === undefined) throw new Error('bundled fonts could not be written to the font cache')
+  if (entry === undefined) throw new Error('bundled fonts could not be written to the font cache')
   return Object.freeze({
-    directory,
+    entry,
     identity: Object.freeze(identity),
     buffers: Object.freeze(buffers),
-    files: Object.freeze(names.map(name => join(directory, name))),
+    files: entry.files,
   })
 }
 
 function resolveBundledFonts(): BundledFonts {
   if (cachedBundledFonts) {
     // A long-lived process keeps its entry fresh, and rewrites it if removed.
-    refreshEntry(cachedBundledFonts.directory)
-    if (cachedBundledFonts.files.every(file => existsSync(file))) return cachedBundledFonts
+    if (reuseEntry(cachedBundledFonts.entry)) return cachedBundledFonts
     cachedBundledFonts = undefined
   }
   // import.meta.url works under Bun + Node ESM
@@ -325,8 +376,8 @@ function fallbackMaskerFingerprint(bundled: BundledFonts): string {
   return maskerFingerprint
 }
 
-/** Prepared fallback directories, or null for a caller file that cannot be masked. */
-const fallbackDirectories = new Map<string, string | null>()
+/** Prepared fallback entries, or null for a caller file that cannot be masked. */
+const fallbackEntries = new Map<string, CacheEntry | null>()
 
 /**
  * A directory holding the fallback copy of a font file: a copy whose faces
@@ -345,7 +396,7 @@ const fallbackDirectories = new Map<string, string | null>()
  * that cannot be read, linked or copied yields undefined: that render goes
  * without it, and later renders try again.
  */
-function fallbackDirectory({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest): string | undefined {
+function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFileRequest): CacheEntry | undefined {
   const version = (stat: { dev: number; ino: number; size: number; mtimeMs: number }) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
   let fileVersion: string
   let fileSize: number
@@ -358,16 +409,14 @@ function fallbackDirectory({ file, earlier, earlierCallerFiles, source }: Fallba
   }
   const bundled = resolveBundledFonts()
   const key = JSON.stringify(['fallback', source, file, fileVersion, bundled.identity, earlierCallerFiles, fallbackMaskerFingerprint(bundled)])
-  const cached = fallbackDirectories.get(key)
+  const cached = fallbackEntries.get(key)
   if (cached === null) return undefined
-  if (cached !== undefined) {
-    refreshEntry(cached)
-    if (existsSync(join(cached, basename(file)))) return cached
-  }
-  fallbackDirectories.delete(key)
+  if (cached !== undefined && reuseEntry(cached)) return cached
+  fallbackEntries.delete(key)
   let unmaskable = false
-  const directory = fontCacheEntry(
+  const entry = fontCacheEntry(
     key,
+    [basename(file)],
     staging => {
       const target = join(staging, basename(file))
       const fd = openSync(file, 'r')
@@ -404,10 +453,13 @@ function fallbackDirectory({ file, earlier, earlierCallerFiles, source }: Fallba
       return stat.isFile() && (stat.size > fileSize || (source === 'system' && stat.size === fileSize))
     },
   )
-  if (directory !== undefined) fallbackDirectories.set(key, directory)
-  else if (unmaskable) fallbackDirectories.set(key, null)
-  return directory
+  if (entry !== undefined) fallbackEntries.set(key, entry)
+  else if (unmaskable) fallbackEntries.set(key, null)
+  return entry
 }
+
+/** Renders drawn while an entry was swept are retried this many times in all. */
+const MAX_RENDER_ATTEMPTS = 3
 
 const NATIVE_PIXMAP_ACCOUNT = Symbol('agentic-mermaid.nativePixmapAccount')
 
@@ -509,78 +561,105 @@ export function renderMermaidPNGWithReceiptForHost(
     graphical.rasterDimensions,
   )
 
-  const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
-
-  // Choose the installed system files, if any, that draw what the bundled and
-  // caller faces leave uncovered, and surface the coverage that remains
-  // before bytes ship. With system fallback disabled, an installed font that
-  // would cover a script is named as a remedy; it never changes the bytes.
   const emit = onWarning ?? ((w: PngRasterWarning) => process.stderr.write(`agentic-mermaid renderMermaidPNG: warning ${w.code}: ${w.message}\n`))
-  const coverage = assessPngFontCoverage(
-    svg,
-    outputPolicy.fonts.callerDirectories,
-    bundledFonts.buffers,
-    outputPolicy.fonts.systemFonts,
-    fallbackDirectory,
-  )
-  for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emit(warning)
-  for (const warning of graphical.legibilityWarnings) emit(warning)
-  const systemFontDirs = coverage.systemFontDirectories
-
-  const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
-    background: graphical.rasterBackground,
-    // The shared contract already projected and pinned exact integer root
-    // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
-    fitTo: { mode: 'zoom', value: 1 },
-    font: {
-      // resvg's own system scan loads every installed face, each able to
-      // answer family queries, so it runs only for an explicit
-      // loadSystemFonts: true, after every directory below. By default only
-      // the fallback copies of the chosen system files load.
-      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
-      // These private files were materialized from the exact verified byte
-      // snapshots. Explicit caller directories remain a host-controlled input.
-      fontFiles: [...bundledFonts.files],
-      // Priority order: fallback copies of caller files (before the caller
-      // directories, so fallback reaches them first and each draws only what
-      // earlier faces lack), the caller directories (which answer family
-      // queries), then fallback copies of the chosen system files.
-      fontDirs: [...coverage.callerFallbackDirectories, ...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
-      // Inter is the metrics font: src/text-metrics.ts is calibrated for it
-      // and the SVG @import requests it, so rasterizing with anything else
-      // (DejaVu is ~14% wider) pushes long labels outside their measured
-      // boxes. resvg falls back per-glyph across every loaded font, so
-      // DejaVu still covers glyphs Inter lacks (arrows, math, Armenian, …).
-      // resvg-js also maps every generic family (serif, sans-serif,
-      // monospace, cursive, fantasy) to this family, and family queries take
-      // the first loaded match, so generics resolve to bundled Inter whatever
-      // fallback files follow it.
-      defaultFontFamily: outputPolicy.fonts.defaultFamily,
-    },
+  const emitted = new Set<string>()
+  const emitOnce = (warning: PngRasterWarning) => {
+    const key = JSON.stringify(warning)
+    if (emitted.has(key)) return
+    emitted.add(key)
+    emit(warning)
   }
 
-  const { Resvg: NativeResvg } = loadNativeRasterizer()
-  const png = withPngRasterizer('rasterizing', () => {
-    const image = new NativeResvg(svg, resvgOpts).render()
-    reportNativePixmapToGc(image)
-    const rasterized = applyPngColorProfile(image.asPng())
-    const actualDimensions = inspectPngDimensions(rasterized)
-    if (actualDimensions.width !== graphical.rasterDimensions.width
-      || actualDimensions.height !== graphical.rasterDimensions.height) {
-      throw new Error(
-        `native PNG rasterizer returned ${actualDimensions.width}×${actualDimensions.height}; `
-        + `expected ${graphical.rasterDimensions.width}×${graphical.rasterDimensions.height}`,
-      )
+  // A cache entry can be swept after it is validated and before the
+  // rasterizer has loaded it; a PNG drawn then could lack its glyphs. The
+  // render is returned only when every entry it named is still the directory
+  // it validated, so its files were in place throughout; otherwise it is
+  // drawn again from fresh entries.
+  for (let attempt = 1; ; attempt++) {
+    const bundledFonts = withPngRasterizer('loading bundled fonts', resolveBundledFonts)
+    const entries: CacheEntry[] = [bundledFonts.entry]
+
+    // Choose the installed system files, if any, that draw what the bundled and
+    // caller faces leave uncovered, and surface the coverage that remains
+    // before bytes ship. With system fallback disabled, an installed font that
+    // would cover a script is named as a remedy; it never changes the bytes.
+    const coverage = assessPngFontCoverage(
+      svg,
+      outputPolicy.fonts.callerDirectories,
+      bundledFonts.buffers,
+      outputPolicy.fonts.systemFonts,
+      request => {
+        const entry = fallbackEntry(request)
+        if (entry) entries.push(entry)
+        return entry?.directory
+      },
+    )
+    for (const warning of buildPngFontWarnings(coverage.uncovered, coverage)) emitOnce(warning)
+    for (const warning of graphical.legibilityWarnings) emitOnce(warning)
+    const systemFontDirs = coverage.systemFontDirectories
+
+    const resvgOpts: ConstructorParameters<typeof Resvg>[1] = {
+      background: graphical.rasterBackground,
+      // The shared contract already projected and pinned exact integer root
+      // dimensions. Rendering at zoom 1 avoids resvg-specific ratio rounding.
+      fitTo: { mode: 'zoom', value: 1 },
+      font: {
+        // resvg's own system scan loads every installed face, each able to
+        // answer family queries, so it runs only for an explicit
+        // loadSystemFonts: true, after every directory below. By default only
+        // the fallback copies of the chosen system files load.
+        loadSystemFonts: outputPolicy.fonts.systemFonts === 'all',
+        // These private files were materialized from the exact verified byte
+        // snapshots. Explicit caller directories remain a host-controlled input.
+        fontFiles: [...bundledFonts.files],
+        // Priority order: fallback copies of caller files (before the caller
+        // directories, so fallback reaches them first and each draws only what
+        // earlier faces lack), the caller directories (which answer family
+        // queries), then fallback copies of the chosen system files.
+        fontDirs: [...coverage.callerFallbackDirectories, ...outputPolicy.fonts.callerDirectories, ...systemFontDirs],
+        // Inter is the metrics font: src/text-metrics.ts is calibrated for it
+        // and the SVG @import requests it, so rasterizing with anything else
+        // (DejaVu is ~14% wider) pushes long labels outside their measured
+        // boxes. resvg falls back per-glyph across every loaded font, so
+        // DejaVu still covers glyphs Inter lacks (arrows, math, Armenian, …).
+        // resvg-js also maps every generic family (serif, sans-serif,
+        // monospace, cursive, fantasy) to this family, and family queries take
+        // the first loaded match, so generics resolve to bundled Inter whatever
+        // fallback files follow it.
+        defaultFontFamily: outputPolicy.fonts.defaultFamily,
+      },
     }
-    return rasterized
-  })
-  // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.
-  return {
-    png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
-    receipt: graphical.receipt,
-    runtime: pngNapiRuntimeProvenance({
-      callerDirectories: outputPolicy.fonts.callerDirectories,
-      loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
-    }),
+
+    const { Resvg: NativeResvg } = loadNativeRasterizer()
+    const png = withPngRasterizer('rasterizing', () => {
+      const image = new NativeResvg(svg, resvgOpts).render()
+      reportNativePixmapToGc(image)
+      const rasterized = applyPngColorProfile(image.asPng())
+      const actualDimensions = inspectPngDimensions(rasterized)
+      if (actualDimensions.width !== graphical.rasterDimensions.width
+        || actualDimensions.height !== graphical.rasterDimensions.height) {
+        throw new Error(
+          `native PNG rasterizer returned ${actualDimensions.width}×${actualDimensions.height}; `
+          + `expected ${graphical.rasterDimensions.width}×${graphical.rasterDimensions.height}`,
+        )
+      }
+      return rasterized
+    })
+
+    const fontDirs = new Set(resvgOpts.font!.fontDirs)
+    if (entries.filter(entry => entry === bundledFonts.entry || fontDirs.has(entry.directory)).every(entryIntact)) {
+      // resvg returns Buffer in Node; ensure we surface Uint8Array consistently.
+      return {
+        png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
+        receipt: graphical.receipt,
+        runtime: pngNapiRuntimeProvenance({
+          callerDirectories: outputPolicy.fonts.callerDirectories,
+          loadSystemFonts: outputPolicy.fonts.systemFonts === 'all' || systemFontDirs.length > 0,
+        }),
+      }
+    }
+    if (attempt === MAX_RENDER_ATTEMPTS) {
+      throw new PngRasterizerError('loading fonts', new Error('font cache entries were removed while the rasterizer loaded them'))
+    }
   }
 }
