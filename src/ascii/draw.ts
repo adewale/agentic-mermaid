@@ -1632,24 +1632,57 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     for (const edge of owners) if (overlapping.has(edge) || obstructed.has(edge)) owners.delete(edge)
     if (!owners.size) markerCells.delete(key)
   }
+  // A route and its label keep out of every container that holds neither of
+  // its endpoints: a route inside one reads as a frame round that
+  // container's members. A container holds an endpoint that is one of its
+  // nodes, itself, or a container nested in it. The route crosses such a
+  // container, straight through its borders, only when no path round it
+  // exists; its label sits inside one only when no place outside is clear.
+  const holds = (group: AsciiSubgraph, endpoint: GraphEndpoint): boolean => {
+    if (!('children' in endpoint)) return group.nodes.includes(endpoint)
+    for (let at: AsciiSubgraph | null = endpoint; at; at = at.parent) if (at === group) return true
+    return false
+  }
+  const framed = graph.subgraphs.filter(group => !group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY)
+  const foreignGroups = new Map(edges.map(edge => {
+    const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false)
+    return [edge, new Set(framed.filter(group => !holds(group, from) && !holds(group, to)))] as const
+  }))
+  // The innermost frame round each framed cell (its index + 1, 0 for none);
+  // its ancestors hold the cell too.
+  const frameWidth = Math.max(0, ...framed.map(group => group.maxX + 1)), frameHeight = Math.max(0, ...framed.map(group => group.maxY + 1))
+  const innermost = new Uint16Array([...foreignGroups.values()].some(groups => groups.size) && framed.length < 0xffff ? frameWidth * frameHeight : 0)
+  if (innermost.length) [...framed.keys()].sort((a, b) => (framed[b]!.maxX - framed[b]!.minX) * (framed[b]!.maxY - framed[b]!.minY) - (framed[a]!.maxX - framed[a]!.minX) * (framed[a]!.maxY - framed[a]!.minY) || a - b).forEach(index => {
+    const group = framed[index]!
+    for (let y = group.minY; y <= group.maxY; y++) innermost.fill(index + 1, y * frameWidth + group.minX, y * frameWidth + group.maxX + 1)
+  })
+  const withinGroup = (groups: ReadonlySet<AsciiSubgraph>, x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= frameWidth || y >= frameHeight) return false
+    if (!innermost.length) for (const group of groups) if (x >= group.minX && x <= group.maxX && y >= group.minY && y <= group.maxY) return true
+    for (let group: AsciiSubgraph | null | undefined = framed[innermost[y * frameWidth + x]! - 1]; group; group = group.parent) if (groups.has(group)) return true
+    return false
+  }
   for (const edge of edges) {
     if (!ends.has(edge)) continue
     if (!edge.text) continue
-    const [start, end] = ends.get(edge)!, text = measuredText(edge.text)
+    const [start, end] = ends.get(edge)!, text = measuredText(edge.text), foreign = foreignGroups.get(edge)!
     const preferred = graphEndpointOf(edge, true) === graphEndpointOf(edge, false)
       ? { x: start.x + 4, y: Math.floor((start.y + end.y - text.height + 1) / 2) }
       : { x: Math.floor((start.x + end.x - text.width + 1) / 2), y: Math.floor((start.y + end.y - text.height + 1) / 2) }
-    const clear = (point: DrawingCoord): boolean => {
+    const clear = (point: DrawingCoord, keepOut: boolean): boolean => {
       const margin = text.height > 1 ? 1 : 0
       if (point.x < margin || point.y < 0) return false
       for (let y = point.y; y < point.y + text.height; y++) for (let x = point.x - margin; x < point.x + text.width; x++) {
         if (retained.cell(x, y) || protectedCells.has(`${x},${y}`) || markerCells.has(cellKey(x, y))) return false
+        if (keepOut && withinGroup(foreign, x, y)) return false
         for (const box of rectangles.values()) if (inside(box, x, y)) return false
       }
       return true
     }
-    let origin = clear(preferred) ? preferred : undefined
-    if (!origin) {
+    let origin: DrawingCoord | undefined
+    for (const keepOut of foreign.size ? [true, false] : [false]) {
+      if (origin) break
+      if (clear(preferred, keepOut)) { origin = preferred; break }
       // Rectangle contact coordinates provide finite measured candidates,
       // including long labels outside deeply nested frames, without a pixel
       // settling loop or an arbitrary radius unrelated to the content.
@@ -1664,8 +1697,9 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
         ys.add(Math.max(...spans.map(span => span.row)) + 2)
       }
       for (const box of rectangles.values()) { xs.add(box.x - text.width - 1); xs.add(box.x + box.width + 1); ys.add(box.y - text.height - 1); ys.add(box.y + box.height + 1) }
+      if (keepOut) for (const group of foreign) { xs.add(group.minX - text.width - 1); xs.add(group.maxX + 2); ys.add(group.minY - text.height - 1); ys.add(group.maxY + 2) }
       const candidates = [...xs].flatMap(x => [...ys].map(y => ({ x, y }))).sort((a, b) => Math.abs(a.x - preferred.x) + Math.abs(a.y - preferred.y) - Math.abs(b.x - preferred.x) - Math.abs(b.y - preferred.y) || a.y - b.y || a.x - b.x)
-      origin = candidates.find(clear)
+      origin = candidates.find(point => clear(point, keepOut))
     }
     if (origin) rectangles.set(edge, { ...origin, width: text.width, height: text.height })
   }
@@ -1719,6 +1753,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   for (const edge of edges) {
     if (!ends.has(edge)) continue
     const [start, end] = ends.get(edge)!, rectangle = rectangles.get(edge)
+    const foreign = foreignGroups.get(edge)!
+    let keepOut = foreign.size > 0
     const exit = step(start, edge.startDir, graphEdgeEscape(edge, true)), entry = step(end, edge.endDir, graphEdgeEscape(edge, false))
     const ownMarkers = [start, end, step(start, edge.startDir, 1), step(end, edge.endDir, 1)].map(point => cellKey(point.x, point.y))
     const [own0, own1, own2, own3] = ownMarkers as [number, number, number, number]
@@ -1731,6 +1767,7 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       // Another label blocks its whole `inside` area; this edge's own label
       // blocks only a multiline rectangle, never the adjacent wire column.
       if (kind & LABELLED) for (const [owner, box] of rectangleCells.get(key)!) if (owner !== edge || box.height > 1 && x >= box.x) return true
+      if (keepOut && withinGroup(foreign, x, y)) return true
       return false
     }
     const obstacles: PathOccupancy = {
@@ -1749,9 +1786,16 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       const mask = fromX === toX ? 5 : 10
       return !(routedAt(fromX, fromY) & mask) && !(routedAt(toX, toY) & mask)
     }
-    const first = !obstacles.has(`${exit.x},${exit.y}`) && !obstacles.has(`${entry.x},${entry.y}`)
-      ? getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep) : null
-    const second = labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []
+    const search = () => {
+      const first = !obstacles.has(`${exit.x},${exit.y}`) && !obstacles.has(`${entry.x},${entry.y}`)
+        ? getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep) : null
+      return [first, labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []] as const
+    }
+    let [first, second] = search()
+    if (keepOut && !(first && second)) {
+      keepOut = false
+      ;[first, second] = search()
+    }
     if (first && second && (!edge.text || rectangle)) {
       edge.cellRoute = { points: dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]), ...(rectangle ? { label: { x: rectangle.x, y: rectangle.y } } : {}) }
       for (let index = 1; index < edge.cellRoute.points.length; index++) {

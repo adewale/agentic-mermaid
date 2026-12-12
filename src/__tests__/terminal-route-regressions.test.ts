@@ -618,6 +618,22 @@ test.each([false, true])('existing AI/AR contact-sheet routes retain every marke
   }
 })
 
+// A route between two nodes outside a container keeps out of it: inside, it
+// reads as a frame round the container's members (mermaid#8767: a dotted
+// route from a nested node back to a node left of a wide subgraph).
+test.each([false, true])('Flowchart: a route keeps out of a container that holds neither endpoint (ASCII=%s)', useAscii => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8767.mmd', import.meta.url), 'utf8')
+  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+  expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+  const doc = terminalDocumentOf(result)!
+  const wide = [...doc.layoutEvidence().declarations].find(([owner]) => owner.id === 'WIDE')![1]
+  const route = doc.regions().find(region => region.kind === 'edge' && region.from === 'srcB' && region.to === 'target')!
+  const inside: string[] = []
+  for (const [x, y, cell] of doc.entries())
+    if (cell.owners.some(owner => owner.kind === 'edge' && owner.id === route.id) && x >= wide.x && x < wide.x + wide.width && y >= wide.y && y < wide.y + wide.height) inside.push(`${x},${y}`)
+  expect(inside, result.text).toEqual([])
+})
+
 test.each([false, true])('Architecture preserves authored arrow faces, ends and parallel routes (ASCII=%s)', useAscii => {
   const inward = { T: 'B', R: 'L', B: 'T', L: 'R' } as const
   for (const [from, to] of [['L', 'R'], ['R', 'L'], ['T', 'B'], ['B', 'T']] as const) {
