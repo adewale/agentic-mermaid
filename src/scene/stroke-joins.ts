@@ -69,24 +69,44 @@ export function joinCoverRatio(join: string | undefined, limit: number, sine: nu
   return Math.min(1, sine)
 }
 
-/** Below this length (user units) a segment may be stroked or skipped.
- * Skia's stroker (Chromium; tiny-skia in resvg) skips a segment shorter than
- * 1/16384 of a device pixel and joins its neighbours, so whether a segment
- * this short is drawn depends on the device scale (down to 1/16 here). A
+/** The smallest device scale (device pixels per user unit) at which the
+ * certificate's stroke-join proofs hold; certificates state it as
+ * `minimumDeviceScale`. Skia's stroker (Chromium; tiny-skia in resvg) skips
+ * a segment shorter than 1/16384 of a device pixel and joins its
+ * neighbours, so which segments are drawn depends on the device scale. */
+export const MIN_DEVICE_SCALE = 1 / 16
+
+/** A segment longer than this (user units) is stroked at every device scale
+ * of MIN_DEVICE_SCALE or more, as it exceeds 1 / (16384 * MIN_DEVICE_SCALE)
+ * = 1/1024; one this short or shorter may be stroked or skipped. A
  * zero-length one is always skipped. */
 export const SKIPPABLE_SEGMENT = 1e-3
+
+/** SKIPPABLE_SEGMENT in a frame drawn `scale` user units per local unit
+ * (a marker's units, a transformed primitive's own coordinates): a frame
+ * drawn smaller reaches the device skip at longer local lengths. */
+export function skippableSegment(scale = 1): number {
+  return scale >= 1 ? SKIPPABLE_SEGMENT : scale > 0 ? SKIPPABLE_SEGMENT / scale : Infinity
+}
+
+/** The least a linear map [a, b, c, d] stretches any length: its smaller
+ * singular value. */
+export function leastStretch([a, b, c, d]: readonly number[]): number {
+  return Math.abs(Math.hypot(a! + d!, b! - c!) - Math.hypot(a! - d!, b! + c!)) / 2
+}
 
 /** A polygon or polyline's vertices as the renderers stroke them: exact
  * repeats dropped, a closed ring's closing repeat included, so each vertex
  * joins its real neighbours. `uncertain[i]` says a segment at vertex `i` is
- * shorter than SKIPPABLE_SEGMENT: its join there may be either, so a proof
- * gives it neither a miter's exact reach nor any cover. */
-export function strokeRing<P extends { x: number; y: number }>(points: readonly P[], closed: boolean): { points: P[]; uncertain: boolean[] } {
+ * shorter than `skippable` (SKIPPABLE_SEGMENT in user units): its join there
+ * may be either, so a proof gives it neither a miter's exact reach nor any
+ * cover. */
+export function strokeRing<P extends { x: number; y: number }>(points: readonly P[], closed: boolean, skippable = SKIPPABLE_SEGMENT): { points: P[]; uncertain: boolean[] } {
   const kept: P[] = []
   for (const p of points) if (!kept.length || p.x !== kept.at(-1)!.x || p.y !== kept.at(-1)!.y) kept.push(p)
   if (closed) while (kept.length > 1 && kept.at(-1)!.x === kept[0]!.x && kept.at(-1)!.y === kept[0]!.y) kept.pop()
   const n = kept.length
-  const short = (a: P, b: P) => Math.hypot(b.x - a.x, b.y - a.y) <= SKIPPABLE_SEGMENT
+  const short = (a: P, b: P) => Math.hypot(b.x - a.x, b.y - a.y) <= skippable
   const uncertain = kept.map((v, i) => (closed || i > 0) && n > 1 && short(kept[(i + n - 1) % n]!, v) || (closed || i < n - 1) && n > 1 && short(v, kept[(i + 1) % n]!))
   return { points: kept, uncertain }
 }

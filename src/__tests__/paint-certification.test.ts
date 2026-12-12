@@ -1374,6 +1374,23 @@ test.each([
   expect(certifyScenePaint(scene([edge, card])).status).toBe(status)
 })
 
+// Skia skips a segment shorter than 1/16384 of a device pixel. The
+// certificate states the least device scale its proof holds at; at that
+// scale a segment after the acute bend is drawn when it is 0.0011px long and
+// may be skipped at 0.0009px, letting the acute miter reach the card. Only a
+// segment drawn at the stated scale may prove the bend's blunt joins.
+test.each([
+  ['0.0009px', 0.0009, 'unverified'],
+  ['0.0011px', 0.0011, 'passed'],
+  ['0.02px', 0.02, 'passed'],
+] as const)('a segment of %s after an acute bend proves its joins only where it is drawn at the stated device scale', (_name, length, status) => {
+  const edge = marks.connector({ id: 'bent', role: 'edge', lineStyle: 'solid', geometry: { kind: 'polyline', points: [{ x: 10, y: 50 }, { x: 50, y: 50 }, { x: 50 + 0.6 * length, y: 50 + 0.8 * length }, { x: 26.67, y: 68.84 }] }, paint: { stroke: '#111', strokeWidth: '2' }, endpoints: { from: 'A', to: 'B' } })
+  const card = marks.shape({ id: 'C', role: 'node', geometry: { kind: 'rect', x: 52.5, y: 40, width: 10, height: 9.5 }, paint: { fill: '#fff' } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  expect(proof.status).toBe(status)
+  expect(length * proof.minimumDeviceScale > 1 / 16384).toBe(status === 'passed')
+})
+
 // A curve at y=6 passes above a diamond card's top corner (50,10). Its
 // sides meet there at 2·atan(6/20), so the miter ratio is 3.48: within the
 // limit 4, the miter tip of a width-4 stroke reaches y=3.04 and paints over

@@ -11,7 +11,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
-import { joinCoverRatio, joinMayMiter, joinReachRatio, SKIPPABLE_SEGMENT, strokeJoinModel, strokeRing } from './stroke-joins.ts'
+import { joinCoverRatio, joinMayMiter, joinReachRatio, leastStretch, MIN_DEVICE_SCALE, skippableSegment, strokeJoinModel, strokeRing } from './stroke-joins.ts'
 export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -39,6 +39,10 @@ export interface PaintLayoutCertification {
   readonly checks: { readonly primitives: number; readonly labels: number; readonly occlusionPairs: number; readonly maxOcclusionPairs: number; readonly operations: number; readonly maxOperations: number; readonly markers: number }
   readonly issues: readonly PaintCertificationIssue[]
   readonly limitations: readonly string[]
+  /** The smallest device scale (device pixels per user unit) at which the
+   * stroke-join proofs hold: below it, renderers may skip segments the proof
+   * counts as drawn. A raster drawn smaller than this is outside the proof. */
+  readonly minimumDeviceScale: number
   /** Present when report layout safety drew geometry that failed layout
    * certification: the candidate drawn and the checks it fails. `status`
    * remains the paint proof's own verdict. */
@@ -130,7 +134,7 @@ function segmentRectangleDistance(a: ScenePoint, b: ScenePoint, rect: Rectangle)
  * less than the cap, as a dash may end at the bend. A
  * closed route, or a bend beside a zero-length segment, keeps the uniform
  * `extent`, which is never exceeded. */
-function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width: number, stroke: DirectConnectorPaintSource['stroke'], extent: number): number[] {
+function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width: number, stroke: DirectConnectorPaintSource['stroke'], extent: number, skippable: number): number[] {
   const half = width / 2, cap = stroke.lineCap === 'square' ? half * Math.SQRT2 : half
   const limit = Number(stroke.miterLimit ?? 4), join = stroke.lineJoin ?? 'miter'
   return points.map((v, i) => {
@@ -138,7 +142,7 @@ function openPolylineReach(points: readonly ScenePoint[], closed: boolean, width
     if (i === 0 || i === points.length - 1) return cap
     const a = points[i - 1]!, b = points[i + 1]!, u = Math.hypot(a.x - v.x, a.y - v.y), w = Math.hypot(b.x - v.x, b.y - v.y)
     // Beside a segment the renderers may skip, the join may be either.
-    if (!(u > SKIPPABLE_SEGMENT) || !(w > SKIPPABLE_SEGMENT)) return extent
+    if (!(u > skippable) || !(w > skippable)) return extent
     // The miter ratio is 1 / sin(theta / 2) for the angle theta between the
     // two segments at the vertex; sin(theta / 2) = sqrt((1 - cos theta) / 2).
     // A dash may end at the bend, so its cap reaches as far as an end's.
@@ -796,6 +800,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   const corners = (hull ?? [{ x: bounds.x, y: bounds.y }, { x: bounds.x, y: bounds.bottom }, { x: bounds.right, y: bounds.y }, { x: bounds.right, y: bounds.bottom }]).map(point => transformPoint(point, inverse))
   const [a, b, c, d] = inverse
   const inverseNorm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
+  // The surface's own units are drawn 1 / inverseNorm user units or more apart.
+  const skippable = skippableSegment(1 / inverseNorm)
   const margin = padding * inverseNorm
   const localAnchor = anchor ? transformPoint(anchor, inverse) : undefined
   // An attached arrow's stroke can meet its endpoint outline. Exclude only
@@ -992,8 +998,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const cover = points.map((v, corner) => {
         if (!joins?.at(corner)) return 1
         // Beside a side the renderers may skip, the join may be either.
-        if (Math.hypot(v.x - points[(corner + n - 1) % n]!.x, v.y - points[(corner + n - 1) % n]!.y) <= SKIPPABLE_SEGMENT
-          || Math.hypot(v.x - points[(corner + 1) % n]!.x, v.y - points[(corner + 1) % n]!.y) <= SKIPPABLE_SEGMENT) return 0
+        if (Math.hypot(v.x - points[(corner + n - 1) % n]!.x, v.y - points[(corner + n - 1) % n]!.y) <= skippable
+          || Math.hypot(v.x - points[(corner + 1) % n]!.x, v.y - points[(corner + 1) % n]!.y) <= skippable) return 0
         const a = points[(corner + n - 1) % n]!, b = points[(corner + 1) % n]!
         if (!(direction * cross(a, v, b) < 0)) return 1
         const cosine = ((v.x - a.x) * (b.x - v.x) + (v.y - a.y) * (b.y - v.y)) / (Math.hypot(v.x - a.x, v.y - a.y) * Math.hypot(b.x - v.x, b.y - v.y))
@@ -1096,7 +1102,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         const list = element.points, first = list[0]!, last = list.at(-1)!
         // A tangent shorter than the renderers may skip has no known direction.
         const after = list.find(p => p.x !== first.x || p.y !== first.y), before = list.findLast(p => p.x !== last.x || p.y !== last.y)
-        const known = (p: ScenePoint | undefined, q: ScenePoint) => p && Math.hypot(p.x - q.x, p.y - q.y) > SKIPPABLE_SEGMENT
+        const known = (p: ScenePoint | undefined, q: ScenePoint) => p && Math.hypot(p.x - q.x, p.y - q.y) > skippable
         return { start: known(after, first) ? { x: after!.x - first.x, y: after!.y - first.y } : undefined, end: known(before, last) ? { x: last.x - before!.x, y: last.y - before!.y } : undefined }
       }
       // How far the join at ring point `index` reaches from it.
@@ -1593,6 +1599,9 @@ function measuredMarkerPaintPieces(source: MarkerPieceSource, work: () => boolea
   if (geometry.kind !== 'polygon' && geometry.kind !== 'polyline') return undefined
   const points = geometry.points,
     joins = geometry.kind === 'polygon' ? points.length : points.length - 2
+  // The least the marker's units are drawn at, in user units each.
+  const view = source.marker.viewBox, size = source.marker.size,
+    skippable = skippableSegment((source.marker.units === 'userSpaceOnUse' ? 1 : source.width) * Math.min(1, source.marker.scale ?? 1) * (view && size ? Math.min(size.width / view.width, size.height / view.height) : 1))
   for (let join = 0; join < joins; join++) {
     for (let i = 0; i < 8; i++) if (!work()) return undefined
     const i = geometry.kind === 'polygon' ? join : join + 1
@@ -1610,7 +1619,7 @@ function measuredMarkerPaintPieces(source: MarkerPieceSource, work: () => boolea
     // rejecting the numerically ambiguous cutoff rather than beveling ink.
     // A side short enough that a renderer may skip it (in marker units, which
     // a marker may scale down) could join its neighbours past both joins.
-    if (!(an > 16 * SKIPPABLE_SEGMENT) || !(bn > 16 * SKIPPABLE_SEGMENT) || !Number.isFinite(dot) || dot <= -0.875 + 128 * Number.EPSILON) return undefined
+    if (!(an > skippable) || !(bn > skippable) || !Number.isFinite(dot) || dot <= -0.875 + 128 * Number.EPSILON) return undefined
   }
   const stopped = {}
   let pieces: readonly MarkerPaintPiece[]
@@ -2095,7 +2104,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       if (!visitTypedPathSegments(geometry.d, visit, work) && !exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
     } else {
       const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
-      const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent)
+      const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix)))
       for (let i = 1; i < points.length; i++) {
         const first = points[i - 1]!, last = points[i]!
         if (!visit({ bounds: rectangleFromEdges(Math.min(first.x, last.x), Math.min(first.y, last.y), Math.max(first.x, last.x), Math.max(first.y, last.y)), line: [first, last] }, [reach[i - 1]!, reach[i]!])) break
@@ -2148,7 +2157,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
     const geometry = node.route.geometry
     const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
-    const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent) : undefined
+    const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
     const apart = (band: Rectangle): boolean => {
       if (extent === undefined || !Number.isFinite(width) || !matrix.every(Number.isFinite)) return false
       if (points && reach) {
@@ -2344,7 +2353,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   // Mandatory final certification of the chosen viewport, including markers.
   for (const primitive of inspection.primitives) if (primitive.bounds && primitive.visibility !== 'conditional' && !contains(finalBounds, primitive.bounds, ARITHMETIC_NOISE)) unmeasuredPaint(primitive.id, CLIPPED_RETAINED_PAINT, true)
   for (const target of markerTargets) if (target.primitive.visibility !== 'conditional' && !contains(finalBounds, target.bounds, ARITHMETIC_NOISE)) unmeasuredPaint(target.primitive.id, CLIPPED_MARKER_PAINT, true)
-  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.']) })
+  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
 }
 
 /** Failed-paint issue codes whose ink is still emitted inside the final
