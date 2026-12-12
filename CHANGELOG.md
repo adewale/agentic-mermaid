@@ -467,8 +467,11 @@ read **Breaking changes** before upgrading.
 - Sketch looks (hand-drawn, excalidraw, freehand, watercolor, chalkboard and
   the other rough and hybrid styles) get a paint certificate proved from the
   ink the sketch draws, instead of always `unverified` with `OUTPUT_SCOPE`.
-  The SVG is unchanged; a sketched render takes roughly 10–20% longer, the cost
-  of the certification it used to skip. With `layoutSafety: 'strict'`, a
+  The SVG is unchanged. A sketched render takes longer, the cost of the
+  certification it used to skip: about a third more over 38 benchmark
+  diagrams, half as much again for larger class, sequence and state diagrams,
+  and two to two and a half times as long for flowcharts (32 nodes: 14 ms to
+  38 ms). Crisp output is not affected. With `layoutSafety: 'strict'`, a
   sketched render that certifies is now drawn; it used to be refused.
 - Terminal: a note in a bottom-to-top State diagram keeps its closed frame;
   it had lost its bottom-right corner.
