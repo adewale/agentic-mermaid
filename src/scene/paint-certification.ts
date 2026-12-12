@@ -1240,10 +1240,12 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     if (work() && body?.kind === 'rect' && !body.rx && !body.ry && surface.partFilled?.[first]
       && paintedStrokeExtent(childPaints?.[first] ?? shapePaint, false) === 0) {
       for (const [u, v, extent, span] of [['x', 'y', body.width, body.height], ['y', 'x', body.height, body.width]] as const) {
-        const index = localAnchor[u] === body[u] ? first + 1 : localAnchor[u] === body[u] + extent ? first + 2 : 0
+        // The far side and end are sums of written numbers: equal as the
+        // decimals the SVG holds, though their binary sum can miss by an ulp.
+        const index = localAnchor[u] === body[u] ? first + 1 : sameSum(localAnchor[u], body[u], extent) ? first + 2 : 0
         const line = geometry.children[index], width = surface.partOwnBorderWidths?.[index] ?? 0
         if (index && line?.kind === 'line' && width > 0 && line[`${u}1`] === line[`${u}2`] && line[`${u}1`] === localAnchor[u]
-          && Math.min(line[`${v}1`], line[`${v}2`]) === body[v] && Math.max(line[`${v}1`], line[`${v}2`]) === body[v] + span
+          && Math.min(line[`${v}1`], line[`${v}2`]) === body[v] && sameSum(Math.max(line[`${v}1`], line[`${v}2`]), body[v], span)
           && localAnchor[v] > body[v] && localAnchor[v] < body[v] + span
           && corners.every(point => work() && (index === first + 1 ? -1 : 1) * (point[u] - line[`${u}1`]) >= margin - width / 2)) sideContact = [body, line]
       }
@@ -1279,6 +1281,15 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     })
   }
   return outside(geometry)
+}
+
+/** Whether `total` is `a + b` as the producer built it. The writer spells
+ * each of the three at twelve significant digits (formatSvgNumber), so the
+ * written decimals can differ from an exact sum by that rounding alone: at
+ * most half a unit in the twelfth digit of each, under 1e-11 of the
+ * operands' magnitude together. A larger difference is geometry. */
+function sameSum(total: number, a: number, b: number): boolean {
+  return total === a + b || Math.abs(total - (a + b)) <= 1e-11 * (Math.abs(a) + Math.abs(b) + Math.abs(total))
 }
 
 /** A hidden, unscaled SVG marker viewport clips ALL resource ink, including

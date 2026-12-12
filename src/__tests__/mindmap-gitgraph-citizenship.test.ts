@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 import fc from 'fast-check'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
@@ -248,8 +249,10 @@ describe('Mindmap full-family citizenship', () => {
       if (connector.kind !== 'connector' || connector.route.geometry.kind !== 'path') return
       const [start, control1, , join, end] = edge.points
       expect(connector.route.geometry.points).not.toEqual(edge.points)
-      expect(connector.route.geometry.points[0]).toEqual(start)
-      expect(connector.route.geometry.points.at(-1)).toEqual(end)
+      // The drawn route holds its ends as the SVG writes them.
+      const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
+      expect(connector.route.geometry.points[0]).toEqual(written(start!))
+      expect(connector.route.geometry.points.at(-1)).toEqual(written(end!))
       expect(connector.route.startTangent).toEqual(connectorUnitTangent(start!, control1!))
       expect(connector.route.endTangent).toEqual(connectorUnitTangent(join!, end!))
     })

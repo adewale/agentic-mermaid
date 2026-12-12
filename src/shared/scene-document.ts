@@ -6,7 +6,7 @@ import * as marks from '../scene/marks.ts'
 
 /** Common typed Scene shell; family placement and owned artwork stay local. */
 export function sceneDocument(family: string, size: { width: number; height: number }, colors: DiagramColors, transparent: boolean, parts: SceneNode[]): SceneDoc {
-  return drawingDocument(marks, family, size, colors, transparent, parts)
+  return drawingDocument(marks.writtenMarks, family, size, colors, transparent, parts)
 }
 
 export function drawingDocument<T>(marks: DrawingFactory<T>, family: string, size: { width: number; height: number }, colors: DiagramColors, transparent: boolean, parts: T[]): DrawingDocument<T> {

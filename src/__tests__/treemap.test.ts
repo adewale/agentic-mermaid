@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { formatSvgNumber } from '../shared/svg-number.ts'
+
 import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { asTreemap, describeMermaidFacts, layoutMermaidWithReceipt, mutate, parseRegisteredMermaid, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
@@ -18,6 +20,9 @@ import { layoutTreemapDiagram, resolveTreemapConfig, squarifyTreemap } from '../
 import { parseTreemapDiagram } from '../treemap/parser.ts'
 import type { PositionedTreemap } from '../treemap/types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
+
+/** A drawn mark holds its geometry as the SVG writes it. */
+const written = (value: number) => Number(formatSvgNumber(value))
 
 const inlineRows = JSON.parse(readFileSync(new URL('../../eval/mermaid-treemap-bench/inline-row-regressions.json', import.meta.url), 'utf8')) as {
   cases: { id: string; source: string; expectedNodes: { label: string; parent: number | null; value: number | null; className: string }[] }[]
@@ -318,7 +323,7 @@ describe('built-in Treemap', () => {
       expect(contrastRatio(colors.bg!, bar.paint.fill!)).toBeGreaterThanOrEqual(1.25)
       expect(apcaContrast(bar.paint.fill!, colors.bg!)!).toBeGreaterThanOrEqual(15)
       const cell = chart.cells.find(cell => cell.node.id === bar.owner!.id)!
-      expect(bar.geometry).toMatchObject({ kind: 'rect', x: cell.x, y: cell.y, width: cell.width, height: cell.height })
+      expect(bar.geometry).toMatchObject({ kind: 'rect', x: written(cell.x), y: written(cell.y), width: written(cell.width), height: written(cell.height) })
       expect(nodes.find(node => node.id === `label:${cell.node.id}`)).toMatchObject({ paint: { fill: 'var(--fg)' } })
     }
     const roots = chart.cells.filter(cell => !cell.node.parentId),
@@ -351,7 +356,7 @@ describe('built-in Treemap', () => {
       expect(contrastRatio(options.bg, bar.paint.fill!)).toBeGreaterThanOrEqual(1.25)
       expect(apcaContrast(bar.paint.fill!, options.bg)!).toBeGreaterThanOrEqual(15)
       const cell = chart.cells.find(cell => cell.node.id === bar.owner!.id)!
-      expect(bar.geometry).toMatchObject({ kind: 'rect', x: cell.x, y: cell.y, width: cell.width, height: cell.height })
+      expect(bar.geometry).toMatchObject({ kind: 'rect', x: written(cell.x), y: written(cell.y), width: written(cell.width), height: written(cell.height) })
       if (cell.label) expect(nodes.find(node => node.id === `label:${cell.node.id}`)).toMatchObject({ paint: { fill: 'var(--fg)' } })
     }
     expect(contrastRatio(colors.fg!, options.bg)).toBeGreaterThanOrEqual(4.5)

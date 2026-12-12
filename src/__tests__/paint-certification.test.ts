@@ -15,6 +15,7 @@ import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from 
 import { positionResolvedFamily } from '../positioning.ts'
 import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry } from '../scene/inspection.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
@@ -270,6 +271,28 @@ test.each(['default-hidden', 'explicit-hidden', 'user-space', 'start', 'reverse-
   const proof = certifyScenePaint(scene([edge, card]), undefined, { outputSupported: mode !== 'unsupported-output' })
   if (['default-hidden', 'explicit-hidden', 'user-space', 'start', 'reverse-start', 'vertical', 'written-tangent', 'vertical-written-tangent', 'borderless', 'matched-viewbox'].includes(mode)) expect(proof.status).toBe('passed')
   else expect(proof.status).not.toBe('passed')
+})
+
+// A family's drawn marks hold the numbers their elements are written with, so
+// the exact viewport proof above reads the route the SVG draws. Layout can
+// place an end at 222.28199999999998, which the SVG writes as 222.282.
+test.each([
+  ['a thick arrow whose end has a long binary tail', 'flowchart LR\n   A == text ==> B'],
+  ['arrows meeting a cylinder side whose far edge is a written sum', readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8')],
+] as const)('%s certifies against the coordinates it writes', (_name, source) => {
+  const result = renderMermaidSVGWithReceipt(source, { embedFontImport: false })
+  expect(result.receipt.layoutCertification?.status).toBe('passed')
+  const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
+  let checked = 0
+  for (const primitive of inspectScenePrimitives(lowerPositionedFamilyScene(request, positionResolvedFamily('flowchart', request))).primitives) {
+    const node = scenePrimitiveSource(primitive)
+    if (node?.kind !== 'connector' || node.route.geometry.kind !== 'polyline') continue
+    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${node.id.replace(/[>]/g, '&gt;')}"`))
+    expect(element).not.toBeNull()
+    expect(node.route.geometry.points.map(point => `${point.x},${point.y}`).join(' ')).toBe(element![1]!)
+    checked++
+  }
+  expect(checked).toBeGreaterThan(0)
 })
 
 test.each(['horizontal-negative', 'horizontal-positive', 'vertical-negative', 'vertical-positive'] as const)('serialized marker ink, rather than its raw witness, retains %s translation uncertainty', mode => {
@@ -1261,7 +1284,9 @@ test('final ER certification rejects a group route corrupted through a same-name
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
     if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
-    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: first, owner: { id: 'p', role: 'group' } }, end: { point: last, owner: { id: 'q', role: 'group' } } })
+    // The drawn connector holds its route as written.
+    const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
+    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
     return lowered
   } })
   try {
@@ -1910,10 +1935,14 @@ test.each((['covered', 'separate', 'aabb-corner', 'coincident', 'rounded-tangent
     expect(compareMarkerStrokeInk(prepareMarkerPolygonInk({ colors: context.colors }, connectors[0]!, first, 'start', () => true), prepareMarkerPolygonInk({ colors: context.colors }, connectors[1]!, later, 'start', () => true), () => true)).toBe('clear')
   }
   const expected = ['covered', 'different-coincident', 'same-owner-cover', 'unemitted-opacity', 'overlay-repaint', 'early-open-covered', 'string-marker-units', 'vertex-only-cover', 'partial-restoration'].includes(mode) ? 'failed' : ['unknown-fill', 'affine', 'clipped', 'later-restoration', 'same-color', 'thick-outline', 'unmeasured-restoration', 'no-closing-stroke', 'no-earlier-stroke', 'transparent-fill', 'late-open', 'written-tangent', 'written-anchor', 'rounded-transform', 'rounded-opacity', 'rounded-dash', 'rounded-width', 'rounded-fill', 'rounded-stroke', 'collapsed-terminal', 'rounded-mid'].includes(mode) ? 'unverified' : 'passed'
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
-    expect(proof.status).toBe(expected)
-    if (expected === 'failed') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'MARKER_OCCLUDED', id: mode === 'overlay-repaint' ? 'overlay:earlier' : 'earlier', by: mode === 'overlay-repaint' ? 'overlay:later' : 'later' }))
-    else if (expected === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'earlier', by: 'later' }))
+  // The raw Scene keeps a 1e-13 pose the SVG cannot write; the direct writer
+  // draws its marks as written, where a rounded transform or mid vertex
+  // repeats the earlier marker exactly.
+  const writtenSame = ['rounded-transform', 'rounded-mid'].includes(mode)
+  for (const [proof, status] of [[certifyScenePaint(producer(marks, context)), expected], [certifyDirectPaint(drawing.header, drawing.paint), writtenSame ? 'passed' : expected]] as const) {
+    expect(proof.status).toBe(status)
+    if (status === 'failed') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'MARKER_OCCLUDED', id: mode === 'overlay-repaint' ? 'overlay:earlier' : 'earlier', by: mode === 'overlay-repaint' ? 'overlay:later' : 'later' }))
+    else if (status === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'earlier', by: 'later' }))
     else expect(proof.issues).toEqual([])
   }
 })
@@ -2171,9 +2200,11 @@ test.each(['exact', 'rounded'].flatMap(pose => ['known', 'known-vars', 'known-tr
   expect(drawing.svg.match(/id="shared-resource"/g)).toHaveLength(1)
   expect(drawing.svg.match(/<line x1="70" y1="30" x2="20" y2="30"/g)).toHaveLength(2)
   const expected = ['known', 'known-vars'].includes(mode) || mode === 'known-transform' && pose === 'exact' ? 'passed' : 'unverified'
-  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
-    expect(proof.status).toBe(expected)
-    if (expected === 'unverified') expect(proof.issues.some(issue => issue.code === 'POTENTIAL_OCCLUSION' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
+  // The direct writer draws the rounded pose as written: the same pose.
+  const direct = mode === 'known-transform' ? 'passed' : expected
+  for (const [proof, status] of [[certifyScenePaint(producer(marks, context)), expected], [certifyDirectPaint(drawing.header, drawing.paint), direct]] as const) {
+    expect(proof.status).toBe(status)
+    if (status === 'unverified') expect(proof.issues.some(issue => issue.code === 'POTENTIAL_OCCLUSION' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
     else expect(proof.issues).toEqual([])
   }
 })

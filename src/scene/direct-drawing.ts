@@ -101,9 +101,9 @@ export function drawDirect(
         : node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined })
   }
   const factory: DrawingFactory<Fragment> = {
-    shape: fields => leaf(marks.shape(fields)),
+    shape: fields => leaf(marks.shape(marks.writtenShapeFields(fields))),
     text: fields => leaf(marks.text(fields)),
-    connector: fields => leaf(marks.connector(fields)),
+    connector: fields => leaf(marks.connector(marks.writtenConnectorFields(fields))),
     documentOpen: (fields, svg) => {
       const captured = emission.snapshot(fields)
       if (captured) {

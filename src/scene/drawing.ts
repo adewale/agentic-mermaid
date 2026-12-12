@@ -22,7 +22,7 @@ export function adaptOwnedSceneLowering<T extends object>(source: object, target
 const directDrawings = new WeakMap<object, { readonly original: DrawingProducer; current: DrawingProducer }>()
 
 export function sceneLowering<P extends PositionedDiagram>(draw: DrawingProducer<P>): (context: RenderContext<P>) => SceneDoc {
-  const lower = (context: RenderContext<P>): SceneDoc => draw<SceneNode>(marks, context)
+  const lower = (context: RenderContext<P>): SceneDoc => draw<SceneNode>(marks.writtenMarks, context)
   originalLowerings.add(lower)
   directDrawings.set(lower, { original: draw as DrawingProducer, current: draw as DrawingProducer })
   return lower
