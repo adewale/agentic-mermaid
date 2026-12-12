@@ -646,6 +646,38 @@ describe('built-in block', () => {
     expect(unknown.ok).toBe(true)
     if (unknown.ok) expect(unknown.value.body.kind).toBe('opaque')
   })
+  // A link between a composite and a block inside it (either way, at any depth) runs inside the
+  // composite's frame, around the cells between, and passes layout certification.
+  test.each([
+    ['block:g\ncolumns 1\na["A label"] b c d\nend\ng --> b', 'g'],
+    ['block:g\ncolumns 1\na["A label"] b c d\nend\nb --> g', 'g'],
+    ['block:g\ncolumns 3\na b c d e f g2 h i\nend\ng --> e', 'g'],
+    ['block:g\ncolumns 3\na b c d e f g2 h i\nend\ne -- "in" --> g', 'g'],
+    ['block:g\na\nblock:h\ncolumns 2\nx y z w\nend\nend\ng --> z', 'g'],
+    ['block:g\na\nend\ng --> a', 'g'],
+    ['block:g\na\nend\ng -- "x" --> a\na -- "y" --> g', 'g'],
+  ])('a link inside its own composite in `%s` stays inside the frame', (source, outer) => {
+    const text = `block\n${source}\n`, result = verifyMermaid(text)
+    expect(result.warnings.filter(w => w.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+    const positioned = layoutBlockDiagram(structured(text).body), frame = positioned.nodes.find(node => node.id === outer)!
+    for (const point of positioned.edges.flatMap(edge => edge.points)) {
+      expect(point.x).toBeGreaterThanOrEqual(frame.x)
+      expect(point.x).toBeLessThanOrEqual(frame.x + frame.width)
+      expect(point.y).toBeGreaterThanOrEqual(frame.y)
+      expect(point.y).toBeLessThanOrEqual(frame.y + frame.height)
+    }
+  })
+  // A link inside its frame that another route would run along or end on, or whose ends or label
+  // a label would cover, turns to another side or is drawn between cells; it never fails certification.
+  test.each([
+    ['  block:g\n    g<-- "l" o--o h("u")o===\n    n1("u")x-- "l" x--> n2{"d"}x==o h\n  end'],
+    ['  block:D:2\n    B{"d"}:2\n    block:h:2\n      x-. "l" -.-> h("u")\n      g -- "l" x--x B["t"]\n    end\n  end'],
+    ['  block:D:2--- D\n    block:B["G"]\n      B["t"] == "l" o==o D(("c"))<-. "l" -.-o n1("u")\n    end\n    h(("c"))o-- "l" --> n4["t"]-. "l" o-.-> g\n  end'],
+    ['  block:h\n    block:A:2\n      h(("c"))-.- h-- "l" --x g["g"]\n    end\n  end\n  block:D\n    D(("c")) x-- "l" o--- A o-- "l" o--o D("u")\n  end'],
+    ['  block:h\n    block:D["G"]:2\n      D["D"] x==o B{"d"} -. "l" -.-x h{"d"}\n    end\n  end\n  block:A\n    n4 x-. "l" o-.-o B{"d"}<==> D(("c"))\n    g["t"] x-.-x B["B"] o-- "l" x--- g\n  end'],
+  ])('a crowded link inside its own composite in `%s` keeps layout certification', source => {
+    expect(verifyMermaid(`block\n${source}\n`).warnings.filter(w => w.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+  })
   test('wrapped authored grid routes avoid occupied cells and retain measured paint', () => {
     const source = 'block\ncolumns 3\nA["Step 0"] B["Step 1"] C["Step 2"] D["Step 3"]\nA --> B\nB --> C\nC --> D',
       result = verifyMermaid(source)
