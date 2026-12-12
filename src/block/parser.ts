@@ -11,7 +11,7 @@ import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readBlockText } from './text-codec.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import type { Block, Statement } from './types.ts'
-export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'>
+export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions'>>
 interface NodeInfo {
   id: string
   label?: string
@@ -74,9 +74,14 @@ export function parseBlock(src: string, db: BlockBuilder): void {
     }
     return { id }
   }
+  // Ids that a statement declares, and the blocks a composite header only links to. A header's link
+  // target is an edge endpoint: it becomes a block of its own only where nothing else declares it.
+  const declared = new Set<string>()
+  const targets: Block[] = []
   // A composite header is a node statement too; its first node keeps its width as the composite's.
   const nodeStatement = (header = false): Statement => {
     const first = node()
+    declared.add(first.id)
     const size = types[i]! === T.SIZE ? parseInt(texts[i++]!, 10) : 1
     let from: Block = {
       id: first.id,
@@ -107,6 +112,8 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       // Mermaid keeps only the last link of `A --> B --> C` and loses its start. Here every link counts.
       chain ??= [{ id: from.id, label: from.label, type: from.type, directions: from.directions, ...(header ? { widthInColumns: size } : {}) }]
       from = { id: to.id, label: to.label, type: db.typeStr2Type(to.typeStr), directions: to.directions }
+      if (header) targets.push(from)
+      else declared.add(to.id)
       chain.push(
         {
           id: chain[chain.length - 1]!.id + '-' + to.id,
@@ -194,6 +201,7 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       case T.EOF:
         if (open.length > 0) fail(STATEMENT_START + ", 'end'")
         if (list.length === 0) fail(STATEMENT_START)
+        for (const target of targets) if (declared.has(target.id)) db.mentions?.add(target)
         db.setHierarchy(closeDocument(list))
         return
       default:

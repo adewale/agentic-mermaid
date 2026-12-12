@@ -330,7 +330,7 @@ function linkWarnings(source: string): LayoutWarning[] {
       if (types[j] === T.SIZE) j++
       if (types[j] === T.LINK || types[j] === T.START_LINK) {
         const id = texts[k + 1]!
-        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_header_link', line: lineOf(k), message: `Pinned Mermaid loses composite \`${id}\`'s id, this link and the blocks it links when a \`block:\` header carries a link; Agentic Mermaid keeps the composite and writes the link on its own line.` })
+        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_header_link', line: lineOf(k), message: `Pinned Mermaid loses composite \`${id}\`'s id, label and width, this link, and any block that only this link names, when a \`block:\` header carries a link; Agentic Mermaid keeps them and writes the link on its own line.` })
       }
       continue
     }

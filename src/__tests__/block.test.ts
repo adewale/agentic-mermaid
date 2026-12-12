@@ -147,7 +147,7 @@ describe('built-in block', () => {
     { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
     { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A <--> B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_point', 'solid', 'normal', '']] },
-    { line: 'A["a"]o--xB', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
+    { line: 'A["a"]o--xB', blocks: 'A"a" B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A:2 x-.->B', blocks: 'A:2 x B', edges: [['x', 'B', 'arrow_open', 'arrow_point', 'dotted', 'normal', '']] },
     { line: 'A o==o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'thick', '']] },
     { line: 'A o-- "l" --x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', 'l']] },
@@ -158,9 +158,9 @@ describe('built-in block', () => {
     { line: 'A o --> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'A\no--> B', blocks: 'A o B', edges: [['o', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'a b\nblock:g:2 x--> b\nc\nend', blocks: 'a b g:2(x c)', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
-    { line: 'a b\nblock:g["G"] o==o b\nc\nend', blocks: 'a b g(o c)', edges: [['o', 'b', 'arrow_open', 'arrow_circle', 'solid', 'thick', '']] },
+    { line: 'a b\nblock:g["G"] o==o b\nc\nend', blocks: 'a b g"G"(o c)', edges: [['o', 'b', 'arrow_open', 'arrow_circle', 'solid', 'thick', '']] },
     { line: 'b\nblock:g\nblock:h x--> b\nc\nend\nend', blocks: 'b g(h(x c))', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
-    { line: 'a b x["Exit"]\na x--> b', blocks: 'a b x', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'a b x["Exit"]\na x--> b', blocks: 'a b x"Exit"', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'x:2\na b\na x--> b', blocks: 'x:2 a b', edges: [['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'block:g\nx\nend\na b\na o--> b\na x--> b', blocks: 'g(x) a b', edges: [['a', 'b', 'arrow_circle', 'arrow_point', 'solid', 'normal', ''], ['x', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
     { line: 'a b\na x--> x', blocks: 'a b x', edges: [['x', 'x', 'arrow_open', 'arrow_point', 'solid', 'normal', '']] },
@@ -168,12 +168,19 @@ describe('built-in block', () => {
     { line: 'x\nA -- "l" x--> B', blocks: 'x A B', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', 'l']], warns: false },
     { line: 'A B\nA -- "l" <---o B', blocks: 'A B', edges: [['A', 'B', 'arrow_point', 'arrow_circle', 'solid', 'normal', 'l']], warns: false },
     { line: 'block:g --> b\nc\nend', blocks: 'g(c) b', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
-    { line: 'block:g["G"]:2 -- "l" --> b --> d\nc\nend', blocks: 'g:2(c) b d', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', 'l'], ['b', 'd', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g["G"]:2 -- "l" --> b --> d\nc\nend', blocks: 'g"G":2(c) b d', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', 'l'], ['b', 'd', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     { line: 'block:o1\nblock:g --> b c\nend\nend', blocks: 'o1(g(c) b)', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     { line: 'block:g --> b\nb\nend', blocks: 'g(b)', edges: [['g', 'b', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    // A header's link target is placed and shaped by a declaration anywhere else in the diagram.
+    { line: 'block:g --> h\nc\nend\nblock:h\nd\nend', blocks: 'g(c) h(d)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g --> h\nc\nend\nh["H"]:2', blocks: 'g(c) h"H":2', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:o\nblock:g --> h\nc\nend\nend\nblock:k\nh\nend', blocks: 'o(g(c)) k(h)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g --> h --> k\nc\nend\nk:3', blocks: 'g(c) h k:3', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['h', 'k', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'block:g --> h["Hdr"]\nc\nend\nh("Decl")', blocks: 'g(c) h"Decl"', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
+    { line: 'h\nblock:g --> h["Hdr"]\nc\nend', blocks: 'h"Hdr" g(c)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
   ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
-    const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
+    const tree = (nodes: Block[] = []): string => nodes.map(n => `${n.id}${n.label && n.label !== n.id ? `"${n.label}"` : ''}${(n.widthInColumns ?? 1) > 1 ? `:${n.widthInColumns}` : ''}${n.type === 'composite' ? `(${tree(n.children)})` : ''}`).join(' ')
     const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
     expect(tree(parsed.body.root.children)).toBe(blocks)
     expect(fields(parsed.body)).toEqual(edges)

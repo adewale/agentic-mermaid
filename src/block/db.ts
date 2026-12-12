@@ -90,6 +90,13 @@ function frame(statements: Statement[], parent: Block): Frame {
   }
   return { list, at: 0, parent, children: [], columns }
 }
+function fillIn(block: Block, mention: Block): void {
+  if (block.type === 'na' && mention.type !== 'na') {
+    block.type = mention.type
+    block.directions = mention.directions
+  }
+  if ((!block.label || block.label === block.id) && mention.label) block.label = mention.label
+}
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -107,6 +114,10 @@ export class BlockDb implements BlockModel {
   private warn: ((message: string) => void) | undefined
   // Ids that a class or style statement named before any block had them.
   private pending = new Set<string>()
+  // Composite-header link targets that a statement elsewhere declares. They place nothing; their
+  // shape and label fill in only what that declaration leaves unsaid.
+  mentions = new WeakSet<Block>()
+  private mentioned = new Map<string, Block>()
   private workIds = new Set<string>()
 
   private admitNode(id: string): void {
@@ -208,12 +219,20 @@ export class BlockDb implements BlockModel {
           continue
         }
       }
+      if (this.mentions.has(block)) {
+        const known = this.byId.get(block.id)
+        if (known) fillIn(known, block)
+        else if (!this.mentioned.has(block.id)) this.mentioned.set(block.id, block)
+        continue
+      }
       // A composite opened by a bare `block` has no id of its own.
       block.id ??= this.generateId()
       if (block.type !== 'space') this.admitNode(block.id)
       if (!block.label) block.label = block.type === 'composite' ? '' : block.id
       const known = this.byId.get(block.id)
       const fresh = known === undefined || this.pending.delete(block.id)
+      const mention = fresh ? this.mentioned.get(block.id) : undefined
+      if (mention) fillIn(block, mention)
       if (!fresh) {
         if (block.type !== 'na') known.type = block.type
         if (block.label !== block.id) known.label = block.label
