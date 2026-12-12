@@ -416,7 +416,8 @@ read **Breaking changes** before upgrading.
   order, then installed fonts); a family the diagram names still draws all of
   its text.
 - Terminal: a route no longer runs along a subgraph, group or boundary frame
-  in any family; it crosses the frame perpendicularly. Certification reports a
+  in any family; it crosses the frame perpendicularly, and an Architecture
+  route never enters or turns on a group frame's corner. Certification reports a
   route or frame stroke drawn along a container border it does not own
   (`TERMINAL_FRAME_OCCLUDED`).
 - Terminal certification checks that every card, note, container, fragment and
@@ -425,9 +426,13 @@ read **Breaking changes** before upgrading.
 - Terminal: a Class or Requirement relation end without a marker takes its
   port one row off a compartment divider when the card's side has room, so its
   join no longer draws `┼`.
-- Terminal: a Class-like diagram no longer draws a route round a card it could
-  cross, and a lollipop interface no longer looks framed by a neighbouring
-  route.
+- Terminal: a Class-like diagram avoids drawing a route round a card it could
+  cross. This search and the divider-row seating run as a first attempt with
+  a work ceiling of their own; a diagram they cannot finish is routed by the
+  plain search as before, so it is not refused with `TERMINAL_WORK_LIMIT`.
+- Terminal: a Flowchart or State route and its label keep out of a subgraph
+  that holds neither of the edge's endpoints when a path outside it exists;
+  a route inside one read as a second frame round its members.
 - Block: `A o--x B` and the other links with an `o` or `x` start marker draw
   one edge from A to B with both markers, not a block named `o`; a labelled
   link keeps its start marker. Mermaid reads these spellings differently, and
