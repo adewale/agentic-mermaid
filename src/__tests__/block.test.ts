@@ -353,6 +353,30 @@ describe('built-in block', () => {
     expect(verifyMermaid(text).warnings.some(w => w.code === 'UNSUPPORTED_SYNTAX' && w.syntax === 'block_link_start_marker')).toBe(/ [ox]-/.test(source))
     expect(preserved.ok).toBe(true)
   })
+  // A spacer is written as `space`, never by the id the reader gives it: an edit of the composite
+  // around it, or of its width, is written; one that needs its name (a link end, a class, a style, a
+  // new name or shape) is refused with that reason instead of failing on, or silently losing, the id.
+  test.each<{ source: string; op: BlockMutationOp; written?: string; refused?: RegExp }>([
+    { source: 'block:g\nA\nspace\nend', op: { kind: 'update_block', id: 'g', changes: { label: 'G' } }, written: 'block:g["G"]\n    A["A"]\n    space\n  end' },
+    { source: 'block:g\nA\nspace:2\nend', op: { kind: 'update_block', id: 'g', changes: { widthInColumns: 2 } }, written: 'block:g:2\n    A["A"]\n    space:2\n  end' },
+    { source: 'A\nspace\nB', op: { kind: 'update_block', id: 'block_generated_1-0', changes: { width: 2 } }, written: 'A["A"]\n  space:2\n  B["B"]' },
+    { source: 'A\nspace\nB', op: { kind: 'add_edge', from: 'A', to: 'block_generated_1-0' }, refused: /spacer, which Mermaid writes as `space` with no name, so it cannot end a link/ },
+    { source: 'A\nspace\nB', op: { kind: 'set_node_class', id: 'block_generated_1-0', className: 'k' }, refused: /cannot take a class/ },
+    { source: 'A\nspace\nB', op: { kind: 'set_node_style', id: 'block_generated_1-0', style: 'fill:#f00' }, refused: /cannot take a style/ },
+    { source: 'A\nspace\nB', op: { kind: 'rename_block', from: 'block_generated_1-0', to: 'S' }, refused: /cannot be renamed/ },
+    { source: 'A\nspace\nB', op: { kind: 'update_block', id: 'block_generated_1-0', changes: { type: 'square' } }, refused: /cannot become a named block/ },
+  ])('$op.kind on `$source` treats a spacer as having no name', ({ source, op, written, refused }) => {
+    const authored = parse(`block\n${source}\n`)
+    if (!authored.ok) throw Error('Block source must parse')
+    const result = mutate(authored.value, op), preserved = mutatePreservingSource(authored.value, op)
+    if (refused) {
+      expect(result.ok ? 'accepted' : result.error.message).toMatch(refused)
+      expect(preserved.ok ? 'accepted' : preserved.error.message).toMatch(refused)
+      return
+    }
+    expect(result.ok && serializeMermaid(result.value)).toContain(written!)
+    expect(preserved.ok).toBe(true)
+  })
   // `.->`, `.-` and `.-x` are no Block link to either reader, with or without
   // a marker in front, and a statement that does not parse reads no marker.
   test.each(['A x.-> B', 'A o.- B', 'A x.-x B', 'A o.-o B', 'A .-> B', 'A o--o', 'A x-- text --> B'])('`%s` keeps no typed Block body and reports no start marker', line => {

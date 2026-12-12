@@ -142,7 +142,8 @@ export function renderBlock(body: BlockBody): string {
 }
 function checkedBlock(input: BlockInput, depth = 0): Block {
   if (!input || typeof input !== 'object' || depth > 64) throw new Error('Block input must be a bounded object')
-  id(input.id)
+  // A spacer is written as `space`, never by its id, so any id names it.
+  if (input.type !== 'space') id(input.id)
   if (input.label !== undefined) quote(input.label)
   if (input.type !== undefined && input.type !== 'composite' && input.type !== 'space' && input.type !== 'block_arrow' && !(input.type in DELIMITERS)) throw new Error('Invalid block shape')
   if (input.widthInColumns !== undefined && (!Number.isInteger(input.widthInColumns) || input.widthInColumns < 1 || input.widthInColumns > 1000)) throw new Error('Block span must be 1..1000')
@@ -161,6 +162,13 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
   const find = (name: string) => {
     const entry = byId.get(name)
     if (!entry) throw new Error(`Block ${name} not found`)
+    return entry
+  }
+  // What a source line names: a spacer is written as `space`, with no name for a link, class, style or
+  // new id to use.
+  const named = (name: string, use: string) => {
+    const entry = find(name)
+    if (entry.node.type === 'space') throw new Error(`Block ${name} is a spacer, which Mermaid writes as \`space\` with no name, so it cannot ${use}`)
     return entry
   }
   const parent = (name?: string) => {
@@ -188,14 +196,14 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
         break
       }
       case 'update_block': {
-        const node = find(op.id).node
+        const node = (op.changes?.type !== undefined && op.changes.type !== 'space' ? named(op.id, 'become a named block') : find(op.id)).node
         const changes = checkedBlock({ ...node, ...op.changes })
         Object.assign(node, changes)
         break
       }
       case 'rename_block': {
         id(op.to)
-        const node = find(op.from).node
+        const node = named(op.from, 'be renamed').node
         if (op.to !== op.from && byId.has(op.to)) throw new Error('Block id already exists')
         node.id = op.to
         for (const edge of next.edges) {
@@ -226,8 +234,8 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
         break
       }
       case 'add_edge': {
-        find(op.from)
-        find(op.to)
+        named(op.from, 'start a link')
+        named(op.to, 'end a link')
         for (const marker of [op.arrowStart, op.arrowEnd]) if (marker !== undefined && !BLOCK_EDGE_MARKERS.includes(marker)) throw new Error(`Block edge marker ${JSON.stringify(marker)} is not one of ${BLOCK_EDGE_MARKERS.join(', ')}`)
         // Mermaid reads a leading `o` or `x` as a block of that name; only a labelled link's closing
         // half carries a circle or cross start that Mermaid reads.
@@ -254,10 +262,10 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
       }
       case 'set_node_class':
         if (op.className !== null && !/^\w+$/.test(op.className)) throw new Error('Invalid class name')
-        find(op.id).node.classes = op.className === null ? [] : [op.className]
+        named(op.id, 'take a class').node.classes = op.className === null ? [] : [op.className]
         break
       case 'set_node_style': {
-        const node = find(op.id).node
+        const node = named(op.id, 'take a style').node
         if (op.style === null) node.styles = []
         else {
           const parsed = parseMutableStyleProps(op.style)
