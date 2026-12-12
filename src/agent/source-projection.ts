@@ -20,7 +20,8 @@
 // that rewrite the fewest authored lines first (ties in a fixed order), and
 // a candidate is returned only when the shared parser reads it back as the
 // same diagram as the canonical result: the same facts and the same canonical
-// statements (whose incidental order may follow the authored order). When no
+// statements in the same order (an authored line's place is free only where
+// the reader gives the same model for it). When no
 // candidate does, a second pass traces statements written over several
 // physical lines as one authored line, and traces a statement the parser
 // merges from several declarations (a label given again, a class named by
@@ -128,20 +129,35 @@ function counts(lines: readonly string[]): Map<string, number> {
   return result
 }
 
-/** The same diagram: identical facts (which carry every ordered meaning) and
- * the same canonical statements, whose incidental order may differ. */
+/** The same diagram: identical facts and the same canonical statements in the
+ * same order. The facts do not carry every ordered meaning (a Block's sibling
+ * order is its grid position, a mindmap's child order its drawing order, a
+ * class or entity's declaration order its place in the layout), but the
+ * canonical writer writes the model in its order, so equal statements in
+ * order are an equal model. An authored line's place stays free wherever the
+ * reader gives the same model for it (an edge line among unrelated node
+ * declarations). Comments are not compared: the writer hoists them, a local
+ * edit keeps them where they were written. */
 export function sameProjectedDiagram(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts = describeMermaidFacts(expected), expectedLines = statements(expected)): boolean {
-  if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return false
+  return projectedReading(candidate, expected, expectedFacts, expectedLines) === 'same'
+}
+
+/** How a candidate reads against the edit: the same diagram, the same facts,
+ * statements and metadata in another statement order, or otherwise. */
+function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined): 'same' | 'reordered' | 'different' {
+  if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return 'different'
   const lines = statements(candidate)
-  if (!lines) return false
+  if (!lines) return 'different'
   const sorted = (values: readonly string[]) => [...values].sort()
-  if (!sameSourceMeaning(sorted(describeMermaidFacts(candidate)), sorted(expectedFacts))) return false
+  if (!sameSourceMeaning(sorted(describeMermaidFacts(candidate)), sorted(expectedFacts))) return 'different'
   // A segment kept verbatim and the same statements written canonically differ
   // only in spacing; the facts above still compare every label exactly.
-  const spelled = (values: readonly string[]) => sorted(values.map(line => line.replace(/\s+/g, '')).filter(Boolean))
-  if (!sameSourceMeaning(spelled(lines), spelled(expectedLines))) return false
+  const spelled = (values: readonly string[]) => values.filter(line => !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')).filter(Boolean)
+  const found = spelled(lines), wanted = spelled(expectedLines)
+  if (!sameSourceMeaning(sorted(found), sorted(wanted))) return 'different'
   const meta = (d: ParsedDiagram) => ({ frontmatter: d.meta.frontmatter, accessibility: d.meta.accessibility, init: d.meta.initDirectives.map(layer => layer.parsed) })
-  return sameSourceMeaning(meta(candidate), meta(expected))
+  if (!sameSourceMeaning(meta(candidate), meta(expected))) return 'different'
+  return sameSourceMeaning(found, wanted) ? 'same' : 'reordered'
 }
 
 interface Trace {
@@ -1637,9 +1653,19 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
       }
       tried.add(source)
       const parsed = parseRegisteredMermaid(source)
-      if (parsed.ok && sameProjectedDiagram(parsed.value, after, facts, c1)) {
+      const reading = parsed.ok ? projectedReading(parsed.value, after, facts, c1) : 'different'
+      if (parsed.ok && reading !== 'different') {
+        // A candidate whose statements read in another order may owe it to a
+        // statement left before an entity's first mention, which declares it
+        // there: the placement pass below writes that statement after it.
         const added = addedPremature(parsed.value)
-        if (!added.length) return { source, diagram: parsed.value }
+        if (!added.length && reading === 'same') return { source, diagram: parsed.value }
+        if (!added.length) {
+          const miss = misreading(parsed, c1, facts)
+          for (const name of miss.names) misread.add(name)
+          if (!closest || miss.size < closest.size) closest = miss
+          continue
+        }
         // It reads as the edit, but Mermaid ignores a statement it leaves
         // before the entity's first mention, or a Class classDef it leaves
         // before the line that gives a class its style class, or draws over
@@ -1728,10 +1754,18 @@ function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: strin
   const list = (values: readonly string[]) => `${quote(values[0]!)}${values.length > 1 ? ` and ${values.length - 1} more` : ''}`
   const foundFacts = describeMermaidFacts(parsed.value)
   if (!extra.length && !missing.length) {
-    // The facts carry every ordered meaning: name the first that differs.
+    // The same statements: name the first fact that differs, else the first
+    // statement read out of the edit's order.
     const gained = foundFacts.filter(fact => !facts.includes(fact)), lost = facts.filter(fact => !foundFacts.includes(fact))
-    const reason = gained.length && lost.length ? `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}` : 'the closest local change writes the edited statements, but they read with different order, metadata or facts'
-    return { size: 0, reason, names: [] }
+    const order = (values: readonly string[]) => values.slice(1).filter(line => line.trim() && !line.trim().startsWith('%%'))
+    const got = order(found), want = order(expected)
+    const at = want.findIndex((line, index) => spell(line) !== spell(got[index] ?? ''))
+    const reason = gained.length && lost.length ? `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}`
+      : at >= 0 ? `the closest local change writes the edited statements, but reads ${quote(got[at]!)} where the edit has ${quote(want[at]!)}, in another order`
+        : 'the closest local change writes the edited statements, but they read with different metadata or facts'
+    // The names first read out of the edit's order: a kept line may now
+    // declare one where it stands.
+    return { size: 0, reason, names: at >= 0 && !(gained.length && lost.length) ? [...got[at]!.match(WORDS) ?? [], ...want[at]!.match(WORDS) ?? []] : [] }
   }
   const sorted = (values: readonly string[]) => [...values].sort()
   const closest = sameSourceMeaning(sorted(foundFacts), sorted(facts)) ? 'the closest local change has the edit\'s facts but' : 'the closest local change'

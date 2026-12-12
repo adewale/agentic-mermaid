@@ -2,7 +2,9 @@
 // blank lines and uneven indentation. Independent of the projection code:
 //  - the source-preserving edit succeeds exactly when the canonical edit does;
 //  - each step reads back as the same diagram as the canonical edit of the
-//    same diagram (facts and canonical statements, compared as multisets);
+//    same diagram: the same facts, and `am format` of the two sources writes
+//    the same statements in the same order (comments aside), so an order the
+//    facts do not state (a Block's sibling order, its grid position) counts;
 //  - a step that reports `canonical` returns exactly the canonical source;
 //  - while every step is `local`, every interleaved comment and blank line
 //    survives, in order.
@@ -32,6 +34,7 @@ const FAMILIES: Family[] = [
   { family: 'state', header: 'stateDiagram-v2', statements: ['[*] --> Idle', 'Idle --> Run: start', 'state Run {', 'Fast --> Slow', '}', 'Run --> Done: stop', 'Idle: Waiting', 'Done --> [*]'], ids: ['Idle', 'Run', 'Fast', 'Slow', 'Done'] },
   { family: 'er', header: 'erDiagram', statements: ['CUSTOMER ||--o{ ORDER : places', 'CUSTOMER {', 'string name', 'string email PK', '}', 'ORDER {', 'int id', '}', 'ITEM["Line item"]'], ids: ['CUSTOMER', 'ORDER', 'ITEM'], quiet: [2, 3, 4, 6, 7] },
   { family: 'gantt', header: 'gantt', statements: ['title Plan', 'dateFormat YYYY-MM-DD', 'section Build', 'Design :des, 2024-01-01, 5d', 'Code :code, after des, 10d', 'section Ship', 'Release :milestone, rel, 2024-01-20, 0d'], ids: ['des', 'code', 'rel'] },
+  { family: 'block', header: 'block', statements: ['columns 3', 'A["Alpha"]', 'B:2', 'block:G', 'C', 'D', 'end', 'A --> B', 'style A fill:#f96'], ids: ['A', 'B', 'C', 'D', 'G'] },
 ]
 
 /** One authored line between statements: a comment, a blank line or nothing. */
@@ -88,7 +91,7 @@ function parse(source: string): ParsedDiagram {
 
 const model = (d: ParsedDiagram) => ({
   facts: describeMermaidFacts(d).sort(),
-  statements: serializeMermaid(d).split('\n').filter(line => line.trim() && !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')).sort(),
+  statements: serializeMermaid(d).split('\n').filter(line => line.trim() && !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')),
 })
 
 /** `kept` lines that are missing from `lines` as an ordered subsequence. */
@@ -127,6 +130,19 @@ const EXAMPLES: Array<[Case]> = [
   [['gantt', gantt(['gantt', 'title Plan', '', 'dateFormat YYYY-MM-DD', '', 'section Build', 'Design :des, 2024-01-01, 5d', '%% a', 'Code :code, after des, 10d', 'section Ship', '%% note', 'Release :milestone, rel, 2024-01-20, 0d', '%% a']), [{ kind: 'move_section', from: 1, to: 0 }]]],
   [['gantt', gantt(['gantt', '%% a', 'title Plan', 'dateFormat YYYY-MM-DD', '', 'section Build', 'Design :des, 2024-01-01, 5d', 'Code :code, after des, 10d', '%% a', 'section Ship', 'Release :milestone, rel, 2024-01-20, 0d', '%% note']), [{ kind: 'move_section', from: 0, to: 1 }, { kind: 'add_task', sectionIndex: 0, label: 'des', end: 'des' }]]],
   [['sequence', { source: 'sequenceDiagram\nparticipant A as Alice\nparticipant B as Bob\nA ->> B: hello\nalt ok\n%% note\nB -->> A: fine\n\nelse no\n%% note\nB -x A: fail\n%% note\nend\nNote over A,B: done\n%% note\n', comments: ['%% note', '', '%% note', '%% note', '%% note'] }, [{ kind: 'remove_fragment', index: 0 }]]],
+  // Edits whose local projection read back with the edit's facts and
+  // statements in another order, an order the facts do not state: a Block's
+  // sibling order is its grid position (moved or inserted at an index, or
+  // first declared by a line the edit rewrites, or by a composite header
+  // that carries an edge), a mindmap's child order its drawing order, and a
+  // Class or ER declaration order the order the layout places them in.
+  [['block', { source: 'block\n  A\n  B\n', comments: [] }, [{ kind: 'move_block', id: 'B', index: 0 }]]],
+  [['block', { source: 'block\n  A\n  B\n', comments: [] }, [{ kind: 'add_block', index: 0, block: { id: 'N' } }]]],
+  [['block', { source: 'block\n  A:3\n  B\n  block:A:3\n    g\n  end\n', comments: [] }, [{ kind: 'set_columns', columns: 2 }]]],
+  [['block', { source: 'block\n  block:g --> b\n    C\n  end\n  D\n', comments: [] }, [{ kind: 'move_block', id: 'g' }]]],
+  [['mindmap', { source: 'mindmap\n  root\n    Delivery\n      Launch\n    Research\n      Interviews\n', comments: [] }, [{ kind: 'move_node', id: 'Research', parent: 'root', index: 0 }]]],
+  [['class', { source: 'classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  class Dog {\n    +bark()\n  }\n  class Cat {\n    +meow()\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
+  [['er', { source: 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains\n  CUSTOMER {\n    string name\n  }\n', comments: [] }, [{ kind: 'remove_relation', index: 0 }]]],
 ]
 
 describe('source-preserving edits agree with canonical edits', () => {
