@@ -317,9 +317,15 @@ const REDECLARED: Record<Redeclared, string> = {
 // and drops a later one's width and children; ours keeps them.
 function sourceWarnings(source: string): LayoutWarning[] {
   const lines = source.split(/\r?\n/)
-  const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
+  // The header is the first line after any front matter that starts with the keyword.
+  let after = 0
+  if (/^\uFEFF?---\s*$/.test(lines[0] ?? '')) after = lines.findIndex((line, k) => k > 0 && /^---\s*$/.test(line)) + 1
+  const header = lines.findIndex((line, k) => k >= after && /^\s*block(?:-beta)?\b/.test(line))
   if (header < 0) return []
-  const body = lines.slice(header).join('\n')
+  // Read what the reader reads, the family lines without accessibility statements, and report each
+  // offset at the authored line it came from.
+  const scanned = scanAccessibilityDirectives(lines.slice(header))
+  const body = scanned.familyLines.join('\n')
   // Source neither reader accepts says nothing about how Mermaid reads it.
   let read: ReturnType<typeof readBlockDiagram>
   try {
@@ -329,7 +335,7 @@ function sourceWarnings(source: string): LayoutWarning[] {
   }
   const { types, texts, starts } = tokenize(body)
   const warnings: LayoutWarning[] = []
-  const lineAt = (offset: number) => header + 1 + (body.slice(0, offset).match(/\n/g)?.length ?? 0)
+  const lineAt = (offset: number) => header + 1 + (scanned.familyOrigins[body.slice(0, offset).match(/\n/g)?.length ?? 0] ?? 0)
   const lineOf = (k: number) => lineAt(starts[k]!)
   // One warning for each block on each line that redeclares it.
   const redeclared = new Map<string, { id: string; line: number | undefined; what: Set<Redeclared> }>()
@@ -381,6 +387,12 @@ function sourceWarnings(source: string): LayoutWarning[] {
     const type = types[k]!, marker = texts[k]!.trimStart().charAt(0)
     const opening = type === T.START_LINK || (type === T.LINK && types[k - 1] !== T.STR && types[k - 1] !== T.MD_STR)
     if (!opening || !(marker === 'o' || marker === 'x' || (marker === '<' && type === T.START_LINK))) continue
+    // Mermaid reads a labelled link's start marker from its closing half: a `<` there too is read.
+    if (marker === '<') {
+      let closing = k + 1
+      while (closing < types.length && types[closing] !== T.LINK) closing++
+      if (texts[closing]?.trimStart().charAt(0) === '<') continue
+    }
     const line = lineOf(k)
     warnings.push({
       code: 'UNSUPPORTED_SYNTAX',
