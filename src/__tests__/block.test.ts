@@ -206,7 +206,7 @@ describe('built-in block', () => {
   // declaration's children in source order, a later width, and a composite's children (with a later
   // label); verify names each declaration that added something. A composite left with no children
   // has no Mermaid spelling, so its diagram keeps no typed body and is written back as authored.
-  test.each<{ source: string; blocks?: string; redeclared?: number[] }>([
+  test.each<{ source: string; blocks?: string; redeclared?: number[]; empty?: number }>([
     { source: 'A --> h\nblock:h\nd\nend', blocks: 'A h(d)', redeclared: [3] },
     { source: 'A --> h\nh["H"]:2', blocks: 'A h"H":2', redeclared: [3] },
     { source: 'A:2\nA["L"]:3', blocks: 'A"L":3', redeclared: [3] },
@@ -220,10 +220,11 @@ describe('built-in block', () => {
     { source: 'g\nblock:g\nA\nend\nblock:g\nB\nend', blocks: 'g(A B)', redeclared: [3, 6] },
     { source: 'block:g\nB\nend\ng(("r"))', blocks: 'g"r"(B)', redeclared: [5] },
     { source: 'block:g\nB\nend\nA --> g(("r"))', blocks: 'g"r"(B) A', redeclared: [5] },
-    { source: 'A\nblock:g\nA\nend' },
-  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [] }) => {
+    { source: 'A\nblock:g\nA\nend', empty: 3 },
+  ])('a block declared more than once in `$source` keeps every declaration', ({ source, blocks, redeclared = [], empty }) => {
     const text = `block\n${source}\n`, warnings = verifyMermaid(text).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.filter(w => w.syntax === 'block_redeclared').map(w => w.line)).toEqual(redeclared)
+    expect(warnings.find(w => w.syntax === 'block_empty_composite')?.line).toBe(empty)
     const result = parse(text)
     if (!result.ok) throw Error(JSON.stringify(result.error))
     if (blocks === undefined) {
@@ -265,7 +266,7 @@ describe('built-in block', () => {
     { source: 'a b o', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', style: 'thick' }, refused: /Mermaid cannot write an unlabelled Block link that starts with arrow_circle/ },
     { source: 'a b\na x--> b', op: { kind: 'add_block', block: { id: 'x' } }, refused: /cannot start with `x`: this diagram has a block named `x`/ },
     { source: 'a b c\na o--> b', op: { kind: 'rename_block', from: 'c', to: 'o' }, refused: /cannot start with `o`: this diagram has a block named `o`/ },
-    { source: 'block:g\na\nend\nb', op: { kind: 'remove_block', id: 'a' }, refused: /Composite block g has no children; Mermaid cannot write an empty composite/ },
+    { source: 'block:g\na\nend\nb', op: { kind: 'remove_block', id: 'a' }, refused: /Composite block g has no children; Mermaid cannot write an empty composite\. Add the replacement child before removing the last one/ },
     { source: 'a b x', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_cross', label: 'l' }, written: 'a -- "l" x---> b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_circle', arrowEnd: 'arrow_cross', style: 'dotted', label: 'l' }, written: 'a -. "l" o-.-x b' },
     { source: 'a b', op: { kind: 'add_edge', from: 'a', to: 'b', arrowStart: 'arrow_point', style: 'thick', label: 'l' }, written: 'a == "l" <===> b' },
