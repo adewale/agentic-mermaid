@@ -824,6 +824,37 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect(left.filter(name => !written.includes(name)).sort()).toEqual(byRecency.slice(0, fit).sort())
   })
 
+  // The bundled fonts of an earlier render, and the sparse entries beside them.
+  const bundledEntry = async (tmp: string) => {
+    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
+    const root = join(tmp, `agentic-mermaid-font-cache-${process.getuid!()}`)
+    const [entry] = readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).map(name => join(root, name))
+    return { root, entry: entry!, files: filesUnder(entry!), bytes: filesUnder(entry!).reduce((sum, file) => sum + lstatSync(file.path).size, 0) }
+  }
+  const sparse = (path: string, bytes: number, used: number) => {
+    mkdirSync(dirname(path), { recursive: true })
+    const fd = openSync(path, 'w')
+    ftruncateSync(fd, bytes)
+    closeSync(fd)
+    utimesSync(dirname(path), new Date(used), new Date(used))
+  }
+
+  // A render's own sweep never removes an entry that render has chosen, even
+  // the least recently used one, when the entry it writes takes the cache
+  // over the hard limit.
+  test.skipIf(typeof process.getuid !== 'function')('a sweep spares the entries its own render has chosen', async () => {
+    const tmp = temp.dir('am-font-cache-tmp-')
+    const bundled = await bundledEntry(tmp)
+    const now = Date.now()
+    utimesSync(bundled.entry, new Date(now - 10 * 1000), new Date(now - 10 * 1000))
+    // The other entries, used more recently than anything this render
+    // touches, fill the cache exactly to the hard limit.
+    const others = 1024 * MIB - bundled.bytes
+    for (let i = 0; i * 16 * MIB < others; i++) sparse(join(bundled.root, `other-${i}`, 'font.ttc'), Math.min(16 * MIB, others - i * 16 * MIB), now + 10 * 60 * 1000)
+    await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('chosen.ttf')] } })
+    expect(filesUnder(bundled.entry)).toEqual(bundled.files)
+  })
+
   // Without a user id (Windows), ownership of a shared directory cannot be
   // checked and its entry names are predictable, so it is never used.
   test('a host without user ids never uses a shared cache directory', async () => {
