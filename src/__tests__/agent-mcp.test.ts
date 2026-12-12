@@ -84,6 +84,36 @@ describe('source-preserving edits across agent channels', () => {
     expect(direct.ok).toBe(true)
     expect(direct.value).toEqual(result)
   })
+  // Every channel verifies the text it returns, so a warning names the line
+  // it stands on there. A committed diagram's statement lines and source map
+  // are counted in its reading's canonical text, which leaves the wrapper and
+  // comments out: the typo below was reported three lines down.
+  test.each([
+    ['%% one\n%% two\nflowchart TD\n  Alpha[First] --> B\n  B --> D\n  D --> E\n  %% note\n  Alpah --> C\n  E --> F\n  F --> G\n  G --> H\n', { kind: 'set_label', target: 'B', label: 'Second' }],
+    ['---\ntitle: Release\n---\nishikawa\n  Late release\n  Process\n    Manual approvals\n', { kind: 'set_accessibility_title', title: 'Edited' }],
+  ] as const)('every channel reports the warnings of the text it returns: %j', async (source, op) => {
+    const file = join(temp.dir('published-warnings-'), 'diagram.mmd')
+    writeFileSync(file, source)
+    const mcp = async (mode: string) => JSON.parse(((await handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op], mode } } }))!.result as any).content[0].text)
+    const sandbox = await executeInSandbox(`return mermaid.mutate(mermaid.parseRegisteredMermaid(${JSON.stringify(source)}).value, ${JSON.stringify(op)});`)
+    const channels: Record<string, any> = {
+      library: applyOps({ source, ops: [op], mode: 'structured' }),
+      preserving: applyOps({ source, ops: [op], mode: 'source-preserving' }),
+      cli: JSON.parse(capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--canonical', '--json'])).out),
+      batch: (({ ok, data }) => ({ ok, ...data }))(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op, preserveSource: false })) as any),
+      mcp: await mcp('structured'),
+      codeMode: sandbox.value,
+    }
+    const seen = (warnings: ReadonlyArray<{ code: string; line?: number; message?: string }>) => warnings.map(({ code, line, message }) => ({ code, line, message }))
+    for (const [channel, result] of Object.entries(channels)) {
+      expect(result?.ok, channel).toBe(true)
+      const read = parseRegisteredMermaid(result.source)
+      if (!read.ok) throw new Error(channel)
+      const expected = seen(verifyMermaid(read.value).warnings)
+      expect(expected.length, channel).toBeGreaterThan(0)
+      expect(seen(result.verify.warnings), channel).toEqual(expected)
+    }
+  })
   test('CLI mutate --json and batch carry the MCP mutate envelope fields on failure and success', async () => {
     const source = 'flowchart TD\n  A --> B\n'
     const file = join(temp.dir('mutate-envelope-'), 'diagram.mmd')

@@ -5,7 +5,7 @@ import { GLOBAL_USAGE } from './help.ts'
 import { CliArgumentError, preflightCli, reportArgumentError, type PreparedCli } from './preflight.ts'
 export * from './args.ts'
 export { GLOBAL_USAGE, COMMAND_HELP } from './help.ts'
-import { applyMutationBatch } from '../agent/mutate.ts'
+import { applyMutationBatch, publishedEdit } from '../agent/mutate.ts'
 import { applyOps, type VerifySummary } from '../agent/apply.ts'
 import type { SourceEditPreservation } from '../agent/source-projection.ts'
 // ============================================================================
@@ -702,7 +702,7 @@ export function mutateSource(source: string, ops: AnyMutationOp[], preserveSourc
     const { opIndex, ...error } = batch.error
     return { ok: false, family, opIndex, error: { ...error, details: { index: opIndex, op: ops[opIndex] } } }
   }
-  const current = batch.value
+  const { source: written, diagram: current } = publishedEdit(batch.value)
   const { accepted, verification } = verifyMutationResult(current, r0.value)
   const verify = verifyView === 'summary' ? compactVerification(current, verification) : verification
   if (!accepted) {
@@ -713,7 +713,7 @@ export function mutateSource(source: string, ops: AnyMutationOp[], preserveSourc
       verify,
     }
   }
-  return { ok: true, family, source: serializeMermaid(current), verify }
+  return { ok: true, family, source: written, verify }
 }
 
 function cmdMutate(args: ParsedArgs, json: boolean): number {

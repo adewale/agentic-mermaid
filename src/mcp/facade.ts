@@ -7,6 +7,7 @@ import { ResolvedSceneError } from '../scene/resolved-error.ts'
 import type { Node as AcornNode } from 'acorn'
 import { parse as parseJavaScript } from 'acorn'
 import { verifyMutationResult } from '../agent/apply.ts'
+import { publishedEdit } from '../agent/mutate.ts'
 import * as mermaid from '../agent/core.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import type { DiagramKind } from '../agent/types.ts'
@@ -656,7 +657,11 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
       if (candidate && typeof candidate === 'object' && sourceResults.has(candidate)) candidate = (candidate as { diagram: unknown }).diagram
       if (isDiagramLike(candidate) && trusted.has(candidate as object)) {
         const d = candidate as unknown as Parameters<typeof mermaid.serializeMermaid>[0] & { kind: DiagramKind }
-        const { accepted, verification } = verifyMutationResult(d)
+        const exact = preservedSources.get(d)
+        // Verify the diagram the returned text reads as, so a warning names
+        // the line it stands on there.
+        const { source, diagram } = publishedEdit(d, exact?.source ?? mermaid.serializeMermaid(d))
+        const { accepted, verification } = verifyMutationResult(diagram)
         const summary = mermaid.verifySummary(verification)
         if (!accepted) {
           return {
@@ -669,8 +674,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
             },
           }
         }
-        const exact = preservedSources.get(d)
-        return { ok: true, family: d.kind, source: exact?.source ?? mermaid.serializeMermaid(d), ...(exact !== undefined ? { mode: 'source-preserving', ...(exact.preservation ? { preservation: exact.preservation } : {}) } : {}), verify: summary }
+        return { ok: true, family: d.kind, source, ...(exact !== undefined ? { mode: 'source-preserving', ...(exact.preservation ? { preservation: exact.preservation } : {}) } : {}), verify: summary }
       }
     } catch {
       // A returned value whose inspection trips a post-close proxy guard (e.g. a
