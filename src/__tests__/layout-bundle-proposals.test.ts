@@ -23,7 +23,7 @@ describe('bundle complete foreign ink admission', () => {
   const state = `stateDiagram-v2\n[*] --> Still\nStill --> [*]\nStill --> Moving\nMoving --> Still\nMoving --> Crash\nCrash --> [*]`
   for (const [name, source] of [['State0', `---\ntitle: Simple sample\n---\n${state}`], ['State1', state.replace('stateDiagram-v2', 'stateDiagram')], ['State16', state.replace('Still --> Moving', '%% comment\nStill --> Moving')]] as const) {
     test(`${name}: Still-to-end shaft and markers clear the whole Moving artwork`, () => {
-      const result = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+      const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
       const tags = scanSvgStartTags(result.svg).map(tag => ({ name: tag.name, ...Object.fromEntries(tag.attributes.map(a => [a.name, a.value])) })) as Array<Record<string, string>>
       const artwork = tags.find(tag => tag['data-id'] === 'node-shape:Moving')!
       const route = tags.find(tag => tag['data-from'] === 'Still' && tag['data-to'] === '_end')!
@@ -124,6 +124,35 @@ describe('bundle complete foreign ink admission', () => {
     const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle())
     expect(bundled.size).toBe(width === '1px' ? 2 : 0)
     if (width !== '1px') for (let i = 0; i < edges.length; i++) expect(edges[i]!.points).toBe(before[i]!)
+  })
+
+  // A bundle's trade is measured against the routes beside its members: far
+  // routes change neither the decision nor the work it charges.
+  test('a fan bundles with work independent of distant routes', () => {
+    const fan = (far: number) => {
+      const nodes: PositionedNode[] = [
+        { id: 'A', label: 'A', shape: 'rectangle', x: 40, y: 0, width: 40, height: 40 },
+        { id: 'B', label: 'B', shape: 'rectangle', x: 40, y: 100, width: 40, height: 40 },
+        { id: 'C', label: 'C', shape: 'rectangle', x: 140, y: 100, width: 40, height: 40 },
+        { id: 'E', label: 'E', shape: 'rectangle', x: -60, y: 50, width: 40, height: 20 },
+        { id: 'F', label: 'F', shape: 'rectangle', x: 200, y: 50, width: 40, height: 20 },
+      ]
+      const edges: PositionedEdge[] = ['B', 'C'].map(target => ({ source: 'A', target, points: [{ x: 80, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 120 }, { x: target === 'B' ? 80 : 140, y: 120 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true }))
+      // A foreign shaft across the fan, which the trade must measure.
+      edges.push({ source: 'E', target: 'F', points: [{ x: -20, y: 60 }, { x: 200, y: 60 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true })
+      for (let i = 0; i < far; i++) {
+        const x = 5000 + (i % 10) * 200, y = 5000 + Math.floor(i / 10) * 200
+        nodes.push({ id: `F${i}`, label: 'f', shape: 'rectangle', x, y, width: 40, height: 40 }, { id: `G${i}`, label: 'g', shape: 'rectangle', x: x + 100, y, width: 40, height: 40 })
+        edges.push({ source: `F${i}`, target: `G${i}`, points: [{ x: x + 40, y: y + 20 }, { x: x + 100, y: y + 20 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true })
+      }
+      let work = 0
+      const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle(), undefined, operations => { work += operations })
+      return { bundled: [...bundled].map(edge => `${edge.source}->${edge.target}`), routes: edges.slice(0, 3).map(edge => edge.points), work }
+    }
+    const near = fan(0)
+    expect(near.bundled).toEqual(['A->B', 'A->C'])
+    expect(near.work).toBeGreaterThan(0)
+    expect(fan(60)).toEqual(near)
   })
 
   test.each([false, true])('a fan keeps its separate routes when the trunk would cross a foreign shaft they avoid (foreign=%s)', foreign => {
@@ -380,7 +409,7 @@ describe('a trunk never costs contact or bends', () => {
   }
   /** Arrivals at one node whose arrowheads overlap: closer than an arrowhead's
    * height (5px at the default stroke) plus a stroke, without sharing a point.
-   * (pele-100's t20 seats eight native arrivals 6.7px apart: they do not
+   * (pele-100's t20 seats eight ELK arrivals 6.7px apart: they do not
    * overlap, though they are tighter than the 7px a planned slot keeps.) */
   const nearArrivals = (edges: readonly PositionedEdge[]): string[] => {
     const routes = visible(edges).filter(edge => edge.hasArrowEnd)

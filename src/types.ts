@@ -539,10 +539,6 @@ export interface GraphLayoutHints {
 }
 
 export interface GraphLayoutOptions {
-  /** Optional compatibility spelling for the sole graph-placement engine. */
-  backend?: 'elk'
-  /** No secondary graph-placement engine is used. */
-  fallback?: 'none'
   /** Bounded certified alternatives; omitted preserves existing geometry. */
   quality?: 'balanced'
   /** Flowchart-only target for selecting wrapping, never output stretching. */
@@ -554,11 +550,11 @@ export interface RenderOptions {
   fontMetrics?: 'estimate' | 'bundled-inter'
   /** Explicit deterministic Flowchart/State placement preferences; included in render receipts. */
   layoutHints?: GraphLayoutHints
-  /** Graph geometry producer; omitted preserves the existing ELK pipeline. */
+  /** ELK graph placement preferences; when present (even empty) receipts record the layout decision. */
   graphLayout?: GraphLayoutOptions
   /** Optional graph post-layout fan-in/fan-out trunks (Flowchart, State, Usecase, Agentflow). Default: true. False skips bundling; solver overlaps may remain. */
   mergeEdges?: boolean
-  /** Require complete native layout evidence, or report explicit limitations. */
+  /** Require complete built-in layout evidence, or report explicit limitations. */
   layoutSafety?: 'report' | 'strict'
   /** Background color → CSS variable --bg. Default: '#FFFFFF' */
   bg?: string

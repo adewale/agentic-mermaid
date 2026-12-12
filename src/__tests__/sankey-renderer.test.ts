@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
 import { getFamily } from '../agent/families.ts'
 import { positionResolvedFamily } from '../positioning.ts'
@@ -120,7 +121,7 @@ describe('sankey SVG renderer · config wiring', () => {
     // The suite preload enables Scene assertions. Ordinary production must
     // admit the same typed resources in a fresh process before any import.
     const ordinary = Bun.spawnSync({
-      cmd: [process.execPath, '-e', `import { renderMermaidSVG } from ${JSON.stringify(new URL('../index.ts', import.meta.url).pathname)}; process.stdout.write(renderMermaidSVG(${JSON.stringify(BASIC)}));`],
+      cmd: [process.execPath, join(import.meta.dir, 'children', 'sankey-renderer', 'render-without-scene-assertions.ts'), BASIC],
       env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' },
       stdout: 'pipe', stderr: 'pipe',
     })

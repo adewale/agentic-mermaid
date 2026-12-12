@@ -1,18 +1,20 @@
 import { resolveLabelContent } from '../shared/display-text.ts'
 import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { clipEdgeToShape } from '../shape-clipping.ts'
-import { LABEL_PILL_PADDING, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
+import { clipEdgeToShape, seatsInsideBox } from '../shape-clipping.ts'
+import { LABEL_PILL_PADDING, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { EPS, type LaneContext, setRoutePoints, opposite, routesCrossOrOverlap, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES } from './route-geometry.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measureLabelConflicts } from './label-conflicts.ts'
 import { ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { nodePaintBounds, paintedStrokeExtent } from '../scene/bounds.ts'
-import { shapeOutline } from '../shape-outline.ts'
-import { segmentThroughShape } from '../layout-rubric.ts'
+import { outermostInk, pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile, symbolPaintBox, endFront } from '../shape-outline.ts'
+import { shapeLabelCenter } from '../shape-label-room.ts'
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../styles.ts'
 import { labelPaintInputsStable, labelShafts } from './graph-paint-support.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 /** The route crosses the self-loop's arc or runs inside the region between
  * the arc and its node's face, which the loop owns. */
@@ -45,9 +47,10 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
   // pushed attachments beyond the usable side span; clipping then collapsed
   // dense loops onto identical boundary-running geometry.
   const selfLoopRank = new Map<string, number>()
-  const selfLoopLabelRects: Array<{ x: number; y: number; w: number; h: number }> = []
+  const selfLoopLabelRectangles: Rectangle[] = []
   const selfLoopLabelsBySide = new Map<string, Array<{ edge: PositionedEdge; rectIndex: number }>>()
-  const rectsOverlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y)
+  // The two boxes share an area: boxes that only touch, or a zero-width box, do not.
+  const overlapWithPositiveArea = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) > Math.max(a.x, b.x) && Math.min(a.bottom, b.bottom) > Math.max(a.y, b.y)
   const repairSelfLoopArc = (edge: PositionedEdge): PortSide | null => {
     // A subgraph's own self-loop keeps ELK's route unless that route runs
     // through a card (a member, say); it is then rebuilt around the frame,
@@ -56,16 +59,23 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     const frame = group && ctx.nodes.some(card => edge.points.some((point, index) => index > 0 && segmentThroughShape(edge.points[index - 1]!, point, card))) ? group : undefined
     const node: PositionedNode | undefined = nodeMap.get(edge.source) ?? (frame && { id: frame.id, label: '', shape: 'rectangle', x: frame.x, y: frame.y, width: frame.width, height: frame.height })
     if (!node) return null
+    // A fixed-size symbol paints only the middle of its box, its label beside
+    // it: the loop is built on the symbol's own box, on a side away from the
+    // label, so both ends land on the symbol and no marker sits by the text.
+    const symbol = frame ? undefined : symbolPaintBox(node)
+    const box = symbol ?? node
+    const labelSide = symbol ? symbolLabelSide(node, symbol) : undefined
 
-    const cx = node.x + node.width / 2
-    const cy = node.y + node.height / 2
+    const cx = box.x + box.width / 2
+    const cy = box.y + box.height / 2
     // Preferred side: where ELK parked the stub (its reserved space).
     const interior = edge.points.slice(1, -1)
-    const ref = interior.length > 0 ? { x: interior.reduce((s, p) => s + p.x, 0) / interior.length, y: interior.reduce((s, p) => s + p.y, 0) / interior.length } : (edge.points[0] ?? { x: node.x, y: cy })
-    const relX = (ref.x - cx) / Math.max(node.width / 2, 1)
-    const relY = (ref.y - cy) / Math.max(node.height / 2, 1)
+    const ref = interior.length > 0 ? { x: interior.reduce((s, p) => s + p.x, 0) / interior.length, y: interior.reduce((s, p) => s + p.y, 0) / interior.length } : (edge.points[0] ?? { x: box.x, y: cy })
+    const relX = (ref.x - cx) / Math.max(box.width / 2, 1)
+    const relY = (ref.y - cy) / Math.max(box.height / 2, 1)
     const preferred: PortSide = Math.abs(relX) >= Math.abs(relY) ? (relX < 0 ? 'W' : 'E') : relY < 0 ? 'N' : 'S'
     const sideOrder: PortSide[] = [preferred, opposite(preferred), ...(preferred === 'W' || preferred === 'E' ? (['N', 'S'] as const) : (['W', 'E'] as const))]
+      .filter(side => side !== labelSide)
 
     // Label pill measured once — it sits just OUTSIDE the loop's outer
     // segment (a pill wider than the loop is deep would otherwise cover the
@@ -80,7 +90,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       const crossCenter = vertical ? cx : cy
       const bandLo = crossCenter - d - 6
       const bandHi = crossCenter + d + 6
-      const sideCoord = side === 'W' ? node.x : side === 'E' ? node.x + node.width : side === 'N' ? node.y : node.y + node.height
+      const sideCoord = side === 'W' ? box.x : side === 'E' ? box.x + box.width : side === 'N' ? box.y : box.y + box.height
       const sign = side === 'W' || side === 'N' ? -1 : 1
       let max = 1000
       const consider = (lo: number, hi: number, nearEdge: number, inside: boolean): void => {
@@ -111,14 +121,14 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
         // Self-loop labels are allocated together with their loop geometry;
         // stale ELK positions must not collapse later loop depth.
         if (other === edge || other.source === other.target || !other.label) continue
-        const r = labelRect(other, style)
+        const r = labelRectangle(other, style)
         if (!r) continue
-        consider(vertical ? r.x : r.y, vertical ? r.x + r.w : r.y + r.h, vertical ? (sign < 0 ? r.y + r.h : r.y) : sign < 0 ? r.x + r.w : r.x, false)
+        consider(vertical ? r.x : r.y, vertical ? r.right : r.bottom, vertical ? (sign < 0 ? r.bottom : r.y) : sign < 0 ? r.right : r.x, false)
       }
       return max
     }
 
-    const crossSize = (side: PortSide): number => (side === 'N' || side === 'S' ? node.width : node.height)
+    const crossSize = (side: PortSide): number => (side === 'N' || side === 'S' ? box.width : box.height)
     const sideKey = (side: PortSide): string => `${node.id}:${side}`
     const sideRank = (side: PortSide): number => selfLoopRank.get(sideKey(side)) ?? 0
     const baseAttachment = (side: PortSide): number => Math.min(Math.max(crossSize(side) / 4, 6), 10, Math.max(crossSize(side) / 2 - 2, 3))
@@ -131,10 +141,10 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     }
     type LabelUpdate = { edge: PositionedEdge; position: Point; rectIndex?: number }
     const paintedLabel = (owner: PositionedEdge, position: Point) => {
-      const rect = labelRect({ ...owner, labelPosition: position }, style)
+      const rect = labelRectangle({ ...owner, labelPosition: position }, style)
       if (!rect) return null
       const halo = labelHaloExtension(owner, style.lineWidth ?? 1)
-      return labelHaloRect(rect, halo)
+      return labelHaloRectangle(rect, halo)
     }
     const labelPlanFor = (side: PortSide, depth: number, points: Point[], alternate?: Point): LabelUpdate[] | null => {
       if (!edge.label || !pill) return []
@@ -145,12 +155,12 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       const vertical = side === 'N' || side === 'S'
       const normalSign = side === 'W' || side === 'N' ? -1 : 1
       const tangentSign = side === 'W' || side === 'S' ? -1 : 1
-      const sideCoord = side === 'W' ? node.x : side === 'E' ? node.x + node.width : side === 'N' ? node.y : node.y + node.height
+      const sideCoord = side === 'W' ? box.x : side === 'E' ? box.x + box.width : side === 'N' ? box.y : box.y + box.height
       const outer = sideCoord + normalSign * (depth + pillMain(side) / 2 + 4)
       const crossPitch = (vertical ? pill.width : pill.height) + 2 * LABEL_PILL_PADDING + 2
       const rank = sideRank(side)
       let position = vertical ? { x: cx, y: outer } : { x: outer, y: cy }
-      const rectAt = (p: Point) => pillRect(p.x, p.y, pill)
+      const rectAt = (p: Point) => pillRectangle(p.x, p.y, pill)
       // Once a side gains a nested route, move its earlier centered pill to
       // one tangent and start the later pill on the other. Both remain close
       // to their outer segments, while the wider nested route can pass through
@@ -158,22 +168,22 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       const labelSideKey = sideKey(side)
       const previousOnSide = selfLoopLabelsBySide.get(labelSideKey) ?? []
       const updates: Array<{ edge: PositionedEdge; position: Point; rectIndex?: number }> = []
-      const proposedRects = selfLoopLabelRects.slice()
+      const proposedRectangles = selfLoopLabelRectangles.slice()
       if (rank > 0) {
         for (const previous of previousOnSide) {
           const old = previous.edge.labelPosition!
           const position = vertical ? { x: cx - tangentSign * crossPitch, y: old.y } : { x: old.x, y: cy - tangentSign * crossPitch }
           updates.push({ edge: previous.edge, position, rectIndex: previous.rectIndex })
-          proposedRects[previous.rectIndex] = labelRect({ ...previous.edge, labelPosition: position }, style)!
+          proposedRectangles[previous.rectIndex] = labelRectangle({ ...previous.edge, labelPosition: position }, style)!
         }
         position = vertical ? { x: cx + tangentSign * crossPitch * rank, y: outer } : { x: outer, y: cy + tangentSign * crossPitch * rank }
       }
-      if (proposedRects.some(r => rectsOverlap(rectAt(position), r))) {
+      if (proposedRectangles.some(r => overlapWithPositiveArea(rectAt(position), r))) {
         for (let attempt = 0; attempt < 8; attempt++) {
           const direction = attempt % 2 === 0 ? tangentSign : -tangentSign
           const offset = (1 + Math.floor(attempt / 2)) * crossPitch
           const candidate = vertical ? { x: cx + direction * offset, y: outer } : { x: outer, y: cy + direction * offset }
-          if (!proposedRects.some(r => rectsOverlap(rectAt(candidate), r))) {
+          if (!proposedRectangles.some(r => overlapWithPositiveArea(rectAt(candidate), r))) {
             position = candidate
             break
           }
@@ -186,29 +196,29 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       const bodyStyle = style as Partial<ResolvedRenderStyle>
       for (const update of updates) {
         const rect = paintedLabel(update.edge, update.position)
-        const ownRect = labelRect({ ...update.edge, labelPosition: update.position }, style)
-        if (!rect || !ownRect || !Object.values(rect).every(Number.isFinite)) return null
+        const ownRect = labelRectangle({ ...update.edge, labelPosition: update.position }, style)
+        if (!rect || !ownRect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null
         const ownPoints = update.edge === edge ? points : update.edge.points
         let distance = Infinity
         for (let i = 1; i < ownPoints.length; i++) {
           const a = ownPoints[i - 1]!, b = ownPoints[i]!
           if (a.x !== b.x && a.y !== b.y) return null
           distance = Math.min(distance,
-            Math.max(ownRect.x - Math.max(a.x, b.x), Math.min(a.x, b.x) - ownRect.x - ownRect.w, 0)
-            + Math.max(ownRect.y - Math.max(a.y, b.y), Math.min(a.y, b.y) - ownRect.y - ownRect.h, 0))
+            Math.max(ownRect.x - Math.max(a.x, b.x), Math.min(a.x, b.x) - ownRect.x - ownRect.width, 0)
+            + Math.max(ownRect.y - Math.max(a.y, b.y), Math.min(a.y, b.y) - ownRect.y - ownRect.height, 0))
         }
         // A wider later label may shift an earlier short label off its arc.
         // Every staged seat must retain the existing self-loop association.
-        if (!(distance <= ownRect.h / 2 + 4)) return null
+        if (!(distance <= ownRect.height / 2 + 4)) return null
         const meets = (x: number, y: number, w: number, h: number): boolean => {
           // Reject arithmetic/writer uncertainty; never shrink foreign paint.
-          const error = (Math.abs(x) + Math.abs(y) + Math.abs(w) + Math.abs(h) + Math.abs(rect.x) + Math.abs(rect.y) + rect.w + rect.h) * 1e-10 + 1e-9
-          return !Number.isFinite(error) || rectsOverlap(rect, { x: x - error, y: y - error, w: w + 2 * error, h: h + 2 * error })
+          const error = (Math.abs(x) + Math.abs(y) + Math.abs(w) + Math.abs(h) + Math.abs(rect.x) + Math.abs(rect.y) + rect.width + rect.height) * 1e-10 + 1e-9
+          return !Number.isFinite(error) || overlapWithPositiveArea(rect, rectangleFromSize(x - error, y - error, w + 2 * error, h + 2 * error))
         }
         for (const other of ctx.nodes) {
           const outline = shapeOutline(other, { fill: other.inlineStyle?.fill ?? bodyStyle.nodeFillColor ?? 'var(--_node-fill)', stroke: other.inlineStyle?.stroke ?? bodyStyle.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: other.inlineStyle?.['stroke-width'] ?? String(bodyStyle.nodeLineWidth ?? STROKE_WIDTHS.innerBox) }, bodyStyle.cornerRadius ?? 0)
           const bounds = nodePaintBounds({ kind: 'shape', id: other.id, role: 'node', geometry: outline.geometry, paint: outline.paint, ...(outline.childPaints ? { childPaints: outline.childPaints } : {}) })
-          if (!bounds || meets(bounds.x0, bounds.y0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)) return null
+          if (!bounds || meets(bounds.x, bounds.y, bounds.right - bounds.x, bounds.bottom - bounds.y)) return null
         }
         for (const group of groupMap.values()) {
           const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
@@ -220,12 +230,12 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
         for (const other of ctx.edges) {
           const staged = other === edge ? { ...other, points } : other
           const markers = routeMarkerPaintRegions(staged, style)
-          if (!markers || markers.some(marker => !marker.bounds || meets(marker.bounds.x0, marker.bounds.y0, marker.bounds.x1 - marker.bounds.x0, marker.bounds.y1 - marker.bounds.y0))) return null
+          if (!markers || markers.some(marker => !marker.bounds || meets(marker.bounds.x, marker.bounds.y, marker.bounds.right - marker.bounds.x, marker.bounds.bottom - marker.bounds.y))) return null
           if (other === update.edge || !other.label) continue
           const position = positions.get(other) ?? other.labelPosition
           if (!position) continue
           const peer = paintedLabel(other, position)
-          if (!peer || meets(peer.x, peer.y, peer.w, peer.h)) return null
+          if (!peer || meets(peer.x, peer.y, peer.width, peer.height)) return null
         }
       }
       return updates
@@ -238,7 +248,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     const captionFitDepth = (side: PortSide): number => {
       if (!pill) return Infinity
       const vertical = side === 'N' || side === 'S', sign = side === 'W' || side === 'N' ? -1 : 1
-      const sideCoord = side === 'W' ? node.x : side === 'E' ? node.x + node.width : side === 'N' ? node.y : node.y + node.height
+      const sideCoord = side === 'W' ? box.x : side === 'E' ? box.x + box.width : side === 'N' ? box.y : box.y + box.height
       let fit = Infinity
       for (const group of groupMap.values()) {
         if (group === frame || group.concurrencyRegion || !(cx > group.x && cx < group.x + group.width && cy > group.y && cy < group.y + group.height)) continue
@@ -247,7 +257,17 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       }
       return fit
     }
-    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
+    // An envelope's ink, or a bar's, can lie inside its box, where a seated
+    // end would put its marker over the shape's own fill or beside its label.
+    // A side whose ink meets the box takes the loop square. With no such side
+    // an envelope's loop is seated inside the box; a bar's loop stays on the
+    // box, since the bar's label sits beside it, in reach of the seat.
+    const boundary = shapeRoutingProfile(node).boundary
+    const inset = seatsInsideBox(boundary, node)
+    // Each end rests as near the ink as what it draws allows: a bare end on
+    // its own lane's ink, an arrowhead by its falling flanks.
+    const startFront = endFront(edge.hasArrowStart, edge.startMarker), finalFront = endFront(edge.hasArrowEnd, edge.endMarker)
+    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }, seatInside = true): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
       const fit = captionFitDepth(side)
       let depth = Math.max(Math.min(g.desired, g.clear), 8)
       if (fit < depth && fit >= Math.min(g.desired, 14)) depth = fit
@@ -256,37 +276,41 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
         switch (side) {
           case 'W':
             return [
-              { x: node.x, y: cy - d },
-              { x: node.x - depth, y: cy - d },
-              { x: node.x - depth, y: cy + d },
-              { x: node.x, y: cy + d },
+              { x: box.x, y: cy - d },
+              { x: box.x - depth, y: cy - d },
+              { x: box.x - depth, y: cy + d },
+              { x: box.x, y: cy + d },
             ]
           case 'E':
             return [
-              { x: node.x + node.width, y: cy - d },
-              { x: node.x + node.width + depth, y: cy - d },
-              { x: node.x + node.width + depth, y: cy + d },
-              { x: node.x + node.width, y: cy + d },
+              { x: box.x + box.width, y: cy - d },
+              { x: box.x + box.width + depth, y: cy - d },
+              { x: box.x + box.width + depth, y: cy + d },
+              { x: box.x + box.width, y: cy + d },
             ]
           case 'N':
             return [
-              { x: cx - d, y: node.y },
-              { x: cx - d, y: node.y - depth },
-              { x: cx + d, y: node.y - depth },
-              { x: cx + d, y: node.y },
+              { x: cx - d, y: box.y },
+              { x: cx - d, y: box.y - depth },
+              { x: cx + d, y: box.y - depth },
+              { x: cx + d, y: box.y },
             ]
           default:
             return [
-              { x: cx - d, y: node.y + node.height },
-              { x: cx - d, y: node.y + node.height + depth },
-              { x: cx + d, y: node.y + node.height + depth },
-              { x: cx + d, y: node.y + node.height },
+              { x: cx - d, y: box.y + box.height },
+              { x: cx - d, y: box.y + box.height + depth },
+              { x: cx + d, y: box.y + box.height + depth },
+              { x: cx + d, y: box.y + box.height },
             ]
         }
       })()
       // Clip both endpoints onto non-rectangular outlines before measuring
       // the actual marker pose. Failed seats leave all live routes unchanged.
-      const clipped = clipEdgeToShape(clipEdgeToShape(points, node, true), node, false)
+      const clipped = seatInside && inset && boundary.kind === 'rect' ? points : clipEdgeToShape(clipEdgeToShape(points, node, true, startFront), node, false, finalFront)
+      if (!seatInside && inset && [points[0]!, points.at(-1)!].some(end => {
+        const ink = pointOnRoutingBoundary(boundary, side, side === 'N' || side === 'S' ? end.x : end.y)
+        return !ink || Math.hypot(ink.x - end.x, ink.y - end.y) > 0.5
+      })) return null
       if ([...reserved].some(other => other !== edge && routesCrossOrOverlap(clipped, other.points))) return null
       // A sibling loop on this node not yet rebuilt still holds ELK's stub;
       // its stale marker cannot block the seat it is about to give up. When
@@ -302,10 +326,33 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     let clipped: Point[] | null = null
     let labelUpdates: LabelUpdate[] = []
     let depth = 0
-    const allocatedOrder = sideOrder
-      .map((side, preference) => ({ side, preference, rank: sideRank(side) }))
-      .sort((a, b) => a.rank - b.rank || a.preference - b.preference)
-      .map(entry => entry.side)
+    // On a symbol, how far in from its box face the ends would land: a side
+    // where the symbol reaches out (a hourglass's flat top, a bolt's widest
+    // flank) takes the loop before one whose ink lies deep inside (a bolt's
+    // spike, which cannot hold two ends near its tip). Half-pixel steps keep
+    // an equal side in the authored order. An open side of an open symbol (a
+    // brace's text side) holds its label; with no label there is nothing
+    // there, and a loop seated on it would float, so it comes last.
+    const seatDepth = (side: PortSide): number => {
+      const vertical = side === 'N' || side === 'S', d = baseAttachment(side) + sideRank(side) * 6
+      if (boundary.kind === 'envelope' && !(node.labelBlock && node.labelBlock.width > 0)) {
+        const ink = boundary.ink ?? [], positive = side === 'E' || side === 'S', centre = vertical ? cy : cx
+        return [-d, d].some(offset => outermostInk(ink, vertical ? 'y' : 'x', (vertical ? cx : cy) + offset, positive, centre) === null) ? 1e9 : 0
+      }
+      if (!symbol) return 0
+      const face = side === 'W' ? box.x : side === 'E' ? box.x + box.width : side === 'N' ? box.y : box.y + box.height
+      const deepest = Math.max(...[-d, d].map(offset => {
+        const seat = pointOnRoutingBoundary(boundary, side, (vertical ? cx : cy) + offset)
+        return seat ? Math.abs((vertical ? seat.y : seat.x) - face) : 1e9
+      }))
+      return Math.round(deepest * 2) / 2
+    }
+    const ordered = sideOrder
+      .map((side, preference) => ({ side, preference, rank: sideRank(side), depth: seatDepth(side) }))
+      .sort((a, b) => a.rank - b.rank || a.depth - b.depth || a.preference - b.preference)
+    const allocatedOrder = ordered.map(entry => entry.side)
+    // A side left last above is not a square seat either, however flush.
+    const floating = new Set(ordered.filter(entry => entry.depth >= 1e9).map(entry => entry.side))
     // Capacity and marker admission establish feasibility, not readability.
     // Rank the existing side proposals by the same visible crossings and pill
     // conflicts as final certification; keep allocation order on an exact tie.
@@ -357,17 +404,20 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
       return { pairs, introduced, owners }
     }
     let bestCrossings = Infinity, bestConflicts = Infinity, bestMasks: ReturnType<typeof masks>
-    for (const side of allocatedOrder) {
-      if (!sideHasSlot(side)) continue
+    for (const [pass, seatInside] of (inset ? [false, true] : [true]).entries()) for (const side of allocatedOrder) {
+      if (pass > 0 && chosen) break
+      if (!sideHasSlot(side) || !seatInside && floating.has(side)) continue
       const g = pickGeometry(side)
       if (g.clear < Math.min(g.desired, 14)) continue
-      const candidate = candidateFor(side, g)
+      const candidate = candidateFor(side, g, seatInside)
       if (!candidate) continue
       let crossings = 0, conflicts = 0, masked: ReturnType<typeof masks>
       if (compare) {
         if (edge.style !== 'invisible') for (const other of ctx.edges) {
           if (other !== edge && other.style !== 'invisible') crossings += countPointPairCrossings(candidate.points, other.points)
         }
+        // A square seat is preferred only while it costs no crossing.
+        if (!seatInside && crossings > 0) continue
         const previousNew = bestMasks?.introduced ?? Infinity
         if (crossings > bestCrossings && (!preferExisting || previousNew === 0)) continue
         if (preferExisting) masked = masks(candidate.labels, candidate.points)
@@ -434,10 +484,10 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     const previousOnSide = selfLoopLabelsBySide.get(labelSideKey) ?? []
     for (const update of labelUpdates) {
       update.edge.labelPosition = update.position
-      const rect = labelRect(update.edge, style)!
-      if (update.rectIndex !== undefined) selfLoopLabelRects[update.rectIndex] = rect
+      const rect = labelRectangle(update.edge, style)!
+      if (update.rectIndex !== undefined) selfLoopLabelRectangles[update.rectIndex] = rect
       else {
-        const rectIndex = selfLoopLabelRects.push(rect) - 1
+        const rectIndex = selfLoopLabelRectangles.push(rect) - 1
         previousOnSide.push({ edge: update.edge, rectIndex })
       }
     }
@@ -445,4 +495,13 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     return chosen
   }
   return repairSelfLoopArc
+}
+
+/** The side of a symbol its label was placed on, if it has one. */
+function symbolLabelSide(node: PositionedNode, symbol: { x: number; y: number; width: number; height: number }): PortSide | undefined {
+  if (!node.labelBlock || node.labelBlock.width <= 0) return undefined
+  const label = shapeLabelCenter(node, node.labelBlock)
+  if (label.x > symbol.x + symbol.width / 2 + EPS) return 'E'
+  if (label.y > symbol.y + symbol.height / 2 + EPS) return 'S'
+  return undefined
 }

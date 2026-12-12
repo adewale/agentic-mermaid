@@ -90,7 +90,7 @@ export interface SequenceActivationEvent {
 }
 
 export interface Message {
-  /** Identity and lexical fragment supplied by another native sequence language. */
+  /** Identity and lexical fragment supplied by another built-in sequence language. */
   id?: string
   parentId?: string
   /** Effective soft-wrap control; absent retains the renderer's default. */

@@ -60,7 +60,7 @@ import { pieFamilyLines } from '../pie/source-title.ts'
 import { safePieTerminalText } from './pie.ts'
 import { retainTerminalDocument, TerminalDocument } from './terminal-document.ts'
 import { certifyTerminalLayout } from './terminal-certification.ts'
-import { nativeTerminalArtifact } from './terminal-artifact.ts'
+import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
 
 // Re-export types for external use
@@ -252,13 +252,13 @@ export function executeTerminalRender(
       } catch (error) {
         const deferred = deferredDependency(error)
         if (deferred) throw deferred
-        // Optional pixel evidence must not become a native layout dependency.
+        // Optional pixel evidence must not become a terminal layout dependency.
         failed = true
       }
     }
     return projectedStyle = withTerminalConnectorScene(appearance, connectorScene, failed)
   }
-  // Preserve callback ordering. Native output otherwise needs only appearance;
+  // Preserve callback ordering. Direct terminal output otherwise needs only appearance;
   // full receipts evaluate the same
   // graphical evidence on first access and retain it for subsequent accesses.
   if (options.onProjectionDiagnostic) connectorStyle()
@@ -279,7 +279,7 @@ export function executeTerminalRender(
     },
   }
   const { artifact, legacyOutput } = withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => {
-    const artifact = nativeTerminalArtifact(family.renderAscii!, context, model)
+    const artifact = directTerminalArtifact(family.renderAscii!, context, model)
     return { artifact, legacyOutput: artifact ? undefined : family.renderAscii!(context) }
   })
   let drawing = artifact?.document
@@ -291,6 +291,7 @@ export function executeTerminalRender(
     titled.overlay(drawing, 0, titled.height)
     drawing = titled
   }
+  if (drawing && outputPolicy.useAscii) admitAsciiChrome(drawing)
   const drawingDiagnostics = drawing?.diagnostics ?? []
   for (const diagnostic of drawingDiagnostics) options.onProjectionDiagnostic?.(diagnostic)
   let completedStyle: ResolvedTerminalStyle | undefined
@@ -349,6 +350,17 @@ export function executeTerminalRender(
     )
   }
   return { rendered: resultOf(boundedOutput), model }
+}
+
+/** ASCII output is ASCII wherever the renderer chose the glyph: every stroke,
+ * marker and mark of the completed document, whichever family painted it.
+ * Text keeps what the author wrote; renderer-added words in text use ASCII
+ * by their own construction (terminalKeyword). */
+function admitAsciiChrome(drawing: TerminalDocument): void {
+  drawing.forEachCell((x, y, cell) => {
+    if (cell.kind === 'text' || cell.kind === 'surface' || /^[\x20-\x7e]*$/.test(cell.glyph)) return
+    throw new Error(`ASCII terminal output painted the non-ASCII ${cell.kind} glyph ${JSON.stringify(cell.glyph)} at column ${x}, row ${y}`)
+  })
 }
 
 /** Diagnostics observe authored controls without rewriting grammar input or

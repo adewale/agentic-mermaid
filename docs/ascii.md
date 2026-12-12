@@ -106,7 +106,7 @@ import { renderMermaidASCIIWithMeta } from 'agentic-mermaid/agent'
 const { ascii, regions, actions, warnings, routeParity } = renderMermaidASCIIWithMeta(source)
 ```
 
-For built-in native terminal output, `regions` comes from the drawing retained
+For built-in terminal output, `regions` comes from the drawing retained
 by that render. `canvasRow`, column bounds and `rowSpan` describe a primary text
 occurrence or an explicitly allocated container/route rectangle. That rectangle
 can include empty cells. Use `ownedCellSpans` for exact occupied cells, including

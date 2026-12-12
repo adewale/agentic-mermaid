@@ -194,7 +194,7 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     }
     // A label too small to paint still names its quantitative cell. Keep the
     // exact value independent of the author's cosmetic number formatting.
-    // The native SVG title supplies both the accessible name and tooltip.
+    // The SVG title element supplies both the accessible name and tooltip.
     const section = cell.node.value === undefined,
       accessible = !cell.label ? escapeAttr(`${cell.node.label}: ${cell.total}`) : undefined
     groups.set(

@@ -9,11 +9,11 @@
       "headers": [
         {
           "value": "flowchart",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "graph",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "flowchart-elk",
@@ -26,7 +26,7 @@
       "headers": [
         {
           "value": "swimlane-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -35,7 +35,7 @@
       "headers": [
         {
           "value": "sequenceDiagram",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -44,11 +44,11 @@
       "headers": [
         {
           "value": "classDiagram",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "classDiagram-v2",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -57,11 +57,11 @@
       "headers": [
         {
           "value": "stateDiagram",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "stateDiagram-v2",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -70,7 +70,7 @@
       "headers": [
         {
           "value": "erDiagram",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -79,7 +79,7 @@
       "headers": [
         {
           "value": "journey",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -88,7 +88,7 @@
       "headers": [
         {
           "value": "gantt",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -97,7 +97,7 @@
       "headers": [
         {
           "value": "pie",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -106,7 +106,7 @@
       "headers": [
         {
           "value": "quadrantChart",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -115,11 +115,11 @@
       "headers": [
         {
           "value": "requirementDiagram",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "requirement",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -128,7 +128,7 @@
       "headers": [
         {
           "value": "gitGraph",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -137,23 +137,23 @@
       "headers": [
         {
           "value": "C4Context",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "C4Container",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "C4Component",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "C4Dynamic",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "C4Deployment",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -162,7 +162,7 @@
       "headers": [
         {
           "value": "mindmap",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -171,7 +171,7 @@
       "headers": [
         {
           "value": "timeline",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -180,7 +180,7 @@
       "headers": [
         {
           "value": "zenuml",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -189,11 +189,11 @@
       "headers": [
         {
           "value": "sankey",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "sankey-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -202,11 +202,11 @@
       "headers": [
         {
           "value": "xychart",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "xychart-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -215,11 +215,11 @@
       "headers": [
         {
           "value": "block",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "block-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -228,11 +228,11 @@
       "headers": [
         {
           "value": "packet",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "packet-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -241,7 +241,7 @@
       "headers": [
         {
           "value": "kanban",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -250,11 +250,11 @@
       "headers": [
         {
           "value": "architecture",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "architecture-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -263,7 +263,7 @@
       "headers": [
         {
           "value": "radar-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -272,7 +272,7 @@
       "headers": [
         {
           "value": "eventmodeling",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -281,11 +281,11 @@
       "headers": [
         {
           "value": "treemap",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "treemap-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -294,7 +294,7 @@
       "headers": [
         {
           "value": "venn-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -303,11 +303,11 @@
       "headers": [
         {
           "value": "ishikawa",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "ishikawa-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -316,7 +316,7 @@
       "headers": [
         {
           "value": "wardley-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -325,7 +325,7 @@
       "headers": [
         {
           "value": "cynefin-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -334,7 +334,7 @@
       "headers": [
         {
           "value": "treeView-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -343,19 +343,19 @@
       "headers": [
         {
           "value": "railroad-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "railroad-ebnf-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "railroad-abnf-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         },
         {
           "value": "railroad-peg-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -364,7 +364,7 @@
       "headers": [
         {
           "value": "agentflow-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     },
@@ -373,7 +373,7 @@
       "headers": [
         {
           "value": "usecase-beta",
-          "agenticStatus": "native"
+          "agenticStatus": "builtin"
         }
       ]
     }

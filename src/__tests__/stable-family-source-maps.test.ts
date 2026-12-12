@@ -4,7 +4,7 @@ import type { SourceMap, SourceSpan, ValidDiagram } from '../agent/types.ts'
 
 function parsed(source: string): ValidDiagram {
   const result = parseRegisteredMermaid(source)
-  if (!result.ok || result.value.body.kind === 'opaque') throw new Error('Source-map fixture must have a native body')
+  if (!result.ok || result.value.body.kind === 'opaque') throw new Error('Source-map fixture must have a typed body')
   return result.value as ValidDiagram
 }
 function text(source: string, span: SourceSpan | undefined): string {
@@ -20,7 +20,7 @@ function keys(map: SourceMap['nodes']): string[] {
 }
 
 describe('stable-family authored declaration source maps', () => {
-  test('Kanban native label offsets retain metadata-looking text and leading payload newlines', () => {
+  test('Kanban typed label offsets retain metadata-looking text and leading payload newlines', () => {
     const source = 'kanban\ncol["A@{B\nC"]\n  task["\nA"]@{ assigned: "A" }', diagram = parsed(source)
     expect(span(source, diagram, 'labels', 'group:col')).toBe('A@{B\nC')
     expect(span(source, diagram, 'labels', 'node:task')).toBe('\nA')
@@ -108,7 +108,7 @@ describe('stable-family authored declaration source maps', () => {
     expect(text(source, fields?.get('key<br/>name')?.key)).toBe('"key&#10;name"')
     expect(text(source, fields?.get('alias')?.value)).toBe('*person')
   })
-  test('Kanban XML-created grammar lines retain native spans and authored comments through edits', () => {
+  test('Kanban XML-created grammar lines retain typed spans and authored comments through edits', () => {
     const source = 'kanban\r\n%%{init: {}}%%%%{init: {}}%%Todo&#10;  card["A&#10;B"]@{ assigned: Iris } %% Keep &amp; text'
     const diagram = parsed(source)
     if (diagram.body.kind !== 'kanban') throw new Error('Expected Kanban body')
@@ -130,7 +130,7 @@ describe('stable-family authored declaration source maps', () => {
     ['kanban\n%%{init: {}}%%Todo\n  card[Work]', 'Todo', 1],
     ['kanban\rTodo\r  card[Work]', 'Todo', 1],
     ['kanban\nR&amp;D[Name]\n  card[Work]', 'R&D', 9],
-  ] as const)('Kanban native provenance retains canonical locations after %j preparation', (source, id, col) => {
+  ] as const)('Kanban typed provenance retains canonical locations after %j preparation', (source, id, col) => {
     const diagram = parsed(source)
     expect(diagram.source.groups.get(id)).toEqual({ line: 2, col: 1 })
     expect(diagram.source.labels.get(`group:${id}`)).toEqual({ line: 2, col })

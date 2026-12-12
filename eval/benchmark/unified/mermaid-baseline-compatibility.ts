@@ -84,7 +84,7 @@ function resolveTarget(root: string, adapter: ParserTarget['adapter'], node: str
   assertBenchmarkToolVersion(pkg.name, pkg.version, join(actualRoot, 'package.json'))
   assertBenchmarkToolVersion(project, pkg.version, join(actualRoot, 'package.json'))
   const specifier = adapter === 'agentic' ? 'agentic-mermaid/agent/core' : expected
-  const entry = fileURLToPath(execFileSync(node, ['--experimental-import-meta-resolve', '--input-type=module', '-e', 'process.stdout.write(import.meta.resolve(process.argv[1], process.argv[2]))', specifier, pathToFileURL(join(actualRoot, 'package.json')).href], { encoding: 'utf8', timeout: 10_000 }).trim())
+  const entry = fileURLToPath(execFileSync(node, ['--experimental-import-meta-resolve', fileURLToPath(new URL('resolve-from-package.mjs', import.meta.url)), specifier, pathToFileURL(join(actualRoot, 'package.json')).href], { encoding: 'utf8', timeout: 10_000 }).trim())
   return {
     project,
     adapter,
@@ -327,7 +327,7 @@ export async function runMermaidBaselineCompatibility(options: MermaidBaselineCo
           startedAt: begin,
           finishedAt: new Date().toISOString(),
           observations: rows,
-          gaps: [workflowScope, resourceScope, 'Different public return scopes: Agentic typed/source model, Pele native parser model, Mermaid validation/type result. This is not full-AST throughput or a calibrated speedup.'],
+          gaps: [workflowScope, resourceScope, 'Different public return scopes: Agentic typed/source model, Pele parser model, Mermaid validation/type result. This is not full-AST throughput or a calibrated speedup.'],
         }
       },
     })
@@ -374,14 +374,14 @@ export async function runMermaidBaselineCompatibility(options: MermaidBaselineCo
   gaps.push(
     'No A/A control or randomized paired experiment: startup medians/p95 are descriptive. Preserve all rejected, unsupported and unavailable cases; do not rank positive-only survivors as complete-library performance.',
     'Three independently authored invalid sources are already members of the portable cohort; they are not extra independent cases when also listed as negative controls.',
-    'Agentic deliberately reads generously. A native-parse acceptance divergence on a strict negative is not automatically a product parser bug; verify warnings are a separate unmeasured public path in this lane.',
+    'Agentic deliberately reads generously. An Agentic-parse acceptance divergence on a strict negative is not automatically a product parser bug; verify warnings are a separate unmeasured public path in this lane.',
   )
   if (original.status !== 'reused') gaps.push(original.reason!)
   write(join(out, 'parser-baseline.json'), {
     schemaVersion: 1,
     protocol,
     pin,
-    scope: 'Public syntax-admission workflow, kept separate from browser SVG rendering, native-model fidelity and original assertion compatibility.',
+    scope: 'Public syntax-admission workflow, kept separate from browser SVG rendering, parser-model fidelity and original assertion compatibility.',
     settings,
     targets: targetReports,
     unavailableTargets,

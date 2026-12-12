@@ -20,7 +20,13 @@ function routePoints(tag: Tag): Point[] {
 
 /** Independent SVG placement math. It reads final public markup, never the
  * production clipper, marker bounds or Scene terminal projection. */
-function visibleContact(svg: Tag[], route: Tag, end: 'start' | 'end', contact: Point): Point {
+function visibleContact(svg: Tag[], authored: Tag, end: 'start' | 'end', contact: Point): Point {
+  // A sketch look draws a route's markers from an invisible copy of the route
+  // painted after its strokes. Read the element that draws the marker.
+  const geometry = (tag: Tag) => ['points', 'd', 'x1', 'y1', 'x2', 'y2', 'transform'].map(name => tag.attrs[name]).join('|')
+  const route = authored.attrs[`marker-${end}`] !== undefined
+    ? authored
+    : svg.find(tag => tag.attrs[`marker-${end}`] !== undefined && tag.name === authored.name && geometry(tag) === geometry(authored))!
   const resource = route.attrs[`marker-${end}`]?.match(/^url\(#(.+)\)$/)?.[1]
   const marker = svg.find(tag => tag.name === 'marker' && tag.attrs.id === resource)!.attrs
   const points = routePoints(route), start = end === 'start'
@@ -129,7 +135,7 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
   }
 
   for (const width of [1.5, 3]) {
-    test(`Architecture native-size red ink reaches both card faces at ${width}px`, () => {
+    test(`Architecture full-scale red ink reaches both card faces at ${width}px`, () => {
       const svg = renderMermaidSVG(source('R', 'L'), options(width, false))
       const route = tags(svg).find(tag => tag.attrs.class === 'architecture-edge')!, points = routePoints(route)
       for (const [end, anchor] of [['start', points[0]!], ['end', points.at(-1)!]] as const) {
@@ -166,9 +172,9 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
     expect(Math.hypot(Number(a!.cx) - Number(b!.cx), Number(a!.cy) - Number(b!.cy)) - Number(a!.r) - Number(b!.r)).toBeGreaterThanOrEqual(36)
   })
 
-  for (const graphLayout of [undefined, { backend: 'elk' }, { backend: 'elk', fallback: 'none' }, { backend: 'elk', fallback: 'none' }] as const) {
+  for (const graphLayout of [undefined, {}] as const) {
     for (const [from, to] of [['R', 'L'], ['L', 'R'], ['T', 'B'], ['B', 'T']]) {
-      test(`large Architecture ring binds shaft and visible marker contacts to actual paint: ${graphLayout?.backend ?? 'default'}/${graphLayout?.fallback ?? 'none'}/${from}`, () => {
+      test(`large Architecture ring binds shaft and visible marker contacts to actual paint: ${graphLayout ? 'explicit' : 'default'}/${from}`, () => {
         const source = `architecture-beta\njunction j\nservice b(server)[B]\nj:${from}<-->${to}:b`
         const result = renderMermaidSVGWithReceipt(source, { ...options(3, false), ...(graphLayout ? { graphLayout } : {}), architecture: { visual: { junctionOuterRadius: 40 } } })
         for (const contact of architectureContacts(result.svg, 'junction-ring:j', 'service-card:b')) {
@@ -181,7 +187,7 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
           expect(marker.attrs.overflow).not.toBe('visible')
           expect([0, Number(marker.attrs.markerWidth)]).toContain(Number(marker.attrs.refX))
         }
-        expect(result.receipt.layoutCertification?.scope).toBe('native-scene')
+        expect(result.receipt.layoutCertification?.scope).toBe('builtin-scene')
         expect(result.receipt.layoutCertification?.status).toBe('passed')
       })
     }

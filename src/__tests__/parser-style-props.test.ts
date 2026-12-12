@@ -174,7 +174,7 @@ describe('Flowchart CSS validity and Mermaid inline-style spellability', () => {
     }
   })
 
-  test.each(['style A', 'classDef hot', 'linkStyle 0'])('%s preserves unspellable native functions and portable neighboring declarations', async directive => {
+  test.each(['style A', 'classDef hot', 'linkStyle 0'])('%s preserves unspellable CSS functions and portable neighboring declarations', async directive => {
     const paint = directive.startsWith('linkStyle') ? 'stroke' : 'fill'
     const prefix = 'flowchart TD\nA --> B\n'
     for (const value of ['hsl(0 0% 0% / 0)', 'rgb(1,2,3)', 'var(--brand)']) {

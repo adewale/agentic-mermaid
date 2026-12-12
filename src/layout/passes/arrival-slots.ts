@@ -6,6 +6,8 @@
 // slots the terminal assignment plans along the face; the producer only
 // picks, among the planned orders, the one its moved routes cross least.
 // Ends crossing the outline along perpendicular runs plan on different faces.
+// On a curved face, marked ends plan inside the band where they meet the
+// outline within the arrival angle (curved-face-band).
 // Nothing repairs a misleading merge later: the rubric's indistinct-occurrence
 // check fails certification instead.
 
@@ -21,6 +23,7 @@ import { measureLabelConflicts } from '../label-conflicts.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { routeClearOfNodes } from './shared.ts'
+import { curvedFaceBand } from '../curved-face-band.ts'
 
 const FACE_MARGIN = 5
 const EPS = 0.5
@@ -73,7 +76,13 @@ function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly 
 function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: PositionedNode, edges: readonly PositionedEdge[], terminals: TerminalAssignment, end: TerminalEnd): void {
   const at = terminalPoint(group[0]!, end)
   const lo = node[along] + FACE_MARGIN, hi = node[along] + (along === 'x' ? node.width : node.height) - FACE_MARGIN
-  const plans = terminals.terminalSlots(group, { port: at[along], reach: Math.min(at[along] - lo, hi - at[along]), approach: edge => terminalPoint(edge, end === 'end' ? 'start' : 'end')[along] }, end)
+  const face = (reach: number) => terminals.terminalSlots(group, { port: at[along], reach, approach: edge => terminalPoint(edge, end === 'end' ? 'start' : 'end')[along] }, end)
+  // Marked ends on a curved face take slots inside its band, where they meet
+  // the outline within the arrival angle. A plan the band cannot hold at the
+  // least pitch spreads over the whole face, as on a straight one.
+  const band = group.some(edge => marked(edge, end)) ? markedBand(node, along, at) : undefined
+  const banded = band ? face(Math.min(at[along] - band[0], band[1] - at[along], at[along] - lo, hi - at[along])) : []
+  const plans = banded.length ? banded : face(Math.min(at[along] - lo, hi - at[along]))
   if (plans.length < 2 && plans[0]?.every(slot => slot.offset === 0)) return
   const involved = new Set(group.map(edge => edges.indexOf(edge)))
   const saved = group.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
@@ -135,7 +144,8 @@ export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: Positi
     if (Math.abs(jog) < EPS || Math.abs(jog) >= ARRIVAL_SLOT_PITCH || (p3[main] - p0[main]) * axis.sign <= 0) continue
     const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
     if (!source || !target) continue
-    const lo = target[along] + FACE_MARGIN, hi = target[along] + (along === 'x' ? target.width : target.height) - FACE_MARGIN
+    const band = edge.hasArrowEnd ? markedBand(target, along, p3) : undefined
+    const lo = Math.max(target[along] + FACE_MARGIN, band?.[0] ?? -Infinity), hi = Math.min(target[along] + (along === 'x' ? target.width : target.height) - FACE_MARGIN, band?.[1] ?? Infinity)
     if (lane < lo || lane > hi) continue
     // The face's other ends: arrivals and departures on the same face line.
     const face = edges.flatMap(other => other === edge || other.style === 'invisible' || other.points.length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
@@ -232,6 +242,15 @@ export function joinTerminal(edge: PositionedEdge, node: PositionedNode, at: Poi
   edge.points = saved.points
   edge.labelPosition = saved.labelPosition
   return false
+}
+
+const marked = (edge: PositionedEdge, end: TerminalEnd): boolean => end === 'end' ? !!edge.hasArrowEnd : !!edge.hasArrowStart
+
+/** The band of `node`'s curved face through `at` (curvedFaceBand) that
+ * slots running `along` it keep to, or undefined on a straight face. */
+function markedBand(node: PositionedNode, along: 'x' | 'y', at: Point): readonly [number, number] | undefined {
+  const side = along === 'y' ? (at.x < node.x + node.width / 2 ? 'W' : 'E') : (at.y < node.y + node.height / 2 ? 'N' : 'S')
+  return curvedFaceBand(node, side)
 }
 
 /** The axis of the face a route's `end` terminal run crosses: `x` along a

@@ -1,4 +1,5 @@
 import type { AsciiContext } from '../agent/families.ts'
+import { terminalLabelPunctuation } from '../shared/label-punctuation.ts'
 import { projectUsecaseGraph } from '../usecase/graph.ts'
 import { parseUsecaseDiagram } from '../usecase/parser.ts'
 import { flipCanvasVertically } from './canvas.ts'
@@ -9,7 +10,7 @@ import { terminalArtifact } from './terminal-artifact.ts'
 
 export function renderUsecaseTerminal(ctx: AsciiContext) {
   const body = parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody),
-    model = projectUsecaseGraph(body, true)
+    model = projectUsecaseGraph(body, terminalLabelPunctuation(ctx.config.useAscii))
   const graph = convertToAsciiGraph(model, { ...ctx.config, title: body.title ?? ctx.config.title,
     graphDirection: body.direction === 'LR' || body.direction === 'RL' ? 'LR' : 'TD', reverseDirection: body.direction === 'RL',
   }, 'cluster')

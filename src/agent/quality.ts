@@ -28,15 +28,17 @@ import { renderedPaintCertification } from '../scene/paint-certification.ts'
 //   - aspectRatio: canvas width/height. Used as a sanity check, not a gate.
 // ============================================================================
 
-import type { RenderedLayout, RenderedLayoutNode, RenderedLayoutEdge } from './types.ts'
+import type { RenderedLabelBounds, RenderedLayout, RenderedLayoutNode, RenderedLayoutEdge } from './types.ts'
 import { luminanceContrastRatio, srgbRelativeLuminance, tryParseCssColor } from '../shared/color-math.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { countPolylineCrossings, measureRouteContacts, type RouteContacts } from '../shared/edge-crossings.ts'
 import { measureRenderedLabelConflicts, type LabelConflictCounts } from '../layout/label-conflicts.ts'
-import { countOpposingRouteOverlaps, countParallelRouteOverlaps, routeClearanceFindings } from '../layout-rubric.ts'
+import { countOpposingRouteOverlaps, countParallelRouteOverlaps } from '../layout-rubric.ts'
+import { routeClearanceFindings } from '../route-clearance.ts'
 
 export interface QualityMetrics {
-  /** Evidence from the actual native paint projection, when this layout retains it. */
+  /** Evidence from the actual built-in paint projection, when this layout retains it. */
   paintCertification?: import('../scene/paint-certification.ts').PaintLayoutCertification
   edgeCrossings: number
   labelLegibility: number  // 0..1 — fraction of labels that fit
@@ -161,7 +163,7 @@ export const BOUND_PROVENANCE: Record<
 > = {
   paintCertification: {
     basis: 'derived', severity: 'primary',
-    note: 'Final native paint evidence reports visibility and bounded inspection separately from label fit.',
+    note: 'Final built-in paint evidence reports visibility and bounded inspection separately from label fit.',
   },
   edgeCrossings: {
     basis: 'evidence', severity: 'primary',
@@ -358,10 +360,10 @@ export function checkQuality(
 
 // ---- spacing / density / contrast ----------------------------------------
 
-interface SpacingItem { node: RenderedLayoutNode; box: Rect }
-interface SpacingTree { box: Rect; items?: SpacingItem[]; left?: SpacingTree; right?: SpacingTree }
+interface SpacingItem { node: RenderedLayoutNode; box: Rectangle }
+interface SpacingTree { box: Rectangle; items?: SpacingItem[]; left?: SpacingTree; right?: SpacingTree }
 
-function unionBoxes(items: readonly SpacingItem[]): Rect {
+function unionBoxes(items: readonly SpacingItem[]): Rectangle {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -369,18 +371,18 @@ function unionBoxes(items: readonly SpacingItem[]): Rect {
   for (const item of items) {
     minX = Math.min(minX, item.box.x)
     minY = Math.min(minY, item.box.y)
-    maxX = Math.max(maxX, item.box.x + item.box.w)
-    maxY = Math.max(maxY, item.box.y + item.box.h)
+    maxX = Math.max(maxX, item.box.right)
+    maxY = Math.max(maxY, item.box.bottom)
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
+  return rectangleFromSize(minX, minY, maxX - minX, maxY - minY)
 }
 
 function buildSpacingTree(items: SpacingItem[]): SpacingTree {
   const box = unionBoxes(items)
   if (items.length <= 8) return { box, items }
-  const axis = box.w >= box.h ? 'x' : 'y'
+  const axis = box.width >= box.height ? 'x' : 'y'
   const sorted = [...items].sort((a, b) =>
-    (axis === 'x' ? a.box.x + a.box.w / 2 - b.box.x - b.box.w / 2 : a.box.y + a.box.h / 2 - b.box.y - b.box.h / 2)
+    (axis === 'x' ? a.box.x + a.box.width / 2 - b.box.x - b.box.width / 2 : a.box.y + a.box.height / 2 - b.box.y - b.box.height / 2)
     || compareCodePointStrings(a.node.id, b.node.id))
   const middle = Math.floor(sorted.length / 2)
   return { box, left: buildSpacingTree(sorted.slice(0, middle)), right: buildSpacingTree(sorted.slice(middle)) }
@@ -411,7 +413,7 @@ function spacingComparable(kind: RenderedLayout['kind'], a: RenderedLayoutNode, 
     // A bar and line at the same data coordinate deliberately occupy the same
     // plot space. Grouped bars deliberately touch within a category, and two
     // line series may coincide at that category. Keep within-series and
-    // cross-category clearance measurable while excluding those chart-native
+    // cross-category clearance measurable while excluding those chart-specific
     // arrangements from generic box-spacing penalties.
     if (left.type !== right.type) return left.point !== right.point
     return left.series === right.series || left.point !== right.point
@@ -438,7 +440,7 @@ function nearestAcross(a: SpacingTree, b: SpacingTree, kind: RenderedLayout['kin
     }
     return current
   }
-  const splitA = !b.items && a.items ? false : !a.items && (b.items || a.box.w * a.box.h >= b.box.w * b.box.h)
+  const splitA = !b.items && a.items ? false : !a.items && (b.items || a.box.width * a.box.height >= b.box.width * b.box.height)
   if (splitA) {
     current = nearestAcross(a.left!, b, kind, current)
     return nearestAcross(a.right!, b, kind, current)
@@ -545,7 +547,7 @@ function countEdgeCrossings(edges: RenderedLayoutEdge[]): number {
 function measureLabelLegibility(layout: RenderedLayout): number {
   const canvas = { x: 0, y: 0, w: layout.bounds.w, h: layout.bounds.h }
   const labels = [
-    ...layout.nodes.map(node => ({ text: node.label, bounds: node.labelBounds, container: node.labelContainer ?? nodeBox(node), visibility: node.labelVisibility })),
+    ...layout.nodes.map(node => ({ text: node.label, bounds: node.labelBounds, container: node.labelContainer ?? { x: node.x, y: node.y, w: node.w, h: node.h }, visibility: node.labelVisibility })),
     ...(layout.labels ?? []).map(label => ({ ...label, container: label.container ?? canvas })),
   ]
   const measured = labels.filter(label => label.text && label.visibility !== 'hidden' && label.visibility !== 'semantic' && label.bounds)
@@ -572,26 +574,25 @@ function measureWhitespaceBalance(layout: RenderedLayout): number {
 
 // ---- edge-label proximity ------------------------------------------------
 
-interface Rect { x: number; y: number; w: number; h: number }
 type Point = [number, number]
 
-function nodeBox(n: RenderedLayoutNode): Rect {
-  return { x: n.x, y: n.y, w: n.w, h: n.h }
+function nodeBox(n: RenderedLayoutNode): Rectangle {
+  return rectangleFromSize(n.x, n.y, n.w, n.h)
 }
 
-function rectDistance(a: Rect, b: Rect): number {
-  const dx = Math.max(0, Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)))
-  const dy = Math.max(0, Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h)))
+function rectDistance(a: Rectangle, b: Rectangle): number {
+  const dx = Math.max(0, Math.max(a.x - b.right, b.x - a.right))
+  const dy = Math.max(0, Math.max(a.y - b.bottom, b.y - a.bottom))
   return Math.hypot(dx, dy)
 }
 
-function pointInRect(p: Point, r: Rect): boolean {
-  return p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h
+function pointInRect(p: Point, r: Rectangle): boolean {
+  return p[0] >= r.x && p[0] <= r.right && p[1] >= r.y && p[1] <= r.bottom
 }
 
-function pointToRectDistance(p: Point, r: Rect): number {
-  const dx = Math.max(0, Math.max(r.x - p[0], p[0] - (r.x + r.w)))
-  const dy = Math.max(0, Math.max(r.y - p[1], p[1] - (r.y + r.h)))
+function pointToRectDistance(p: Point, r: Rectangle): number {
+  const dx = Math.max(0, Math.max(r.x - p[0], p[0] - r.right))
+  const dy = Math.max(0, Math.max(r.y - p[1], p[1] - r.bottom))
   return Math.hypot(dx, dy)
 }
 
@@ -625,27 +626,27 @@ function segmentsIntersectInclusive(a: Point, b: Point, c: Point, d: Point): boo
   return (o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0)
 }
 
-function segmentIntersectsRect(a: Point, b: Point, r: Rect): boolean {
+function segmentIntersectsRect(a: Point, b: Point, r: Rectangle): boolean {
   if (pointInRect(a, r) || pointInRect(b, r)) return true
 
   const topLeft: Point = [r.x, r.y]
-  const topRight: Point = [r.x + r.w, r.y]
-  const bottomRight: Point = [r.x + r.w, r.y + r.h]
-  const bottomLeft: Point = [r.x, r.y + r.h]
+  const topRight: Point = [r.right, r.y]
+  const bottomRight: Point = [r.right, r.bottom]
+  const bottomLeft: Point = [r.x, r.bottom]
   return segmentsIntersectInclusive(a, b, topLeft, topRight) ||
     segmentsIntersectInclusive(a, b, topRight, bottomRight) ||
     segmentsIntersectInclusive(a, b, bottomRight, bottomLeft) ||
     segmentsIntersectInclusive(a, b, bottomLeft, topLeft)
 }
 
-function rectToSegmentDistance(r: Rect, a: Point, b: Point): number {
+function rectToSegmentDistance(r: Rectangle, a: Point, b: Point): number {
   if (segmentIntersectsRect(a, b, r)) return 0
 
   const corners: Point[] = [
     [r.x, r.y],
-    [r.x + r.w, r.y],
-    [r.x + r.w, r.y + r.h],
-    [r.x, r.y + r.h],
+    [r.right, r.y],
+    [r.right, r.bottom],
+    [r.x, r.bottom],
   ]
   return Math.min(
     pointToRectDistance(a, r),
@@ -657,8 +658,8 @@ function rectToSegmentDistance(r: Rect, a: Point, b: Point): number {
 function measureLabelEdgeProximity(layout: RenderedLayout): number {
   let min = Infinity
   const labels = layout.edges
-    .filter((e): e is RenderedLayoutEdge & { label: NonNullable<RenderedLayoutEdge['label']> & { bounds: Rect } } => e.label?.bounds !== undefined)
-    .map(e => ({ edge: e, box: e.label.bounds }))
+    .filter((e): e is RenderedLayoutEdge & { label: NonNullable<RenderedLayoutEdge['label']> & { bounds: RenderedLabelBounds } } => e.label?.bounds !== undefined)
+    .map(e => ({ edge: e, box: rectangleFromSize(e.label.bounds.x, e.label.bounds.y, e.label.bounds.w, e.label.bounds.h) }))
 
   for (const { edge, box } of labels) {
     for (const n of layout.nodes) {

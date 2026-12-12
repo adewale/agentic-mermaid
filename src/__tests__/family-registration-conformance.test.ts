@@ -34,7 +34,7 @@ const EVIDENCE = 'src/__tests__/family-registration-conformance.test.ts'
 
 const FAMILY_SCOPED_OPTION_VALUES = {
   layoutHints: { ranks: {} },
-  graphLayout: { backend: 'elk' },
+  graphLayout: {},
   mergeEdges: false,
   padding: 12,
   nodeSpacing: 77,
@@ -63,7 +63,7 @@ function directDescriptor(localId: string): FamilyDescriptor {
       id,
       kind: 'family',
       version: '1.0.0',
-      compatibility: { core: '^0.5.0' },
+      compatibility: { core: '^0.6.0' },
       provenance: { owner: 'family-conformance-test', source: 'test', reference: EVIDENCE },
     }),
     id,
@@ -113,7 +113,7 @@ function throwingSceneDescriptor(localId: string): FamilyDescriptor {
     ...base,
     identity: createExtensionIdentity({
       ...base.identity,
-      compatibility: { core: '^0.5.0', scene: '^2.0.0' },
+      compatibility: { core: '^0.6.0', scene: '^2.0.0' },
     }),
     semanticRoles: ['prelude'],
     semanticChannels: [],
@@ -388,7 +388,7 @@ describe('external family executable registration conformance', () => {
       enumerable: true,
       get() {
         reads.coreRange++
-        return reads.coreRange === 1 ? '^0.5.0' : undefined
+        return reads.coreRange === 1 ? '^0.6.0' : undefined
       },
     })
     const descriptor = {
@@ -465,7 +465,7 @@ describe('external family executable registration conformance', () => {
     }
   })
 
-  test('rolls back native layout, Scene, SVG, and terminal sabotage', () => {
+  test('rolls back layout, Scene, SVG, and terminal sabotage behind native claims', () => {
     const layout = { ...directDescriptor('layout-throws'), layout: () => { throw new Error('layout sabotage') } }
     const svg = { ...directDescriptor('svg-throws'), renderSvg: () => { throw new Error('svg sabotage') } }
     const terminal = { ...directDescriptor('terminal-throws'), renderAscii: () => { throw new Error('terminal sabotage') } }
@@ -490,7 +490,7 @@ describe('external family executable registration conformance', () => {
     expectRejected(invalidRaster, /intrinsic dimensions|width|viewBox/i)
   })
 
-  test('witnesses every terminal color mode and rejects empty native output', () => {
+  test('witnesses every terminal color mode and rejects empty output behind a native claim', () => {
     const modeSabotage = directDescriptor('terminal-mode-sabotage')
     expectRejected({
       ...modeSabotage,
@@ -615,7 +615,7 @@ describe('external family executable registration conformance', () => {
     } finally { unregister() }
   })
 
-  test('rejects zero-sized or semantically empty native layout witnesses', () => {
+  test('rejects zero-sized or semantically empty layout witnesses behind native claims', () => {
     const zeroSized = directDescriptor('zero-sized-layout')
     expectRejected({
       ...zeroSized,

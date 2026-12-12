@@ -32,7 +32,7 @@ describe('Class safe-link tooltip fidelity', () => {
     ])
   })
 
-  test.each([...links])('%s retains tooltip across native, agent, serialize, and action surfaces', statement => {
+  test.each([...links])('%s retains tooltip across family-parser, agent, serialize, and action surfaces', statement => {
     const source = `classDiagram\nclass A\n${statement}\nclass B`
     expect(parseClassInteraction(statement)).toEqual({ id: 'A', href: 'https://example.com/docs', tooltip: 'API reference' })
     expect(parseClassDiagram(source.split('\n')).classes.find(cls => cls.id === 'A')).toEqual(expect.objectContaining({
@@ -120,9 +120,9 @@ describe('Class safe-link tooltip fidelity', () => {
 
   test('a later URL without hover text retains the last authored tooltip, like Mermaid', () => {
     const source = 'classDiagram\nclass A\nlink A "https://one.example" "First"\nlink A "https://two.example"'
-    const native = parseClassDiagram(source.split('\n')).classes[0]
-    expect(native?.href).toBe('https://two.example')
-    expect(native?.tooltip).toBe('First')
+    const model = parseClassDiagram(source.split('\n')).classes[0]
+    expect(model?.href).toBe('https://two.example')
+    expect(model?.tooltip).toBe('First')
     const parsed = parseRegisteredMermaid(source)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expect(asClass(parsed.value)?.body.classes[0]?.tooltip).toBe('First')

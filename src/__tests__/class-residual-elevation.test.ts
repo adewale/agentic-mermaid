@@ -14,6 +14,7 @@ import { renderMermaidASCII } from '../ascii/index.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { mutateChecked, renderMermaidSVG as renderAgentSVG } from '../agent/core.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 
 const lines = (source: string) => source.split('\n').map(line => line.trim()).filter(Boolean)
 
@@ -91,10 +92,10 @@ style Account fill:#aabbcc`
     expect(parsed.value.body.kind).toBe('class')
     const canonical = serializeMermaid(parsed.value)
     expect(serializeMermaid(classDiagram(canonical))).toBe(canonical)
-    const native = parseClassDiagram(lines(source))
-    expect(native.classDefs.get('hot')).toEqual({ fill: '#ff0000', stroke: '#220000', color: '#ffffff' })
-    expect(native.classes.map(node => [node.id, node.className])).toEqual([['A', 'hot'], ['B', 'hot']])
-    expect(native.classes.find(node => node.id === 'A')?.inlineStyle).toEqual({ 'stroke-width': '4px' })
+    const model = parseClassDiagram(lines(source))
+    expect(model.classDefs.get('hot')).toEqual({ fill: '#ff0000', stroke: '#220000', color: '#ffffff' })
+    expect(model.classes.map(node => [node.id, node.className])).toEqual([['A', 'hot'], ['B', 'hot']])
+    expect(model.classes.find(node => node.id === 'A')?.inlineStyle).toEqual({ 'stroke-width': '4px' })
     const svg = renderAgentSVG(parsed.value)
     expect(svg).toBe(renderMermaidSVG(source))
     expect(svg).toContain('class="class-node hot"')
@@ -203,7 +204,8 @@ style Account fill:#aabbcc`
     expect(namespaceRow).toBeGreaterThanOrEqual(0)
     expect(accountRow).toBeGreaterThan(namespaceRow)
     expect(ledgerRow).toBeGreaterThan(namespaceRow)
-    expect(terminal[namespaceRow]).toMatch(/\+[-]+ Domain [-]+\+/)
+    expect(terminal[namespaceRow]).toMatch(/\| +Domain +\|/)
+    expect(terminal[namespaceRow - 1]).toMatch(/\+-+\+/)
   })
 
   test('hierarchicalNamespaces:false lays nested namespace compounds out as siblings and is not warned', () => {
@@ -333,7 +335,7 @@ ${body}`
     expect(result.warnings.some(warning => warning.code === 'INTERNAL_ERROR')).toBe(false)
   })
 
-  test.each(['elk'] as const)('official namespace fanout retains full paths and clears headers with sharp or rounded corners with %s', backend => {
+  test('official namespace fanout retains full paths and clears headers with sharp or rounded corners with ELK', () => {
     // Rounded bypass corners need room before the arrowhead and before a
     // nested header that the same route crosses.
     for (const hierarchicalNamespaces of [false, true]) for (const bendRadius of [0, 8]) for (const direction of ['TB', 'BT', 'LR', 'RL']) {
@@ -357,7 +359,7 @@ namespace Company {
 }
 CEO --> Developer : oversees
 CEO --> Designer : oversees`
-      const options = { graphLayout: { backend }, class: { hierarchicalNamespaces } }
+      const options = { graphLayout: {}, class: { hierarchicalNamespaces } }
       // Class layout reads the resolved edge face; public rendering resolves
       // the same radius from the authored style roles.
       let layout: ReturnType<typeof layoutClassDiagram> | undefined
@@ -432,7 +434,7 @@ describe('Class header bypass carrier ownership', () => {
   test.each(['vertical', 'horizontal'] as const)('keeps unrelated %s header detours visually distinct', async direction => {
     const { repairClassHeaderRoutes, classOwnedSurfaceViolations } = await import('../class/owned-surfaces.ts')
     const { finalClassHeaderNumericSeed } = await import('../class/header-lanes.ts')
-    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const card = (id: string, x: number, y: number) => ({ id, label: id, x, y, width: 120, height: 60, headerHeight: 40, attrHeight: 10, methodHeight: 10, attributes: [], methods: [] })
@@ -484,14 +486,14 @@ describe('Class header bypass carrier ownership', () => {
 
   test('retains proper crossings and common endpoint contacts without sharing positive stems', async () => {
     const { classHeaderPeerClear, classHeaderDetourCandidates } = await import('../class/header-lanes.ts')
-    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), work = createClassMarkerAdmissionWork(), charge = () => chargeClassMarkerAdmissionWork(work)
     const rel = (from: string, to: string, points: import('../types.ts').Point[]): import('../class/types.ts').PositionedClassRelationship => ({ from, to, type: 'link-solid', markerAt: 'none', points })
     const crossing = [rel('A', 'B', [{ x: 10, y: 50 }, { x: 90, y: 50 }]), rel('C', 'D', [{ x: 50, y: 10 }, { x: 50, y: 90 }])]
     expect(classHeaderPeerClear(crossing[0]!.points, 0, crossing, style, charge)).toBe(true)
-    const candidates = classHeaderDetourCandidates({ header: { x: 40, y: 40, width: 20, height: 20 }, a: crossing[0]!.points[0]!, b: crossing[0]!.points[1]!, owner: 0, relationships: crossing, width: 120, height: 120, style, gap: 4, escape: 8, charge })
+    const candidates = classHeaderDetourCandidates({ header: rectangleFromSize(40, 40, 20, 20), a: crossing[0]!.points[0]!, b: crossing[0]!.points[1]!, owner: 0, relationships: crossing, width: 120, height: 120, style, gap: 4, escape: 8, charge })
     const first = candidates.next().value!, cached = first.peerContext
     expect(first.peerProof.clear(crossing[0]!.points)).toBe(true)
     const forged = Object.create(Object.getPrototypeOf(first.peerProof)) as typeof first.peerProof
@@ -533,7 +535,7 @@ describe('final served Class sharp contact admission', () => {
   const parallel = (): import('../class/types.ts').PositionedClassDiagram => ({ width: 140, height: 60, notes: [], namespaces: [], classes: [card('S', -10, -10), card('T', 100, -10)], relationships: [rel('S', 'T', [{ x: 0, y: 2e-11 }, { x: 100, y: 2e-11 }]), rel('S', 'T', [{ x: 0, y: 1.00000000002 }, { x: 100, y: 1.00000000002 }])] })
   test('rechecks all final served rows after a common Number translation creates positive ink', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const { formatSvgNumber } = await import('../shared/svg-number.ts')
     const style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }, scene = parallel(), work = createClassMarkerAdmissionWork()
@@ -551,7 +553,7 @@ describe('final served Class sharp contact admission', () => {
   })
   test('keeps proper crossings and a legitimate common physical corner contact', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }
     const crossed: import('../class/types.ts').PositionedClassDiagram = { width: 140, height: 140, notes: [], namespaces: [], classes: [card('A', -10, 45, 10, 10), card('B', 100, 45, 10, 10), card('C', 45, -10, 10, 10), card('D', 45, 100, 10, 10)], relationships: [rel('A', 'B', [{ x: 0, y: 50 }, { x: 100, y: 50 }]), rel('C', 'D', [{ x: 50, y: 0 }, { x: 50, y: 100 }])] }
@@ -565,7 +567,7 @@ describe('final served Class sharp contact admission', () => {
   })
   test('retains rounded geometry scope and spends only the existing request work', async () => {
     const { finalizeClassOwnedSurfaces, CLASS_STYLE_DEFAULTS } = await import('../class/layout.ts')
-    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission.ts')
+    const { createClassMarkerAdmissionWork } = await import('../class/marker-admission-work.ts')
     const { MAX_OCCLUSION_OPERATIONS } = await import('../scene/paint-certification.ts')
     const { resolveRenderStyle } = await import('../styles.ts')
     const scene = parallel(), style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 1, edgeBendRadius: 0, cornerRadius: 0 }
@@ -592,7 +594,7 @@ describe('final Class header numeric snapshots', () => {
       { from: 'A', to: 'B', type: 'link-solid', markerAt: 'none', points: [{ x: 10, y: 30 }, { x: 90, y: 30 }] },
       { from: 'C', to: 'D', type: 'link-solid', markerAt: 'none', points: [{ x: 50, y: 10 }, { x: 50, y: 90 }] },
     ]
-    const candidates = api.classHeaderDetourCandidates({ header: { x: 40, y: 20, width: 20, height: 20 }, a: relationships[0]!.points[0]!, b: relationships[0]!.points[1]!, owner: 0, relationships, width: 120, height: 120, style, gap: 4, escape: 8, charge: () => true })
+    const candidates = api.classHeaderDetourCandidates({ header: rectangleFromSize(40, 20, 20, 20), a: relationships[0]!.points[0]!, b: relationships[0]!.points[1]!, owner: 0, relationships, width: 120, height: 120, style, gap: 4, escape: 8, charge: () => true })
     const context = candidates.next().value!.peerContext
     candidates.return(undefined)
     const capture = {}

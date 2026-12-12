@@ -16,7 +16,8 @@ import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { diagramTitleFields, FONT_SIZES, FONT_WEIGHTS, resolveRenderStyle, STROKE_WIDTHS } from '../styles.ts'
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { CLASS_STYLE_DEFAULTS, CLS, classAnnotationBlock, classMemberBlock, classTextBlock } from './layout.ts'
+import { CLASS_STYLE_DEFAULTS, CLS, classAnnotationBlock, classMemberBlock } from './layout.ts'
+import { classTextBlock } from './text-block.ts'
 import { classNamespaceTitleBlock } from './owned-surfaces.ts'
 import { classRelationshipLineStyle } from './parser.ts'
 import { classRelationshipTerminalClearance, classCaptionAnchor, classCardinalityAnchor, classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from './relationship-paint.ts'
@@ -410,13 +411,16 @@ function renderClassBox<T>(marks: DrawingFactory<T>, cls: PositionedClassNode, s
   })
 }
 
-/** Compartment divider line (header/attributes and attributes/methods). */
+/** Compartment divider line (header/attributes and attributes/methods): part
+ * of the box's own outline, so every look draws it as it draws the box. */
 function renderDivider<T>(marks: DrawingFactory<T>, clsId: string, which: 'attrs' | 'methods', x: number, lineY: number, width: number, style: ResolvedRenderStyle, strokeDasharray?: string): T {
   const stroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
   const strokeWidth = Math.min(style.nodeLineWidth, STROKE_WIDTHS.innerBox)
   return marks.shape({
     id: `class:${clsId}:divider:${which}`,
-    role: 'chrome',
+    role: 'class-box',
+    identity: false,
+    owner: { id: clsId, role: 'class-box' },
     geometry: { kind: 'line', x1: x, y1: lineY, x2: x + width, y2: lineY },
     paint: { stroke, strokeWidth: String(strokeWidth), ...(strokeDasharray !== undefined ? { strokeDasharray } : {}) },
   })

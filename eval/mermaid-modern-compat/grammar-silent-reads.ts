@@ -3,14 +3,14 @@ import { type AgenticGrammarResult, inspectAgenticGrammar } from './grammar-agen
 
 /**
  * A silent read: the pinned Mermaid grammar rejects the source, ours reads it
- * as the same family (natively, or as a structured typed body), and verify
+ * as the same family (with its Agentic parser, or as a structured typed body), and verify
  * names no problem with the source. Under the project's input policy a
  * generous read is fine only when verify says Mermaid rejects it
  * (UNSUPPORTED_SYNTAX), or when verify refuses the source outright with a
  * source finding. Geometry findings do not announce a misread.
  */
 const ANNOUNCING_CODES = new Set(['UNSUPPORTED_SYNTAX', 'EMPTY_DIAGRAM', 'UNRESOLVABLE_SCHEDULE', 'RENDER_FAILED'])
-export const SILENT_READ_DEFINITION = `Pinned Mermaid rejects; ours reads the family natively or as a structured body; verify reports none of ${[...ANNOUNCING_CODES].join(', ')}.`
+export const SILENT_READ_DEFINITION = `Pinned Mermaid rejects; ours reads the family with its Agentic parser or as a structured body; verify reports none of ${[...ANNOUNCING_CODES].join(', ')}.`
 
 export interface SilentReadExample {
   family: string
@@ -40,7 +40,7 @@ export interface SilentReadExample {
 export const spellSource = (source: string): string => JSON.stringify(source).replace(/[\u007f-\u00a0\u00ad\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 export function readsAsFamily(family: string, agentic: AgenticGrammarResult): boolean {
-  return agentic.native.status === 'accepted' || (agentic.envelope.representation === 'structured' && agentic.envelope.family === family)
+  return agentic.parser.status === 'accepted' || (agentic.envelope.representation === 'structured' && agentic.envelope.family === family)
 }
 
 /** Verify's finding codes, in order. A throw is a finding too, never a reason to stop the run. */
@@ -100,10 +100,10 @@ export async function reduceGrammarWitness(source: string, predicate: (source: s
   return current
 }
 
-/** What ours read: its own Mermaid writing of a structured body, else the native parser's selected semantics. */
-export function ourReading(family: string, source: string): { native: string; envelope: string; read: string } {
+/** What ours read: its own Mermaid writing of a structured body, else the Agentic parser's selected semantics. */
+export function ourReading(family: string, source: string): { parser: string; envelope: string; read: string } {
   const agentic = inspectAgenticGrammar(family, source)
-  const semantic = agentic.native.observation.semantic?.value
+  const semantic = agentic.parser.observation.semantic?.value
   const read = agentic.serialized ?? (semantic === undefined ? '(no selected semantics)' : JSON.stringify(semantic))
-  return { native: agentic.native.status, envelope: agentic.envelope.status === 'accepted' ? `${agentic.envelope.family} ${agentic.envelope.representation}` : 'rejected', read: read.length > 1200 ? `${read.slice(0, 1200)}…` : read }
+  return { parser: agentic.parser.status, envelope: agentic.envelope.status === 'accepted' ? `${agentic.envelope.family} ${agentic.envelope.representation}` : 'rejected', read: read.length > 1200 ? `${read.slice(0, 1200)}…` : read }
 }

@@ -17,7 +17,7 @@ describe('am capabilities', () => {
     expect(Array.isArray(cap.families)).toBe(true)
     expect(Array.isArray(cap.warningCodes)).toBe(true)
     expect(cap.outputFormats).toEqual([...CLI_RENDER_FORMATS])
-    // Thirty-three native families publish their actual operation schemas,
+    // Thirty-three built-in families publish their actual operation schemas,
     // nested record fields and examples, including the fragmentPath every
     // sequence fragment and activation op takes. Keep discovery below
     // 144 KiB; imported corpora stay out.
@@ -211,11 +211,12 @@ describe('family examples', () => {
 
 describe('am capabilities views', () => {
   const run = (...flags: string[]) => captureCli(() => runCli(['capabilities', ...flags]))
-  const full = JSON.parse(run().out) as ReturnType<typeof buildCapabilities>
+  const full = JSON.parse(run('--full').out) as ReturnType<typeof buildCapabilities>
 
-  it('--summary indexes every family of the full output with its own routing fields', () => {
-    const result = run('--summary')
+  it('the default --summary index covers every family of --full with its own routing fields', () => {
+    const result = run()
     expect(result.code).toBe(0)
+    expect(run('--summary').out).toBe(result.out)
     const index = JSON.parse(result.out)
     expect(index.view).toBe('summary')
     expect(index.sdkVersion).toBe(full.sdkVersion)
@@ -247,6 +248,6 @@ describe('am capabilities views', () => {
     expect(unknown.err).toContain('"flowchrt"')
     for (const family of full.families) expect(unknown.err).toContain(family.id)
     expect(run('--summary', '--full').code).toBe(2)
-    expect(run('--full').out).toBe(run().out)
+    expect(run('--full', '--family', 'flowchart').out).toBe(run('--family', 'flowchart').out)
   })
 })

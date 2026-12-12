@@ -1,16 +1,22 @@
 import type { MarkerDescriptor } from '../scene/ir.ts'
 import { tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { prepareMarkerTerminals } from '../scene/marker-terminals.ts'
-const ARCHITECTURE_MARKER_PAINT = {
-  fill: 'var(--arch-edge-stroke, var(--_arrow))',
-  stroke: 'var(--arch-edge-stroke, var(--_arrow))',
-  strokeWidth: '0.75',
-  strokeLinejoin: 'round' as const,
+
+/** The end and start arrowheads painted with `ink`. Their geometry, and so
+ *  their terminal clearance, does not depend on the paint. */
+function markers(ink: string): readonly MarkerDescriptor[] {
+  const paint = { fill: ink, stroke: ink, strokeWidth: '0.75', strokeLinejoin: 'round' as const }
+  return [
+    tipAnchoredArrow('architecture-arrow-end', { width: 8, height: 5 }, 'end', paint),
+    tipAnchoredArrow('architecture-arrow-start', { width: 8, height: 5 }, 'start', paint),
+  ]
 }
 
-export const ARCHITECTURE_MARKERS: readonly MarkerDescriptor[] = [
-  tipAnchoredArrow('architecture-arrow-end', { width: 8, height: 5 }, 'end', ARCHITECTURE_MARKER_PAINT),
-  tipAnchoredArrow('architecture-arrow-start', { width: 8, height: 5 }, 'start', ARCHITECTURE_MARKER_PAINT),
-]
+const THEME_MARKERS = markers('var(--_arrow)')
 
-export const architectureMarkerTerminal = prepareMarkerTerminals(ARCHITECTURE_MARKERS)
+/** Arrowheads in the edge ink: the visual config's edge stroke, or the theme arrow. */
+export function architectureMarkers(ink: string): readonly MarkerDescriptor[] {
+  return ink === 'var(--_arrow)' ? THEME_MARKERS : markers(ink)
+}
+
+export const architectureMarkerTerminal = prepareMarkerTerminals(THEME_MARKERS)

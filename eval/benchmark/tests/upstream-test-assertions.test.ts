@@ -59,7 +59,7 @@ test('swallowing an unavailable private API in upstream code does not turn it in
   expect(result.callbacks[0]!.status).toBe('unavailable')
 })
 
-test('wrong native root text fails an unchanged original assertion', async () => {
+test('wrong Agentic root text fails an unchanged original assertion', async () => {
   const files = fixture(String.raw`import { parser as mindmap } from './parser/mindmap.jison'; it('root', () => { mindmap.parse('mindmap\n root'); expect(mindmap.yy.getMindmap().descr).toEqual('root'); });`)
   const run = (label: string) => executeUpstreamSpecs(files, async () => ({ accepted: true, view: publicDatabaseView('agentic', { root: { id: 'root', label, shape: 'default', children: [] } }, 'mindmap') }))
   expect((await run('root')).callbacks[0]!.status).toBe('passed')

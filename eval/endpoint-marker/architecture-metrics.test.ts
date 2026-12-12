@@ -8,7 +8,7 @@ test('the SVG audit rejects a clipped contact even when its shaft and unclipped 
   const { svg, receipt } = renderMermaidSVGWithReceipt(source, options)
   const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
   const certification = receipt.layoutCertification
-  if (!certification || certification.scope !== 'native-scene') throw new Error('Missing native paint certificate')
+  if (!certification || certification.scope !== 'builtin-scene') throw new Error('Missing builtin-scene paint certificate')
   const measure = (value: string) => architectureSvgMetrics(value, layout, certification)
   const clipped = svg.replace('id="architecture-arrow-end" markerWidth="8"', 'id="architecture-arrow-end" markerWidth="7"')
   const before = measure(svg), after = measure(clipped)

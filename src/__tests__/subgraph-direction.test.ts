@@ -179,7 +179,7 @@ describe('subgraph direction override (ASCII grid layout)', () => {
       for (const cell of incoming.authoredTextCells!) expect(document.cell(cell.column, cell.row)?.glyph).toBe(cell.glyph)
       expect(incoming.ports!.find(port => port.end === 'end')).toMatchObject({ nodeId: 'Cluster', side: 'L', x: frame.canvasColStart })
       expect(outgoing.ports!.find(port => port.end === 'start')).toMatchObject({ nodeId: 'Cluster', side: 'R', x: frame.canvasColEnd - 1 })
-      for (const [edge, style] of [[incoming, 'dotted'], [outgoing, 'heavy']] as const) {
+      for (const [edge, style] of [[incoming, 'dashed'], [outgoing, 'heavy']] as const) {
         const owned = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id))
         const shafts = owned.filter(([, , cell]) => cell.kind === 'stroke' && (cell.stroke?.mask === 10 || cell.stroke?.mask === 5))
         expect(shafts.length).toBeGreaterThan(0)

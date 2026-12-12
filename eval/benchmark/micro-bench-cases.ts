@@ -108,7 +108,7 @@ const src = {
   paintCertification: () => import('../../src/scene/paint-certification.ts'),
   builtinBackends: () => import('../../src/scene/builtin-backends.ts'),
   inspection: () => import('../../src/svg-inspection-cache.ts'),
-  emission: () => import('../../src/scene/native-paint-emission.ts'),
+  emission: () => import('../../src/scene/direct-paint-emission.ts'),
 }
 
 // Literal authored labels, independent of the parser/lowering being measured.
@@ -533,10 +533,10 @@ function agentflowMetadataCases(): MicroCase[] {
   }))
 }
 
-function nativeFamilyCases(): MicroCase[] {
+function builtinFamilyCases(): MicroCase[] {
   const families = ['swimlane', 'treeview', 'usecase', 'agentflow', 'wardley', 'cynefin', 'railroad', 'venn'] as const
   return families.flatMap(family => (['render', 'edit'] as const).map(operation => ({
-    id: `native-family:${operation}-${family}`,
+    id: `builtin-family:${operation}-${family}`,
     description: operation === 'render'
       ? `Public strict SVG with serialized receipt and UTF-8 consumption, ${family}`
       : `Typed family edit, serialize, reparse and public strict SVG with consumed receipt, ${family}`,
@@ -544,7 +544,7 @@ function nativeFamilyCases(): MicroCase[] {
       const source = readFileSync(`eval/layout-compare/fixtures/${family}-native.mmd`, 'utf8')
       const [api, { Resvg }] = await Promise.all([src.agent(), import('@resvg/resvg-js')])
       const parsed = api.parseRegisteredMermaid(source)
-      if (!parsed.ok || parsed.value.body.kind !== family) throw Error(`${family} has no native model at this revision`)
+      if (!parsed.ok || parsed.value.body.kind !== family) throw Error(`${family} has no built-in model at this revision`)
       const encoder = new TextEncoder()
       const call = () => {
         let input = source
@@ -556,7 +556,7 @@ function nativeFamilyCases(): MicroCase[] {
           if (!edited.ok) throw Error(edited.error.message)
           input = api.serializeMermaid(edited.value)
           const reloaded = api.parseRegisteredMermaid(input)
-          if (!reloaded.ok || reloaded.value.body.kind !== family) throw Error('Typed edit lost native admission')
+          if (!reloaded.ok || reloaded.value.body.kind !== family) throw Error('Typed edit lost built-in admission')
         }
         const result = api.renderMermaidSVGWithReceipt(input, { security: 'strict' })
         return { bytes: encoder.encode(result.svg), receipt: JSON.stringify(result.receipt) }
@@ -570,7 +570,7 @@ function nativeFamilyCases(): MicroCase[] {
           if (!(image.width > 0 && image.height > 0) || !value.receipt.includes('requestDigest')) throw Error('Incomplete public render')
           if (operation === 'edit' && !svg.includes('Edited family title')) throw Error('Edited family text was omitted')
         },
-        evidence: { family, operation, source, security: 'strict', output: 'UTF-8 SVG and JSON receipt', nativeAdmission: true },
+        evidence: { family, operation, source, security: 'strict', output: 'UTF-8 SVG and JSON receipt', builtinAdmission: true },
       }
     },
   })))
@@ -579,7 +579,7 @@ function nativeFamilyCases(): MicroCase[] {
 export function microCases(): readonly MicroCase[] {
   return [
     ...agentflowMetadataCases(),
-    ...nativeFamilyCases(),
+    ...builtinFamilyCases(),
     ...sourceMutationCases(),
     ...cleanupCases(),
     {
@@ -615,12 +615,12 @@ export function microCases(): readonly MicroCase[] {
       },
     },
     {
-      id: 'scene:native-snapshot-points300',
-      description: 'Native emission capture of 300 mutable numeric point records, without result reuse',
+      id: 'scene:direct-snapshot-points300',
+      description: 'Direct-drawing emission capture of 300 mutable numeric point records, without result reuse',
       async setup() {
-        const { createNativePaintEmission } = await src.emission()
+        const { createDirectPaintEmission } = await src.emission()
         const geometry = { kind: 'polygon', points: Array.from({ length: 300 }, (_, index) => ({ x: index * 0.1, y: index % 17 })) }
-        return { call: () => createNativePaintEmission(400_000).snapshot(geometry), input: inputText(geometry) }
+        return { call: () => createDirectPaintEmission(400_000).snapshot(geometry), input: inputText(geometry) }
       },
       check: result => {
         const value = result as { points?: readonly { x: number; y: number }[] } | undefined

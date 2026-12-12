@@ -77,7 +77,7 @@ function renderedWrappers(svg: string) {
       let extent = false
       const valid = visitTypedPathSegments(attr(tag, 'd'), segment => {
         const box = segment.bounds
-        if (box.x1 > box.x0 || box.y1 > box.y0) extent = true
+        if (box.right > box.x || box.bottom > box.y) extent = true
         return true
       })
       if (valid && extent) parent.edge.ink = true

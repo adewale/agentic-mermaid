@@ -373,8 +373,9 @@ H --> T["t"]`
     const from = node(positioned, route.source)
     for (const marker of graphEdgeMarkerPaintRegions(route, style)) {
       expect(marker.bounds).toBeDefined()
-      expect(overlap(label, marker.bounds!)).toBe(false)
-      expect(overlap(marker.bounds!, { x0: from.x, x1: from.x + from.width, y0: from.y, y1: from.y + from.height })).toBe(false)
+      const bounds = { x0: marker.bounds!.x, x1: marker.bounds!.right, y0: marker.bounds!.y, y1: marker.bounds!.bottom }
+      expect(overlap(label, bounds)).toBe(false)
+      expect(overlap(bounds, { x0: from.x, x1: from.x + from.width, y0: from.y, y1: from.y + from.height })).toBe(false)
     }
   })
 

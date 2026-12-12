@@ -3,17 +3,24 @@ import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
+import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
+import { visitTypedPathSegments } from './scene/bounds.ts'
+import { BRACE_DEPTH, CLOUD_SIDE, DISK_BAND, DISPLAY_END, DISPLAY_POINT, DIVIDED_BAND, DOCUMENT_STACK_OFFSET, H_CYL_CAP, LABEL_ROOM, MANUAL_INPUT_RISE, PANE_BAND, STACK_OFFSET, STORED_DATA_CURVE } from './shape-label-room.ts'
 
 /** Boundary consumed by routing. `envelope` is an explicit conservative
- * contract for open/decorated Bezier symbols; it is never presented as the
- * painted silhouette. */
+ * contract for open/decorated Bezier symbols: its box is what lanes and
+ * obstacles see, never presented as the painted silhouette. Contact is still
+ * made with the paint: `ink` is the outline of every painted piece, flattened,
+ * and an edge ends on the outermost ink its lane meets before the box centre.
+ * A lane that meets none there crosses an open side (a brace's text side, a
+ * data store's ends) and ends at the box, the label's padded edge. */
 export type ShapeRoutingBoundary =
   | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
   | { kind: 'cylinder'; cx: number; y: number; width: number; height: number; capRadiusY: number }
   | { kind: 'polygon'; points: Point[] }
-  | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string }
+  | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string; ink?: readonly (readonly Point[])[] }
   | { kind: 'none'; reason: string }
 
 export interface RenderedShapeOutline {
@@ -22,6 +29,9 @@ export interface RenderedShapeOutline {
    * (a cylinder's body and caps) also gives one paint per piece. */
   paint: MarkPaint
   childPaints?: MarkPaint[]
+  /** The symbol means by being filled (a pseudostate's dot or bar, a fork
+   * bar, a stop circle), so every look paints its filled pieces solid. */
+  solid?: true
   routing: ShapeRoutingBoundary
 }
 
@@ -90,6 +100,12 @@ export function shapeOutline(
   cornerRadius?: number,
 ): RenderedShapeOutline {
   const shape = buildShapeOutline(node, paint, cornerRadius)
+  // Flattened only when a route asks for it: painting never reads the ink.
+  if (shape.routing.kind === 'envelope') {
+    const geometry = shape.geometry
+    let ink: Point[][] | undefined
+    Object.defineProperty(shape.routing, 'ink', { get: () => ink ??= paintedInk(geometry), enumerable: true })
+  }
   const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
@@ -187,6 +203,27 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
 export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
   if (cached && sameRevision(cached.revision, node)) return cached.profile
+  // A node revised in a field the outline does not read (a label, a route
+  // hint) or a copy of a node keeps the same outline: share its profile, and
+  // with it the flattened ink and the ink queries remembered on it.
+  const key = `${node.shape}|${node.semanticShape}|${node.x}|${node.y}|${node.width}|${node.height}|${node.borders}|${node.inlineStyle?.rx}|${node.inlineStyle?.ry}`
+  let profile = PROFILE_BY_OUTLINE.get(key)
+  if (!profile) {
+    profile = buildRoutingProfile(node)
+    if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
+    PROFILE_BY_OUTLINE.set(key, profile)
+  }
+  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
+  return profile
+}
+
+/** Profiles by the node fields the outline reads, oldest dropped first past
+ * the limit. Each is a pure function of its key, so what is remembered never
+ * changes a result. */
+const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
+const PROFILE_BY_OUTLINE_LIMIT = 4096
+
+function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
   const fallback = boxCardinalPorts(node)
   const sides = {} as Record<PortSide, ShapeSideAttachment>
@@ -206,9 +243,7 @@ export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
       ? { kind: 'dynamic', ...dynamic, preferred }
       : { kind: 'port', point: preferred, preferred }
   }
-  const profile = { boundary, sides }
-  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
-  return profile
+  return { boundary, sides }
 }
 
 /** Cardinal-point projection used by ELK and certificate metadata. For
@@ -227,8 +262,8 @@ export function shapeCardinalPorts(node: PositionedNode): ShapeCardinalPorts {
 }
 
 /** Exact boundary intersection, independent of preferred attachment policies. */
-export function pointOnRoutingBoundary(boundary: ShapeRoutingBoundary, side: PortSide, crossCoordinate: number): Point | null {
-  return boundaryIntersection(boundary, side === 'E' || side === 'W' ? 'x' : 'y', crossCoordinate, side === 'E' || side === 'S')
+export function pointOnRoutingBoundary(boundary: ShapeRoutingBoundary, side: PortSide, crossCoordinate: number, front: EndFront = 'box'): Point | null {
+  return boundaryIntersection(boundary, side === 'E' || side === 'W' ? 'x' : 'y', crossCoordinate, side === 'E' || side === 'S', front)
 }
 
 /** Exact point on a declared attachment side, including port-only policies. */
@@ -254,8 +289,8 @@ function boundaryCardinalPoint(boundary: ShapeRoutingBoundary, side: PortSide): 
 function crossBounds(boundary: Exclude<ShapeRoutingBoundary, { kind: 'none' }>, side: PortSide): [number, number] {
   const bounds = routingBounds(boundary)!
   return side === 'E' || side === 'W'
-    ? [bounds.y, bounds.y + bounds.height]
-    : [bounds.x, bounds.x + bounds.width]
+    ? [bounds.y, bounds.bottom]
+    : [bounds.x, bounds.right]
 }
 
 function dynamicSideSpan(
@@ -279,8 +314,8 @@ function dynamicSideSpan(
   const bounds = routingBounds(boundary)!
   const mainAxis = side === 'E' || side === 'W' ? 'x' : 'y'
   const extreme = mainAxis === 'x'
-    ? (side === 'E' ? bounds.x + bounds.width : bounds.x)
-    : (side === 'S' ? bounds.y + bounds.height : bounds.y)
+    ? (side === 'E' ? bounds.right : bounds.x)
+    : (side === 'S' ? bounds.bottom : bounds.y)
   const flat: Array<[number, number]> = []
   for (let index = 0; index < boundary.points.length; index++) {
     const first = boundary.points[index]!
@@ -311,30 +346,30 @@ function insetSpan(lo: number, hi: number, margin: number): { lo: number; hi: nu
   return hi - lo > margin * 2 ? { lo: lo + margin, hi: hi - margin } : null
 }
 
-function isCardinalDiamond(points: readonly Point[], bounds: { x: number; y: number; width: number; height: number }): boolean {
+function isCardinalDiamond(points: readonly Point[], bounds: Rectangle): boolean {
   const cx = bounds.x + bounds.width / 2
   const cy = bounds.y + bounds.height / 2
   const expected = [
-    { x: cx, y: bounds.y }, { x: bounds.x + bounds.width, y: cy },
-    { x: cx, y: bounds.y + bounds.height }, { x: bounds.x, y: cy },
+    { x: cx, y: bounds.y }, { x: bounds.right, y: cy },
+    { x: cx, y: bounds.bottom }, { x: bounds.x, y: cy },
   ]
   return points.every(point => expected.some(candidate =>
     Math.abs(point.x - candidate.x) < 1e-8 && Math.abs(point.y - candidate.y) < 1e-8))
 }
 
-function routingBounds(boundary: ShapeRoutingBoundary): { x: number; y: number; width: number; height: number } | null {
+function routingBounds(boundary: ShapeRoutingBoundary): Rectangle | null {
   switch (boundary.kind) {
     case 'rect':
-    case 'envelope': return { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height }
-    case 'ellipse': return { x: boundary.cx - boundary.rx, y: boundary.cy - boundary.ry, width: boundary.rx * 2, height: boundary.ry * 2 }
-    case 'stadium': return { x: boundary.cx - boundary.halfWidth, y: boundary.cy - boundary.radius, width: boundary.halfWidth * 2, height: boundary.radius * 2 }
-    case 'cylinder': return { x: boundary.cx - boundary.width / 2, y: boundary.y, width: boundary.width, height: boundary.height }
+    case 'envelope': return rectangleFromSize(boundary.x, boundary.y, boundary.width, boundary.height)
+    case 'ellipse': return rectangleFromSize(boundary.cx - boundary.rx, boundary.cy - boundary.ry, boundary.rx * 2, boundary.ry * 2)
+    case 'stadium': return rectangleFromSize(boundary.cx - boundary.halfWidth, boundary.cy - boundary.radius, boundary.halfWidth * 2, boundary.radius * 2)
+    case 'cylinder': return rectangleFromSize(boundary.cx - boundary.width / 2, boundary.y, boundary.width, boundary.height)
     case 'polygon': {
       if (boundary.points.length === 0) return null
       const xs = boundary.points.map(point => point.x)
       const ys = boundary.points.map(point => point.y)
       const x = Math.min(...xs), y = Math.min(...ys)
-      return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
+      return rectangleFromSize(x, y, Math.max(...xs) - x, Math.max(...ys) - y)
     }
     case 'none': return null
   }
@@ -345,6 +380,7 @@ function boundaryIntersection(
   mainAxis: 'x' | 'y',
   cross: number,
   positive: boolean,
+  front: EndFront = 'box',
 ): Point | null {
   const choose = (values: number[]): number | null => values.length === 0 ? null : (positive ? Math.max(...values) : Math.min(...values))
   const point = (main: number): Point => mainAxis === 'x' ? { x: main, y: cross } : { x: cross, y: main }
@@ -356,6 +392,7 @@ function boundaryIntersection(
       if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
       const low = mainAxis === 'x' ? boundary.x : boundary.y
       const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
+      if (boundary.kind === 'envelope') return point(outermostInk(boundary.ink ?? [], mainAxis, cross, positive, (low + high) / 2, front) ?? (positive ? high : low))
       let inset = 0
       if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
         const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
@@ -404,26 +441,190 @@ function boundaryIntersection(
       return point(positive ? bottom + span : top - span)
     }
     case 'polygon': {
-      const values: number[] = []
-      for (let index = 0; index < boundary.points.length; index++) {
-        const first = boundary.points[index]!
-        const second = boundary.points[(index + 1) % boundary.points.length]!
-        const firstCross = mainAxis === 'x' ? first.y : first.x
-        const secondCross = mainAxis === 'x' ? second.y : second.x
-        const firstMain = first[mainAxis], secondMain = second[mainAxis]
-        const delta = secondCross - firstCross
-        if (Math.abs(delta) < 1e-9) {
-          if (Math.abs(cross - firstCross) < 1e-9) values.push(firstMain, secondMain)
-          continue
-        }
-        const ratio = (cross - firstCross) / delta
-        if (ratio >= -1e-9 && ratio <= 1 + 1e-9) values.push(firstMain + ratio * (secondMain - firstMain))
-      }
-      const main = choose(values)
+      const main = choose(boundary.points.length ? inkCrossings([...boundary.points, boundary.points[0]!], mainAxis, cross) : [])
       return main === null ? null : point(main)
     }
     case 'none': return null
   }
+}
+
+/** Where one line (an ink line, or a closed polygon) crosses the lane `cross`
+ * on the other axis; a run lying along the lane counts at both ends. A line
+ * flattened from an ellipse or a cubic is crossed where the curve itself
+ * crosses: its chords lie inside a convex curve, so an end seated on them
+ * would rest under the painted stroke. */
+export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross: number): number[] {
+  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
+  const curve = EXACT_INK.get(line)
+  if (curve) return curveCrossings(curve, mainAxis, cross)
+  const values: number[] = []
+  for (let index = 1; index < line.length; index++) {
+    const first = line[index - 1]!, second = line[index]!
+    const delta = second[crossAxis] - first[crossAxis]
+    if (Math.abs(delta) < 1e-9) {
+      if (Math.abs(cross - first[crossAxis]) < 1e-9) values.push(first[mainAxis], second[mainAxis])
+      continue
+    }
+    const ratio = (cross - first[crossAxis]) / delta
+    if (ratio >= -1e-9 && ratio <= 1 + 1e-9) values.push(first[mainAxis] + ratio * (second[mainAxis] - first[mainAxis]))
+  }
+  return values
+}
+
+/** Half the width of an arrowhead, with its stroke, across its line. */
+export const MARKER_REACH = 3
+
+/** How far outside a curve an end rests: under any visible gap, and more
+ * than the chord slack paint certification allows for when it proves a
+ * marker clear of a curved fill, so a seated end can be proved. */
+export const CURVE_CLEARANCE = 0.02
+
+/** What an end draws in front of its line, which decides how close to
+ * envelope ink its tip may rest. `box`: anything up to MARKER_REACH wide
+ * whose front is square (a cross, a circle, a marker not known): the
+ * outermost ink under its whole width. `arrow`: the flowchart arrowhead, a
+ * triangle 8 long and 5 wide with a 0.75 round-joined stroke, whose flanks
+ * fall back from the tip, so at a lane `s` off its axis the ink may come
+ * as near as the flank does. `bare`: no marker, only the line, which rests
+ * on the ink its own lane meets. */
+export type EndFront = 'box' | 'arrow' | 'bare'
+
+/** The front of an edge end: bare without a marker, an arrow for the
+ * flowchart arrowhead (the default marker), a box for any other. */
+export function endFront(marked: boolean, marker?: 'arrow' | 'circle' | 'cross'): EndFront {
+  return !marked ? 'bare' : (marker ?? 'arrow') === 'arrow' ? 'arrow' : 'box'
+}
+
+/** How far behind the tip the stroked arrowhead's flank lies at lateral
+ * offset `s`: the flank falls 8/2.5 along per unit across, and its stroke
+ * edge lies 0.375 out from it, which moves it 0.375 * hypot(1, 3.2) nearer
+ * the tip. Never negative: ink on the axis is the tip's own contact. */
+function arrowFlank(s: number): number {
+  const slope = 8 / 2.5
+  return Math.max(0, slope * Math.abs(s) - 0.375 * Math.hypot(1, slope))
+}
+
+/** Where an end on the lane `cross` meets envelope ink from the `positive`
+ * side of `centre`, or null when the lane meets none there (an open side).
+ * An arrowhead is wider than its line: its tip rests where no part of what
+ * the end draws (`front`) sinks under the ink, so on a curve or a slant no
+ * flank sinks under the shape's later-painted fill. On a face square to the
+ * lane this is the lane's own ink. */
+export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' | 'y', cross: number, positive: boolean, centre: number, front: EndFront = 'box'): number | null {
+  // A pure function of its arguments, remembered per ink: routing and its
+  // audit ask the same lanes many times.
+  let memo = OUTERMOST_INK.get(ink)
+  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => {
+    // A cubic's control points hold the whole curve; its samples may not.
+    const curve = EXACT_INK.get(line), hull = curve?.kind === 'cubic' ? [...line, ...curve.points] : line
+    return ['x', 'y'].map(k => [Math.min(...hull.map(p => p[k as 'x'])), Math.max(...hull.map(p => p[k as 'x']))])
+  }), known: new Map() })
+  const query = `${mainAxis}${positive ? '+' : '-'}${front}`
+  let byCentre = memo.known.get(query)
+  if (!byCentre) memo.known.set(query, byCentre = new Map())
+  let byCross = byCentre.get(centre)
+  if (!byCross) byCentre.set(centre, byCross = new Map())
+  const known = byCross.get(cross)
+  if (known !== undefined) return known
+  const spans = memo.spans, across = mainAxis === 'x' ? 1 : 0
+  const sign = positive ? 1 : -1
+  // Each crossing, and whether a curve made it.
+  const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9
+    ? inkCrossings(line, mainAxis, lane).map(main => ({ main, curved: EXACT_INK.has(line) })) : [])
+    .filter(({ main }) => sign * (main - centre) >= 0)
+  // A curve is met CURVE_CLEARANCE outside where it crosses the lane.
+  const own = met(cross).map(({ main, curved }) => main + (curved ? sign * CURVE_CLEARANCE : 0))
+  let rest: number | null = null
+  if (own.length) {
+    // Each lane's ink, moved back by how far behind the tip the end's front
+    // lies on that lane; the tip rests at the outermost of these. Straight
+    // ink alone takes an arrowhead's falling flank: between two lanes a
+    // curve can bend nearer than either, a straight run cannot.
+    const lanes = front === 'bare' ? [] : front === 'arrow' ? [-1, -.75, -.5, -.25, .25, .5, .75, 1] : [-1, -.5, .5, 1]
+    const under = [...own, ...lanes.flatMap(step => {
+      const offset = step * MARKER_REACH, back = front === 'arrow' ? arrowFlank(offset) : 0
+      return met(cross + offset).map(({ main, curved }) => main + sign * (curved ? CURVE_CLEARANCE : -back))
+    })]
+    rest = positive ? Math.max(...under) : Math.min(...under)
+  }
+  byCross.set(cross, rest)
+  return rest
+}
+/** Per ink: each line's extent on both axes, and the answers by axis, side
+ * and front, then by centre, then by lane (Map keys compare numbers by value). */
+const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<string, Map<number, Map<number, number | null>>> }>()
+
+/** Curves and ellipses are flattened in this many steps: under 0.1px from
+ * the curve at node sizes. The flattened line answers distance and extent
+ * questions; where an end crosses it, the curve it came from answers. */
+const INK_STEPS = 32
+
+/** The exact curve an ink line was flattened from. */
+type ExactInk = { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number } | { kind: 'cubic'; points: readonly [Point, Point, Point, Point] }
+const EXACT_INK = new WeakMap<readonly Point[], ExactInk>()
+
+/** Where an ellipse or a cubic crosses the lane `cross`: an ellipse in
+ * closed form, a cubic at each root of its cross coordinate, bracketed on
+ * 64 intervals and bisected to the last bit. A root where the curve only
+ * touches the lane is kept when it falls on a sample within 1e-9. */
+function curveCrossings(curve: ExactInk, mainAxis: 'x' | 'y', cross: number): number[] {
+  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
+  if (curve.kind === 'ellipse') {
+    const centre = mainAxis === 'x' ? curve.cx : curve.cy, along = mainAxis === 'x' ? curve.rx : curve.ry
+    const at = mainAxis === 'x' ? curve.cy : curve.cx, radius = mainAxis === 'x' ? curve.ry : curve.rx
+    const offset = (cross - at) / radius
+    if (!(radius > 0) || Math.abs(offset) > 1 + 1e-12) return []
+    const half = along * Math.sqrt(Math.max(0, 1 - offset * offset))
+    return [centre - half, centre + half]
+  }
+  const [p0, p1, p2, p3] = curve.points
+  const value = (t: number, k: 'x' | 'y'): number => { const u = 1 - t; return u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k] }
+  const f = (t: number): number => value(t, crossAxis) - cross
+  const roots: number[] = [], steps = 64
+  let previous = f(0)
+  if (Math.abs(previous) <= 1e-9) roots.push(0)
+  for (let index = 1; index <= steps; index++) {
+    const t = index / steps, current = f(t)
+    if (Math.abs(current) <= 1e-9) roots.push(t)
+    else if (previous !== 0 && Math.abs(previous) > 1e-9 && Math.sign(previous) !== Math.sign(current)) {
+      let low = (index - 1) / steps, high = t, flow = previous
+      for (let k = 0; k < 60 && high - low > 1e-15; k++) {
+        const middle = (low + high) / 2, fm = f(middle)
+        if (Math.sign(fm) === Math.sign(flow)) { low = middle; flow = fm } else high = middle
+      }
+      roots.push((low + high) / 2)
+    }
+    previous = current
+  }
+  return roots.map(t => value(t, mainAxis))
+}
+
+/** The outline of every painted piece (each paints a stroke, a fill or
+ * both), flattened to polylines. Hidden lines need no special case: contact
+ * takes the outermost ink a lane meets, which is always in front. An arc
+ * contributes its whole ellipse: the only one drawn (the delay's end) is a
+ * half whose other half lies inside the shape, never outermost. */
+function paintedInk(geometry: Geometry): Point[][] {
+  const lines: Point[][] = []
+  const sample = (at: (t: number) => Point) => Array.from({ length: INK_STEPS + 1 }, (_, i) => at(i / INK_STEPS))
+  const ring = (cx: number, cy: number, rx: number, ry: number) => sample(t => ({ x: cx + rx * Math.cos(t * Math.PI * 2), y: cy + ry * Math.sin(t * Math.PI * 2) }))
+  const exact = (line: Point[], curve: ExactInk): Point[] => { EXACT_INK.set(line, curve); return line }
+  const add = (g: Geometry): void => {
+    if (g.kind === 'line') lines.push([{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }])
+    else if (g.kind === 'polygon') lines.push([...g.points, g.points[0]!])
+    else if (g.kind === 'polyline') lines.push(g.points)
+    else if (g.kind === 'ellipse') lines.push(exact(ring(g.cx, g.cy, g.rx, g.ry), { kind: 'ellipse', cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry }))
+    else if (g.kind === 'circle') lines.push(exact(ring(g.cx, g.cy, g.r, g.r), { kind: 'ellipse', cx: g.cx, cy: g.cy, rx: g.r, ry: g.r }))
+    else if (g.kind === 'rect') lines.push([{ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y }, { x: g.x + g.width, y: g.y + g.height }, { x: g.x, y: g.y + g.height }, { x: g.x, y: g.y }])
+    else if (g.kind === 'path') visitTypedPathSegments(g.d, ({ bounds: b, line, cubic: c }) => {
+      const bezier = (t: number, k: 'x' | 'y') => (1 - t) ** 3 * c![0][k] + 3 * (1 - t) ** 2 * t * c![1][k] + 3 * (1 - t) * t * t * c![2][k] + t ** 3 * c![3][k]
+      lines.push(line ? [...line] : c ? exact(sample(t => ({ x: bezier(t, 'x'), y: bezier(t, 'y') })), { kind: 'cubic', points: [c[0], c[1], c[2], c[3]] }) : ring(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, b.height / 2))
+      return true
+    })
+    else g.children.forEach(add)
+  }
+  add(geometry)
+  return lines
 }
 
 function boxCardinalPorts(box: { x: number; y: number; width: number; height: number }): ShapeCardinalPorts {
@@ -445,39 +646,159 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       return { x: cx + Math.cos(angle) * w / 2 * radius, y: cy + Math.sin(angle) * h / 2 * radius }
     }), paint)
     case 'notch-rect': return polygon([{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }], paint)
-    case 'cloud': return path(node, `M${x + w * .18} ${bottom}C${x - 4} ${bottom} ${x - 4} ${cy} ${x + w * .12} ${cy}C${x + w * .08} ${y + h * .15} ${x + w * .38} ${y - 4} ${x + w * .48} ${y + h * .18}C${x + w * .65} ${y - 5} ${right} ${y + h * .16} ${x + w * .88} ${cy}C${right + 5} ${cy} ${right + 5} ${bottom} ${x + w * .72} ${bottom}Z`, paint)
-    case 'hourglass': return polygon([{ x, y }, { x: right, y }, { x: x + w * .62, y: cy }, { x: right, y: bottom }, { x, y: bottom }, { x: x + w * .38, y: cy }], paint)
-    case 'bolt': return polygon([{ x: x + w * .55, y }, { x: x + w * .25, y: cy }, { x: x + w * .48, y: cy }, { x: x + w * .35, y: bottom }, { x: x + w * .78, y: y + h * .4 }, { x: x + w * .55, y: y + h * .4 }], paint)
-    case 'brace': return openPath(node, `M${right} ${y}C${x + w * .4} ${y} ${x + w * .7} ${cy} ${x} ${cy}C${x + w * .7} ${cy} ${x + w * .4} ${bottom} ${right} ${bottom}`, paint)
-    case 'brace-r': return openPath(node, `M${x} ${y}C${x + w * .6} ${y} ${x + w * .3} ${cy} ${right} ${cy}C${x + w * .3} ${cy} ${x + w * .6} ${bottom} ${x} ${bottom}`, paint)
+    case 'cloud': return path(node, `M${x + w * .18} ${bottom}C${x - 4} ${bottom} ${x - 4} ${cy} ${x + w * CLOUD_SIDE} ${cy}C${x + w * .08} ${y + h * .15} ${x + w * .38} ${y - 4} ${x + w * .48} ${y + h * .18}C${x + w * .65} ${y - 5} ${right} ${y + h * .16} ${x + w * (1 - CLOUD_SIDE)} ${cy}C${right + 5} ${cy} ${right + 5} ${bottom} ${x + w * .72} ${bottom}Z`, paint)
+    case 'hourglass': {
+      const m = symbolBox(node, LABEL_ROOM.hourglass as { width: number; height: number })
+      const r = m.x + m.width, b = m.y + m.height
+      return polygon([{ x: m.x, y: m.y }, { x: r, y: m.y }, { x: m.x + m.width * .62, y: cy }, { x: r, y: b }, { x: m.x, y: b }, { x: m.x + m.width * .38, y: cy }], paint)
+    }
+    case 'bolt': {
+      const m = symbolBox(node, LABEL_ROOM.bolt as { width: number; height: number })
+      const at = (fx: number, fy: number): Point => ({ x: m.x + m.width * fx, y: m.y + m.height * fy })
+      // Its extremes balance about the box centre, where straight routes run.
+      return polygon([at(.535, 0), at(.235, .5), at(.465, .5), at(.335, 1), at(.765, .4), at(.535, .4)], paint)
+    }
+    // A comment brace stands in its own strip beside the text it annotates.
+    case 'brace': {
+      const tip = x + BRACE_DEPTH, bend = x + BRACE_DEPTH * .6
+      return openPath(node, `M${tip} ${y}C${x} ${y} ${bend} ${cy} ${x} ${cy}C${bend} ${cy} ${x} ${bottom} ${tip} ${bottom}`, paint)
+    }
+    case 'brace-r': {
+      const tip = right - BRACE_DEPTH, bend = right - BRACE_DEPTH * .6
+      return openPath(node, `M${tip} ${y}C${right} ${y} ${bend} ${cy} ${right} ${cy}C${bend} ${cy} ${right} ${bottom} ${tip} ${bottom}`, paint)
+    }
     case 'braces': return openPath(node, `M${x + w * .25} ${y}C${x} ${y} ${x + w * .15} ${cy} ${x} ${cy}C${x + w * .15} ${cy} ${x} ${bottom} ${x + w * .25} ${bottom}M${x + w * .75} ${y}C${right} ${y} ${x + w * .85} ${cy} ${right} ${cy}C${x + w * .85} ${cy} ${right} ${bottom} ${x + w * .75} ${bottom}`, paint)
-    case 'datastore': return openPath(node, `M${x + 8} ${y}H${right}V${bottom}H${x + 8}M${x + 8} ${y}C${x - 2} ${y + h * .2} ${x - 2} ${bottom - h * .2} ${x + 8} ${bottom}`, paint)
+    // The data-flow data store: two parallel lines, open at both ends.
+    case 'datastore': return {
+      geometry: { kind: 'compound', children: [{ kind: 'line', x1: x, y1: y, x2: right, y2: y }, { kind: 'line', x1: x, y1: bottom, x2: right, y2: bottom }] },
+      paint: outline(paint),
+      childPaints: [outline(paint), outline(paint)],
+      routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'open symbol routes to its layout envelope' },
+    }
     case 'delay': return path(node, `M${x} ${y}H${right - h / 2}A${h / 2} ${h / 2} 0 0 1 ${right - h / 2} ${bottom}H${x}Z`, paint)
-    case 'h-cyl': return path(node, `M${x + 10} ${y}H${right - 10}A10 ${h / 2} 0 0 1 ${right - 10} ${bottom}H${x + 10}A10 ${h / 2} 0 0 1 ${x + 10} ${y}Z M${right - 10} ${y}A10 ${h / 2} 0 0 0 ${right - 10} ${bottom}`, paint)
-    case 'lin-cyl': return path(node, `M${x} ${y + 8}A${w / 2} 8 0 0 1 ${right} ${y + 8}V${bottom - 8}A${w / 2} 8 0 0 1 ${x} ${bottom - 8}Z M${x} ${y + 8}A${w / 2} 8 0 0 0 ${right} ${y + 8}M${x} ${bottom - 16}A${w / 2} 8 0 0 0 ${right} ${bottom - 16}`, paint)
-    case 'curv-trap': return path(node, `M${x + 12} ${y}Q${cx} ${y + 8} ${right - 12} ${y}L${right} ${bottom}Q${cx} ${bottom - 8} ${x} ${bottom}Z`, paint)
-    case 'div-rect': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x} ${cy}H${right}`, paint)
+    // A cylinder on its side, painted back to front: the far cap, the body
+    // that hides the cap's inner half, the body's rims, then the near cap.
+    case 'h-cyl': {
+      const ry = h / 2
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'ellipse', cx: x + H_CYL_CAP, cy, rx: H_CYL_CAP, ry },
+          { kind: 'rect', x: x + H_CYL_CAP, y, width: w - H_CYL_CAP * 2, height: h },
+          { kind: 'line', x1: x + H_CYL_CAP, y1: y, x2: right - H_CYL_CAP, y2: y },
+          { kind: 'line', x1: x + H_CYL_CAP, y1: bottom, x2: right - H_CYL_CAP, y2: bottom },
+          { kind: 'ellipse', cx: right - H_CYL_CAP, cy, rx: H_CYL_CAP, ry },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'a horizontal cylinder uses a conservative routing envelope' },
+      }
+    }
+    case 'lin-cyl': return diskStorage(node, paint)
+    // The display symbol: pointed on the left, a curved end on the right.
+    // The end cap is painted first; the body's fill hides its inner half, and
+    // the body's four straight edges are drawn on top.
+    case 'curv-trap': {
+      const tip = x + DISPLAY_POINT, end = right - DISPLAY_END
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'ellipse', cx: end, cy, rx: DISPLAY_END, ry: h / 2 },
+          { kind: 'polygon', points: [{ x, y: cy }, { x: tip, y }, { x: end, y }, { x: end, y: bottom }, { x: tip, y: bottom }] },
+          { kind: 'line', x1: tip, y1: y, x2: end, y2: y },
+          { kind: 'line', x1: tip, y1: bottom, x2: end, y2: bottom },
+          { kind: 'line', x1: x, y1: cy, x2: tip, y2: y },
+          { kind: 'line', x1: x, y1: cy, x2: tip, y2: bottom },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), outline(paint), outline(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'a display symbol uses a conservative routing envelope' },
+      }
+    }
+    case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
     case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
     case 'tri': return polygon([{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
-    case 'fork': return solidRect(x, cy - 4, w, 8, paint.stroke, paint.strokeWidth)
-    case 'win-pane': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + w * .28} ${y}V${bottom}M${x} ${y + h * .32}H${right}`, paint)
-    case 'f-circ': return solidCircle(cx, cy, Math.min(w, h) / 2, paint.stroke, paint.strokeWidth)
-    case 'lin-doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}ZM${x + 8} ${y + 8}H${right - 8}`, paint)
-    case 'lin-rect': return decoratedRect(node, `M${x} ${y}H${right}V${bottom}H${x}ZM${x + 6} ${y}V${bottom}M${right - 6} ${y}V${bottom}`, paint)
-    case 'notch-pent': return polygon([{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }], paint)
-    case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
-    case 'docs': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${x + w * .45} ${bottom - 8}Q${x + w * .22} ${bottom - 16} ${x + 8} ${bottom - 8}ZM${x} ${y + 8}H${x + 8}M${x} ${y + 8}V${bottom}`, paint)
-    case 'st-rect': return path(node, `M${x + 8} ${y}H${right}V${bottom - 8}H${x + 8}ZM${x} ${y + 8}H${right - 8}V${bottom}H${x}Z`, paint)
-    case 'flag': return path(node, `M${x} ${y + 6}Q${x + w * .25} ${y - 4} ${cx} ${y + 6}Q${x + w * .75} ${y + 16} ${right} ${y + 6}V${bottom - 6}Q${x + w * .75} ${bottom + 4} ${cx} ${bottom - 6}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 6}Z`, paint)
-    case 'sm-circ': return circle(cx, cy, Math.min(w, h) * .22, paint)
-    case 'cross-circ': {
-      const outline = path(node, `M${cx} ${y}A${w / 2} ${h / 2} 0 1 1 ${cx - .01} ${y}M${x + w * .28} ${y + h * .28}L${x + w * .72} ${y + h * .72}M${x + w * .72} ${y + h * .28}L${x + w * .28} ${y + h * .72}`, paint)
-      outline.routing = { kind: 'ellipse', cx, cy, rx: w / 2, ry: h / 2 }
-      return outline
+    case 'fork': {
+      const m = symbolBox(node, LABEL_ROOM.fork as { width: number; height: number })
+      return solidRect(m.x, m.y, m.width, m.height, paint.stroke, paint.strokeWidth)
     }
-    case 'bow-rect': return path(node, `M${x} ${y}Q${x + 12} ${cy} ${x} ${bottom}H${right}Q${right - 12} ${cy} ${right} ${y}Z`, paint)
+    case 'win-pane': return decoratedRect(node, [
+      { kind: 'line', x1: x + PANE_BAND, y1: y, x2: x + PANE_BAND, y2: bottom },
+      { kind: 'line', x1: x, y1: y + PANE_BAND, x2: right, y2: y + PANE_BAND },
+    ], paint)
+    case 'f-circ': return solidCircle(cx, cy, (LABEL_ROOM['f-circ'] as { width: number }).width / 2, paint.stroke, paint.strokeWidth)
+    case 'lin-doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}ZM${x + 8} ${y + 8}H${right - 8}`, paint)
+    // One rule down the left side; the subroutine has a pair.
+    case 'lin-rect': return decoratedRect(node, [{ kind: 'line', x1: x + LINED_RULE, y1: y, x2: x + LINED_RULE, y2: bottom }], paint)
+    // A quadrilateral whose top edge slopes up from left to right.
+    case 'sl-rect': return polygon([{ x, y: y + MANUAL_INPUT_RISE }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
+    // A ring around a filled disc: the framed stop point.
+    case 'fr-circ': {
+      const r = (LABEL_ROOM['fr-circ'] as { width: number }).width / 2
+      return {
+        geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r }, { kind: 'circle', cx, cy, r: r - 4 }] },
+        paint: surface(paint),
+        childPaints: [surface(paint), { fill: paint.stroke, stroke: 'none' }],
+        solid: true,
+        routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
+      }
+    }
+    // The loop limit: a box with its two top corners cut.
+    case 'notch-pent': return polygon([{ x: x + LOOP_LIMIT_CUT, y }, { x: right - LOOP_LIMIT_CUT, y }, { x: right, y: y + LOOP_LIMIT_CUT }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + LOOP_LIMIT_CUT }], paint)
+    case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
+    // Stacked sheets are painted back to front, so each front sheet's fill
+    // hides the lines of the sheets behind it.
+    case 'docs': {
+      const o = DOCUMENT_STACK_OFFSET, sheetW = w - o * 2, sheetH = h - o * 2
+      const sheet = (left: number, top: number): Geometry => {
+        const r = left + sheetW, b = top + sheetH
+        return { kind: 'path', d: `M${left} ${top}H${r}V${b - 8}Q${left + sheetW * .75} ${b + 2} ${left + sheetW / 2} ${b - 8}Q${left + sheetW * .25} ${b - 18} ${left} ${b - 8}Z` }
+      }
+      return {
+        geometry: { kind: 'compound', children: [sheet(x + o * 2, y), sheet(x + o, y + o), sheet(x, y + o * 2)] },
+        paint: surface(paint),
+        childPaints: [surface(paint), surface(paint), surface(paint)],
+        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked documents use a conservative routing envelope' },
+      }
+    }
+    case 'st-rect': return {
+      geometry: { kind: 'compound', children: [
+        { kind: 'rect', x: x + STACK_OFFSET, y, width: w - STACK_OFFSET, height: h - STACK_OFFSET },
+        { kind: 'rect', x, y: y + STACK_OFFSET, width: w - STACK_OFFSET, height: h - STACK_OFFSET },
+      ] },
+      paint: surface(paint),
+      childPaints: [surface(paint), surface(paint)],
+      routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked rectangles use a conservative routing envelope' },
+    }
+    case 'flag': return path(node, `M${x} ${y + 6}Q${x + w * .25} ${y - 4} ${cx} ${y + 6}Q${x + w * .75} ${y + 16} ${right} ${y + 6}V${bottom - 6}Q${x + w * .75} ${bottom + 4} ${cx} ${bottom - 6}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 6}Z`, paint)
+    case 'sm-circ': return circle(cx, cy, (LABEL_ROOM['sm-circ'] as { width: number }).width / 2, paint)
+    case 'cross-circ': {
+      const r = (LABEL_ROOM['cross-circ'] as { width: number }).width / 2, arm = r * Math.SQRT1_2
+      return {
+        geometry: { kind: 'compound', children: [
+          { kind: 'circle', cx, cy, r },
+          { kind: 'line', x1: cx - arm, y1: cy - arm, x2: cx + arm, y2: cy + arm },
+          { kind: 'line', x1: cx + arm, y1: cy - arm, x2: cx - arm, y2: cy + arm },
+        ] },
+        paint: surface(paint),
+        childPaints: [surface(paint), outline(paint), outline(paint)],
+        routing: { kind: 'ellipse', cx, cy, rx: r, ry: r },
+      }
+    }
+    // Stored data: a convex left side and a right side curving the same way.
+    case 'bow-rect': {
+      const k = STORED_DATA_CURVE
+      return path(node, `M${x + k} ${y}H${right}Q${right - k * 2} ${cy} ${right} ${bottom}H${x + k}Q${x - k} ${cy} ${x + k} ${y}Z`, paint)
+    }
     case 'tag-doc': return path(node, `M${x + 10} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 8}V${y + 10}ZM${x} ${y + 10}L${x + 10} ${y}`, paint)
-    case 'tag-rect': return polygon([{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }], paint)
+    // A process box carrying a triangular tag in its bottom-right corner.
+    case 'tag-rect': return {
+      geometry: { kind: 'compound', children: [
+        { kind: 'rect', x, y, width: w, height: h },
+        { kind: 'polygon', points: [{ x: right - PROCESS_TAG, y: bottom }, { x: right, y: bottom - PROCESS_TAG }, { x: right, y: bottom }] },
+      ] },
+      paint: surface(paint),
+      childPaints: [surface(paint), surface(paint)],
+      routing: { kind: 'rect', x, y, width: w, height: h },
+    }
     case 'text': return { geometry: { kind: 'path', d: `M${x} ${y}` }, paint: { fill: 'none', stroke: 'none' }, routing: { kind: 'none', reason: 'text blocks have no painted enclosure' } }
     default: return null
   }
@@ -496,7 +817,7 @@ function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeO
   return { geometry: { kind: 'circle', cx, cy, r }, paint: surface(paint), routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function solidCircle(cx: number, cy: number, r: number, color: string, strokeWidth: string): RenderedShapeOutline {
-  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: color, stroke: color, strokeWidth }, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
+  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: color, stroke: color, strokeWidth }, solid: true, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function doubleCircle(cx: number, cy: number, outerR: number, paint: Paint): RenderedShapeOutline {
   const innerR = Math.max(0, outerR - 5)
@@ -506,24 +827,64 @@ function subroutine(x: number, y: number, w: number, h: number, paint: Paint, ra
   const inset = 8
   return { geometry: { kind: 'compound', children: [{ kind: 'rect', x, y, width: w, height: h, rx: radius, ry: radius }, { kind: 'line', x1: x + inset, y1: y, x2: x + inset, y2: y + h }, { kind: 'line', x1: x + w - inset, y1: y, x2: x + w - inset, y2: y + h }] }, paint: surface(paint), childPaints: [surface(paint), outline(paint), outline(paint)], routing: { kind: 'rect', x, y, width: w, height: h } }
 }
+/** Painted back to front, so the body hides the far half of the bottom cap:
+ * a filled cylinder shows its whole top rim and only the near arc of its base. */
 function cylinder(x: number, y: number, w: number, h: number, paint: Paint): RenderedShapeOutline {
   const ry = 7, cx = x + w / 2, bodyTop = y + ry, bodyH = h - 2 * ry
-  return { geometry: { kind: 'compound', children: [{ kind: 'rect', x, y: bodyTop, width: w, height: bodyH }, { kind: 'line', x1: x, y1: bodyTop, x2: x, y2: bodyTop + bodyH }, { kind: 'line', x1: x + w, y1: bodyTop, x2: x + w, y2: bodyTop + bodyH }, { kind: 'ellipse', cx, cy: y + h - ry, rx: w / 2, ry }, { kind: 'ellipse', cx, cy: bodyTop, rx: w / 2, ry }] }, paint: surface(paint), childPaints: [{ fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint), surface(paint)], routing: { kind: 'cylinder', cx, y, width: w, height: h, capRadiusY: ry } }
+  return { geometry: { kind: 'compound', children: [{ kind: 'ellipse', cx, cy: y + h - ry, rx: w / 2, ry }, { kind: 'rect', x, y: bodyTop, width: w, height: bodyH }, { kind: 'line', x1: x, y1: bodyTop, x2: x, y2: bodyTop + bodyH }, { kind: 'line', x1: x + w, y1: bodyTop, x2: x + w, y2: bodyTop + bodyH }, { kind: 'ellipse', cx, cy: bodyTop, rx: w / 2, ry }] }, paint: surface(paint), childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)], routing: { kind: 'cylinder', cx, y, width: w, height: h, capRadiusY: ry } }
+}
+/** A cylinder with a band just below its top rim. The band is the front
+ * half of an ellipse: a fill-only strip painted over its back half (inset by
+ * half a stroke so the walls stay whole) hides that half before the top cap. */
+function diskStorage(node: PositionedNode, paint: Paint): RenderedShapeOutline {
+  const base = cylinder(node.x, node.y, node.width, node.height, paint)
+  if (base.geometry.kind !== 'compound' || base.routing.kind !== 'cylinder') return base
+  const pieces = base.geometry.children, paints = base.childPaints!
+  const { cx, capRadiusY: ry } = base.routing
+  const rimY = node.y + ry, half = (Number.parseFloat(paint.strokeWidth) || 1) / 2
+  const band: Geometry = { kind: 'ellipse', cx, cy: rimY + DISK_BAND, rx: node.width / 2, ry }
+  const cover: Geometry = { kind: 'rect', x: node.x + half, y: rimY, width: node.width - half * 2, height: DISK_BAND }
+  return {
+    ...base,
+    geometry: { kind: 'compound', children: [...pieces.slice(0, -1), band, cover, pieces.at(-1)!] },
+    childPaints: [...paints.slice(0, -1), { ...outline(paint), fill: 'none' }, { fill: paint.fill, stroke: 'none' }, paints.at(-1)!],
+    routing: { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'disk storage uses a conservative routing envelope' },
+  }
 }
 function stateStart(cx: number, cy: number, r: number): RenderedShapeOutline {
-  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: 'var(--_text)', stroke: 'none' }, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
+  return { geometry: { kind: 'circle', cx, cy, r }, paint: { fill: 'var(--_text)', stroke: 'none' }, solid: true, routing: { kind: 'ellipse', cx, cy, rx: r, ry: r } }
 }
 function stateEnd(cx: number, cy: number, outerR: number): RenderedShapeOutline {
   const innerR = Math.max(0, outerR - 4)
-  return { geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r: outerR }, { kind: 'circle', cx, cy, r: innerR }] }, paint: { fill: 'var(--_text)', stroke: 'var(--_text)' }, childPaints: [{ fill: 'none', stroke: 'var(--_text)', strokeWidth: String(STROKE_WIDTHS.innerBox * 2) }, { fill: 'var(--_text)', stroke: 'none' }], routing: { kind: 'ellipse', cx, cy, rx: outerR, ry: outerR } }
+  return { geometry: { kind: 'compound', children: [{ kind: 'circle', cx, cy, r: outerR }, { kind: 'circle', cx, cy, r: innerR }] }, paint: { fill: 'var(--_text)', stroke: 'var(--_text)' }, childPaints: [{ fill: 'none', stroke: 'var(--_text)', strokeWidth: String(STROKE_WIDTHS.innerBox * 2) }, { fill: 'var(--_text)', stroke: 'none' }], solid: true, routing: { kind: 'ellipse', cx, cy, rx: outerR, ry: outerR } }
 }
 function stateBar(x: number, y: number, w: number, h: number): RenderedShapeOutline {
   const r = Math.min(w, h) / 2
-  return { geometry: { kind: 'rect', x, y, width: w, height: h, rx: r, ry: r }, paint: { fill: 'var(--_text)', stroke: 'none' }, routing: { kind: 'rect', x, y, width: w, height: h } }
+  return { geometry: { kind: 'rect', x, y, width: w, height: h, rx: r, ry: r }, paint: { fill: 'var(--_text)', stroke: 'none' }, solid: true, routing: { kind: 'rect', x, y, width: w, height: h } }
 }
 function solidRect(x: number, y: number, w: number, h: number, color: string, strokeWidth: string): RenderedShapeOutline {
-  return { geometry: { kind: 'rect', x, y, width: w, height: h }, paint: { fill: color, stroke: color, strokeWidth }, routing: { kind: 'rect', x, y, width: w, height: h } }
+  return { geometry: { kind: 'rect', x, y, width: w, height: h }, paint: { fill: color, stroke: color, strokeWidth }, solid: true, routing: { kind: 'rect', x, y, width: w, height: h } }
 }
+
+/** The lined process's single rule, in from its left side. */
+const LINED_RULE = 8
+/** The tagged process's corner tag. */
+const PROCESS_TAG = 12
+/** The loop limit's cut top corners. */
+const LOOP_LIMIT_CUT = 10
+
+/** The box a fixed-size symbol paints in (its label sits beside it, inside the
+ * node box), or undefined for a shape drawn across its whole box. */
+export function symbolPaintBox(node: PositionedNode): { x: number; y: number; width: number; height: number } | undefined {
+  const room = node.semanticShape === undefined ? undefined : LABEL_ROOM[node.semanticShape]
+  return room?.kind === 'symbol' ? symbolBox(node, room) : undefined
+}
+
+/** The box a symbol occupies: centred in its node box. */
+function symbolBox(node: PositionedNode, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  return { x: node.x + (node.width - room.width) / 2, y: node.y + (node.height - room.height) / 2, width: room.width, height: room.height }
+}
+
 /** Shapes whose outline does not paint the node's fill, so a label drawn in
  * them sits on something else: text blocks and open symbols (drawn with
  * `openPath`) leave it on whatever lies beneath, and the solid marks (the fork
@@ -543,8 +904,13 @@ function openPath(node: PositionedNode, d: string, paint: Paint): RenderedShapeO
   value.routing = { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'open symbol routes to its layout envelope' }
   return value
 }
-function decoratedRect(node: PositionedNode, d: string, paint: Paint): RenderedShapeOutline {
-  const value = path(node, d, paint)
-  value.routing = { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height }
-  return value
+/** A rectangle with interior rules: the box, then its rules painted on it. */
+function decoratedRect(node: PositionedNode, rules: Geometry[], paint: Paint): RenderedShapeOutline {
+  const { x, y, width, height } = node
+  return {
+    geometry: { kind: 'compound', children: [{ kind: 'rect', x, y, width, height }, ...rules] },
+    paint: surface(paint),
+    childPaints: [surface(paint), ...rules.map(() => outline(paint))],
+    routing: { kind: 'rect', x, y, width, height },
+  }
 }

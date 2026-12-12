@@ -181,7 +181,7 @@ jobs:
         run: bun run test -- --shard=${{ matrix.shard }} --parallel=2
 
   layout-evidence:
-    name: Layout backend review evidence
+    name: Layout review evidence
     needs: scope
     if: needs.scope.outputs.layout == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -215,11 +215,11 @@ jobs:
             (cd "$layout_base" && bun install --frozen-lockfile)
           fi
           echo "LAYOUT_BASE_ROOT=$layout_base" >> "$GITHUB_ENV"
-      - name: Render graph backend comparison
-        id: backends
+      - name: Render layout review fixtures
+        id: fixtures
         continue-on-error: true
         env:
-          LAYOUT_REVIEW: ${{ runner.temp }}/layout-backends
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
         run: |
           mkdir -p "$LAYOUT_REVIEW"
           bun -e '
@@ -249,14 +249,14 @@ jobs:
               ["parallel-label-corridor", "flowchart BT\nn0 --> n6\nn0 -->|edge 4 xxxxxxx| n2\nn0 --> n6"],
             ];
             const directory = process.env.LAYOUT_REVIEW;
-            for (const [name, source] of fixtures) for (const backend of ["elk", "agentic"]) {
-              const options = { graphLayout: { backend }, security: "strict" };
+            for (const [name, source] of fixtures) {
+              const options = { security: "strict" };
               const pngOptions = { ...options, ...(name === "tree-300" ? { fitTo: { width: 1600 } } : {}) };
               const rendered = renderMermaidPNGWithReceipt(source, pngOptions);
               const vector = renderMermaidSVGWithReceipt(source, options);
-              await Bun.write(`${directory}/${name}-${backend}.svg`, vector.svg);
-              await Bun.write(`${directory}/${name}-${backend}.png`, rendered.png);
-              await Bun.write(`${directory}/${name}-${backend}.json`, JSON.stringify({ source, options: pngOptions, receipt: rendered.receipt, svgOptions: options, svgReceipt: vector.receipt, review: name === "tree-300" ? "PNG is an overview; zoom the full SVG for leaf labels and route crossings." : "Inspect labels, arrows and route clearance." }, null, 2));
+              await Bun.write(`${directory}/${name}.svg`, vector.svg);
+              await Bun.write(`${directory}/${name}.png`, rendered.png);
+              await Bun.write(`${directory}/${name}.json`, JSON.stringify({ source, options: pngOptions, receipt: rendered.receipt, svgOptions: options, svgReceipt: vector.receipt, review: name === "tree-300" ? "PNG is an overview; zoom the full SVG for leaf labels and route crossings." : "Inspect labels, arrows and route clearance." }, null, 2));
             }
             const samples = collectSamples({ includeStress: true });
             const advisory = [
@@ -270,10 +270,10 @@ jobs:
             const probe = `
               const { renderMermaidPNGWithReceipt, renderMermaidSVGWithReceipt, layoutMermaidWithReceipt, measureQuality } = await import(process.cwd() + "/src/agent/index.ts");
               const revision = new TextDecoder().decode(Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout).trim();
-              for (const { name, source } of JSON.parse(process.env.LAYOUT_REVIEW_INPUTS)) for (const backend of ["elk", "agentic"]) {
+              for (const { name, source } of JSON.parse(process.env.LAYOUT_REVIEW_INPUTS)) {
                 const label = process.env.LAYOUT_REVIEW_LABEL;
-                const path = process.env.LAYOUT_REVIEW + "/advisory-" + name + "-" + label + "-" + backend;
-                const options = { graphLayout: { backend }, security: "strict" };
+                const path = process.env.LAYOUT_REVIEW + "/advisory-" + name + "-" + label;
+                const options = { security: "strict" };
                 try {
                   const svg = renderMermaidSVGWithReceipt(source, options);
                   const png = renderMermaidPNGWithReceipt(source, { ...options, fitTo: { width: 1000 } });
@@ -297,7 +297,7 @@ jobs:
         id: edits
         continue-on-error: true
         env:
-          LAYOUT_REVIEW: ${{ runner.temp }}/layout-backends
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
         run: |
           bun -e '
             const inputs = [
@@ -335,8 +335,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: layout-backends-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/layout-backends/
+          name: layout-review-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/layout-review/
           retention-days: 14
       - name: Report advisory outcome
         if: always()
@@ -361,7 +361,7 @@ jobs:
           bun-version: 1.4.4
           no-cache: true
       - run: bun install --frozen-lockfile
-      - name: Record every generated input and backend outcome
+      - name: Record every generated input and its outcome
         id: record
         continue-on-error: true
         env:
@@ -369,11 +369,9 @@ jobs:
         run: |
           mkdir -p "$EVIDENCE_DIR"
           mkdir -p "$EVIDENCE_DIR/corpus"
-          for backend in elk agentic; do
-            bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-              --families flowchart,state,class,er,requirement,architecture --stress --label "$backend" \
-              --out "$EVIDENCE_DIR/corpus/$backend.json"
-          done
+          bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+            --families flowchart,state,class,er,requirement,architecture --stress --label elk \
+            --out "$EVIDENCE_DIR/corpus/elk.json"
           for start in 0 256 320; do
             count=256
             directory="$EVIDENCE_DIR"
@@ -385,21 +383,17 @@ jobs:
               directory="$EVIDENCE_DIR/development-320-383"
             fi
             mkdir -p "$directory"
-            for backend in elk agentic; do
-              bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-                --generated-start "$start" --generated-count "$count" --label "$backend" \
-                --out "$directory/$backend.json"
-            done
+            bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+              --generated-start "$start" --generated-count "$count" --label elk \
+              --out "$directory/elk.json"
           done
           for start in 0 64 128 192; do
             end=$((start + 63))
             directory="$EVIDENCE_DIR/independent-sha256-counter-v1-$start-$end"
             mkdir -p "$directory"
-            for backend in elk agentic; do
-              bun run eval/layout-compare/run.ts snapshot --graph-layout "$backend" \
-                --generated-kind sha256-counter-v1 --generated-start "$start" --generated-count 64 --label "$backend" \
-                --out "$directory/$backend.json"
-            done
+            bun run eval/layout-compare/run.ts snapshot --graph-layout elk \
+              --generated-kind sha256-counter-v1 --generated-start "$start" --generated-count 64 --label elk \
+              --out "$directory/elk.json"
           done
           for cache in off normal; do
             cache_flag=0
@@ -411,22 +405,16 @@ jobs:
             AGENTIC_MERMAID_ELK_CACHE="$cache_flag" AGENTIC_MERMAID_EXPERIMENTS="$features" \
               bun run eval/layout-compare/edit-run.ts --out "$EVIDENCE_DIR/edits-$cache.json"
           done
-      - name: Compare backend readability and retain geometric tradeoffs
-        id: compare
+      - name: Report generated inputs that did not render
+        id: failures
         continue-on-error: true
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/generated-layouts
         run: |
           failed=0
           for directory in "$EVIDENCE_DIR/corpus" "$EVIDENCE_DIR" "$EVIDENCE_DIR/development-256-319" "$EVIDENCE_DIR/development-320-383" "$EVIDENCE_DIR/independent-sha256-counter-v1-0-63" "$EVIDENCE_DIR/independent-sha256-counter-v1-64-127" "$EVIDENCE_DIR/independent-sha256-counter-v1-128-191" "$EVIDENCE_DIR/independent-sha256-counter-v1-192-255"; do
-            # Both are supported first-party producers. A baseline failure must
-            # remain a finding even when the other backend improves support.
             if ! bun -e 'let failed = false; for (const path of process.argv.slice(1)) { const snapshot = await Bun.file(path).json(); for (const sample of snapshot.samples) if (!sample.ok) { console.error(path + ": " + sample.id + ": " + sample.error); failed = true; } } if (failed) process.exit(1);' \
-              "$directory/elk.json" "$directory/agentic.json"; then
-              failed=1
-            fi
-            if ! bun run eval/layout-compare/run.ts report --before "$directory/elk.json" \
-              --after "$directory/agentic.json" --comparison backend --out "$directory/report.html"; then
+              "$directory/elk.json"; then
               failed=1
             fi
           done
@@ -736,18 +724,18 @@ jobs:
           fi
           bun run scripts/pr-assets/meaning-preservation-evidence.ts "$BASE_SHA" "$HEAD_SHA" bench-report/meaning-preservation reviewed-bordered-literal-shape reviewed-terminal-note-parity reviewed-agentflow-curve-export reviewed-agentflow-collapsed-curves reviewed-swimlane-legacy-curves reviewed-rectangle-borders reviewed-link-interpolation reviewed-empty-gitgraph-tag reviewed-quadrant-clearance reviewed-wrap-conservation reviewed-grouped-fanout reviewed-gantt-year reviewed-terminal-over-note class-ordered-style-membership flowchart-repeated-style-definition class-member-classifier-suffixes native-agentflow-authored-siblings native-er-unicode-identities native-state-combining-identities compat-er-attribute-quotes compat-corpus-flowchart-94 compat-corpus-flowchart-95 compat-corpus-flowchart-96 compat-corpus-state-0 compat-corpus-state-1 compat-corpus-state-8 compat-corpus-state-14 compat-corpus-state-16 compat-corpus-state-17 compat-corpus-state-18 compat-corpus-state-19 compat-flowchart-membership compat-c4-named-label compat-state-floating-note compat-er-parent compat-sequence-wrap agent-flat-namespace agent-category-role agent-journey-visibility journey-literal-formatted-identity agent-gitgraph-rails agent-small-values compat-flowchart-block-label compat-sequence-spaced-metadata compat-class-identifiers compat-architecture-compact-edge compat-gitgraph-repeated-pick compat-ellipse compat-parallel-overlay compat-architecture-text-icon nightly-architecture-card-clearance terminal-block-protected-approaches terminal-state-distinct-contacts terminal-local-bundle terminal-local-labeled-trunk terminal-state-declaration-timing terminal-approach-envelopes flowchart-feedback-outward-contact compat-corpus-flowchart-98 native-priority-aj native-priority-an flowchart-cosmetic-circle-approach flowchart-peer-label-capacity flowchart-mixed-parallel-feedback rayner-xy-title-income-30000 rayner-xy-title-income-65673.88 rayner-xy-title-income-150000 rayner-architecture-local-pods-1-1-1 rayner-architecture-local-pods-2-2-0 architecture-alignment-components grammar-ishikawa-header grammar-sankey-repeated-header class-elk-authored-prefix class-elk-compound-collision class-elk-quoted-ancestry class-elk-empty-content class-elk-notes-only terminal-class-notes-only native-eventmodeling flowchart-curved-port-diagonal flowchart-grouped-wide-captions flowchart-thick-terminal-shaft flowchart-invisible-join flowchart-lineage-default flowchart-lineage-publication flowchart-98-publication treemap-fixed-ink-halo
 
-      - name: Render the eight native family witnesses before and after
+      - name: Render the eight built-in family witnesses before and after
         if: ${{ matrix.suite == 'payload' && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ steps.pr-revisions.outputs.base }}
           HEAD_SHA: ${{ steps.pr-revisions.outputs.head }}
         run: >-
           bun run scripts/pr-assets/meaning-preservation-evidence.ts "$BASE_SHA" "$HEAD_SHA"
-          bench-report/meaning-preservation/native-families
-          native-family-swimlane native-family-treeview native-family-usecase native-family-agentflow
-          native-family-wardley native-family-cynefin native-family-railroad native-family-venn
-          terminal-native-family-swimlane terminal-native-family-treeview terminal-native-family-usecase terminal-native-family-agentflow
-          terminal-native-family-wardley terminal-native-family-cynefin terminal-native-family-railroad terminal-native-family-venn
+          bench-report/meaning-preservation/builtin-families
+          builtin-family-swimlane builtin-family-treeview builtin-family-usecase builtin-family-agentflow
+          builtin-family-wardley builtin-family-cynefin builtin-family-railroad builtin-family-venn
+          terminal-builtin-family-swimlane terminal-builtin-family-treeview terminal-builtin-family-usecase terminal-builtin-family-agentflow
+          terminal-builtin-family-wardley terminal-builtin-family-cynefin terminal-builtin-family-railroad terminal-builtin-family-venn
           adversarial-swimlane-parallel adversarial-swimlane-nesting adversarial-swimlane-title adversarial-swimlane-loops
           adversarial-wardley-direction adversarial-wardley-overflow
           adversarial-usecase-actor-github-light adversarial-usecase-actor-hand-drawn adversarial-usecase-actor-architectural-plan
@@ -769,7 +757,7 @@ jobs:
           BASE_SHA: ${{ steps.pr-revisions.outputs.base }}
           HEAD_SHA: ${{ steps.pr-revisions.outputs.head }}
         run: |
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- src/scene/native-paint-emission.ts src/scene/bounds.ts src/shared/immutable-parts.ts src/shared/display-text.ts src/shared/prepared-text.ts src/graph-connectors.ts; then
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- src/scene/direct-paint-emission.ts src/scene/bounds.ts src/shared/immutable-parts.ts src/shared/display-text.ts src/shared/prepared-text.ts src/graph-connectors.ts; then
             exit 0
           fi
           bun -e 'import { knownBuiltinFamilies } from "./src/agent/families.ts"; process.stdout.write(knownBuiltinFamilies().map(id => "endpoint-control-" + id).join("\n") + "\n")' > "$RUNNER_TEMP/capture-controls.txt"
@@ -794,7 +782,7 @@ jobs:
           fi
           bun run scripts/pr-assets/meaning-preservation-evidence.ts "$BASE_SHA" "$HEAD_SHA" bench-report/meaning-preservation/charts chart-fit-pie-long-default chart-fit-pie-long-excalidraw chart-fit-pie-palette-default chart-fit-pie-palette-excalidraw chart-fit-radar-restaurants-default chart-fit-radar-restaurants-excalidraw chart-fit-radar-grades-default chart-fit-radar-grades-excalidraw chart-fit-radar-long-axes-default chart-fit-radar-long-axes-excalidraw
 
-      - name: Capture native ZenUML Looks and configured browser controls
+      - name: Capture built-in ZenUML Looks and configured browser controls
         if: ${{ matrix.suite == 'payload' && github.event_name == 'pull_request' }}
         run: bun run scripts/pr-assets/zenuml-evidence.ts bench-report/meaning-preservation/zenuml
 

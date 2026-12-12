@@ -14,8 +14,8 @@ import type { SwimlaneBody, SwimlaneMutationOp } from '../swimlane/types.ts'
 import type { TreeviewBody, TreeviewMutationOp } from '../treeview/types.ts'
 export type { SwimlaneBody, SwimlaneMutationOp } from '../swimlane/types.ts'
 export type { TreeviewBody, TreeviewNode, TreeviewMutationOp } from '../treeview/types.ts'
-import type { ZenUMLBody, ZenUMLMutationOp } from '../zenuml/native-types.ts'
-export type { ZenUMLBody, ZenUMLMutationOp, ZenUMLParticipant, ZenUMLStatement, ZenUMLBranch } from '../zenuml/native-types.ts'
+import type { ZenUMLBody, ZenUMLMutationOp } from '../zenuml/types.ts'
+export type { ZenUMLBody, ZenUMLMutationOp, ZenUMLParticipant, ZenUMLStatement, ZenUMLBranch } from '../zenuml/types.ts'
 import type { EventModelingBody, EventModelingMutationOp } from '../eventmodeling/types.ts'
 export type { EventModelingBody, EventModelingMutationOp, EventFrame, EventFrameType, EventData, EventSpecification } from '../eventmodeling/types.ts'
 import type { C4Body, C4MutationOp } from '../c4/types.ts'
@@ -493,7 +493,7 @@ export interface ErRelation {
   labelContent?: LabelContent
 }
 
-export type ErStatement = { kind: 'entity'; id: string } | { kind: 'relation'; ref: number } | { kind: 'direction'; groupId?: string } | { kind: 'group-open'; id: string } | { kind: 'group-close'; id: string } | { kind: 'opaque'; lines: string[] }
+export type ErStatement = { kind: 'entity'; id: string } | { kind: 'relation'; ref: number } | { kind: 'direction'; groupId?: string } | { kind: 'group-open'; id: string } | { kind: 'group-close'; id: string } | { kind: 'opaque-block'; lines: string[] }
 
 export interface ErBody {
   kind: 'er'
@@ -928,7 +928,7 @@ export interface Accessibility {
 }
 
 export interface ValidDiagramMeta {
-  /** Native effective config view. Captured wrapper/init bytes own authored layers.
+  /** Our effective config view. Captured wrapper/init bytes own authored layers.
    * For explicit JSON config changes, omit wrapperSource when synthesizing. */
   frontmatter?: MermaidFrontmatterMap
   initDirectives: InitDirective[]
@@ -1365,8 +1365,7 @@ export interface ParseError {
   code: string
   message: string
   line?: number
-  col?: number
-  /** One-based column; col is retained as a compatibility alias. */
+  /** One-based column. */
   column?: number
   diagramType?: string
   /** Present when parsing cannot proceed but no authored bytes were discarded. */
@@ -2173,7 +2172,7 @@ export interface RenderedLayoutGroup {
   outline?: 'none'
 }
 export interface RenderedLayout {
-  /** Bounded native paint evidence, included by debug layout projection. */
+  /** Bounded built-in paint evidence, included by debug layout projection. */
   paintCertification?: import('../scene/paint-certification.ts').PaintLayoutCertification
   version: 1
   /** Open family id so registered extensions can expose the same layout envelope. */

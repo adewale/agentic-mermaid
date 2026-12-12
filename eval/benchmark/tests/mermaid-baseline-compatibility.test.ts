@@ -20,7 +20,7 @@ test('public parser failures distinguish grammar rejection from backend crashes 
   expect(classifyParserThrow(unsupported, 'pele', PublicPeleError).syntaxRejected).toBe(false)
 })
 
-test('forward-compatible preservation is not native admission or a negative syntax rejection', () => {
+test('forward-compatible preservation is not Agentic admission or a negative syntax rejection', () => {
   const preserved = classifyParserReturn({ ok: true, value: { kind: 'family:upstream/future', body: { kind: 'preserved' } } }, 'agentic')
   expect(preserved.publicAccepted).toBe(true)
   expect(preserved.accepted).toBeNull()

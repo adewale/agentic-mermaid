@@ -3,8 +3,8 @@ import { OccupancyMap } from './occupancy.ts'
 // ASCII renderer — grid-based layout
 //
 // Ported from AlexanderGrooff/mermaid-ascii cmd/graph.go + cmd/mapping_node.go.
-// Places nodes on a logical grid, computes column/row sizes,
-// converts grid coordinates to character-level drawing coordinates,
+// Places nodes on a logical grid, computes column/row sizes (which
+// grid-coordinates.ts converts to character-level drawing coordinates),
 // and handles subgraph bounding boxes.
 // ============================================================================
 
@@ -17,51 +17,13 @@ import { determinePath, determineLabelLine } from './edge-routing.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { analyzeEdgeBundles, processBundles } from './edge-bundling.ts'
 import { drawBox } from './draw.ts'
+import { gridToDrawingCoord } from './grid-coordinates.ts'
+import { getNodeSubgraph, getEffectiveDirection, isAncestorOrSelf } from './subgraph-membership.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
-import { getShapeDimensions } from './shapes/index.ts'
+import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
 import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf } from './graph-capacity.ts'
-
-// ============================================================================
-// Grid coordinate → drawing coordinate conversion
-// ============================================================================
-
-/**
- * Convert a grid coordinate to a drawing (character) coordinate.
- * Sums column widths up to the target column, and row heights up to the target row,
- * then centers within the cell.
- */
-export function gridToDrawingCoord(
-  graph: AsciiGraph,
-  c: GridCoord,
-  dir?: Direction,
-): DrawingCoord {
-  const target: GridCoord = dir
-    ? { x: c.x + dir.x, y: c.y + dir.y }
-    : c
-
-  let x = 0
-  for (let col = 0; col < target.x; col++) {
-    x += graph.columnWidth.get(col) ?? 0
-  }
-
-  let y = 0
-  for (let row = 0; row < target.y; row++) {
-    y += graph.rowHeight.get(row) ?? 0
-  }
-
-  const colW = graph.columnWidth.get(target.x) ?? 0
-  const rowH = graph.rowHeight.get(target.y) ?? 0
-  return {
-    x: x + Math.floor(colW / 2) + graph.offsetX,
-    y: y + Math.floor(rowH / 2) + graph.offsetY,
-  }
-}
-
-/** Convert a path of grid coords to drawing coords. */
-export function lineToDrawing(graph: AsciiGraph, line: GridCoord[]): DrawingCoord[] {
-  return line.map(c => gridToDrawingCoord(graph, c))
-}
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 // ============================================================================
 // Node placement on the grid
@@ -120,7 +82,7 @@ export function setColumnWidth(graph: AsciiGraph, node: AsciiNode): void {
   const padding = graph.config.boxBorderPadding
 
   // Get shape-aware dimensions
-  const shapeDims = getShapeDimensions(node.shape, node.displayLabel, {
+  const shapeDims = getNodeDimensions(node, node.displayLabel, {
     useAscii: graph.config.useAscii,
     padding,
   })
@@ -185,6 +147,30 @@ function reserveMarkerPorts(graph: AsciiGraph): void {
   }
 }
 
+/** A straight edge between two faces asks for room for what it draws there:
+ * each marker stands one cell off its face, and an edge that has markers at
+ * both ends or a line style other than solid keeps at least one line cell
+ * between them, so `o-.-o`, `<-.->` and `x==x` never collapse into two
+ * touching markers whatever the padding. A bent route already has a line
+ * cell at its corner. */
+function reserveStraightEdgeSpans(graph: AsciiGraph): void {
+  for (const edge of graph.edges) {
+    if (edge.style === 'invisible' || edge.path.length !== 2 || edge.from === edge.to) continue
+    const [a, b] = edge.path as [GridCoord, GridCoord]
+    const horizontal = a.y === b.y
+    if (!horizontal && a.x !== b.x) continue
+    const markers = (edge.hasArrowStart ? 1 : 0) + (edge.hasArrowEnd ? 1 : 0)
+    const demand = markers + (markers === 2 || edge.style !== 'solid' ? 1 : 0)
+    const dimensions = horizontal ? graph.columnWidth : graph.rowHeight
+    const [from, to] = horizontal ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    if (to - from < 2) continue
+    let gap = 0
+    for (let index = from + 1; index < to; index++) gap += dimensions.get(index) ?? 0
+    const middle = Math.floor((from + to) / 2)
+    if (gap < demand) dimensions.set(middle, (dimensions.get(middle) ?? 0) + demand - gap)
+  }
+}
+
 /** Ensure grid has width/height entries for all cells along an edge path. */
 export function increaseGridSizeForPath(graph: AsciiGraph, path: GridCoord[]): void {
   for (const c of path) {
@@ -203,47 +189,6 @@ export function increaseGridSizeForPath(graph: AsciiGraph, path: GridCoord[]): v
 
 function isNodeInAnySubgraph(graph: AsciiGraph, node: AsciiNode): boolean {
   return graph.subgraphs.some(sg => sg.nodes.includes(node))
-}
-
-/**
- * Get the innermost subgraph that directly contains this node.
- * Returns null if node is not in any subgraph.
- */
-export function getNodeSubgraph(graph: AsciiGraph, node: AsciiNode): AsciiSubgraph | null {
-  // Find the innermost (most deeply nested) subgraph containing the node
-  let innermost: AsciiSubgraph | null = null
-  for (const sg of graph.subgraphs) {
-    if (sg.nodes.includes(node)) {
-      // Check if this subgraph is deeper (more nested) than current innermost
-      if (!innermost || isAncestorOrSelf(innermost, sg)) {
-        innermost = sg
-      }
-    }
-  }
-  return innermost
-}
-
-/** Check if `candidate` is the same as or an ancestor of `target`. */
-function isAncestorOrSelf(candidate: AsciiSubgraph, target: AsciiSubgraph): boolean {
-  let current: AsciiSubgraph | null = target
-  while (current !== null) {
-    if (current === candidate) return true
-    current = current.parent
-  }
-  return false
-}
-
-/**
- * Get the effective direction for a node's layout.
- * Returns the subgraph's direction override if the node is in a subgraph with one,
- * otherwise returns the graph-level direction.
- */
-export function getEffectiveDirection(graph: AsciiGraph, node: AsciiNode): 'LR' | 'TD' {
-  const sg = getNodeSubgraph(graph, node)
-  if (sg?.direction) {
-    return sg.direction
-  }
-  return graph.config.graphDirection
 }
 
 /**
@@ -293,7 +238,7 @@ function hasIncomingEdgeFromOutsideSubgraph(graph: AsciiGraph, node: AsciiNode):
 // Subgraph bounding boxes
 // ============================================================================
 
-function calculateSubgraphBoundingBox(graph: AsciiGraph, sg: AsciiSubgraph, projected?: ReadonlyMap<AsciiNode, GridBounds>): void {
+function calculateSubgraphBoundingBox(graph: AsciiGraph, sg: AsciiSubgraph, projected?: ReadonlyMap<AsciiNode, Rectangle>): void {
   if (sg.nodes.length === 0) return
 
   let minX = 1_000_000
@@ -314,15 +259,15 @@ function calculateSubgraphBoundingBox(graph: AsciiGraph, sg: AsciiSubgraph, proj
 
   // Include node positions
   for (const node of sg.nodes) {
-    const bounds = projected?.get(node) ?? (node.drawingCoord && node.drawing ? {
-      minX: node.drawingCoord.x, minY: node.drawingCoord.y,
-      maxX: node.drawingCoord.x + node.drawing.width - 1, maxY: node.drawingCoord.y + node.drawing.height - 1,
-    } : undefined)
+    const bounds = projected?.get(node) ?? (node.drawingCoord && node.drawing ? rectangleFromEdges(
+      node.drawingCoord.x, node.drawingCoord.y,
+      node.drawingCoord.x + node.drawing.width - 1, node.drawingCoord.y + node.drawing.height - 1,
+    ) : undefined)
     if (!bounds) continue
-    minX = Math.min(minX, bounds.minX)
-    minY = Math.min(minY, bounds.minY)
-    maxX = Math.max(maxX, bounds.maxX)
-    maxY = Math.max(maxY, bounds.maxY)
+    minX = Math.min(minX, bounds.x)
+    minY = Math.min(minY, bounds.y)
+    maxX = Math.max(maxX, bounds.right)
+    maxY = Math.max(maxY, bounds.bottom)
   }
 
   // Keep two cells after the last header line for an incoming bend and its
@@ -334,7 +279,7 @@ function calculateSubgraphBoundingBox(graph: AsciiGraph, sg: AsciiSubgraph, proj
   sg.maxY = maxY + (sg.insets?.bottom ?? 2)
 }
 
-export function calculateSubgraphBoundingBoxes(graph: AsciiGraph, projected?: ReadonlyMap<AsciiNode, GridBounds>): void {
+export function calculateSubgraphBoundingBoxes(graph: AsciiGraph, projected?: ReadonlyMap<AsciiNode, Rectangle>): void {
   for (const sg of graph.subgraphs) {
     if (!sg.parent) calculateSubgraphBoundingBox(graph, sg, projected)
   }
@@ -361,60 +306,48 @@ function reserveSubgraphHeaders(graph: AsciiGraph): void {
   }
 }
 
-interface GridBounds {
-  minX: number
-  minY: number
-  maxX: number
-  maxY: number
-}
-
-function boundsOfNodes(nodes: readonly AsciiNode[]): GridBounds | null {
+function boundsOfNodes(nodes: readonly AsciiNode[]): Rectangle | null {
   const placed = nodes.filter((node): node is AsciiNode & { gridCoord: GridCoord } => node.gridCoord !== null)
   if (placed.length === 0) return null
-  return {
-    minX: Math.min(...placed.map(node => node.gridCoord.x)),
-    minY: Math.min(...placed.map(node => node.gridCoord.y)),
-    maxX: Math.max(...placed.map(node => node.gridCoord.x + 2)),
-    maxY: Math.max(...placed.map(node => node.gridCoord.y + 2)),
-  }
+  return rectangleFromEdges(
+    Math.min(...placed.map(node => node.gridCoord.x)),
+    Math.min(...placed.map(node => node.gridCoord.y)),
+    Math.max(...placed.map(node => node.gridCoord.x + 2)),
+    Math.max(...placed.map(node => node.gridCoord.y + 2)),
+  )
 }
 
-function boundsOverlap(a: GridBounds, b: GridBounds): boolean {
-  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY
+function boundsOverlap(a: Rectangle, b: Rectangle): boolean {
+  return a.x <= b.right && a.right >= b.x && a.y <= b.bottom && a.bottom >= b.y
 }
 
-function subgraphFramesMayOverlap(a: GridBounds, b: GridBounds, halo: number, dir: 'LR' | 'TD'): boolean {
+function subgraphFramesMayOverlap(a: Rectangle, b: Rectangle, halo: number, dir: 'LR' | 'TD'): boolean {
   const xOverlap = dir === 'TD'
-    ? a.minX - halo <= b.maxX + halo && a.maxX + halo >= b.minX - halo
-    : a.minX - halo < b.maxX + halo && a.maxX + halo > b.minX - halo
+    ? a.x - halo <= b.right + halo && a.right + halo >= b.x - halo
+    : a.x - halo < b.right + halo && a.right + halo > b.x - halo
   const yOverlap = dir === 'LR'
-    ? a.minY - halo <= b.maxY + halo && a.maxY + halo >= b.minY - halo
-    : a.minY - halo < b.maxY + halo && a.maxY + halo > b.minY - halo
+    ? a.y - halo <= b.bottom + halo && a.bottom + halo >= b.y - halo
+    : a.y - halo < b.bottom + halo && a.bottom + halo > b.y - halo
   // Equality on the axis where root containers are assigned lanes still means
   // their rendered borders occupy the same row/column. Keep the perpendicular
   // comparison strict so already-disjoint side-by-side frames do not move.
   return xOverlap && yOverlap
 }
 
-function expandedBounds(bounds: GridBounds, amount: number): GridBounds {
-  return {
-    minX: bounds.minX - amount,
-    minY: bounds.minY - amount,
-    maxX: bounds.maxX + amount,
-    maxY: bounds.maxY + amount,
-  }
+function expandedBounds(bounds: Rectangle, amount: number): Rectangle {
+  return inflateRectangle(bounds, amount)
 }
 
-function shiftedBounds(bounds: GridBounds, dir: 'LR' | 'TD', amount: number): GridBounds {
+function shiftedBounds(bounds: Rectangle, dir: 'LR' | 'TD', amount: number): Rectangle {
   return dir === 'LR'
-    ? { ...bounds, minY: bounds.minY + amount, maxY: bounds.maxY + amount }
-    : { ...bounds, minX: bounds.minX + amount, maxX: bounds.maxX + amount }
+    ? rectangleFromEdges(bounds.x, bounds.y + amount, bounds.right, bounds.bottom + amount)
+    : rectangleFromEdges(bounds.x + amount, bounds.y, bounds.right + amount, bounds.bottom)
 }
 
-function nodeBounds(node: AsciiNode): GridBounds | null {
+function nodeBounds(node: AsciiNode): Rectangle | null {
   if (!node.gridCoord) return null
   const { x, y } = node.gridCoord
-  return { minX: x, minY: y, maxX: x + 2, maxY: y + 2 }
+  return rectangleFromEdges(x, y, x + 2, y + 2)
 }
 
 /** Reserve complete painted envelopes across the containment tree. Logical
@@ -428,9 +361,9 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
   if (!graph.subgraphs.length && !graph.edges.some(edge => edge.cellAllocation) && graph.nodes.every(node => {
     const end = gridToDrawingCoord(graph, { x: node.gridCoord!.x + 2, y: node.gridCoord!.y + 2 })
     const bounds = projected.get(node)!
-    return bounds.maxX <= end.x && bounds.maxY <= end.y
+    return bounds.right <= end.x && bounds.bottom <= end.y
   })) return
-  interface Envelope { bounds: GridBounds; logical: GridBounds; node?: AsciiNode; group?: AsciiSubgraph; approach?: { edge: AsciiEdge; start: boolean } }
+  interface Envelope { bounds: Rectangle; logical: Rectangle; node?: AsciiNode; group?: AsciiSubgraph; approach?: { edge: AsciiEdge; start: boolean } }
   const envelopes: Envelope[] = []
   const endpointEnvelopes = new Map<AsciiNode | AsciiSubgraph, Envelope>()
   for (const [node, bounds] of projected) {
@@ -440,20 +373,20 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
   for (const group of graph.subgraphs) {
     const logical = boundsOfNodes(group.nodes)
     if (!logical) continue
-    const envelope = { group, logical, bounds: { minX: group.minX, minY: group.minY, maxX: group.maxX, maxY: group.maxY } }
+    const envelope = { group, logical, bounds: rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY) }
     endpointEnvelopes.set(group, envelope)
     if (!group.concurrencyRegion) envelopes.push(envelope)
   }
-  const approachBounds = (envelope: Envelope, bounds: GridBounds): GridBounds | undefined => {
+  const approachBounds = (envelope: Envelope, bounds: Rectangle): Rectangle | undefined => {
     const { edge, start } = envelope.approach!, point = allocatedGraphPort(edge, start, bounds)
     if (!point) return undefined
     const direction = start ? edge.startDir : edge.endDir, dx = direction.x - 1, dy = direction.y - 1, approach = graphEdgeEscape(edge, start)
     // Graph markers occupy one cell: the end marker at distance 1 lies in
     // this exterior run; a start marker at distance 0 lies on its own envelope.
-    return {
-      minX: Math.min(point.x + dx, point.x + dx * approach), maxX: Math.max(point.x + dx, point.x + dx * approach),
-      minY: Math.min(point.y + dy, point.y + dy * approach), maxY: Math.max(point.y + dy, point.y + dy * approach),
-    }
+    return rectangleFromEdges(
+      Math.min(point.x + dx, point.x + dx * approach), Math.min(point.y + dy, point.y + dy * approach),
+      Math.max(point.x + dx, point.x + dx * approach), Math.max(point.y + dy, point.y + dy * approach),
+    )
   }
   for (const edge of graph.edges) if (edge.cellAllocation) for (const start of [true, false]) {
     const base = endpointEnvelopes.get(graphEndpointOf(edge, start))!
@@ -474,10 +407,10 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
   const measure = (): void => {
     projected = projectNodeEnvelopes(graph)
     for (const envelope of envelopes) {
-      const bounds = envelope.node ? projected.get(envelope.node)! : {
-        minX: envelope.group!.minX, minY: envelope.group!.minY,
-        maxX: envelope.group!.maxX, maxY: envelope.group!.maxY,
-      }
+      const bounds = envelope.node ? projected.get(envelope.node)! : rectangleFromEdges(
+        envelope.group!.minX, envelope.group!.minY,
+        envelope.group!.maxX, envelope.group!.maxY,
+      )
       envelope.bounds = envelope.approach ? approachBounds(envelope, bounds)! : bounds
     }
   }
@@ -496,7 +429,7 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
       }
       for (const [index, constraints] of [...cuts].sort(([a], [b]) => a - b)) {
         measure()
-        const min = axis === 'x' ? 'minX' : 'minY', max = axis === 'x' ? 'maxX' : 'maxY'
+        const min = axis === 'x' ? 'x' : 'y', max = axis === 'x' ? 'right' : 'bottom'
         const extra = Math.max(0, ...constraints.map(({ left, right, clearance }) => left.bounds[max] + clearance - right.bounds[min]))
         const sizes = axis === 'x' ? graph.columnWidth : graph.rowHeight
         if (extra) sizes.set(index, (sizes.get(index) ?? 0) + extra)
@@ -512,13 +445,13 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
       const clearance = Math.max(bendCapacity(a), bendCapacity(b))
       // Most pairs are already apart; every test here is pure, so the cheap
       // geometric one goes first.
-      if (first.maxX + clearance <= second.minX || second.maxX + clearance <= first.minX
-        || first.maxY + clearance <= second.minY || second.maxY + clearance <= first.minY) continue
+      if (first.right + clearance <= second.x || second.right + clearance <= first.x
+        || first.bottom + clearance <= second.y || second.bottom + clearance <= first.y) continue
       const key = `${index}:${next}`
       if (related(a, b) || active.has(key) || declined.has(key)) continue
       const candidates: Array<Constraint & { extra: number }> = []
       for (const axis of ['x', 'y'] as const) {
-        const min = axis === 'x' ? 'minX' : 'minY', max = axis === 'x' ? 'maxX' : 'maxY'
+        const min = axis === 'x' ? 'x' : 'y', max = axis === 'x' ? 'right' : 'bottom'
         if (a.logical[max] < b.logical[min]) candidates.push({ axis, index: b.logical[min] - 1, left: a, right: b, clearance, extra: first[max] + clearance - second[min] })
         if (b.logical[max] < a.logical[min]) candidates.push({ axis, index: a.logical[min] - 1, left: b, right: a, clearance, extra: second[max] + clearance - first[min] })
       }
@@ -538,16 +471,16 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
 }
 
 /** Measure cards and complete nested frames from the same grid projection. */
-function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, GridBounds> {
-  const projected = new Map<AsciiNode, GridBounds>()
+function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, Rectangle> {
+  const projected = new Map<AsciiNode, Rectangle>()
   for (const node of graph.nodes) {
     if (!node.gridCoord) continue
     const point = gridToDrawingCoord(graph, node.gridCoord)
-    projected.set(node, {
-      minX: point.x, minY: point.y,
-      maxX: point.x + (graph.columnWidth.get(node.gridCoord.x) ?? 0) + (graph.columnWidth.get(node.gridCoord.x + 1) ?? 0),
-      maxY: point.y + (graph.rowHeight.get(node.gridCoord.y) ?? 0) + (graph.rowHeight.get(node.gridCoord.y + 1) ?? 0),
-    })
+    projected.set(node, rectangleFromEdges(
+      point.x, point.y,
+      point.x + (graph.columnWidth.get(node.gridCoord.x) ?? 0) + (graph.columnWidth.get(node.gridCoord.x + 1) ?? 0),
+      point.y + (graph.rowHeight.get(node.gridCoord.y) ?? 0) + (graph.rowHeight.get(node.gridCoord.y + 1) ?? 0),
+    ))
   }
   calculateSubgraphBoundingBoxes(graph, projected)
   return projected
@@ -569,8 +502,8 @@ function separateRootSubgraphLanes(graph: AsciiGraph, dir: 'LR' | 'TD'): void {
   const externalBounds = graph.nodes
     .filter(node => !rootMembers.has(node))
     .map(nodeBounds)
-    .filter((bounds): bounds is GridBounds => bounds !== null)
-  const settled: GridBounds[] = []
+    .filter((bounds): bounds is Rectangle => bounds !== null)
+  const settled: Rectangle[] = []
   const frameHalo = 1
 
   for (const sg of roots) {
@@ -593,9 +526,9 @@ function separateRootSubgraphLanes(graph: AsciiGraph, dir: 'LR' | 'TD'): void {
       // Move the whole member envelope just beyond every conflicting frame or
       // outside node. The extra halo keeps the rendered border itself out of
       // the blocker instead of merely preventing member-node collisions.
-      const blockerEnd = Math.max(...blockers.map(bounds => (dir === 'LR' ? bounds.maxY : bounds.maxX)))
+      const blockerEnd = Math.max(...blockers.map(bounds => (dir === 'LR' ? bounds.bottom : bounds.right)))
       const nextMemberStart = blockerEnd + frameHalo + 1
-      shift = nextMemberStart - (dir === 'LR' ? original.minY : original.minX)
+      shift = nextMemberStart - (dir === 'LR' ? original.y : original.x)
     }
 
     if (shift > 0) {
@@ -612,10 +545,10 @@ function separateRootSubgraphLanes(graph: AsciiGraph, dir: 'LR' | 'TD'): void {
     // Preserve a visible gap even when targetWidth reduces normal padding.
     if (shift > 0) {
       if (dir === 'LR') {
-        const spacerRow = finalBounds.minY - 1
+        const spacerRow = finalBounds.y - 1
         graph.rowHeight.set(spacerRow, Math.max(graph.rowHeight.get(spacerRow) ?? 0, 7))
       } else {
-        const spacerColumn = finalBounds.minX - 1
+        const spacerColumn = finalBounds.x - 1
         graph.columnWidth.set(spacerColumn, Math.max(graph.columnWidth.get(spacerColumn) ?? 0, 5))
       }
     }
@@ -1098,6 +1031,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
 
   shareSiblingEdgeTrunks(graph)
   reserveMarkerPorts(graph)
+  reserveStraightEdgeSpans(graph)
 
   if (graph.config.reverseDirection) {
     mirrorHorizontalGrid(graph)

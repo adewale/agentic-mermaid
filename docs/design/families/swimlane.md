@@ -108,7 +108,7 @@ endpoint-connected handoffs stay the terminal adapter's own.
 
 ## Executable evidence
 
-The [order-fulfilment scenario](../../../eval/layout-compare/fixtures/swimlane-native.mmd)
+The [order-fulfilment scenario](../../../eval/layout-compare/fixtures/swimlane-basic.mmd)
 combines two responsibilities, a decision and cross-lane handoffs. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert exact lane membership and edge endpoints before and after a decision-label

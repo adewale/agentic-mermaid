@@ -125,7 +125,7 @@ describe('public hierarchy endpoints', () => {
       end
       outside --> subgraph1
       outside ---> top2`
-    const options = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const }, embedFontImport: false }
+    const options = { graphLayout: {}, embedFontImport: false }
     const positioned = assertCleanHierarchyCase(source, 'outside', 'top2')
     const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
     expect(layout.edges.map(edge => ({ from: edge.from, to: edge.to })))
@@ -209,73 +209,71 @@ describe('public hierarchy endpoints', () => {
       end
       ${from} -->|reply| ${to}`
     const positioned = assertCleanHierarchyCase(source, from, to)
-    for (const backend of ['elk'] as const) {
-      const options = { graphLayout: { backend, fallback: 'none' as const } }
-      const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
-      expect(layout.nodes.map(node => node.id).sort()).toEqual(['Box_out_0', 'sign_in_worker'])
-      expect(layout.edges.map(edge => ({ from: edge.from, to: edge.to })))
-        .toEqual([{ from, to }])
-      expect(layout.edges[0]!.label?.text).toBe('reply')
-      const svg = renderMermaidSVG(source, options)
-      expect(svg).toContain('reply')
-      const carrier = scanSvgStartTags(svg).find(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')!
-      expect(decodedSvgAttributeValue(carrier, 'marker-end')).toBeDefined()
-      const coordinates = decodedSvgAttributeValue(carrier, 'points')!.trim().split(/[\s,]+/).map(Number)
-      const points: Array<[number, number]> = Array.from({ length: coordinates.length / 2 }, (_, i) => [coordinates[i * 2]!, coordinates[i * 2 + 1]!])
-      const expectedPoints = layout.edges[0]!.path
-      expect(coordinates).toHaveLength(expectedPoints.length * 2)
-      for (let i = 0; i < expectedPoints.length; i++) for (const axis of [0, 1] as const) {
-        const value = expectedPoints[i]![axis]
-        // Twelve significant digits round by at most half a decimal unit at
-        // exponent floor(log10(abs(value))) - 11, plus binary subtraction noise.
-        const halfUnit = value === 0 ? 0 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(value))) - 11)
-        expect(Math.abs(points[i]![axis] - value)).toBeLessThanOrEqual(halfUnit + Number.EPSILON * Math.abs(value))
-        if (i) {
-          const previous = expectedPoints[i - 1]![axis], delta = points[i]![axis] - points[i - 1]![axis]
-          if (delta !== 0) expect(Math.sign(delta)).toBe(Math.sign(value - previous))
-          else {
-            // Rounding can collapse an arithmetic-noise step, but cannot
-            // erase a step distinguishable at the writer's stated precision.
-            const previousHalfUnit = previous === 0 ? 0 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(previous))) - 11)
-            expect(Math.abs(value - previous)).toBeLessThanOrEqual(halfUnit + previousHalfUnit + Number.EPSILON * (Math.abs(value) + Math.abs(previous)))
-          }
+    const options = { graphLayout: {} }
+    const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
+    expect(layout.nodes.map(node => node.id).sort()).toEqual(['Box_out_0', 'sign_in_worker'])
+    expect(layout.edges.map(edge => ({ from: edge.from, to: edge.to })))
+      .toEqual([{ from, to }])
+    expect(layout.edges[0]!.label?.text).toBe('reply')
+    const svg = renderMermaidSVG(source, options)
+    expect(svg).toContain('reply')
+    const carrier = scanSvgStartTags(svg).find(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')!
+    expect(decodedSvgAttributeValue(carrier, 'marker-end')).toBeDefined()
+    const coordinates = decodedSvgAttributeValue(carrier, 'points')!.trim().split(/[\s,]+/).map(Number)
+    const points: Array<[number, number]> = Array.from({ length: coordinates.length / 2 }, (_, i) => [coordinates[i * 2]!, coordinates[i * 2 + 1]!])
+    const expectedPoints = layout.edges[0]!.path
+    expect(coordinates).toHaveLength(expectedPoints.length * 2)
+    for (let i = 0; i < expectedPoints.length; i++) for (const axis of [0, 1] as const) {
+      const value = expectedPoints[i]![axis]
+      // Twelve significant digits round by at most half a decimal unit at
+      // exponent floor(log10(abs(value))) - 11, plus binary subtraction noise.
+      const halfUnit = value === 0 ? 0 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(value))) - 11)
+      expect(Math.abs(points[i]![axis] - value)).toBeLessThanOrEqual(halfUnit + Number.EPSILON * Math.abs(value))
+      if (i) {
+        const previous = expectedPoints[i - 1]![axis], delta = points[i]![axis] - points[i - 1]![axis]
+        if (delta !== 0) expect(Math.sign(delta)).toBe(Math.sign(value - previous))
+        else {
+          // Rounding can collapse an arithmetic-noise step, but cannot
+          // erase a step distinguishable at the writer's stated precision.
+          const previousHalfUnit = previous === 0 ? 0 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(previous))) - 11)
+          expect(Math.abs(value - previous)).toBeLessThanOrEqual(halfUnit + previousHalfUnit + Number.EPSILON * (Math.abs(value) + Math.abs(previous)))
         }
       }
-      const header = measureRenderedText(svg).texts.find(text => text.content === 'Box')!
-      expect(header.box, `${backend} Box has visible title glyphs`).toBeDefined()
-      const group = positioned.groups.find(group => group.id === 'Box')!
-      const headerHeight = group.headerHeight!
-      expect(headerHeight).toBeGreaterThan(0)
+    }
+    const header = measureRenderedText(svg).texts.find(text => text.content === 'Box')!
+    expect(header.box, `elk Box has visible title glyphs`).toBeDefined()
+    const group = positioned.groups.find(group => group.id === 'Box')!
+    const headerHeight = group.headerHeight!
+    expect(headerHeight).toBeGreaterThan(0)
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1]!, [x2, y2] = points[i]!, box = header.box!
+      const clear = Math.max(x1, x2) <= box.x || Math.min(x1, x2) >= box.x + box.width
+        || Math.max(y1, y2) <= box.y || Math.min(y1, y2) >= box.y + box.height
+      expect(clear, `elk emitted shaft crosses Box title glyphs`).toBe(true)
+    }
+    // The header rule (graph-group-header.ts): a route may cross the band
+    // only edge to edge beside the title, and only when it enters or
+    // leaves the group; it never ends or travels inside the band.
+    expect(routeBreaksHeader(points.map(([x, y]) => ({ x, y })), group, headerHeight, resolveRenderStyle()), `elk emitted route breaks Box header`).toBe(false)
+    for (const [id, start] of [[from, true], [to, false]] as const) {
+      const node = layout.nodes.find(node => node.id === id)!
+      const path = start ? points : points.toReversed()
+      const endpoint = path[0]!, next = path.find(point => point[0] !== endpoint[0] || point[1] !== endpoint[1])!
+      const [x, y] = endpoint, [nx, ny] = next
+      const outward = Math.abs(x - node.x) < 1e-5 && nx < x && Math.abs(ny - y) < 1e-5
+        || Math.abs(x - node.x - node.w) < 1e-5 && nx > x && Math.abs(ny - y) < 1e-5
+        || Math.abs(y - node.y) < 1e-5 && ny < y && Math.abs(nx - x) < 1e-5
+        || Math.abs(y - node.y - node.h) < 1e-5 && ny > y && Math.abs(nx - x) < 1e-5
+      expect(outward, `elk ${id} must have a physical outward terminal lead`).toBe(true)
       for (let i = 1; i < points.length; i++) {
-        const [x1, y1] = points[i - 1]!, [x2, y2] = points[i]!, box = header.box!
-        const clear = Math.max(x1, x2) <= box.x || Math.min(x1, x2) >= box.x + box.width
-          || Math.max(y1, y2) <= box.y || Math.min(y1, y2) >= box.y + box.height
-        expect(clear, `${backend} emitted shaft crosses Box title glyphs`).toBe(true)
-      }
-      // The header rule (graph-group-header.ts): a route may cross the band
-      // only edge to edge beside the title, and only when it enters or
-      // leaves the group; it never ends or travels inside the band.
-      expect(routeBreaksHeader(points.map(([x, y]) => ({ x, y })), group, headerHeight, resolveRenderStyle()), `${backend} emitted route breaks Box header`).toBe(false)
-      for (const [id, start] of [[from, true], [to, false]] as const) {
-        const node = layout.nodes.find(node => node.id === id)!
-        const path = start ? points : points.toReversed()
-        const endpoint = path[0]!, next = path.find(point => point[0] !== endpoint[0] || point[1] !== endpoint[1])!
-        const [x, y] = endpoint, [nx, ny] = next
-        const outward = Math.abs(x - node.x) < 1e-5 && nx < x && Math.abs(ny - y) < 1e-5
-          || Math.abs(x - node.x - node.w) < 1e-5 && nx > x && Math.abs(ny - y) < 1e-5
-          || Math.abs(y - node.y) < 1e-5 && ny < y && Math.abs(nx - x) < 1e-5
-          || Math.abs(y - node.y - node.h) < 1e-5 && ny > y && Math.abs(nx - x) < 1e-5
-        expect(outward, `${backend} ${id} must have a physical outward terminal lead`).toBe(true)
-        for (let i = 1; i < points.length; i++) {
-          const a = points[i - 1]!, b = points[i]!
-          // Reflection can put an exact border at 114.55399999999997 while
-          // x+w is 114.55399999999999; ignore only arithmetic noise.
-          const noise = 1e-6
-          const enters = a[0] === b[0]
-            ? a[0] > node.x + noise && a[0] < node.x + node.w - noise && Math.max(a[1], b[1]) > node.y + noise && Math.min(a[1], b[1]) < node.y + node.h - noise
-            : a[1] > node.y + noise && a[1] < node.y + node.h - noise && Math.max(a[0], b[0]) > node.x + noise && Math.min(a[0], b[0]) < node.x + node.w - noise
-          expect(enters, `${backend} emitted shaft must not traverse its own ${id} body`).toBe(false)
-        }
+        const a = points[i - 1]!, b = points[i]!
+        // Reflection can put an exact border at 114.55399999999997 while
+        // x+w is 114.55399999999999; ignore only arithmetic noise.
+        const noise = 1e-6
+        const enters = a[0] === b[0]
+          ? a[0] > node.x + noise && a[0] < node.x + node.w - noise && Math.max(a[1], b[1]) > node.y + noise && Math.min(a[1], b[1]) < node.y + node.h - noise
+          : a[1] > node.y + noise && a[1] < node.y + node.h - noise && Math.max(a[0], b[0]) > node.x + noise && Math.min(a[0], b[0]) < node.x + node.w - noise
+        expect(enters, `elk emitted shaft must not traverse its own ${id} body`).toBe(false)
       }
     }
   })

@@ -90,7 +90,7 @@ typed resource; dangling or external references are rejected.
 This is an additive implementation of core Scene v2's existing `resources`
 capability plus its already-typed connector `mixBlendMode`; the optional
 gradient descriptor does not widen the External Scene wire format, so the Scene
-contract version does not change. First-party backend admission now proves
+contract version does not change. Built-in backend admission now proves
 marker and gradient resource serialization plus blend-mode realization
 independently. External Scene v1 remains closed: authored gradient resources
 and `mixBlendMode` keys reject at its exact-key boundary. Terminal projection

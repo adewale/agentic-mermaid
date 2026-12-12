@@ -11,8 +11,8 @@ import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 
-const elkOptions = { graphLayout: { backend: 'elk' as const } }
-const highContrastElk = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const }, style: ['accessible-high-contrast', 'catppuccin-latte'], bg: '#111827', transparent: false, seed: 19, security: 'default' as const, embedFontImport: false }
+const elkOptions = { graphLayout: {} }
+const highContrastElk = { graphLayout: {}, style: ['accessible-high-contrast', 'catppuccin-latte'], bg: '#111827', transparent: false, seed: 19, security: 'default' as const, embedFontImport: false }
 const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/architecture-backends.mmd', import.meta.url), 'utf8')
 const faces = 'architecture-beta\nservice left(disk)[Left]\nservice top(disk)[Top]\nservice bottom(disk)[Bottom]\nservice right(server)[Right]\njunction center\nleft:R --> L:center\ntop:B --> T:center\nbottom:T --> B:center\ncenter:R --> L:right'
 const literalIcons = 'architecture-beta\nservice a "<b>日本 API</b>\\nSecond line" [Backend]\nservice b(database)[Storage]\na:R-->L:b'
@@ -73,7 +73,7 @@ describe('Architecture layout backends', () => {
     const png = renderMermaidPNGWithReceipt(fixture, options)
     expect(png.png.length).toBeGreaterThan(0)
     expect(png.receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
-    expect(renderMermaidSVGWithReceipt(fixture, { graphLayout: { backend: 'elk' } }).svg).toBe(renderMermaidSVGWithReceipt(fixture).svg)
+    expect(renderMermaidSVGWithReceipt(fixture, { graphLayout: {} }).svg).toBe(renderMermaidSVGWithReceipt(fixture).svg)
   })
 
   const compounds = JSON.parse(readFileSync(new URL('../../eval/mermaid-docs-corpus/corpus.json', import.meta.url), 'utf8')) as Array<{ family: string; index: number; source: string }>
@@ -96,15 +96,15 @@ describe('Architecture layout backends', () => {
     const framed = renderMermaidSVGWithReceipt(grouped, elkOptions)
     expect(framed.svg).toContain('Group')
     expect(framed.receipt.layoutCertification?.status).toBe('passed')
-    expect(renderMermaidSVGWithReceipt(grouped, { graphLayout: { backend: 'elk', fallback: 'none' } }).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
+    expect(renderMermaidSVGWithReceipt(grouped, { graphLayout: {} }).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
     expect(renderMermaidSVGWithReceipt('architecture-beta', elkOptions).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
   })
 // Row and column requests compose across groups; endpoint-side ordering must
 // not restore an obsolete rank for one member of a declared row.
-test.each(['elk'] as const)('composes row and column alignment before final %s routes', backend => {
+test('composes row and column alignment before final ELK routes', () => {
   const source = compounds.find(entry => entry.family === 'architecture' && entry.index === 3)!.source
   const model = parseArchitectureDiagram(toMermaidLines(source))
-  const positioned = layoutArchitectureDiagram(model, { graphLayout: { backend, fallback: 'none' } })
+  const positioned = layoutArchitectureDiagram(model, { graphLayout: {} })
   const byId = new Map([...positioned.services, ...positioned.junctions].map(node => [node.id, node]))
   for (const alignment of model.alignments) {
     const values = alignment.members.map(id => {
@@ -135,7 +135,7 @@ test.each(['elk'] as const)('composes row and column alignment before final %s r
       }
     }
   }
-  const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend, fallback: 'none' } })
+  const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
   expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   expect(rendered.svg.match(/class="architecture-edge"/g)).toHaveLength(model.edges.length)
   for (const edge of positioned.edges) {
@@ -154,21 +154,21 @@ test.each(['elk'] as const)('composes row and column alignment before final %s r
 
 
 
-test.each(['elk'] as const)('rejects inconsistent row and column centers explicitly with %s', backend => {
+test('rejects inconsistent row and column centers explicitly with ELK', () => {
   const source = 'architecture-beta\nservice z(server)[Z]\nservice a(server)[A]\nalign row z a\nalign column a z'
   const model = parseArchitectureDiagram(toMermaidLines(source))
-  expect(() => layoutArchitectureDiagram(model, { graphLayout: { backend, fallback: 'none' } })).toThrow('incompatible row and column constraints')
+  expect(() => layoutArchitectureDiagram(model, { graphLayout: {} })).toThrow('incompatible row and column constraints')
 })
 
 
-test.each(['elk'] as const)('composes complete overlapping alignment components with %s', backend => {
+test('composes complete overlapping alignment components with ELK', () => {
   for (const axis of ['row', 'column'] as const) for (const ids of [['z', 'a', 'm'], ['z', 'a', 'm', 'b']]) {
     const sides = axis === 'row' ? 'R --> L' : 'B --> T'
     const body = `architecture-beta\ngroup g(cloud)[Group]\n${ids.map(id => `service ${id}(server)[${id.toUpperCase()}] in g`).join('\n')}\nservice sink(database)[Sink]\n${ids.map(id => `${id}:${sides}:sink`).join('\n')}`
     const overlapping = ids.slice(1).map((id, index) => `align ${axis} ${ids[index]} ${id}`).reverse().join('\n')
     const positioned = [overlapping, `align ${axis} ${ids.join(' ')}`].map(directives => {
       const model = parseArchitectureDiagram(toMermaidLines(body + '\n' + directives)), original = structuredClone(model)
-      const placed = layoutArchitectureDiagram(model, { graphLayout: { backend, fallback: 'none' } })
+      const placed = layoutArchitectureDiagram(model, { graphLayout: {} })
       expect(model).toEqual(original)
       const values = placed.services.filter(item => ids.includes(item.id)).map(item => axis === 'row' ? item.y + item.height / 2 : item.x + item.width / 2)
       expect(Math.max(...values) - Math.min(...values)).toBeLessThan(0.00001)
@@ -195,7 +195,7 @@ test('selects only a completed Architecture artifact', () => {
   })
   const decisions: GraphLayoutDecision[] = []
   try {
-    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: { backend: 'elk' } }))).toThrow(LayoutCertificationError)
+    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} }))).toThrow(LayoutCertificationError)
     expect(producer).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
     expect(model).toEqual(original)
@@ -209,7 +209,7 @@ test('Architecture complete producer propagates unexpected defects without fallb
   const decisions: GraphLayoutDecision[] = []
   let caught: unknown
   try {
-    try { withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: { backend: 'elk', fallback: 'none' } })) } catch (error) { caught = error }
+    try { withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} })) } catch (error) { caught = error }
     expect(caught).toBe(defect)
     expect(elk).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
@@ -221,17 +221,17 @@ test('Architecture rejects incompatible constraints without selecting an artifac
   const elk = spyOn(graphPlacement, 'layoutElkGraphPlacementSync')
   const decisions: GraphLayoutDecision[] = []
   try {
-    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: { backend: 'elk', fallback: 'none' } }))).toThrow('incompatible row and column constraints')
+    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} }))).toThrow('incompatible row and column constraints')
     expect(elk).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
   } finally { elk.mockRestore() }
 })
 
 
-test.each(['elk'] as const)('reversed equivalent alignment membership stays feasible with %s', backend => {
+test('reversed equivalent alignment membership stays feasible with ELK', () => {
   for (const axis of ['row', 'column'] as const) {
     const model = parseArchitectureDiagram(toMermaidLines(`architecture-beta\nservice z(server)[Z]\nservice a(server)[A]\nalign ${axis} z a\nalign ${axis} a z`))
-    const original = structuredClone(model), placed = layoutArchitectureDiagram(model, { graphLayout: { backend, fallback: 'none' } })
+    const original = structuredClone(model), placed = layoutArchitectureDiagram(model, { graphLayout: {} })
     expect(model).toEqual(original)
     const [a, b] = placed.services
     expect(axis === 'row' ? a!.y + a!.height / 2 : a!.x + a!.width / 2).toBeCloseTo(axis === 'row' ? b!.y + b!.height / 2 : b!.x + b!.width / 2, 6)

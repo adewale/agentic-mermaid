@@ -88,32 +88,8 @@ export interface GateResult {
 
 // ---- Capture (runs once per revision, in that revision's checkout) ----------
 
-const CAPTURE = `
-const { createHash } = await import('node:crypto')
-const api = await import(process.env.GATE_ROOT + '/src/agent/index.ts')
-const inputs = JSON.parse(await Bun.file(process.env.GATE_INPUTS).text())
-const reps = Number(process.env.GATE_REPS)
-const out = []
-for (const input of inputs) {
-  const ms = []
-  let layout, receipt, error
-  for (let i = 0; i <= (input.reps ?? reps); i++) {
-    const start = performance.now()
-    try { ({ layout, receipt } = api.layoutMermaidWithReceipt(input.source, input.options)) } catch (e) { error = String(e && e.message || e); break }
-    if (i > 0) ms.push(performance.now() - start)
-  }
-  if (error !== undefined) { out.push({ key: input.key, ok: false, error, ms }); continue }
-  const json = JSON.stringify(layout)
-  const geometry = receipt && receipt.layoutCertification && receipt.layoutCertification.geometry
-  out.push({ key: input.key, ok: true, layout: process.env.GATE_KEEP_LAYOUT === '1' ? JSON.parse(json) : undefined,
-    digest: createHash('sha256').update(json).digest('hex'), ms,
-    ...(geometry && geometry.status !== 'passed' ? { geometry: { status: geometry.status, kinds: (geometry.violations || []).map(v => v.kind) } } : {}) })
-}
-await Bun.write(process.env.GATE_OUT, JSON.stringify(out))
-`
-
 function capture(root: string, inputsPath: string, outPath: string, reps: number, keepLayout: boolean): CapturedSample[] {
-  const child = Bun.spawnSync(['bun', '-e', CAPTURE], {
+  const child = Bun.spawnSync(['bun', join(import.meta.dir, 'gate-capture.ts')], {
     cwd: root, stdout: 'inherit', stderr: 'inherit',
     env: { ...process.env, GATE_ROOT: root, GATE_INPUTS: inputsPath, GATE_OUT: outPath, GATE_REPS: String(reps),
       GATE_KEEP_LAYOUT: keepLayout ? '1' : '0',

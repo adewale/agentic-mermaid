@@ -3,14 +3,14 @@ import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
  * admission, never a paint certificate or a new geometric exception. */
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
-import type { AxisAlignedBox } from '../shared/transformed-bounds.ts'
+import { inflateRectangle, rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { graphEdgePathProjection } from '../graph-connectors.ts'
 import { expandSceneBounds, paintedStrokeExtent, visitTypedPathSegments } from '../scene/bounds.ts'
 import { ownsLayoutRouteInputs, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
-import { labelRect, labelHaloExtension, labelHaloMeetsShaft, labelHaloRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle } from '../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, type LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
 export type GraphPaintStyle = LabelMetricsStyle & { nodeLineWidth?: number; cornerRadius?: number; nodeFillColor?: string; nodeBorderColor?: string }
@@ -22,11 +22,11 @@ export type GraphPaintStyle = LabelMetricsStyle & { nodeLineWidth?: number; corn
 // emits, and two raw coordinates that differ only past twelve significant
 // digits are written as one.
 const writtenPoint = (point: Point): Point => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
-export const finiteBox = (box: AxisAlignedBox | undefined): box is AxisAlignedBox => !!box && Object.values(box).every(Number.isFinite) && box.x0 <= box.x1 && box.y0 <= box.y1
-export const boxesMeet = (a: AxisAlignedBox, b: AxisAlignedBox): boolean => {
+export const finiteBox = (box: Rectangle | undefined): box is Rectangle => !!box && [box.x, box.y, box.right, box.bottom].every(Number.isFinite) && box.x <= box.right && box.y <= box.bottom
+export const boxesMeet = (a: Rectangle, b: Rectangle): boolean => {
   // Preserve the incoming conservative arithmetic/serialization separator.
-  const error = (Math.abs(a.x0) + Math.abs(a.y0) + Math.abs(a.x1) + Math.abs(a.y1) + Math.abs(b.x0) + Math.abs(b.y0) + Math.abs(b.x1) + Math.abs(b.y1)) * 1e-10 + 1e-9
-  return !Number.isFinite(error) || a.x0 < b.x1 + error && b.x0 < a.x1 + error && a.y0 < b.y1 + error && b.y0 < a.y1 + error
+  const error = (Math.abs(a.x) + Math.abs(a.y) + Math.abs(a.right) + Math.abs(a.bottom) + Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.right) + Math.abs(b.bottom)) * 1e-10 + 1e-9
+  return !Number.isFinite(error) || a.x < b.right + error && b.x < a.right + error && a.y < b.bottom + error && b.y < a.bottom + error
 }
 
 function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
@@ -42,19 +42,19 @@ function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
  * route entering or leaving the group, edge to edge beside the title
  * (crossesHeaderBesideTitle). Placement admission reads this for every
  * staged shaft. */
-export function shaftBreaksHeader(shaft: AxisAlignedBox, band: AxisAlignedBox, group: PositionedGroup, points: readonly Point[], style: object): boolean {
-  return boxesMeet(shaft, band) && !(shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0 && points.length > 1
-    && crossesHeaderBesideTitle(group, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style))
+export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: PositionedGroup, points: readonly Point[], style: object): boolean {
+  return boxesMeet(shaft, band) && !(shaft.right - shaft.x < shaft.bottom - shaft.y && points.length > 1
+    && crossesHeaderBesideTitle(group, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style))
 }
 
-export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle): AxisAlignedBox[] | undefined {
+export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle): Rectangle[] | undefined {
   if (edge.style === 'invisible') return []
   if (edge.curve || style.edgeBendRadius || edge.animate || edge.style === 'dotted') return undefined
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   if (color && color !== 'none' && color !== 'transparent' && !tryParseCssColor(color)) return undefined
   const half = paintedStrokeExtent(shaftPaint(edge, style), false)
   if (half === undefined) return undefined
-  const boxes: AxisAlignedBox[] = []
+  const boxes: Rectangle[] = []
   if (half === 0 || edge.points.length < 2) return boxes
   let a = writtenPoint(edge.points[0]!), previousVertical: boolean | undefined
   if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) return undefined
@@ -65,10 +65,10 @@ export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle)
     const vertical = a.x === b.x
     if (!vertical && a.y !== b.y) return undefined
     if (previousVertical !== undefined && previousVertical !== vertical) {
-      boxes.push({ x0: a.x - half, y0: a.y - half, x1: a.x + half, y1: a.y + half })
+      boxes.push(rectangleFromEdges(a.x - half, a.y - half, a.x + half, a.y + half))
     }
-    boxes.push(vertical ? { x0: a.x - half, y0: Math.min(a.y, b.y), x1: a.x + half, y1: Math.max(a.y, b.y) }
-      : { x0: Math.min(a.x, b.x), y0: a.y - half, x1: Math.max(a.x, b.x), y1: a.y + half })
+    boxes.push(vertical ? rectangleFromEdges(a.x - half, Math.min(a.y, b.y), a.x + half, Math.max(a.y, b.y))
+      : rectangleFromEdges(Math.min(a.x, b.x), a.y - half, Math.max(a.x, b.x), a.y + half))
     a = b
     previousVertical = vertical
   }
@@ -79,8 +79,8 @@ export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle)
  * publishes a replacement points array) and every other field of the edge are
  * unchanged. Caller-owned rosters are measured live at every query. */
 export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean) {
-  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, { points: Point[]; revision: RecordRevision; ink?: AxisAlignedBox[] }>() : undefined
-  return (edge: PositionedEdge, points = edge.points): AxisAlignedBox[] | undefined => {
+  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, { points: Point[]; revision: RecordRevision; ink?: Rectangle[] }>() : undefined
+  return (edge: PositionedEdge, points = edge.points): Rectangle[] | undefined => {
     const prior = retained?.get(edge)
     if (prior?.points === points && sameRevision(prior.revision, edge, 'points')) return prior.ink
     if (pay && !pay(16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0))) return undefined
@@ -92,7 +92,7 @@ export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintS
 /** Optional movement needs a sufficient separator, not another collision
  * certifier. Unknown paint/geometry or overlapping conservative supports keep
  * the original layout; every segment and endpoint resource is retained. */
-export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: AxisAlignedBox[]): { shafts: AxisAlignedBox[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: AxisAlignedBox } | undefined {
+export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: Rectangle[]): { shafts: Rectangle[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: Rectangle } | undefined {
   if (edge.style === 'invisible') return { shafts: [], markers: [] }
   if (edge.points.length > MAX_PREFERENCE_NODES * MAX_PREFERENCE_EDGES) return undefined
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return undefined
@@ -103,7 +103,7 @@ export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () =
   if (extent === undefined || edge.points.length < 2) return undefined
   if ((edge.hasArrowStart || edge.hasArrowEnd) && paintedStrokeExtent({ ...paint, stroke: 'black' }, false) === undefined) return undefined
   const supports = writtenShafts ?? []
-  const include = (box: AxisAlignedBox): boolean => {
+  const include = (box: Rectangle): boolean => {
     if (!work()) return false
     const support = expandSceneBounds(box, extent)
     if (!finiteBox(support)) return false
@@ -117,15 +117,15 @@ export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () =
     const points = edge.points.map(writtenPoint)
     for (let index = 1; index < points.length; index++) {
       const a = points[index - 1]!, b = points[index]!
-      if (!include({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) })) return undefined
+      if (!include(rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)))) return undefined
     }
   }
   const markers = routeMarkerPaintRegions(edge, style)
   if (!markers) return undefined
   for (const marker of markers) if (!work() || !finiteBox(marker.bounds)) return undefined
-  const rect = labelRect(edge, style)
+  const rect = labelRectangle(edge, style)
   const halo = rect ? labelHaloExtension(edge, style.lineWidth ?? 1) : 0
-  const label = rect ? { x0: rect.x - halo, y0: rect.y - halo, x1: rect.x + rect.w + halo, y1: rect.y + rect.h + halo } : undefined
+  const label = rect ? inflateRectangle(rect, halo) : undefined
   if (label && !finiteBox(label)) return undefined
   return { shafts: supports, markers, ...(label ? { label } : {}) }
 }
@@ -162,19 +162,19 @@ export function labelPaintInputsStable(nodes: readonly PositionedNode[], edges: 
  * owner refreshes its changed shaft and markers before publishing a channel. */
 /** Two straight shaft supports cross at right angles, each strictly through
  *  the other's interior. A bend's miter square is never such a support. */
-function properCrossing(a: AxisAlignedBox, b: AxisAlignedBox): boolean {
-  const wide = (box: AxisAlignedBox): boolean => box.x1 - box.x0 > box.y1 - box.y0
-  const tall = (box: AxisAlignedBox): boolean => box.y1 - box.y0 > box.x1 - box.x0
-  const through = (h: AxisAlignedBox, v: AxisAlignedBox): boolean => wide(h) && tall(v) && v.x0 > h.x0 && v.x1 < h.x1 && h.y0 > v.y0 && h.y1 < v.y1
+function properCrossing(a: Rectangle, b: Rectangle): boolean {
+  const wide = (box: Rectangle): boolean => box.right - box.x > box.bottom - box.y
+  const tall = (box: Rectangle): boolean => box.bottom - box.y > box.right - box.x
+  const through = (h: Rectangle, v: Rectangle): boolean => wide(h) && tall(v) && v.x > h.x && v.right < h.right && h.y > v.y && h.bottom < v.bottom
   return through(a, b) || through(b, a)
 }
 
 export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>) {
   if (!pay(16) || !labelPaintInputsStable(nodes, edges, groups, style, pay)) return undefined
-  const bodies: AxisAlignedBox[] = [], headers: AxisAlignedBox[] = [], headerGroups: PositionedGroup[] = []
+  const bodies: Rectangle[] = [], headers: Rectangle[] = [], headerGroups: PositionedGroup[] = []
   const routes = new Map<PositionedEdge, NonNullable<ReturnType<typeof edgeInk>>>()
   const orthogonal = new Set<PositionedEdge>()
-  const labels = new Map<PositionedEdge, { x: number; y: number; revision: RecordRevision; box: AxisAlignedBox }>()
+  const labels = new Map<PositionedEdge, { x: number; y: number; revision: RecordRevision; box: Rectangle }>()
   const geometryWork = (g: Geometry): boolean => {
     if (!pay(32)) return false
     if (g.kind === 'compound') return pay(g.children.length + 1) && g.children.every(geometryWork)
@@ -211,7 +211,7 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
         // A known sharp header has only right-angle joins, whose per-axis
         // reach is half the stroke width. Separately written rounded arcs can
         // lose tangent agreement; retain the generic miter support for those.
-        let box: AxisAlignedBox | undefined
+        let box: Rectangle | undefined
         if (style.groupCornerRadius === 0) box = nodePaintBounds({ kind: 'shape', id: group.id, role: 'group-header', geometry, paint })
         else {
           const extent = paintedStrokeExtent(paint, true)
@@ -247,22 +247,24 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
     return true
   }
   for (const edge of edges) if (!refreshRoute(edge)) return undefined
-  const label = (edge: PositionedEdge, point: Point): AxisAlignedBox | undefined => {
+  const label = (edge: PositionedEdge, point: Point): Rectangle | undefined => {
     if (!pay(4)) return undefined
     // A caption's box is reused at the same point while every other field of
     // its edge (text, block, paint) is unchanged.
     const prior = labels.get(edge)
     if (prior && prior.x === point.x && prior.y === point.y && sameRevision(prior.revision, edge, 'labelPosition')) return prior.box
     if (!pay(64 + (edge.label?.length ?? 0) * 12)) return undefined
-    const rect = labelRect({ ...edge, labelPosition: point }, style)
+    const rect = labelRectangle({ ...edge, labelPosition: point }, style)
     if (!rect) return undefined
-    const halo = labelHaloRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
-    const box = { x0: halo.x, y0: halo.y, x1: halo.x + halo.w, y1: halo.y + halo.h }
+    const halo = labelHaloRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
+    const box = rectangleFromEdges(halo.x, halo.y, halo.right, halo.bottom)
     if (!finiteBox(box) || !pay(6)) return undefined
     labels.set(edge, { x: point.x, y: point.y, revision: recordRevision(edge, 'labelPosition'), box })
     return box
   }
-  const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): { x: number; y: number; w: number; h: number }[] | undefined => {
+  // A caption's halo for labelHaloMeetsShaft, sized from its cached box.
+  const haloOf = (box: Rectangle): Rectangle => rectangleFromSize(box.x, box.y, box.right - box.x, box.bottom - box.y)
+  const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): Rectangle[] | undefined => {
     if (!orthogonal.has(blocker)) return undefined
     const shafts = routes.get(blocker)!.shafts, result = []
     for (const peer of edges) {
@@ -270,28 +272,28 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
       if (!peer.label) continue
       const box = label(peer, peer.labelPosition!)
       if (!box) return undefined
-      const halo = { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 }
+      const halo = haloOf(box)
       if (peer === owner || !shafts.some(shaft => labelHaloMeetsShaft(halo, shaft))) result.push(halo)
     }
     return result
   }
-  const hitsMarker = (box: AxisAlignedBox, ink: NonNullable<ReturnType<typeof edgeInk>>): boolean =>
+  const hitsMarker = (box: Rectangle, ink: NonNullable<ReturnType<typeof edgeInk>>): boolean =>
     ink.markers.some(marker => !pay(1) || !finiteBox(marker.bounds) || boxesMeet(box, marker.bounds))
-  const markerContact = (rect: { x: number; y: number; w: number; h: number }): boolean => {
-    const box = { x0: rect.x, y0: rect.y, x1: rect.x + rect.w, y1: rect.y + rect.h }
+  const markerContact = (rect: Rectangle): boolean => {
+    const box = rectangleFromEdges(rect.x, rect.y, rect.right, rect.bottom)
     for (const ink of routes.values()) if (!pay(1) || hitsMarker(box, ink)) return true
     return false
   }
   const clear = (edge: PositionedEdge, point: Point, positions: ReadonlyMap<PositionedEdge, Point>, blocked?: Set<PositionedEdge>, ignoredLabel?: PositionedEdge | ReadonlySet<PositionedEdge>): boolean => {
     const box = label(edge, point)
     if (!box) return false
-    const halo = { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 }
+    const halo = haloOf(box)
     for (const obstacle of bodies) if (!pay(1) || boxesMeet(box, obstacle)) return false
     for (const obstacle of headers) if (!pay(1) || boxesMeet(box, obstacle)) return false
     // Nor across a frame line, which the seat rule counts as a group
     // conflict: xmiksay#397's "Notify / page" was rescued off a route onto
     // zone-2's right frame.
-    const pill = labelRect({ ...edge, labelPosition: point }, style)
+    const pill = labelRectangle({ ...edge, labelPosition: point }, style)
     if (!pill || !pay(frames + 1) || pillMeetsGroupFrame(pill, groups)) return false
     let labelsClear = true
     for (const other of edges) {
@@ -320,12 +322,12 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
   // With `crossings`, a shaft may cross a foreign shaft properly (each passes
   // through the other's interior at right angles, away from any bend): the
   // caller has proved the route adds no crossing.
-  const clearRoute = (edge: PositionedEdge, points: readonly Point[], retained: readonly AxisAlignedBox[] = [], crossings = false): boolean => {
+  const clearRoute = (edge: PositionedEdge, points: readonly Point[], retained: readonly Rectangle[] = [], crossings = false): boolean => {
     const ink = routes.get(edge)
     if (!ink || !orthogonal.has(edge) || ink.shafts.length !== 2 * points.length - 3) return false
     for (let index = 0; index < ink.shafts.length; index++) {
       const shaft = ink.shafts[index]!
-      if (retained.some(box => shaft.x0 >= box.x0 - 1e-9 && shaft.y0 >= box.y0 - 1e-9 && shaft.x1 <= box.x1 + 1e-9 && shaft.y1 <= box.y1 + 1e-9)) continue
+      if (retained.some(box => shaft.x >= box.x - 1e-9 && shaft.y >= box.y - 1e-9 && shaft.right <= box.right + 1e-9 && shaft.bottom <= box.bottom + 1e-9)) continue
       for (const marker of ink.markers) {
         if (marker.position === 'start' && index === 0 || marker.position === 'end' && index === ink.shafts.length - 1) continue
         if (!pay(1) || !finiteBox(marker.bounds) || boxesMeet(shaft, marker.bounds)) return false
@@ -352,12 +354,12 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
         for (const support of other.shafts) if (!pay(1) || boxesMeet(shaft, support) && !(crossings && properCrossing(shaft, support))) return false
         if (peer.label) {
           const box = label(peer, peer.labelPosition!)
-          if (!box || !pay(1) || labelHaloMeetsShaft({ x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 }, shaft)) return false
+          if (!box || !pay(1) || labelHaloMeetsShaft(haloOf(box), shaft)) return false
         }
       }
     }
     return true
   }
-  const routeShafts = (edge: PositionedEdge): readonly AxisAlignedBox[] => routes.get(edge)?.shafts ?? []
+  const routeShafts = (edge: PositionedEdge): readonly Rectangle[] => routes.get(edge)?.shafts ?? []
   return { clear, clearRoute, label, refreshRoute, markerContact, protectedHalos, routeShafts }
 }

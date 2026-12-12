@@ -6,26 +6,28 @@ import type { Geometry, MarkAttributes, MarkPaint } from '../scene/ir.ts'
 import * as typedMarks from '../scene/marks.ts'
 import { lowerGraphDrawing } from '../renderer.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { c4Appearance, effectiveC4Shape } from './config.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { C4_ELEMENT_DASH, c4Appearance, c4ElementDashed, effectiveC4Shape } from './config.ts'
+import { FLOWCHART_DOTTED_DASH, resolveRenderStyle } from '../styles.ts'
 import { toneOnFill, resolveInlineNodeTextColor } from '../color-resolver.ts'
 import { isSafeActionHref } from '../output-security.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
 import { topRoundedRectPath } from '../scene/svg-writer.ts'
 import { resolveRoleStyle } from '../scene/style-registry.ts'
 import { sanitizeDisplayLines } from '../shared/text-controls.ts'
-import { c4LabelRect } from './pixel-labels.ts'
+import { c4LabelBox } from './pixel-labels.ts'
 import { c4SourceLine } from './projection.ts'
 import { c4BoundaryTitleAnchor } from './routing.ts'
 
 /** C4 cards and frames are typed Scene shapes. Shared graph lowering supplies
- * native routed connectors, marker resources, edge labels and title chrome. */
+ * built-in routed connectors, marker resources, edge labels and title chrome. */
 export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>): DrawingDocument<T> {
   const positioned = ctx.positioned, { body, config, identities } = positioned
   const style = resolveRenderStyle(ctx.resolved.renderOptions, undefined, ctx.resolved.styleFace)
   const link = (value: string | undefined): string => value && ctx.resolved.renderOptions.security !== 'strict' && isSafeActionHref(value) ? ` data-href="${escapeAttr(value)}" role="link" tabindex="0"` : ''
   const id = (owner: string, feature: string) => allocateGeneratedId(identities.generated, `c4:${owner}:${feature}`, ['c4', owner, feature])
   const shape = (owner: string, feature: string, geometry: Geometry, paint: MarkPaint, group = false) => marks.shape({ id: id(owner, feature), role: group ? 'group' : 'node', geometry, paint })
+  /** The ink of a card's label and person figure, on the card's fill. */
+  const cardInk = (fill: string, authoredFill: string | undefined, authoredText: string | undefined): string => authoredText ?? resolveInlineNodeTextColor(authoredFill ? { fill: authoredFill } : undefined, style.nodeTextColor ?? toneOnFill('var(--_text)', fill, ctx.colors))
   const metadata = (item: C4Element | C4Boundary) => [
     `data-id="${escapeAttr(item.id)}"`, `data-c4-kind="${escapeAttr(item.kind)}"`, `data-c4-macro="${escapeAttr(item.macro)}"`,
     ...(item.parentId ? [`data-parent-id="${escapeAttr(item.parentId)}"`] : []),
@@ -37,24 +39,20 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   ].join(' ')
   const card = (item: C4Element, node: PositionedNode): T => {
     const { x, y, width, height } = node, appearance = c4Appearance(item, config), renderedShape = effectiveC4Shape(item)
-    const fill = appearance.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke = appearance.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', color = appearance.text ?? resolveInlineNodeTextColor(appearance.fill ? { fill: appearance.fill } : undefined, style.nodeTextColor ?? toneOnFill('var(--_text)', fill, ctx.colors)), lineWidth = String(style.nodeLineWidth)
-    const paint: MarkPaint = { fill, stroke, strokeWidth: lineWidth, ...(appearance.dashed ? { strokeDasharray: '5 3' } : {}) }
+    const fill = appearance.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke = appearance.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', color = cardInk(fill, appearance.fill, appearance.text), lineWidth = String(style.nodeLineWidth)
+    const paint: MarkPaint = { fill, stroke, strokeWidth: lineWidth, ...(appearance.dashed ? { strokeDasharray: C4_ELEMENT_DASH } : {}) }
     const children: Array<{ node: T; indent: number }> = [], add = (mark: T) => children.push({ node: mark, indent: 2 })
-    if (renderedShape === 'database') {
-      const ry = 8, d = `M ${x} ${y + ry} A ${width / 2} ${ry} 0 0 1 ${x + width} ${y + ry} L ${x + width} ${y + height - ry} A ${width / 2} ${ry} 0 0 1 ${x} ${y + height - ry} Z`
-      add(shape(item.id, 'surface', { kind: 'path', d }, paint))
-      add(shape(item.id, 'database-rim', { kind: 'ellipse', cx: x + width / 2, cy: y + ry, rx: width / 2, ry }, { fill: 'none', stroke, strokeWidth: '1' }))
-    } else {
+    // The 8px caps match the cylinder ports in routing.ts.
+    if (renderedShape === 'database') add(marks.shape({ id: id(item.id, 'surface'), role: 'node', ...c4Cylinder(x, y, width, height, 8, paint, { fill, stroke, strokeWidth: '1' }) }))
+    else {
       add(shape(item.id, 'surface', { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 }, paint))
       if (renderedShape === 'queue') for (const [index, lx] of [x + 8, x + width - 8].entries()) add(shape(item.id, `queue-end:${index}`, { kind: 'line', x1: lx, y1: y, x2: lx, y2: y + height }, { stroke, strokeWidth: '1' }))
       if (renderedShape === 'person') {
         // The 38px figure band and label form one measured content block.
         // Config padding alone can disagree with a style's node padding.
         const cx = x + width / 2, labelTop = y + height / 2 + 19 - node.labelBlock!.height / 2, cy = labelTop - 31
-        const figurePaint = { fill: color, stroke: color, strokeWidth: '1' }
-        add(shape(item.id, 'person-head', { kind: 'circle', cx, cy, r: 7 }, figurePaint))
-        const d = `M ${cx - 16} ${cy + 26} Q ${cx - 16} ${cy + 11} ${cx} ${cy + 11} Q ${cx + 16} ${cy + 11} ${cx + 16} ${cy + 26} Z`
-        add(shape(item.id, 'person-shoulders', { kind: 'path', d }, figurePaint))
+        const figure = personFigure(cx, cy, 1), figurePaint = { fill: color, stroke: color, strokeWidth: '1' }
+        for (const [feature, piece] of [['person-head', figure.head], ['person-shoulders', figure.shoulders]] as const) add(marks.shape({ id: id(item.id, feature), role: 'node', ...piece, paint: figurePaint }))
       }
     }
     const block = node.labelBlock!, cx = x + width / 2, cy = y + height / 2 + (renderedShape === 'person' ? 19 : renderedShape === 'database' ? 4 : 0)
@@ -85,7 +83,8 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     const part = typedMarks.connector(fields)
     const item = relationshipById.get(part.identity?.id ?? '')
     if (!item) return marks.connector(fields)
-    const stroke = item.style.lineStyle === 'dotted' ? { ...part.stroke, dash: { array: '1 3' } } : part.stroke
+    const dash = c4RelationshipDash(item.style.lineStyle)
+    const stroke = dash ? { ...part.stroke, dash: { array: dash } } : part.stroke
     // Inspection hooks: the drawn style, arrow presence and markers, the
     // label, and the authored C4 source (macro, endpoints, order, index, tags
     // and a safe link). Identity and relationship come from typed fields.
@@ -113,7 +112,7 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   const labels = positioned.edges.flatMap(edge => {
     if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
-    const halo = c4LabelRect(edge)!, haloGeometry = { kind: 'rect', ...halo, rx: 3, ry: 3 } as const, haloPaint = { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' }
+    const halo = c4LabelBox(edge)!, haloGeometry = { kind: 'rect', ...halo, rx: 3, ry: 3 } as const, haloPaint = { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' }
     return [marks.group({ id: id(item.id, 'relationship-label'), role: 'edge-label', open: `<g class="edge-label" data-id="${escapeAttr(id(item.id, 'label'))}" data-role="edge-label" data-edge-id="${escapeAttr(item.id)}" data-from="${escapeAttr(item.source)}" data-to="${escapeAttr(item.target)}">`, close: '</g>', children: [
       { indent: 2, node: marks.shape({ id: id(item.id, 'label-halo'), role: 'chrome', geometry: haloGeometry, paint: haloPaint }) },
       { indent: 2, node: marks.text({ id: id(item.id, 'label-text'), role: 'label', text: block.text, block, x, y, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color }, pageFill: item.style.textColor ?? item.style.fontColor ?? toneOnFill('var(--_text-sec)', 'var(--bg)', ctx.colors) }) },
@@ -130,25 +129,27 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     let y = legend.y + 20 + headingBlock.height
     for (const entry of legend.entries) {
       const { block } = entry, x = legend.x + 38, cy = y + block.height / 2
-      const color = entry.style.borderColor ?? entry.style.lineColor ?? legendStyle?.strokeColor ?? legendStyle?.borderColor ?? style.nodeBorderColor ?? 'var(--_line)'
+      // Each swatch is a miniature of the mark it explains, painted as the
+      // diagram paints it: a card's fill, border and dash, its solid queue
+      // ends, solid top rim and person figure; a relationship's line dash.
+      const color = entry.style.borderColor ?? entry.style.lineColor ?? legendStyle?.strokeColor ?? legendStyle?.borderColor ?? (entry.kind === 'relationship' ? style.edgeStrokeColor ?? 'var(--_line)' : style.nodeBorderColor ?? 'var(--_node-stroke)')
       const fill = entry.style.bgColor ?? legendStyle?.fillColor ?? style.nodeFillColor ?? 'var(--_node-fill)', lineWidth = String(legendStyle?.lineWidth ?? 1)
-      const dash = entry.style.lineStyle === 'dotted' ? '1 3' : entry.style.lineStyle === 'dashed' || entry.external ? '5 3' : undefined
+      const dash = entry.kind === 'relationship' ? c4RelationshipDash(entry.style.lineStyle) : c4ElementDashed(entry.style, entry.external) ? C4_ELEMENT_DASH : undefined
       const paint = { fill, stroke: color, strokeWidth: lineWidth, ...(dash ? { strokeDasharray: dash } : {}) }
       const sx = legend.x + 10, sw = 18, sh = block.height
-      const swatch = (feature: string, geometry: Geometry) => children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', geometry, paint }) })
+      const swatch = (feature: string, geometry: Geometry, swatchPaint: MarkPaint = paint) => children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', geometry, paint: swatchPaint }) })
       if (entry.kind === 'relationship') swatch('legend-swatch', { kind: 'line', x1: sx, y1: cy, x2: sx + sw, y2: cy })
-      else if (entry.shape === 'database') {
-        const ry = Math.min(3, sh / 4), d = `M ${sx} ${y + ry} A 9 ${ry} 0 0 1 ${sx + sw} ${y + ry} L ${sx + sw} ${y + sh - ry} A 9 ${ry} 0 0 1 ${sx} ${y + sh - ry} Z`
-        swatch('legend-swatch', { kind: 'path', d })
-        swatch('legend-rim', { kind: 'ellipse', cx: sx + 9, cy: y + ry, rx: 9, ry })
-      } else if (entry.shape === 'person') {
-        const r = Math.min(3, sh / 5), cx = sx + 9
-        swatch('legend-head', { kind: 'circle', cx, cy: y + r, r })
-        const d = `M ${sx + 3} ${y + sh} Q ${sx + 3} ${y + r * 2.5} ${cx} ${y + r * 2.5} Q ${sx + 15} ${y + r * 2.5} ${sx + 15} ${y + sh} Z`
-        swatch('legend-swatch', { kind: 'path', d })
-      } else {
+      else if (entry.shape === 'database') children.push({ indent: 2, node: marks.shape({ id: id(entry.id, 'legend-swatch'), role: 'legend', ...c4Cylinder(sx, y, sw, sh, Math.min(3, sh / 4), paint, { fill, stroke: color, strokeWidth: lineWidth }) }) })
+      else {
         swatch('legend-swatch', { kind: 'rect', x: sx, y, width: sw, height: sh })
-        if (entry.shape === 'queue') for (const [index, px] of [sx + 3, sx + 15].entries()) swatch(`legend-end:${index}`, { kind: 'line', x1: px, y1: y, x2: px, y2: y + sh })
+        if (entry.shape === 'queue') for (const [index, px] of [sx + 3, sx + 15].entries()) swatch(`legend-end:${index}`, { kind: 'line', x1: px, y1: y, x2: px, y2: y + sh }, { stroke: color, strokeWidth: lineWidth })
+        if (entry.shape === 'person') {
+          // The card's 33px figure, scaled into the swatch's top 70%.
+          const scale = (sh * 0.7) / 33, figure = personFigure(sx + sw / 2, y + sh * 0.15 + 7 * scale, scale)
+          const ink = cardInk(fill, entry.style.bgColor, entry.style.fontColor ?? entry.style.textColor)
+          const figurePaint = { fill: ink, stroke: ink, strokeWidth: String(Math.min(1, Math.round(scale * 200) / 100)) }
+          for (const [feature, piece] of [['legend-head', figure.head], ['legend-shoulders', figure.shoulders]] as const) children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', ...piece, paint: figurePaint }) })
+        }
       }
       // Legend labels sit on the page; node/tag font colors describe the
       // colored card, while the legend role owns its own text ink.
@@ -159,6 +160,46 @@ export function lowerC4Drawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     parts.splice(parts.length - 1, 0, marks.group({ id: id('legend', 'container'), role: 'legend', open: '<g class="c4-legend">', close: '</g>', children }))
   }
   return { ...base, family: 'c4', parts }
+}
+
+/** A C4 relationship's dash: a dotted line style draws dots, a dashed one
+ * the shared dashed-edge pattern. The connector and its legend swatch read
+ * this one rule. */
+function c4RelationshipDash(lineStyle: string | undefined): string | undefined {
+  return lineStyle === 'dotted' ? '1 3' : lineStyle === 'dashed' ? `${FLOWCHART_DOTTED_DASH.dash} ${FLOWCHART_DOTTED_DASH.gap}` : undefined
+}
+
+/** A person card's figure (head and shoulders) around head centre `cx, cy`;
+ * scale 1 is the card's 33px figure. The figure means by its silhouette, so
+ * every look paints both pieces solid, on the card and in the legend. */
+function personFigure(cx: number, cy: number, scale: number): Record<'head' | 'shoulders', { geometry: Geometry; solidFill: true }> {
+  const left = cx - 16 * scale, right = cx + 16 * scale, top = cy + 11 * scale, bottom = cy + 26 * scale
+  return {
+    head: { geometry: { kind: 'circle', cx, cy, r: 7 * scale }, solidFill: true },
+    shoulders: { geometry: { kind: 'path', d: `M ${left} ${bottom} Q ${left} ${top} ${cx} ${top} Q ${right} ${top} ${right} ${bottom} Z` }, solidFill: true },
+  }
+}
+
+/** A database cylinder drawn as flowchart cylinders are (shape-outline.ts),
+ * back to front: the bottom cap, the unstroked body that hides the cap's far
+ * half, the two side walls, then the top cap. Every piece is a rect, line or
+ * ellipse, so paint certification can prove an arrowhead that meets a wall or
+ * cap clear of the body it is painted under; it cannot measure an
+ * elliptical-arc outline path. */
+function c4Cylinder(x: number, y: number, width: number, height: number, ry: number, paint: MarkPaint, rim: MarkPaint): { geometry: Geometry; paint: MarkPaint; childPaints: MarkPaint[] } {
+  const cx = x + width / 2, top = y + ry, bottom = y + height - ry
+  const wall: MarkPaint = { stroke: paint.stroke, strokeWidth: paint.strokeWidth, ...(paint.strokeDasharray ? { strokeDasharray: paint.strokeDasharray } : {}) }
+  return {
+    geometry: { kind: 'compound', children: [
+      { kind: 'ellipse', cx, cy: bottom, rx: width / 2, ry },
+      { kind: 'rect', x, y: top, width, height: bottom - top },
+      { kind: 'line', x1: x, y1: top, x2: x, y2: bottom },
+      { kind: 'line', x1: x + width, y1: top, x2: x + width, y2: bottom },
+      { kind: 'ellipse', cx, cy: top, rx: width / 2, ry },
+    ] },
+    paint,
+    childPaints: [paint, { fill: paint.fill, stroke: 'none' }, wall, wall, rim],
+  }
 }
 
 export const lowerC4Scene = sceneLowering<PositionedC4Diagram>(lowerC4Drawing)

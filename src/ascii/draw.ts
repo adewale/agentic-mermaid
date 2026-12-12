@@ -6,6 +6,7 @@
 // subgraphs, labels, and the top-level draw orchestrator.
 // ============================================================================
 
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type {
   Canvas, DrawingCoord, GridCoord, Direction,
   AsciiGraph, AsciiNode, AsciiEdge, AsciiSubgraph, AsciiEdgeStyle, EdgeBundle, EdgeMarker,
@@ -17,13 +18,14 @@ import {
 import { mkCanvas, copyCanvas, getCanvasSize, drawText } from './canvas.ts'
 import type { CharRole } from './types.ts'
 import { determineDirection, dirEquals } from './edge-routing.ts'
-import { gridToDrawingCoord, lineToDrawing } from './grid.ts'
+import { gridToDrawingCoord, lineToDrawing } from './grid-coordinates.ts'
 import { splitLines } from './multiline-utils.ts'
 import { visualWidth } from './width.ts'
-import { getCorners } from './shapes/corners.ts'
+import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type TerminalBand } from './shapes/corners.ts'
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
-import { measuredText, terminalCellConnections, type MeasuredTerminalText, type TerminalCell, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { paintContainerTitle } from './container-title.ts'
+import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -129,6 +131,15 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
   return drawBoxWithGridDimensions(node, graph)
 }
 
+/** The logical faces (`l`, `r`, `t`, `b`) a node's border strokes: its cue's
+ * sides, or a rectangle's `borders`. Border strokes reflect in a flipped (BT)
+ * graph, so an authored top border is stroked on the logical bottom face and
+ * lands back on top. */
+function drawnSides(node: AsciiNode, graph: AsciiGraph): string {
+  const sides = terminalShapeCue(node.shape, node.semanticShape).sides ?? (node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb')
+  return graph.config.flippedVertically ? sides.replace(/[tb]/g, side => side === 't' ? 'b' : 't') : sides
+}
+
 /**
  * Draw a box shape using grid-determined dimensions.
  * This ensures consistent sizing when multiple nodes share a column,
@@ -136,7 +147,9 @@ export function drawNode(node: AsciiNode, graph: AsciiGraph): Canvas {
  * the entire allocated grid space.
  *
  * All shapes are rendered as rectangles with distinctive corner characters
- * (defined in corners.ts) to indicate shape type.
+ * (defined in corners.ts) to indicate shape type, with the open sides,
+ * doubled side and interior bands its cue (terminalShapeCue) declares.
+ * This is the only painter of flowchart and state node cues.
  */
 function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const gc = node.gridCoord!
@@ -160,23 +173,23 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
   return box.scope({ id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }, () => {
   box.fill(1, 1, Math.max(0, w - 1), Math.max(0, h - 1))
-  // Get corner characters for this shape type
-  const corners = getCorners(node.shape, useAscii)
+  const cue = terminalShapeCue(node.shape, node.semanticShape)
+  const corners = useAscii ? cue.corners.ascii : cue.corners.unicode
 
   // State-end uses double border to differentiate from state-start
   const isDoubleBox = node.shape === 'state-end'
   const border = { ascii: useAscii, role: 'border' as const, style: isDoubleBox ? 'double' as const : 'solid' as const }
-  const sides = node.shape === 'rectangle' ? node.borders ?? 'lrtb' : 'lrtb'
+  const sides = drawnSides(node, graph)
   for (let x = from.x + 1; x < to.x; x++) {
     if (sides.includes('t')) box.stroke(x, from.y, 10, border)
     if (sides.includes('b')) box.stroke(x, to.y, 10, border)
   }
+  // A stack's sheet behind shows as a doubled right side.
   for (let y = from.y + 1; y < to.y; y++) {
     if (sides.includes('l')) box.stroke(from.x, y, 5, border)
-    if (sides.includes('r')) box.stroke(to.x, y, 5, border)
+    if (sides.includes('r')) box.stroke(to.x, y, 5, cue.stacked ? { ...border, style: 'double' } : border)
   }
-  const standard = node.shape === 'rectangle' || node.shape === 'service'
-  const rounded = !useAscii && (node.shape === 'rounded' || node.shape === 'cylinder')
+  const rounded = !useAscii && cue.strokedCorners === 'rounded'
   const effectiveCorners = isDoubleBox
     ? useAscii ? { tl: '#', tr: '#', bl: '#', br: '#' } : { tl: '╔', tr: '╗', bl: '╚', br: '╝' }
     : corners
@@ -187,19 +200,33 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     [to.x, to.y, (sides.includes('b') ? 8 : 0) | (sides.includes('r') ? 1 : 0), effectiveCorners.br],
   ] as const) {
     if (mask === 0) continue
-    if (standard || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
+    if (cue.strokedCorners === 'square' || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
     else box.put(x, y, glyph, { role: 'border', kind: 'marker' })
   }
+  // Interior bands, inside the border: a database's rims are strokes (they
+  // match top and bottom); rules and waves are marks (see TerminalShapeCue).
+  const inset = terminalBandInsets(cue)
+  // The label centres between the rows the bands keep at both ends.
+  const labelInset = terminalNodeBandInsets(cue)
+  const bandRow = (y: number, band: TerminalBand) => {
+    for (let x = from.x + 1; x < to.x; x++) {
+      if (band === 'rim') box.stroke(x, y, 10, border)
+      else box.put(x, y, band === 'wave' ? '~' : x === from.x + inset.left ? (useAscii ? '+' : '┌') : useAscii ? '-' : '─', { role: 'border', kind: 'marker' })
+    }
+  }
+  if (cue.bands?.top) bandRow(from.y + 1, cue.bands.top)
+  if (cue.bands?.bottom) bandRow(to.y - 1, cue.bands.bottom)
+  if (cue.bands?.left) for (let y = from.y + 1 + inset.top; y < to.y - inset.bottom; y++) box.put(from.x + 1, y, useAscii ? '|' : '│', { role: 'border', kind: 'marker' })
 
-  // Center the multi-line display label inside the box
+  // Center the multi-line display label in the box inside its bands
   const label = node.displayLabel
   const lines = splitLines(label)
-  const textCenterY = from.y + Math.floor(h / 2)
-  const startY = textCenterY - Math.floor((lines.length - 1) / 2)
+  const top = from.y + 1 + labelInset.top, bottom = to.y - 1 - labelInset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
+  const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const textX = from.x + Math.floor(w / 2) - Math.ceil(visualWidth(line) / 2) + 1
+    const textX = Math.floor((left + right) / 2) - Math.ceil(visualWidth(line) / 2) + 1
     drawText(box, { x: textX, y: startY + i }, line, true)
   }
 
@@ -275,34 +302,35 @@ export function drawMultiBox(
   }
 
   // Render sections with dividers
-  let row = 1 // current y position (starts after top border)
-  for (let s = 0; s < sections.length; s++) {
-    const section = sections[s]!
-    const lines = section.length > 0 ? section : ['']
-
-    // Draw section text lines
-    for (const line of lines) {
-      const startX = 1 + padding
-      drawText(canvas, { x: startX, y: row }, line, true)
-      row++
-    }
-
-    // Draw divider after each section except the last
-    if (s < sections.length - 1) {
-      canvas.stroke(0, row, 7, border)
-      for (let x = 1; x < boxWidth - 1; x++) canvas.stroke(x, row, 10, border)
-      canvas.stroke(boxWidth - 1, row, 13, border)
-      row++
-    }
+  const dividers = multiBoxDividerRows(sections)
+  sections.forEach((section, index) => {
+    const first = index === 0 ? 1 : dividers[index - 1]! + 1
+    ;(section.length > 0 ? section : ['']).forEach((line, row) => drawText(canvas, { x: 1 + padding, y: first + row }, line, true))
+  })
+  for (const row of dividers) {
+    canvas.stroke(0, row, 7, border)
+    for (let x = 1; x < boxWidth - 1; x++) canvas.stroke(x, row, 10, border)
+    canvas.stroke(boxWidth - 1, row, 13, border)
   }
 
   return canvas
+}
+
+/** Rows, from the card's top border, of the dividers drawMultiBox draws
+ * between its sections (each section takes at least one row). */
+export function multiBoxDividerRows(sections: readonly (readonly string[])[]): number[] {
+  const rows: number[] = []
+  let row = 1
+  for (const section of sections.slice(0, -1)) { row += Math.max(section.length, 1); rows.push(row); row++ }
+  return rows
 }
 
 // ============================================================================
 // Line drawing — 8-directional lines on the canvas
 // ============================================================================
 
+/** A graph edge's line style: Mermaid's dotted link is the one broken
+ * relationship line every family draws alike (TerminalLineStyle `dashed`). */
 /**
  * Draw a line between two drawing coordinates using orthogonal Manhattan routing.
  * Returns the list of coordinates that were drawn on.
@@ -324,7 +352,7 @@ export function drawLine(
   const dir = determineDirection(from, to)
   const drawnCoords: DrawingCoord[] = []
 
-  const paint = { ascii: useAscii, style: style === 'thick' ? 'heavy' as const : style === 'dotted' ? 'dotted' as const : 'solid' as const }
+  const paint = { ascii: useAscii, style: terminalEdgeLineStyle(style) }
 
   // Pure vertical directions
   if (dirEquals(dir, Up)) {
@@ -473,9 +501,11 @@ export function drawArrow(
     if (poly.length < 2) return Array.from({ length: 5 }, () => copyCanvas(graph.canvas)) as [Canvas, Canvas, Canvas, Canvas, Canvas]
     recordGraphPorts(graph, edge, poly[0]!, poly.at(-1)!)
     const [path, lines, directions] = drawDrawingPath(graph, poly, edge.style)
-    const start = drawBoxStart(graph, edge.startDir, poly[0]!)
-    const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, lines.at(-1)!, directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
-    const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [poly[0]!], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
+    const start = drawFaceJunction(graph, edge.startDir, poly[0]!, edge.attachFromSubgraph || edge.fromSubgraph ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
+    const targetGroup = edge.attachToSubgraph || edge.toSubgraph
+    if (targetGroup || (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end')) drawFaceJunction(graph, edge.endDir, poly.at(-1)!, targetGroup ? undefined : edge.to, edge.style, markedOutside(graph, edge, 'end'), start)
+    const endMarker = edge.hasArrowEnd ? drawEndpointMarker(graph, targetGroup ? lines.at(-1)! : endMarkerLine(graph, edge, lines.at(-1)!, poly.at(-1)!), directions.at(-1)!, edge.endMarker) : copyCanvas(graph.canvas)
+    const startMarker = edge.hasArrowStart ? drawEndpointMarker(graph, [markerCell(poly[0]!, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))], reverseDirection(directions[0]!), edge.startMarker) : copyCanvas(graph.canvas)
     return [path, start, endMarker, startMarker, drawDrawingCorners(graph, poly)]
   }
   if (!edge.path.length) {
@@ -514,14 +544,15 @@ export function drawArrow(
   const isStatePseudo = edge.from.shape === 'state-start' || edge.from.shape === 'state-end'
   const boxStartCanvas = isStatePseudo
     ? copyCanvas(graph.canvas)
-    : drawBoxStart(graph, edge.startDir, startPoint)
+    : drawFaceJunction(graph, edge.startDir, startPoint, edge.from, edge.style, markedOutside(graph, edge, 'start'))
+  if (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, endPoint, edge.to, edge.style, markedOutside(graph, edge, 'end'), boxStartCanvas)
 
   // Draw end marker only if hasArrowEnd is true (default behavior)
   let arrowHeadEndCanvas: Canvas
   if (edge.hasArrowEnd) {
     arrowHeadEndCanvas = drawEndpointMarker(
       graph,
-      linesDrawn[linesDrawn.length - 1]!,
+      endMarkerLine(graph, edge, linesDrawn[linesDrawn.length - 1]!, endPoint),
       lineDirs[lineDirs.length - 1]!,
       edge.endMarker,
     )
@@ -529,9 +560,12 @@ export function drawArrow(
     arrowHeadEndCanvas = copyCanvas(graph.canvas)
   }
 
-  // Native ports, not a possibly one-cell first segment, own start attachment.
+  // Allocated ports, not a possibly one-cell first segment, own start attachment.
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
-  if (edge.hasArrowStart) arrowHeadStartCanvas.marker(startPoint.x, startPoint.y, graphMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
+  if (edge.hasArrowStart) {
+    const cell = markerCell(startPoint, edge.startDir, edgeMarkerOffset(graph, edge, 'start'))
+    arrowHeadStartCanvas.marker(cell.x, cell.y, terminalEdgeMarker(edge.startMarker, terminalSide(reverseDirection(edge.startDir)) ?? 'T', graph.config.useAscii))
+  }
 
   const cornersCanvas = rerouted ? drawDrawingCorners(graph, feasiblePath) : drawCorners(graph, edge.path)
 
@@ -624,25 +658,26 @@ function drawContainerEdge(
     const arrowDir = determineDirection(beforeLast, last)
     if (targetGroup) {
       // Terminal is the container border — draw the arrowhead on it.
-      arrowHeadEndCanvas.marker(last.x, last.y, graphMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
+      arrowHeadEndCanvas.marker(last.x, last.y, terminalEdgeMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     } else {
       // Terminal is a real node — draw the arrowhead one cell before its border
       // (matching standard edges, which use offsetTo=-1).
-      const tip = stepBack(last, arrowDir)
-      arrowHeadEndCanvas.marker(tip.x, tip.y, graphMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
+      const tip = edgeMarkerOffset(graph, edge, 'end') === 0 ? last : stepBack(last, arrowDir)
+      arrowHeadEndCanvas.marker(tip.x, tip.y, terminalEdgeMarker(edge.endMarker, terminalSide(arrowDir) ?? 'B', useAscii))
     }
   }
 
   // Marker at the START of the edge (container exit, or reversed real source).
   const arrowHeadStartCanvas = copyCanvas(graph.canvas)
   if (edge.hasArrowStart && poly.length >= 2) {
-    const first = poly[0]!
-    const second = poly[1]!
-    const startDir = determineDirection(second, first)
-    arrowHeadStartCanvas.marker(first.x, first.y, graphMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
+    const first = markerCell(poly[0]!, sourceFace, edgeMarkerOffset(graph, edge, 'start'))
+    const startDir = determineDirection(poly[1]!, poly[0]!)
+    arrowHeadStartCanvas.marker(first.x, first.y, terminalEdgeMarker(edge.startMarker, terminalSide(startDir) ?? 'T', useAscii))
   }
 
-  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? empty : drawBoxStart(graph, sourceFace, poly[0]!)
+  const sourceJunction = edge.from.shape === 'state-start' || edge.from.shape === 'state-end' ? copyCanvas(graph.canvas) : drawFaceJunction(graph, sourceFace, poly[0]!, sourceGroup ? undefined : edge.from, edge.style, markedOutside(graph, edge, 'start'))
+  if (targetGroup) drawFaceJunction(graph, face(targetGroup, poly.at(-1)!, edge.endDir), poly.at(-1)!, undefined, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
+  else if (edge.to.shape !== 'state-start' && edge.to.shape !== 'state-end') drawFaceJunction(graph, edge.endDir, poly.at(-1)!, edge.to, edge.style, markedOutside(graph, edge, 'end'), sourceJunction)
   return [pathCanvas, sourceJunction, arrowHeadEndCanvas, arrowHeadStartCanvas, cornersCanvas]
 }
 
@@ -839,28 +874,118 @@ function drawDrawingCorners(graph: AsciiGraph, poly: DrawingCoord[]): Canvas {
 }
 
 /**
- * Draw the junction character where an edge exits the source node's box.
- * Only applies to Unicode mode (ASCII mode just uses the line characters).
- * Skips drawing for state pseudo-states which have their own visual borders.
+ * The junction rule, one for every terminal family that routes an edge to a
+ * box. In Unicode, an edge end with no marker that lands on a border its node
+ * draws turns that border cell into the junction facing the edge; a marked
+ * end keeps its marker markerOffset cells off the face and the border
+ * untouched; a face the node does not draw (an open brace side, a text block,
+ * an omitted `borders:` side) keeps the route's plain line; ASCII draws no
+ * junction and keeps the border glyph. The junction is the union of the
+ * border's ports and the edge's, so strokeGlyph decides its form: a double
+ * rule stays double (`╟`), a broken (dashed or dotted) border takes the solid
+ * tee as every junction and corner of a broken line does (the table has no
+ * broken tee), and where a compartment divider already meets the border the
+ * union is `┼`, the divider, border and edge all meeting there.
  */
-function drawBoxStart(
+export function paintFaceJunction(canvas: Canvas, x: number, y: number, outward: number, paint: { owner?: TerminalOwner; style?: TerminalLineStyle } = {}): void {
+  canvas.stroke(x, y, outward | ((outward & 5) ? 10 : 5), paint)
+}
+
+/**
+ * paintFaceJunction for families that route to boxes (class-like box routes,
+ * Architecture): each listed end is unmarked and its port is the cell just
+ * outside the face. A border cell that the node does not draw, or that runs
+ * no stroke across the face (a lollipop, a junction dot), is left alone.
+ * Call it after the cards are painted.
+ */
+export function joinUnmarkedEnds(doc: Canvas, ends: readonly { owner: TerminalOwner; port: { x: number; y: number; side: TerminalSide } }[], ascii: boolean): void {
+  if (ascii) return
+  for (const { owner, port } of ends) {
+    const outward = ({ T: 1, R: 2, B: 4, L: 8 } as const)[port.side], across = (outward & 5) ? 10 : 5
+    const x = port.x - (port.side === 'R' ? 1 : port.side === 'L' ? -1 : 0), y = port.y - (port.side === 'B' ? 1 : port.side === 'T' ? -1 : 0)
+    const cell = doc.cell(x, y)
+    if (cell?.kind !== 'stroke' || !cell.stroke || (cell.stroke.mask & across) !== across || !cell.owners.some(element => element.kind !== 'edge')) continue
+    paintFaceJunction(doc, x, y, outward, { owner: doc.element(owner), style: cell.stroke.style })
+  }
+}
+
+/**
+ * Where a graph edge end meets its node's face (paintFaceJunction's rule).
+ * State pseudo-states, which have their own borders, are skipped by the
+ * callers. An undrawn face gets the route's own plain line in both modes.
+ */
+function drawFaceJunction(
   graph: AsciiGraph,
-  startDir: Direction,
-  startPoint: DrawingCoord,
+  faceDir: Direction,
+  facePoint: DrawingCoord,
+  node?: AsciiNode,
+  style: AsciiEdgeStyle = 'solid',
+  marked = false,
+  canvas: Canvas = copyCanvas(graph.canvas),
 ): Canvas {
-  const canvas = copyCanvas(graph.canvas)
-  if (graph.config.useAscii) return canvas
+  const outgoing = directionMask(faceDir)
+  // An invisible link draws nothing at either kind of face.
+  if (!outgoing || style === 'invisible' || marked || (node && drawOpenFaceStart(graph, canvas, faceDir, facePoint, node, style)) || graph.config.useAscii) return canvas
+  // A container frame joins only where it draws a border across the face,
+  // never over its title.
+  const frameCell = node ? undefined : graph.canvas.cell(facePoint.x, facePoint.y), across = (outgoing & 5) ? 10 : 5
+  if (!node && (frameCell?.kind !== 'stroke' || !frameCell.stroke || (frameCell.stroke.mask & across) !== across)) return canvas
 
-  const outgoing = directionMask(startDir)
-
-
-  if (outgoing) canvas.stroke(startPoint.x, startPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
+  // A stack's doubled right side stays double where the edge leaves it.
+  const doubled = outgoing === 2 && node !== undefined && terminalShapeCue(node.shape, node.semanticShape).stacked
+  paintFaceJunction(canvas, facePoint.x, facePoint.y, outgoing, doubled ? { style: 'double' } : {})
 
   return canvas
 }
 
-function graphMarker(marker: EdgeMarker | undefined, direction: TerminalSide, ascii: boolean): TerminalMarker {
-  return { shape: marker === 'circle' ? 'wide-circle' : marker === 'cross' ? 'cross' : 'arrow', direction, ascii }
+/**
+ * Cells from an edge's port, the node's face cell, out to the marker at that
+ * end. Start and end read the same rule. A face the node strokes keeps the
+ * marker one cell outside its border; a face it leaves open (a text block, a
+ * brace's bare side, an omitted rectangle border) has no border for the
+ * marker to sit against, so the marker takes the face cell and meets the
+ * label across the same one padding cell a border would. The route's line
+ * still reaches the cell outside the face. Port records, marker painting and
+ * the connectivity check all read this rule.
+ */
+function markerOffset(graph: AsciiGraph, node: AsciiNode, face: Direction): 0 | 1 {
+  const side = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[directionMask(face)]
+  return side && !drawnSides(node, graph).includes(side) ? 0 : 1
+}
+
+/** markerOffset for one end of an edge. A container frame is always drawn:
+ * an allocated route keeps its marker outside the frame like a node's, while
+ * a route clipped at the frame paints its marker on the frame itself, at
+ * either end (drawContainerEdge). */
+function edgeMarkerOffset(graph: AsciiGraph, edge: AsciiEdge, end: 'start' | 'end'): 0 | 1 {
+  const group = end === 'start' ? edge.attachFromSubgraph || edge.fromSubgraph : edge.attachToSubgraph || edge.toSubgraph
+  if (group) return edge.cellRoute ? 1 : 0
+  return end === 'start' ? markerOffset(graph, edge.from, edge.startDir) : markerOffset(graph, edge.to, edge.endDir)
+}
+
+/** The cell `offset` steps out from a face port along the face's outward direction. */
+function markerCell(port: DrawingCoord, face: Direction, offset: 0 | 1): DrawingCoord {
+  return { x: port.x + (face.x - 1) * offset, y: port.y + (face.y - 1) * offset }
+}
+
+/** A marker standing outside its face, at either end, leaves the face's border plain. */
+function markedOutside(graph: AsciiGraph, edge: AsciiEdge, end: 'start' | 'end'): boolean {
+  return (end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd) && edge.style !== 'invisible' && edgeMarkerOffset(graph, edge, end) === 1
+}
+
+/** The last drawn line of a route ending at a node, extended onto the face
+ * cell when the end marker belongs there (markerOffset). */
+function endMarkerLine(graph: AsciiGraph, edge: AsciiEdge, line: DrawingCoord[], end: DrawingCoord): DrawingCoord[] {
+  return edgeMarkerOffset(graph, edge, 'end') === 0 ? [...line, end] : line
+}
+
+/** Stroke the route's plain line on the source's face cell when that face is undrawn; reports whether it did. */
+function drawOpenFaceStart(graph: AsciiGraph, canvas: Canvas, startDir: Direction, startPoint: DrawingCoord, source: AsciiNode, style: AsciiEdgeStyle): boolean {
+  const outgoing = directionMask(startDir)
+  const face = ({ 1: 't', 2: 'r', 4: 'b', 8: 'l' } as Record<number, string | undefined>)[outgoing]
+  if (!face || drawnSides(source, graph).includes(face)) return false
+  canvas.stroke(startPoint.x, startPoint.y, (outgoing & 5) ? 5 : 10, { ascii: graph.config.useAscii, style: terminalEdgeLineStyle(style) })
+  return true
 }
 
 function drawEndpointMarker(
@@ -873,7 +998,7 @@ function drawEndpointMarker(
     const canvas = copyCanvas(graph.canvas)
     if (lastLine.length === 0) return canvas
     const lastPos = lastLine[lastLine.length - 1]!
-    canvas.marker(lastPos.x, lastPos.y, graphMarker(marker, terminalSide(fallbackDir) ?? 'B', graph.config.useAscii))
+    canvas.marker(lastPos.x, lastPos.y, terminalEdgeMarker(marker, terminalSide(fallbackDir) ?? 'B', graph.config.useAscii))
     return canvas
   }
 
@@ -1050,6 +1175,9 @@ function getNodeAttachmentPoint(
     const point = allocateFacePort({ x: baseCoord.x + 1, y: baseCoord.y + 1, width: w + 1, height: h + 1 }, side, slot.index, slot.count)
     return { x: point.x - 1 - (dir.x - 1), y: point.y - 1 - (dir.y - 1) }
   }
+  // A banded node keeps a row at both ends (terminalNodeBandInsets), so it is
+  // at least five rows tall and its centre-row side contact is on its label
+  // row, between the bands, level with a plain neighbour's.
   return getShapeAttachmentPoint(node.shape, dir, gridDimensions, baseCoord)
 }
 
@@ -1102,8 +1230,6 @@ function drawBundledEdgeSegment(
     return [empty, empty, empty, empty, empty]
   }
 
-  const useAscii = graph.config.useAscii
-
   // Convert grid coords to drawing coords
   // For fan-in: first point is at source node border (use attachment point)
   // For fan-out: last point is at target node border (use attachment point)
@@ -1125,17 +1251,9 @@ function drawBundledEdgeSegment(
   // Draw box start connector (for fan-in, from source node)
   // The connector is placed at the first point coordinate (box border position)
   // since we use offsets 1,-1 for drawLine, the line starts one step past this point
-  const boxStartCanvas = copyCanvas(graph.canvas)
-  if (bundle.type === 'fan-in' && edge.pathToJunction.length >= 2) {
-    const firstPoint = drawingPath[0]!
-    const dir = determineDirection(drawingPath[0]!, drawingPath[1]!)
-
-    if (!useAscii) {
-      const outgoing = directionMask(dir)
-
-      if (outgoing) boxStartCanvas.stroke(firstPoint.x, firstPoint.y, outgoing | ((outgoing & 5) ? 10 : 5))
-    }
-  }
+  const boxStartCanvas = bundle.type === 'fan-in' && edge.pathToJunction.length >= 2
+    ? drawFaceJunction(graph, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, edge.from, edge.style)
+    : copyCanvas(graph.canvas)
 
   return [pathCanvas, boxStartCanvas, empty, empty, cornersCanvas]
 }
@@ -1168,6 +1286,7 @@ function drawBundleSharedPath(graph: AsciiGraph, bundle: EdgeBundle, protectedCe
   }), protectedCells)
 
   const [pathCanvas] = drawDrawingPath(graph, drawingPath, style)
+  if (bundle.type === 'fan-out' && style !== 'invisible' && drawingPath.length >= 2) drawOpenFaceStart(graph, pathCanvas, determineDirection(drawingPath[0]!, drawingPath[1]!), drawingPath[0]!, bundle.sharedNode, style)
   return [pathCanvas, drawDrawingCorners(graph, drawingPath)]
 }
 
@@ -1191,9 +1310,10 @@ function drawBundleArrowhead(graph: AsciiGraph, bundle: EdgeBundle): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, bundle.sharedNode, entryDir)
-  // Offset 1 char away from the box border so arrowhead sits outside the box
-  if (graphDir === 'TD') dc.y -= 1
-  else dc.x -= 1
+  // Outside the box border, or on an open face (markerOffset).
+  const offset = markerOffset(graph, bundle.sharedNode, entryDir)
+  if (graphDir === 'TD') dc.y -= offset
+  else dc.x -= offset
 
   directedArrow(canvas, dc, dir, graph.config.useAscii)
   return canvas
@@ -1217,9 +1337,10 @@ function drawBundledEdgeArrowhead(graph: AsciiGraph, edge: AsciiEdge): Canvas {
   const graphDir = graph.config.graphDirection
   const entryDir = graphDir === 'TD' ? Up : Left
   const dc = getNodeAttachmentPoint(graph, edge.to, entryDir)
-  // Offset 1 char away from the box border so arrowhead sits outside the box
-  if (graphDir === 'TD') dc.y -= 1
-  else dc.x -= 1
+  // Outside the box border, or on an open face (markerOffset).
+  const offset = markerOffset(graph, edge.to, entryDir)
+  if (graphDir === 'TD') dc.y -= offset
+  else dc.x -= offset
 
   directedArrow(canvas, dc, dir, graph.config.useAscii)
   return canvas
@@ -1323,7 +1444,7 @@ export function drawSubgraphBox(sg: AsciiSubgraph, graph: AsciiGraph): Canvas {
   return canvas
 }
 
-/** Draw a subgraph label centered in its header area. Supports multi-line labels. */
+/** Draw a subgraph label where a plain group's title goes (container-title.ts). */
 export function drawSubgraphLabel(sg: AsciiSubgraph, graph: AsciiGraph, containerKind: 'subgraph' | 'cluster' = 'subgraph'): [Canvas, DrawingCoord] {
   const width = sg.maxX - sg.minX
   const height = sg.maxY - sg.minY
@@ -1334,14 +1455,8 @@ export function drawSubgraphLabel(sg: AsciiSubgraph, graph: AsciiGraph, containe
   // Support multi-line subgraph labels
   const lines = splitLines(sg.name)
 
-  // Start at row 1 inside subgraph, expand downward for multiple lines
-  canvas.scope({ id: sg.id, kind: containerKind }, () => { for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
-    const labelY = 1 + i
-    let labelX = Math.floor(width / 2) - Math.floor(visualWidth(line) / 2)
-    if (labelX < 1) labelX = 1
-    if (labelY < height) drawText(canvas, { x: labelX, y: labelY }, line, true)
-  } })
+  // A subgraph, State composite or system boundary is a plain group.
+  paintContainerTitle(canvas, 'group', { x: 0, y: 0, width: width + 1, height: height + 1 }, lines, { id: sg.id, kind: containerKind })
 
   return [canvas, { x: sg.minX, y: sg.minY }]
 }
@@ -1407,10 +1522,23 @@ function recordGraphPorts(graph: AsciiGraph, edge: AsciiEdge, start: DrawingCoor
   const side = (direction: Direction) => dirEquals(direction, Up) ? 'T' as const : dirEquals(direction, Down) ? 'B' as const : dirEquals(direction, Left) ? 'L' as const : 'R' as const
   graph.canvas.port(owner, { nodeId: owner.from!, ...start, side: side(startDir), end: 'start' })
   graph.canvas.port(owner, { nodeId: owner.to!, ...end, side: side(endDir), end: 'end' })
-  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [graphMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [])
-  // Allocated routes use the ordinary exterior marker cell; clipped container
-  // routes paint their marker directly on the frame instead.
-  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [graphMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], !edge.cellRoute && (edge.attachToSubgraph || edge.toSubgraph) ? 0 : 1)
+  graph.canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [terminalEdgeMarker(edge.startMarker, side(reverseDirection(startDir)), graph.config.useAscii)] : [], edgeMarkerOffset(graph, edge, 'start'))
+  graph.canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [terminalEdgeMarker(edge.endMarker, side(reverseDirection(endDir)), graph.config.useAscii)] : [], edgeMarkerOffset(graph, edge, 'end'))
+}
+
+/** The cells of every drawn container frame, each with the stroke axes a
+ * route may not run along there: a top or bottom border is horizontal (10),
+ * a side vertical (5), a corner both (15). A route may cross a border
+ * perpendicularly, one cell, where it enters or leaves the container; it
+ * never runs along one, where it would read as part of the frame. */
+function containerBorderAxes(graph: AsciiGraph): Map<string, number> {
+  const axes = new Map<string, number>()
+  for (const group of graph.subgraphs) {
+    if (group.concurrencyRegion || group.maxX <= group.minX || group.maxY <= group.minY) continue
+    for (let x = group.minX; x <= group.maxX; x++) for (const y of [group.minY, group.maxY]) axes.set(`${x},${y}`, x === group.minX || x === group.maxX ? 15 : 10)
+    for (let y = group.minY + 1; y < group.maxY; y++) for (const x of [group.minX, group.maxX]) axes.set(`${x},${y}`, (axes.get(`${x},${y}`) ?? 0) | 5)
+  }
+  return axes
 }
 
 /** Resolve preallocated face slots and complete label rectangles against the
@@ -1453,10 +1581,10 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   const inside = (box: Rectangle, x: number, y: number) => x >= box.x - (box.height > 1 ? 1 : 0) && x < box.x + box.width && y >= box.y && y < box.y + box.height
   const endpoint = (edge: AsciiEdge, start: boolean): DrawingCoord | undefined => {
     const target = graphEndpointOf(edge, start)
-    return allocatedGraphPort(edge, start, 'children' in target ? target : {
-      minX: target.drawingCoord!.x, minY: target.drawingCoord!.y,
-      maxX: target.drawingCoord!.x + target.drawing!.width - 1, maxY: target.drawingCoord!.y + target.drawing!.height - 1,
-    })
+    return allocatedGraphPort(edge, start, 'children' in target ? rectangleFromEdges(target.minX, target.minY, target.maxX, target.maxY) : rectangleFromEdges(
+      target.drawingCoord!.x, target.drawingCoord!.y,
+      target.drawingCoord!.x + target.drawing!.width - 1, target.drawingCoord!.y + target.drawing!.height - 1,
+    ))
   }
   for (const edge of edges) {
     const start = endpoint(edge, true), end = endpoint(edge, false)
@@ -1504,24 +1632,57 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     for (const edge of owners) if (overlapping.has(edge) || obstructed.has(edge)) owners.delete(edge)
     if (!owners.size) markerCells.delete(key)
   }
+  // A route and its label keep out of every container that holds neither of
+  // its endpoints: a route inside one reads as a frame round that
+  // container's members. A container holds an endpoint that is one of its
+  // nodes, itself, or a container nested in it. The route crosses such a
+  // container, straight through its borders, only when no path round it
+  // exists; its label sits inside one only when no place outside is clear.
+  const holds = (group: AsciiSubgraph, endpoint: GraphEndpoint): boolean => {
+    if (!('children' in endpoint)) return group.nodes.includes(endpoint)
+    for (let at: AsciiSubgraph | null = endpoint; at; at = at.parent) if (at === group) return true
+    return false
+  }
+  const framed = graph.subgraphs.filter(group => !group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY)
+  const foreignGroups = new Map(edges.map(edge => {
+    const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false)
+    return [edge, new Set(framed.filter(group => !holds(group, from) && !holds(group, to)))] as const
+  }))
+  // The innermost frame round each framed cell (its index + 1, 0 for none);
+  // its ancestors hold the cell too.
+  const frameWidth = Math.max(0, ...framed.map(group => group.maxX + 1)), frameHeight = Math.max(0, ...framed.map(group => group.maxY + 1))
+  const innermost = new Uint16Array([...foreignGroups.values()].some(groups => groups.size) && framed.length < 0xffff ? frameWidth * frameHeight : 0)
+  if (innermost.length) [...framed.keys()].sort((a, b) => (framed[b]!.maxX - framed[b]!.minX) * (framed[b]!.maxY - framed[b]!.minY) - (framed[a]!.maxX - framed[a]!.minX) * (framed[a]!.maxY - framed[a]!.minY) || a - b).forEach(index => {
+    const group = framed[index]!
+    for (let y = group.minY; y <= group.maxY; y++) innermost.fill(index + 1, y * frameWidth + group.minX, y * frameWidth + group.maxX + 1)
+  })
+  const withinGroup = (groups: ReadonlySet<AsciiSubgraph>, x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= frameWidth || y >= frameHeight) return false
+    if (!innermost.length) for (const group of groups) if (x >= group.minX && x <= group.maxX && y >= group.minY && y <= group.maxY) return true
+    for (let group: AsciiSubgraph | null | undefined = framed[innermost[y * frameWidth + x]! - 1]; group; group = group.parent) if (groups.has(group)) return true
+    return false
+  }
   for (const edge of edges) {
     if (!ends.has(edge)) continue
     if (!edge.text) continue
-    const [start, end] = ends.get(edge)!, text = measuredText(edge.text)
+    const [start, end] = ends.get(edge)!, text = measuredText(edge.text), foreign = foreignGroups.get(edge)!
     const preferred = graphEndpointOf(edge, true) === graphEndpointOf(edge, false)
       ? { x: start.x + 4, y: Math.floor((start.y + end.y - text.height + 1) / 2) }
       : { x: Math.floor((start.x + end.x - text.width + 1) / 2), y: Math.floor((start.y + end.y - text.height + 1) / 2) }
-    const clear = (point: DrawingCoord): boolean => {
+    const clear = (point: DrawingCoord, keepOut: boolean): boolean => {
       const margin = text.height > 1 ? 1 : 0
       if (point.x < margin || point.y < 0) return false
       for (let y = point.y; y < point.y + text.height; y++) for (let x = point.x - margin; x < point.x + text.width; x++) {
         if (retained.cell(x, y) || protectedCells.has(`${x},${y}`) || markerCells.has(cellKey(x, y))) return false
+        if (keepOut && withinGroup(foreign, x, y)) return false
         for (const box of rectangles.values()) if (inside(box, x, y)) return false
       }
       return true
     }
-    let origin = clear(preferred) ? preferred : undefined
-    if (!origin) {
+    let origin: DrawingCoord | undefined
+    for (const keepOut of foreign.size ? [true, false] : [false]) {
+      if (origin) break
+      if (clear(preferred, keepOut)) { origin = preferred; break }
       // Rectangle contact coordinates provide finite measured candidates,
       // including long labels outside deeply nested frames, without a pixel
       // settling loop or an arbitrary radius unrelated to the content.
@@ -1536,8 +1697,9 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
         ys.add(Math.max(...spans.map(span => span.row)) + 2)
       }
       for (const box of rectangles.values()) { xs.add(box.x - text.width - 1); xs.add(box.x + box.width + 1); ys.add(box.y - text.height - 1); ys.add(box.y + box.height + 1) }
+      if (keepOut) for (const group of foreign) { xs.add(group.minX - text.width - 1); xs.add(group.maxX + 2); ys.add(group.minY - text.height - 1); ys.add(group.maxY + 2) }
       const candidates = [...xs].flatMap(x => [...ys].map(y => ({ x, y }))).sort((a, b) => Math.abs(a.x - preferred.x) + Math.abs(a.y - preferred.y) - Math.abs(b.x - preferred.x) - Math.abs(b.y - preferred.y) || a.y - b.y || a.x - b.x)
-      origin = candidates.find(clear)
+      origin = candidates.find(point => clear(point, keepOut))
     }
     if (origin) rectangles.set(edge, { ...origin, width: text.width, height: text.height })
   }
@@ -1584,9 +1746,15 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     const mask = cell.stroke?.mask ?? 0
     route(x, y, (mask & 5 ? 5 : 0) | (mask & 10 ? 10 : 0))
   }
+  for (const [key, axes] of containerBorderAxes(graph)) {
+    const comma = key.indexOf(',')
+    route(Number(key.slice(0, comma)), Number(key.slice(comma + 1)), axes)
+  }
   for (const edge of edges) {
     if (!ends.has(edge)) continue
     const [start, end] = ends.get(edge)!, rectangle = rectangles.get(edge)
+    const foreign = foreignGroups.get(edge)!
+    let keepOut = foreign.size > 0
     const exit = step(start, edge.startDir, graphEdgeEscape(edge, true)), entry = step(end, edge.endDir, graphEdgeEscape(edge, false))
     const ownMarkers = [start, end, step(start, edge.startDir, 1), step(end, edge.endDir, 1)].map(point => cellKey(point.x, point.y))
     const [own0, own1, own2, own3] = ownMarkers as [number, number, number, number]
@@ -1599,6 +1767,7 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       // Another label blocks its whole `inside` area; this edge's own label
       // blocks only a multiline rectangle, never the adjacent wire column.
       if (kind & LABELLED) for (const [owner, box] of rectangleCells.get(key)!) if (owner !== edge || box.height > 1 && x >= box.x) return true
+      if (keepOut && withinGroup(foreign, x, y)) return true
       return false
     }
     const obstacles: PathOccupancy = {
@@ -1617,9 +1786,16 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       const mask = fromX === toX ? 5 : 10
       return !(routedAt(fromX, fromY) & mask) && !(routedAt(toX, toY) & mask)
     }
-    const first = !obstacles.has(`${exit.x},${exit.y}`) && !obstacles.has(`${entry.x},${entry.y}`)
-      ? getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep) : null
-    const second = labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []
+    const search = () => {
+      const first = !obstacles.has(`${exit.x},${exit.y}`) && !obstacles.has(`${entry.x},${entry.y}`)
+        ? getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep) : null
+      return [first, labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []] as const
+    }
+    let [first, second] = search()
+    if (keepOut && !(first && second)) {
+      keepOut = false
+      ;[first, second] = search()
+    }
     if (first && second && (!edge.text || rectangle)) {
       edge.cellRoute = { points: dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]), ...(rectangle ? { label: { x: rectangle.x, y: rectangle.y } } : {}) }
       for (let index = 1; index < edge.cellRoute.points.length; index++) {
@@ -1838,24 +2014,41 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   }
   const normals = { T: [0, -1, 1, 4], R: [1, 0, 2, 8], B: [0, 1, 4, 1], L: [-1, 0, 8, 2] } as const
   const steps = Object.values(normals)
+  const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))
   for (const [id, ports] of edgeRegionPorts(projected)) {
     const edge = edges.get(id)
     if (!edge || edge.cellAllocation || edge.style === 'invisible' || overlapping.has(edge)) continue
     const start = ports?.find(port => port.end === 'start'), end = ports?.find(port => port.end === 'end')
     if (!start?.side || !end?.side) { conflicts.add(edge); continue }
     const [sx, sy, sourceOut, sourceContact] = normals[start.side], [tx, ty, , targetContact] = normals[end.side]
+    // Both ends read one rule (markerOffset): a marker stands markerOffset
+    // cells out from its face port. An arrowhead is never a transit cell, so
+    // the route's own stroke must make contact toward the node from the cell
+    // beyond an arrowhead, and from the cell beyond the face otherwise.
     const markerX = end.x + tx * (end.markerOffset ?? 1), markerY = end.y + ty * (end.markerOffset ?? 1)
+    const startMarkerX = start.x + sx * (start.markerOffset ?? 1), startMarkerY = start.y + sy * (start.markerOffset ?? 1)
     let exit = keyOf(start.x + sx, start.y + sy), tip = keyOf(markerX, markerY)
     let sourceRequired = sourceContact
     const cells = routes.get(edge)
     const opposite = { T: 'B', R: 'L', B: 'T', L: 'R' } as const
-    if (edge.hasArrowStart && (!edge.startMarker || edge.startMarker === 'arrow')) {
-      const marker = projected.cell(start.x + sx * (start.markerOffset ?? 0), start.y + sy * (start.markerOffset ?? 0))
+    // A marker outside its face stands on neither node's card, and the two
+    // ends never share one cell: a gap too narrow for both is a conflict.
+    const outsideCards = (x: number, y: number) => !cards.some(card => x >= card.x && x < card.x + card.width && y >= card.y && y < card.y + card.height)
+    if (edge.hasArrowStart && (start.markerOffset ?? 1) > 0 && !outsideCards(startMarkerX, startMarkerY)
+      || edge.hasArrowEnd && (end.markerOffset ?? 1) > 0 && !outsideCards(markerX, markerY)
+      || edge.hasArrowStart && edge.hasArrowEnd && startMarkerX === markerX && startMarkerY === markerY) { conflicts.add(edge); continue }
+    const startArrow = edge.hasArrowStart && (!edge.startMarker || edge.startMarker === 'arrow')
+    if (startArrow) {
+      const marker = projected.cell(startMarkerX, startMarkerY)
       if (marker?.marker?.shape !== 'arrow' || marker.marker.direction !== opposite[start.side]) { conflicts.add(edge); continue }
+      exit = keyOf(startMarkerX + sx, startMarkerY + sy)
     }
     if (edge.hasArrowEnd && (!edge.endMarker || edge.endMarker === 'arrow')) {
       const marker = projected.cell(markerX, markerY)
       if (marker?.marker?.shape !== 'arrow' || marker.marker.direction !== opposite[end.side]) { conflicts.add(edge); continue }
+      // Two arrowheads in adjacent cells, each facing its own node, are the
+      // whole route: no stroke lies between them to walk.
+      if (startArrow && startMarkerX + sx === markerX && startMarkerY + sy === markerY && markerX + tx === startMarkerX && markerY + ty === startMarkerY) continue
       tip = keyOf(markerX + tx, markerY + ty)
       // A one-cell arrow can meet its source face directly. Only an actual
       // owned junction on that face can supply its tail, never an invented port.
@@ -1873,6 +2066,22 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
       }
     }
     if (!seen.has(tip)) conflicts.add(edge)
+  }
+  // A retained route that runs along a container border reads as part of
+  // the frame (containerBorderAxes); the closure routes it again.
+  for (const [key, axes] of containerBorderAxes(graph)) {
+    const comma = key.indexOf(','), x = Number(key.slice(0, comma)), y = Number(key.slice(comma + 1))
+    const cell = projected.cell(x, y)
+    if (cell?.kind !== 'stroke') continue
+    cell.owners.forEach((owner, index) => {
+      const edge = owner.kind === 'edge' ? edges.get(owner.id) : undefined
+      if (!edge || edge.cellAllocation || conflicts.has(edge)) return
+      const mask = terminalOwnedStrokeMask(cell, index), across = 15 & ~axes
+      // An end's junction on the frame (both border ports and its own) and a
+      // perpendicular crossing are not runs along it; a corner admits neither.
+      if (axes !== 15 && (mask & axes) === axes && (mask & across) !== 0 && (mask & across) !== across) return
+      if (mask & axes) conflicts.add(edge)
+    })
   }
   for (const edge of overlapping) conflicts.add(edge)
   return conflicts
@@ -1902,13 +2111,23 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
       members: [...group.nodes.filter(node => !node.containerAnchor && parentFor.get(node.name) === group.id).map(node => node.name), ...group.children.map(child => child.id)],
     }
     document.region(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
-    if (!group.concurrencyRegion) document.overlay(drawSubgraphBox(group, graph).attribute(owner, { role: 'border' }), group.minX, group.minY)
+    if (!group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY) {
+      document.overlay(drawSubgraphBox(group, graph).attribute(owner, { role: 'border' }), group.minX, group.minY)
+      document.frame(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
+    }
   }
   document.overlay(drawConcurrencyRegionSeparators(graph, containerKind))
   for (const node of graph.nodes) {
     if (!node.drawn && node.drawingCoord && node.drawing) {
       const owner = { id: node.name, kind: 'node' as const, ...(parentFor.has(node.name) ? { parent: { id: parentFor.get(node.name)!, kind: containerKind } } : {}) }
       document.overlay(node.drawing.attribute(owner, { role: 'border' }), node.drawingCoord.x, node.drawingCoord.y)
+      // A rectangle may leave authored sides open (`borders`); those sides
+      // are openings of its frame, corners included.
+      const box = { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height }, sides = drawnSides(node, graph)
+      const openings: Array<{ x: number; y: number }> = []
+      for (let x = box.x; x < box.x + box.width; x++) for (const [side, y] of [['t', box.y], ['b', box.y + box.height - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
+      for (let y = box.y; y < box.y + box.height; y++) for (const [side, x] of [['l', box.x], ['r', box.x + box.width - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
+      document.frame(owner, box, openings)
       node.drawn = true
     }
   }
@@ -1965,7 +2184,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     const members = trunks.get(edge.sharedTrunk) ?? []; members.push(edge); trunks.set(edge.sharedTrunk, members)
   }
   for (const junction of graph.trunkJunctions) {
-    const owners = (trunks.get(junction.trunk) ?? []).map(edgeOwner)
+    // Members share one style; an invisible trunk has no junction to draw.
+    const owners = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible').map(edgeOwner)
     if (!owners.length) continue
     const point = gridToDrawingCoord(graph, junction), drawing = document.blank()
     drawing.stroke(point.x, point.y, graph.config.graphDirection === 'LR' ? graph.config.reverseDirection ? 13 : 7 : 14, { ascii: graph.config.useAscii })

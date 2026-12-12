@@ -44,7 +44,7 @@ export function recordSourceMapEnds(sourceMap: SourceMap, ends: SourceMapEnds): 
 type AuthoredSourceMapSpans = Partial<Pick<SourceMapSpans, 'nodes' | 'edges' | 'groups' | 'labels' | 'metadata'>>
 const authoredSourceMapSpans = new WeakMap<SourceMap, AuthoredSourceMapSpans>()
 
-/** Native parsers may retain exact authored spans through their preparation
+/** Our parsers may retain exact authored spans through their preparation
  * receipt instead of recovering them from canonical, trimmed lines. */
 export function recordAuthoredSourceMapSpans(sourceMap: SourceMap, spans: AuthoredSourceMapSpans): void {
   authoredSourceMapSpans.set(sourceMap, spans)

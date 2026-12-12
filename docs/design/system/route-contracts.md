@@ -169,7 +169,31 @@ trimmed to its first usable boundary crossing, retaining the existing exterior
 subpath and then reallocating physical ports. This does not erase an exterior
 excursion, re-anchor an outside stale endpoint, or remove a self-loop return.
 Unrepaired inward or tangent shafts fail the hard `endpointApproaches` metric;
-conservative envelopes retain their explicitly weaker policy. Feedback
+conservative envelopes retain their explicitly weaker policy. An end that
+draws a marker on a curved outline (ellipse, circle, stadium end, cylinder
+cap) is seated within `MAX_ARRIVAL_ANGLE` (40°) of the painted normal where a
+seat allows, so the arrowhead meets the curve rather than lying along a flank.
+The seats that keep the angle fill one band about the face's middle
+(`curvedFaceBand`, 2° inside the angle). Producers that seat marked ends
+along a face keep to it: arrival slots plan inside the band when it holds
+them at the least slot pitch (otherwise over the whole face, as on a straight
+side), the source-lane seat never leaves it, and a use case in a left-right
+flow is sized so that its centred placement ports lie in it.
+That is a seating goal, not a contract: `steepArrivals` counts such ends,
+`isOutwardShapeApproach` owns the angle, and the post-freeze
+`repairInwardEndpointApproaches` is its only consumer, so certification, the
+route contract and the audits judge the outward rule alone and agree with the
+repair wherever it keeps an end. The repair moves a too-steep end, or with
+`mergeEdges: false` an arrowhead drawn on another end, to its own side, a
+cardinal port, or a seat a slot pitch along a face, apart from (or, when
+merging is on, merged with) the node's other ends, and keeps a seat only when
+it adds no crossing, no shared or touching run, no run under a group title and
+no other caption conflict; where none passes, the end keeps its seat (a wide
+ellipse's flank seats about one arrival within the angle). An end from inside,
+along the border or off the outline keeps the original repair: its own point
+re-entered square, else the first cardinal port in order that works. No seat
+may run a route along its own ends' borders (`runsAlongOwnBorder`, the
+audit's edge-along-own-border). Feedback
 tightening also proves both proposed terminal approaches before it can remove a
 valid exterior stub. These are local contact proofs, not proofs that the rest
 of an edge never re-enters either incident node.
@@ -804,14 +828,32 @@ ROUTE_UNEXPLAINED_BEND     { edge }               diagonal segment under orthogo
 ROUTE_LABEL_ON_SHARED_TRUNK{ edge, sharedWith }   label pill on a line segment another edge shares collinearly
 ROUTE_SELF_LOOP_OCCUPANCY{ edge, conflictWith?, kind }   self-loop allocation/side/boundary or pairwise route/label occupancy proof failed
 ROUTE_CONTAINER_MISANCHOR  { edge, container }    container edge not terminating on the container border (§11.5)
-ROUTE_SHAPE_MISANCHOR      { edge, node }         endpoint off the independently reconstructed exact boundary or declared routing envelope (§11.6)
+ROUTE_SHAPE_MISANCHOR      { edge, node }         endpoint off the independently reconstructed exact boundary, or off the footprint/exposed painted ink of an envelope symbol or inset bar away from an open side (§11.6)
 ROUTE_STALE_AFTER_NODE_MOVE{ edge, node }         endpoint detached, or a non-incident node moved onto a route
 ```
 
 Analytic polygons, circles, stadia, cylinders, and State pseudostates are checked
 against exact independently reconstructed geometry. Complex/open Bézier symbols
-declare and audit a conservative routing envelope. Unenclosed text explicitly
-declares no boundary, so it is not misreported as exact painted contact.
+declare a conservative routing envelope for lanes and obstacles, but an edge
+still ends on their painted outline. The end seats from the box face ELK
+reached (not from the first segment's direction, which can bend inside the
+box), and rests where the arrowhead's footprint first meets ink: the outermost
+ink over the lanes within `MARKER_REACH` of its own, so no flank of the marker
+sinks under a fill. Where its own lane meets none (an open side: a brace's text
+side, a data store's ends) it ends at the box, the label's padded edge, as at a
+text block. A bar drawn inside its box (the fork/join bar) seats the same way.
+The ink is shared with routing, so the audit is not independent of it: it
+checks that the routed end rests on that footprint, or on exposed ink (no ink
+beyond it on its axis), or on the box at an open side. A self-loop end on any
+shape may sit on the box side or where its lane first meets the shape's
+outline from the loop side; routing prefers a side where the two coincide
+when that costs no crossing. A fixed-size symbol whose label sits beside it
+(fork, the small circles, bolt, hourglass) takes its loop on the symbol's own
+box, never on the label's side, preferring the side where the symbol reaches
+its box (a bolt's flank before its spike). An unlabelled open symbol has
+nothing on its open side, so its loop takes a side with ink.
+Unenclosed text explicitly declares no boundary, so it is not misreported as
+exact painted contact.
 
 Still deliberately out of scope:
 

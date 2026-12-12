@@ -119,7 +119,7 @@ describe('gantt structured parse', () => {
     }
   })
 
-  test('directive-like task text remains editable with its native schedule', async () => {
+  test('directive-like task text remains editable with its typed schedule', async () => {
     const source = 'gantt\n  Build :build, 2024-01-01, 2d\n  ki%%{wi :ship, after build, 1d\n'
     const parsed = parseMermaid(source)
     expect(parsed.ok).toBe(true)

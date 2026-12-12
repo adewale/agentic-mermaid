@@ -1,10 +1,10 @@
 import { parseRequirementDiagram } from '../requirement/parser.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
-import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { TerminalDocument, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
-import { drawMultiBox } from './draw.ts'
+import { drawMultiBox, joinUnmarkedEnds } from './draw.ts'
 import { visualWidth } from './width.ts'
-import { wrapText } from './wrap.ts'
+import { terminalKeyword, wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { requirementDisplayText } from '../requirement/display.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
@@ -23,14 +23,17 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     horizontal = direction === 'LR' || direction === 'RL',
     width = targetWidth ?? config.targetWidth ?? config.maxWidth
   const wrap = (value: string) => wrapText(displayText(value), width ? Math.max(1, width - 8) : undefined)
-  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [`<<${e.type}>>`] })),
+  // A containment is marked at its container (start), every other relation
+  // at its target: the other end joins its card's border.
+  const markedEnd = (type: string): 'start' | 'end' => (type === 'contains' ? 'start' : 'end')
+  const relations: BoxRelation[] = model.relations.map(e => ({ id: e.id, from: e.src, to: e.dst, lines: [terminalKeyword(e.type)], joins: [markedEnd(e.type) === 'start' ? 'end' : 'start'] })),
     buses = choose(() => bipartiteBuses(relations, (_relation, index) => model.relations[index]!.type)),
     demand = boxFaceSizes(relations, direction, undefined, buses)
   const cards = [
     ...model.requirements.map(r => ({
       id: r.name,
       sections: [
-        [`<<${r.type}>>`, ...wrap(requirementDisplayText(r.name))],
+        [terminalKeyword(r.type), ...wrap(requirementDisplayText(r.name))],
         ...[
           ['ID', r.requirementId],
           ['Text', r.text],
@@ -138,6 +141,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     const edge = byId.get(route.relation.id)!, bus = busOf.get(index)
     return doc.element({ id: edge.id, kind: 'edge', from: edge.src, to: edge.dst, ...(bus ? { route: 'connected' as const, bundle: bus.id } : {}) })
   })
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = byId.get(route.relation.id)!,
       owner = owners[index]!,
@@ -148,11 +152,12 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
       paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, edge.type !== 'contains')
       paintBoxBusText(doc, members, member => owners[bus.members[member]!]!)
     }
-    const end = edge.type === 'contains' ? 'start' : 'end',
+    const end = markedEnd(edge.type),
       port = end === 'start' ? route.source : route.target,
-      marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii }
+      marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: oppositeTerminalSide(port.side), ascii: config.useAscii }
     doc.expectMarkers(owner, end, [marker])
     doc.expectMarkers(owner, end === 'start' ? 'end' : 'start', [])
+    joins.push({ owner, port: end === 'start' ? route.target : route.source })
     doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
     if (!bus) paintBoxText(doc, route.label, owner)
   }
@@ -161,7 +166,9 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     doc.region(owner, box)
     const card = drawMultiBox(box.sections, config.useAscii, 1, { width: box.width, height: box.height })
     doc.scope(owner, () => doc.overlay(card, box.x, box.y))
+    doc.frame(owner, { x: box.x, y: box.y, width: card.width, height: card.height })
   }
+  joinUnmarkedEnds(doc, joins, config.useAscii)
   const title = frontmatterTitle(frontmatter) ?? config.title
   if (title) {
     const rows = wrapText(displayText(title), width),

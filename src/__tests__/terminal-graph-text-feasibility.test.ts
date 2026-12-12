@@ -5,6 +5,7 @@ import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { createMapping } from '../ascii/grid.ts'
 import { drawGraph } from '../ascii/draw.ts'
 import { allocatedGraphPort } from '../ascii/graph-capacity.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { certifyTerminalLayout } from '../ascii/terminal-certification.ts'
 import { measuredText, terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 
@@ -231,8 +232,9 @@ for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const useAscii of [false,
         const expectedRelationship = relationships.find(([from, to, text]) => edge.from === from && edge.to === to && edge.projectedText === text)!
         const shape = expectedRelationship[3]
         if (shape) for (const port of edge.ports!) {
-          const dx = port.end === 'end' ? port.side === 'L' ? -1 : port.side === 'R' ? 1 : 0 : 0
-          const dy = port.end === 'end' ? port.side === 'T' ? -1 : port.side === 'B' ? 1 : 0 : 0
+          // Both ends keep their marker one cell outside the frame face.
+          const dx = port.side === 'L' ? -1 : port.side === 'R' ? 1 : 0
+          const dy = port.side === 'T' ? -1 : port.side === 'B' ? 1 : 0
           const marker = document.cell(port.x + dx, port.y + dy)!
           expect(marker?.kind).toBe('marker')
           expect(marker?.glyph).toBe(shape === 'circle' ? useAscii ? 'o' : '◯' : useAscii ? 'x' : '✕')
@@ -299,7 +301,7 @@ test('joint approach admission retains explicit summaries for rejected nested co
   })
   createMapping(graph)
   const parent = graph.subgraphs.find(group => group.id === 'P')!, child = graph.subgraphs.find(group => group.id === 'C')!
-  // Reintroduce the old two-cell content inset at the native layout boundary.
+  // Reintroduce the old two-cell content inset at the terminal layout boundary.
   parent.maxX = child.maxX + 2
   const document = drawGraph(graph)
   const rejected = document.diagnostics.filter(diagnostic => diagnostic.feature.startsWith('edge-approach:'))
@@ -427,7 +429,7 @@ test('a blocked allocated group lead retains exterior marker meaning in its fail
   })
   createMapping(graph)
   const edge = graph.edges[0]!, group = edge.attachToSubgraph ?? edge.toSubgraph!
-  const port = allocatedGraphPort(edge, false, group)!, direction = edge.endDir
+  const port = allocatedGraphPort(edge, false, rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY))!, direction = edge.endDir
   graph.canvas.fill(port.x + direction.x - 1, port.y + direction.y - 1, 1, 1, { owner: { id: 'blocked-group-lead', kind: 'label' } })
   const document = drawGraph(graph), region = document.regions().find(region => region.id === 'edge#0:A->G')!
   expect(region.ports!.find(port => port.end === 'end')).toMatchObject({ nodeId: 'G', markerOffset: 1, markerProjection: `graph.${region.id}.route` })

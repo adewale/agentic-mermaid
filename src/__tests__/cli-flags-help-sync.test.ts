@@ -154,7 +154,7 @@ describe('--timeout deadline', () => {
   }, 30_000)
 
   test('the supervised command reads piped stdin and keeps its own exit status', () => {
-    const ok = am(['verify', '--summary', '--timeout', '30'], 'flowchart TD\nA --> B\n')
+    const ok = am(['verify', '--timeout', '30'], 'flowchart TD\nA --> B\n')
     expect({ status: ok.status, stdout: JSON.parse(ok.stdout) }).toMatchObject({ status: 0, stdout: { ok: true, family: 'flowchart' } })
     expect(am(['describe', '-'], 'flowchart TD\nB --> [oops\n').status).toBe(2)
   }, 30_000)

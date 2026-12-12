@@ -274,7 +274,7 @@ The approval names SHA-256
 `b2e6c3a54c1e7c625fa5499752c56eeec371552882b34c19df9375e569f9f124`.
 This is an agent review, not human approval or deployed-site parity. Native
 terminal changes are reviewed separately in the immutable PR evidence bundle
-and `terminal-native-route-regressions.test.ts`.
+and `terminal-route-regressions.test.ts`.
 
 
 ## PR #411 native C4 extension

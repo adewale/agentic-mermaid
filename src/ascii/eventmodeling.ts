@@ -6,14 +6,17 @@ import { convertToAsciiGraph } from './converter.ts'
 import { createMapping } from './grid.ts'
 import { drawGraph } from './draw.ts'
 import { terminalArtifact } from './terminal-artifact.ts'
+import { terminalLabelPunctuation } from '../shared/label-punctuation.ts'
 import type { AsciiConfig, ColorMode, AsciiTheme } from './types.ts'
 import type { MermaidGraph } from '../types.ts'
 export function renderEventModelingTerminal(source: string, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme) {
   const body = parseEventModeling(source)
+  const { separator } = terminalLabelPunctuation(config.useAscii)
+  const label = (frame: (typeof body.frames)[number]) => `${eventLane(frame, separator)}\n${eventFrameText(body, frame, separator)}`
   const graph: MermaidGraph = {
     direction: 'LR',
     nodes: new Map(
-      body.frames.map(frame => [frame.id, { id: frame.id, label: `${eventLane(frame)}\n${eventFrameText(body, frame)}`, labelContent: { value: `${eventLane(frame)}\n${eventFrameText(body, frame)}`, prepared: prepareDisplayText(`${eventLane(frame)}\n${eventFrameText(body, frame)}`, 'literal') }, shape: 'rectangle' }]),
+      body.frames.map(frame => [frame.id, { id: frame.id, label: label(frame), labelContent: { value: label(frame), prepared: prepareDisplayText(label(frame), 'literal') }, shape: 'rectangle' }]),
     ),
     edges: eventRelations(body).map(edge => ({ id: edge.id, source: edge.from, target: edge.to, style: 'solid', hasArrowStart: false, hasArrowEnd: true })),
     subgraphs: [],

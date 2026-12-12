@@ -1,6 +1,6 @@
 import { splitSequenceTextControl } from './text.ts'
 
-/** Exact Sequence block keywords shared by native and agent projections. */
+/** Exact Sequence block keywords shared by parser and agent projections. */
 export type SequenceBlockOpener = 'loop' | 'alt' | 'opt' | 'par' | 'par_over' | 'critical' | 'break' | 'rect' | 'box'
 export type SequenceBlockContinuation = 'else' | 'and' | 'option'
 

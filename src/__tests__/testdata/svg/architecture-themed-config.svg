@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="739.848" height="250.5" viewBox="0 0 739.848 250.5" style="--bg:#0b1120;--fg:#1f2937;--line:#f59e0b;--accent:#38bdf8;--muted:#6b7280;--surface:#38bdf8;--border:#7dd3fc;--font:IBM Plex Sans;background:#0b1120;--arch-group-fill:#111827;--arch-group-stroke:#38bdf8;--arch-service-fill:#0f172a;--arch-service-stroke:#7dd3fc" class="am-03b9agy0enh9zm">
+<svg xmlns="http://www.w3.org/2000/svg" width="739.848" height="250.5" viewBox="0 0 739.848 250.5" style="--bg:#0b1120;--fg:#1f2937;--line:#f59e0b;--accent:#38bdf8;--muted:#6b7280;--surface:#38bdf8;--border:#7dd3fc;--font:IBM Plex Sans;background:#0b1120" class="am-0nx0f9i07ck296">
 <style>
-  svg.am-03b9agy0enh9zm { font-family: var(--font, 'IBM Plex Sans'), system-ui, sans-serif; }
-  svg.am-03b9agy0enh9zm {
+  svg.am-0nx0f9i07ck296 { font-family: var(--font, 'IBM Plex Sans'), system-ui, sans-serif; }
+  svg.am-0nx0f9i07ck296 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #1f2937;
     --_text-sec:      #6b7280;

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
+import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
 
 function connectedRelationship(document: TerminalDocument, edge: TerminalRegion): void {
   // Inline labels replace wire cells, including spaces and wide-cell continuations.
@@ -210,3 +211,417 @@ test.each(['TB', 'BT'] as const)('state note attachments retain physical ports a
     }
   }
 })
+
+/** A node's owned ink with its label blanked, compressed so that only the
+ * shape's cue remains: repeated glyphs in a row and repeated rows collapse,
+ * so a taller or wider box of the same shape gives the same cue. */
+function nodeCue(document: TerminalDocument, id: string, within: (y: number) => boolean = () => true): string {
+  const cells = [...document.entries()].filter(([, y, cell]) => within(y) && cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+  const ys = cells.map(([, y]) => y), xs = cells.map(([x]) => x)
+  const rows = new Map<number, Map<number, string>>()
+  for (const [x, y, cell] of cells) {
+    const row = rows.get(y) ?? new Map<number, string>()
+    row.set(x, cell.kind === 'text' || cell.kind === 'surface' ? ' ' : cell.glyph)
+    rows.set(y, row)
+  }
+  const lines: string[] = []
+  for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
+    let line = ''
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
+      const glyph = rows.get(y)?.get(x) ?? ' '
+      // A vertical rule beside a side is part of the cue, not box width.
+      if (!line.endsWith(glyph) || /[│|║]/.test(glyph)) line += glyph
+    }
+    if (lines.at(-1) !== line) lines.push(line)
+  }
+  return lines.join('\n')
+}
+
+// Each bracket form is a different authored flowchart shape, and so is each
+// documented v11 shape name (aliases are checked separately below).
+const bracketShapes = ['A[x]', 'A(x)', 'A([x])', 'A[[x]]', 'A[(x)]', 'A((x))', 'A>x]', 'A{x}', 'A{{x}}', 'A[/x/]', 'A[\\x\\]', 'A[/x\\]', 'A[\\x/]', 'A(((x)))', 'A(-x-)']
+const v11Shape = (name: string, label = 'x') => `A@{ shape: ${name}, label: "${label}" }`
+const v11Names = Object.keys(FLOWCHART_V11_SHAPES)
+const authoredShapes = [...bracketShapes, ...v11Names.map(name => v11Shape(name))]
+// The only shapes that share a cue: a v11 name and the bracket form it is
+// documented as, and the storage, start and stop symbols that mean the same.
+const sharedCues = [
+  ['A[x]', 'rect'], ['A(x)', 'rounded'], ['A([x])', 'stadium'], ['A[[x]]', 'fr-rect'], ['A>x]', 'odd'],
+  ['A{x}', 'diam'], ['A{{x}}', 'hex'], ['A[/x/]', 'lean-r'], ['A[\\x\\]', 'lean-l'], ['A[/x\\]', 'trap-b'], ['A[\\x/]', 'trap-t'],
+  ['A[(x)]', 'cyl', 'datastore', 'h-cyl', 'lin-cyl', 'bow-rect'],
+  ['A((x))', 'circle', 'sm-circ'],
+  ['A(((x)))', 'dbl-circ', 'fr-circ'],
+].map(group => group.map(shape => shape.startsWith('A') ? shape : v11Shape(shape)).sort())
+const renderShape = (direction: string, body: string, useAscii: boolean) => renderMermaidASCIIWithReceipt(`flowchart ${direction}\n${body}`, { useAscii, colorMode: 'none' })
+for (const useAscii of [false, true]) for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
+  test(`${direction} gives every authored flowchart shape its own terminal cue (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const cues = new Map<string, string[]>()
+    for (const shape of authoredShapes) {
+      const doc = terminalDocumentOf(renderShape(direction, shape, useAscii))!
+      const cue = nodeCue(doc, 'A')
+      cues.set(cue, [...cues.get(cue) ?? [], shape])
+    }
+    expect([...cues.values()].filter(shapes => shapes.length > 1).map(shapes => shapes.sort()).sort()).toEqual([...sharedCues].sort())
+  })
+}
+
+for (const useAscii of [false, true]) {
+  test(`every v11 shape alias draws exactly as its canonical name (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    for (const [name, { aliases }] of Object.entries(FLOWCHART_V11_SHAPES)) for (const alias of aliases) {
+      expect(renderShape('TD', `${v11Shape(alias, 'Label')} --> B`, useAscii).text, alias).toBe(renderShape('TD', `${v11Shape(name, 'Label')} --> B`, useAscii).text)
+    }
+  })
+
+  // A node has no layout of its own to mirror: reversing the flow of a lone
+  // node must leave its drawing, label and orientation as they were (only
+  // empty margin rows may move to the other side).
+  test(`a lone node of every shape draws the same in BT as in TD and in RL as in LR (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const drawing = (direction: string, shape: string) => renderShape(direction, shape, useAscii).text.replace(/^(\s*\n)+|(\n\s*)+$/g, '')
+    for (const shape of authoredShapes) {
+      expect(drawing('BT', shape), shape).toBe(drawing('TD', shape))
+      expect(drawing('RL', shape), shape).toBe(drawing('LR', shape))
+    }
+  })
+}
+
+/** How each glyph looks reflected top to bottom; a glyph absent here is its
+ * own reflection. */
+const mirroredAcrossRows: Record<string, string> = Object.fromEntries(['^v', '▲▼', '┌└', '┐┘', '┬┴', '╭╰', '╮╯', '╷╵', ".'", '/\\', '⌜⌞', '⌝⌟', '◜◟', '◝◞', '⎧⎩', '⎫⎭'].flatMap(([a, b]) => [[a, b], [b, a]]))
+const paddedRows = (text: string) => {
+  const rows = text.split('\n'), width = Math.max(...rows.map(row => [...row].length))
+  return rows.map(row => [...row, ...Array(width - [...row].length).fill(' ')] as string[])
+}
+/** The TD drawing reflected top to bottom, glyph by glyph, except that each
+ * bordered node still reads as itself: the cells only that node owns, other
+ * than strokes (its label, fill and glyph corners or bands), keep their place
+ * in its box, and the box moves to the mirrored rows. */
+function reflectedLayout(document: TerminalDocument, text: string): string {
+  const rows = paddedRows(text), height = rows.length
+  const out = [...rows].reverse().map(row => row.map(glyph => mirroredAcrossRows[glyph] ?? glyph))
+  for (const node of document.regions().filter(region => region.kind === 'node')) {
+    const owned = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === node.id && owner.kind === 'node'))
+    if (!owned.some(([, , cell]) => cell.role === 'border')) continue
+    const top = Math.min(...owned.map(([, y]) => y)), bottom = Math.max(...owned.map(([, y]) => y))
+    const drawing = owned.filter(([, , cell]) => cell.owners.length === 1 && cell.kind !== 'stroke')
+    for (const [x, y] of drawing) out[height - 1 - y]![x] = ' '
+    for (const [x, y] of drawing) out[height - 1 - bottom + y - top]![x] = rows[y]![x]!
+  }
+  return out.map(row => row.join('')).join('\n')
+}
+// Every shape group, in one connected TD/BT drawing with single-letter labels.
+const reflectedShapes = ['A[A]', 'B(B)', 'C{{C}}', 'D[(D)]', 'E((E))', 'F{F}', 'G([G])', 'H[[H]]', 'I[/I\\]', 'J[\\J/]', 'K[/K/]', 'L>L]', ...['flag', 'braces', 'cloud', 'doc', 'docs', 'div-rect', 'win-pane', 'tag-rect', 'tri', 'sl-rect', 'notch-pent', 'brace'].map((name, index) => `M${index}@{ shape: ${name}, label: "${String.fromCharCode(77 + index)}" }`)]
+const reflectedEdges = ['A --> B', 'A --> C', 'B --> D', 'C --> D', 'D --> E', 'E --> F', 'F --> G', 'G --> H', 'D --> I', 'I --> J', 'J --> K', 'K --> L', 'L --> A', 'H --> M0', ...Array.from({ length: 11 }, (_, index) => `M${index} --> M${index + 1}`), 'M11 --> D']
+for (const useAscii of [false, true]) {
+  test(`BT draws TD mirrored top to bottom with every glyph read in place (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const body = [...reflectedShapes, ...reflectedEdges].join('\n')
+    const td = renderShape('TD', body, useAscii)
+    expect(renderShape('BT', body, useAscii).text).toBe(reflectedLayout(terminalDocumentOf(td)!, td.text))
+  })
+}
+
+/** Sides each v11 cue draws when it is not a closed box. */
+const openSides: Record<string, string> = { text: '', brace: 'L', 'brace-r': 'R', braces: 'LR' }
+for (const useAscii of [false, true]) {
+  // The tightest box (no padding, one line) and a taller one with a wide grapheme.
+  test.each((['TD', 'BT', 'LR', 'RL'] as const).flatMap(direction => [[direction, 0, 'Doc'], [direction, 1, 'Two<br>界 lines']] as const))(`every v11 shape keeps its whole label inside its border and its links on the border in %s with padding %d, %s (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding, label) => {
+    for (const name of v11Names) {
+      const source = [`flowchart ${direction}`, v11Shape(name, label), 'S[S] --> A', 'A --> T[T]', 'A --> U[U]', 'U --> A'].join('\n')
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, boxBorderPadding, colorMode: 'none' }))!
+      const region = doc.regions().find(item => item.id === 'A' && item.kind === 'node')!
+      expect(region.projectedText, name).toBe(label.replace('<br>', '\n'))
+      const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === 'A' && owner.kind === 'node'))
+      const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
+      const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
+      const ink = (x: number, y: number) => cells.some(([cx, cy, cell]) => cx === x && cy === y && cell.kind !== 'text' && cell.kind !== 'surface' && cell.glyph.trim())
+      const text = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim())
+      const sides = openSides[name] ?? 'TRBL'
+      // The label sits strictly inside the box (inside each side it draws),
+      // and no border, rule or wave runs through the span of any of its rows.
+      for (const [x, y] of text) {
+        if (sides) expect(x > left - (sides.includes('L') ? 0 : 1) && x < right + (sides.includes('R') ? 0 : 1) && y > top && y < bottom, `${name} label cell ${x},${y}`).toBe(true)
+        const span = text.filter(([, ty]) => ty === y).map(([tx]) => tx)
+        expect(cells.some(([cx, cy, cell]) => cy === y && cx >= Math.min(...span) && cx <= Math.max(...span) && cell.kind !== 'text' && cell.kind !== 'surface' && cell.glyph.trim()), `${name} label row ${y} crosses a band`).toBe(false)
+      }
+      const fullRow = (y: number) => Array.from({ length: right - left - 1 }, (_, index) => left + 1 + index).every(x => ink(x, y))
+      const fullColumn = (x: number) => Array.from({ length: bottom - top - 1 }, (_, index) => top + 1 + index).every(y => ink(x, y))
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A')) {
+        const face = port.side!
+        // An open symbol (a brace, a text block) has no border on some
+        // faces; its links reach the box it would have.
+        if (sides !== 'TRBL') {
+          expect(port.x >= left - 2 && port.x <= right + 2 && port.y >= top - 2 && port.y <= bottom + 2, `${name} ${face} port at the box`).toBe(true)
+          continue
+        }
+        const along = face === 'L' || face === 'R' ? port.y : port.x
+        expect(along > (face === 'L' || face === 'R' ? top : left) && along < (face === 'L' || face === 'R' ? bottom : right), `${name} ${face} port inside the face`).toBe(true)
+        const border = { T: [port.x, top], B: [port.x, bottom], L: [left, port.y], R: [right, port.y] }[face] as [number, number]
+        expect([[port.x, port.y], [port.x + (face === 'L' ? 1 : face === 'R' ? -1 : 0), port.y + (face === 'T' ? 1 : face === 'B' ? -1 : 0)]].some(([x, y]) => x === border[0] && y === border[1]), `${name} ${face} port at the face`).toBe(true)
+        expect(ink(...border), `${name} ${face} port on drawn border`).toBe(true)
+        // A link never joins an interior band (a rim, rule or wave) end on:
+        // the cell inside its contact is free, unless a band runs the whole
+        // length of that face, as a database's rim or a lined process's rule.
+        const inside = { T: [port.x, top + 1], B: [port.x, bottom - 1], L: [left + 1, port.y], R: [right - 1, port.y] }[face] as [number, number]
+        const alongBand = face === 'T' || face === 'B' ? fullRow(inside[1]) : fullColumn(inside[0])
+        if (!alongBand) expect(ink(...inside), `${name} ${face} port beside a band`).toBe(false)
+      }
+      expect(doc.diagnostics.filter(diagnostic => /COLLISION|OVERLAP/.test(diagnostic.code)), name).toEqual([])
+    }
+  })
+}
+
+/** Nodes with an undrawn face or a doubled side, the faces they draw on
+ * the page in every direction (a flipped graph keeps each node's own
+ * drawing, authored borders included, upright, as the SVG draws it), and any
+ * junction that differs from a plain tee. */
+type FaceGlyphs = Partial<Record<'T' | 'R' | 'B' | 'L', string>>
+const facedNodes: Array<[string, string, string, FaceGlyphs]> = [
+  ...Object.entries(openSides).map(([name, sides]) => [name, v11Shape(name, 'Doc'), sides, {}] as [string, string, string, FaceGlyphs]),
+  ...['t', 'b', 'lt', 'rb'].map(borders => [`borders:${borders}`, `A[|borders:${borders}|Doc]`, borders.toUpperCase(), {}] as [string, string, string, FaceGlyphs]),
+  ['docs', v11Shape('docs', 'Doc'), 'TRBL', { R: '╟' }],
+  ['st-rect', v11Shape('st-rect', 'Doc'), 'TRBL', { R: '╟' }],
+]
+for (const useAscii of [false, true]) {
+  test.each(facedNodes)(`an edge leaves an undrawn face of %s on a plain line and a drawn face on a junction (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node, drawnFaces, tees) => {
+    const seen = { open: 0, drawn: 0 }
+    for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+      const source = [`flowchart ${direction}`, node, 'S[S] --> A', 'A --> T[T]', 'A --> U[U]', 'U --> A', 'R[R] --> T', 'A --> V[V]', 'V --> S'].join('\n')
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }))!
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === 'A' && item.end === 'start')) {
+        const face = port.side!
+        const vertical = face === 'T' || face === 'B'
+        const drawn = drawnFaces.includes(face)
+        const expected = !drawn ? (vertical ? (useAscii ? '|' : '│') : useAscii ? '-' : '─')
+          : useAscii ? (vertical ? '-' : '|') : tees[face] ?? { T: '┴', B: '┬', L: '┤', R: '├' }[face]
+        expect(doc.get(port.x, port.y), `${name} ${direction} ${drawn ? 'drawn' : 'open'} ${face} face`).toBe(expected)
+        seen[drawn ? 'drawn' : 'open']++
+      }
+    }
+    if (drawnFaces !== 'TRBL') expect(seen.open, `${name} leaves through an open face`).toBeGreaterThan(0)
+    if (drawnFaces) expect(seen.drawn, `${name} leaves through a drawn face`).toBeGreaterThan(0)
+  })
+
+  // The node's rows, read between the faces its links enter and leave by,
+  // with its own contact cells set aside (a link enters the other face in BT).
+  test.each(facedNodes)(`%s draws the same in BT as in TD, label row and drawn faces included (${useAscii ? 'ASCII' : 'Unicode'})`, (name, node) => {
+    const drawing = (direction: 'TD' | 'BT') => {
+      const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt([`flowchart ${direction}`, node, 'S[Source] --> A', 'A --> T[Target]'].join('\n'), { useAscii, colorMode: 'none' }))!
+      const ports = doc.regions().filter(item => item.kind === 'edge').flatMap(edge => edge.ports!.filter(port => port.nodeId === 'A'))
+      const top = Math.min(...ports.map(port => port.y)), bottom = Math.max(...ports.map(port => port.y))
+      return Array.from({ length: bottom - top + 1 }, (_, row) => Array.from({ length: doc.width }, (_, x) => ports.some(port => port.x === x && port.y === top + row) ? '*' : doc.get(x, top + row)).join(''))
+    }
+    expect(drawing('BT'), name).toEqual(drawing('TD'))
+  })
+}
+
+/** Shapes with an interior band (a wave, a rule) at one end of a side face. */
+const bandedShapes = ['doc', 'tag-doc', 'docs', 'lin-doc', 'flag', 'div-rect', 'win-pane']
+/** A banded box's band rows (ink across its inside) and label rows. */
+function bandAndLabelRows(doc: TerminalDocument, id: string) {
+  const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+  const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
+  const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
+  const inside = (y: number) => Array.from({ length: right - left - 3 }, (_, index) => doc.get(left + 2 + index, y))
+  const bandRows = Array.from({ length: bottom - top - 1 }, (_, index) => top + 1 + index).filter(y => inside(y).every(glyph => /[~─-]/.test(glyph)))
+  const labelRows = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim()).map(([, y]) => y)
+  return { bandRows, labelRows }
+}
+for (const useAscii of [false, true]) {
+  // A chain through a banded box runs straight: the box's label row is its
+  // plain neighbours' contact row, at any padding.
+  test.each((['LR', 'RL'] as const).flatMap(direction => [0, 1, 2].map(padding => [direction, padding] as const)))(`a chain through a banded shape's side faces in %s with padding %d runs straight along its label row (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    for (const name of bandedShapes) {
+      const result = renderMermaidASCIIWithReceipt([`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]'].join('\n'), { useAscii, boxBorderPadding, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, name).toBe('passed')
+      const doc = terminalDocumentOf(result)!
+      const { bandRows, labelRows } = bandAndLabelRows(doc, 'A')
+      expect(bandRows.length, `${name} has a band`).toBeGreaterThan(0)
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) {
+        const [start, end] = edge.ports!
+        expect(start!.y, `${name} ${edge.id} runs straight`).toBe(end!.y)
+        const port = edge.ports!.find(item => item.nodeId === 'A')!
+        expect(bandRows, `${name} ${port.side} port row`).not.toContain(port.y)
+        expect(labelRows, `${name} ${port.side} port on the label row`).toContain(port.y)
+      }
+    }
+  })
+
+  // Side contacts in a vertical graph, default and allocated, keep off the
+  // bands whichever end a flip carries them to.
+  test.each((['TD', 'BT'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`side contacts on a banded shape in %s with padding %d never meet a band (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    for (const name of bandedShapes) {
+      const source = [`flowchart ${direction}`, v11Shape(name, 'Doc'), 'S[S] --> A', 'A --> T[T]', 'T --> S', 'A --> S', 'T --> A'].join('\n')
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, boxBorderPadding, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, name).toBe('passed')
+      const doc = terminalDocumentOf(result)!
+      const { bandRows } = bandAndLabelRows(doc, 'A')
+      expect(bandRows.length, `${name} has a band`).toBeGreaterThan(0)
+      const sides = doc.regions().filter(item => item.kind === 'edge').flatMap(edge => edge.ports!.filter(item => item.nodeId === 'A' && (item.side === 'L' || item.side === 'R')))
+      expect(sides.length, `${name} has a side contact`).toBeGreaterThan(0)
+      for (const port of sides) expect(bandRows, `${name} ${port.side} port row`).not.toContain(port.y)
+    }
+  })
+
+  test(`a window pane's two rules meet in a corner, upright in TD and BT (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    for (const direction of ['TD', 'BT']) {
+      const doc = terminalDocumentOf(renderShape(direction, v11Shape('win-pane', 'Win'), useAscii))!
+      const cells = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === 'A'))
+      const left = Math.min(...cells.map(([x]) => x)), top = Math.min(...cells.map(([, y]) => y))
+      expect(doc.get(left + 1, top + 1), direction).toBe(useAscii ? '+' : '┌')
+    }
+  })
+
+  test.each(['A[A]', v11Shape('brace-r', 'br')])(`an invisible fan-out from %s draws nothing (${useAscii ? 'ASCII' : 'Unicode'})`, node => {
+    for (const direction of ['LR', 'TD', 'BT']) {
+      const doc = terminalDocumentOf(renderShape(direction, [node, 'A ~~~ B[B]', 'A ~~~ C[C]', 'A ~~~ D[D]'].join('\n'), useAscii))!
+      const stray = [...doc.entries()].filter(([, , cell]) => cell.glyph.trim() && !cell.owners.every(owner => owner.kind === 'node'))
+      expect(stray.map(([x, y, cell]) => `${x},${y} ${cell.glyph}`), direction).toEqual([])
+    }
+  })
+}
+
+/** The terminal database: rounded ends with a full rim directly inside the
+ * top and bottom borders, its label between the rims, and every link
+ * attached on the border away from the rims. */
+function expectDatabase(document: TerminalDocument, id: string, label: string, useAscii: boolean): void {
+  const region = document.regions().find(item => item.id === id && item.kind === 'node')!
+  expect(region.projectedText).toBe(label)
+  const cells = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+  const left = Math.min(...cells.map(([x]) => x)), right = Math.max(...cells.map(([x]) => x))
+  const top = Math.min(...cells.map(([, y]) => y)), bottom = Math.max(...cells.map(([, y]) => y))
+  const ends = useAscii ? ['.', "'"] : ['╭', '╮', '╰', '╯']
+  for (const [x, y] of [[left, top], [right, top], [left, bottom], [right, bottom]] as const) expect(ends).toContain(document.cell(x, y)!.glyph)
+  const rims = [top + 1, bottom - 1] as const
+  for (const y of rims) for (let x = left + 1; x < right; x++) expect(document.cell(x, y)!.glyph).toBe(useAscii ? '-' : '─')
+  const text = cells.filter(([, , cell]) => cell.kind === 'text' && cell.glyph.trim())
+  expect(text.length).toBeGreaterThan(0)
+  for (const [x, y] of text) {
+    expect(y).toBeGreaterThan(rims[0])
+    expect(y).toBeLessThan(rims[1])
+    expect(x).toBeGreaterThan(left)
+    expect(x).toBeLessThan(right)
+  }
+  for (const edge of document.regions().filter(item => item.kind === 'edge')) for (const port of edge.ports!.filter(item => item.nodeId === id)) {
+    // A port is the border cell itself or the cell just outside it.
+    if (port.side === 'L' || port.side === 'R') {
+      expect([left - 1, left, right, right + 1]).toContain(port.x)
+      expect(port.y).toBeGreaterThan(rims[0])
+      expect(port.y).toBeLessThan(rims[1])
+    } else {
+      expect([top - 1, top, bottom, bottom + 1]).toContain(port.y)
+      expect(port.x).toBeGreaterThan(left)
+      expect(port.x).toBeLessThan(right)
+    }
+  }
+}
+
+for (const useAscii of [false, true]) {
+  test.each((['TD', 'BT', 'LR', 'RL'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`a flowchart %s database keeps its rims, label and border links with padding %d (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    const labels = ['DB', 'Orders<br>store', '数据库 🗄️']
+    const source = [`flowchart ${direction}`, ...labels.map((label, index) => `D${index}[("${label}")]`), 'S[Service] --> D0', 'D0 --> D1', 'D0 --> D2', 'D2 --> S'].join('\n')
+    const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, boxBorderPadding, colorMode: 'none' }))!
+    labels.forEach((label, index) => expectDatabase(doc, `D${index}`, label.replace('<br>', '\n'), useAscii))
+    expect(doc.diagnostics).toEqual([])
+  })
+
+  test(`block and C4 databases share the flowchart database cue (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const block = terminalDocumentOf(renderMermaidASCIIWithReceipt('block-beta\ncolumns 2\na["Rect"] b[("Database")]\nc["数据 🗄️"] d[("Two<br>lines")]\na --> b\nc --> b\nd --> b', { useAscii, colorMode: 'none' }))!
+    expectDatabase(block, 'b', 'Database', useAscii)
+    expectDatabase(block, 'd', 'Two\nlines', useAscii)
+    expect(block.diagnostics.map(diagnostic => diagnostic.feature)).not.toContain('block.b.shape')
+    const c4 = terminalDocumentOf(renderMermaidASCIIWithReceipt('C4Context\nPerson(u, "User")\nSystemDb(db, "Database", "Stores")\nRel(u, db, "Uses")', { useAscii, colorMode: 'none' }))!
+    expectDatabase(c4, 'db', c4.regions().find(item => item.id === 'db')!.projectedText!, useAscii)
+  })
+
+  // Block and Flowchart write a shape with the same brackets and mean the same
+  // shape by it, so the two draw it alike; the block shapes stay distinct from
+  // each other. A shape's look: its four corners and its first inside cell,
+  // where a database draws its rim.
+  test(`every block shape draws as the flowchart shape it names, distinct from the others (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const shapes = ['["x"]', '("x")', '(["x"])', '[["x"]]', '[("x")]', '(("x"))', '>"x"]', '{"x"}', '{{"x"}}', '[/"x"/]', '[\\"x"\\]', '[/"x"\\]', '[\\"x"/]', '((("x")))']
+    // The only drawing is the one card: its first and last rows hold its corners.
+    const look = (source: string) => {
+      const rows = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }).text.split('\n').filter(row => row.trim())
+      const left = Math.min(...rows.map(row => row.search(/\S/)))
+      const cells = (row: string) => [...row.slice(left).trimEnd()]
+      const top = cells(rows[0]!), bottom = cells(rows.at(-1)!), inside = cells(rows[1]!)
+      return [top[0], top.at(-1), bottom[0], bottom.at(-1), inside[1]].join('')
+    }
+    const looks = shapes.map(shape => look(`block-beta\n  a${shape}`))
+    expect(looks).toEqual(shapes.map(shape => look(`flowchart LR\n  a${shape}`)))
+    expect(new Set(looks).size).toBe(shapes.length)
+  })
+}
+
+// Block and Swimlane links are written in Flowchart's link syntax, so one
+// authored link draws with the same line and end glyphs in all three.
+for (const useAscii of [false, true]) {
+  test(`a link draws the same line and end in Flowchart, Block and Swimlane (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const sources: Record<string, (link: string) => string> = {
+      // Swimlane LR stacks its lanes, so its link runs down, as Flowchart TB.
+      flowchart: link => `flowchart LR\nA ${link} B`,
+      flowchartDown: link => `flowchart TB\nA ${link} B`,
+      block: link => `block-beta\ncolumns 3\nA space B\nA ${link} B`,
+      swimlane: link => `swimlane-beta LR\nsubgraph L1\nA\nend\nsubgraph L2\nB\nend\nA ${link} B`,
+    }
+    const drawn = (source: string) => {
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+      const doc = terminalDocumentOf(result)!, edge = doc.regions().find(region => region.kind === 'edge')!
+      const lines = new Set<string>(), ends = new Set<string>()
+      for (let y = 0; y < doc.height; y++) for (let x = 0; x < doc.width; x++) {
+        const cell = doc.cell(x, y)
+        if (!cell?.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)) continue
+        if (cell.kind === 'marker') ends.add(cell.glyph)
+        else if (cell.kind === 'stroke' && '─━╌┈-=.│┃╎┊|:'.includes(cell.glyph)) lines.add(cell.glyph)
+      }
+      return `${[...lines].sort().join('')} ${[...ends].sort().join('')}`
+    }
+    for (const link of ['-->', '-.->', '==>', '--o', '--x']) for (const family of ['block', 'swimlane']) {
+      expect(drawn(sources[family]!(link)), `${family} ${link}`).toBe(drawn(sources[family === 'block' ? 'flowchart' : 'flowchartDown']!(link)))
+    }
+  })
+}
+
+// Each sequence participant type stands for a different icon in the SVG
+// (sequenceIconGlyph), so each has its own terminal card cue; a database
+// participant reuses the flowchart database cue.
+const sequenceTypes = ['participant', 'actor', 'boundary', 'control', 'entity', 'database', 'collections', 'queue'] as const
+for (const useAscii of [false, true]) {
+  test(`every sequence participant type has its own terminal cue on both cards (${useAscii ? 'ASCII' : 'Unicode'})`, () => {
+    const labels = sequenceTypes.map((_, index) => index === 1 ? '界🙂' : `p${index}`)
+    const source = ['sequenceDiagram', ...sequenceTypes.map((type, index) => type === 'actor' ? `actor P${index} as ${labels[index]}` : `participant P${index}@{ "type": "${type}" } as ${labels[index]}`), 'P0->>P7: hello'].join('\n')
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification?.status).toBe('passed')
+    const doc = terminalDocumentOf(result)!
+    const cues = sequenceTypes.map((type, index) => {
+      const id = `P${index}`
+      const region = doc.regions().find(item => item.id === id && item.kind === 'node')!
+      expect(region.projectedText).toContain(labels[index])
+      // The top and bottom cards are the owned rows wider than the lifeline.
+      const owned = [...doc.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.id === id && owner.kind === 'node'))
+      const width = new Map<number, number>()
+      for (const [, y] of owned) width.set(y, (width.get(y) ?? 0) + 1)
+      const ys = [...width.keys()].sort((a, b) => a - b)
+      let topEnd = ys[0]!, footStart = ys.at(-1)!
+      while ((width.get(topEnd + 1) ?? 0) > 1) topEnd++
+      while ((width.get(footStart - 1) ?? 0) > 1) footStart--
+      // The lifeline leaves the top card's bottom border and meets the bottom
+      // card's top border, inside each card.
+      const stem = owned.filter(([, y]) => y === topEnd + 1)
+      expect(stem).toHaveLength(1)
+      const [x] = stem[0]!
+      for (const y of [topEnd + 1, footStart - 1]) expect(doc.cell(x, y)!.glyph).toBe(useAscii ? '|' : '│')
+      const xs = owned.filter(([, y]) => y === topEnd).map(([column]) => column)
+      expect(x).toBeGreaterThan(Math.min(...xs))
+      expect(x).toBeLessThan(Math.max(...xs))
+      // A lifeline junction is the lifeline's, not part of the cue.
+      const card = (from: number, to: number) => nodeCue(doc, id, y => y >= from && y <= to).replace(/[┬┴]/g, '─').replace(/─+/g, '─')
+      const top = card(ys[0]!, topEnd)
+      expect(card(footStart, ys.at(-1)!), `${type} bottom card`).toBe(top)
+      return top
+    })
+    expect(new Set(cues).size, cues.join('\n\n')).toBe(sequenceTypes.length)
+    const flowchart = terminalDocumentOf(renderMermaidASCIIWithReceipt('flowchart TD\nA[(x)]', { useAscii, colorMode: 'none' }))!
+    expect(cues[sequenceTypes.indexOf('database')]).toBe(nodeCue(flowchart, 'A'))
+  })
+}

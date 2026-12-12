@@ -33,7 +33,7 @@ import { createMapping } from '../ascii/grid.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
 import { asciiToMermaid } from '../ascii/reverse.ts'
 import { gridKey, type AsciiConfig } from '../ascii/types.ts'
-import { hasDiagonalLines } from '../ascii/validate.ts'
+import { hasDiagonalLines } from './helpers/ascii-diagonals.ts'
 import { parseMermaid } from '../parser.ts'
 
 const RUNS = 100

@@ -1,19 +1,16 @@
 // ============================================================================
-// Rectangle shape renderer — standard box with corners
+// Rectangle shape metrics — the box every corner-cued shape shares
 // ============================================================================
 //
-// This module provides the base box rendering used by all rectangular shapes.
-// The renderBox() function accepts custom corner characters, allowing different
-// shapes to reuse the same rendering logic with different visual markers.
+// Box size and edge attachment shared by all rectangular shapes. Their
+// identity is the corner cue in corners.ts, painted by draw.ts.
 
-import type { Canvas, DrawingCoord, Direction } from '../types.ts'
+import type { DrawingCoord, Direction } from '../types.ts'
 import { Up, Down, Left, Right, UpperLeft, UpperRight, LowerLeft, LowerRight, Middle } from '../types.ts'
-import { drawText, mkCanvas } from '../canvas.ts'
 import { splitLines } from '../multiline-utils.ts'
 import { visualWidth } from '../width.ts'
 import type { ShapeRenderer, ShapeDimensions, ShapeRenderOptions } from './types.ts'
 import { dirEquals } from '../edge-routing.ts'
-import { type CornerChars, getCorners } from './corners.ts'
 
 // ============================================================================
 // Shared dimension calculation
@@ -54,62 +51,6 @@ export function getBoxDimensions(label: string, options: ShapeRenderOptions): Sh
 }
 
 // ============================================================================
-// Shared box rendering
-// ============================================================================
-
-/**
- * Render a box with custom corner characters.
- * This is the core rendering function used by all rectangular shapes.
- *
- * @param label - Text to display in the box
- * @param dimensions - Pre-calculated dimensions
- * @param corners - Corner characters (tl, tr, bl, br)
- * @param useAscii - Whether to use ASCII or Unicode for lines
- */
-export function renderBox(
-  label: string,
-  dimensions: ShapeDimensions,
-  corners: CornerChars,
-  useAscii: boolean
-): Canvas {
-  const { width, height } = dimensions
-  const canvas = mkCanvas(width - 1, height - 1)
-
-  const from = { x: 0, y: 0 }
-  const to = { x: width - 1, y: height - 1 }
-
-  const border = { ascii: useAscii }
-  for (let x = from.x + 1; x < to.x; x++) {
-    canvas.stroke(x, from.y, 10, border)
-    canvas.stroke(x, to.y, 10, border)
-  }
-  for (let y = from.y + 1; y < to.y; y++) {
-    canvas.stroke(from.x, y, 5, border)
-    canvas.stroke(to.x, y, 5, border)
-  }
-  // Shape-specific symbols decorate the corners; they do not declare route ports.
-  canvas.put(from.x, from.y, corners.tl, { kind: 'marker' })
-  canvas.put(to.x, from.y, corners.tr, { kind: 'marker' })
-  canvas.put(from.x, to.y, corners.bl, { kind: 'marker' })
-  canvas.put(to.x, to.y, corners.br, { kind: 'marker' })
-
-  // Center the multi-line label
-  const lines = splitLines(label)
-  const w = width - 1  // Match original grid-based width calculation
-  const h = height - 1
-  const centerY = Math.floor(h / 2)
-  const startY = centerY - Math.floor((lines.length - 1) / 2)
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
-    const textX = Math.floor(w / 2) - Math.ceil(visualWidth(line) / 2) + 1
-    drawText(canvas, { x: textX, y: startY + i }, line, true)
-  }
-
-  return canvas
-}
-
-// ============================================================================
 // Shared attachment point calculation
 // ============================================================================
 
@@ -143,19 +84,12 @@ export function getBoxAttachmentPoint(
 // ============================================================================
 
 /**
- * Rectangle shape renderer — the default box shape.
- * Renders as:
+ * Box metrics: the default for rectangle and every corner-cued shape.
  *   ┌─────────┐
  *   │  Label  │
  *   └─────────┘
  */
 export const rectangleRenderer: ShapeRenderer = {
   getDimensions: getBoxDimensions,
-
-  render(label: string, dimensions: ShapeDimensions, options: ShapeRenderOptions): Canvas {
-    const corners = getCorners('rectangle', options.useAscii)
-    return renderBox(label, dimensions, corners, options.useAscii)
-  },
-
   getAttachmentPoint: getBoxAttachmentPoint,
 }

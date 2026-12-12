@@ -1,14 +1,14 @@
 import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, rectsOverlap } from '../geometry.ts'
-import { positionedEdgeForwardish, sameFlowLayer, nodeInsideGroups, flattenPositionedGroups, rectInsideGroup, expandGroupsForMainShift, moveKeepsGroupContainment, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
+import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
+import { positionedEdgeForwardish, sameFlowLayer, nodeInsideGroups, flattenPositionedGroups, rectInsideGroup, expandGroupsForMainShift, moveKeepsGroupContainment, isCardinalDiamond, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
 import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels } from './bundled-labels.ts'
 import { hasConstructedBundleRoute, retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { terminalHookLength } from '../route-geometry.ts'
 import { laneContextFor, straightLaneFor } from '../route-lanes.ts'
 import { labelPaintClearance } from '../label-seat.ts'
-import { labelHaloExtension, labelRect } from '../../shared/edge-label-geometry.ts'
+import { labelHaloExtension, labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { labelSeatPaintContext } from '../graph-paint-support.ts'
 
 /** A grouped fork cannot grow its corridor. Retain its existing readable
@@ -26,22 +26,22 @@ function seatGroupedFanout(
   const source = nodes.find(node => node.id === proposed[0]!.edge.source)!
   const containers = flattenPositionedGroups(groups).filter(group => rectInsideGroup(source, group))
   const admit = (edge: PositionedEdge, point: Point): boolean => {
-    const rect = labelRect({ ...edge, labelPosition: point }, style)
-    const halo = rect && clearance.clearPaintRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
+    const rect = labelRectangle({ ...edge, labelPosition: point }, style)
+    const halo = rect && clearance.clearPaintRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
     return !!halo && containers.every(group => halo.x > group.x && halo.y > group.y
-      && halo.x + halo.w < group.x + group.width && halo.y + halo.h < group.y + group.height)
+      && halo.right < group.x + group.width && halo.bottom < group.y + group.height)
       && paint.clear(edge, point, new Map(), undefined, ignored)
   }
   const complete = () => proposed.every(({ edge }) => !edge.label || !!edge.labelPosition && paint.clear(edge, edge.labelPosition, new Map()))
   const retained = proposed.every(({ edge, points }) => {
     if (!edge.label) return true
     if (!edge.labelPosition || !admit(edge, edge.labelPosition)) return false
-    const rect = labelRect(edge, style)!
+    const rect = labelRectangle(edge, style)!
     return points.some((b, i) => {
       if (!i) return false
       const a = points[i - 1]!
-      return a.x === b.x && a.x >= rect.x && a.x <= rect.x + rect.w && rect.y >= Math.min(a.y, b.y) && rect.y + rect.h <= Math.max(a.y, b.y)
-        || a.y === b.y && a.y >= rect.y && a.y <= rect.y + rect.h && rect.x >= Math.min(a.x, b.x) && rect.x + rect.w <= Math.max(a.x, b.x)
+      return a.x === b.x && a.x >= rect.x && a.x <= rect.right && rect.y >= Math.min(a.y, b.y) && rect.bottom <= Math.max(a.y, b.y)
+        || a.y === b.y && a.y >= rect.y && a.y <= rect.bottom && rect.x >= Math.min(a.x, b.x) && rect.right <= Math.max(a.x, b.x)
     })
   })
   return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, admit) && complete()
@@ -68,14 +68,14 @@ export function symmetricFanout(
 ): PositionedEdge[] | undefined {
   if (raw.length < 2 || raw.length > 3) return undefined
   if (source.shape !== 'rectangle' && source.shape !== 'diamond') return undefined
-  const routeOnly = source.shape !== 'diamond' && nodeInsideGroups(source, groups)
+  const routeOnly = !isCardinalDiamond(source) && nodeInsideGroups(source, groups)
   const sorted = [...raw].sort((a, b) => nodeCrossCenter(nodeMap.get(a.target)!, direction) - nodeCrossCenter(nodeMap.get(b.target)!, direction))
   const targets = sorted.map(e => nodeMap.get(e.target)!).filter(Boolean)
   if (targets.length !== sorted.length) return undefined
   const scope = routeOnly ? containingGroups(source, groups) : ''
   // Grouped rectangle forks retain placement; diamond forks may propose new
   // placement, subject to the enclosure checks in placementClear below.
-  if (!targets.every(t => t.shape === 'rectangle' && (routeOnly ? containingGroups(t, groups) === scope : source.shape === 'diamond' || !nodeInsideGroups(t, groups)))) return undefined
+  if (!targets.every(t => t.shape === 'rectangle' && (routeOnly ? containingGroups(t, groups) === scope : isCardinalDiamond(source) || !nodeInsideGroups(t, groups)))) return undefined
   // Same-rank gate. Fan-out targets drift apart on the main axis when their
   // label widths differ ("warnings" 97px vs "ok" 60px → ~32px apart), so the
   // tolerance must clear that width-driven drift to see them as peers — while
@@ -118,7 +118,7 @@ export function applySymmetricFanoutEmissions(
     // need its group refitted. Its fork is still emitted symmetrically, with
     // one shared elbow and level label seats; the terminal runs follow the
     // targets where ELK centred them under the source.
-    const routeOnly = source.shape !== 'diamond' && nodeInsideGroups(source, groups)
+    const routeOnly = !isCardinalDiamond(source) && nodeInsideGroups(source, groups)
     if (routeOnly) {
       // The straightener's own lanes stand when they already mirror about the
       // source: a symmetric pair of straight lines needs no constructed fork.
@@ -141,7 +141,7 @@ export function applySymmetricFanoutEmissions(
     const rank = Math.min(...targets.map(t => nodeMainStart(t, graph.direction)))
     const spacing = (f.isHorizontal ? maxHeight : maxWidth) + 28
     const offsets = symmetricOffsets(targets.length, spacing)
-    const sourceAlignedCross = source.shape === 'diamond'
+    const sourceAlignedCross = isCardinalDiamond(source)
       ? sorted.map((_, i) => sourceEmissionPort(source, graph.direction, i, sorted.length)[f.cross])
       : undefined
     const placeTargets = (crossCenters: number[]) => {
@@ -168,13 +168,13 @@ export function applySymmetricFanoutEmissions(
         // axis expansion below may enlarge a group, but never evict a member.
         if (!targetGroups.get(target.id)!.every(group => rectInsideGroup(target, group))) return false
         for (let j = i + 1; j < targets.length; j++) {
-          if (rectsOverlap(target, targets[j]!, 8)) return false
+          if (boxesWithinGap(target, targets[j]!, 8)) return false
         }
       }
       for (const target of targets) {
         for (const other of nodes) {
           if (targetIds.has(other.id)) continue
-          if (rectsOverlap(target, other, 8)) return false
+          if (boxesWithinGap(target, other, 8)) return false
         }
       }
       return true

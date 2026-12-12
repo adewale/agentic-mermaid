@@ -1,8 +1,14 @@
+import { inkCrossings, outermostInk, shapeRoutingProfile } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
-/** Independent final-geometry policy. This module deliberately does not import
- * the production shape-outline authority: it is the falsifiable checker for
- * route endpoints after every producer and repair has run. */
+/** Final-geometry policy for route endpoints after every producer and repair
+ * has run. Exact shapes are restated here rather than read from the
+ * production routing boundary, so that check is independent of routing. An
+ * envelope shape has no outline to restate: its ink is the line work its
+ * painted geometry draws, which routing samples too, so for envelopes this
+ * checks the routed end against that shared ink (on it and in view from
+ * outside the box, or on the box where the paint leaves the side open) and
+ * does not independently restate the shape. */
 export type RenderedEndpointPolicy = 'exact' | 'envelope' | 'none'
 
 export interface RenderedEndpointContact {
@@ -10,25 +16,19 @@ export interface RenderedEndpointContact {
   onBoundary: boolean
 }
 
-const ENVELOPE_SEMANTICS = new Set([
-  'cloud', 'brace', 'brace-r', 'braces', 'datastore', 'delay', 'h-cyl',
-  'lin-cyl', 'curv-trap', 'doc', 'lin-doc', 'docs', 'st-rect', 'flag',
-  'bow-rect', 'tag-doc',
-])
-
 /** Diagnose one endpoint against the independently restated painted geometry.
- * Open/complex shapes explicitly audit their conservative layout envelope;
- * unenclosed text declares no boundary and is therefore not misreported as an
- * exact painted contact. */
+ * Open/complex shapes audit contact with their ink, or with the box where the
+ * lane meets no ink before the box centre (an open side); unenclosed text
+ * declares no boundary and is therefore not misreported as an exact painted
+ * contact. */
 export function renderedEndpointContact(
   node: PositionedNode,
   point: Point,
   tolerance = 1.5,
 ): RenderedEndpointContact {
   if (node.semanticShape === 'text') return { policy: 'none', onBoundary: false }
-  if (node.semanticShape && ENVELOPE_SEMANTICS.has(node.semanticShape)) {
-    return { policy: 'envelope', onBoundary: onRect(point, node.x, node.y, node.width, node.height, tolerance) }
-  }
+  const routing = shapeRoutingProfile(node).boundary
+  if (routing.kind === 'envelope') return { policy: 'envelope', onBoundary: onEnvelopeContact(node, routing.ink ?? [], point, tolerance) }
 
   const semanticPolygon = semanticPolygonVertices(node)
   if (semanticPolygon) return { policy: 'exact', onBoundary: onPolygon(point, semanticPolygon, tolerance) }
@@ -36,19 +36,14 @@ export function renderedEndpointContact(
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const minRadius = Math.min(node.width, node.height) / 2
+  // Fixed-size symbols sit at the box centre; their labels sit beside them.
   if (node.semanticShape === 'fork') {
-    return { policy: 'exact', onBoundary: onRect(point, node.x, cy - 4, node.width, 8, tolerance) }
+    return { policy: 'exact', onBoundary: onRect(point, cx - 35, cy - 4, 70, 8, tolerance) }
   }
-  if (node.semanticShape === 'sm-circ') {
-    const radius = Math.min(node.width, node.height) * .22
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, radius, radius, tolerance) }
-  }
-  if (node.semanticShape === 'cross-circ') {
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, node.width / 2, node.height / 2, tolerance) }
-  }
-  if (node.semanticShape === 'f-circ') {
-    return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, minRadius, minRadius, tolerance) }
-  }
+  const symbolRadius = node.semanticShape === 'sm-circ' || node.semanticShape === 'f-circ' ? 7
+    : node.semanticShape === 'fr-circ' ? 9
+      : node.semanticShape === 'cross-circ' ? 12 : undefined
+  if (symbolRadius !== undefined) return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, symbolRadius, symbolRadius, tolerance) }
 
   switch (node.shape) {
     case 'diamond':
@@ -63,6 +58,8 @@ export function renderedEndpointContact(
     case 'doublecircle':
     case 'state-history':
       return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, minRadius, minRadius, tolerance) }
+    case 'ellipse':
+      return { policy: 'exact', onBoundary: onEllipse(point, cx, cy, node.width / 2, node.height / 2, tolerance) }
     case 'state-start':
     case 'state-end': {
       const radius = Math.max(0, minRadius - 2)
@@ -110,12 +107,18 @@ function semanticPolygonVertices(node: PositionedNode): Point[] | null {
       return { x: cx + Math.cos(angle) * w / 2 * radius, y: cy + Math.sin(angle) * h / 2 * radius }
     })
     case 'notch-rect': return [{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
-    case 'hourglass': return [{ x, y }, { x: right, y }, { x: x + w * .62, y: cy }, { x: right, y: bottom }, { x, y: bottom }, { x: x + w * .38, y: cy }]
-    case 'bolt': return [{ x: x + w * .55, y }, { x: x + w * .25, y: cy }, { x: x + w * .48, y: cy }, { x: x + w * .35, y: bottom }, { x: x + w * .78, y: y + h * .4 }, { x: x + w * .55, y: y + h * .4 }]
+    case 'hourglass': {
+      const left = cx - 15, top = cy - 15
+      return [{ x: left, y: top }, { x: left + 30, y: top }, { x: left + 18.6, y: cy }, { x: left + 30, y: top + 30 }, { x: left, y: top + 30 }, { x: left + 11.4, y: cy }]
+    }
+    case 'bolt': {
+      const left = cx - 12, top = cy - 18
+      return [{ x: left + 12.84, y: top }, { x: left + 5.64, y: cy }, { x: left + 11.16, y: cy }, { x: left + 8.04, y: top + 36 }, { x: left + 18.36, y: top + 14.4 }, { x: left + 12.84, y: top + 14.4 }]
+    }
     case 'tri': return [{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }]
-    case 'notch-pent': return [{ x, y }, { x: right - 10, y }, { x: right, y: cy }, { x: right - 10, y: bottom }, { x, y: bottom }, { x: x + 8, y: cy }]
+    case 'notch-pent': return [{ x: x + 10, y }, { x: right - 10, y }, { x: right, y: y + 10 }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
     case 'flip-tri': return [{ x, y }, { x: right, y }, { x: cx, y: bottom }]
-    case 'tag-rect': return [{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }]
+    case 'sl-rect': return [{ x, y: y + 12 }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }]
     default: return null
   }
 }
@@ -131,6 +134,30 @@ function basePolygonVertices(node: PositionedNode): Point[] {
     case 'lean-l': return [{ x, y }, { x: right - inset, y }, { x: right, y: bottom }, { x: x + inset, y: bottom }]
     default: return [{ x: x + 12, y }, { x: right, y }, { x: right, y: bottom }, { x: x + 12, y: bottom }, { x, y: cy }]
   }
+}
+
+function onEnvelopeContact(node: PositionedNode, ink: readonly (readonly Point[])[], point: Point, tolerance: number): boolean {
+  // Where an arrowhead rests: the outermost ink under its width, on a lane
+  // of either axis, from the side of the box centre the end is on.
+  const centre = { x: node.x + node.width / 2, y: node.y + node.height / 2 }
+  if ((['x', 'y'] as const).some(axis => {
+    const rest = outermostInk(ink, axis, axis === 'x' ? point.y : point.x, point[axis] >= centre[axis], centre[axis])
+    return rest !== null && Math.abs(rest - point[axis]) <= tolerance
+  })) return true
+  // On ink the shape's own fill does not hide: some straight run from the end
+  // out of the box meets no other ink (a back sheet or an inner rule fails).
+  if (ink.some(line => line.some((first, index) => index > 0 && pointToSegmentDistance(point, line[index - 1]!, first) <= tolerance))) {
+    return (['x', 'y'] as const).some(axis => {
+      const met = ink.flatMap(line => inkCrossings(line, axis, axis === 'x' ? point.y : point.x))
+      return [-1, 1].some(sign => !met.some(main => (main - point[axis]) * sign > tolerance))
+    })
+  }
+  if (!onRect(point, node.x, node.y, node.width, node.height, tolerance)) return false
+  // On the box: only an open side, where the lane reaches the centre unmet.
+  const horizontal = Math.min(Math.abs(point.x - node.x), Math.abs(point.x - node.x - node.width)) < tolerance
+  const axis = horizontal ? 'x' : 'y'
+  return !ink.some(line => inkCrossings(line, axis, horizontal ? point.y : point.x)
+    .some(main => (main - point[axis]) * (centre[axis] - main) > 0))
 }
 
 function onRect(point: Point, x: number, y: number, width: number, height: number, tolerance: number): boolean {

@@ -1,3 +1,4 @@
+import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import type { FlowchartImageFrame } from './types.ts'
 
 // ============================================================================
@@ -65,7 +66,7 @@ export function flowchartImageContent(frame: FlowchartImageFrame, measured: { wi
 
 export interface FlowchartImagePlacement {
   /** The reserved picture area in diagram coordinates. */
-  image: { x: number; y: number; width: number; height: number }
+  image: Rectangle
   /** Vertical centre of the label, which keeps the node's horizontal centre. */
   labelCenterY: number
 }
@@ -83,7 +84,7 @@ export function flowchartImagePlacement(
   const imageY = frame.pos === 't' ? top + label.height + gap : top
   const labelCenterY = frame.pos === 't' ? top + label.height / 2 : top + frame.height + gap + label.height / 2
   return {
-    image: { x: node.x + (node.width - frame.width) / 2, y: imageY, width: frame.width, height: frame.height },
+    image: rectangleFromSize(node.x + (node.width - frame.width) / 2, imageY, frame.width, frame.height),
     labelCenterY,
   }
 }

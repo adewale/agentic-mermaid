@@ -25,6 +25,8 @@ describe('typed ER styling and ordered opaque segments (B09)', () => {
   test('preserves outer comments and unknown source around a neighboring entity edit', () => {
     const preserved = '  future A -> keep-this'
     let diagram = er(`erDiagram\n  A\n  %% Keep this authored note\n${preserved}\n  B`)
+    // Every segment-preserving family spells an opaque segment the same way.
+    expect(diagram.body.statements).toContainEqual({ kind: 'opaque-block', lines: [preserved] })
     diagram = apply(diagram, { kind: 'add_attribute', entity: 'B', text: 'int id PK' })
     const serialized = serializeMermaid(diagram)
     expect(serialized).toContain(`  %% Keep this authored note\n${preserved}\n  B {\n    int id PK\n  }`)
@@ -71,18 +73,16 @@ describe('typed ER styling and ordered opaque segments (B09)', () => {
     expect(er(serializeMermaid(diagram)).body.entities.find(item => item.id === 'ORDER')?.style?.['stroke-dasharray']).toBe('5 5')
     expect(diagram.body.entities.find(item => item.id === 'CUSTOMER')?.className).toBe('hot')
     expect(diagram.body.entities.find(item => item.id === 'ORDER')?.style?.['stroke-width']).toBe('4px')
-    for (const backend of ['elk'] as const) {
-      const svg = renderMermaidSVG(serializeMermaid(diagram), { graphLayout: { backend, fallback: 'none' } })
-      expect(svg).toContain('class="entity hot"')
-      expect(svg).toContain('fill="#ff0000"')
-      expect(svg).toContain('stroke-width="4"')
-      for (const [id, dash] of [['CUSTOMER', '3 2'], ['ORDER', '5 5']]) {
-        const group = svg.match(new RegExp(`<g[^>]*class="entity hot"[^>]*data-id="${id}"[^>]*>([\\s\\S]*?)</g>`))?.[1]
-        expect(group).toBeDefined()
-        const strokes = [...group!.matchAll(/<(?:rect|path|line)\b[^>]*stroke="[^"n][^"]*"[^>]*>/g)].map(match => match[0])
-        expect(strokes.length).toBeGreaterThan(0)
-        for (const stroke of strokes) expect(stroke).toContain(`stroke-dasharray="${dash}"`)
-      }
+    const svg = renderMermaidSVG(serializeMermaid(diagram), { graphLayout: {} })
+    expect(svg).toContain('class="entity hot"')
+    expect(svg).toContain('fill="#ff0000"')
+    expect(svg).toContain('stroke-width="4"')
+    for (const [id, dash] of [['CUSTOMER', '3 2'], ['ORDER', '5 5']]) {
+      const group = svg.match(new RegExp(`<g[^>]*class="entity hot"[^>]*data-id="${id}"[^>]*>([\\s\\S]*?)</g>`))?.[1]
+      expect(group).toBeDefined()
+      const strokes = [...group!.matchAll(/<(?:rect|path|line)\b[^>]*stroke="[^"n][^"]*"[^>]*>/g)].map(match => match[0])
+      expect(strokes.length).toBeGreaterThan(0)
+      for (const stroke of strokes) expect(stroke).toContain(`stroke-dasharray="${dash}"`)
     }
 
     diagram = apply(diagram, { kind: 'define_class', name: 'cool', style: 'fill:#abcdef,stroke:#123456' })

@@ -7,13 +7,14 @@ import { renderMermaidASCII } from '../ascii/index.ts'
 import * as classLayoutModule from '../class/layout.ts'
 import * as classSurfaces from '../class/owned-surfaces.ts'
 import { lowerClassDrawing } from '../class/renderer.ts'
-import { drawNative } from '../scene/native-drawing.ts'
-import { certifyNativePaint } from '../scene/paint-certification.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
-import { CLASS_STYLE_DEFAULTS, classTextBlock, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
+import { CLASS_STYLE_DEFAULTS, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
+import { classTextBlock } from '../class/text-block.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { assertClassElkSelfContactsClear, constructClassElkSelfContacts } from '../class/elk-contacts.ts'
-import { createClassMarkerAdmissionWork } from '../class/marker-admission.ts'
+import { type ClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from '../class/marker-admission-work.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -22,7 +23,7 @@ import { measureQuality } from '../agent/quality.ts'
 import { graphStressSamples } from '../../eval/layout-compare/generated.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
-const elkOptions = { graphLayout: { backend: 'elk' as const } }
+const elkOptions = { graphLayout: {} }
 const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-backends.mmd', import.meta.url), 'utf8')
 const compoundFixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-compound-backends.mmd', import.meta.url), 'utf8')
 
@@ -64,7 +65,7 @@ describe('Class layout backends', () => {
 
   test.each(['LR', 'RL', 'TB', 'BT'])('keeps nested ELK captions associated with their own final carrier in %s', direction => {
     const source = `classDiagram\ndirection ${direction}\nnamespace Root {\n class Gateway {\n  +String key\n }\n namespace Domain {\n  class Draft {\n   +String token\n  }\n  class Sink {\n   +String id\n  }\n }\n}\nGateway "1" *-- Draft : opens\nGateway "*" ..> Sink : submits\nDraft "1" --> Sink : commits\nSink "0..1" ..|> Sink : retries\nnote for Gateway "Keep authored Gateway note"`
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, style: { roles: { relationship: { bendRadius: 0 } } } })
+    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style: { roles: { relationship: { bendRadius: 0 } } } })
     const attributes = (svg: string) => Object.fromEntries(scanSvgStartTags(svg)[0]!.attributes.map(attr => [attr.name, attr.value]))
     const carriers = scanSvgStartTags(rendered.svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))).filter(attrs => attrs.class === 'class-relationship')
     expect(carriers.map(edge => [edge['data-from'], edge['data-to'], edge['data-label']])).toEqual([
@@ -88,7 +89,7 @@ describe('Class layout backends', () => {
 
   test.each(['TB', 'BT', 'LR', 'RL'])('renders a long Class chain with exact card contacts in %s', direction => {
     const source = `classDiagram\ndirection ${direction}\n` + Array.from({ length: 127 }, (_, i) => `N${i} --> N${i + 1}`).join('\n')
-    const options = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const } }
+    const options = { graphLayout: {} }
     let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
     expect(() => { rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
     expect(rendered.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
@@ -97,11 +98,11 @@ describe('Class layout backends', () => {
     expect(rendered.svg.match(/class="class-relationship"/g)).toHaveLength(127)
     expect(rendered.svg).toContain('data-id="N127"')
     // Unit-test scene assertions use the Scene adapter. Also consume the real
-    // native emission ledger used by plain Node and browser entry points.
+    // direct emission ledger used by plain Node and browser entry points.
     const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
     const context = { positioned, colors: resolveDiagramColors(options, {}), resolved: { renderOptions: options } }
-    const drawing = drawNative(factory => lowerClassDrawing(factory, context), context, 'class')
-    expect(certifyNativePaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
+    const drawing = drawDirect(factory => lowerClassDrawing(factory, context), context, 'class')
+    expect(certifyDirectPaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
   })
 
   test.each([4, 5].flatMap(children => ['TB', 'BT', 'LR', 'RL'].map(direction => ({ children, direction }))))('reserves independent inheritance fan channels for $children siblings in $direction', ({ children, direction }) => {
@@ -160,12 +161,8 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(result.layout.edges.map(edge => [edge.from, edge.to])).toEqual([['Animal', 'Duck'], ['Animal', 'Fish'], ['Animal', 'Zebra']])
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
-    const proof = renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification!
-    if (direction === 'RL') {
-      // Existing ELK output retains this unresolved note/card contact.
-      expect(proof.status).toBe('unverified')
-      expect(proof.issues).toEqual([expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'class-note:0:connector', by: 'class:Fish:box' })])
-    } else expect(proof.status).toBe('passed')
+    // In RL the dashed note connector slants past Fish's card; the certifier must prove that clearance too.
+    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('retains member compartments, notes, cardinalities and relationship meaning in %s', direction => {
@@ -207,7 +204,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const png = renderMermaidPNGWithReceipt(fixture, options)
     expect(png.png.length).toBeGreaterThan(0)
     expect(png.receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
-    expect(renderMermaidSVGWithReceipt(fixture, { graphLayout: { backend: 'elk' } }).svg).toBe(renderMermaidSVGWithReceipt(fixture).svg)
+    expect(renderMermaidSVGWithReceipt(fixture, { graphLayout: {} }).svg).toBe(renderMermaidSVGWithReceipt(fixture).svg)
   })
 
   test.each(
@@ -219,7 +216,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
       ['nested namespace collision', 'classDiagram\nnamespace Outer {\nnamespace Domain {\nclass `ns:Outer.Domain`["Nested card"]\nclass `ns:Outer.Domain#1`\nclass B\n}\n}\n`ns:Outer.Domain` --> B : relation\nnote for `ns:Outer.Domain` "owned note"'],
     ].flatMap(([name, source]) => (['elk'] as const).map(backend => ({ name, source: source!, backend }))),
   )('retains $name with $backend', ({ source, backend }) => {
-    const options = { graphLayout: { backend, fallback: 'none' as const } }
+    const options = { graphLayout: {} }
     const parsed = parseClassDiagram(toMermaidLines(source)),
       placed = layoutClassDiagram(parsed, options)
     expect(placed.classes.map(cls => [cls.id, cls.label, cls.isInterface])).toEqual(parsed.classes.map(cls => [cls.id, cls.label, cls.isInterface || undefined]))
@@ -279,7 +276,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
       () => renderMermaidSVGWithReceipt(source, options),
     )
     expect(stages).toContain('elk')
-    const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: { backend: 'elk' } })
+    const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} })
     expect(reference.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
@@ -299,7 +296,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(flat.namespaces).toHaveLength(3)
     expect(flat.namespaces.every(ns => ns.parentId === undefined)).toBe(true)
     for (const source of ['classDiagram\nnamespace Empty {\n}', '---\ntitle: Empty namespaces\n---\nclassDiagram\nnamespace Outer {\nnamespace Inner {\n}\n}']) {
-      const empty = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+      const empty = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
       expect(empty.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
       expect(empty.svg).toContain(source.includes('Outer') ? 'Inner' : 'Empty')
     }
@@ -320,7 +317,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     for (const source of ['classDiagram', '---\ntitle: Empty Class title\n---\nclassDiagram']) {
       const result = renderMermaidSVGWithReceipt(source, elkOptions)
       expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
-      expect(result.svg).toBe(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).svg)
+      expect(result.svg).toBe(renderMermaidSVGWithReceipt(source, { graphLayout: {} }).svg)
       if (source.includes('title:')) expect(result.svg).toContain('Empty Class title')
     }
   })
@@ -355,7 +352,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     ].flatMap(example => (['elk'] as const).map(backend => ({ ...example, backend }))),
   )('routes $name without inventing ancestors with $backend', ({ declarations, groups, backend }) => {
     const source = `classDiagram\n${declarations}\n\`ns:Domain.Left\` "1" --> "many" \`class-namespace:Domain.Right\` : first relation\n\`ns:Domain.Left\` -- \`class-namespace:Domain.Right\` : parallel relation`
-    const options = { graphLayout: { backend, fallback: 'none' as const } }
+    const options = { graphLayout: {} }
     const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
     expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.classIds])).toEqual(groups)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual([
@@ -477,7 +474,7 @@ C ..|> F : sends a notification payload`
     for (const label of ['owns entry', 'translates request payload', 'sends a notification payload']) expect(result.svg).toContain(label)
   })
 
-  test.each(['elk'] as const)('retains labelled nested fan contacts with %s when default owned escape rays are exhausted', backend => {
+  test('retains labelled nested fan contacts with ELK when default owned escape rays are exhausted', () => {
     const source = `classDiagram
 direction BT
 namespace Root {
@@ -585,7 +582,7 @@ namespace Root {
 note for \`ns:Domain\` "owned note 37<br/>second line"
 note "free note 37"
 `
-    const options = { graphLayout: { backend, fallback: 'none' as const } }
+    const options = { graphLayout: {} }
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
     const placed = layoutClassDiagram(model, options)
@@ -594,7 +591,7 @@ note "free note 37"
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const rendered = renderMermaidSVGWithReceipt(source, options)
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
-    expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: backend, role: 'primary' })])
+    expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
     const attributes = (tag: string) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(match => [match[1]!, match[2]!]))
     for (const match of rendered.svg.matchAll(/<g\b[^>]*class="class-node"[^>]*>\s*(<rect\b[^>]*>)/g)) {
@@ -629,7 +626,7 @@ note "free note 37"
   test.each(['default', 'elk'] as const)('retains authored empty namespace frames with %s', backend => {
     const source = 'classDiagram\nnamespace Outer["Outer empty label"] {\nnamespace Inner["Inner empty label"] {\nnamespace Leaf["Leaf empty label"] {\n}\n}\n}\nnamespace Empty["Standalone empty label"] {\n}\nnote "Empty frame note"'
     for (const hierarchicalNamespaces of [true, false]) {
-      const options = { ...(backend === 'default' ? {} : { graphLayout: { backend } }), class: { hierarchicalNamespaces } }
+      const options = { ...(backend === 'default' ? {} : { graphLayout: {} }), class: { hierarchicalNamespaces } }
       const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
       expect(placed.classes).toEqual([])
       expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.label, ns.classIds])).toEqual([
@@ -676,18 +673,16 @@ note "free note 37"
     const source = 'classDiagram\nnote "First standalone note"\nnote "Second standalone note"'
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('notes-only Class must parse')
-    for (const backend of ['elk'] as const) {
-      const options = { graphLayout: { backend } }
-      const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
-      expect(placed.classes).toEqual([])
-      expect(placed.namespaces).toEqual([])
-      expect(placed.notes.map(note => note.text)).toEqual(['First standalone note', 'Second standalone note'])
-      const result = renderMermaidSVGWithReceipt(source, options)
-      expect(result.receipt.layoutCertification?.status).toBe('passed')
-      expect(renderMermaidSVGWithReceipt(parsed.value, options).svg).toBe(result.svg)
-      expect(result.svg).not.toContain('class="class-node"')
-      for (const label of ['First standalone note', 'Second standalone note']) expect(result.svg).toContain(label)
-    }
+    const options = { graphLayout: {} }
+    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
+    expect(placed.classes).toEqual([])
+    expect(placed.namespaces).toEqual([])
+    expect(placed.notes.map(note => note.text)).toEqual(['First standalone note', 'Second standalone note'])
+    const result = renderMermaidSVGWithReceipt(source, options)
+    expect(result.receipt.layoutCertification?.status).toBe('passed')
+    expect(renderMermaidSVGWithReceipt(parsed.value, options).svg).toBe(result.svg)
+    expect(result.svg).not.toContain('class="class-node"')
+    for (const label of ['First standalone note', 'Second standalone note']) expect(result.svg).toContain(label)
     for (const useAscii of [true, false]) {
       const terminal = renderMermaidASCII(source, { useAscii })
       for (const label of ['First standalone note', 'Second standalone note']) expect(terminal).toContain(label)
@@ -760,7 +755,7 @@ describe('complete Class owned surfaces', () => {
         return fixed(graph, kind)
       })
       try {
-        const p = layoutClassDiagram(model, { graphLayout: { backend: 'elk', fallback: 'none' } })
+        const p = layoutClassDiagram(model, { graphLayout: {} })
         expect(model).toEqual(before)
         expect(p.relationships).toHaveLength(1)
         expect(p.relationships[0]!.from).toBe(kind === 'note' ? 'S' : 'A')
@@ -887,7 +882,7 @@ test('ELK bends one roundoff apart still leave outward card contacts on a wide t
   // those two numbers differently, so the card contact read as a diagonal.
   const source = graphStressSamples().find(sample => sample.id === 'fixture/stress/class-80-classes.mmd')!.source
   let result: ReturnType<typeof layoutMermaidWithReceipt> | undefined
-  expect(() => { result = layoutMermaidWithReceipt(source, { graphLayout: { backend: 'elk' }, style: { roles: { node: { paddingX: 26, paddingY: 14 } } } }) }).not.toThrow()
+  expect(() => { result = layoutMermaidWithReceipt(source, { graphLayout: {}, style: { roles: { node: { paddingX: 26, paddingY: 14 } } } }) }).not.toThrow()
   // A refused card contact throws above. The paint receipt is not asserted:
   // its occlusion check can meet its operation budget on 80 cards.
   const { layout } = result!
@@ -970,7 +965,7 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
   const model = parseClassDiagram(toMermaidLines(source))
   if (titled) model.title = 'Owned note title'
   const before = structuredClone(model),
-    options = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const }, embedFontImport: false }
+    options = { graphLayout: {}, embedFontImport: false }
   const placed = layoutClassDiagram(model, options),
     retained = structuredClone(placed)
   expect(layoutClassDiagram(model, options)).toEqual(retained)
@@ -1025,6 +1020,70 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
   expect(rendered.svg).toContain('marker-end=')
 })
 
+// A class note annotates its class: it sits beside it (within the 24px note
+// gap) on a side that is free, joined by a connector from the class outline
+// to the note outline. Every case leaves such a seat open (a free side, or
+// canvas room beyond the leftmost card), so a note farther out is the defect:
+// a second note on a class went to a far lane, past a free west side. A
+// namespace frame is wholly around a note or wholly clear of it; with two
+// or three notes on a framed class the frame's padding can leave the later
+// ones no seat within 24px of the class, so those cases check each note sits
+// within 24px of the frame it had to leave: a seat a whole note lane out is
+// the defect.
+describe('class notes sit beside their own class on a free side', () => {
+  type Box = { x: number; y: number; width: number; height: number }
+  const bodies: Record<string, string> = {
+    'relationships on several sides': 'class Hub\nLeft --> Hub\nHub --> Right\nUp --> Hub\nHub --> Down\nHub --> Down2\nnote for Hub "hub note"\nnote for Hub "another hub note"',
+    'two notes on one class': 'Animal <|-- Duck\nAnimal <|-- Fish\nAnimal <|-- Zebra\nnote for Animal "first note"\nnote for Animal "second note"',
+    'three notes on one class': 'Animal <|-- Duck\nAnimal <|-- Fish\nAnimal <|-- Zebra\nnote for Animal "first note"\nnote for Animal "second note"\nnote for Animal "third note"',
+    'notes on neighbours in a chain': 'A --> B\nB --> C\nC --> D\nnote for B "a rather long note on B that is wide"\nnote for C "another rather long note on C"',
+    'class inside a namespace': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"',
+    'free-standing and attached': 'A --> B\nnote "free standing"\nnote for B "on B"',
+    'two notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"',
+    'three notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"\nnote for Line "third"',
+  }
+  const unreached = new Set(['two notes on a framed class', 'three notes on a framed class'])
+  const cases = ['TB', 'BT', 'LR', 'RL'].flatMap(direction => Object.entries(bodies).map(([name, body]) => ({ direction, name, body })))
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)))
+  const onOutline = (p: { x: number; y: number }, box: Box): boolean => {
+    const inX = p.x >= box.x - 0.5 && p.x <= box.x + box.width + 0.5, inY = p.y >= box.y - 0.5 && p.y <= box.y + box.height + 0.5
+    return inX && inY && (Math.abs(p.x - box.x) <= 0.5 || Math.abs(p.x - box.x - box.width) <= 0.5 || Math.abs(p.y - box.y) <= 0.5 || Math.abs(p.y - box.y - box.height) <= 0.5)
+  }
+  // Does segment a-b pass through the open interior of the box?
+  const through = (a: { x: number; y: number }, b: { x: number; y: number }, box: Box): boolean => {
+    for (let k = 1; k < 200; k++) {
+      const x = a.x + ((b.x - a.x) * k) / 200, y = a.y + ((b.y - a.y) * k) / 200
+      if (x > box.x + 0.5 && x < box.x + box.width - 0.5 && y > box.y + 0.5 && y < box.y + box.height - 0.5) return true
+    }
+    return false
+  }
+  test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
+    const source = `classDiagram\ndirection ${direction}\n${body}`
+    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)))
+    const findings: string[] = []
+    expect(placed.notes.map(note => note.for ?? null)).toEqual([...body.matchAll(/note(?: for (\w+))? "/g)].map(m => m[1] ?? null))
+    for (const note of placed.notes) {
+      const name = note.for ? `note for ${note.for} "${note.text}"` : `free note "${note.text}"`
+      if (note.x < 0 || note.y < 0 || note.x + note.width > placed.width || note.y + note.height > placed.height) findings.push(`${name}: outside the canvas`)
+      for (const node of placed.classes) if (overlaps(note, node)) findings.push(`${name}: over class ${node.id}`)
+      for (const other of placed.notes) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
+      for (const rel of placed.relationships) for (let i = 1; i < rel.points.length; i++) if (through(rel.points[i - 1]!, rel.points[i]!, note)) findings.push(`${name}: over ${rel.from}->${rel.to}`)
+      for (const ns of placed.namespaces) if (overlaps(note, ns) && !(note.x >= ns.x && note.y >= ns.y && note.x + note.width <= ns.x + ns.width && note.y + note.height <= ns.y + ns.height)) findings.push(`${name}: straddles namespace ${ns.id}`)
+      if (!note.for) continue
+      const target = placed.classes.find(node => node.id === note.for)!
+      if (!unreached.has(caseName) && gap(note, target) > 24.5) findings.push(`${name}: ${Math.round(gap(note, target))}px from its class`)
+      for (const ns of placed.namespaces) if (!overlaps(note, ns) && target.x >= ns.x && target.y >= ns.y && target.x + target.width <= ns.x + ns.width && target.y + target.height <= ns.y + ns.height && gap(note, ns) > 24.5) findings.push(`${name}: ${Math.round(gap(note, ns))}px from namespace ${ns.id}, which holds its class`)
+      const from = { x: note.targetX!, y: note.targetY! }, to = { x: note.noteX!, y: note.noteY! }
+      if (!onOutline(from, target)) findings.push(`${name}: connector does not start on ${target.id}`)
+      if (!onOutline(to, note)) findings.push(`${name}: connector does not reach the note`)
+      for (const node of placed.classes) if (node !== target && through(from, to, node)) findings.push(`${name}: connector through class ${node.id}`)
+      for (const other of placed.notes) if (other !== note && through(from, to, other)) findings.push(`${name}: connector through another note`)
+    }
+    expect(findings).toEqual([])
+  })
+})
+
 import * as classMarkerAdmission from '../class/marker-admission.ts'
 import { LayoutCertificationError, withGraphLayoutDecisionObserver } from '../layout/backend.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
@@ -1070,7 +1129,7 @@ describe('Class marker meaning before producer selection', () => {
       },
     }
   }
-  test.each(['elk'] as const)('rejects real later-fill marker loss in %s before recording selected', backend => {
+  test('rejects real later-fill marker loss in ELK before recording selected', () => {
     const producer = controlled(3.865),
       decisions: unknown[] = []
     try {
@@ -1093,7 +1152,7 @@ describe('Class marker meaning before producer selection', () => {
       expect(() =>
         withGraphLayoutDecisionObserver(
           d => decisions.push(d),
-          () => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend, fallback: 'none' } }),
+          () => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }),
         ),
       ).toThrow(LayoutCertificationError)
       expect(decisions).toEqual([])
@@ -1102,18 +1161,18 @@ describe('Class marker meaning before producer selection', () => {
       producer.restore()
     }
   })
-  test.each(['elk'] as const)('does not exempt distinct glyph meanings merely because anchors coincide in %s', backend => {
+  test('does not exempt distinct glyph meanings merely because anchors coincide in ELK', () => {
     const producer = controlled(0)
     try {
-      expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend, fallback: 'none' } })).toThrow(LayoutCertificationError)
+      expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} })).toThrow(LayoutCertificationError)
     } finally {
       producer.restore()
     }
   })
-  test.each(['elk'] as const)('retains separated marker ink but refuses shared positive carrier stems in %s', async backend => {
+  test('retains separated marker ink but refuses shared positive carrier stems in ELK', async () => {
     const separated = controlled(20)
     try {
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend, fallback: 'none' } }).relationships).toHaveLength(2)
+      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }).relationships).toHaveLength(2)
     } finally {
       separated.restore()
     }
@@ -1126,7 +1185,7 @@ describe('Class marker meaning before producer selection', () => {
       const { resolveDiagramColors } = await import('../color-resolver.ts')
       const style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS)
       expect(() => classMarkerAdmission.assertClassMarkerMeaning({ width: 900, height: 300, classes: [], notes: [], namespaces: [], relationships: identical.relationships.map((rel, i) => ({ ...rel, points: paths(0)[i]! })) }, style, resolveDiagramColors({}, {}))).not.toThrow()
-      expect(() => layoutClassDiagram(identical, { graphLayout: { backend, fallback: 'none' } })).toThrow('uncertified shared contact')
+      expect(() => layoutClassDiagram(identical, { graphLayout: {} })).toThrow('uncertified shared contact')
     } finally {
       shared.restore()
     }
@@ -1135,13 +1194,13 @@ describe('Class marker meaning before producer selection', () => {
     const producer = controlled(3.865)
     try {
       for (const bg of ['transparent', 'rgba(255,255,255,0.5)']) {
-        const request = resolveRenderRequest(modelSource, { graphLayout: { backend: 'elk', fallback: 'none' }, style: { colors: { bg } } })
+        const request = resolveRenderRequest(modelSource, { graphLayout: {}, style: { colors: { bg } } })
         expect(request.renderOptions.bg).toBe(bg)
         expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), request.renderOptions, request.appearance.face).relationships).toHaveLength(2)
       }
       // Direct unpainted callers can carry unresolved paint. It is not an
       // opaque-cover proof, nor a claim this token is public Style input.
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend: 'elk', fallback: 'none' }, bg: 'var(--unknown-background)' }).relationships).toHaveLength(2)
+      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {}, bg: 'var(--unknown-background)' }).relationships).toHaveLength(2)
     } finally {
       producer.restore()
     }
@@ -1149,8 +1208,8 @@ describe('Class marker meaning before producer selection', () => {
   test('retains canonical first-party marker authority and leaves unknown custom paint uncertain', () => {
     const producer = controlled(3.865)
     try {
-      for (const backend of ['backend:default', 'backend:rough', 'backend:hybrid']) expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend: 'elk', fallback: 'none' } }, undefined, backend)).toThrow(LayoutCertificationError)
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: { backend: 'elk', fallback: 'none' } }, undefined, 'backend:unknown-host').relationships).toHaveLength(2)
+      for (const backend of ['backend:default', 'backend:rough', 'backend:hybrid']) expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }, undefined, backend)).toThrow(LayoutCertificationError)
+      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }, undefined, 'backend:unknown-host').relationships).toHaveLength(2)
     } finally {
       producer.restore()
     }
@@ -1158,7 +1217,7 @@ describe('Class marker meaning before producer selection', () => {
   test('resolves palette once and debits the same request ledger before the final marker proof', () => {
     const producer = controlled(20),
       decisions: any[] = [],
-      proofCalls: { ledger: classMarkerAdmission.ClassMarkerAdmissionWork; before: number; after: number }[] = []
+      proofCalls: { ledger: ClassMarkerAdmissionWork; before: number; after: number }[] = []
     const originalAdmission = classMarkerAdmission.assertClassMarkerMeaning,
       proof = spyOn(classMarkerAdmission, 'assertClassMarkerMeaning').mockImplementation((diagram, style, colors, ledger) => {
         const call = { ledger: ledger!, before: ledger!.operations, after: ledger!.operations }
@@ -1171,7 +1230,7 @@ describe('Class marker meaning before producer selection', () => {
       })
     let paletteReads = 0
     const options = {
-      graphLayout: { backend: 'elk' as const, fallback: 'none' as const },
+      graphLayout: {},
       get bg() {
         paletteReads++
         return '#FFFFFF'
@@ -1222,7 +1281,7 @@ describe('ELK Class measured marker face capacity', () => {
     const p = placed(48.9, [relation(110, true), relation(120, true), relation(130, false), relation(135, false)]),
       style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS),
       before = structuredClone(p),
-      work = classMarkerAdmission.createClassMarkerAdmissionWork(),
+      work = createClassMarkerAdmissionWork(),
       first = classElkMarkerMinimums(p, style, work)
     expect(first.get('ns:Domain')!.height).toBeGreaterThan(p.classes[0]!.height)
     expect(first.has('T')).toBe(false)
@@ -1248,7 +1307,7 @@ describe('ELK Class measured marker face capacity', () => {
   test('retains a clear nonuniform mixed-marker face instead of imposing a common pitch', () => {
     const p = placed(60, [relation(110, true), relation(122, true), ...Array.from({ length: 8 }, (_, index) => relation(136 + 2 * index, false))]),
       before = structuredClone(p),
-      work = classMarkerAdmission.createClassMarkerAdmissionWork()
+      work = createClassMarkerAdmissionWork()
     // Both diamond outlines fit within six pixels of their actual anchors;
     // the remaining half-pixel stems have disjoint, deliberately denser seats.
     expect(classElkMarkerMinimums(p, resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), work).size).toBe(0)
@@ -1259,7 +1318,7 @@ describe('ELK Class measured marker face capacity', () => {
 
 test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: true }, { name: 'ELK', backend: 'elk', hierarchicalNamespaces: false }] as const)('strict $name completes dense compound relationships with distinct visible markers', ({ backend, hierarchicalNamespaces }) => {
  const source = "---\ntitle: Class compact 33\n---\nclassDiagram\ndirection TB\nnamespace Root {\n  class `ns:Domain`[\"Card 33-0 WWW 👩‍💻\"] {\n    +String value0\n    +step0()\n  }\n  class `class-namespace:Domain`[\"Card 33-1 WWWWWWWWW\"] {\n    +String value1\n    +step1()\n  }\n  class `__interface_0`[\"Card 33-2 W\"] {\n    +String value2\n    +step2()\n  }\n  class `C3`[\"Card 33-3  👩‍💻\"] {\n    +String value3\n  }\n  class `C4`[\"Card 33-4 WWWW\"] {\n    +String value4\n    +step4()\n  }\n  class `C5`[\"Card 33-5 WWWWWWWWWWWW\"] {\n    +String value5\n  }\n  class `C6`[\"Card 33-6 WWWWWWWWWW 👩‍💻\"] {\n    +String value6\n    +step6()\n  }\n  class `C7`[\"Card 33-7 WWWWWWWWWWWW\"] {\n    +String value7\n  }\n  class `C8`[\"Card 33-8 \"] {\n    +String value8\n  }\n  class `C9`[\"Card 33-9 WWWWWWWWWW 👩‍💻\"] {\n    +String value9\n  }\n  class `C10`[\"Card 33-10 WWWWWWWWW\"] {\n    +String value10\n    +step10()\n  }\n  namespace Domain {\n    class `C11`[\"Card 33-11 WWW\"] {\n      +String value11\n    }\n    class `C12`[\"Card 33-12 WWWWWWWW 👩‍💻\"] {\n      +String value12\n    }\n    class `C13`[\"Card 33-13 \"] {\n      +String value13\n    }\n    class `C14`[\"Card 33-14 WWWWWWWWWWWW\"] {\n      +String value14\n      +step14()\n    }\n    class `C15`[\"Card 33-15 WWWWWWW 👩‍💻\"] {\n      +String value15\n      +step15()\n    }\n    class `C16`[\"Card 33-16 WWWWWWW\"] {\n      +String value16\n    }\n    class `C17`[\"Card 33-17 WWWWWWW\"] {\n      +String value17\n      +step17()\n    }\n    class `C18`[\"Card 33-18 WWWWWWW 👩‍💻\"] {\n      +String value18\n    }\n    class `C19`[\"Card 33-19 WWWWWWWWWWWW\"] {\n      +String value19\n    }\n    class `C20`[\"Card 33-20 WW\"] {\n      +String value20\n      +step20()\n    }\n    class `C21`[\"Card 33-21 WWWW 👩‍💻\"] {\n      +String value21\n    }\n    class `C22`[\"Card 33-22 WWWW\"] {\n      +String value22\n    }\n  }\n}\n`ns:Domain` \"1..*\" *-- `class-namespace:Domain` : edge 0 xxxxxxxx\n`ns:Domain` \"0..1\" ..> `__interface_0`\n`ns:Domain` \"1..*\" o-- `C3` : edge 2 xxxxxxxxxxxx\n`ns:Domain` \"1\" *-- `C4`\n`ns:Domain` \"1..*\" -- `C5` : edge 4 xxxxx\n`ns:Domain` \"1..*\" --> `C6`\n`ns:Domain` \"1\" <|-- `C7`\n`ns:Domain` \"0..1\" ..> `C8`\n`ns:Domain` \"*\" -- `C9` : edge 8 xxxxxxxxxxxx\n`ns:Domain` \"0..1\" *-- `C10`\n`ns:Domain` \"1\" --> `C11`\n`ns:Domain` \"0..1\" ..|> `C12`\n`ns:Domain` \"0..1\" --> `C13` : edge 12 xxxxxxxxxxxxxxx\n`ns:Domain` \"1\" ..|> `C14` : edge 13 x\n`ns:Domain` \"*\" ..|> `C15`\n`ns:Domain` \"1\" ..> `C16` : edge 15 xxxxxxxxxxxxxxxx\n`ns:Domain` \"0..1\" o-- `C17`\n`ns:Domain` \"*\" <|-- `C18`\n`ns:Domain` \"1\" *-- `C19` : edge 18 xxxxxxx\n`ns:Domain` \"0..1\" -- `C20`\n`ns:Domain` \"1\" ..|> `C21`\n`ns:Domain` \"*\" -- `C22`\n`class-namespace:Domain` \"0..1\" ..> `C22`\n`__interface_0` \"*\" ..|> `C22` : edge 23 xxxxxxxxxxxxxxxxxxxxxx\n`C3` \"*\" ..> `C22` : edge 24 \n`C4` \"1..*\" ..|> `C22` : edge 25 xxxxxxxxxxxxxxxxxxxx\n`C5` \"1..*\" -- `C22` : edge 26 xxxxxxxx\n`C6` \"1\" -- `C22` : edge 27 xxxxx\n`C7` \"0..1\" *-- `C22` : edge 28 xxxxxxxxxxxxxxxxxxxx\n`C8` \"*\" -- `C22`\n`C9` \"0..1\" ..> `C22` : edge 30 xxxx\n`C10` \"1\" ..> `C22` : edge 31 xxxxxxxxxxxxxxxxxxx\n`C11` \"1..*\" *-- `C22` : edge 32 xxxxxxxx\n`C12` \"0..1\" ..> `C22`\n`C13` \"1..*\" o-- `C22` : edge 34 xxxxxxxxxxxx\n`C14` \"1\" *-- `C22`\n`C15` \"1..*\" -- `C22` : edge 36 xxxxx\n`C16` \"1..*\" --> `C22`\n`C17` \"1\" <|-- `C22`\n`C18` \"0..1\" ..> `C22`\n`C19` \"*\" -- `C22` : edge 40 xxxxxxxxxxxx\n`C20` \"0..1\" *-- `C22`\n`C21` \"1\" --> `C22`\n`C22` \"0..1\" ..|> `C22`\nnote for `ns:Domain` \"owned note 33<br/>second line\"\nnote \"free note 33\"\n"
- const options = { ...(hierarchicalNamespaces ? { class: { hierarchicalNamespaces: true } } : {}), graphLayout: { backend, fallback: 'none' as const } }
+ const options = { ...(hierarchicalNamespaces ? { class: { hierarchicalNamespaces: true } } : {}), graphLayout: {} }
  const model = parseClassDiagram(toMermaidLines(source.slice(source.indexOf('classDiagram')))), before = structuredClone(model)
  const positioned = layoutClassDiagram(model, options)
  expect(model).toEqual(before)
@@ -1468,7 +1527,7 @@ test.each(['elk'].flatMap(backend => [false, true].map(titled => ({ backend, tit
   const spy = spyOn(elk, 'elkLayoutSync').mockImplementation(produce)
   try {
     let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-    expect(() => { rendered=renderMermaidSVGWithReceipt(source,{graphLayout:{backend:backend as 'elk',fallback:'none'}}) }).not.toThrow()
+    expect(() => { rendered=renderMermaidSVGWithReceipt(source,{graphLayout:{}}) }).not.toThrow()
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const carrier=rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/)![0],
       points=carrier.match(/\spoints="([^"]+)"/)![1]!.trim().split(/[ ,]+/).map(Number)
@@ -1511,7 +1570,7 @@ describe('ELK rectangular self-loop endpoint construction', () => {
         return graph
       })
       try {
-        const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' }, style: { formatVersion: 1, name: 'self-normal', stroke: 'crisp', strokeWidth: 1 } })
+        const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style: { formatVersion: 1, name: 'self-normal', stroke: 'crisp', strokeWidth: 1 } })
         expect(rendered.receipt.layoutCertification?.status).toBe('passed')
         const points = rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*\spoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
         const cross = transpose ? 1 : 0, main = transpose ? 0 : 1
@@ -1636,7 +1695,7 @@ test('ELK seats a crowded RTL owned note with real leading vertical room and fre
  const source=readFileSync(new URL('./fixtures/class-crowded-rtl-note.mmd',import.meta.url),'utf8'),capture:{positioned?:PositionedClassDiagram}={},original=classLayoutModule.layoutClassDiagram
  const observer=spyOn(classLayoutModule,'layoutClassDiagram').mockImplementation((...args:Parameters<typeof original>)=>{const p=original(...args);capture.positioned=p;return p})
  try{
-  const result=renderMermaidSVGWithReceipt(source,{class:{hierarchicalNamespaces:true},graphLayout:{backend:'elk',fallback:'none'}})
+  const result=renderMermaidSVGWithReceipt(source,{class:{hierarchicalNamespaces:true},graphLayout:{}})
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   if(!capture.positioned)throw new Error('The Class owning boundary was not observed')
   const p=capture.positioned,note=p.notes[0]!,node=p.classes.find(c=>c.id===note.for)!
@@ -1701,7 +1760,7 @@ test('Class header bypasses reserve tight turn spans before flexible carriers', 
 
 test('ELK preserves the public Animal inheritance example and both notes', () => {
  const source = "---\ntitle: Animal example\n---\nclassDiagram\n    note \"From Duck till Zebra\"\n    Animal <|-- Duck\n    note for Duck \"can fly<br>can swim<br>can dive<br>can help in debugging\"\n    Animal <|-- Fish\n    Animal <|-- Zebra\n    Animal : +int age\n    Animal : +String gender\n    Animal: +isMammal()\n    Animal: +mate()\n    class Duck{\n        +String beakColor\n        +swim()\n        +quack()\n    }\n    class Fish{\n        -int sizeInFeet\n        -canEat()\n    }\n    class Zebra{\n        +bool is_wild\n        +run()\n    }"
- const result = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+ const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
  expect(result.receipt.layoutCertification?.status).toBe('passed')
  expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
  expect(result.svg.match(/class="class-relationship"/g)).toHaveLength(3)

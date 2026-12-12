@@ -33,7 +33,7 @@ function descriptor(): FamilyDescriptor {
       id: FAMILY_ID,
       kind: 'family',
       version: '1.0.0',
-      compatibility: { core: '^0.5.0' },
+      compatibility: { core: '^0.6.0' },
       provenance: { owner: 'parsed-render-composition-test', source: 'test' },
     }),
     id: FAMILY_ID,
@@ -113,7 +113,7 @@ describe('open parsed-diagram render composition', () => {
     const unregister = registerFamily({ ...original, renderSvg: context => { renders++; return original.renderSvg!(context) } })
     try {
       renders = 0
-      expect(() => renderMermaidWithActions(parsedExtension(), { format: 'svg', options: { layoutSafety: 'strict' } })).toThrow(/Strict layout safety requires native Scene evidence/)
+      expect(() => renderMermaidWithActions(parsedExtension(), { format: 'svg', options: { layoutSafety: 'strict' } })).toThrow(/Strict layout safety requires built-in Scene evidence/)
       expect(renders).toBe(0)
     } finally { unregister() }
   })

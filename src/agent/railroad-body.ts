@@ -98,5 +98,5 @@ export const RAILROAD_SOURCE_HOOKS = {
 } satisfies Pick<FamilyOperations, 'bodyMeta' | 'bodyAccessibility' | 'renderSource' | 'parse' | 'serialize' | 'mutate' | 'buildSourceMap' | 'extractLabels'>
 
 export const RAILROAD_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
-  mutate: (body, op) => body.kind === 'railroad' ? mutateRailroad(body, op as RailroadMutationOp) : err({ code: 'INVALID_OP', message: 'Railroad source needs a native grammar expression model for typed edits' }),
+  mutate: (body, op) => body.kind === 'railroad' ? mutateRailroad(body, op as RailroadMutationOp) : err({ code: 'INVALID_OP', message: 'Railroad source needs a parsed grammar expression model for typed edits' }),
 }

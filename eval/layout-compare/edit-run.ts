@@ -10,7 +10,7 @@ import { attemptApi, failureCode } from './outcomes.ts'
 export function buildEditResults(): unknown[] {
 const results: unknown[] = []
 for (const sequence of editSequences()) {
-  const mode = 'elk', graphLayout: RenderOptions['graphLayout'] = { backend: 'elk' }
+  const mode = 'elk', graphLayout: RenderOptions['graphLayout'] = {}
   let previous: RenderedLayout | undefined, initialSvg: string | undefined
   for (const step of [{ name: 'initial', source: sequence.base, affected: [] as string[], options: undefined }, ...sequence.steps]) {
     const options: RenderOptions = { graphLayout, ...step.options, security: 'strict', onConfigDiagnostic: () => {} }

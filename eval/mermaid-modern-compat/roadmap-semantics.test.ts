@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from 'bun:test'
 import { resolve } from 'node:path'
 import { getFamily } from '../../src/agent/core.ts'
-import { parseNativeModel } from './grammar-agentic.ts'
-import { projectNativeSemantic, projectReferenceSemantic } from './grammar-native-semantics.ts'
+import { parseAgenticModel } from './grammar-agentic.ts'
+import { projectAgenticSemantic, projectReferenceSemantic } from './grammar-semantics.ts'
 import { startGrammarReference } from './grammar-reference.ts'
 
 const upstream = process.env.MERMAID_UPSTREAM_DIR ?? resolve(import.meta.dir, '../../../mermaid')
@@ -15,11 +15,11 @@ for (const family of ['treeview', 'usecase', 'swimlane', 'agentflow', 'wardley',
     await oracle.prepare(family, source)
     const reply = await oracle.parse(family, source)
     expect(reply.accepted).toBe(true)
-    const native = projectNativeSemantic(family, parseNativeModel(family, source))
+    const agentic = projectAgenticSemantic(family, parseAgenticModel(family, source))
     const upstream = projectReferenceSemantic(family, reply)
-    expect(native).toBeDefined()
+    expect(agentic).toBeDefined()
     expect(upstream).toBeDefined()
-    expect(native!.fields).toEqual(upstream!.fields)
-    expect(native!.value).toEqual(upstream!.value)
+    expect(agentic!.fields).toEqual(upstream!.fields)
+    expect(agentic!.value).toEqual(upstream!.value)
   }, 30000)
 }

@@ -10,8 +10,9 @@ import { allocateTerminalRoute, paintTerminalRoute } from '../ascii/terminal-rou
 import { reserveGraphEdgeCapacity } from '../ascii/graph-capacity.ts'
 import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { parseMermaid } from '../parser.ts'
-import { gridToDrawingCoord } from '../ascii/grid.ts'
+import { gridToDrawingCoord } from '../ascii/grid-coordinates.ts'
 import { drawBox } from '../ascii/draw.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 describe('bounded terminal search occupancy', () => {
   test('current bounds follow replacement, deletion, cloning and clearing', () => {
@@ -115,7 +116,7 @@ describe('exact physical terminal attachments', () => {
     doc.stroke(6, 1, 5, { owner: { id: 'B', kind: 'node' } })
     expect(paintTerminalRoute(doc, route, owner, false, 'dotted')).toBe(true)
     expect(doc.regions().find(region => region.id === owner.id)?.ports).toEqual([source, target])
-    for (let x = 1; x <= 5; x++) expect(doc.cell(x, 1)).toMatchObject({ glyph: '┄', stroke: { mask: 10 }, owners: [owner] })
+    for (let x = 1; x <= 5; x++) expect(doc.cell(x, 1)).toMatchObject({ glyph: '┈', stroke: { mask: 10 }, owners: [owner] })
     expect(doc.cell(0, 1)?.owners.map(element => element.id)).toEqual(['A'])
     expect(doc.cell(6, 1)?.owners.map(element => element.id)).toEqual(['B'])
     expect(doc.diagnostics).toEqual([])
@@ -146,7 +147,7 @@ describe('exact physical terminal attachments', () => {
     const marker: TerminalMarker = { shape: 'circle', direction: 'L' }
     const markers = [marker], from = { ...source, markers }
     const route = allocateTerminalRoute(owner.id, from, target, points), doc = new TerminalDocument()
-    marker.shape = 'cross'; markers.push({ shape: 'diamond' })
+    marker.shape = 'cross'; markers.push({ shape: 'filled-diamond' })
     expect(route.source.markers).toEqual([{ shape: 'circle', direction: 'L' }])
     expect(Object.isFrozen(route.source.markers)).toBe(true)
     expect(Object.isFrozen(route.source.markers![0])).toBe(true)
@@ -233,15 +234,15 @@ test.each(['LR', 'RL', 'TD', 'BT'] as const)('terminal escape capacity grows the
   graph.rowHeight = new Map([[0, 1], [1, 5], [2, 1], [3, 1], [4, 5], [5, 1]])
   const measure = () => new Map(graph.nodes.map(node => {
     const origin = gridToDrawingCoord(graph, node.gridCoord!), body = drawBox(node, graph)
-    return [node, { minX: origin.x, minY: origin.y, maxX: origin.x + body.width - 1, maxY: origin.y + body.height - 1 }] as const
+    return [node, rectangleFromEdges(origin.x, origin.y, origin.x + body.width - 1, origin.y + body.height - 1)] as const
   }))
   const before = measure()
   reserveGraphEdgeCapacity(graph, measure, new Set(graph.edges))
-  const after = measure(), axis = horizontal ? 'X' : 'Y'
+  const after = measure(), [min, max] = horizontal ? ['x', 'right'] as const : ['y', 'bottom'] as const
   const intervals = graph.nodes.map(node => {
     const old = before.get(node)!, current = after.get(node)!
-    expect(current[`max${axis}`] - current[`min${axis}`]).toBe(old[`max${axis}`] - old[`min${axis}`])
-    return [current[`min${axis}`], current[`max${axis}`]] as const
+    expect(current[max] - current[min]).toBe(old[max] - old[min])
+    return [current[min], current[max]] as const
   }).sort((a, b) => a[0] - b[0])
   // Three independently allocated contacts need two approach cells, a bend
   // cell, and two lanes each. The body painter is the dimension oracle.

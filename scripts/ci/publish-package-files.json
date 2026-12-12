@@ -65,6 +65,7 @@
     "dist/chunk-[hash].js",
     "dist/chunk-[hash].js",
     "dist/chunk-[hash].js",
+    "dist/chunk-[hash].js",
     "dist/cli-[hash].js",
     "dist/elk-solver.cjs",
     "dist/elk-solver.js",

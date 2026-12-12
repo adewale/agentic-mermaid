@@ -386,8 +386,7 @@ As a result:
 - When a system file is loaded, the PNG runtime provenance lists
   `'system-fonts'` in `fontSources` and reports `reproducibility:
   'host-dependent'`. The request receipt records the policy, not the fonts
-  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`, and
-  `fonts.loadSystemFonts` is `true` unless it is `'none'`. Portable
+  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`. Portable
   substrates record `'fallback'`, so every substrate shares one receipt for
   one request.
 - The bytes for characters outside the bundled set depend on the host's fonts.
@@ -487,13 +486,13 @@ style and decorations so native and browser PNG can consume the same secured
 SVG without relying on nested-span fitting behavior. Unusually wide or narrow
 glyphs may be horizontally fitted rather than changing deterministic layout.
 
-Non-ASCII text keeps native shaping for joining scripts and combining clusters.
+Non-ASCII text keeps font shaping for joining scripts and combining clusters.
 Its conservative measured band does not prove exact glyph pixels for arbitrary
 installed fonts or host CSS. An emoji sequence (a keycap, flag, ZWJ, skin-tone
 or tag sequence, by the Unicode emoji sequence rules: a keycap needs U+FE0F) is
 measured as one emoji, as the PNG output and colour emoji fonts draw it, and
 takes two terminal cells; a host font that draws one as separate components, such as a
-flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their native Scene scope;
+flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their Scene scope (`'builtin-scene'`);
 they are not post-raster glyph checks. Test long and formatted labels across
 target families and output formats for visual quality.
 

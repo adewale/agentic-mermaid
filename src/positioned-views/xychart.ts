@@ -1,22 +1,23 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import type { PositionedXYChart } from '../xychart/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { RenderedLayoutGroup, RenderedLayoutLabel, RenderedLayoutNode } from '../agent/types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE } from '../xychart/layout.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
-import { f, fSpan, elementCertificates, retainedLabelBounds, labelRect, canvasOf } from './geometry.ts'
+import { f, fSpan, elementCertificates, retainedLabelBounds, labelContainerBounds, canvasOf } from './geometry.ts'
 
 export function projectXyChartPositioned({ positioned, options }: FamilyPositionedProjectionContext<PositionedXYChart>): FamilyPositionedView {
   const nodes: RenderedLayoutNode[] = []
   const labels: RenderedLayoutLabel[] = []
-  const container = labelRect(canvasOf(positioned))
+  const container = labelContainerBounds(canvasOf(positioned))
   const text = (id: string, value: string, block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle', rotate = 0): void => {
     if (!value) return
     let bounds = retainedLabelBounds(block, x, y, anchor)
     if (bounds && rotate) {
-      const rotated = rotateBoxBounds({ x0: bounds.x, y0: bounds.y, x1: bounds.x + bounds.w, y1: bounds.y + bounds.h }, { x, y }, rotate)
-      bounds = labelRect({ x: rotated.x0, y: rotated.y0, width: rotated.x1 - rotated.x0, height: rotated.y1 - rotated.y0 })
+      const rotated = rotateBoxBounds(rectangleFromEdges(bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h), { x, y }, rotate)
+      bounds = labelContainerBounds({ x: rotated.x, y: rotated.y, width: rotated.right - rotated.x, height: rotated.bottom - rotated.y })
     }
     labels.push({ id, text: value, ...(bounds ? { bounds } : {}), container })
   }

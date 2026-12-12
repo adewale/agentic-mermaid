@@ -3,7 +3,8 @@ import { decodeHTML } from 'entities'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import { mutate } from '../agent/mutate.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { renderMermaidSVG as renderAgentSVG, renderMermaidASCII as renderAgentASCII, renderMermaidASCIIWithMeta } from '../agent/core.ts'
 import { asState, type StateMutationOp, type StateValidDiagram } from '../agent/types.ts'
 import { verifyMermaid } from '../agent/verify.ts'
@@ -116,7 +117,7 @@ describe('typed State residual elevation (B07)', () => {
     } finally { upstream.close() }
   })
 
-  test('nonportable style targets retain native output in opaque source and refuse typed output', async () => {
+  test('nonportable style targets retain built-in output in opaque source and refuse typed output', async () => {
     const upstream = startUpstreamMermaid()
     try {
       for (const target of ['-', 'not-defined', 'é']) {

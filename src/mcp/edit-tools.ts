@@ -17,7 +17,7 @@ export const EDIT_TOOLS = [
 return the edited diagram. This is the declarative counterpart to \`execute\`:
 plain JSON in, plain JSON out, no sandbox. Prefer it for straightforward edits;
 reserve \`execute\` for logic the ops don't express.
-Returns { ok, family, source, verify:{ ok, warnings } } on success, or
+Returns { ok, family, source, verify:{ ok, warnings }, mode?, preservation? } on success, or
 { ok:false, family, opIndex, error } — where \`error\` names the offending field
 and lists the valid ones — when an op is malformed or cannot apply. Ops apply in
 order and are all-or-nothing: the first failing op stops the batch (its position
@@ -25,23 +25,22 @@ is \`opIndex\`) and the input is left untouched.
 Each op is { "kind": <op>, …fields }. Call \`describe_sdk\` for the detected
 family before authoring unfamiliar ops; it returns compact signatures or exact
 field types, enum values, defaults, and constraints.
-Set mode to source-preserving to keep the authored source: every line the ops
-do not touch (comments, blank lines, indentation, quoting, :::classes,
+Edits keep the authored source by default (mode source-preserving): every line
+the ops do not touch (comments, blank lines, indentation, quoting, :::classes,
 directives) is returned byte for byte and new statements are written in
 portable Mermaid next to related ones. The result reads back as the same
-diagram as the default (structured) edit. When no local change does, the
-canonical source is returned and \`preservation\` is { method: "canonical",
-reason }; otherwise { method: "local" }. Opaque Class or Flowchart bodies accept
-only their bounded source edits and keep their portability warnings.
-Deprecation: 0.6.0 makes source-preserving the default; pass mode "structured"
-to keep today's canonical output.`,
+diagram as a structured edit. When no local change does, the canonical source
+is returned and \`preservation\` is { method: "canonical", reason }; otherwise
+{ method: "local" }. Opaque Class or Flowchart bodies accept only their bounded
+source edits and keep their portability warnings. Pass mode "structured" to
+re-serialize the whole diagram canonically instead.`,
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         source: { type: 'string', description: 'Mermaid source to edit.' },
         ops: mutationBatchSchema('Non-empty ordered list of edit ops; each is { kind, ...fields }.'),
-        mode: { type: 'string', enum: ['structured', 'source-preserving'], default: 'structured', description: 'structured re-serializes the whole diagram; source-preserving keeps every authored line the ops do not touch.' },
+        mode: { type: 'string', enum: ['structured', 'source-preserving'], default: 'source-preserving', description: 'source-preserving (default) keeps every authored line the ops do not touch; structured re-serializes the whole diagram.' },
       },
       required: ['source', 'ops'],
     },
@@ -92,11 +91,12 @@ export function editToolRequestError(id: number | string | null, args: Record<st
   return undefined
 }
 
-/** The mutate/build envelope for arguments editToolRequestError admitted. */
+/** The mutate/build envelope for arguments editToolRequestError admitted.
+ * mutate edits source-preserving unless the caller passes mode "structured". */
 export function editToolEnvelope(args: Record<string, unknown>, mode: 'source' | 'family'): OpEnvelope {
   const ops = args.ops
   return mode === 'source'
-    ? applyOps({ source: args.source as string, ops, mode: args.mode as 'structured' | 'source-preserving' | undefined })
+    ? applyOps({ source: args.source as string, ops, mode: (args.mode ?? 'source-preserving') as 'structured' | 'source-preserving' })
     : applyOps({ family: args.family as string, ops })
 }
 

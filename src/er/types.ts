@@ -105,7 +105,7 @@ export interface PositionedErDiagram extends PositionedDiagram {
   entities: PositionedErEntity[]
   relationships: PositionedErRelationship[]
   groups: PositionedErGroup[]
-  /** @internal Selected native producer's label policy; absent for ELK and fallback results. */
+  /** @internal Label policy of the removed Native graph-layout backend; ELK and fallback results leave it absent. */
   labelPlacement?: 'shaft-aware'
 }
 
@@ -147,7 +147,7 @@ export interface PositionedErRelationship {
   labelBlock?: PixelTextBlock
   /** Producer's preferred label center; final label layout checks the current route and obstacles. */
   labelPosition?: { x: number; y: number }
-  /** Final native label center, owned by the complete positioned artifact and its resolved request. */
+  /** Final label center, owned by the complete positioned artifact and its resolved request. */
   finalLabelPosition?: { x: number; y: number }
   entity1: string
   entity2: string

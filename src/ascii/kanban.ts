@@ -1,4 +1,5 @@
 import type { AsciiContext } from '../agent/families.ts'
+import { paintContainerTitle } from './container-title.ts'
 import { resolveKanbanConfig } from '../kanban/config.ts'
 import { kanbanItemText } from '../kanban/layout.ts'
 import { parseKanbanDiagram } from '../kanban/parser.ts'
@@ -28,7 +29,7 @@ export function renderKanbanTerminal(context: AsciiContext): TerminalArtifact {
       owner = { id: column.id, kind: 'band' as const, members: column.tasks.map(task => task.id) }
     const header = kanbanItemText(column).flatMap(text => [...prepareCellText(text.text, { display: 'formatted', maxWidth: columnWidth - 4 }).lines])
     let y = header.length + 2
-    local.textBlock(2, 1, header, { role: 'text', owner })
+    paintContainerTitle(local, 'lane', { x: 0, y: 0, width: columnWidth, height: header.length + 3 }, header, owner)
     for (const task of column.tasks) {
       const lines = kanbanItemText(task).flatMap(text => [...prepareCellText(text.text, { display: 'formatted', maxWidth: columnWidth - 6 }).lines])
       const taskOwner = { id: task.id, kind: 'node' as const, parent: { id: column.id, kind: 'band' as const } }

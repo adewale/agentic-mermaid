@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 import fc from 'fast-check'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
@@ -6,6 +7,8 @@ import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
 import { GitGraphParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, serializeGitGraph, serializeMindmap, verifyNoExternalRefs } from '../index.ts'
+import * as rootExports from '../index.ts'
+import { mindmapCloud, mindmapCloudOutline } from '../mindmap/geometry.ts'
 import { layoutMindmap } from '../mindmap/layout.ts'
 import { lowerMindmapScene } from '../mindmap/renderer.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
@@ -208,6 +211,8 @@ describe('Mindmap full-family citizenship', () => {
     const ascii = renderMermaidASCII(source)
     expect(ascii.split('─ X\n')).toHaveLength(3)
     expect(ascii).toContain('[Second]')
+    // The never-thrown duplicate-identity error class was removed in 0.6.0.
+    expect('MindmapDuplicateIdError' in rootExports).toBe(false)
   })
 
   test('rejects empty icon decorations instead of dropping them on round-trip', () => {
@@ -242,13 +247,246 @@ describe('Mindmap full-family citizenship', () => {
       const connector = connectors[index]!
       expect({ index, kind: connector.kind, geometry: connector.kind === 'connector' ? connector.route.geometry.kind : null }).toEqual({ index, kind: 'connector', geometry: 'path' })
       if (connector.kind !== 'connector' || connector.route.geometry.kind !== 'path') return
-      const [start, control1, control2, end] = edge.points
+      const [start, control1, , join, end] = edge.points
       expect(connector.route.geometry.points).not.toEqual(edge.points)
-      expect(connector.route.geometry.points[0]).toEqual(start)
-      expect(connector.route.geometry.points.at(-1)).toEqual(end)
+      // The drawn route holds its ends as the SVG writes them.
+      const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
+      expect(connector.route.geometry.points[0]).toEqual(written(start!))
+      expect(connector.route.geometry.points.at(-1)).toEqual(written(end!))
       expect(connector.route.startTangent).toEqual(connectorUnitTangent(start!, control1!))
-      expect(connector.route.endTangent).toEqual(connectorUnitTangent(control2!, end!))
+      expect(connector.route.endTangent).toEqual(connectorUnitTangent(join!, end!))
     })
+  })
+
+  // Read from the rendered SVG: a node's ink region is the union of its shape
+  // pieces, each grown by half its stroke; its label's glyph band is each
+  // line its fitted width, from 0.8em above its baseline to 0.25em below.
+  type P = { x: number; y: number }
+  type Box = { x0: number; y0: number; x1: number; y1: number }
+  const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+  const ring = (n: number, at: (t: number) => P) => Array.from({ length: n }, (_, k) => at((2 * Math.PI * k) / n))
+  const readMindmapInk = (svg: string) => {
+    // Each piece: a point-inside test for its grown region and samples of that region's edge.
+    const piece = (tag: string) => {
+      const grow = tag.includes('stroke-width') && !/stroke="none"/.test(tag) && / stroke="/.test(tag) ? num(tag, 'stroke-width') / 2 : 0
+      if (tag.startsWith('<circle') || tag.startsWith('<ellipse')) {
+        const cx = num(tag, 'cx'), cy = num(tag, 'cy'), rx = tag.startsWith('<circle') ? num(tag, 'r') : num(tag, 'rx'), ry = tag.startsWith('<circle') ? rx : num(tag, 'ry')
+        const edge = ring(720, t => {
+          const nx = Math.cos(t) / rx, ny = Math.sin(t) / ry, n = Math.hypot(nx, ny)
+          return { x: cx + rx * Math.cos(t) + (grow * nx) / n, y: cy + ry * Math.sin(t) + (grow * ny) / n }
+        })
+        return { edge, inside: (p: P, shrink = 0) => ((p.x - cx) / (rx + grow - shrink)) ** 2 + ((p.y - cy) / (ry + grow - shrink)) ** 2 <= 1 }
+      }
+      const corners = tag.startsWith('<rect')
+        ? [[num(tag, 'x'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y')], [num(tag, 'x') + num(tag, 'width'), num(tag, 'y') + num(tag, 'height')], [num(tag, 'x'), num(tag, 'y') + num(tag, 'height')]].map(([x, y]) => ({ x: x!, y: y! }))
+        : tag.startsWith('<path') ? cubicOutline(tag.match(/ d="([^"]+)"/)![1]!)
+        : tag.match(/points="([^"]+)"/)![1]!.trim().split(/\s+/).map(pair => ({ x: Number(pair.split(',')[0]), y: Number(pair.split(',')[1]) }))
+      // A rect's rounded corners are cut back by its radius, to their arcs.
+      const radius = tag.startsWith('<rect') ? num(tag, 'rx') || 0 : 0
+      const centreLine = corners.flatMap((a, i) => {
+        const b = corners[(i + 1) % corners.length]!, length = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / length, uy = (b.y - a.y) / length
+        const straight = Array.from({ length: Math.ceil(length - 2 * radius) * 4 + 1 }, (_, k) => ({ x: a.x + ux * (radius + k / 4), y: a.y + uy * (radius + k / 4) }))
+        const c = { x: b.x - ux * radius - uy * radius, y: b.y - uy * radius + ux * radius }
+        const start = Math.atan2(-ux, uy)
+        return [...straight, ...(radius ? Array.from({ length: 90 }, (_, k) => ({ x: c.x + radius * Math.cos(start + (k / 90) * (Math.PI / 2)), y: c.y + radius * Math.sin(start + (k / 90) * (Math.PI / 2)) })) : [])]
+      })
+      const inPolygon = (p: P) => {
+        let odd = false
+        for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) if ((corners[i]!.y > p.y) !== (corners[j]!.y > p.y) && p.x < ((corners[j]!.x - corners[i]!.x) * (p.y - corners[i]!.y)) / (corners[j]!.y - corners[i]!.y) + corners[i]!.x) odd = !odd
+        return odd
+      }
+      const nearLine = (p: P, reach: number) => centreLine.some(q => Math.hypot(p.x - q.x, p.y - q.y) <= reach)
+      const inside = (p: P, shrink = 0) => (inPolygon(p) && (radius === 0 || !cutCorner(p))) || nearLine(p, grow - shrink)
+      const cutCorner = (p: P) => corners.some((corner, i) => {
+        const prev = corners[(i + corners.length - 1) % corners.length]!, next = corners[(i + 1) % corners.length]!
+        const toward = (q: P) => ({ x: (q.x - corner.x) / Math.hypot(q.x - corner.x, q.y - corner.y), y: (q.y - corner.y) / Math.hypot(q.x - corner.x, q.y - corner.y) })
+        const u = toward(prev), v = toward(next), du = (p.x - corner.x) * u.x + (p.y - corner.y) * u.y, dv = (p.x - corner.x) * v.x + (p.y - corner.y) * v.y
+        return du < radius && dv < radius && Math.hypot(du - radius, dv - radius) > radius
+      })
+      // Grown outward: each centre-line sample pushed `grow` away from the inside.
+      const edge = grow === 0 ? centreLine : centreLine.flatMap(q => ring(8, t => ({ x: q.x + grow * Math.cos(t), y: q.y + grow * Math.sin(t) }))).filter(p => !inPolygon(p) || (radius > 0 && cutCorner(p)))
+      return { edge, inside }
+    }
+    // A closed `M…C…Z` path, sampled 16 times per curve into a polygon.
+    const cubicOutline = (d: string): P[] => {
+      const v = d.match(/-?[\d.]+/g)!.map(Number), out: P[] = [{ x: v[0]!, y: v[1]! }]
+      for (let i = 2; i + 5 < v.length; i += 6) {
+        const p0 = out.at(-1)!, [x1, y1, x2, y2, x3, y3] = v.slice(i, i + 6) as [number, number, number, number, number, number]
+        for (let k = 1; k <= 16; k++) {
+          const t = k / 16, u = 1 - t
+          out.push({ x: u * u * u * p0.x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, y: u * u * u * p0.y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 })
+        }
+      }
+      // The polygon closes itself: drop the end point that repeats the start.
+      return out.filter((p, i) => i === 0 || Math.hypot(p.x - out[0]!.x, p.y - out[0]!.y) > 1e-3)
+    }
+    const nodes = new Map<string, { inside: (p: P) => boolean; edge: P[]; labelBands: Box[] }>()
+    // Each node's markup runs to the next node (an icon nests its own group).
+    for (const [, id, body] of svg.matchAll(/<g class="mindmap-node[^"]*" data-id="([^"]+)"[^>]*>([\s\S]*?)(?=<g class="mindmap-node|<\/svg>)/g)) {
+      const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+      const pieces = tags.slice(0, tags.findIndex(tag => !/^<(?:circle|ellipse|rect|polygon|path)\b/.test(tag))).map(piece)
+      const inside = (p: P) => pieces.some(item => item.inside(p))
+      // The outline: piece edges not inside another piece.
+      const edge = pieces.flatMap((item, i) => item.edge.filter(p => !pieces.some((other, j) => j !== i && other.inside(p, 0.3))))
+      const text = tags.find(tag => tag.startsWith('<text'))!, size = num(text, 'font-size'), x = num(text, 'x')
+      let baseline = num(text, 'y') + (num(text, 'dy') || 0)
+      const lines = tags.filter(tag => tag.startsWith('<tspan')).map(tag => ({ width: num(tag, 'textLength'), dy: num(tag, 'dy') }))
+      const labelBands = (lines.length ? lines : [{ width: num(text, 'textLength'), dy: 0 }]).map(line => {
+        baseline += line.dy || 0
+        return { x0: x - line.width / 2, x1: x + line.width / 2, y0: baseline - 0.8 * size, y1: baseline + 0.25 * size }
+      })
+      nodes.set(id!, { inside, edge, labelBands })
+    }
+    const branches = [...svg.matchAll(/<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"/g)].map(([, d, from, to]) => ({ d: d!, from: from!, to: to! }))
+    return { nodes, branches, cubicOutline }
+  }
+  const bandSamples = (b: Box): P[] => [...Array.from({ length: 41 }, (_, k) => [{ x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y0 }, { x: b.x0 + ((b.x1 - b.x0) * k) / 40, y: b.y1 }]).flat(), ...Array.from({ length: 9 }, (_, k) => [{ x: b.x0, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }, { x: b.x1, y: b.y0 + ((b.y1 - b.y0) * k) / 8 }]).flat()]
+
+  // Read from the rendered SVG: a node's outline is the union of its shape
+  // pieces, each grown by half its stroke (the outer edge of its ink). A
+  // `)cloud(` was one ellipse, so the author's cloud read as an ellipse; a
+  // long `))bang((` label ran past the burst's inner points. Every label keeps
+  // 1.5px of outline ink plus a 2px gap inside its outline, and every branch
+  // ends in the outline's ink. Outlines are node cards, so the paint proof
+  // must show each curved branch apart from the nodes it passes.
+  const SHAPES = { default: (t: string) => t, rect: (t: string) => `[${t}]`, rounded: (t: string) => `(${t})`, circle: (t: string) => `((${t}))`, cloud: (t: string) => `)${t}(`, bang: (t: string) => `))${t}((`, hexagon: (t: string) => `{{${t}}}` }
+  test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
+    const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
+    const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
+    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+    expect(receipt.layoutCertification?.status).toBe('passed')
+    const { nodes, branches, cubicOutline } = readMindmapInk(svg)
+    const findings: string[] = []
+    for (const [id, node] of nodes) {
+      if (id === 'root') continue
+      const samples = node.labelBands.flatMap(bandSamples)
+      const outside = samples.filter(p => !node.inside(p)).length
+      const gap = Math.min(...samples.map(p => Math.min(...node.edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))))
+      if (outside || gap < 3.5) findings.push(`${id}: label ${outside ? `${outside} samples outside its outline` : `${gap.toFixed(2)}px from its outline`}`)
+    }
+    for (const { d, from, to } of branches) {
+      const values = d.match(/-?[\d.]+/g)!.map(Number)
+      for (const [id, p] of [[from, { x: values[0]!, y: values[1]! }], [to, { x: values.at(-2)!, y: values.at(-1)! }]] as const) {
+        const node = nodes.get(id)!, depth = Math.min(...node.edge.map(q => Math.hypot(p.x - q.x, p.y - q.y)))
+        // In the outline's ink: inside its outer edge and within its 1.5px stroke.
+        if (!node.inside(p) || depth > 1.75) findings.push(`${from}->${to}: ends ${node.inside(p) ? `${depth.toFixed(2)}px inside` : 'outside'} ${id}'s outline`)
+      }
+    }
+    if (shape === 'cloud') {
+      // A cloud's outline is scalloped: a ring of lobes, each bulging out
+      // between the dips where it meets its neighbours, so it is not convex.
+      for (const [id, node] of nodes) {
+        if (id === 'root') continue
+        const xs = node.edge.map(p => p.x), ys = node.edge.map(p => p.y), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2
+        const angle = (p: P) => Math.atan2(p.y - cy, p.x - cx)
+        // Outline distance from the centre at 360 bearings; count its dips.
+        const reach = Array.from({ length: 360 }, (_, k) => Math.max(0, ...node.edge.filter(p => Math.abs(((angle(p) - (k * Math.PI) / 180 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < Math.PI / 360).map(p => Math.hypot(p.x - cx, p.y - cy) / Math.hypot((Math.max(...xs) - cx) * Math.cos(angle(p)), (Math.max(...ys) - cy) * Math.sin(angle(p))))))
+        const dips = reach.filter((value, k) => value > 0 && value < reach[(k + 359) % 360]! && value <= reach[(k + 1) % 360]! && value < Math.max(...Array.from({ length: 21 }, (_, j) => reach[(k + j + 350) % 360]!)) - 0.02).length
+        if (dips < 8) findings.push(`${id}: cloud outline has ${dips} dips, not a scalloped ring`)
+      }
+      // Boxes whose lobe count rounds down, so lobes spread wider and the
+      // core reaches past a cusp: the label room counts every lobe and the
+      // core (mindmapOutlineHolds), so every point of their edges lies inside
+      // the outline drawn for the same box.
+      for (const [width, height] of [[293, 120], [73, 30]] as const) {
+        const cloud = mindmapCloud({ x: 0, y: 0, width, height }), { start, curves } = mindmapCloudOutline(cloud)
+        const xy = (p: P) => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`
+        const outline = cubicOutline(`M${xy(start)}${curves.map(c => `C${c.map(xy).join(' ')}`).join('')}`)
+        const inOutline = (p: P) => {
+          let odd = false
+          for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) if ((outline[i]!.y > p.y) !== (outline[j]!.y > p.y) && p.x < ((outline[j]!.x - outline[i]!.x) * (p.y - outline[i]!.y)) / (outline[j]!.y - outline[i]!.y) + outline[i]!.x) odd = !odd
+          // The 16 samples per curve cut inside its arc by under 0.05px.
+          return odd || outline.some((a, i) => {
+            const b = outline[(i + 1) % outline.length]!, dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+            return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) <= 0.05
+          })
+        }
+        const edges = [...cloud.lobes.map(lobe => ({ cx: lobe.cx, cy: lobe.cy, rx: lobe.r, ry: lobe.r })), cloud.core]
+        const escaped = edges.flatMap(e => ring(360, t => ({ x: e.cx + e.rx * Math.cos(t), y: e.cy + e.ry * Math.sin(t) }))).filter(p => !inOutline(p))
+        if (escaped.length) findings.push(`${width}x${height} cloud: ${escaped.length} edge points of its lobes and core outside its outline`)
+      }
+    }
+    expect(findings).toEqual([])
+  })
+
+  // Reduced from a seeded random mindmap: the branch n4->n12 bulges past the
+  // empty corner of circle n10's box, 9.6px from its outline, so its ink stays
+  // well clear. A proof against the box alone left it unverified.
+  test('a branch passing the empty corner of a round node keeps a passed certificate', () => {
+    const source = ['mindmap', '  root(Go)', '      n4(Plan<br/>Go)', '          n7)Three<br/>short<br/>lines(', '          n8{{A much longer label that wraps onto a second line}}', '          n10((A much longer label that wraps onto a second line))', '          n12))Go(('].join('\n')
+    expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+  })
+
+  // A branch's ink, read from its rendered path and stroke, never meets the
+  // ink of a node it does not join, and no label's glyph band meets another
+  // node's ink, in either layout. Examples, reduced from seeded random maps:
+  // a branch into a burst ran on inside the burst's column, across the
+  // burst's next sibling (2.1px of shared ink), and a circle taller than its
+  // one child overhung the sibling below it, over that sibling's label.
+  test('branches and labels stay clear of every node they do not belong to', () => {
+    const labels = ['A', 'Go', 'Interviews and notes', 'A much longer label that wraps onto a second line', 'Three<br/>short<br/>lines', 'Plan<br/>Launch cloud']
+    const shapes = Object.keys(SHAPES) as Array<keyof typeof SHAPES>
+    const nodeArb = fc.record({ depth: fc.integer({ min: 1, max: 4 }), shape: fc.constantFrom(...shapes), label: fc.constantFrom(...labels), icon: fc.boolean() })
+    const mapArb = fc.record({ tidy: fc.boolean(), root: fc.record({ shape: fc.constantFrom(...shapes), label: fc.constantFrom(...labels) }), nodes: fc.array(nodeArb, { minLength: 1, maxLength: 14 }) })
+    type MapCase = typeof mapArb extends fc.Arbitrary<infer T> ? T : never
+    const node = (shape: keyof typeof SHAPES, label: string) => ({ depth: 1, shape, label, icon: false })
+    const sourceOf = ({ tidy, root, nodes }: MapCase): string => {
+      const text = (id: string, shape: keyof typeof SHAPES, label: string) => shape === 'default' ? label.replaceAll('<br/>', ' ') : `${id}${SHAPES[shape](label)}`
+      const lines = [...(tidy ? ['---', 'config:', '  layout: tidy-tree', '---'] : []), 'mindmap', `  ${text('root', root.shape, root.label)}`]
+      let previous = 0
+      nodes.forEach((item, i) => {
+        const depth = Math.min(item.depth, previous + 1)
+        previous = depth
+        lines.push(`${'  '.repeat(depth + 1)}${text(`n${i}`, item.shape, item.label)}`)
+        if (item.icon) lines.push(`${'  '.repeat(depth + 2)}::icon(fa fa-book)`)
+      })
+      return lines.join('\n')
+    }
+    // A branch path's centre line: `M`, one cubic `C`, then straight `L` runs.
+    const centreLine = (d: string): P[] => {
+      const v = d.match(/-?[\d.]+/g)!.map(Number), out: P[] = [{ x: v[0]!, y: v[1]! }]
+      for (let k = 1; k <= 200; k++) {
+        const t = k / 200, u = 1 - t
+        out.push({ x: u ** 3 * v[0]! + 3 * u * u * t * v[2]! + 3 * u * t * t * v[4]! + t ** 3 * v[6]!, y: u ** 3 * v[1]! + 3 * u * u * t * v[3]! + 3 * u * t * t * v[5]! + t ** 3 * v[7]! })
+      }
+      for (let i = 8; i + 1 < v.length; i += 2) {
+        const a = out.at(-1)!
+        for (let k = 1; k <= 20; k++) out.push({ x: a.x + ((v[i]! - a.x) * k) / 20, y: a.y + ((v[i + 1]! - a.y) * k) / 20 })
+      }
+      return out
+    }
+    fc.assert(
+      fc.property(mapArb, map => {
+        const source = sourceOf(map)
+        const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+        const { nodes } = readMindmapInk(svg)
+        const extent = new Map([...nodes].map(([id, n]) => [id, { x0: Math.min(...n.edge.map(p => p.x)), x1: Math.max(...n.edge.map(p => p.x)), y0: Math.min(...n.edge.map(p => p.y)), y1: Math.max(...n.edge.map(p => p.y)) }]))
+        const near = (id: string, p: P, reach: number) => { const e = extent.get(id)!; return p.x >= e.x0 - reach && p.x <= e.x1 + reach && p.y >= e.y0 - reach && p.y <= e.y1 + reach }
+        const findings: string[] = []
+        for (const [, tag, d, from, to] of svg.matchAll(/(<path class="mindmap-edge"[^>]* d="([^"]+)"[^>]* data-from="([^"]+)" data-to="([^"]+)"[^>]*>)/g)) {
+          const half = num(tag!, 'stroke-width') / 2
+          const line = centreLine(d!)
+          for (const [id, other] of nodes) {
+            if (id === from || id === to) continue
+            const met = line.filter(p => near(id, p, half)).find(p => other.inside(p) || other.edge.some(q => Math.hypot(p.x - q.x, p.y - q.y) < half))
+            if (met) findings.push(`${from}->${to} meets ${id} at ${met.x.toFixed(1)},${met.y.toFixed(1)}`)
+          }
+        }
+        for (const [id, labelled] of nodes) {
+          const samples = labelled.labelBands.flatMap(bandSamples)
+          for (const [otherId, other] of nodes) if (otherId !== id && samples.some(p => near(otherId, p, 0) && other.inside(p))) findings.push(`${id}'s label meets ${otherId}`)
+        }
+        expect({ source, findings, certificate: receipt.layoutCertification?.status }).toEqual({ source, findings: [], certificate: 'passed' })
+      }),
+      fcParameters({
+        numRuns: 100,
+        seed: 1504,
+        examples: [
+          [{ tidy: false, root: { shape: 'default', label: 'A' }, nodes: [node('default', 'A'), node('default', 'Go'), { ...node('bang', 'Interviews and notes'), depth: 2 }, ...['A', 'Go', 'A', 'Go'].map(label => ({ ...node('default', label), depth: 2 }))] }],
+          [{ tidy: false, root: { shape: 'default', label: 'A' }, nodes: [node('default', 'A'), { ...node('circle', 'A much longer label that wraps onto a second line'), depth: 2 }, { ...node('default', 'Go'), depth: 3 }, { ...node('default', 'Go'), depth: 2 }] }],
+        ],
+      }),
+    )
   })
 
   test('supports typed tree edits with cycle and duplicate guards', () => {
@@ -579,6 +817,126 @@ describe('GitGraph full-family citizenship', () => {
     expect(findings).toEqual([])
   })
 
+  // Every badge (branch name, tag, commit label) holds its text with equal
+  // padding on both sides and its glyph band inside, and a commit's badges
+  // stay off its own mark. The LR branch pill ended where its text ended, so
+  // names sat on the right border; a tag's pill was 4px/6px off centre; a
+  // TB/BT commit label's pill began 2px from its commit's centre and covered
+  // the mark's right half. Read from the rendered SVG: each background rect
+  // and the fitted text painted after it, in the frame they share.
+  test.each(['LR', 'TB', 'BT'] as const)('%s badges centre their text and keep clear of their commit mark', direction => {
+    const source = [
+      `gitGraph ${direction}:`,
+      '  commit id:"a" tag:"W"',
+      '  branch x',
+      '  commit id:"機能ブランチの説明" type:HIGHLIGHT tag:"v1.0.0-release-candidate-十"',
+      '  branch feature/very-long-branch-name-x',
+      '  commit',
+      '  branch 機能ブランチ',
+      '  commit tag:"🚀"',
+      '  checkout main',
+      '  merge 機能ブランチ id:"m" tag:"merged"',
+    ].join('\n')
+    const svg = renderMermaidSVG(source)
+    const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+    const findings: string[] = []
+    let badges = 0
+    for (const [, group] of svg.matchAll(/<g class="git-(?:branch|commit)[^>]*>([\s\S]*?)<\/g>/g)) {
+      const tags = [...group!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+      const mark = tags[0]!.startsWith('<circle') ? { x: num(tags[0]!, 'cx'), y: num(tags[0]!, 'cy'), reach: num(tags[0]!, 'r') + num(tags[0]!, 'stroke-width') / 2 } : undefined
+      tags.forEach((rect, index) => {
+        const kind = rect.match(/^<rect class="git-([a-z-]+)-background"/)?.[1]
+        if (!kind) return
+        // Its text is the next text painted (a branch's rail lies between).
+        const at = tags.findIndex((tag, i) => i > index && tag.startsWith('<text')), text = tags[at]!
+        const name = `${kind} ${group!.slice(group!.indexOf(text)).split('</text>')[0]!.replace(/<[^>]+>/g, '')}`
+        expect(text.match(/transform="([^"]+)"/)?.[1], `${name} shares its pill's frame`).toBe(rect.match(/transform="([^"]+)"/)?.[1])
+        badges++
+        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(attr => num(rect, attr))
+        const [tx, ty, dy, size, length] = ['x', 'y', 'dy', 'font-size', 'textLength'].map(attr => num(text, attr))
+        const anchor = text.match(/text-anchor="([^"]+)"/)?.[1]
+        // Text with wide or emoji glyphs is one centred fragment: the text's
+        // anchored edge and the fragment's centre give its extent.
+        const fragment = tags[at + 1]!.startsWith('<tspan') ? { x: num(tags[at + 1]!, 'x'), y: num(tags[at + 1]!, 'y') } : undefined
+        const width = fragment ? (anchor === 'middle' ? 0 : 2 * Math.abs(fragment.x - tx!)) : length!
+        const start = anchor === 'middle' ? (fragment?.x ?? tx!) - width / 2 : anchor === 'end' ? tx! - width : tx!
+        const left = start - x!, right = x! + w! - (start + width)
+        const baseline = fragment ? fragment.y : ty! + dy!
+        if ((anchor !== 'middle' || !fragment) && Math.min(left, right) < 4) findings.push(`${direction} ${name}: padding ${left.toFixed(2)} left, ${right.toFixed(2)} right`)
+        else if (Math.abs(left - right) > 0.5) findings.push(`${direction} ${name}: padding ${left.toFixed(2)} left, ${right.toFixed(2)} right`)
+        if (baseline - 0.75 * size! < y! + 0.5 || baseline + 0.25 * size! > y! + h! - 0.5) findings.push(`${direction} ${name}: glyph band outside its pill`)
+        if (!mark) return
+        // The mark's centre in the pill's own (possibly turned) frame.
+        const [angle, cx, cy] = rect.match(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/)?.slice(1).map(Number) ?? [0, 0, 0]
+        const t = (-angle! * Math.PI) / 180, u = mark.x - cx!, v = mark.y - cy!
+        const px = cx! + u * Math.cos(t) - v * Math.sin(t), py = cy! + u * Math.sin(t) + v * Math.cos(t)
+        const gap = Math.hypot(Math.max(x! - px, 0, px - x! - w!), Math.max(y! - py, 0, py - y! - h!))
+        if (gap < mark.reach + 0.75) findings.push(`${direction} ${name}: pill over its commit mark (${gap.toFixed(2)} from its centre)`)
+      })
+    }
+    expect(badges).toBe(13)
+    expect(findings).toEqual([])
+  })
+
+  // TB/BT commit labels and tags run right of their commit toward the next
+  // lane. The lane gap was sized from branch names alone, so a long message,
+  // id or tag ran across the next lane's rail and commits (a merge's default
+  // "merged branch develop into main" over develop's rail in BT), and a
+  // connector bending beside a commit ran across its tag. Read from the
+  // rendered SVG: every badge (commit label, tag, branch name) stays off other
+  // branches' rails, other commits' marks, every connector and every other
+  // badge.
+  const LONG_TEXT_HISTORIES: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ['default merge message', ['commit id:"init"', 'commit type: HIGHLIGHT id:"hi"', 'branch develop', 'commit type: REVERSE id:"rev"', 'commit', 'checkout main', 'merge develop tag:"v1.0"', 'commit']],
+    ['long ids and tags, three branches', ['commit id:"bootstrap-the-repository-layout"', 'branch feature', 'commit id:"add-the-very-long-feature-flag-plumbing" tag:"feature-preview-2026.12"', 'branch hotfix', 'commit id:"patch"', 'checkout main', 'merge feature id:"release-candidate-for-the-winter-train" tag:"v2.0.0-rc.1-long-tag"', 'merge hotfix']],
+    ['five branches with merges and a cherry-pick', ['commit id:"a"', 'branch b1', 'commit id:"b1-long-commit-message-that-runs"', 'branch b2', 'commit id:"b2" tag:"a-rather-long-tag-name"', 'branch b3', 'commit id:"b3-another-long-commit-message"', 'branch b4', 'commit id:"b4"', 'checkout main', 'cherry-pick id:"b2"', 'merge b3 id:"merge-b3-with-a-long-message"', 'checkout b1', 'merge b4', 'checkout main', 'merge b1 tag:"done"']],
+    ['custom messages', ['commit id:"x" msg:"a commit message written as a full sentence"', 'branch side', 'commit msg:"another message, long enough to cross a lane"', 'checkout main', 'commit msg:"third"', 'merge side']],
+  ]
+  describe.each(['TB', 'BT'] as const)('%s commit text stays off neighbouring lanes', direction => {
+    test.each(LONG_TEXT_HISTORIES)('%s', (_name, history) => {
+      const svg = renderMermaidSVG([`gitGraph ${direction}:`, ...history.map(line => `  ${line}`)].join('\n'))
+      const num = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1])
+      const rails = [...svg.matchAll(/<line class="git-branch-line" data-branch="([^"]+)"[^>]*>/g)].map(([tag, branch]) => ({ branch: branch!, a: [num(tag, 'x1'), num(tag, 'y1')] as const, b: [num(tag, 'x2'), num(tag, 'y2')] as const, reach: num(tag, 'stroke-width') / 2 }))
+      const connectors = [...svg.matchAll(/<polyline class="git-edge[^"]*" points="([^"]+)"[^>]*stroke-width="([\d.]+)"[^>]*data-from="([^"]+)" data-to="([^"]+)"/g)].flatMap(([, points, width, from, to]) => {
+        const p = points!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+        return p.slice(1).map((b, i) => ({ ends: [from!, to!], a: p[i]!, b, reach: Number(width) / 2 }))
+      })
+      interface Badge { owner: string; branch: string; x: number; y: number; w: number; h: number }
+      const badges: Badge[] = [], marks: Array<{ id: string; x: number; y: number; reach: number }> = []
+      for (const [, open, body] of svg.matchAll(/<g class="git-(?:branch|commit)[^"]*"([^>]*)>([\s\S]*?)<\/g>/g)) {
+        const id = open!.match(/data-id="([^"]+)"/)![1]!, branch = open!.match(/data-branch="([^"]+)"/)![1]!
+        const tags = [...body!.matchAll(/<[^>]+>/g)].map(([tag]) => tag)
+        if (id.startsWith('branch:') === false) {
+          const first = tags[0]!, outline = num(first, 'stroke-width') / 2
+          marks.push(first.startsWith('<circle')
+            ? { id, x: num(first, 'cx'), y: num(first, 'cy'), reach: num(first, 'r') + outline }
+            : { id, x: num(first, 'x') + num(first, 'width') / 2, y: num(first, 'y') + num(first, 'height') / 2, reach: Math.hypot(num(first, 'width'), num(first, 'height')) / 2 + outline })
+        }
+        for (const rect of tags.filter(tag => /^<rect class="git-[a-z-]+-background"/.test(tag))) {
+          const outline = num(rect, 'stroke-width') / 2
+          badges.push({ owner: id, branch, x: num(rect, 'x') - outline, y: num(rect, 'y') - outline, w: num(rect, 'width') + 2 * outline, h: num(rect, 'height') + 2 * outline })
+        }
+      }
+      // Distance from a segment to a badge's box.
+      const gap = (a: readonly [number, number], b: readonly [number, number], box: Badge) => {
+        let best = Infinity
+        for (let k = 0; k <= 200; k++) {
+          const px = a[0] + ((b[0] - a[0]) * k) / 200, py = a[1] + ((b[1] - a[1]) * k) / 200
+          best = Math.min(best, Math.hypot(Math.max(box.x - px, 0, px - box.x - box.w), Math.max(box.y - py, 0, py - box.y - box.h)))
+        }
+        return best
+      }
+      const findings = badges.flatMap((badge, i) => [
+        ...rails.filter(rail => rail.branch !== badge.branch && gap(rail.a, rail.b, badge) < rail.reach).map(rail => `${badge.owner} badge over the ${rail.branch} rail`),
+        ...marks.filter(mark => mark.id !== badge.owner && Math.hypot(Math.max(badge.x - mark.x, 0, mark.x - badge.x - badge.w), Math.max(badge.y - mark.y, 0, mark.y - badge.y - badge.h)) < mark.reach).map(mark => `${badge.owner} badge over commit ${mark.id}`),
+        ...connectors.filter(segment => gap(segment.a, segment.b, badge) < segment.reach).map(segment => `${badge.owner} badge over the ${segment.ends.join('->')} connector`),
+        ...badges.slice(i + 1).filter(other => badge.x < other.x + other.w && other.x < badge.x + badge.w && badge.y < other.y + other.h && other.y < badge.y + badge.h).map(other => `${badge.owner} badge over ${other.owner} badge`),
+      ])
+      expect(badges.length).toBeGreaterThan(history.length / 2)
+      expect(findings).toEqual([])
+    })
+  })
+
   // A connector leaving a commit bends 14-36px beside it, where the turned
   // label runs down and away; such a label runs down and back instead when
   // that side is free. In these official examples every turned pill crossed
@@ -621,10 +979,20 @@ describe('GitGraph full-family citizenship', () => {
   // a lower lane (#11), and of the previous commit's turned label (#27). The
   // second turned-back label of #11, #27 and #28 was kept on its connector's
   // side while proof used axis-aligned boxes, which overlapped a neighbour.
+  // The opaque tab is also what keeps an earlier branch or cherry-pick line
+  // out from under a label (#9's dotted line under MERGE).
   test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
     const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
     const rendered = renderMermaidSVGWithReceipt(source)
     expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
+  })
+
+  // An authored see-through label background is flattened over the diagram
+  // background, so the tab still hides the cherry-pick line under MERGE.
+  test.each(['rgba(255,255,255,0.3)', 'transparent'])('a commit label background of %s still covers the lines under its label', fill => {
+    const source = officialDiagrams().find(d => d.id === 'official/gitgraph:gitgraph.md#9')!.source
+    const rendered = renderMermaidSVGWithReceipt(`%%{init: {'themeVariables': {'commitLabelBackground': '${fill}'}}}%%\n${source}`)
     expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 
@@ -960,7 +1328,9 @@ describe('GitGraph full-family citizenship', () => {
         expect(found, String(far)).toContainEqual(['edgeThroughNode', 'a->b', 'mid'])
         expect(found, String(far)).toContainEqual(['collinearEdges', 'a->b', 'c->d'])
       }
-      expect(() => renderMermaidSVG('gitGraph\ncommit', { mermaidConfig: { themeVariables: { commitLabelFontSize: 1e20 } } } as never)).toThrow('No certified layout')
+      // The render is refused, by layout certification or, once the label's
+      // tab holds its whole text box on the canvas, by the Scene size limit.
+      expect(() => renderMermaidSVG('gitGraph\ncommit', { mermaidConfig: { themeVariables: { commitLabelFontSize: 1e20 } } } as never)).toThrow(/No certified layout|must not exceed 1000000 user units/)
     })
 
     // Routing and certification check each connector against nearby commits

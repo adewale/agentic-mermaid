@@ -12,7 +12,7 @@ import {
   gridCoordDirection,
 } from './types.ts'
 import { getPath, mergePath } from './pathfinder.ts'
-import { getEffectiveDirection, getNodeSubgraph } from './grid.ts'
+import { getEffectiveDirection, getNodeSubgraph } from './subgraph-membership.ts'
 import { visualWidth } from './width.ts'
 
 // ============================================================================

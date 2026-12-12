@@ -71,6 +71,9 @@ export interface AsciiNode {
   displayLabel: string
   /** Node shape from the parser (e.g. "rectangle", "diamond", "circle"). */
   shape: AsciiNodeShape
+  /** Canonical v11 shape name from the typed model (MermaidNode.semanticShape),
+   * which selects the node's terminal cue (shapes/corners.ts). */
+  semanticShape?: string
   borders?: string
   index: number
   gridCoord: GridCoord | null
@@ -131,7 +134,7 @@ export interface AsciiEdge {
   startMarker?: EdgeMarker
   /** Marker shape at end when hasArrowEnd=true. Defaults to 'arrow' if undefined. */
   endMarker?: EdgeMarker
-  /** Incompatible heads sharing a face need distinct native cell slots. */
+  /** Incompatible heads sharing a face need distinct cell slots. */
   startPort?: { index: number; count: number }
   endPort?: { index: number; count: number }
   /** Bundle this edge belongs to (if any). Set during bundling analysis. */
@@ -195,7 +198,7 @@ export interface AsciiSubgraph {
 
 /** Configuration for ASCII rendering. */
 export interface AsciiConfig {
-  /** Sanitized frontmatter title; family-native inline titles take precedence. */
+  /** Sanitized frontmatter title; family-grammar inline titles take precedence. */
   title?: string
   /** Resolved display-cell wrapping budget; never applied to Mermaid source. */
   maxWidth?: number
@@ -212,6 +215,11 @@ export interface AsciiConfig {
   graphDirection: 'LR' | 'TD'
   /** Mirror the completed logical grid on its main axis (RL over LR). */
   reverseDirection?: boolean
+  /** The finished TD canvas is flipped top to bottom (BT). Each node's own
+   * drawing is kept upright by the flip, so layout reads a node's top and
+   * bottom (its authored borders, its bands) at the opposite logical face.
+   * Set from the graph's direction unless a caller lays BT out natively. */
+  flippedVertically?: boolean
 }
 
 /** Full ASCII graph state used during layout and rendering. */

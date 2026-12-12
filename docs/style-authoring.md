@@ -284,7 +284,7 @@ A registered backend also declares
 feature/operation-level `PrimitiveCapabilityClaim`s for every core Scene
 primitive; registration rejects empty, duplicate, or cross-target claims so an
 extension cannot imply support it has not described. Registration then executes
-a frozen document fixture plus one exact witness for each declared first-party
+a frozen document fixture plus one exact witness for each declared built-in
 core Scene primitive/feature/operation claim. It rejects a backend that varies
 identical `drawNode`/`render` calls, emits unsafe or malformed SVG, drops the
 document sentinels, or fails any claim-keyed witness. Namespaced extension claims
@@ -299,7 +299,7 @@ contract explicitly; no built-in compatibility default is borrowed by
 ```ts
 registerBackend(backend, {
   version: '1.0.0',
-  compatibility: { core: '^0.5.0', scene: '^2.0.0' },
+  compatibility: { core: '^0.6.0', scene: '^2.0.0' },
   provenance: { owner: 'acme-diagrams', source: 'application-startup' },
 })
 ```

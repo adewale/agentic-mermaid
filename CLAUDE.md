@@ -8,8 +8,10 @@ Guidance for AI agents working in this repository.
 that renders Mermaid diagrams to SVG/PNG/ASCII/Unicode with a typed, agent-native
 editing surface. Source lives in `src/`; the layout pipeline is in
 `src/layout-engine.ts`, the deterministic layout-quality rubric in `src/layout-rubric.ts`.
-Project terms (admission, receipt, custody, witness, certification, segment)
-are defined in `docs/contributing/glossary.md`.
+Project terms (admission, receipt, custody, witness, certification, segment,
+native, narrowed) are defined in `docs/contributing/glossary.md`. A term there
+has one meaning: check it before naming a concept, do not give a listed word a
+second meaning, and add or update its row in the same change.
 
 ## Commands
 
@@ -116,6 +118,10 @@ explicit build ownership or behavioral verification.
   to unrelated findings without authorization.
 - One coherent change per commit, at the owning boundary: all the sites of one
   rule together, not one commit per bug.
+- A change that leaves an old form in place (a renamed concept, a legacy value,
+  a partly migrated model) records it under "Open transitions" in `TODO.md`.
+  The transition is finished when the old form is gone from code and current
+  docs, and only then is its entry removed.
 - Locally run typecheck, lint and the tests that exercise what you changed. The
   full suite runs in CI (3 shards); don't run it locally per
   commit.

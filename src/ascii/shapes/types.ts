@@ -1,8 +1,8 @@
 // ============================================================================
-// Shape renderer types — interface for pluggable ASCII shape renderers
+// Shape metric types — layout size and edge attachment per terminal node shape
 // ============================================================================
 
-import type { Canvas, DrawingCoord, Direction, AsciiNodeShape } from '../types.ts'
+import type { DrawingCoord, Direction, AsciiNodeShape } from '../types.ts'
 
 /**
  * Dimensions calculated for a shape, used by layout and rendering.
@@ -26,7 +26,7 @@ export interface ShapeDimensions {
 }
 
 /**
- * Options passed to shape renderers.
+ * Options passed to shape metrics.
  */
 export interface ShapeRenderOptions {
   /** Use ASCII chars (+,-,|) vs Unicode box-drawing (┌,─,│) */
@@ -36,8 +36,9 @@ export interface ShapeRenderOptions {
 }
 
 /**
- * Interface for pluggable shape renderers.
- * Each shape type implements this interface.
+ * Layout metrics for one terminal node shape. Painting is not here: the
+ * flowchart painter (draw.ts) draws every node in its grid-allocated box with
+ * the shape's cue from corners.ts, so a shape's appearance has one owner.
  */
 export interface ShapeRenderer {
   /**
@@ -45,16 +46,6 @@ export interface ShapeRenderer {
    * Used during layout to determine node size.
    */
   getDimensions(label: string, options: ShapeRenderOptions): ShapeDimensions
-
-  /**
-   * Render the shape to a canvas.
-   * Returns a standalone canvas containing just the shape.
-   */
-  render(
-    label: string,
-    dimensions: ShapeDimensions,
-    options: ShapeRenderOptions
-  ): Canvas
 
   /**
    * Get the edge attachment point for a given direction.
@@ -68,6 +59,6 @@ export interface ShapeRenderer {
 }
 
 /**
- * Registry of shape renderers keyed by shape type.
+ * Registry of shape metrics keyed by shape type.
  */
 export type ShapeRegistry = Map<AsciiNodeShape, ShapeRenderer>

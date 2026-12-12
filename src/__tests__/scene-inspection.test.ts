@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
-import { inspectScenePrimitives, inspectScenePaintGeometry, inspectNativePaintGeometry, createOwnedNativePaintRecorder, nativePaintAncestors, scenePrimitiveMatrix } from '../scene/inspection.ts'
-import { drawNative } from '../scene/native-drawing.ts'
+import { inspectScenePrimitives, inspectScenePaintGeometry, inspectDirectPaintGeometry, createOwnedDirectPaintRecorder, directPaintAncestors, scenePrimitiveMatrix } from '../scene/inspection.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 import { nodePaintBounds } from '../scene/bounds.ts'
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
@@ -9,22 +9,23 @@ import { validateSceneDoc } from '../scene/scene-validation.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { SceneDoc, SceneNode } from '../scene/ir.ts'
 import { sceneDocument } from '../shared/scene-document.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const scene = (parts: SceneNode[]): SceneDoc => ({ family: 'flowchart', transparent: false, width: 200, height: 100, colors: { bg: '#fff', fg: '#111' }, parts })
 
-test.each(['ordinary', 'overridden-map'])('native occurrence snapshots %s caller ancestry and matrices cannot poison another primitive', variant => {
+test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller ancestry and matrices cannot poison another primitive', variant => {
   const parent = { id: 'parent', role: 'group' as const }
   const parents = [parent]
   if (variant === 'overridden-map') Object.defineProperty(parents, 'map', { value: () => parents })
-  const ancestors = nativePaintAncestors(parents, { id: 'child', role: 'group' })
+  const ancestors = directPaintAncestors(parents, { id: 'child', role: 'group' })
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 1, y: 2, width: 3, height: 4 }, paint: { fill: '#111' } })
-  const inspect = () => inspectNativePaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent }, { node }])
+  const inspect = () => inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent }, { node }])
   const first = inspect()
-  const recorder = createOwnedNativePaintRecorder({ family: 'flowchart', width: 20, height: 20 })
+  const recorder = createOwnedDirectPaintRecorder({ family: 'flowchart', width: 20, height: 20 })
   const forged = Object.freeze([Object.freeze({ ...parent })])
   expect(() => recorder.leaf(node, 'forged', undefined, forged)).toThrow(/owned snapshots/)
   recorder.leaf(node, 'native.0', undefined, ancestors, false, 1, parent)
-  recorder.leaf(node, 'native.1', undefined, nativePaintAncestors(undefined, parent), false, 1, parent)
+  recorder.leaf(node, 'native.1', undefined, directPaintAncestors(undefined, parent), false, 1, parent)
   recorder.leaf(node, 'native.2')
   expect(recorder.finish()).toEqual(first)
   parent.id = 'changed'
@@ -41,7 +42,7 @@ test.each(['ordinary', 'overridden-map'])('native occurrence snapshots %s caller
   expect(scenePrimitiveMatrix(inspect().primitives[0]!)).toEqual([1, 0, 0, 1, 0, 0])
 })
 
-test('native reused fragments retain occurrence ownership and bottom-up affine paint geometry', () => {
+test('direct reused fragments retain occurrence ownership and bottom-up affine paint geometry', () => {
   const colors = { bg: '#fff', fg: '#111', embedFontImport: false }
   const context = { positioned: { width: 200000, height: 2000 }, colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -63,8 +64,8 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
       outer, sibling, factory.documentClose(),
     ] }
   }
-  // Directly exercise the native path even when the suite requests full Scene assertions.
-  const drawing = drawNative(producer, context, 'flowchart')
+  // Directly exercise the direct-drawing path even when the suite requests full Scene assertions.
+  const drawing = drawDirect(producer, context, 'flowchart')
   const [surface, label, repeatedSurface, repeatedLabel] = drawing.paint.primitives.filter(value => value.kind !== 'document')
   expect([surface!.key, label!.key, repeatedSurface!.key, repeatedLabel!.key]).toEqual(['scene.1.0.0.0', 'scene.1.0.0.1', 'scene.2.0', 'scene.2.1'])
   expect([surface!.owner.id, label!.owner.id, repeatedSurface!.owner.id, repeatedLabel!.owner.id]).toEqual(['sibling', 'inner', 'sibling', 'sibling'])
@@ -74,18 +75,18 @@ test('native reused fragments retain occurrence ownership and bottom-up affine p
   expect(repeatedSurface!.groupOpacity).toBe(0.5)
   expect(repeatedSurface!.visibility).toBeUndefined()
   expect(scenePrimitiveMatrix(surface!)).toEqual([-0.572, 0.474, 0.44600000000000006, 0.7230000000000001, 99987.296, 84.793])
-  expect(surface!.bounds).toEqual({ x0: 99981.0478, y0: 89.9971, x1: 99991.2636, y1: 101.25460000000001 })
+  expect(surface!.bounds).toEqual(rectangleFromEdges(99981.0478, 89.9971, 99991.2636, 101.25460000000001))
   expect(drawing.paint.coverage).toEqual({ measured: 4, unmeasured: 0, nonPainting: 2, preparedText: 0, fallbackText: 2 })
 })
 
-test('native composition rejects conflicting artwork enclosures even on unused groups', () => {
+test('direct composition rejects conflicting artwork enclosures even on unused groups', () => {
   const colors = { bg: '#fff', fg: '#111' }
   const producer: DrawingProducer = factory => {
     const artwork = factory.shape({ id: 'artwork', role: 'node', identity: false, owner: { id: 'A', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 20, height: 20 }, paint: { fill: '#111' } })
     for (const id of ['A', 'B']) factory.group({ id, role: 'node', open: '<g>', close: '</g>', children: [{ node: artwork, indent: 0 }] })
     return { family: 'flowchart', width: 100, height: 100, colors, transparent: false, parts: [] }
   }
-  expect(() => drawNative(producer, { positioned: { width: 100, height: 100 }, colors, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('conflicting semantic enclosures')
+  expect(() => drawDirect(producer, { positioned: { width: 100, height: 100 }, colors, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('conflicting semantic enclosures')
 })
 
 test('owned surface artwork suppresses only its enclosing semantic identity, never a primary or unrelated subject', () => {
@@ -115,7 +116,7 @@ test('inspection preserves semantic subjects, paint order and exact layout text 
   expect(inspection.coverage).toEqual({ measured: 1, unmeasured: 0, nonPainting: 0, preparedText: 1, fallbackText: 0 })
   const primitive = inspection.primitives[0]!
   expect(primitive.owner).toEqual({ id: 'authored:A', role: 'node' })
-  expect(primitive.bounds!.x0).toBe(70)
+  expect(primitive.bounds!.x).toBe(70)
   expect(primitive.text).toMatchObject({ source: 'Hello', displayed: 'Hello', measurement: 'prepared' })
   expect(label.owner).toBeUndefined()
   expect(sceneFidelityProblems(scene([group]))).toEqual([])
@@ -165,11 +166,11 @@ test('text bounds follow the dominant baseline the writer draws', () => {
     id: 't', role: 'label', text: 'Label', block, x: 10, y: 100, fontSize: 16, anchor: 'start', paint: { fill: '#111' }, baselineShift: 0,
     ...(dominantBaseline ? { dominantBaseline } : {}),
   }))!
-  expect(at('hanging').y0).toBeCloseTo(100)
+  expect(at('hanging').y).toBeCloseTo(100)
   const middle = at('middle')
-  expect((middle.y0 + middle.y1) / 2).toBeCloseTo(100)
+  expect((middle.y + middle.bottom) / 2).toBeCloseTo(100)
   const alphabetic = at()
-  expect((alphabetic.y0 + alphabetic.y1) / 2).toBeCloseTo(100 - 16 * 0.35)
+  expect((alphabetic.y + alphabetic.bottom) / 2).toBeCloseTo(100 - 16 * 0.35)
 })
 
 test('a compound shape is bounded by its widest piece stroke', () => {
@@ -178,7 +179,7 @@ test('a compound shape is bounded by its widest piece stroke', () => {
     geometry: { kind: 'compound', children: [{ kind: 'rect', x: 10, y: 10, width: 10, height: 10 }, { kind: 'circle', cx: 15, cy: 15, r: 2 }] },
     childPaints: [{ stroke: '#000', strokeWidth: '20' }, { fill: '#000' }],
   })
-  expect(nodePaintBounds(node)!.x0).toBeLessThanOrEqual(0)
+  expect(nodePaintBounds(node)!.x).toBeLessThanOrEqual(0)
 })
 
 test('overflowing current and conditional strokes remain unmeasured', () => {
@@ -196,14 +197,14 @@ test('inline connector labels expose their actual retained text, owner, order an
   const edge = marks.connector({ id: 'relationship', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 5, x2: 95, y2: 5 }, paint: { stroke: '#111' }, labels: [{ id: 'inline-label', text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
   const primitive = inspectScenePrimitives(scene([edge])).primitives[1]!
   expect(primitive).toMatchObject({ id: 'inline-label', kind: 'text', owner: { id: 'relationship', role: 'edge' }, order: 1, coverage: 'measured', text: { source: 'Read', measurement: 'prepared' } })
-  expect(primitive.bounds?.x0).toBe(20)
-  expect(primitive.bounds?.x1).toBe(20 + block.width)
+  expect(primitive.bounds?.x).toBe(20)
+  expect(primitive.bounds?.right).toBe(20 + block.width)
 })
 
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s strokes cannot enlarge visible paint', stroke => {
   const node = marks.shape({ id: 'filled', role: 'node', geometry: { kind: 'rect', x: 0, y: 0, width: 10, height: 20 }, paint: { fill: '#fff', stroke, strokeWidth: '1000' } })
-  expect(nodePaintBounds(node)).toEqual({ x0: 0, y0: 0, x1: 10, y1: 20 })
+  expect(nodePaintBounds(node)).toEqual(rectangleFromEdges(0, 0, 10, 20))
 })
 
 
@@ -232,7 +233,7 @@ test('mandatory paint geometry omits retained text read-back while explicit insp
   expect(geometry).toMatchObject({ id: 'label:A', owner: { id: 'A', role: 'node' }, coverage: 'measured', text: { measurement: 'prepared' } })
   expect(geometry.text).not.toHaveProperty('source')
   expect(geometry.text).not.toHaveProperty('displayed')
-  expect(geometry.bounds!.x1).toBeGreaterThan(geometry.bounds!.x0)
+  expect(geometry.bounds!.right).toBeGreaterThan(geometry.bounds!.x)
   const inspection = inspectScenePrimitives(doc).primitives[0]!
   expect(inspection.text).toMatchObject({ source: text, displayed: text, measurement: 'prepared' })
   expect(inspection.ancestors).toEqual([{ id: 'A', role: 'node' }])

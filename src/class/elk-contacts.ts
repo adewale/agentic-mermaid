@@ -2,7 +2,7 @@ import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { writtenCoordinateGapLessThan } from '../layout/measured-route-safety.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } from './marker-admission.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { addClassSvgNumbers, classCarrierBoundsMayMeetMarker, classCarrierSupportBounds, classRelationshipPaintBoxes, compareClassSvgSum } from './owned-surfaces.ts'
 import type { PositionedClassDiagram, PositionedClassNode, PositionedClassRelationship } from './types.ts'
 

@@ -124,7 +124,7 @@ function containsTextAnchors(shape: FilledShape, child: SceneNode): boolean {
   if (!bounds) return false
   const texts = descendantText([child])
   return texts.length > 0 && texts.every(text =>
-    text.x >= bounds.x0 && text.x <= bounds.x1 && text.y >= bounds.y0 && text.y <= bounds.y1)
+    text.x >= bounds.x && text.x <= bounds.right && text.y >= bounds.y && text.y <= bounds.bottom)
 }
 
 /** Select the visible semantic surface from shapes painted before this child.
@@ -254,7 +254,7 @@ function accentAreaConstraint(
     if (!fill || fill === 'none' || fill === 'transparent') return
     const bounds = geometryBounds(node.geometry)
     if (!bounds) return
-    const area = Math.max(0, bounds.x1 - bounds.x0) * Math.max(0, bounds.y1 - bounds.y0)
+    const area = Math.max(0, bounds.right - bounds.x) * Math.max(0, bounds.bottom - bounds.y)
     total += area
     if (sameConcretePaint(fill, accent)) accented += area
   })

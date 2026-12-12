@@ -1,8 +1,11 @@
 export { BLOCK_OP_SCHEMAS, BLOCK_OP_KINDS } from '../block/ops.ts'
-import { appendNativeAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { parseBlockDiagram } from '../block/parser.ts'
+import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
+import type { Redeclared } from '../block/db.ts'
+import { tokenize } from '../block/lexer.ts'
+import { T } from '../block/tokens.ts'
 import type { Block, BlockBody, BlockInput, BlockMutationOp } from '../block/types.ts'
 import type { Accessibility, LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
@@ -94,7 +97,7 @@ const BLOCK_EDGE_MARKERS: readonly string[] = ['arrow_open', 'arrow_point', 'arr
 
 export function renderBlock(body: BlockBody): string {
   const lines = ['block']
-  appendNativeAccessibilityLines(lines, body)
+  appendGrammarAccessibilityLines(lines, body)
   const stack: { node: Block; depth: number; close?: boolean }[] = [{ node: body.root, depth: 0 }]
   while (stack.length) {
     const { node, depth, close } = stack.pop()!,
@@ -104,6 +107,8 @@ export function renderBlock(body: BlockBody): string {
       continue
     }
     if (node === body.root || node.type === 'composite') {
+      // Mermaid needs a statement between `block:` and `end`, and has no spelling for an empty composite.
+      if (node !== body.root && !node.children?.length) throw new Error(`Composite block ${node.id} has no children; Mermaid cannot write an empty composite. Add the replacement child before removing the last one (in one batch too: each edit is written), or remove the composite`)
       if (node !== body.root) lines.push(`${pad}block:${id(node.id)}${node.label ? `[${quote(node.label)}]` : ''}${node.widthInColumns && node.widthInColumns !== 1 ? `:${node.widthInColumns}` : ''}`)
       const inner = node === body.root ? depth + 1 : depth + 1
       if (node.columns !== undefined) lines.push(`${'  '.repeat(inner)}columns ${node.columns < 0 ? 'auto' : node.columns}`)
@@ -113,12 +118,18 @@ export function renderBlock(body: BlockBody): string {
     } else if (node.type === 'space') lines.push(`${pad}space${node.width && node.width !== 1 ? `:${node.width}` : ''}`)
     else lines.push(`${pad}${declaration(node)}${node.widthInColumns && node.widthInColumns !== 1 ? `:${node.widthInColumns}` : ''}`)
   }
+  const named = body.edges.some(edge => edge.arrowTypeStart === 'arrow_circle' || edge.arrowTypeStart === 'arrow_cross') ? new Set(blockEntries(body).map(entry => entry.node.id)) : undefined
   for (const edge of body.edges) {
     const start = edge.arrowTypeStart === 'arrow_point' ? '<' : edge.arrowTypeStart === 'arrow_circle' ? 'o' : edge.arrowTypeStart === 'arrow_cross' ? 'x' : ''
     const end = edge.arrowTypeEnd === 'arrow_point' ? '>' : edge.arrowTypeEnd === 'arrow_circle' ? 'o' : edge.arrowTypeEnd === 'arrow_cross' ? 'x' : ''
     const base = edge.thickness === 'thick' ? '===' : edge.pattern === 'dotted' ? '-.-' : '---'
     const link = `${start}${base}${end}`
-    lines.push(`  ${id(edge.start!)} ${edge.label ? `${start}${base.slice(0, 2)} ${quote(edge.label)} ${base}${end}` : link} ${id(edge.end!)}`)
+    // A labelled link carries its start marker on its closing half, which both readers take as the
+    // start. An unlabelled `o` or `x` start has no Mermaid spelling: only a link read from such source
+    // has one, and ours reads it back only while no block has that name.
+    if (edge.label) lines.push(`  ${id(edge.start!)} ${base.slice(0, 2)} ${quote(edge.label)} ${link} ${id(edge.end!)}`)
+    else if (named?.has(start)) throw new Error(`Block edge ${edge.start} → ${edge.end} cannot start with \`${start}\`: this diagram has a block named \`${start}\`, so the marker would read back as that block`)
+    else lines.push(`  ${id(edge.start!)} ${link} ${id(edge.end!)}`)
   }
   for (const def of body.classDefs) if (def.styles.length) lines.push(`  classDef ${def.id} ${def.styles.join(',')}`)
   for (const { node } of blockEntries(body)) {
@@ -218,6 +229,9 @@ export function mutateBlock(body: BlockBody, op: BlockMutationOp): Result<BlockB
         find(op.from)
         find(op.to)
         for (const marker of [op.arrowStart, op.arrowEnd]) if (marker !== undefined && !BLOCK_EDGE_MARKERS.includes(marker)) throw new Error(`Block edge marker ${JSON.stringify(marker)} is not one of ${BLOCK_EDGE_MARKERS.join(', ')}`)
+        // Mermaid reads a leading `o` or `x` as a block of that name; only a labelled link's closing
+        // half carries a circle or cross start that Mermaid reads.
+        if ((op.arrowStart === 'arrow_circle' || op.arrowStart === 'arrow_cross') && !op.label) throw new Error(`Mermaid cannot write an unlabelled Block link that starts with ${op.arrowStart}; give the edge a label to make it writable`)
         if (op.label !== undefined) quote(op.label)
         let i = 1
         while (next.edges.some(e => e.id === `edge-${i}`)) i++
@@ -282,12 +296,98 @@ export function verifyBlock(body: BlockBody, opts: VerifyOptions): LayoutWarning
   return warnings
 }
 export function blockUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return []
+  const warnings = sourceWarnings(source)
+  if (!/acc(?:Title|Descr)|%%\{/i.test(source)) return warnings
   const normalized = normalizeMermaidSource(source)
-  const warnings: LayoutWarning[] = []
-  if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
+  if (normalized.accessibility.title !== undefined || normalized.accessibility.descr !== undefined) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_accessibility', message: 'Block accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
   try {
     if (source.includes('%%{') && hasDirectiveLabel(parseBlockDiagram(normalized.familyLines))) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_directive_text', message: 'Block labels containing a directive opener are read literally. The writer protects their quoted payloads with entity codes for pinned Mermaid.' })
-  } catch { /* Native syntax failures are diagnosed by the render path. */ }
+  } catch { /* Grammar failures are diagnosed by the render path. */ }
+  return warnings
+}
+const REDECLARED: Record<Redeclared, string> = {
+  children: 'drops its children',
+  width: 'keeps the first width',
+  shape: 'draws the composite as this leaf shape',
+}
+// Pinned Mermaid's lexer reads a leading `o` or `x` of a link as a block of that name, and takes a
+// labelled link's start marker from its closing half. Ours draws the authored start marker. Mermaid
+// also spreads a composite header's link statement into the composite, losing the composite's id,
+// the link and the linked blocks; ours keeps them. Mermaid keeps only a block's first declaration
+// and drops a later one's width and children; ours keeps them.
+function sourceWarnings(source: string): LayoutWarning[] {
+  const lines = source.split(/\r?\n/)
+  const header = lines.findIndex(line => /^\s*block(?:-beta)?\b/.test(line))
+  if (header < 0) return []
+  const body = lines.slice(header).join('\n')
+  // Source neither reader accepts says nothing about how Mermaid reads it.
+  let read: ReturnType<typeof readBlockDiagram>
+  try {
+    read = readBlockDiagram(body)
+  } catch {
+    return []
+  }
+  const { types, texts, starts } = tokenize(body)
+  const warnings: LayoutWarning[] = []
+  const lineAt = (offset: number) => header + 1 + (body.slice(0, offset).match(/\n/g)?.length ?? 0)
+  const lineOf = (k: number) => lineAt(starts[k]!)
+  for (const { id, what, offset } of read.redeclared) {
+    const parts = what.map(w => REDECLARED[w]).join(' and ')
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_redeclared', ...(offset !== undefined ? { line: lineAt(offset) } : {}), message: `Block \`${id}\` is declared more than once; for this declaration pinned Mermaid ${parts}. Agentic Mermaid keeps what each declaration gives it, and a composite keeps its children; declare \`${id}\` once to read the same in both.` })
+  }
+  // A composite whose only children are placed elsewhere first has no Mermaid spelling.
+  for (const { node } of blockEntries(read.body)) {
+    if (node.type !== 'composite' || node.children?.length) continue
+    const offset = /^block_generated_/.test(node.id) ? undefined : body.search(new RegExp(`block:\\s*${node.id.replace(/[^\w]/g, '\\$&')}(?![\\w])`))
+    warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_empty_composite', ...(offset !== undefined && offset >= 0 ? { line: lineAt(offset) } : {}), message: `Composite \`${node.id}\` has no children of its own: each block it declares is placed where it first appears, elsewhere. Mermaid has no spelling for an empty composite, so this diagram is kept as authored and cannot be edited structurally; declare those blocks only inside the composite.` })
+  }
+  // Links in the statement Mermaid reads: a node after a link continues it, and a link whose start
+  // marker Mermaid reads as a block (`x-->`) starts a new one there.
+  let links = 0,
+    statement = -1,
+    inHeader = false,
+    chained = false
+  for (let k = 0; k < types.length; k++) {
+    if (types[k] === T.NODE_ID && types[k - 1] !== T.LINK) {
+      links = 0
+      statement = k
+      inHeader = types[k - 1] === T.ID_BLOCK
+      chained = false
+    } else if (types[k] === T.LINK) {
+      let opening = k
+      if (types[k - 1] === T.STR || types[k - 1] === T.MD_STR) while (opening > 0 && types[opening] !== T.START_LINK) opening--
+      const marker = texts[opening]!.charAt(0)
+      links = marker === 'o' || marker === 'x' ? 1 : links + 1
+      // A header's link is reported as such; Mermaid loses all of it.
+      if (links === 2 && !inHeader && !chained) {
+        chained = true
+        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_link_chain', line: lineOf(statement), message: 'Pinned Mermaid keeps only the last link of a chained Block statement, from a block with no id, and drops the other links and the blocks they name; Agentic Mermaid keeps every link. Write one link per statement to read the same in both.' })
+      }
+    }
+    if (types[k] === T.ID_BLOCK) {
+      let j = k + 2
+      const close = types[j] === T.NODE_DSTART ? T.NODE_DEND : types[j] === T.BLOCK_ARROW_START ? T.BLOCK_ARROW_END : undefined
+      if (close !== undefined) while (j < types.length && types[j] !== close) j++
+      if (close !== undefined) j++
+      if (types[j] === T.SIZE) j++
+      if (types[j] === T.LINK || types[j] === T.START_LINK) {
+        const id = texts[k + 1]!
+        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'block_header_link', line: lineOf(k), message: `Pinned Mermaid loses composite \`${id}\`'s id, label and width, this link, and any block that only this link names, when a \`block:\` header carries a link; Agentic Mermaid keeps them and writes the link on its own line.` })
+      }
+      continue
+    }
+    const type = types[k]!, marker = texts[k]!.trimStart().charAt(0)
+    const opening = type === T.START_LINK || (type === T.LINK && types[k - 1] !== T.STR && types[k - 1] !== T.MD_STR)
+    if (!opening || !(marker === 'o' || marker === 'x' || (marker === '<' && type === T.START_LINK))) continue
+    const line = lineOf(k)
+    warnings.push({
+      code: 'UNSUPPORTED_SYNTAX',
+      syntax: 'block_link_start_marker',
+      line,
+      message: marker === '<'
+        ? 'Pinned Mermaid takes a labelled Block link\'s start marker from its closing half and drops this `<`; Agentic Mermaid draws it.'
+        : `Pinned Mermaid reads the \`${marker}\` before this Block link as a block named \`${marker}\`; Agentic Mermaid reads it as the link's start marker.`,
+    })
+  }
   return warnings
 }

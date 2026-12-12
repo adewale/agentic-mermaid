@@ -45,7 +45,7 @@ interface FamilySummary {
   samples: number
   upstreamAccepted: number
   upstreamRejected: number
-  nativeParsed: number
+  agenticParsed: number
   structured: number
   opaque: number
   preserved: number
@@ -64,7 +64,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
 const target = resolve(process.env.AM_MODERN_TARGET_DIR ?? ROOT)
 const { knownBuiltinFamilies, parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid } = await import(pathToFileURL(join(target, 'src/agent/core.ts')).href) as typeof import('../../src/agent/core.ts')
-const nativeFamilies = new Set<string>(knownBuiltinFamilies())
+const builtinFamilies = new Set<string>(knownBuiltinFamilies())
 const argv = process.argv.slice(2)
 function option(name: string, fallback?: string): string {
   const at = argv.indexOf(name)
@@ -214,7 +214,7 @@ function summarize(outcomes: Outcome[]): FamilySummary[] {
       samples: all.length,
       upstreamAccepted: valid.length,
       upstreamRejected: all.length - valid.length,
-      nativeParsed: count(result => result.agentic.parseOk && result.agentic.representation !== 'preserved'),
+      agenticParsed: count(result => result.agentic.parseOk && result.agentic.representation !== 'preserved'),
       structured: count(result => result.agentic.representation === 'structured'),
       opaque: count(result => result.agentic.representation === 'opaque'),
       preserved: count(result => result.agentic.representation === 'preserved'),
@@ -267,7 +267,7 @@ const authored = outcomes.filter(result => result.provenance[0]!.kind === 'autho
 const mutations = outcomes.filter(result => result.provenance[0]!.kind === 'mutation')
 const families = summarize(base),
   valid = base.filter(result => result.reference.ok)
-const nativeRows = families.filter(row => nativeFamilies.has(row.family) && row.upstreamAccepted > 0)
+const builtinRows = families.filter(row => builtinFamilies.has(row.family) && row.upstreamAccepted > 0)
 const summary = {
   schemaVersion: 1,
   provenance: {
@@ -303,9 +303,9 @@ const summary = {
     upstreamAccepted: valid.length,
     upstreamRejected: base.length - valid.length,
     coreFamilies: expectedFamilies.size,
-    nativeFamilies: [...nativeFamilies].sort(),
-    nativeFamiliesWithAcceptedInput: nativeRows.length,
-    nativeFamilyBalancedRenderRate: nativeRows.length ? nativeRows.reduce((sum, row) => sum + row.rendered / row.upstreamAccepted, 0) / nativeRows.length : null,
+    builtinFamilies: [...builtinFamilies].sort(),
+    builtinFamiliesWithAcceptedInput: builtinRows.length,
+    builtinFamilyBalancedRenderRate: builtinRows.length ? builtinRows.reduce((sum, row) => sum + row.rendered / row.upstreamAccepted, 0) / builtinRows.length : null,
     rendered: valid.filter(result => result.agentic.renderOk).length,
     structured: valid.filter(result => result.agentic.representation === 'structured').length,
     opaque: valid.filter(result => result.agentic.representation === 'opaque').length,

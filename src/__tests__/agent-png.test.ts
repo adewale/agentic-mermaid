@@ -2,11 +2,13 @@
 
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import { createMermaidPNGRenderer, renderMermaidPNG } from '../agent/png.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { colorPixelBoxInRaster, redPixel } from './helpers/raster.ts'
 
+const program = (name: string): string => join(import.meta.dir, 'children', 'agent-png', name)
 const PNG_MAGIC = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
 function checkMagic(png: Uint8Array): boolean {
@@ -21,23 +23,7 @@ function readPngDimensions(png: Uint8Array): { width: number; height: number } {
 
 describe('renderMermaidPNG', () => {
   test('loads the native rasterizer only when the public agent surface renders PNG', () => {
-    const child = spawnSync(process.execPath, ['--eval', `
-      import { createRequire } from 'node:module'
-      const require = createRequire(import.meta.url)
-      const loaded = () => Object.keys(require.cache).some(path => path.includes('@resvg/resvg-js'))
-      const agent = await import(${JSON.stringify(new URL('../agent/index.ts', import.meta.url).href)})
-      const imported = loaded()
-      const source = 'flowchart LR\\n A --> B'
-      const parsed = agent.parseRegisteredMermaid(source).ok
-      const verified = agent.verifyMermaid(source).ok
-      const svg = agent.renderMermaidSVG(source).includes('<svg')
-      const beforePng = loaded()
-      const first = agent.renderMermaidPNG(source)
-      const second = agent.renderMermaidPNG(source)
-      process.stdout.write(JSON.stringify({ imported, parsed, verified, svg, beforePng, afterPng: loaded(),
-        synchronous: first instanceof Uint8Array, repeated: Buffer.from(first).equals(Buffer.from(second)),
-        magic: Array.from(first.subarray(0, 8)) }))
-    `], { encoding: 'utf8' })
+    const child = spawnSync(process.execPath, [program('rasterizer-loads-on-first-png.ts')], { encoding: 'utf8' })
     expect(child.status, child.stderr).toBe(0)
     expect(JSON.parse(child.stdout)).toEqual({
       imported: false, parsed: true, verified: true, svg: true, beforePng: false,
@@ -50,24 +36,7 @@ describe('renderMermaidPNG', () => {
     // accounting, Bun's collector lagged far behind and this loop peaked at
     // 23–44 large pixmaps resident at once; accounted, it peaks near 10. A
     // fresh process keeps unrelated tests' allocations out of the RSS signal.
-    const child = spawnSync(process.execPath, ['--eval', `
-      const { renderMermaidPNG } = await import(${JSON.stringify(new URL('../agent/png.ts', import.meta.url).href)})
-      const source = 'flowchart LR\\n A --> B'
-      const options = { fitTo: { width: 2000 }, onWarning() {} }
-      const turn = () => new Promise(resolve => setImmediate(resolve))
-      const first = renderMermaidPNG(source, options)
-      const view = new DataView(first.buffer, first.byteOffset, first.byteLength)
-      const pixmapBytes = view.getUint32(16) * view.getUint32(20) * 4
-      await turn()
-      const baseline = process.memoryUsage().rss
-      let peak = baseline
-      for (let i = 0; i < 60; i++) {
-        renderMermaidPNG(source, options)
-        await turn()
-        peak = Math.max(peak, process.memoryUsage().rss)
-      }
-      process.stdout.write(JSON.stringify({ pixmapBytes, peakPixmaps: (peak - baseline) / pixmapBytes }))
-    `], { encoding: 'utf8' })
+    const child = spawnSync(process.execPath, [program('sustained-renders-release-pixmaps.ts')], { encoding: 'utf8' })
     expect(child.status, child.stderr).toBe(0)
     const { pixmapBytes, peakPixmaps } = JSON.parse(child.stdout) as { pixmapBytes: number; peakPixmaps: number }
     expect(pixmapBytes).toBeGreaterThan(5_000_000)
@@ -88,7 +57,7 @@ describe('renderMermaidPNG', () => {
           : svg
       },
     }, {
-      compatibility: { core: '^0.5.0', scene: '^2.0.0' },
+      compatibility: { core: '^0.6.0', scene: '^2.0.0' },
       provenance: { owner: 'native-png-contract-test', source: 'test' },
     })
     try {

@@ -24,7 +24,7 @@ import { buildExternalScene, EXTERNAL_SCENE_API_VERSION } from '../scene/externa
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
 import { inspectScenePrimitives } from '../scene/inspection.ts'
 import type { SceneDoc, SceneNode } from '../scene/ir.ts'
-import { SECTION_B_FAMILY_CENSUS_FIXTURES } from '../scene/section-b-census-fixtures.ts'
+import { SECTION_B_FAMILY_CENSUS_FIXTURES } from './helpers/section-b-census-fixtures.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import type { RenderOptions } from '../types.ts'
 import { useTestChildren } from './helpers/test-child.ts'
@@ -301,7 +301,7 @@ describe('scene fidelity', () => {
 describe('built-in Scene cross-checks', () => {
   test('a cheap admission cannot suppress later strict connector checks', () => {
     const lowered = lowerSample('flowchart LR\n  A --> B')
-    if (!lowered || !('doc' in lowered)) throw new Error('Expected native Scene')
+    if (!lowered || !('doc' in lowered)) throw new Error('Expected built-in Scene')
     const connectors = (node: SceneNode): Array<Extract<SceneNode, { kind: 'connector' }>> =>
       node.kind === 'connector' ? [node] : node.kind === 'group' ? node.children.flatMap(child => connectors(child.node)) : []
     const connector = lowered.doc.parts.flatMap(connectors)[0]!
@@ -321,38 +321,7 @@ describe('built-in Scene cross-checks', () => {
       else delete env.AGENTIC_MERMAID_SCENE_ASSERTIONS
       const result = await runChild(
         process.execPath,
-        [
-          '--eval',
-          `
-        const { getFamily, replaceFamilyForTest } = await import('./src/agent/families.ts')
-        const { renderMermaidSVG, renderMermaidASCIIWithReceipt } = await import('./src/index.ts')
-        const { verifyMermaid } = await import('./src/agent/verify.ts')
-        const { resolveRenderRequest } = await import('./src/render-contract.ts')
-        const { positionResolvedFamily } = await import('./src/positioning.ts')
-        const { renderPositionedMermaidSVG } = await import('./src/graphical-render.ts')
-        const { assertScenesOf } = await import('./src/scene/assertions.ts')
-        const descriptor = getFamily('flowchart')
-        const lowerScene = descriptor.lowerScene
-        const connectors = node => node.kind === 'connector' ? [node] : node.kind === 'group' ? node.children.flatMap(child => connectors(child.node)) : []
-        replaceFamilyForTest('flowchart', { ...descriptor, lowerScene(context) {
-          const scene = lowerScene(context)
-          const connector = scene.parts.flatMap(connectors)[0]
-          connector.terminalProjection = { ...connector.terminalProjection, relationship: 'not-derived' }
-          return scene
-        } })
-        const source = 'flowchart LR\\n  A --> B'
-        const attempt = run => { try { run(); return 'rendered' } catch (error) { return error.message } }
-        const render = attempt(() => renderMermaidSVG(source))
-        const strict = attempt(() => renderMermaidSVG(source, { layoutSafety: 'strict' }))
-        const verify = verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
-        const ascii = renderMermaidASCIIWithReceipt(source).terminalStyle.diagnostics.map(diagnostic => diagnostic.code)
-        const request = resolveRenderRequest(source)
-        const positioned = positionResolvedFamily('flowchart', request)
-        const retainedBefore = attempt(() => renderPositionedMermaidSVG(request, positioned, []))
-        assertScenesOf(request)
-        const retainedAfter = attempt(() => renderPositionedMermaidSVG(request, positioned, []))
-        console.log(JSON.stringify({ render, strict, verify, ascii, retainedBefore, retainedAfter }))
-      `], { cwd: join(import.meta.dir, '..', '..'), env })
+        [join(import.meta.dir, 'children', 'scene-fidelity', 'connector-projection-cross-checks.ts')], { cwd: join(import.meta.dir, '..', '..'), env })
       expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
       return JSON.parse(result.stdout) as { render: string; strict: string; verify: unknown[]; ascii: string[]; retainedBefore: string; retainedAfter: string }
     }

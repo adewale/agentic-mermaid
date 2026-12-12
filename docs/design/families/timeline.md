@@ -3,7 +3,7 @@
 ## Overview
 
 Design choices behind Agentic Mermaid's `timeline` implementation: Mermaid
-syntax compatibility with output native to the rest of the library.
+syntax compatibility with output consistent with the rest of the library.
 
 Pipeline:
 
@@ -69,7 +69,7 @@ Agentic Mermaid matches that contract, with one deliberate tolerance:
 `timeline TB`, `timeline BT`, `timeline RL`, and arbitrary other suffixes such
 as `timeline EXTRA` are not direction tokens. The agent surface preserves the
 source verbatim as opaque and verification reports a specific unsupported
-header diagnostic; native rendering rejects the source rather than silently
+header diagnostic; our renderer rejects the source rather than silently
 using horizontal LR geometry. Pinned Mermaid treats a token such as
 `TB` as a bare period rather than a direction; this stricter local diagnosis
 is deliberate so callers cannot mistake the authored header for a supported

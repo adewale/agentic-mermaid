@@ -178,7 +178,7 @@ describe('bounded final layout certification', () => {
     }
     try {
       const result = withPerformanceExperiments([], () => renderMermaidSVGWithReceipt('flowchart LR\nA --> B', {
-        graphLayout: { backend: 'elk', ...(balanced ? { quality: 'balanced' as const } : {}) },
+        graphLayout: { ...(balanced ? { quality: 'balanced' as const } : {}) },
       }))
       expect(mandatory).toBe(3)
       expect(optional).toBe(0)
@@ -191,7 +191,7 @@ describe('bounded final layout certification', () => {
     const { graph, first, style } = crossingWitness()
     const other = { ...first, width: first.width - 1 }
     const metrics = assessLayout(graph, first, style).metrics
-    withLayoutOptimizationBudget({}, { backend: 'elk', quality: 'balanced' }, () => {
+    withLayoutOptimizationBudget({}, { quality: 'balanced' }, () => {
       retainComparisonMetrics(first, { ...metrics, peerBarycenterDelta: 1.0004999999 }, false)
       retainComparisonMetrics(other, { ...metrics, peerBarycenterDelta: 1.0005000001 }, false)
       expect(nonRegressingAlternative(first, other)).toBe(false)

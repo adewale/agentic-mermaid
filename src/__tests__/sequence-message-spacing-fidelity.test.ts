@@ -44,9 +44,9 @@ test('pinned Mermaid accepts spaced activation and central-connection messages',
 })
 
 test('spaced activation marker retains the second message and deactivation across routes', () => {
-  const native = parseSequenceDiagram(activationSource.trim().split('\n'))
-  expect(native.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
-  expect(native.messages.map(message => [message.from, message.to, message.label, message.activate, message.deactivate])).toEqual([
+  const model = parseSequenceDiagram(activationSource.trim().split('\n'))
+  expect(model.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
+  expect(model.messages.map(message => [message.from, message.to, message.label, message.activate, message.deactivate])).toEqual([
     ['Alice', 'Bob', 'Hello', true, undefined],
     ['Bob', 'Alice', 'Hi', undefined, true],
   ])
@@ -66,9 +66,9 @@ test('spaced activation marker retains the second message and deactivation acros
 })
 
 test('spaced central connection retains its endpoint without inventing a participant', () => {
-  const native = parseSequenceDiagram(centralSource.trim().split('\n'))
-  expect(native.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
-  expect(native.messages.map(message => [message.from, message.to, message.label, message.centralEnd])).toEqual([
+  const model = parseSequenceDiagram(centralSource.trim().split('\n'))
+  expect(model.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
+  expect(model.messages.map(message => [message.from, message.to, message.label, message.centralEnd])).toEqual([
     ['Alice', 'Bob', 'Hello', true],
   ])
   expect(drawnTexts(centralSource)).toEqual(['Hello', 'Alice', 'Bob'])

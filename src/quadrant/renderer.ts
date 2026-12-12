@@ -99,6 +99,7 @@ export function lowerQuadrantDrawing<T>(
       font,
       hasMonoFont: false,
       ...(extraCss ? { extraCss } : {}),
+      ...(chart.visual.useMaxWidth ? { maxWidth: chart.width } : {}),
     },
     preludeSegments.join('\n'),
   ))
@@ -251,7 +252,7 @@ export function lowerQuadrantDrawing<T>(
     }
 
     if (interactive) {
-      // Hover target + native title + tooltip: pure interaction chrome. The
+      // Hover target + SVG title + tooltip: pure interaction chrome. The
       // tooltip carries the full label even when dense placement hid it.
       const tipText = `${point.label}: [${point.nx}, ${point.ny}]`
       const owner = { id: pointId, role: 'point' as const }
@@ -336,7 +337,7 @@ function openQuadrantSvgTag(
   // responsive root capped at the layout width. Absent/false keeps the
   // historical fixed pixel sizing.
   const overrides = chart.visual.useMaxWidth
-    ? { width: '100%', height: '100%', style: `max-width:${chart.width}px` }
+    ? { width: '100%', height: '100%', maxWidth: chart.width }
     : {}
   return svgOpenTag(chart.width, chart.height, colors, transparent, {
     ...overrides,

@@ -23,13 +23,14 @@ function rowBorders(output: string, token: string): { row: number; left: number;
   return { row, left, right }
 }
 
-function expectAsciiBox(output: string, token: string, rounded = false): Rect {
+/** A note's box is folded: its top-right corner is `\\`. */
+function expectAsciiBox(output: string, token: string, rounded = false, note = false): Rect {
   const rows = output.split('\n')
   const { row, left, right } = rowBorders(output, token)
   const topChars = rounded ? new Set(['.', '+']) : new Set(['+'])
   const bottomChars = rounded ? new Set(["'", '+']) : new Set(['+'])
   let top = row
-  while (top >= 0 && !(topChars.has(rows[top]![left]!) && topChars.has(rows[top]![right]!))) top--
+  while (top >= 0 && !(topChars.has(rows[top]![left]!) && (note ? rows[top]![right] === '\\' : topChars.has(rows[top]![right]!)))) top--
   let bottom = row
   while (bottom < rows.length && !(bottomChars.has(rows[bottom]![left]!) && bottomChars.has(rows[bottom]![right]!))) bottom++
   expect(top, `${token}: top border`).toBeGreaterThanOrEqual(0)
@@ -211,7 +212,7 @@ describe('State terminal notes and concurrency regions (B05/S4)', () => {
       note right of Active : retries are bounded
       Active --> [*]`, { useAscii: true, colorMode: 'none' })
     const state = rowBorders(output, 'Active')
-    const note = expectAsciiBox(output, 'retries are bounded')
+    const note = expectAsciiBox(output, 'retries are bounded', false, true)
     expect(note.left).toBeGreaterThan(state.right)
     expect(Math.abs(note.top + Math.floor((note.bottom - note.top) / 2) - state.row)).toBeLessThanOrEqual(2)
     const connectorRow = output.split('\n')[state.row]!.slice(state.right + 1, note.left)
@@ -238,7 +239,7 @@ describe('State terminal notes and concurrency regions (B05/S4)', () => {
       end note`, { useAscii: true, colorMode: 'none' })
     const rows = output.split('\n')
     const composite = rowBorders(output, 'Processing')
-    const note = expectAsciiBox(output, 'Composite note')
+    const note = expectAsciiBox(output, 'Composite note', false, true)
     expect(note.right).toBeLessThan(composite.left)
     expect(output).toContain('stays visible')
     const connectorRow = rows.find(row => row.slice(note.right + 1, composite.left).includes('.'))

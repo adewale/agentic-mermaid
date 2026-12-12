@@ -8,7 +8,7 @@ import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, P
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
 import { pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
-import { labelRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
 
@@ -169,6 +169,31 @@ export function invalidEndpointApproaches(edge: PositionedEdge, source?: Positio
     if (!isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE)) invalid++
   }
   return invalid
+}
+
+/** Count marked ends whose orthogonal shaft meets an exact outline outward
+ * but past the arrival angle (MAX_ARRIVAL_ANGLE), so the arrowhead lies
+ * along a curved flank. This is a seating goal, not a contract: the endpoint
+ * repair (repairInwardEndpointApproaches) owns it and moves such an end only
+ * to a seat that adds nothing the rubric counts; where no seat exists the
+ * end stays, which certification and the audits accept. A self-loop's two
+ * ends stand a loop apart on one face, which a small symbol's curve cannot
+ * hold within the angle; its owner (route-self-loops) keeps the outward rule. */
+export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+  if (edge.source === edge.target) return 0
+  let steep = 0
+  for (const [node, start] of [
+    [source, true],
+    [target, false],
+  ] as const) {
+    if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd)) continue
+    const points = start ? edge.points : [...edge.points].reverse()
+    const end = points[0]
+    const adjacent = end && points.find(point => Math.hypot(point.x - end.x, point.y - end.y) > EPS)
+    if (!end || !adjacent || Math.abs(adjacent.x - end.x) > EPS && Math.abs(adjacent.y - end.y) > EPS) continue
+    if (isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE) === true && isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE, true) === false) steep++
+  }
+  return steep
 }
 
 /** Remove a shaft that runs along its own node border before leaving it.
@@ -675,7 +700,7 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
       minX = Math.min(minX, point.x)
       minY = Math.min(minY, point.y)
     }
-    const pill = style && edge.labelBlock ? labelRect(edge, style) : null
+    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
     if (pill) {
       minX = Math.min(minX, pill.x - labelPaintPadding)
       minY = Math.min(minY, pill.y - labelPaintPadding)

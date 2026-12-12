@@ -1,9 +1,10 @@
 import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
+import { DEFAULTS } from './layout/geometry.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
-import { familyRoutingRevision } from './agent/family-router.ts'
+import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
 // Canonical render-request waist.
 //
@@ -264,9 +265,9 @@ const GRAPH_LAYOUT_QUALITY_FIELDS = { quality: { type: 'string', enum: ['balance
 export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   fontMetrics: { typeScript: "'estimate' | 'bundled-inter'", description: 'Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates.', defaultLabel: '`estimate`', validationExpectation: 'be estimate or bundled-inter', schema: { type: 'string', enum: ['estimate', 'bundled-inter'] }, terminal: 'not-applicable', terminalNote: 'terminal cells do not use font advances' },
   layoutHints: { typeScript: '{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }', description: 'Relative ranks, sibling adjacency and short-edge preferences.', defaultLabel: 'unset', validationExpectation: 'contain integer ranks, node groups and edge IDs', schema: { type: 'object', additionalProperties: false, properties: { ranks: { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 10000 } }, adjacent: { type: 'array', items: { type: 'array', minItems: 2, items: { type: 'string' } } }, shortEdges: { type: 'array', items: { type: 'string' } } } }, terminal: 'not-applicable', terminalNote: 'not used by terminals', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'swimlane', 'agentflow'] },
-  graphLayout: { typeScript: "{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement and bounded quality preferences. Native selection and backend fallback have been removed.', defaultLabel: '`elk`, no fallback', validationExpectation: 'be an ELK graph layout preference object; Native (agentic) is no longer supported', schema: closedObjectSchema({ ...GRAPH_LAYOUT_QUALITY_FIELDS, backend: { type: 'string', const: 'elk' }, fallback: { type: 'string', enum: ['none'] } }, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'selects pixel placement and optional graphical companion evidence, not terminal-cell placement', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
+  graphLayout: { typeScript: "{ quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement quality preferences. ELK is the only graph engine, so there is no engine to select.', defaultLabel: 'unset', validationExpectation: 'be an ELK graph layout preference object', schema: closedObjectSchema(GRAPH_LAYOUT_QUALITY_FIELDS, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'selects pixel placement and optional graphical companion evidence, not terminal-cell placement', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
   mergeEdges: { typeScript: 'boolean', description: 'Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain.', defaultLabel: '`true`', validationExpectation: 'be a boolean', schema: booleanSchema('Allow optional post-layout fan-in/fan-out trunks; false does not guarantee disjoint routes.', true), terminal: 'not-applicable', terminalNote: 'terminal cells use their own routing', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'agentflow'] },
-  layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final native layout certificate.' }, terminal: 'consumed' },
+  layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final layout certificate.' }, terminal: 'consumed' },
   bg: { typeScript: 'string', description: 'Background color or CSS variable.', defaultLabel: '`#FFFFFF`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Background color or CSS variable.', '#FFFFFF'), terminal: 'consumed' },
   fg: { typeScript: 'string', description: 'Primary foreground and text color.', defaultLabel: '`#27272A`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Primary foreground and text color.', '#27272A'), terminal: 'consumed' },
   line: { typeScript: 'string', description: 'Connector and secondary-line color.', defaultLabel: 'derived', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Connector and secondary-line color.'), terminal: 'consumed' },
@@ -277,8 +278,8 @@ export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   font: { typeScript: 'string', description: 'CSS font family or stack.', defaultLabel: '`Inter`', validationExpectation: 'be a safe non-fetching CSS font family or stack', schema: fontFamilySchema('CSS font family or stack.', 'Inter'), terminal: 'projected', terminalNote: 'the host terminal owns the font face' },
   style: { typeScript: 'StyleInput | StyleInput[]', description: 'Registered Style/Palette name, inline StyleSpec, or left-to-right stack.', defaultLabel: '`crisp`', validationExpectation: 'be a registered Style name or StyleSpec, or an array of them', schema: STYLE_OPTION_SCHEMA, terminal: 'consumed' },
   padding: { typeScript: 'number', description: 'Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', defaultLabel: '`40`', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', 40), terminal: 'not-applicable', terminalNote: 'terminal output uses paddingX, paddingY, and boxBorderPadding', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'c4', 'requirement', 'block', 'packet', 'kanban', 'eventmodeling', 'usecase', 'wardley', 'cynefin', 'swimlane', 'agentflow'] },
-  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: '`24`', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Horizontal spacing between sibling nodes.', 24), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
-  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: '`40`', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Vertical spacing between graph layers.', 40), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
+  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.nodeSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Horizontal spacing between sibling nodes.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
+  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.layerSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Vertical spacing between graph layers.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
   wrappingWidth: { typeScript: 'number', description: 'Flowchart measured-label wrapping budget in pixels.', defaultLabel: 'unset', validationExpectation: 'be a positive finite number', schema: positiveNumberSchema('Flowchart measured-label wrapping budget in pixels.'), terminal: 'not-applicable', terminalNote: 'terminal output uses maxWidth or targetWidth', applicableBuiltinFamilies: ['flowchart'] },
   componentSpacing: { typeScript: 'number', description: 'Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.', defaultLabel: 'extension-defined', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [] },
   transparent: { typeScript: 'boolean', description: 'Omit the painted SVG canvas background.', defaultLabel: '`false`', validationExpectation: 'be a boolean', schema: booleanSchema('Omit the painted SVG canvas background.', false), terminal: 'projected', terminalNote: 'terminal output has no painted canvas background' },
@@ -464,6 +465,18 @@ const MISPLACED_RENDER_OPTION_HINTS: Readonly<Record<string, string>> = Object.f
   themeVariables: 'set Mermaid theme variables with mermaidConfig.themeVariables',
 })
 
+/** Nested render option fields removed in a breaking release, with what to do instead. */
+const REMOVED_GRAPH_LAYOUT_FIELD_HINT = 'backend and fallback were removed in 0.6.0; ELK is the only graph engine'
+const REMOVED_RENDER_OPTION_FIELD_HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'graphLayout.backend': REMOVED_GRAPH_LAYOUT_FIELD_HINT,
+  'graphLayout.fallback': REMOVED_GRAPH_LAYOUT_FIELD_HINT,
+})
+
+function removedRenderOptionFieldHint(path: readonly (string | number)[]): string | undefined {
+  const key = path.join('.')
+  return Object.hasOwn(REMOVED_RENDER_OPTION_FIELD_HINTS, key) ? REMOVED_RENDER_OPTION_FIELD_HINTS[key] : undefined
+}
+
 /** Where an unknown render option's setting lives, when it is a known guess. */
 export function misplacedRenderOptionHint(field: string): string | undefined {
   return Object.hasOwn(MISPLACED_RENDER_OPTION_HINTS, field) ? MISPLACED_RENDER_OPTION_HINTS[field] : undefined
@@ -492,7 +505,10 @@ export function validateSerializableRenderOptions(value: unknown): string[] {
     if (schemaProblems.length > 0 && schemaProblems.every(problem => problem.generic && problem.path.length === 1)) {
       problems.push(`render option "${field}" must ${descriptor.validationExpectation}`)
     } else {
-      problems.push(...schemaProblems.map(problem => `${optionPath(problem.path)} ${problem.message}`))
+      problems.push(...schemaProblems.map(problem => {
+        const hint = removedRenderOptionFieldHint(problem.path)
+        return `${optionPath(problem.path)} ${problem.message}${hint ? `; ${hint}` : ''}`
+      }))
     }
   }
   return limitJsonConfigDiagnostics(problems, 'render options')
@@ -626,7 +642,7 @@ export interface RenderExecutionResolutionOptions {
   readonly textMeasurement?: TextMeasurementProfile
   /** Internal identity assertion carried by ParsedDiagram adapters. */
   readonly expectedFamilyId?: FamilyId
-  /** Internal source-bound custody from native parsing; public objects cannot forge it. */
+  /** Internal source-bound custody from our parser; public objects cannot forge it. */
   readonly parsedModelHandoff?: ParsedRenderModelHandoff
   /** Internal browser-lazy seam: one already-classified, already-loaded family. */
   readonly familyDescriptor?: FamilyDescriptor
@@ -1464,7 +1480,7 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
   if (key !== undefined && revision === styleRegistryRevision()) {
     const weight = (key.length + JSON.stringify(resolved).length) * 2 + 256
     if (weight <= PREPARED_OPTIONS_MAX_WEIGHT) {
-      // Native cloning owns the retained strings (including sliced parents)
+      // Built-in object cloning (structuredClone) owns the retained strings (including sliced parents)
       // without normalizing optional fields, shared aliases or signed zero.
       const retained = immutableSnapshot(structuredClone(resolved))
       preparedOptions.set(key, retained, weight)
@@ -1868,11 +1884,7 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   let effective: RenderOptions = options.security === 'strict'
     ? { ...options, embedFontImport: false }
     : { ...options }
-  if (options.graphLayout) {
-    const graphLayout = { ...options.graphLayout, fallback: options.graphLayout.fallback ?? 'none' }
-    graphLayout.backend ??= 'elk'
-    effective.graphLayout = graphLayout
-  }
+  if (options.graphLayout) effective.graphLayout = { ...options.graphLayout }
 
   const styled = style !== undefined && isStyledSpec(style)
   if (styled) effective = applyStyleDefaults(effective, style, source.config.themeVariables)

@@ -718,9 +718,9 @@ describe('layoutArchitectureDiagram', () => {
 // A top contact under its group's title moves the frame left until the title
 // clears the contact's line; the shaft then crosses its own band edge to edge
 // beside the title instead of running round the band's end.
-it.each(['elk'] as const)('crosses %s item-side shafts over their own ancestor header beside the title in final SVG', backend => {
+it('crosses ELK item-side shafts over their own ancestor header beside the title in final SVG', () => {
   const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'
-  const options = { graphLayout: { backend, fallback: 'none' as const } }
+  const options = { graphLayout: {} }
   const positioned = layoutArchitectureDiagram(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
   expect(group.x).toBeCloseTo(30.2, 9)
@@ -730,7 +730,7 @@ it.each(['elk'] as const)('crosses %s item-side shafts over their own ancestor h
   expect(edge.points[0]).toEqual({ x: 116, y: 168 })
   expect(edge.points.at(-1)).toEqual({ x: 116, y: 88 })
   expect(edge.obstacleFree).toBe(true)
-  const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: `owned-header-${backend}-` })
+  const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: 'owned-header-elk-' })
   expect(rendered.svg).toContain('d="M30.2,124 H194 V152 H30.2 Z"')
   const label = /<text\b[^>]*\bclass="architecture-group-label"[^>]*>/.exec(rendered.svg)![0].match(/\sx="([\d.]+)"/)!
   expect(Number(label[1]) + group.labelBlock!.width + 12).toBeCloseTo(116, 5)
@@ -749,7 +749,7 @@ it.each(['elk'] as const)('crosses %s item-side shafts over their own ancestor h
 
 it('draws an empty Architecture group as a visible frame under its measured header band', () => {
   const source = 'architecture-beta\ngroup edge(cloud)[Edge]\ngroup cloud(cloud)[Cloud]\ngroup storage(disk)[Storage] in cloud\ngroup app(server)[Application] in cloud\nservice api(server)[Public API] in app\njunction bus in app\nservice db(database)[Primary DB]\napi:R --> L:db\napi:B -["async fan-out"]-> T:bus'
-  const svg = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).svg
+  const svg = renderMermaidSVGWithReceipt(source, { graphLayout: {} }).svg
   const visual = DEFAULT_ARCHITECTURE_VISUAL
   const frame = (id: string) => {
     const tag = new RegExp(`<rect class="architecture-group-frame" x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"[^>]*data-id="group-frame:${id}"`).exec(svg)!

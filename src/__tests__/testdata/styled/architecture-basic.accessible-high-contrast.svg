@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="498.02" height="306.2" viewBox="0 0 498.02 306.2" style="--bg:#ffffff;--fg:#050505;--line:#111111;--accent:#005fcc;--muted:#333333;--surface:#ffffff;--border:#050505;--font:Inter;background:#ffffff;--arch-group-fill:#ffffff;--arch-group-stroke:#050505;--arch-group-label:#050505;--arch-service-fill:#ffffff;--arch-service-stroke:#050505;--arch-service-label:#050505;--arch-edge-stroke:#050505;--arch-edge-label:#050505" class="am-1e42zsh0wdc0sm">
+<svg xmlns="http://www.w3.org/2000/svg" width="498.02" height="306.2" viewBox="0 0 498.02 306.2" style="--bg:#ffffff;--fg:#050505;--line:#111111;--accent:#005fcc;--muted:#333333;--surface:#ffffff;--border:#050505;--font:Inter;background:#ffffff" class="am-0ewq17g09q2f64">
 <style>
-  svg.am-1e42zsh0wdc0sm { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
-  svg.am-1e42zsh0wdc0sm {
+  svg.am-0ewq17g09q2f64 { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-0ewq17g09q2f64 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #050505;
     --_text-sec:      #333333;

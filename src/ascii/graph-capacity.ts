@@ -1,13 +1,14 @@
 import type { AsciiGraph, AsciiNode, AsciiSubgraph, AsciiEdge, Direction, DrawingCoord } from './types.ts'
 import { Up, Down, Left, Right } from './types.ts'
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { terminalBandInsets, terminalShapeCue } from './shapes/corners.ts'
 
 export const GRAPH_EDGE_APPROACH = 2
 /** Keep each allocated face's normal leads clear before their independent
  * bend lanes. Marker glyphs still occupy only their original face cells. */
 export const graphEdgeEscape = (edge: AsciiEdge, start: boolean): number =>
   (start ? edge.cellAllocation?.startEscape : edge.cellAllocation?.endEscape) ?? GRAPH_EDGE_APPROACH
-interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
 export type GraphEndpoint = AsciiNode | AsciiSubgraph
 type Endpoint = GraphEndpoint
 const isGroup = (endpoint: Endpoint): endpoint is AsciiSubgraph => 'children' in endpoint
@@ -15,33 +16,46 @@ export const graphEndpointOf = (edge: AsciiEdge, start: boolean): Endpoint => st
   ? edge.attachFromSubgraph ?? edge.fromSubgraph ?? edge.from
   : edge.attachToSubgraph ?? edge.toSubgraph ?? edge.to
 const membersOf = (endpoint: Endpoint): readonly AsciiNode[] => isGroup(endpoint) ? endpoint.nodes : [endpoint]
+/** Cells a face keeps clear at each end, inside its corners: a node cue's
+ * interior bands (a database's rims, a document's foot, a lined process's
+ * rule) are painted ink a contact must not join. Both ends are kept, as a
+ * BT flip carries a band to the node's other end of the reflected face. */
+function faceBandInset(endpoint: Endpoint, horizontal: boolean): number {
+  if (isGroup(endpoint)) return 0
+  const bands = terminalBandInsets(terminalShapeCue(endpoint.shape, endpoint.semanticShape))
+  return horizontal ? Math.max(bands.top, bands.bottom) : bands.left
+}
 
 /** A relative face allocation projects from the current complete envelope.
  * Capacity reservation and painting must use the same physical contact. */
-export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Bounds): DrawingCoord | undefined {
+export function allocatedGraphPort(edge: AsciiEdge, start: boolean, bounds: Rectangle): DrawingCoord | undefined {
   const endpoint = graphEndpointOf(edge, start), direction = start ? edge.startDir : edge.endDir
   const offset = start ? edge.cellAllocation!.startOffset : edge.cellAllocation!.endOffset
-  const horizontal = direction.x !== 1, available = horizontal ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
-  const minimum = isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1
-  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available) return undefined
-  return horizontal ? { x: direction.x === 0 ? bounds.minX : bounds.maxX, y: bounds.minY + offset }
-    : { x: bounds.minX + offset, y: direction.y === 0 ? bounds.minY : bounds.maxY }
+  const horizontal = direction.x !== 1, available = horizontal ? bounds.bottom - bounds.y : bounds.right - bounds.x
+  const band = faceBandInset(endpoint, horizontal)
+  const minimum = (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) + 1 : 1) + band
+  if (!Number.isSafeInteger(offset) || offset < minimum || offset >= available - band) return undefined
+  return horizontal ? { x: direction.x === 0 ? bounds.x : bounds.right, y: bounds.y + offset }
+    : { x: bounds.x + offset, y: direction.y === 0 ? bounds.y : bounds.bottom }
 }
 
-const logicalBounds = (endpoint: Endpoint): Bounds => {
+const logicalBounds = (endpoint: Endpoint): Rectangle => {
   const members = membersOf(endpoint)
-  return {
-    minX: Math.min(...members.map(node => node.gridCoord!.x)), maxX: Math.max(...members.map(node => node.gridCoord!.x + 2)),
-    minY: Math.min(...members.map(node => node.gridCoord!.y)), maxY: Math.max(...members.map(node => node.gridCoord!.y + 2)),
-  }
+  return rectangleFromEdges(
+    Math.min(...members.map(node => node.gridCoord!.x)), Math.min(...members.map(node => node.gridCoord!.y)),
+    Math.max(...members.map(node => node.gridCoord!.x + 2)), Math.max(...members.map(node => node.gridCoord!.y + 2)),
+  )
 }
+
+/** A frame's live grid-cell edges, read when its envelope is needed. */
+const groupBounds = (group: AsciiSubgraph): Rectangle => rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY)
 
 /** Where a route goes across one endpoint's face: the mean offset of its
  * grid path from the endpoint's middle along the face (y for a left or
  * right face, x for a top or bottom one), negative toward the face's start.
  * A route without a grid path reads its other endpoint's middle. */
-function routeSide(edge: AsciiEdge, own: Bounds, other: Bounds, horizontal: boolean): number {
-  const middle = (bounds: Bounds) => horizontal ? (bounds.minY + bounds.maxY) / 2 : (bounds.minX + bounds.maxX) / 2
+function routeSide(edge: AsciiEdge, own: Rectangle, other: Rectangle, horizontal: boolean): number {
+  const middle = (bounds: Rectangle) => horizontal ? (bounds.y + bounds.bottom) / 2 : (bounds.x + bounds.right) / 2
   const points = edge.path.length ? edge.path.map(point => horizontal ? point.y : point.x) : [middle(other)]
   return points.reduce((sum, value) => sum + value, 0) / points.length - middle(own)
 }
@@ -93,21 +107,22 @@ export function unsafeGraphContacts(graph: AsciiGraph): Set<AsciiEdge> {
 
 /** Allocate only selected units from semantic endpoint envelopes. Retained
  * route/contact footprints participate in admission before publication. */
-export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => ReadonlyMap<AsciiNode, Bounds>, selected: ReadonlySet<AsciiEdge>): void {
+export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => ReadonlyMap<AsciiNode, Rectangle>, selected: ReadonlySet<AsciiEdge>): void {
   if (!selected.size) return
-  const logicalEnvelopes = new Map<Endpoint, Bounds>()
-  const logicalOf = (endpoint: Endpoint): Bounds => {
+  const logicalEnvelopes = new Map<Endpoint, Rectangle>()
+  const logicalOf = (endpoint: Endpoint): Rectangle => {
     let bounds = logicalEnvelopes.get(endpoint)
     if (!bounds) { bounds = logicalBounds(endpoint); logicalEnvelopes.set(endpoint, bounds) }
     return bounds
   }
   let projected = measure()
-  const boundsOf = (endpoint: Endpoint): Bounds => isGroup(endpoint) ? endpoint : projected.get(endpoint)!
+  const boundsOf = (endpoint: Endpoint): Rectangle => isGroup(endpoint) ? groupBounds(endpoint) : projected.get(endpoint)!
   const faces = new Map<Endpoint, Map<Direction, { extent: number; count: number }>>()
   const parentFor = new Map(graph.subgraphs.flatMap(group => group.nodes.map(node => [node, group] as const)))
   const slot = (endpoint: Endpoint, face: Direction, demand: number): number => {
     const perFace = faces.get(endpoint) ?? new Map<Direction, { extent: number; count: number }>()
-    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && (face === Left || face === Right) ? lineCount(endpoint.name) : 0), count: 0 }
+    const horizontal = face === Left || face === Right
+    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + faceBandInset(endpoint, horizontal), count: 0 }
     perFace.set(face, { extent: before.extent + demand + 2, count: before.count + 1 }); faces.set(endpoint, perFace)
     return before.extent + Math.floor(demand / 2)
   }
@@ -122,10 +137,10 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   for (const edge of graph.edges) {
     if (edge.style === 'invisible' || !selected.has(edge)) continue
     const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false), a = boundsOf(from), b = boundsOf(to)
-    const separatedX = a.maxX < b.minX || b.maxX < a.minX, separatedY = a.maxY < b.minY || b.maxY < a.minY
-    const dx = Math.abs(a.minX + a.maxX - b.minX - b.maxX), dy = Math.abs(a.minY + a.maxY - b.minY - b.maxY)
+    const separatedX = a.right < b.x || b.right < a.x, separatedY = a.bottom < b.y || b.bottom < a.y
+    const dx = Math.abs(a.x + a.right - b.x - b.right), dy = Math.abs(a.y + a.bottom - b.y - b.bottom)
     const horizontal = separatedX && !separatedY || separatedX === separatedY && (dx > dy || dx === dy && graph.config.graphDirection === 'LR')
-    const forward = horizontal ? a.minX < b.minX : a.minY < b.minY
+    const forward = horizontal ? a.x < b.x : a.y < b.y
     edge.startDir = horizontal ? forward ? Right : Left : forward ? Down : Up
     edge.endDir = horizontal ? forward ? Left : Right : forward ? Up : Down
     if (from === to) { edge.startDir = Right; edge.endDir = Right }
@@ -192,9 +207,9 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     for (const [face, demand] of perFace) {
       const horizontal = face === Left || face === Right
       if (isGroup(endpoint)) {
-        const available = horizontal ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
+        const available = horizontal ? bounds.bottom - bounds.y : bounds.right - bounds.x
         const deficit = Math.max(0, demand.extent - available)
-        const index = (horizontal ? logical.minY : logical.minX) + 1
+        const index = (horizontal ? logical.y : logical.x) + 1
         const requests = horizontal ? rows : columns
         requests.set(index, Math.max(requests.get(index) ?? 0, deficit))
       }
@@ -202,7 +217,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       // A node's first two tracks paint its body; logical.max is the
       // trailing escape track. Growing max + 1 can enlarge the next body
       // while leaving the immediate outward corridor unchanged.
-      const index = horizontal ? face === Left ? logical.minX - 1 : logical.maxX : face === Up ? logical.minY - 1 : logical.maxY
+      const index = horizontal ? face === Left ? logical.x - 1 : logical.right : face === Up ? logical.y - 1 : logical.bottom
       if (index >= 0) sizes.set(index, Math.max(sizes.get(index) ?? 0, GRAPH_EDGE_APPROACH + 1 + demand.count * 2))
     }
   }
@@ -216,7 +231,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     if (from === to) continue
     const horizontal = edge.startDir === Left || edge.startDir === Right
     const a = boundsOf(from), b = boundsOf(to), first = logicalOf(from), second = logicalOf(to)
-    const min = horizontal ? 'minX' : 'minY', max = horizontal ? 'maxX' : 'maxY'
+    const min = horizontal ? 'x' : 'y', max = horizontal ? 'right' : 'bottom'
     if (first[max] >= second[min] && second[max] >= first[min]) continue
     const before = first[max] < second[min] ? a : b, after = before === a ? b : a
     const spacer = Math.max(first[min], second[min]) - 1

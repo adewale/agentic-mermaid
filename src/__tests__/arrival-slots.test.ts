@@ -106,3 +106,37 @@ test('seating an arrival never merges the arrowheads its target showed', () => {
     expect(tips.filter((tip, i) => tips.findIndex(other => Math.hypot(other.x - tip.x, other.y - tip.y) < 0.5) === i)).toHaveLength(arrowheads)
   }
 })
+
+// Arrivals that may not share an arrowhead, meeting at the middle of a curved
+// flank, take slots inside the flank's band, where each meets the outline
+// within the arrival angle of its normal; slots a full pitch apart reached
+// past the band (46.5° on the ellipse, 44.4° on the stadium). A straight
+// side keeps the full pitch.
+test.each([
+  ['ellipse', 120, 60],
+  ['stadium', 160, 40],
+  ['rectangle', 120, 60],
+] as const)('arrivals seated on a %s flank meet it within the arrival angle', (shape, width, height) => {
+  const node: PositionedNode = { id: 'T', label: 'T', shape, x: 0, y: 0, width, height }
+  const middle = height / 2
+  const arrival = (source: string, lane: number, style: PositionedEdge['style']): PositionedEdge =>
+    ({ source, target: 'T', style, hasArrowStart: false, hasArrowEnd: true, points: [{ x: -100, y: lane }, { x: -50, y: lane }, { x: -50, y: middle }, { x: 0, y: middle }] })
+  const edges = [arrival('A', middle - 40, 'solid'), arrival('B', middle, 'dotted'), arrival('C', middle + 40, 'thick')]
+  seatMeetingArrivals([node], edges, edges, assignTerminals(edges))
+  const ends = edges.map(edge => edge.points.at(-1)!)
+  for (const [index, edge] of edges.entries()) {
+    const end = ends[index]!, before = edge.points.at(-2)!
+    expect(onShapeOutline(node, end)).toBe(true)
+    expect(before.y).toBeCloseTo(end.y, 6)
+    const offset = end.y - middle
+    // The outline's normal at the end, from its own equation.
+    const degrees = shape === 'ellipse'
+      ? Math.atan((width / 2) / (height / 2) * (offset / (height / 2)) / Math.sqrt(1 - (offset / (height / 2)) ** 2)) * 180 / Math.PI
+      : shape === 'stadium' ? Math.asin(offset / (height / 2)) * 180 / Math.PI : 0
+    expect(Math.abs(degrees)).toBeLessThanOrEqual(40)
+  }
+  const ys = ends.map(end => end.y).sort((a, b) => a - b)
+  expect(ys[1]! - ys[0]!).toBeGreaterThanOrEqual(6)
+  expect(ys[2]! - ys[1]!).toBeGreaterThanOrEqual(6)
+  if (shape === 'rectangle') expect(ys.map(y => y - middle)).toEqual([-14, 0, 14])
+})

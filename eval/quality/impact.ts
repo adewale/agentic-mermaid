@@ -40,26 +40,12 @@ const git = (args: string[], cwd = ROOT) => {
 // and module graph: the painting the text findings read, measured by this
 // checkout's eval/shared/painted-text.ts with that checkout's renderer, and
 // the SVG, whose glyphs and arrowhead markers the scorer reads.
-const CAPTURE = `
-const api = await import(process.env.Q_ROOT + '/src/agent/index.ts')
-const paint = await (await import(process.env.Q_SELF + '/eval/shared/painted-text.ts')).paintedTextApi(process.env.Q_ROOT)
-const look = process.env.Q_LOOK || undefined
-const out = {}
-for (const d of JSON.parse(await Bun.file(process.env.Q_IN).text())) {
-  try {
-    const layout = api.layoutMermaidWithReceipt(d.source, look ? { style: [look] } : {}).layout
-    const { svg, painting } = paint(d.source, { look })
-    out[d.id] = { layout, painting, svg }
-  } catch (e) { out[d.id] = { error: String(e && e.message || e).split('\\n')[0] } }
-}
-await Bun.write(process.env.Q_OUT, JSON.stringify(out))
-`
 type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string }>
 function capture(root: string, diagrams: RealDiagram[], work: string, name: string): Captured {
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
-  const r = Bun.spawnSync(['bun', '-e', CAPTURE], { cwd: root, stdout: 'inherit', stderr: 'inherit',
-    env: { ...process.env, Q_ROOT: root, Q_SELF: ROOT, Q_IN: input, Q_OUT: output, Q_LOOK: look ?? '', AGENTIC_MERMAID_ELK_CACHE: '0' } })
+  const r = Bun.spawnSync(['bun', join(import.meta.dir, 'impact-capture.ts')], { cwd: root, stdout: 'inherit', stderr: 'inherit',
+    env: { ...process.env, Q_ROOT: root, Q_IN: input, Q_OUT: output, Q_LOOK: look ?? '', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   if (r.exitCode !== 0) throw new Error(`capture failed in ${root}`)
   return JSON.parse(readFileSync(output, 'utf8'))
 }

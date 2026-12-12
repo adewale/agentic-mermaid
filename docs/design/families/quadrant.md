@@ -143,7 +143,7 @@ themselves never overlap).
 
 `renderMermaidSVG(src, { interactive: true })` wraps each point in a
 `quadrant-point-group` hover target (enlarged transparent hit circle) with a
-native `<title>` and a styled tooltip (`Label: [x, y]`). The machinery is the
+an SVG `<title>` and a styled tooltip (`Label: [x, y]`). The machinery is the
 shared primitive `src/shared/svg-tooltip.ts`, extracted from xychart — with
 prefix `xychart` it reproduces the historical xychart strings byte-for-byte,
 so both families ride one implementation. Default (non-interactive) output is

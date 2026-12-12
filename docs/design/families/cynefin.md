@@ -7,10 +7,10 @@ family hallmark: Items belong to the complex, complicated, clear, chaotic or con
 
 ## Semantics and editing
 
-The native body preserves ordered domain items, repeated item labels, transition
+The built-in body preserves ordered domain items, repeated item labels, transition
 endpoints and captions, plus title and accessibility text. An item is identified
 within its domain rather than deduplicated by label. Repeated domain declarations
-that would overwrite earlier items are refused by the native parser.
+that would overwrite earlier items are refused by our parser.
 
 Use `asCynefin` after parsing and `describeOps('cynefin')` for the current
 operation schema. Source without a complete typed spelling stays opaque.
@@ -39,13 +39,13 @@ and does not establish readability at arbitrary density.
 
 ## Executable evidence
 
-The [decision scenario](../../../eval/layout-compare/fixtures/cynefin-native.mmd)
+The [decision scenario](../../../eval/layout-compare/fixtures/cynefin-basic.mmd)
 combines all five domains and two transitions. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert domain membership, item containment and exact transition endpoints before
 and after an item edit.
 
-[Cynefin tests](../../../src/__tests__/cynefin-native.test.ts) independently
+[Cynefin tests](../../../src/__tests__/cynefin.test.ts) independently
 check label-box separation, unrelated-domain avoidance, retained loop labels and
 large confusion-domain containment. The [chalkboard golden](../../../src/__tests__/testdata/styled/cynefin-basic.chalkboard.svg)
 shows the styled domain metaphor.

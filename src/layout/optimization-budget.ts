@@ -1,7 +1,6 @@
 import type { GraphLayoutOptions } from '../types.ts'
 class OptionalLayoutBudgetExceeded extends Error {}
 export function isOptionalLayoutBudgetExceeded(error: unknown): boolean { return error instanceof OptionalLayoutBudgetExceeded }
-export { retainComparisonMetrics } from './non-regressing-alternative.ts'
 
 export interface LayoutOptimizationEvidence {
   readonly additionalProducerLimit: number

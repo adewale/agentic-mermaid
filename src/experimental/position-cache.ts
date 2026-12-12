@@ -12,19 +12,19 @@ import { freezePositionedGraph, isFinishedPositionedGraph } from '../layout/posi
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
 interface PositionedSnapshot { result: FamilyLayoutResult; projection?: FamilyPositionedView }
-interface NativeResidency { lastUse?: number; locallyRepeated: boolean; drawingWeight?: number; oversized?: boolean }
-export interface RetainedNativeDrawing {
+interface DirectResidency { lastUse?: number; locallyRepeated: boolean; drawingWeight?: number; oversized?: boolean }
+export interface RetainedDirectDrawing {
   readonly svg: string
   readonly preparedText: boolean
   readonly certification: PaintLayoutCertification
 }
-const nativeResidency = new WeakMap<PositionedSnapshot, NativeResidency>()
-let nativeUse = 0
-const nativeOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: PositionedSnapshot; request: object }>()
+const directResidency = new WeakMap<PositionedSnapshot, DirectResidency>()
+let directUse = 0
+const directOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: PositionedSnapshot; request: object }>()
 const MAX_WEIGHT = 16 * 1024 * 1024
 const DRAWING_WEIGHT = 8 * 1024 * 1024
 const DRAWING_REPLACEMENT_AGE = 128
-const drawings = new WeightedLru<string, { owner: PositionedSnapshot; drawing: RetainedNativeDrawing }>(128, DRAWING_WEIGHT)
+const drawings = new WeightedLru<string, { owner: PositionedSnapshot; drawing: RetainedDirectDrawing }>(128, DRAWING_WEIGHT)
 const results = new WeightedLru<string, PositionedSnapshot>(128, MAX_WEIGHT, key => { drawings.delete(key) })
 // A rotation of more diagrams than the cache holds evicts every LRU entry
 // before its reuse. While the cache is full and its oldest entry was used
@@ -83,11 +83,11 @@ const recordPrototype = Object.prototype, mapPrototype = Map.prototype, setProto
 const mapEntries = Map.prototype.entries, setValues = Set.prototype.values
 const mapNext = Object.getPrototypeOf(new Map().entries()).next as MapIterator<[unknown, unknown]>['next']
 const setNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
-function clonedKind(value: object): 'record' | 'array' | 'map' | 'set' | 'native' {
+function clonedKind(value: object): 'record' | 'array' | 'map' | 'set' | 'builtin' {
   if (Array.isArray(value)) return 'array'
   const prototype = Object.getPrototypeOf(value)
   return prototype === recordPrototype || prototype === null ? 'record'
-    : prototype === mapPrototype ? 'map' : prototype === setPrototype ? 'set' : 'native'
+    : prototype === mapPrototype ? 'map' : prototype === setPrototype ? 'set' : 'builtin'
 }
 
 function mapSnapshot(value: object): Array<[unknown, unknown]> {
@@ -103,7 +103,7 @@ function setSnapshot(value: object): unknown[] {
 }
 
 /** A complete value/alias witness permits original immutable substitutions.
- * A failed witness never changes the native snapshot. */
+ * A failed witness never changes the structuredClone snapshot. */
 function positionedCustodyProof(source: unknown, copy: unknown, immutableText: boolean) {
   const originals = new WeakMap<object, object>(), snapshots = new WeakMap<object, object>()
   const replacements = new WeakMap<object, object>(), metadata: Array<[object, object]> = []
@@ -114,9 +114,9 @@ function positionedCustodyProof(source: unknown, copy: unknown, immutableText: b
     originals.set(a, b); snapshots.set(b, a)
     const kind = clonedKind(b)
     const immutable = isImmutablePixelTextPart(a)
-    // Opaque native objects keep their authoritative native snapshot. Optional
+    // Other built-in objects keep their authoritative structuredClone snapshot. Optional
     // custody reuse requires a complete value and bidirectional alias proof.
-    if (kind === 'native') return false
+    if (kind === 'builtin') return false
     if (kind === 'map') {
       const entries = mapSnapshot(a), copied = mapSnapshot(b)
       if (entries.length !== copied.length) return false
@@ -141,7 +141,7 @@ function positionedCustodyProof(source: unknown, copy: unknown, immutableText: b
       for (let index = 0; index < keys.length; index++) {
         const key = keys[index]!, descriptor = descriptors?.[key]
         if (key !== copied[index] || (descriptor && !('value' in descriptor))) return false
-        // Native-created records and arrays contain own data properties.
+        // structuredClone creates records and arrays with own data properties.
         if (!prove(descriptor ? descriptor.value : (a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false
       }
     }
@@ -152,14 +152,14 @@ function positionedCustodyProof(source: unknown, copy: unknown, immutableText: b
   let proved = false
   // Post-admission Proxy reflection can still be observed. A trap failure or
   // inconsistent witness only declines custody; it cannot change admission or
-  // the captured native values. No original graph nodes are returned except
+  // the captured structuredClone values. No original graph nodes are returned except
   // value/alias-proved constructor-owned immutable parts.
   try { proved = prove(source, copy) } catch { /* optional custody proof failed */ }
   return proved ? { metadata, replacements, hasReplacements } : undefined
 }
 
 /** Metadata alone does not substitute values or merge aliases. If an unrelated
- * native value or accessor prevents whole-graph reuse, independently prove each
+ * built-in value or accessor prevents whole-graph reuse, independently prove each
  * retained text subtree before transferring its preparation authority. */
 function transferIndependentTextCustody(source: unknown, copy: unknown): void {
   const seen = new WeakSet<object>()
@@ -237,14 +237,14 @@ type OwnedSnapshot<T> = { readonly kind: 'copied'; readonly value: T; readonly w
 /** One walk over a graph this package constructed: an original family
  * producer's fresh result, or this cache's own snapshot. Such graphs hold no
  * caller Proxy (request data reaches producers only as plain immutable
- * snapshots), so plain reads replace the native-admission and custody-proof
+ * snapshots), so plain reads replace the structuredClone admission and custody-proof
  * walks. The result matches that path's successful proof: mutable records,
  * arrays, Maps and Sets are copied with aliases intact, constructor-owned
  * immutable text is shared, and bundle-route and retained-text custody move
  * to the copies. The residency estimate is accumulated in the same walk. A
  * function or symbol is `uncloneable`, exactly as structuredClone would reject
  * it; any other value outside the model is `unmodelled`, and the caller keeps
- * the native path. */
+ * the structuredClone path. */
 function ownedPositionedSnapshot<T>(source: T, limit: number): OwnedSnapshot<T> {
   const copies = new Map<object, object>()
   let weight = 0, unmodelled = false, uncloneable = false
@@ -290,16 +290,17 @@ function ownedPositionedSnapshot<T>(source: T, limit: number): OwnedSnapshot<T> 
   return uncloneable ? { kind: 'uncloneable' } : unmodelled ? { kind: 'unmodelled' } : weight > limit ? { kind: 'oversized' } : { kind: 'copied', value, weight }
 }
 
-/** Public copies remain independent mutable snapshots. Private native copies
- * may share only constructor-owned immutable text, preserving custody cost.
+/** Public copies remain independent mutable snapshots. Private copies (direct
+ * drawing, projection and certification) may share only constructor-owned
+ * immutable text, preserving custody cost and certification work.
  * `ownedSource` asserts the graph was constructed by this package (see
- * ownedPositionedSnapshot); every other source keeps native admission. */
+ * ownedPositionedSnapshot); every other source keeps structuredClone admission. */
 export function clonePositioned<T>(source: T, immutableText = false, ownedSource = false): T {
   if (immutableText && ownedSource) {
     const owned = ownedPositionedSnapshot(source, Infinity)
     if (owned.kind === 'copied') return owned.value
   }
-  // Native admission must precede reflection: even a descriptor trap can
+  // structuredClone admission must precede reflection: even a descriptor trap can
   // delete an uncloneable Proxy before structuredClone gets to reject it.
   const copy = structuredClone(source)
   transferBundleRouteOwnership(source, copy)
@@ -363,23 +364,23 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
 export function sharesPositioned(result: FamilyLayoutResult): boolean {
   return isFinishedPositionedGraph(result.positioned)
 }
-/** Only the private native renderer may borrow this certified snapshot. */
-export function borrowedPositioned(family: object, key: string, nativeSvgRequest?: object, reuseCapturedDrawing = false): PositionedSnapshot | undefined {
+/** Only the private direct-drawing renderer may borrow this certified snapshot. */
+export function borrowedPositioned(family: object, key: string, directSvgRequest?: object, reuseCapturedDrawing = false): PositionedSnapshot | undefined {
   const isolated = isolatedKey(family, key)
   const value = lookupPositioned(isolated)
   observeCache('positioned-layout', value ? 'hit' : 'miss')
   // Only the private renderer opts in after checking the captured family,
-  // backend, native producer and metric identities. Generic/public cache
+  // backend, direct-drawing producer and metric identities. Generic/public cache
   // users do not acquire a drawing capability by supplying a request object.
-  if (reuseCapturedDrawing && nativeSvgRequest && value && !nativeResidency.has(value)) {
-    nativeResidency.set(value, { locallyRepeated: false })
+  if (reuseCapturedDrawing && directSvgRequest && value && !directResidency.has(value)) {
+    directResidency.set(value, { locallyRepeated: false })
   }
-  if (nativeSvgRequest && value && nativeResidency.has(value) && (reuseCapturedDrawing || !copiedResults.has(value.result))) {
+  if (directSvgRequest && value && directResidency.has(value) && (reuseCapturedDrawing || !copiedResults.has(value.result))) {
     // The operation owns this wrapper. A retained request cannot keep the
     // cache graph alive through its proof after eviction or an early exit.
     const result = Object.freeze({ ...value.result })
     transferGraphLayoutDecisions(value.result, result)
-    nativeOwners.set(result, { key: isolated, snapshot: value, request: nativeSvgRequest })
+    directOwners.set(result, { key: isolated, snapshot: value, request: directSvgRequest })
     retainedResults.add(result)
     if (copiedResults.has(value.result)) copiedResults.add(result)
     return { ...value, result }
@@ -390,8 +391,8 @@ export function borrowedPositioned(family: object, key: string, nativeSvgRequest
 export function retainPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView, ownedProducer = false): void {
   retainSnapshot(family, key, value, projection, true, ownedProducer)
 }
-/** Fresh original Flowchart/State/Sequence/Pie geometry, private native SVG only. */
-export function retainOwnedNativeSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView): void {
+/** Fresh original Flowchart/State/Sequence/Pie geometry, private direct-drawing SVG only. */
+export function retainOwnedDirectSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView): void {
   retainSnapshot(family, key, value, projection, false, true)
 }
 function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView | undefined, copy: boolean, ownedProducer: boolean): void {
@@ -419,7 +420,7 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
     }
   }
   if (copy) transferGraphLayoutDecisions(value, retained.result)
-  if (!copy) nativeResidency.set(retained, { locallyRepeated: false })
+  if (!copy) directResidency.set(retained, { locallyRepeated: false })
   const isolated = isolatedKey(family, key)
   stores++
   if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
@@ -431,15 +432,15 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
 
 /** The request acquired this entry through the full private positioning key.
  * A public layout copy or arbitrary request/layout pair cannot inherit it. */
-export function cachedNativeDrawing(request: object, layout: FamilyLayoutResult, originalProducer: boolean): RetainedNativeDrawing | undefined {
-  const entry = nativeOwners.get(layout)
+export function cachedDirectDrawing(request: object, layout: FamilyLayoutResult, originalProducer: boolean): RetainedDirectDrawing | undefined {
+  const entry = directOwners.get(layout)
   if (!originalProducer) {
-    nativeOwners.delete(layout)
+    directOwners.delete(layout)
     return undefined
   }
   if (!entry || entry.request !== request || residentPositioned(entry.key) !== entry.snapshot) return undefined
-  const serial = ++nativeUse
-  const residency = nativeResidency.get(entry.snapshot)!
+  const serial = ++directUse
+  const residency = directResidency.get(entry.snapshot)!
   residency.locallyRepeated = residency.lastUse === serial - 1
   residency.lastUse = serial
   const retained = drawings.get(entry.key)
@@ -451,21 +452,21 @@ export function cachedNativeDrawing(request: object, layout: FamilyLayoutResult,
  * change that leaves the oldest drawing unused may replace drawings.
  * Evicting geometry invalidates its dependent certified drawing artifact. */
 /** A locally repeated drawing, or one replacing a drawing unused for
- * DRAWING_REPLACEMENT_AGE native uses, may evict; others enter only when they fit. */
+ * DRAWING_REPLACEMENT_AGE direct-drawing uses, may evict; others enter only when they fit. */
 function drawingMayEnter(key: string, weight: number, residency: { locallyRepeated: boolean }): boolean {
   if (residency.locallyRepeated || drawings.canFit(key, weight)) return true
   const oldest = drawings.leastRecentlyUsed()
-  const oldestUse = oldest && nativeResidency.get(oldest.owner)?.lastUse
-  return oldestUse !== undefined && nativeUse - oldestUse >= DRAWING_REPLACEMENT_AGE
+  const oldestUse = oldest && directResidency.get(oldest.owner)?.lastUse
+  return oldestUse !== undefined && directUse - oldestUse >= DRAWING_REPLACEMENT_AGE
 }
-export function retainNativeDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedNativeDrawing): void {
-  const entry = nativeOwners.get(layout)
+export function retainDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing): void {
+  const entry = directOwners.get(layout)
   if (!entry || entry.request !== request || residentPositioned(entry.key) !== entry.snapshot) return
-  const residency = nativeResidency.get(entry.snapshot)!
-  if (residency.oversized) { observeCache('native-drawing', 'store-skipped', 'weight-limit'); return }
+  const residency = directResidency.get(entry.snapshot)!
+  if (residency.oversized) { observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return }
   const lowerBound = residency.drawingWeight ?? entry.key.length * 2 + drawing.svg.length * 4 + 1024
   if (!drawingMayEnter(entry.key, lowerBound, residency)) {
-    observeCache('native-drawing', 'store-skipped', 'drawing-budget'); return
+    observeCache('direct-drawing', 'store-skipped', 'drawing-budget'); return
   }
   const retained = { owner: entry.snapshot, drawing }
   // The certified artifact deliberately excludes construction paint and its
@@ -475,10 +476,10 @@ export function retainNativeDrawing(request: object, layout: FamilyLayoutResult,
   residency.drawingWeight = weight
   if (weight > DRAWING_WEIGHT) {
     residency.oversized = true
-    observeCache('native-drawing', 'store-skipped', 'weight-limit'); return
+    observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return
   }
   if (!drawingMayEnter(entry.key, weight, residency)) {
-    observeCache('native-drawing', 'store-skipped', 'drawing-budget'); return
+    observeCache('direct-drawing', 'store-skipped', 'drawing-budget'); return
   }
   drawings.set(entry.key, retained, weight)
   drawingEntries.set(drawing, { key: entry.key, weight })
@@ -486,33 +487,33 @@ export function retainNativeDrawing(request: object, layout: FamilyLayoutResult,
 
 /** The finished output of a retained drawing: the final, secured SVG and its
  * security diagnostics, for one exact set of finishing inputs (`identity`). */
-export interface FinishedNativeDrawing {
+export interface FinishedDirectDrawing {
   readonly identity: string
   readonly svg: string
   readonly diagnostics: readonly OutputSecurityDiagnostic[]
 }
-const drawingEntries = new WeakMap<RetainedNativeDrawing, { key: string; weight: number }>()
-const finishedDrawings = new WeakMap<RetainedNativeDrawing, FinishedNativeDrawing>()
+const drawingEntries = new WeakMap<RetainedDirectDrawing, { key: string; weight: number }>()
+const finishedDrawings = new WeakMap<RetainedDirectDrawing, FinishedDirectDrawing>()
 
 /** A retained drawing's finished output, when it was finished with exactly
  * these inputs. Only artifacts this tier retains carry one. */
-export function finishedNativeDrawing(drawing: object, identity: string): FinishedNativeDrawing | undefined {
-  const finished = finishedDrawings.get(drawing as RetainedNativeDrawing)
+export function finishedDirectDrawing(drawing: object, identity: string): FinishedDirectDrawing | undefined {
+  const finished = finishedDrawings.get(drawing as RetainedDirectDrawing)
   return finished?.identity === identity ? finished : undefined
 }
 
 /** Attach finished output to a drawing this tier still holds. The entry is
  * reweighed so the tier's budget bounds the finished bytes too; when they do
  * not fit, the drawing stays retained and is finished afresh on each use. */
-export function retainFinishedNativeDrawing(drawing: object, finished: FinishedNativeDrawing): void {
-  const owner = drawingEntries.get(drawing as RetainedNativeDrawing)
+export function retainFinishedDirectDrawing(drawing: object, finished: FinishedDirectDrawing): void {
+  const owner = drawingEntries.get(drawing as RetainedDirectDrawing)
   if (!owner) return
   const current = drawings.get(owner.key)
   if (current?.drawing !== drawing) return
   const weight = owner.weight + estimatedResidency(finished, DRAWING_WEIGHT)
   // Finished output is attached on reuse, under the same admission as the drawing.
-  if (weight > DRAWING_WEIGHT || !drawingMayEnter(owner.key, weight, nativeResidency.get(current.owner)!)) {
-    observeCache('native-drawing', 'store-skipped', 'finished-budget'); return
+  if (weight > DRAWING_WEIGHT || !drawingMayEnter(owner.key, weight, directResidency.get(current.owner)!)) {
+    observeCache('direct-drawing', 'store-skipped', 'finished-budget'); return
   }
   drawings.set(owner.key, current, weight)
   finishedDrawings.set(current.drawing, finished)

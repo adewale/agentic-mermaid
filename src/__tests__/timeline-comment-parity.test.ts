@@ -11,7 +11,7 @@ const source = (comment: string) => `timeline
   ${comment}
   2021 : Scale`
 
-function nativePeriods(input: string) {
+function familyPeriods(input: string) {
   return parseTimelineDiagram(normalizeMermaidSource(input).lines)
     .sections.flatMap(section => section.periods)
     .map(period => ({ label: period.label, events: period.events.map(event => event.text) }))
@@ -20,7 +20,7 @@ function nativePeriods(input: string) {
 describe('Timeline full-line comments match pinned Mermaid 11.16.0', () => {
   beforeAll(() => { mermaid.initialize({ startOnLoad: false }) })
 
-  test('both native and agent projections ignore %, %% and # lines without changing neighboring periods', async () => {
+  test('both family and agent projections ignore %, %% and # lines without changing neighboring periods', async () => {
     for (const comment of ['% authored note', '%% authored note', '# legacy note']) {
       const input = source(comment)
       const expected = [
@@ -30,7 +30,7 @@ describe('Timeline full-line comments match pinned Mermaid 11.16.0', () => {
       const upstream = await mermaid.mermaidAPI.getDiagramFromText(input)
       const db = upstream.db as unknown as { getTasks(): Array<{ task: string; events: string[] }> }
       expect(db.getTasks().map(task => ({ label: task.task.trim(), events: task.events }))).toEqual(expected)
-      expect(nativePeriods(input)).toEqual(expected)
+      expect(familyPeriods(input)).toEqual(expected)
       expect(parseTimelineDiagram(input.split('\n').map(line => line.trim()))
         .sections.flatMap(section => section.periods).map(period => period.label)).toEqual(['2020', '2021'])
 
@@ -43,12 +43,12 @@ describe('Timeline full-line comments match pinned Mermaid 11.16.0', () => {
       }))).toEqual(expected)
 
       const canonical = serializeMermaid(parsed.value)
-      expect(nativePeriods(canonical)).toEqual(expected)
+      expect(familyPeriods(canonical)).toEqual(expected)
       const changed = mutate(parsed.value, {
         kind: 'set_event_text', sectionIndex: 0, periodIndex: 1, eventIndex: 0, text: 'Scaled',
       })
       expect(changed.ok).toBe(true)
-      if (changed.ok) expect(nativePeriods(serializeMermaid(changed.value))).toEqual([
+      if (changed.ok) expect(familyPeriods(serializeMermaid(changed.value))).toEqual([
         expected[0]!, { label: '2021', events: ['Scaled'] },
       ])
 
@@ -65,7 +65,7 @@ describe('Timeline full-line comments match pinned Mermaid 11.16.0', () => {
     const upstream = await mermaid.mermaidAPI.getDiagramFromText(input)
     const db = upstream.db as unknown as { getTasks(): Array<{ events: string[] }> }
     expect(db.getTasks()[0]?.events).toEqual(['Launch % staged %% staged #internal'])
-    expect(nativePeriods(input)[0]?.events).toEqual(['Launch % staged %% staged #internal'])
+    expect(familyPeriods(input)[0]?.events).toEqual(['Launch % staged %% staged #internal'])
     const parsed = parseRegisteredMermaid(input)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expect(asTimeline(parsed.value)?.body.sections[0]?.periods[0]?.events[0]?.text).toBe('Launch % staged %% staged #internal')
@@ -76,7 +76,7 @@ describe('Timeline full-line comments match pinned Mermaid 11.16.0', () => {
     const upstream = await mermaid.mermaidAPI.getDiagramFromText(input)
     const db = upstream.db as unknown as { getTasks(): Array<{ task: string }> }
     expect(db.getTasks().map(task => task.task.trim())).toEqual(['%{not-directive}', '2020'])
-    expect(nativePeriods(input).map(period => period.label)).toEqual(['%{not-directive}', '2020'])
+    expect(familyPeriods(input).map(period => period.label)).toEqual(['%{not-directive}', '2020'])
     const parsed = parseRegisteredMermaid(input)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expect(asTimeline(parsed.value)?.body.sections.flatMap(section => section.periods).map(period => period.label))

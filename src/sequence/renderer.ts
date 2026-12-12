@@ -4,11 +4,11 @@ import { boxColorToHex } from './colors.ts'
 import { contrastTextColor, toneOnFill } from '../color-resolver.ts'
 import { compositeCssColor, legibleInk, toHex, tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
 import type { RenderContext } from '../types.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue, type DiagramColors } from '../theme.ts'
+import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue, resolvedColorValue, type DiagramColors } from '../theme.ts'
 import { FONT_SIZES, FONT_WEIGHTS, STROKE_WIDTHS, TEXT_BASELINE_SHIFT, applyTextTransform, resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { SEQUENCE_STYLE_DEFAULTS } from './layout.ts'
-import { SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyphFrame, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
+import { SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyph, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { escapeAttr, escapeDisplayAttr, escapeXml } from '../multiline-utils.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../scene/ir.ts'
@@ -16,9 +16,10 @@ import { hashId } from '../scene/seed.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registry.ts'
-import { messageLabelOcclusion, type VisibleSpan } from './label-occlusion.ts'
+import { messageLabelOcclusion, withoutIntervals, type VisibleSpan } from './label-occlusion.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 
 // ============================================================================
@@ -152,34 +153,80 @@ export function lowerSequenceDrawing<T>(
   // 2. Lifelines (dashed vertical lines from actor to bottom)
   // A fragment's section conditions (`[Alice to John]`) clear the lifelines
   // and activation bars under them like message captions. Its title sits on
-  // the opaque header tab painted above them, except where a sketch backend
-  // draws that tab open or hatched (it keeps no box fill): there the title
+  // the opaque header tab painted above them, except where the tab does not
+  // hide them: a sketch backend draws it open or hatched (it keeps no box
+  // fill), or a style gives it a fill that is not opaque (`none`,
+  // transparent, translucent, unresolved). There the title
   // (`critical [Establish a connection]`) clears them too.
   const sketched = resolved.paintBackendId === 'backend:rough' || resolved.paintBackendId === 'backend:hybrid'
+  const tabHides = !sketched && opaqueFillValue(headerTabFill(style), colors)
   const visibleSpans = messageLabelOcclusion(diagram.messages, diagram.blocks.flatMap(block => [
-    ...sketched && block.type !== 'rect' && block.header ? [{ key: `${blockSceneIds.get(block)!}:label`, bounds: block.header.label.bounds }] : [],
+    ...!tabHides && block.type !== 'rect' && block.header ? [{ key: `${blockSceneIds.get(block)!}:label`, bounds: block.header.label.bounds }] : [],
     ...block.dividers.flatMap((divider, index) =>
       divider.label && divider.labelPosition ? [{ key: `${blockSceneIds.get(block)!}:divider#${index}:label`, bounds: divider.labelPosition.bounds }] : []),
   ]))
   const externalActors = new Set(diagram.actors.filter(actor => actor.external).map(actor => actor.id))
+  const activationOccurrence = new Map<string, number>()
+  const activationIds = diagram.activations.map(activation => {
+    const k = activationOccurrence.get(activation.actorId) ?? 0
+    activationOccurrence.set(activation.actorId, k + 1)
+    return `activation:${activation.actorId}#${k}`
+  })
+  const noteIds = noteSceneIds(diagram.notes)
+  // Opaque boxes painted above the lifelines and activation bars: a later
+  // bar, a fragment's header tab, a note. The crisp look hides what lies under
+  // them only by their fill, which sketch looks hatch, glaze or leave open, so
+  // the hidden ink is not drawn at all. A box whose resolved fill does not
+  // hide (`none`, transparent, translucent, unresolved) covers nothing: the
+  // ink under it stays drawn. `inset` keeps a rounded corner, which does not
+  // cover its box, out of the covered area.
+  const covers: Cover[] = [
+    ...opaqueFillValue(activationFill(style), colors)
+      ? diagram.activations.map((activation, index): Cover => ({ key: activationIds[index]!, actorId: activation.actorId, order: index, x: activation.x, y: activation.topY, right: activation.x + activation.width, bottom: activation.bottomY, inset: 0 }))
+      : [],
+    ...opaqueFillValue(headerTabFill(style), colors)
+      ? diagram.blocks.flatMap((block): Cover[] => block.type !== 'rect' && block.header
+        ? [{ key: `${blockSceneIds.get(block)!}:tab`, order: Infinity, x: block.header.x, y: block.header.y, right: block.header.x + block.header.width, bottom: block.header.y + block.header.height, inset: 0 }]
+        : [])
+      : [],
+    ...opaqueFillValue(noteFill(style), colors)
+      ? diagram.notes.map((note, index): Cover => ({ key: noteIds[index]!, order: Infinity, x: note.x, y: note.y, right: note.x + note.width, bottom: note.y + note.height, inset: style.cornerRadius ?? 0 }))
+      : [],
+  ]
   for (const lifeline of diagram.lifelines) {
     if (externalActors.has(lifeline.actorId)) continue
     const width = Math.max(0.75, style.lineWidth * 0.75)
-    parts.push(renderLifeline(marks, lifeline, style, visibleSpans({
+    const hidden = covers.filter(cover => (cover.actorId === undefined || cover.actorId === lifeline.actorId)
+      && cover.x + cover.inset <= lifeline.x - width / 2 && lifeline.x + width / 2 <= cover.right - cover.inset)
+    parts.push(renderLifeline(marks, lifeline, style, withoutIntervals(visibleSpans({
       x: lifeline.x - width / 2, y: lifeline.topY,
       width, height: lifeline.bottomY - lifeline.topY,
-    }, 'x')))
+    }, 'x'), hidden.map(cover => ({ top: cover.y, bottom: cover.bottom, key: cover.key })))))
   }
 
   // 3. Activation boxes
-  const activationOccurrence = new Map<string, number>()
-  for (const activation of diagram.activations) {
-    const k = activationOccurrence.get(activation.actorId) ?? 0
-    activationOccurrence.set(activation.actorId, k + 1)
-    parts.push(renderActivation(marks, activation, style, `activation:${activation.actorId}#${k}`, visibleSpans({
-      x: activation.x - STROKE_WIDTHS.innerBox / 2, y: activation.topY,
-      width: activation.width + STROKE_WIDTHS.innerBox, height: activation.bottomY - activation.topY,
-    }, 'y')))
+  for (let index = 0; index < diagram.activations.length; index++) {
+    const activation = diagram.activations[index]!
+    const half = STROKE_WIDTHS.innerBox / 2
+    const top = activation.topY, bottom = activation.bottomY
+    let left = activation.x, right = activation.x + activation.width
+    const hiddenRows: Array<{ top: number; bottom: number; key: string }> = []
+    for (const cover of covers) {
+      if (cover.actorId !== undefined && (cover.actorId !== activation.actorId || cover.order <= index)) continue
+      if (cover.x >= right || cover.right <= left || cover.y >= bottom || cover.bottom <= top) continue
+      if (cover.x + cover.inset <= activation.x - half && cover.right - cover.inset >= activation.x + activation.width + half) {
+        hiddenRows.push({ top: cover.y, bottom: cover.bottom, key: cover.key })
+      } else if (cover.y + cover.inset <= top - half && cover.bottom - cover.inset >= bottom + half) {
+        // A later bar nested beside this one covers a side of it.
+        if (cover.x <= left) left = Math.max(left, cover.right)
+        else if (cover.right >= right) right = Math.min(right, cover.x)
+      }
+    }
+    if (left >= right) continue
+    parts.push(renderActivation(marks, activation, style, activationIds[index]!, withoutIntervals(visibleSpans({
+      x: activation.x - half, y: activation.topY,
+      width: activation.width + half * 2, height: activation.bottomY - activation.topY,
+    }, 'y'), hiddenRows), { left, right, covered: hiddenRows.length > 0 || left !== activation.x || right !== activation.x + activation.width }))
   }
 
   // 3a. Paint fragment header tabs above lifelines and activation bars. The
@@ -212,13 +259,7 @@ export function lowerSequenceDrawing<T>(
   }
 
   // 5. Notes
-  const noteOccurrence = new Map<string, number>()
-  for (const note of diagram.notes) {
-    const noteKey = `${(note.actors ?? []).join(',')}@${note.position ?? 'over'}`
-    const k = noteOccurrence.get(noteKey) ?? 0
-    noteOccurrence.set(noteKey, k + 1)
-    parts.push(renderNote(marks, note, style, colors, note.id ?? `note:${noteKey}#${k}`))
-  }
+  diagram.notes.forEach((note, index) => parts.push(renderNote(marks, note, style, colors, noteIds[index]!)))
 
   // 5b. Destroy crosses (X where a destroyed lifeline ends) — drawn above
   //     messages/lifelines so the cross stays legible.
@@ -242,8 +283,8 @@ export function lowerSequenceDrawing<T>(
  * of the box color carries that surface under any glyphs that overhang the
  * box's edge (a fragment wider than the box starts its labels outside it). */
 interface SurfaceText { ink: string; halo?: string }
-/** The box a label's glyphs cover, centered on (x, y). */
-interface TextArea { x: number; y: number; width: number; height: number }
+/** The box a label's glyphs cover and the point (cx, cy) they center on. */
+interface TextArea { cx: number; cy: number; box: Rectangle }
 type SurfaceInk = (area: TextArea, ink: string) => SurfaceText
 
 /** Paint for a SurfaceText halo, or nothing when the text needs none. */
@@ -251,14 +292,12 @@ function haloPaint(paint: SurfaceText): { stroke?: string; strokeWidth?: string;
   return paint.halo ? { stroke: paint.halo, strokeWidth: '3', strokeLinejoin: 'round', paintOrder: 'stroke' } : {}
 }
 
-/** Center-based area from a top-left `SequenceBounds` box. */
+/** Center-based area from a top-left `SequenceBounds` box: its glyph box
+ * spans half the bounds' size either side of the center. */
 function areaFromBounds(bounds: SequenceBounds): TextArea {
-  return {
-    x: bounds.x + bounds.width / 2,
-    y: bounds.y + bounds.height / 2,
-    width: bounds.width,
-    height: bounds.height,
-  }
+  const cx = bounds.x + bounds.width / 2
+  const cy = bounds.y + bounds.height / 2
+  return { cx, cy, box: rectangleFromEdges(cx - bounds.width / 2, cy - bounds.height / 2, cx + bounds.width / 2, cy + bounds.height / 2) }
 }
 
 function surfaceInk(
@@ -291,18 +330,18 @@ function surfaceInk(
     // A rect is a colored band whose edge a label can overhang, like a box.
     surfaces.push({ x: block.x, y: block.y, width: block.width, height: block.height, hex: toHex(...rgb), authored: block.type === 'rect' })
   }
-  const overlaps = (surface: Surface, area: TextArea) =>
-    area.x - area.width / 2 < surface.x + surface.width && area.x + area.width / 2 > surface.x
-    && area.y - area.height / 2 < surface.y + surface.height && area.y + area.height / 2 > surface.y
-  const within = (surface: Surface, area: TextArea) =>
-    contains(surface, area.x - area.width / 2, area.y - area.height / 2) && contains(surface, area.x + area.width / 2, area.y + area.height / 2)
+  const overlaps = (surface: Surface, area: Rectangle) =>
+    area.x < surface.x + surface.width && area.right > surface.x
+    && area.y < surface.y + surface.height && area.bottom > surface.y
+  const within = (surface: Surface, area: Rectangle) =>
+    contains(surface, area.x, area.y) && contains(surface, area.right, area.bottom)
   return (area, ink) => {
-    const index = surfaces.findLastIndex(surface => contains(surface, area.x, area.y))
+    const index = surfaces.findLastIndex(surface => contains(surface, area.cx, area.cy))
     const surface = surfaces[index]
     // Glyphs that reach past the surface under the label's center onto
     // another one are carried by a halo of the center's surface.
-    const straddles = (surface !== undefined && !within(surface, area))
-      || surfaces.some((other, otherIndex) => otherIndex > index && other.hex !== surface?.hex && overlaps(other, area))
+    const straddles = (surface !== undefined && !within(surface, area.box))
+      || surfaces.some((other, otherIndex) => otherIndex > index && other.hex !== surface?.hex && overlaps(other, area.box))
     if (!surface) return straddles ? { ink, halo: 'var(--bg)' } : { ink }
     const resolved = resolvedColorValue(ink, colors)
     const legible = resolved ? legibleInk(resolved, surface.hex) : contrastTextColor(surface.hex) ?? ink
@@ -402,41 +441,14 @@ function renderActor<T>(
       }),
     })
   } else if (type !== 'participant') {
-    const { left, top, w, h } = sequenceIconGlyphFrame(x, y, width, height)
-    const glyphs: T[] = []
     const owner = { id, role: 'actor' as const }
-    const paint: MarkPaint = { fill: rawFillColor, stroke: roleStyle?.borderColor ?? style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(lineWidth) }
+    const stroke = roleStyle?.borderColor ?? style.edgeStrokeColor ?? 'var(--_line)'
+    const paint: MarkPaint = { fill: rawFillColor, stroke, strokeWidth: String(lineWidth) }
     // Each glyph piece carries the paint; the group holds the hook classes.
-    const add = (geometry: Geometry, piecePaint = paint): void => {
-      glyphs.push(marks.shape({ id: semanticChildId(`actor:${id}:icon`, 'part', glyphs.length), role: 'icon', owner, geometry, paint: piecePaint }))
-    }
-    const path = (d: string): void => add({ kind: 'path', d })
-    const circle = (cx: number, cy: number, r: number): void => add({ kind: 'circle', cx, cy, r })
-    const line = (x1: number, y1: number, x2: number, y2: number): void => add({ kind: 'line', x1, y1, x2, y2 })
-    const rect = (x: number, y: number, width: number, height: number, rx?: number): void => add({ kind: 'rect', x, y, width, height, ...(rx === undefined ? {} : { rx }) })
-    if (type === 'database') {
-      add({ kind: 'ellipse', cx: x, cy: top + 5, rx: w / 2, ry: 5 })
-      // The walls meet the arc where it is vertical, so a round join changes
-      // no ink; it lets paint certification bound the walls by their
-      // half-width, where a creation message's head meets them.
-      add({ kind: 'path', d: `M${left} ${top + 5}V${top + h - 5}A${w / 2} 5 0 0 0 ${left + w} ${top + h - 5}V${top + 5}` }, { ...paint, strokeLinejoin: 'round' })
-      add({ kind: 'ellipse', cx: x, cy: top + h - 5, rx: w / 2, ry: 5 })
-    } else if (type === 'collections') {
-      rect(left + 6, top, w - 6, h - 6)
-      rect(left, top + 6, w - 6, h - 6)
-    } else if (type === 'queue') {
-      rect(left, top, w, h, h / 2)
-      line(left + 8, top + h / 2, left + w - 8, top + h / 2)
-    } else if (type === 'entity') {
-      circle(x, top + h / 2 - 3, Math.min(w, h) / 2 - 3)
-      line(left + 5, top + h, left + w - 5, top + h)
-    } else if (type === 'boundary') {
-      circle(x + 3, top + h / 2, Math.min(w, h) / 2 - 3)
-      line(left + 3, top + 2, left + 3, top + h - 2)
-    } else if (type === 'control') {
-      circle(x, top + h / 2, Math.min(w, h) / 2 - 3)
-      path(`M${x - 4} ${top + 4}L${x + 4} ${top}L${x + 2} ${top + 8}`)
-    } else circle(x, top + h / 2, Math.min(w, h) / 2 - 3)
+    const glyphs = sequenceIconGlyph(type, x, y, height).map((piece, index) => marks.shape({
+      id: semanticChildId(`actor:${id}:icon`, 'part', index), role: 'icon', owner, geometry: piece.geometry,
+      paint: { ...paint, ...(piece.roundJoin ? { strokeLinejoin: 'round' } : {}), ...(piece.ink ? { fill: stroke } : {}) },
+    }))
     children.push({ indent: 2, node: marks.group({ id: `actor:${id}:icon`, role: 'icon', owner, channels: { category: id },
       open: `<g class="sequence-actor-glyph sequence-actor-${type}">`,
       close: '</g>', join: '', children: glyphs.map(node => ({ node, indent: 0 })),
@@ -497,6 +509,26 @@ function renderActor<T>(
   })
 }
 
+/** The fills of the boxes painted above lifelines and activation bars. */
+function activationFill(style: ResolvedRenderStyle): string { return style.nodeFillColor ?? 'var(--_node-fill)' }
+function headerTabFill(style: ResolvedRenderStyle): string { return style.groupHeaderFillColor ?? 'var(--_group-hdr)' }
+function noteFill(style: ResolvedRenderStyle): string { return style.nodeFillColor ?? 'var(--bg)' }
+
+/** An opaque box painted above lifelines and activation bars. A bar covers
+ * only its own actor's lifeline and the bars painted before it (`order`). */
+interface Cover { key: string; actorId?: string; order: number; x: number; y: number; right: number; bottom: number; inset: number }
+
+/** Each note's Scene id, in paint order. */
+function noteSceneIds(notes: readonly PositionedNote[]): string[] {
+  const occurrence = new Map<string, number>()
+  return notes.map(note => {
+    const noteKey = `${(note.actors ?? []).join(',')}@${note.position ?? 'over'}`
+    const k = occurrence.get(noteKey) ?? 0
+    occurrence.set(noteKey, k + 1)
+    return note.id ?? `note:${noteKey}#${k}`
+  })
+}
+
 /**
  * Render a lifeline (dashed vertical line from actor to bottom).
  * Includes data-actor to link to its actor.
@@ -532,19 +564,45 @@ function renderLifeline<T>(marks: DrawingFactory<T>, lifeline: Lifeline, style: 
   })
 }
 
+/** A box's present edges (left, top, right, bottom) as path runs, each run
+ * joined at its corners; all four close the box. */
+function borderRuns(left: number, right: number, top: number, bottom: number, present: readonly [boolean, boolean, boolean, boolean]): string {
+  // Clockwise from the bottom-left corner: each edge ends where the next starts.
+  const corners = [[left, bottom], [left, top], [right, top], [right, bottom]] as const
+  const at = (i: number) => `${corners[i % 4]![0]} ${corners[i % 4]![1]}`
+  if (present.every(Boolean)) return `M ${at(0)} L ${at(1)} L ${at(2)} L ${at(3)} Z`
+  const runs: string[] = []
+  const first = present.findIndex((edge, i) => edge && !present[(i + 3) % 4])
+  if (first < 0) return ''
+  for (let i = first; i < first + 4; i++) {
+    if (!present[i % 4]) continue
+    if (!present[(i + 3) % 4]) runs.push(`M ${at(i)}`)
+    runs[runs.length - 1] += ` L ${at(i + 1)}`
+  }
+  return runs.join(' ')
+}
+
 /**
  * Render an activation box (narrow filled rectangle on lifeline).
  * Includes data-actor to link to its actor.
  */
-function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, style: ResolvedRenderStyle, sceneId: string, spans: VisibleSpan[]): T {
-  const rawFill = style.nodeFillColor ?? 'var(--_node-fill)'
+function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, style: ResolvedRenderStyle, sceneId: string, spans: VisibleSpan[], visible: { left: number; right: number; covered: boolean }): T {
+  const rawFill = activationFill(style)
   const rawStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
-  if (spans.length !== 1 || spans[0]!.top !== activation.topY || spans[0]!.bottom !== activation.bottomY) {
+  if (visible.covered || spans.length !== 1 || spans[0]!.top !== activation.topY || spans[0]!.bottom !== activation.bottomY) {
     const children: Array<{ node: T; indent: number }> = []
     const fills: string[] = []
     const borders: string[] = []
+    const { left, right } = visible
     for (const span of spans) {
-      fills.push(`M ${activation.x} ${span.top} h ${activation.width} V ${span.bottom} h ${-activation.width} Z`)
+      fills.push(`M ${left} ${span.top} h ${right - left} V ${span.bottom} h ${left - right} Z`)
+      if (visible.covered) {
+        // Under a cover only the bar's own uncovered border is drawn: each run
+        // of its edges, joined at the corners it keeps, as the rect drew them.
+        borders.push(borderRuns(left, right, span.top, span.bottom,
+          [left === activation.x, span.top === activation.topY, right === activation.x + activation.width, span.bottom === activation.bottomY]))
+        continue
+      }
       // Only the original border survives. Capping each piece would invent
       // extra activation starts/ends at every label's knockout boundary.
       const edges = [
@@ -561,12 +619,12 @@ function renderActivation<T>(marks: DrawingFactory<T>, activation: Activation, s
       // One path per paint keeps both Scene admission and emitted SVG bounded;
       // each fill contour is closed, each border contour remains independent.
       const fillPath = fills.join(' ')
-      const borderPath = borders.join(' ')
+      const borderPath = borders.filter(Boolean).join(' ')
       children.push({ indent: 2, node: marks.shape({
         id: semanticChildId(sceneId, 'fill'), role: 'activation', surfaceFragment: true,
         geometry: { kind: 'path', d: fillPath }, paint: { fill: rawFill, stroke: 'none' },
       }) })
-      children.push({ indent: 2, node: marks.shape({
+      if (borderPath) children.push({ indent: 2, node: marks.shape({
         id: semanticChildId(sceneId, 'border'), role: 'activation',
         geometry: { kind: 'path', d: borderPath },
         paint: { fill: 'none', stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) },
@@ -828,7 +886,7 @@ function renderBlockDividerLabels<T>(marks: DrawingFactory<T>, block: Positioned
 function renderBlockHeader<T>(marks: DrawingFactory<T>, header: PositionedBlockHeader, style: ResolvedRenderStyle, sceneId: string): T {
   const { x: tabX, y: tabY, width: tabWidth, height: tabHeight, label } = header
   const { text: labelText, x: labelX, y: labelY } = label
-  const fill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
+  const fill = headerTabFill(style)
   const stroke = style.groupBorderColor ?? 'var(--_node-stroke)'
   const text = style.groupTextColor ?? 'var(--_text-sec)'
   return marks.group({
@@ -974,7 +1032,7 @@ function renderNote<T>(marks: DrawingFactory<T>, note: PositionedNote, style: Re
     : ''
   const positionAttr = note.position ? ` data-position="${escapeAttr(note.position)}"` : ''
 
-  const rawFill = style.nodeFillColor ?? 'var(--bg)'
+  const rawFill = noteFill(style)
   const rawStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
   const rawTextColor = style.nodeTextColor ?? toneOnFill('var(--_text-muted)', rawFill, colors)
   const radius = style.cornerRadius ?? 0

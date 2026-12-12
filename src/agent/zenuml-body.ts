@@ -2,7 +2,7 @@ import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withBodyTitleMeta } from './body-title-meta.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
-import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
+import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import type { FamilyOperations } from './family-registry.ts'
 import { ok, type LayoutWarning, type SourceMap, type SourceLocation } from './types.ts'
 import { labelOverflowCollector } from './body-utils.ts'
@@ -11,11 +11,11 @@ import type { SequenceDiagram } from '../sequence/types.ts'
 import { sourceLineStarts, sourcePointAt } from '../shared/source-spans.ts'
 import { recordSourceMapEnds } from './source-map-spans.ts'
 import { preservedMermaidFamilyText } from '../mermaid-source.ts'
-import { parseZenUML } from '../zenuml/native-parser.ts'
-import { serializeZenUML } from '../zenuml/native-body.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
+import { serializeZenUML } from '../zenuml/body.ts'
 
 export const ZENUML_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
-  bodyAccessibility: ownBodyAccessibility('zenuml', 'native'),
+  bodyAccessibility: ownBodyAccessibility('zenuml', 'grammar'),
   bodyMeta: (body, meta, previous) => body.kind === 'zenuml' ? withBodyTitleMeta(body.title, meta, previous === undefined || (previous.kind === 'zenuml' && body.title === previous.title)) : meta,
   parse: ctx => {
     try {
@@ -31,7 +31,7 @@ export const ZENUML_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
     }
   },
   serialize: (body, meta) => {
-    if (body.kind !== 'zenuml') throw Error('Expected native ZenUML')
+    if (body.kind !== 'zenuml') throw Error('Expected a ZenUML body')
     return serializeZenUML(body, meta === undefined || meta.frontmatter?.title !== body.title)
   },
   extractLabels: source => {

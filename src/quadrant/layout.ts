@@ -1,4 +1,5 @@
 import { layoutTooltip } from '../shared/tooltip-layout.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type {
   QuadrantChart,
   PositionedQuadrantChart,
@@ -88,8 +89,6 @@ function densityPlotSize(pointCount: number): number {
   return Math.min(720, Q.plotSize + (pointCount - 8) * 20)
 }
 
-interface Box { x0: number; y0: number; x1: number; y1: number }
-
 /** Request-local broad phase; exact family predicates remain authoritative. */
 class CollisionIndex<T> {
   private cells = new Map<string, number[]>()
@@ -97,13 +96,13 @@ class CollisionIndex<T> {
   private wide: number[] = []
   private visited: number[] = []
   private query = 0
-  private cellsOf(box: Box): [number, number, number, number] | undefined {
-    const x0 = Math.floor(box.x0 / 64), x1 = Math.floor(box.x1 / 64)
-    const y0 = Math.floor(box.y0 / 64), y1 = Math.floor(box.y1 / 64)
+  private cellsOf(box: Rectangle): [number, number, number, number] | undefined {
+    const x0 = Math.floor(box.x / 64), x1 = Math.floor(box.right / 64)
+    const y0 = Math.floor(box.y / 64), y1 = Math.floor(box.bottom / 64)
     if (![x0, x1, y0, y1].every(Number.isSafeInteger) || x1 < x0 || y1 < y0 || (x1 - x0 + 1) * (y1 - y0 + 1) > 256) return undefined
     return [x0, x1, y0, y1]
   }
-  add(box: Box, value: T): void {
+  add(box: Rectangle, value: T): void {
     const id = this.values.length
     this.values.push(value)
     const cells = this.cellsOf(box)
@@ -115,7 +114,7 @@ class CollisionIndex<T> {
       else this.cells.set(key, [id])
     }
   }
-  some(box: Box, predicate: (value: T) => boolean): boolean {
+  some(box: Rectangle, predicate: (value: T) => boolean): boolean {
     const cells = this.cellsOf(box)
     if (!cells) return this.values.some(predicate)
     const query = ++this.query
@@ -133,8 +132,8 @@ class CollisionIndex<T> {
   }
 }
 
-const intersects = (a: Box, b: Box): boolean =>
-  Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5
+const intersects = (a: Rectangle, b: Rectangle): boolean =>
+  Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
 
 type Anchor = 'start' | 'end' | 'middle'
 
@@ -142,23 +141,23 @@ type Anchor = 'start' | 'end' | 'middle'
  * renderer draws the block's lines from 0.7 font size above `y` (one line
  * height each, descenders included) and turns a y-axis label -90deg about
  * (x, y), so it runs up from a start anchor and down from an end anchor. */
-function quadrantAxisLabelBox(axis: Pick<PositionedQuadrantAxisLabel, 'x' | 'y' | 'anchor' | 'block' | 'fontSize'>, turned: boolean): Box {
+function quadrantAxisLabelBox(axis: Pick<PositionedQuadrantAxisLabel, 'x' | 'y' | 'anchor' | 'block' | 'fontSize'>, turned: boolean): Rectangle {
   const lineHeight = axis.block?.lineHeight ?? axis.fontSize * LINE_HEIGHT_RATIO
   const lines = Math.max(1, axis.block?.lines.length ?? 1)
   const width = axis.block?.width ?? 0
   const top = -lineHeight / 2 - axis.fontSize * 0.7
   const bottom = (lines - 1) * lineHeight + axis.fontSize * 0.35
   const start = axis.anchor === 'start' ? 0 : axis.anchor === 'end' ? -width : -width / 2
-  if (!turned) return { x0: axis.x + start, y0: axis.y + top, x1: axis.x + start + width, y1: axis.y + bottom }
+  if (!turned) return rectangleFromEdges(axis.x + start, axis.y + top, axis.x + start + width, axis.y + bottom)
   // Turned -90deg: the label's own x runs up the page, its own y runs right.
-  return { x0: axis.x + top, y0: axis.y - start - width, x1: axis.x + bottom, y1: axis.y - start }
+  return rectangleFromEdges(axis.x + top, axis.y - start - width, axis.x + bottom, axis.y - start)
 }
 
 interface LabelCandidate {
   x: number
   y: number
   anchor: Anchor
-  box: Box
+  box: Rectangle
   /** True for spiral slots that need a leader line back to the point. */
   far: boolean
 }
@@ -186,12 +185,12 @@ const SPIRAL_DIRECTIONS = SPIRAL_ANGLES.map(angle => {
  * out of that box is offered again slid back inside it, still beside the
  * point (a point on the plot border keeps its label next to it, inside).
  */
-function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number, fit?: Box, rules: readonly Box[] = []): Generator<LabelCandidate> {
+function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: number, fit?: Rectangle, rules: readonly Rectangle[] = []): Generator<LabelCandidate> {
   const near: LabelCandidate[] = [
-    { x: cx + gap, y: cy, anchor: 'start', far: false, box: { x0: cx + gap, y0: cy - h / 2, x1: cx + gap + w, y1: cy + h / 2 } },
-    { x: cx - gap, y: cy, anchor: 'end', far: false, box: { x0: cx - gap - w, y0: cy - h / 2, x1: cx - gap, y1: cy + h / 2 } },
-    { x: cx, y: cy + gap + h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy + gap, x1: cx + w / 2, y1: cy + gap + h } },
-    { x: cx, y: cy - gap - h / 2, anchor: 'middle', far: false, box: { x0: cx - w / 2, y0: cy - gap - h, x1: cx + w / 2, y1: cy - gap } },
+    { x: cx + gap, y: cy, anchor: 'start', far: false, box: rectangleFromEdges(cx + gap, cy - h / 2, cx + gap + w, cy + h / 2) },
+    { x: cx - gap, y: cy, anchor: 'end', far: false, box: rectangleFromEdges(cx - gap - w, cy - h / 2, cx - gap, cy + h / 2) },
+    { x: cx, y: cy + gap + h / 2, anchor: 'middle', far: false, box: rectangleFromEdges(cx - w / 2, cy + gap, cx + w / 2, cy + gap + h) },
+    { x: cx, y: cy - gap - h / 2, anchor: 'middle', far: false, box: rectangleFromEdges(cx - w / 2, cy - gap - h, cx + w / 2, cy - gap) },
   ]
   yield* near
   if (fit) {
@@ -199,11 +198,11 @@ function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: num
       // Beside the point: slide across the side it sits on, by at most the
       // label's own extent that way, so it still faces the point.
       const sideways = slot.anchor !== 'middle'
-      const lo = sideways ? fit.y0 - slot.box.y0 : fit.x0 - slot.box.x0
-      const hi = sideways ? fit.y1 - slot.box.y1 : fit.x1 - slot.box.x1
+      const lo = sideways ? fit.y - slot.box.y : fit.x - slot.box.x
+      const hi = sideways ? fit.bottom - slot.box.bottom : fit.right - slot.box.right
       const shift = lo > 0 ? lo : hi < 0 ? hi : 0
       if (shift === 0 || lo > 0 && hi < 0 || Math.abs(shift) > (sideways ? h : w / 2)) continue
-      const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
+      const box = sideways ? rectangleFromEdges(slot.box.x, slot.box.y + shift, slot.box.right, slot.box.bottom + shift) : rectangleFromEdges(slot.box.x + shift, slot.box.y, slot.box.right + shift, slot.box.bottom)
       yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
     }
   }
@@ -213,13 +212,13 @@ function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: num
   for (const slot of near) {
     const sideways = slot.anchor !== 'middle'
     for (const rule of rules) {
-      const across = sideways ? rule.x1 - rule.x0 > rule.y1 - rule.y0 : rule.y1 - rule.y0 > rule.x1 - rule.x0
-      const [lo, hi] = sideways ? [slot.box.y0, slot.box.y1] : [slot.box.x0, slot.box.x1]
-      const [r0, r1] = sideways ? [rule.y0, rule.y1] : [rule.x0, rule.x1]
+      const across = sideways ? rule.right - rule.x > rule.bottom - rule.y : rule.bottom - rule.y > rule.right - rule.x
+      const [lo, hi] = sideways ? [slot.box.y, slot.box.bottom] : [slot.box.x, slot.box.right]
+      const [r0, r1] = sideways ? [rule.y, rule.bottom] : [rule.x, rule.right]
       if (!across || hi <= r0 || lo >= r1) continue
       const shift = hi - r0 <= r1 - lo ? r0 - hi : r1 - lo
       if (Math.abs(shift) > (sideways ? h : w / 2)) continue
-      const box = sideways ? { ...slot.box, y0: slot.box.y0 + shift, y1: slot.box.y1 + shift } : { ...slot.box, x0: slot.box.x0 + shift, x1: slot.box.x1 + shift }
+      const box = sideways ? rectangleFromEdges(slot.box.x, slot.box.y + shift, slot.box.right, slot.box.bottom + shift) : rectangleFromEdges(slot.box.x + shift, slot.box.y, slot.box.right + shift, slot.box.bottom)
       yield { ...slot, x: sideways ? slot.x : slot.x + shift, y: sideways ? slot.y + shift : slot.y, box }
     }
   }
@@ -231,7 +230,7 @@ function* labelCandidates(cx: number, cy: number, gap: number, w: number, h: num
       const x0 = anchor === 'start' ? px : anchor === 'end' ? px - w : px - w / 2
       yield {
         x: px, y: py, anchor, far: true,
-        box: { x0, y0: py - h / 2, x1: x0 + w, y1: py + h / 2 },
+        box: rectangleFromEdges(x0, py - h / 2, x0 + w, py + h / 2),
       }
     }
   }
@@ -248,8 +247,8 @@ function leaderFor(
   const len = Math.hypot(dx, dy) || 1
   const ux = dx / len
   const uy = dy / len
-  const x2 = c.anchor === 'start' ? c.box.x0 - 2 : c.anchor === 'end' ? c.box.x1 + 2 : c.x
-  const y2 = c.anchor === 'middle' ? (c.y > cy ? c.box.y0 - 1 : c.box.y1 + 1) : c.y
+  const x2 = c.anchor === 'start' ? c.box.x - 2 : c.anchor === 'end' ? c.box.right + 2 : c.x
+  const y2 = c.anchor === 'middle' ? (c.y > cy ? c.box.y - 1 : c.box.bottom + 1) : c.y
   return { x1: round(cx + ux * radius), y1: round(cy + uy * radius), x2: round(x2), y2: round(y2) }
 }
 
@@ -287,17 +286,17 @@ function segmentsConflict(a: LeaderSegment, b: LeaderSegment): boolean {
   ) < 3
 }
 
-function leaderCrossesBox(line: LeaderSegment, box: Box): boolean {
-  const expanded = { x0: box.x0 - 2, y0: box.y0 - 2, x1: box.x1 + 2, y1: box.y1 + 2 }
-  if (Math.max(line.x1, line.x2) < expanded.x0 || Math.min(line.x1, line.x2) > expanded.x1 ||
-      Math.max(line.y1, line.y2) < expanded.y0 || Math.min(line.y1, line.y2) > expanded.y1) return false
-  const inside = (x: number, y: number) => x >= expanded.x0 && x <= expanded.x1 && y >= expanded.y0 && y <= expanded.y1
+function leaderCrossesBox(line: LeaderSegment, box: Rectangle): boolean {
+  const expanded = inflateRectangle(box, 2)
+  if (Math.max(line.x1, line.x2) < expanded.x || Math.min(line.x1, line.x2) > expanded.right ||
+      Math.max(line.y1, line.y2) < expanded.y || Math.min(line.y1, line.y2) > expanded.bottom) return false
+  const inside = (x: number, y: number) => x >= expanded.x && x <= expanded.right && y >= expanded.y && y <= expanded.bottom
   if (inside(line.x1, line.y1) || inside(line.x2, line.y2)) return true
   const edges: LeaderSegment[] = [
-    { x1: expanded.x0, y1: expanded.y0, x2: expanded.x1, y2: expanded.y0 },
-    { x1: expanded.x1, y1: expanded.y0, x2: expanded.x1, y2: expanded.y1 },
-    { x1: expanded.x1, y1: expanded.y1, x2: expanded.x0, y2: expanded.y1 },
-    { x1: expanded.x0, y1: expanded.y1, x2: expanded.x0, y2: expanded.y0 },
+    { x1: expanded.x, y1: expanded.y, x2: expanded.right, y2: expanded.y },
+    { x1: expanded.right, y1: expanded.y, x2: expanded.right, y2: expanded.bottom },
+    { x1: expanded.right, y1: expanded.bottom, x2: expanded.x, y2: expanded.bottom },
+    { x1: expanded.x, y1: expanded.bottom, x2: expanded.x, y2: expanded.y },
   ]
   return edges.some(edge => segmentsConflict(line, edge))
 }
@@ -420,9 +419,9 @@ export function layoutQuadrantChart(
   // A point's ink reaches past its radius by half its outline; the 1px
   // allowance around every point already covers a hairline outline.
   const inkReach = resolved.map(vis => vis.radius + Math.max(0, (Number.parseFloat(vis.strokeWidth ?? '') || 0) / 2 - 1))
-  const pointBoxes: Box[] = chart.points.map((p, i) => {
+  const pointBoxes: Rectangle[] = chart.points.map((p, i) => {
     const cx = plotX + p.x * size, cy = plotY + (1 - p.y) * size, r = inkReach[i]! + 1
-    return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r }
+    return rectangleFromEdges(cx - r, cy - r, cx + r, cy + r)
   })
   // Axis labels, placed before point labels so those can keep clear of them.
   const axisLabels: PositionedQuadrantAxisLabel[] = []
@@ -447,10 +446,10 @@ export function layoutQuadrantChart(
   // at x or y = 0). Data stays put; an axis label it would sit under slides
   // along its half toward the plot centre, past the point, or, when its half
   // has no room, moves outward past the point while it stays on the canvas.
-  const axisCanvas: Box = { x0: 2, y0: 2, x1: width - 2, y1: height - 2 }
+  const axisCanvas = rectangleFromEdges(2, 2, width - 2, height - 2)
   for (const axis of axisLabels) {
     const turned = axis.x < plotX
-    const hits = (box: Box) => pointBoxes.filter(point => intersects(box, point))
+    const hits = (box: Rectangle) => pointBoxes.filter(point => intersects(box, point))
     const original = quadrantAxisLabelBox(axis, turned)
     const blocking = hits(original)
     if (!blocking.length) continue
@@ -459,70 +458,70 @@ export function layoutQuadrantChart(
     // start anchor and down from an end anchor.
     const slid = { ...axis }
     for (let step = 0, blockers = blocking; step < pointBoxes.length && blockers.length; step++, blockers = hits(quadrantAxisLabelBox(slid, turned))) {
-      if (turned) slid.y = axis.anchor === 'start' ? Math.min(...blockers.map(b => b.y0)) - 2 : Math.max(...blockers.map(b => b.y1)) + 2
-      else slid.x = axis.anchor === 'start' ? Math.max(...blockers.map(b => b.x1)) + 2 : Math.min(...blockers.map(b => b.x0)) - 2
+      if (turned) slid.y = axis.anchor === 'start' ? Math.min(...blockers.map(b => b.y)) - 2 : Math.max(...blockers.map(b => b.bottom)) + 2
+      else slid.x = axis.anchor === 'start' ? Math.max(...blockers.map(b => b.right)) + 2 : Math.min(...blockers.map(b => b.x)) - 2
     }
     const box = quadrantAxisLabelBox(slid, turned)
     const middle = turned ? plotY + half : plotX + half
     const inHalf = turned
-      ? (axis.anchor === 'start' ? box.y0 >= middle : box.y1 <= middle)
-      : (axis.anchor === 'start' ? box.x1 <= middle : box.x0 >= middle)
+      ? (axis.anchor === 'start' ? box.y >= middle : box.bottom <= middle)
+      : (axis.anchor === 'start' ? box.right <= middle : box.x >= middle)
     if (!hits(box).length && inHalf) { axis.x = round(slid.x); axis.y = round(slid.y); continue }
     const shift = turned
-      ? Math.min(...blocking.map(b => b.x0)) - 2 - original.x1
-      : Math.max(...blocking.map(b => b.y1)) + 2 - original.y0
+      ? Math.min(...blocking.map(b => b.x)) - 2 - original.right
+      : Math.max(...blocking.map(b => b.bottom)) + 2 - original.y
     const pushed = turned ? { ...axis, x: axis.x + shift } : { ...axis, y: axis.y + shift }
     const pushedBox = quadrantAxisLabelBox(pushed, turned)
-    if (pushedBox.x0 >= axisCanvas.x0 && pushedBox.y1 <= axisCanvas.y1) { axis.x = round(pushed.x); axis.y = round(pushed.y) }
+    if (pushedBox.x >= axisCanvas.x && pushedBox.bottom <= axisCanvas.bottom) { axis.x = round(pushed.x); axis.y = round(pushed.y) }
   }
 
   // Data coordinates are fixed. A section caption at its geometric center
   // must yield when a data point occupies that center; moving point labels
   // alone cannot stop the marker from covering the caption. Keep a safe
   // caption centered, otherwise search deterministically inside its region.
-  const placedBoxes: Box[] = []
+  const placedBoxes: Rectangle[] = []
   for (const region of regions) {
     if (!region.label) continue
     const w = region.labelBlock!.width, h = region.labelBlock!.height
-    const centered = { x0: region.labelX - w / 2, y0: region.labelY - h / 2, x1: region.labelX + w / 2, y1: region.labelY + h / 2 }
+    const centered = rectangleFromEdges(region.labelX - w / 2, region.labelY - h / 2, region.labelX + w / 2, region.labelY + h / 2)
     const candidates = function* () {
       yield centered
       for (const candidate of labelCandidates(region.labelX, region.labelY, 8, w, h)) yield candidate.box
     }
-    const clear = (b: Box) => b.x0 >= region.x + 4 && b.x1 <= region.x + region.width - 4 && b.y0 >= region.y + 4 && b.y1 <= region.y + region.height - 4
+    const clear = (b: Rectangle) => b.x >= region.x + 4 && b.right <= region.x + region.width - 4 && b.y >= region.y + 4 && b.bottom <= region.y + region.height - 4
       && !pointBoxes.some(point => intersects(b, point)) && !placedBoxes.some(other => intersects(b, other))
     let chosen = centered
     for (const candidate of candidates()) if (clear(candidate)) { chosen = candidate; break }
-    region.labelX = round((chosen.x0 + chosen.x1) / 2)
-    region.labelY = round((chosen.y0 + chosen.y1) / 2)
+    region.labelX = round((chosen.x + chosen.right) / 2)
+    region.labelY = round((chosen.y + chosen.bottom) / 2)
     // Reserve a small text-ink allowance, also used by subsequent point labels.
-    placedBoxes.push({ x0: chosen.x0 - 2, y0: chosen.y0 - 2, x1: chosen.x1 + 2, y1: chosen.y1 + 2 })
+    placedBoxes.push(inflateRectangle(chosen, 2))
   }
   // Axis labels and the title are obstacles too; the title keeps the band
   // above the plot across its width.
   for (const axis of axisLabels) placedBoxes.push(quadrantAxisLabelBox(axis, axis.x < plotX))
-  if (titleBlock) placedBoxes.push({ x0: plotX + half - titleBlock.width / 2, y0: 0, x1: plotX + half + titleBlock.width / 2, y1: plotY })
-  const canvas: Box = { x0: 2, y0: 2, x1: width - 2, y1: height - 2 }
+  if (titleBlock) placedBoxes.push(rectangleFromEdges(plotX + half - titleBlock.width / 2, 0, plotX + half + titleBlock.width / 2, plotY))
+  const canvas = rectangleFromEdges(2, 2, width - 2, height - 2)
   // A point label never straddles the plot border: it lies inside the plot,
   // clear of the border's stroke, or wholly outside it. Inside is preferred.
   const borderReach = (visual.quadrantExternalBorderStrokeWidth ?? style.groupLineWidth) / 2 + 1
-  const plotBox: Box = { x0: plotX, y0: plotY, x1: plotX + size, y1: plotY + size }
-  const insetPlot: Box = { x0: plotBox.x0 + borderReach, y0: plotBox.y0 + borderReach, x1: plotBox.x1 - borderReach, y1: plotBox.y1 - borderReach }
-  const insidePlot = (b: Box): boolean => b.x0 >= insetPlot.x0 && b.y0 >= insetPlot.y0 && b.x1 <= insetPlot.x1 && b.y1 <= insetPlot.y1
-  const outsidePlot = (b: Box): boolean => b.x1 <= plotBox.x0 - borderReach || b.y1 <= plotBox.y0 - borderReach || b.x0 >= plotBox.x1 + borderReach || b.y0 >= plotBox.y1 + borderReach
+  const plotBox = rectangleFromEdges(plotX, plotY, plotX + size, plotY + size)
+  const insetPlot = rectangleFromEdges(plotBox.x + borderReach, plotBox.y + borderReach, plotBox.right - borderReach, plotBox.bottom - borderReach)
+  const insidePlot = (b: Rectangle): boolean => b.x >= insetPlot.x && b.y >= insetPlot.y && b.right <= insetPlot.right && b.bottom <= insetPlot.bottom
+  const outsidePlot = (b: Rectangle): boolean => b.right <= plotBox.x - borderReach || b.bottom <= plotBox.y - borderReach || b.x >= plotBox.right + borderReach || b.y >= plotBox.bottom + borderReach
   // The quadrant dividers are rules a label should not straddle: a label
   // across one reads as struck through (official quadrantChart.md#0's
   // "Campaign F"). Slots clear of them are preferred; a label no such slot
   // inside the plot can take may still cross one rather than leave the plot.
   const dividerReach = (visual.quadrantInternalBorderStrokeWidth ?? style.lineWidth) / 2 + 1
-  const dividers: Box[] = [
-    { x0: plotX + half - dividerReach, y0: plotY, x1: plotX + half + dividerReach, y1: plotY + size },
-    { x0: plotX, y0: plotY + half - dividerReach, x1: plotX + size, y1: plotY + half + dividerReach },
+  const dividers: Rectangle[] = [
+    rectangleFromEdges(plotX + half - dividerReach, plotY, plotX + half + dividerReach, plotY + size),
+    rectangleFromEdges(plotX, plotY + half - dividerReach, plotX + size, plotY + half + dividerReach),
   ]
   const routedLeaders: LeaderSegment[] = []
   const indexed = chart.points.length >= 128
-  const labelIndex = indexed ? new CollisionIndex<Box>() : undefined
-  const pointIndex = indexed ? new CollisionIndex<Box>() : undefined
+  const labelIndex = indexed ? new CollisionIndex<Rectangle>() : undefined
+  const pointIndex = indexed ? new CollisionIndex<Rectangle>() : undefined
   const leaderIndex = indexed ? new CollisionIndex<LeaderSegment>() : undefined
   if (labelIndex && pointIndex) {
     for (const box of placedBoxes) labelIndex.add(box, box)
@@ -539,7 +538,7 @@ export function layoutQuadrantChart(
     const gap = inkReach[i]! + lineGap
     const clear = (candidate: LabelCandidate, inside: boolean, offDividers: boolean): boolean => {
       const b = candidate.box
-      if (!(b.x0 >= canvas.x0 && b.y0 >= canvas.y0 && b.x1 <= canvas.x1 && b.y1 <= canvas.y1) ||
+      if (!(b.x >= canvas.x && b.y >= canvas.y && b.right <= canvas.right && b.bottom <= canvas.bottom) ||
           !(inside ? insidePlot(b) : outsidePlot(b)) ||
           (offDividers && dividers.some(divider => intersects(b, divider))) ||
           (labelIndex ? labelIndex.some(b, o => intersects(b, o)) : placedBoxes.some(o => intersects(b, o))) ||
@@ -550,9 +549,9 @@ export function layoutQuadrantChart(
       // point overlapping this one is where the leader starts, not crossed).
       const own = pointBoxes[i]!
       if (!labelIndex || !leaderIndex || !pointIndex) return !placedBoxes.some(box => leaderCrossesBox(leader, box)) && !routedLeaders.some(existing => segmentsConflict(leader, existing)) && !pointBoxes.some(box => !intersects(box, own) && leaderCrossesBox(leader, box))
-      const bounds = { x0: Math.min(leader.x1, leader.x2), y0: Math.min(leader.y1, leader.y2), x1: Math.max(leader.x1, leader.x2), y1: Math.max(leader.y1, leader.y2) }
-      const labelQuery = { x0: bounds.x0 - 2, y0: bounds.y0 - 2, x1: bounds.x1 + 2, y1: bounds.y1 + 2 }
-      const leaderQuery = { x0: bounds.x0 - 3, y0: bounds.y0 - 3, x1: bounds.x1 + 3, y1: bounds.y1 + 3 }
+      const bounds = rectangleFromEdges(Math.min(leader.x1, leader.x2), Math.min(leader.y1, leader.y2), Math.max(leader.x1, leader.x2), Math.max(leader.y1, leader.y2))
+      const labelQuery = inflateRectangle(bounds, 2)
+      const leaderQuery = inflateRectangle(bounds, 3)
       return !labelIndex.some(labelQuery, box => leaderCrossesBox(leader, box)) && !leaderIndex.some(leaderQuery, existing => segmentsConflict(leader, existing)) && !pointIndex.some(labelQuery, box => !intersects(box, own) && leaderCrossesBox(leader, box))
     }
     let first: LabelCandidate | undefined
@@ -587,15 +586,15 @@ export function layoutQuadrantChart(
       placedBoxes.push(chosen.box)
       labelIndex?.add(chosen.box, chosen.box)
       const labelBox: QuadrantLabelBox = {
-        x0: round(chosen.box.x0), y0: round(chosen.box.y0),
-        x1: round(chosen.box.x1), y1: round(chosen.box.y1),
+        x0: round(chosen.box.x), y0: round(chosen.box.y),
+        x1: round(chosen.box.right), y1: round(chosen.box.bottom),
       }
       positioned.labelBox = labelBox
       if (chosen.far) {
         positioned.leader = leaderFor(cx, cy, vis.radius, chosen)
         routedLeaders.push(positioned.leader)
         const line = positioned.leader
-        leaderIndex?.add({ x0: Math.min(line.x1, line.x2), y0: Math.min(line.y1, line.y2), x1: Math.max(line.x1, line.x2), y1: Math.max(line.y1, line.y2) }, line)
+        leaderIndex?.add(rectangleFromEdges(Math.min(line.x1, line.x2), Math.min(line.y1, line.y2), Math.max(line.x1, line.x2), Math.max(line.y1, line.y2)), line)
       }
     } else {
       // Priority-based hiding: source order wins; the hidden label stays on

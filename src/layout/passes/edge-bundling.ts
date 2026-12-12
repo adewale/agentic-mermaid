@@ -1,4 +1,5 @@
 import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
+import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { shapeOutline } from '../../shape-outline.ts'
@@ -12,12 +13,25 @@ import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
-import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
 import { joinTerminal } from './arrival-slots.ts'
 
 /** Keeps a member's end off the corners of its face. */
 const MEMBER_FACE_MARGIN = 5
+
+/** Some run of `a` and some run of `b` have boxes within `reach`. */
+function runsWithin(a: readonly Point[], b: readonly Point[], reach: number): boolean {
+  for (let i = 1; i < a.length; i++) {
+    const p = a[i - 1]!, q = a[i]!
+    const minX = Math.min(p.x, q.x) - reach, maxX = Math.max(p.x, q.x) + reach, minY = Math.min(p.y, q.y) - reach, maxY = Math.max(p.y, q.y) + reach
+    for (let j = 1; j < b.length; j++) {
+      const r = b[j - 1]!, t = b[j]!
+      if (Math.max(r.x, t.x) >= minX && Math.min(r.x, t.x) <= maxX && Math.max(r.y, t.y) >= minY && Math.min(r.y, t.y) <= maxY) return true
+    }
+  }
+  return false
+}
 
 /**
  * Find all groups (outermost first) that geometrically contain the given point.
@@ -59,11 +73,11 @@ function bundlePathClear(
   if (!points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return false
   const shafts = points.slice(1).map((b, i) => {
     const a = points[i]!
-    return { x0: Math.min(a.x, b.x) - pad, x1: Math.max(a.x, b.x) + pad, y0: Math.min(a.y, b.y) - pad, y1: Math.max(a.y, b.y) + pad }
+    return rectangleFromEdges(Math.min(a.x, b.x) - pad, Math.min(a.y, b.y) - pad, Math.max(a.x, b.x) + pad, Math.max(a.y, b.y) + pad)
   })
-  const overlap = (a: { x0: number; x1: number; y0: number; y1: number }, b: { x0: number; x1: number; y0: number; y1: number }): boolean => {
-    const error = (Math.abs(a.x0) + Math.abs(a.x1) + Math.abs(a.y0) + Math.abs(a.y1) + Math.abs(b.x0) + Math.abs(b.x1) + Math.abs(b.y0) + Math.abs(b.y1)) * 1e-10 + 1e-9
-    return !Number.isFinite(error) || a.x1 + error > b.x0 && a.x0 < b.x1 + error && a.y1 + error > b.y0 && a.y0 < b.y1 + error
+  const overlap = (a: Rectangle, b: Rectangle): boolean => {
+    const error = (Math.abs(a.x) + Math.abs(a.right) + Math.abs(a.y) + Math.abs(a.bottom) + Math.abs(b.x) + Math.abs(b.right) + Math.abs(b.y) + Math.abs(b.bottom)) * 1e-10 + 1e-9
+    return !Number.isFinite(error) || a.right + error > b.x && a.x < b.right + error && a.bottom + error > b.y && a.y < b.bottom + error
   }
   const markers = routeMarkerPaintRegions(edge, style)
   if (!markers || markers.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return false
@@ -83,12 +97,12 @@ function bundlePathClear(
   const headerClear = (group: PositionedGroup): boolean => {
     const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
     if (height > 0) {
-      const band = { x0: group.x, x1: group.x + group.width, y0: group.y, y1: group.y + height }
+      const band = rectangleFromEdges(group.x, group.y, group.x + group.width, group.y + height)
       // A shaft of a route entering or leaving the group may cross its band
       // edge to edge beside the title (crossesHeaderBesideTitle); markers and
       // every other shaft keep off the band.
-      const crossesBeside = (shaft: typeof band): boolean => shaft.x1 - shaft.x0 < shaft.y1 - shaft.y0
-        && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x0 + shaft.x1) / 2, shaft.y0, shaft.y1, style)
+      const crossesBeside = (shaft: Rectangle): boolean => shaft.right - shaft.x < shaft.bottom - shaft.y
+        && crossesHeaderBesideTitle({ ...group, headerHeight: height }, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style)
       if (shafts.some(shaft => overlap(shaft, band) && !crossesBeside(shaft)) || markers.some(marker => !marker.bounds || overlap(marker.bounds, band))) return false
     }
     return group.children.every(headerClear)
@@ -165,6 +179,11 @@ export function sharedInkMisleads(a: PositionedEdge, b: PositionedEdge, edges: r
  *
  * Returns the set of edges whose paths the bundler owns, so the route-contract
  * pass never straightens a trunk-shared path.
+ *
+ * A bundle's trade is judged against the routes beside its members only: a
+ * route whose runs come nowhere near a member's old or new runs can neither
+ * cross, touch nor end beside it. `chargeWork` counts the member-route pairs
+ * measured exactly.
  */
 export function bundleEdgePaths(
   edges: PositionedEdge[],
@@ -173,6 +192,7 @@ export function bundleEdgePaths(
   direction: Direction,
   style: ResolvedRenderStyle,
   terminals: TerminalAssignment = terminalAssignment(edges),
+  chargeWork?: (operations: number) => void,
 ): Set<PositionedEdge> {
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   const processed = new Set<PositionedEdge>()
@@ -182,13 +202,25 @@ export function bundleEdgePaths(
     const members = group.filter(edge => !duplicates.has(edge))
     return group.some(edge => edge.label) || members.some((a, i) => members.some((b, j) => j > i && !terminals.shares(a, b, end)))
   }
-  const misleads = (member: PositionedEdge, other: PositionedEdge) => sharedInkMisleads(member, other, edges)
+  // Whether shared ink misleads depends on the two edges' paint and the
+  // roster's edges, never on routes, so one answer serves the whole pass.
+  const misleading = new Map<PositionedEdge, Map<PositionedEdge, boolean>>()
+  const misleads = (member: PositionedEdge, other: PositionedEdge): boolean => {
+    let row = misleading.get(member)
+    if (!row) misleading.set(member, row = new Map())
+    let answer = row.get(other)
+    if (answer === undefined) row.set(other, answer = sharedInkMisleads(member, other, edges))
+    return answer
+  }
+  // One staged roster for every admission check: the marker index behind
+  // routeCandidateMarkerBlocker re-reads only the entries that changed.
+  const staged: PositionedEdge[] = [...edges]
   const admittedMembers = <T extends { edge: PositionedEdge }>(members: T[], candidates: Map<PositionedEdge, Point[]>): T[] => {
     for (const [edge, points] of candidates) {
       const source = nodeMap.get(edge.source)!, target = nodeMap.get(edge.target)!
       candidates.set(edge, clipEdgeToShape(clipEdgeToShape(points, source, true), target, false))
     }
-    const staged = edges.map(edge => candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
+    edges.forEach((edge, index) => { staged[index] = candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge })
     // Ink shared in opposite directions reads as a bus: each route seems to
     // reach the other's target. A trunk may run back along another edge only
     // where both readings are real edges painted alike (misleads), never
@@ -280,7 +312,7 @@ export function bundleEdgePaths(
   /** Contact between the ink of two unrelated routes; a shared run is worse
    * than a touch. */
   const inkContact = (a: PositionedEdge, aPoints: readonly Point[], b: PositionedEdge, bPoints: readonly Point[]): number => {
-    if (!misleads(a, b)) return 0
+    if (!runsWithin(aPoints, bPoints, ROUTE_CONTACT_RADIUS + 1) || !misleads(a, b)) return 0
     const met = measureRouteContacts([{ points: aPoints, ends: [a.source, a.target] }, { points: bPoints, ends: [b.source, b.target] }])
     return 2 * met.overlaps + met.touches
   }
@@ -352,6 +384,10 @@ export function bundleEdgePaths(
       const after = candidates.get(edge)!
       if (attached(edge)) bends += bendCount(after) - bendCount(edge.points)
       for (const other of foreign) {
+        // Routes whose runs never come within a slot pitch of each other
+        // neither cross, nor touch, nor end beside each other.
+        if (!runsWithin(after, other.points, MIN_ARRIVAL_SLOT_PITCH + 1) && !runsWithin(edge.points, other.points, MIN_ARRIVAL_SLOT_PITCH + 1)) continue
+        chargeWork?.(1)
         crossings += countPointPairCrossings(after, other.points) - countPointPairCrossings(edge.points, other.points)
         if (contact(edge, after, other, joins) > contact(edge, edge.points, other) + 1e-6) return undefined
       }

@@ -1,8 +1,8 @@
-// Opt-in compact projection of a render receipt for MCP tool results. The full
-// receipt stays the default; `receipt: "summary"` keeps what an agent branches
-// on (the request identity, acceptance, any capability that was not selected,
-// the layout certification verdict) and collapses diagnostics that differ only
-// in the element they name into one entry with a count.
+// Compact projection of a render receipt for MCP tool results, the default
+// receipt view (`receipt: "full"` returns the whole receipt). It keeps what an
+// agent branches on (the request identity, acceptance, any capability that was
+// not selected, the layout certification verdict) and collapses diagnostics
+// that differ only in the element they name into one entry with a count.
 import type { RenderArtifactDiagnostic, RenderRequestReceipt } from '../render-contract.ts'
 import type { CapabilityResolution } from '../capability-negotiation.ts'
 import type { GraphLayoutDecision } from '../layout/backend.ts'
@@ -15,7 +15,7 @@ export function mcpRenderReceiptProperty(): Record<string, unknown> {
   return {
     type: 'string',
     enum: [...MCP_RENDER_RECEIPT_MODES],
-    description: 'full (default) or summary: digest, acceptance, unselected capabilities, certification verdict, diagnostics grouped by code.',
+    description: 'summary (default): digest, acceptance, unselected capabilities, certification verdict, diagnostics grouped by code; or full: the complete render receipt.',
   }
 }
 
@@ -71,7 +71,8 @@ export function summarizeRenderReceipt(receipt: RenderRequestReceipt): RenderRec
   }
 }
 
-/** The receipt a render tool returns for its validated `receipt` argument. */
+/** The receipt a render tool returns for its validated `receipt` argument:
+ * the summary unless the caller asks for `full`. */
 export function mcpRenderReceipt(receipt: RenderRequestReceipt, args: Readonly<Record<string, unknown>>): RenderRequestReceipt | RenderReceiptSummary {
-  return args.receipt === 'summary' ? summarizeRenderReceipt(receipt) : receipt
+  return args.receipt === 'full' ? receipt : summarizeRenderReceipt(receipt)
 }

@@ -4,7 +4,7 @@ import { legibleInk } from '../shared/color-math.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 
 /** The optional renderer can recolor owned vendor marks; its fixed text metrics
- * cannot realize native Look geometry, typography or sketch effects. */
+ * cannot realize built-in Look geometry, typography or sketch effects. */
 export interface ZenUMLAppearance {
   background: string
   foreground: string

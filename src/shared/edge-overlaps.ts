@@ -1,4 +1,5 @@
 import type { PositionedEdge } from '../types.ts'
+import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
 
 type InkEdge = Pick<PositionedEdge, 'style' | 'points'>
 
@@ -50,18 +51,18 @@ export function opposingRoutePartners<T extends InkEdge>(route: InkEdge, others:
   for (const other of others) {
     // Shared ink lies inside both routes' bounds; most peers are elsewhere.
     const near = routeBounds(other)
-    if (near.x0 > box.x1 + 0.01 || near.x1 < box.x0 - 0.01 || near.y0 > box.y1 + 0.01 || near.y1 < box.y0 - 0.01) continue
+    if (near.x > box.right + 0.01 || near.right < box.x - 0.01 || near.y > box.bottom + 0.01 || near.bottom < box.y - 0.01) continue
     if (axisRuns(other, 1).some(b => mine.some(a =>
       a.horizontal === b.horizontal && a.sign !== b.sign && Math.abs(a.cross - b.cross) <= 0.01 && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 0.01))) partners.push(other)
   }
   return partners
 }
 
-function routeBounds(edge: InkEdge): { x0: number; y0: number; x1: number; y1: number } {
+function routeBounds(edge: InkEdge): Rectangle {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const point of edge.points) {
     x0 = Math.min(x0, point.x); x1 = Math.max(x1, point.x)
     y0 = Math.min(y0, point.y); y1 = Math.max(y1, point.y)
   }
-  return { x0, y0, x1, y1 }
+  return rectangleFromEdges(x0, y0, x1, y1)
 }

@@ -168,7 +168,7 @@ export function getSequenceBlockScope(block: Block): SequenceBlockScope | undefi
   return blockScopes.get(block)
 }
 
-/** Native language projections retain lexical events that message intervals
+/** Built-in language projections retain lexical events that message intervals
  * alone cannot distinguish, including empty branches and adjacent notes. */
 export function setSequenceBlockScope(block: Block, scope: SequenceBlockScope): void {
   blockScopes.set(block, scope)
@@ -205,7 +205,7 @@ export function parseSequenceMessageLine(line: string): ParsedSequenceMessageLin
   const activationMark = tail[0] === '+' || tail[0] === '-' ? tail[0] : undefined
   // The sender-spaced central grammar does not combine with an activation
   // marker. Mermaid rejects this shape, so do not silently promote it to a
-  // verified native message.
+  // verified parser message.
   if (spacedCentral && activationMark) return null
   if (activationMark) tail = tail.slice(1).trimStart()
   const colon = tail.indexOf(':')
@@ -812,7 +812,7 @@ function clearSequenceParticipantId(id: string): boolean {
   return typeof id === 'string' && id !== '' && id.trim() === id && !/[<>,;@#\r\n]/.test(toEntityMarkers(id))
 }
 
-/** Strict admission for a newly written declaration. Native reads keep clear
+/** Strict admission for a newly written declaration. Parser reads keep clear
  * colon IDs, but encoding or replacing them would change authored identity. */
 export function sequenceParticipantIdProblem(id: string): string | null {
   const clear = clearSequenceParticipantId(id)

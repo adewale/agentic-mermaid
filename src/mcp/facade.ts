@@ -8,7 +8,7 @@ import type { Node as AcornNode } from 'acorn'
 import { parse as parseJavaScript } from 'acorn'
 import { verifyMutationResult } from '../agent/apply.ts'
 import * as mermaid from '../agent/core.ts'
-import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../render-contract.ts'
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
@@ -51,7 +51,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
   }
   const arrayMutators = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'])
   const arrayCallbackMethods = new Set(['forEach', 'map', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some', 'every', 'flatMap'])
-  // Non-callback, non-mutating methods. Each runs natively over a host copy
+  // Non-callback, non-mutating methods. Each runs the built-in method over a host copy
   // of the hardened elements, so identity searches see the same element
   // proxies index reads return and new arrays hold only hardened values (the
   // function membrane hardens the result again).
@@ -151,7 +151,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
     const iterator = harden(() => proxy)
     const target = { next, [Symbol.iterator]: iterator }
     // Only these owned methods cross the membrane. Ordinary object properties
-    // still hide functions; a native iterator and its prototype never escape.
+    // still hide functions; a built-in iterator object and its prototype never escape.
     proxy = new Proxy(target, {
       get(_target, prop) {
         return prop === 'next' ? next : prop === Symbol.iterator ? iterator : undefined

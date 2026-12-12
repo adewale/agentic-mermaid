@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { checkMermaid } from '../../src/agent/facts.ts'
-import { applyOps } from '../../src/agent/apply.ts'
 import { parseRegisteredMermaid } from '../../src/agent/parse.ts'
 import { verifyMermaid } from '../../src/agent/verify.ts'
 import { mcpDescribePayload } from '../../src/mcp/describe-payload.ts'
+import { editToolEnvelope } from '../../src/mcp/edit-tools.ts'
 import { HOSTED_TOOLS } from '../../src/mcp/hosted-server.ts'
 import { describeSdkPayload } from '../../src/mcp/sdk-discovery.ts'
 import { validateMcpToolArguments } from '../../src/mcp/tool-surface.ts'
@@ -112,7 +112,9 @@ export function gradeHostedMcpRequest(text: string, expectation: HostedMcpExpect
         const described = mcpDescribePayload(proposal.arguments.source as string, proposal.arguments)
         if (!described.ok) problems.push('describe request does not produce a successful payload')
       } else if (proposal.tool === 'mutate' || proposal.tool === 'build') {
-        const applied = applyOps(proposal.tool === 'mutate' ? { source: proposal.arguments.source as string, ops: proposal.arguments.ops } : { family: proposal.arguments.family as string, ops: proposal.arguments.ops })
+        // The servers' own edit core, so a mutate request is graded in its own
+        // mode (source-preserving unless it passes mode "structured").
+        const applied = editToolEnvelope(proposal.arguments, proposal.tool === 'mutate' ? 'source' : 'family')
         if (!applied.ok) problems.push(`production mutation core rejected request: ${applied.error.message}`)
         else {
           if (!applied.verify.ok) problems.push('production mutation core returned verify.ok false')

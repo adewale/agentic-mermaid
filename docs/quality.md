@@ -10,16 +10,14 @@ A diagram is considered **good looking** when it satisfies, in order:
    fires (`LABEL_OVERFLOW` default cap: 40 chars).
    Resolve the reported structural or rendering failure before judging aesthetics.
 
-2. **Tier 2 geometric checks are within bounds.** `NODE_OVERLAP` count
-   and `ROUTE_SELF_CROSS` count are advisory but not catastrophic. A
-   diagram with a single intentional overlap (e.g., a self-loop) is
-   still considered good. The `ROUTE_*` codes (`ROUTE_HITCH`,
-   `ROUTE_UNEXPLAINED_BEND`, `ROUTE_LABEL_ON_SHARED_TRUNK`,
-   `ROUTE_SELF_LOOP_OCCUPANCY`, `ROUTE_CONTAINER_MISANCHOR`, `ROUTE_SHAPE_MISANCHOR`,
-   `ROUTE_STALE_AFTER_NODE_MOVE`) should always be zero — they are
-   route-contract tripwires (see `docs/design/system/route-contracts.md`), and
-   any hit means the layout pipeline regressed, not the diagram.
-   <!-- complete: warning-codes:geometric -->
+2. **Tier 2 geometric checks are within bounds.** The geometric codes are
+   <!-- BEGIN GENERATED: warning-codes:geometric -->`NODE_OVERLAP`, `CONTENT_OCCLUDED`, `LAYOUT_LIMIT_EXCEEDED`, `LAYOUT_UNCERTIFIED`, `ROUTE_SELF_CROSS`, `ROUTE_HITCH`, `ROUTE_UNEXPLAINED_BEND`, `ROUTE_LABEL_ON_SHARED_TRUNK`, `ROUTE_SELF_LOOP_OCCUPANCY`, `ROUTE_CONTAINER_MISANCHOR`, `ROUTE_SHAPE_MISANCHOR`, `ROUTE_STALE_AFTER_NODE_MOVE`<!-- END GENERATED: warning-codes:geometric -->.
+   `NODE_OVERLAP` and `ROUTE_SELF_CROSS` counts are advisory but not
+   catastrophic: a diagram with a single intentional overlap (e.g., a
+   self-loop) is still considered good. The other `ROUTE_*` codes should
+   always be zero — they are route-contract tripwires (see
+   `docs/design/system/route-contracts.md`), and any hit means the layout
+   pipeline regressed, not the diagram.
 
 3. **Perceptual metrics fall in the default `QualityBounds` band:**
 
@@ -147,7 +145,7 @@ These route comparisons apply to Flowchart and State, which retain the scored
 routes. Architecture uses the graph engine for placement and keeps its existing
 feasibility/title fallback before independently routing authored endpoint sides.
 The common positioning boundary also checks the final projection of every
-native family against the family rubric's hard geometry rules. Specialized
+built-in family against the family rubric's hard geometry rules. Specialized
 layouters get one attempt and fail explicitly; their identical layout is not
 repeated as a pretend fallback. Verification and quality reuse that retained
 projection rather than positioning or projecting the artifact again.
@@ -246,10 +244,10 @@ review, or human inspection.
   |---------------|------------------------------------|--------------|----------------------|
   | flowchart     | graph nodes (ELK)                  | graph edges  | subgraphs            |
   | state         | states (projected to a graph)      | transitions  | composites           |
-  | sequence      | actor boxes                        | messages     | —                    |
-  | timeline      | period + event boxes               | —            | —                    |
-  | class         | class boxes                        | relations    | —                    |
-  | er            | entity boxes                       | relations    | —                    |
+  | sequence      | actor boxes                        | messages     | loop/alt/opt/… blocks |
+  | timeline      | period + event boxes               | —            | sections             |
+  | class         | class boxes                        | relations    | namespaces           |
+  | er            | entity boxes                       | relations    | subgraphs            |
   | journey       | task boxes                         | —            | section frames       |
   | architecture  | services + junctions               | edges        | groups (flattened)   |
   | xychart       | bars + line-point markers          | —            | plot area            |
@@ -257,12 +255,30 @@ review, or human inspection.
   | quadrant      | plotted points                     | —            | quadrant regions     |
   | gantt         | task bars + milestone diamonds     | —            | section bands        |
   | mindmap       | hierarchy nodes                    | parent links | —                    |
-  | gitgraph      | commits                            | parent links | —                    |
-  | radar         | curve vertices (one ring per axis) | —            | axis spokes/grid     |
+  | gitgraph      | commits                            | parent links | branches (label box; member commits) |
+  | radar         | axis and tick labels, curve points, legend entries | — | grid rings |
   | sankey        | node rectangles | ribbon links (from/to) | —                    |
+  | c4            | element cards (person/system/container/component) | relationships, one per interaction | boundaries, including deployment nodes (nested) |
+  | packet        | field fragments, one per word row  | —            | —                    |
+  | kanban        | task cards                         | —            | columns              |
+  | requirement   | requirement + element boxes        | relations    | —                    |
+  | treemap       | valued leaf rectangles             | —            | sections (nested compartments) |
+  | ishikawa      | effect head + cause labels         | bones (cause → parent) | —          |
+  | block         | blocks (spaces omitted)            | connectors   | composite blocks (nested) |
+  | eventmodeling | timeframe boxes                    | timeframe relations (authored + implied) | lanes |
+  | zenuml        | participant boxes                  | messages + replies | control scopes  |
+  | railroad      | terminal, nonterminal, special and any-character boxes | —            | rules                |
+  | cynefin       | domain items                       | transitions  | the five domains     |
+  | agentflow     | flow steps, documents + connectors | links        | flows                |
+  | usecase       | actors + use-case ellipses         | relationships | system boundaries   |
+  | wardley       | components + anchors               | dependencies + evolve arrows | pipelines |
+  | venn          | set circles + region/text labels   | —            | —                    |
+  | swimlane      | graph nodes                        | graph edges  | lanes                |
+  | treeview      | entry rows                         | guides (parent → child) | —         |
 
-  Families with no structural relations (pie/quadrant/xychart/journey/gantt/radar) carry an
-  honestly-empty `edges` array. Bounds is the family layout's canvas size.
+  Families with no structural relations (timeline/pie/quadrant/xychart/journey/gantt/radar/packet/kanban/treemap/venn)
+  carry an honestly-empty `edges` array. Railroad's tracks branch and loop rather than join
+  two endpoints, so they stay in the drawing and `edges` is empty. Bounds is the family layout's canvas size.
 - **No font-substitution check.** Quality checks consume retained prepared pixel
   text and renderer anchors; they do not guess width from character count.
   `labelMeasurement` reports measured, unmeasured, hidden and semantic-only
@@ -326,6 +342,15 @@ critic pass:
   provenance says so (`'system-fonts'`, `host-dependent`). Golden tests and
   other reproducible artifacts should pass `loadSystemFonts: false`
   (`--no-system-fonts`).
+- Faces rank bundled, then `fontDirs` in order, then installed fonts. resvg
+  redraws a whole text chunk in the fallback face its first missing glyph
+  picks when that face maps every glyph, so each caller or installed file
+  that can be a fallback loads first as a copy that maps only scalars no
+  earlier face maps and names no family the diagram could request; the
+  original caller file, loaded after it, still draws all text of a family
+  the diagram names. This holds for `--font-dirs` and for
+  `loadSystemFonts: true` (`--system-fonts`), whose full scan loads after
+  those copies.
 - Bundled `assets/fonts/Inter-*.ttf` (400/500/600/700) plus
   `DejaVuSans.ttf` + `-Bold.ttf` and `NotoEmoji-Regular.ttf` ship with the
   package. `defaultFontFamily: 'Inter'` — the family the SVG requests and the

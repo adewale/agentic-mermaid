@@ -1,5 +1,5 @@
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/family-registry.ts'
-import { f, retainedLabelBounds, retainedLabelGeometry, labelRect, canvasOf } from '../positioned-views/geometry.ts'
+import { f, retainedLabelBounds, retainedLabelGeometry, labelContainerBounds, canvasOf } from '../positioned-views/geometry.ts'
 import type { PositionedVenn } from './types.ts'
 
 export function projectVennPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedVenn>): FamilyPositionedView {
@@ -22,7 +22,7 @@ export function projectVennPositioned({ positioned: p }: FamilyPositionedProject
       y = Math.min(...bounds.map(bound => bound.y))
     const right = Math.max(...bounds.map(bound => bound.x + bound.w)),
       bottom = Math.max(...bounds.map(bound => bound.y + bound.h))
-    nodes.push({ id: owner, x: f(x), y: f(y), w: f(right - x), h: f(bottom - y), shape: 'text', role: 'labelled-mark', label: labels.map(label => label.text).join('\n'), labelBounds: labelRect({x, y, width: right-x, height: bottom-y}), labelContainer: labelRect(canvasOf(p)) })
+    nodes.push({ id: owner, x: f(x), y: f(y), w: f(right - x), h: f(bottom - y), shape: 'text', role: 'labelled-mark', label: labels.map(label => label.text).join('\n'), labelBounds: labelContainerBounds({x, y, width: right-x, height: bottom-y}), labelContainer: labelContainerBounds(canvasOf(p)) })
   }
   return {
     version: 1,
@@ -31,8 +31,8 @@ export function projectVennPositioned({ positioned: p }: FamilyPositionedProject
     edges: [],
     groups: [],
     labels: [
-      ...p.labels.map(label => ({ id: label.id, text: label.text, bounds: retainedLabelBounds(label.block, label.x, label.y), container: labelRect(canvasOf(p)) })),
-      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) }] : []),
+      ...p.labels.map(label => ({ id: label.id, text: label.text, bounds: retainedLabelBounds(label.block, label.x, label.y), container: labelContainerBounds(canvasOf(p)) })),
+      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) }] : []),
     ],
   }
 }

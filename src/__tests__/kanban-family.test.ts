@@ -237,7 +237,7 @@ test('Kanban wrapped cards and headers own sufficient geometry for all metadata'
   expect(layout.columns[0]!.tasks[0]!.texts.map(text => text.kind)).toEqual(['label', 'ticket', 'assigned', 'priority'])
 })
 
-test('Kanban public wrapper, typed mutation and native terminal preserve task meaning', () => {
+test('Kanban public wrapper, typed mutation and built-in terminal preserve task meaning', () => {
   const prefix = '---\ntitle: Delivery board\nconfig:\n  kanban:\n    ticketBaseUrl: https://example.com/#TICKET#\n---\n%% retained\n'
   const source = prefix + 'kanban\nTodo\n  t[Ship 界]@{assigned: Alice, ticket: ID-42, priority: High}\nDone\n'
   const parsed = parseRegisteredMermaid(source)
@@ -371,7 +371,7 @@ test('Kanban implicit identities retain payload CR across structural endings and
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
     const narrowed = asKanban(parsed.value)
-    if (!narrowed) throw Error('Expected native Kanban')
+    if (!narrowed) throw Error('Expected typed Kanban')
     expect(narrowed.body.columns.map(column => column.id)).toEqual(ids)
     expect(narrowed.body.columns.map(column => column.sourceId)).toEqual(['A\rB', 'A\nB', 'A\r\nB', 'A\nB'])
     expect(narrowed.meta.wrapperSource).toBe(wrapper)
@@ -420,7 +420,7 @@ test('Kanban payload parsing decodes transport XML once and preserves authored l
 })
 
 
-test('Kanban universal accessibility respects native consumed payload records without observer leaks', () => {
+test('Kanban universal accessibility respects family-consumed payload records without observer leaks', () => {
   const source = 'kanban\n["A\raccTitle: hidden\rB"]\naccDescr: Real description'
   const events: string[] = []
   withParserObservation('kanban', event => {

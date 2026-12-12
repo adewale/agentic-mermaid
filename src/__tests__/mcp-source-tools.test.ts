@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { useTempDirs } from './helpers/temp-dir.ts'
 import { useTestChildren } from './helpers/test-child.ts'
@@ -13,6 +14,7 @@ import { SOURCE_TOOL_RESULT_BYTES } from '../mcp/source-worker-limits.ts'
 
 const temp = useTempDirs('am-source-tools-')
 const runHeapChild = useTestChildren(10_000)
+const program = (name: string): string => join(import.meta.dir, 'children', 'mcp-source-tools', name)
 
 function workerFixture(code: string): URL {
   return pathToFileURL(temp.file('renderer-fixture.mjs', `import { parentPort } from 'node:worker_threads';\n${code}`))
@@ -52,39 +54,9 @@ describe('local MCP direct source tools', () => {
     const worker = workerFixture(`import { getHeapStatistics } from 'node:v8';
 parentPort.on('message', ({id}) => parentPort.postMessage({type:'result',id,json:JSON.stringify({heap:getHeapStatistics().heap_size_limit})}));
 parentPort.postMessage({type:'ready'});`)
-    const entry = new URL('../mcp/source-render-process.ts', import.meta.url).href
     const progress = temp.file('heap-guard-lifecycle.jsonl', '')
-    const code = `
-      const { appendFileSync } = await import('node:fs')
-      const phase = name => appendFileSync(${JSON.stringify(progress)}, JSON.stringify({ phase: name, at: Date.now() }) + String.fromCharCode(10))
-      phase('node-started')
-      const { SourceRenderProcess } = await import(${JSON.stringify(entry)})
-      phase('renderer-imported')
-      const renderer = new SourceRenderProcess({ worker: new URL(${JSON.stringify(worker.href)}) })
-      const closed = new Promise(resolve => renderer.once('exit', () => { phase('renderer-closed'); resolve() }))
-      const wait = name => new Promise((resolve, reject) => {
-        const clean = () => { renderer.removeListener(name, onEvent); renderer.removeListener('error', onError); renderer.removeListener('exit', onExit) }
-        const onEvent = value => { clean(); phase(name); resolve(value) }
-        const onError = error => { clean(); reject(error) }
-        const onExit = (code, signal) => { clean(); reject(new Error('renderer exited before ' + name + ': ' + code + '/' + signal)) }
-        renderer.once(name, onEvent); renderer.once('error', onError); renderer.once('exit', onExit)
-      })
-      let reply
-      try {
-        const ready = wait('ready'), response = wait('message')
-        renderer.postMessage({ type: 'request', id: 1, json: '{}' })
-        phase('request-queued')
-        ;[, reply] = await Promise.all([ready, response])
-      } finally {
-        phase('terminate-requested')
-        renderer.terminate()
-        await closed
-      }
-      await new Promise((resolve, reject) => process.stdout.write(reply.json, error => error ? reject(error) : resolve()))
-      phase('stdout-drained')
-    `
     try {
-      const child = await runHeapChild('node', ['--max-old-space-size=1024', '--input-type=module', '-e', code], {
+      const child = await runHeapChild('node', ['--max-old-space-size=1024', program('heap-guard-lifecycle.ts'), progress, worker.href], {
         env: { ...process.env, NODE_OPTIONS: '--max-old-space-size=2048' },
       })
       expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
@@ -194,9 +166,7 @@ parentPort.postMessage({type:'ready'});`)
 
   test('natural shutdown reaps the unreferenced idle renderer', () => {
     const worker = workerFixture(`parentPort.on('message',({id})=>parentPort.postMessage({type:'result',id,json:JSON.stringify({pid:process.pid})}));parentPort.postMessage({type:'ready'});`)
-    const entry = new URL('../mcp/source-render-process.ts', import.meta.url).href
-    const code = `import {SourceRenderProcess} from ${JSON.stringify(entry)}; const renderer=new SourceRenderProcess({worker:new URL(${JSON.stringify(worker.href)})}); renderer.once('message', reply=>{console.log(reply.json);renderer.unref()});renderer.postMessage({type:'request',id:1,json:'{}'});`
-    const child = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', timeout: 10_000 })
+    const child = spawnSync(process.execPath, [program('idle-renderer-reaped-at-shutdown.ts'), worker.href], { encoding: 'utf8', timeout: 10_000 })
     expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
     const { pid } = JSON.parse(child.stdout)
     expect(pid).toBeGreaterThan(0)
@@ -204,9 +174,7 @@ parentPort.postMessage({type:'ready'});`)
   }, 15_000)
 
   test('Bun renders all three tools without Node on PATH', () => {
-    const entry = new URL('../mcp/source-worker-client.ts', import.meta.url).href
-    const code = `import {runSourceToolIsolated as run} from ${JSON.stringify(entry)}; for (const name of ['render_svg','render_ascii','verify']) console.log(JSON.stringify(await run(name,{source:'sequenceDiagram\\nA->>B: Hello'})));`
-    const child = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, PATH: '/nonexistent' }, encoding: 'utf8', timeout: 10_000 })
+    const child = spawnSync(process.execPath, [program('bun-renders-tools-without-node.ts')], { env: { ...process.env, PATH: '/nonexistent' }, encoding: 'utf8', timeout: 10_000 })
     expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
     const [svg, ascii, verify] = child.stdout.trim().split('\n').map(line => JSON.parse(line))
     expect(svg).toMatchObject({ ok: true, svg: expect.stringContaining('<svg') })
@@ -228,19 +196,20 @@ parentPort.postMessage({type:'ready'});`)
 
   test('renders SVG and terminal text with structured receipts', async () => {
     const source = '---\ntitle: Greeting\n---\nsequenceDiagram\nA->>B: Hello'
-    const svg = await call('render_svg', { source })
+    const svg = await call('render_svg', { source, receipt: 'full' })
     const { svg: fullSvg, receipt: fullReceipt } = structuredClone(svg.structuredContent)
     expect(svg.isError).toBe(false)
-    expect(svg.structuredContent).toMatchObject({ ok: true, svg: expect.stringContaining('<svg'), receipt: { output: 'svg' } })
+    expect(svg.structuredContent).toMatchObject({ ok: true, svg: expect.stringContaining('<svg'), receipt: { output: 'svg', capabilityDecision: { accepted: true } } })
     const ascii = await call('render_ascii', { source, useAscii: true })
     const text = ascii.structuredContent.text
     expect(ascii.isError).toBe(false)
-    expect(ascii.structuredContent).toMatchObject({ ok: true, text: expect.stringContaining('Hello'), receipt: { output: 'ascii' } })
+    expect(ascii.structuredContent).toMatchObject({ ok: true, text: expect.stringContaining('Hello'), receipt: { view: 'summary', output: 'ascii' } })
     expect(text).not.toMatch(/[┌─│]/)
-    // The isolated renderer applies the requested receipt view.
-    const summary = await call('render_svg', { source, receipt: 'summary' })
+    // The isolated renderer applies the requested receipt view; summary is the default.
+    const summary = await call('render_svg', { source })
     expect(summary.structuredContent.receipt).toEqual(expect.objectContaining({ view: 'summary', requestDigest: fullReceipt.requestDigest }))
     expect(summary.structuredContent.svg).toBe(fullSvg)
+    expect((await call('render_svg', { source, receipt: 'summary' })).structuredContent).toEqual(summary.structuredContent)
   }, 30_000)
 
   test('verifies valid source and rejects ambiguous malformed edges', async () => {

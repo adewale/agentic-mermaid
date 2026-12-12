@@ -94,6 +94,65 @@ describe('radar label discipline — reverse-flow lessons', () => {
     expect(overlappingPairs(dense.tickLabels.map(tickBox))).toEqual([])
   })
 
+  // Each ring label names its ring, so it sits on that ring's drawn outline:
+  // a circle of radius r·k/ticks, or the polygon through the n axis points at
+  // that radius. Both are derived here from the chart centre and radius, not
+  // from the layout's own ring geometry.
+  describe('R5 — each ring label sits on its own ring outline, clear of spokes and other labels', () => {
+    const segmentDistance = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number => {
+      const dx = b.x - a.x, dy = b.y - a.y
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+      return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+    }
+    // Liang–Barsky: does the open segment a→b pass through the box interior?
+    const segmentCrossesBox = (a: { x: number; y: number }, b: { x: number; y: number }, box: Box): boolean => {
+      let lo = 0, hi = 1
+      const dx = b.x - a.x, dy = b.y - a.y
+      for (const [p, q] of [[-dx, a.x - box.left], [dx, box.right - a.x], [-dy, a.y - box.top], [dy, box.bottom - a.y]] as const) {
+        if (p === 0) { if (q <= 0) return false; continue }
+        const r = q / p
+        if (p < 0) lo = Math.max(lo, r); else hi = Math.min(hi, r)
+        if (lo >= hi) return false
+      }
+      return true
+    }
+    const cases = (['circle', 'polygon'] as const).flatMap(graticule =>
+      Array.from({ length: 10 }, (_v, i) => ({ graticule, n: i + 3 })))
+    const chartFor = (graticule: string, n: number): PositionedRadarChart => layout(`radar-beta
+  axis ${Array.from({ length: n }, (_v, i) => `a${i}["Axis ${i}"]`).join(', ')}
+  curve x["X"]{${Array.from({ length: n }, () => '4').join(', ')}}
+  graticule ${graticule}
+  max 5`)
+    const spokeCrossings = (chart: PositionedRadarChart): string[] => chart.tickLabels.flatMap(t => chart.axes
+      .filter(a => segmentCrossesBox({ x: chart.cx, y: chart.cy }, { x: a.x, y: a.y }, tickBox(t)))
+      .map(a => `${t.text}×${a.id}`))
+    test.each(cases)('$graticule graticule, $n axes', ({ graticule, n }) => {
+      const chart = chartFor(graticule, n)
+      const ticks = 5
+      // Every ring keeps its label at this size: sliding along the polygon
+      // edge must not cost labels that a circle graticule keeps.
+      expect(chart.tickLabels.map(t => t.text)).toEqual(['1', '2', '3', '4', '5'])
+      const offRing = chart.tickLabels.flatMap(t => {
+        const r = (chart.radius * Number(t.text)) / ticks
+        const centre = { x: t.x, y: t.y }
+        const distance = graticule === 'circle'
+          ? Math.abs(Math.hypot(t.x - chart.cx, t.y - chart.cy) - r)
+          : Math.min(...Array.from({ length: n }, (_v, i) => {
+              const at = (j: number) => ({ x: chart.cx + r * Math.sin((2 * Math.PI * j) / n), y: chart.cy - r * Math.cos((2 * Math.PI * j) / n) })
+              return segmentDistance(centre, at(i), at((i + 1) % n))
+            }))
+        return distance > 1.5 ? [{ label: t.text, distance }] : []
+      })
+      expect(offRing).toEqual([])
+      expect(overlappingPairs(chart.tickLabels.map(tickBox))).toEqual([])
+      // Near the centre of a many-axis chart the wedge is narrower than the
+      // innermost label, so a circle label already covers spokes there; a
+      // polygon label covers no spoke its circle counterpart does not.
+      const circleCrossings = new Set(spokeCrossings(chartFor('circle', n)))
+      expect(spokeCrossings(chart).filter(c => !circleCrossings.has(c))).toEqual([])
+    })
+  })
+
   test('R6 — derived label ink is contrast-guarded without repainting authored color', () => {
     const guarded = guardLabelInk('#9a9a9a', '#ffffff', '#111111')
     expect(guarded).not.toBe('#9a9a9a')

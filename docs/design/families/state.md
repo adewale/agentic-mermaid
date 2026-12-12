@@ -113,9 +113,45 @@ that same state.
   group box, edge segment, edge-label pill, or earlier note — so "sits on
   the declared side" and "overlaps nothing" hold simultaneously and
   deterministically (upstream's own placement is broken: mermaid#3782).
-  A note whose target sits inside a composite is pushed outside the
-  composite's border (the composite box is an obstacle). Growing the composite
-  is outside the current placement contract and is not implied work.
+  In a top-to-bottom (or bottom-to-top) diagram a note whose target sits
+  inside a composite is pushed outside the composite's border (the composite
+  box is an obstacle). In a left-to-right (or right-to-left) diagram it sits
+  inside the frames around its state, clear of their title band, and outside
+  them only when no seat inside is clear.
+- **Note room (left-to-right, right-to-left)**: a note's side faces the next
+  or previous layer, where the transitions run, so no in-layer spacing holds
+  a seat for it. A layout whose notes are not all seated (farther than 40px
+  from their state, beside another state, or on a transition) is placed
+  again with a placeholder state holding room for those notes: the notes on
+  one side of one state share one placeholder, as tall as their stack, inside
+  the state's frame. Three room kinds are tried in turn: last in the
+  neighbouring layer, a layer of its own between the state and its
+  neighbours on that side (siblings' transitions into a shared state then
+  pass beside it), and next to the state in layer order. The placement with
+  the fewest unseated notes is kept, and a roomed placement only if it
+  certifies (or the one it replaces does not). The placeholders are removed
+  before the routes are proven a last time and the notes take their seats,
+  so no output names them. Notes sharing a room take its slots top to
+  bottom; a note that cannot take its own slot (a route or its connector
+  crosses it) reserves none for the others. Each note also tries the seats
+  just above and just below its state, and when a note lands unseated or
+  farther than 40px the notes land again in the opposite order, keeping the
+  order that seats more of them nearer. Where no seat within 40px has a box
+  and connector clear of states, routes and other notes (a fan filling the
+  side, a gap narrower than the note), the note takes the nearest clear seat.
+  Where no seat near the state is clear at all (in any direction), every
+  height on the declared side is tried: the note sits where its dashed connector crosses
+  no state, frame, edge label or other note, crossing the fewest
+  transitions, then not level with another state's side, then nearest. Only
+  when no such seat exists does a note keep a seat without a connector.
+- **Notes and connectors (every direction)**: notes land one at a time, and
+  each placed note's connector is an obstacle for the boxes of the notes
+  after it, as its box is for their connectors; so no drawn connector runs
+  through another note and no note sits on one. When a note is left with no
+  seat its connector can reach, the notes also land in the opposite order and
+  the order leaving fewer such notes is kept. A note that still has none
+  keeps a seat clear of every note and connector and draws no connector
+  (drawnStateNoteConnector refuses one through a state, frame or note).
 
 ## Self-loop arcs (state AND flowchart; plan §State 6)
 

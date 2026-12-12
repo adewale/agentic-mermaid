@@ -76,10 +76,13 @@ interface Frame {
   list: Block[]
   at: number
   parent: Block
+  // The parent's own children array: every declaration of one block adds to it in source order.
   children: Block[]
   columns: number
+  // The later declaration whose children join an earlier block, if these statements are its.
+  merged: Block | undefined
 }
-function frame(statements: Statement[], parent: Block): Frame {
+function frame(statements: Statement[], parent: Block, merged?: Block): Frame {
   const list = statements.flat()
   let columns = -1
   for (const block of list) {
@@ -88,8 +91,9 @@ function frame(statements: Statement[], parent: Block): Frame {
       break
     }
   }
-  return { list, at: 0, parent, children: [], columns }
+  return { list, at: 0, parent, children: (parent.children ??= []), columns, merged }
 }
+export type Redeclared = 'children' | 'width' | 'shape'
 export class BlockDb implements BlockModel {
   type = 'block' as const
   title: string | undefined
@@ -107,6 +111,33 @@ export class BlockDb implements BlockModel {
   private warn: ((message: string) => void) | undefined
   // Ids that a class or style statement named before any block had them.
   private pending = new Set<string>()
+  // Composite-header link targets that a statement elsewhere declares. They place nothing; their
+  // shape and label fill in only what that declaration leaves unsaid (no shape, or no label written).
+  mentions = new WeakSet<Block>()
+  private mentioned = new Map<string, Block>()
+  // Declarations that wrote a label, so a header mention does not replace it.
+  private labelled = new WeakSet<Block>()
+  // Where each statement block starts in the source, when the parser says.
+  offsets = new WeakMap<Block, number>()
+  // Later declarations that gave a block children or a width, or a shape its composite keeps from
+  // them. Mermaid keeps only the first declaration's width, drops a later one's children, and lets a
+  // later shape replace a composite.
+  redeclared = new Map<Block, { id: string; what: Set<Redeclared> }>()
+  private redeclare(declaration: Block, id: string, what: Redeclared): void {
+    let found = this.redeclared.get(declaration)
+    if (!found) this.redeclared.set(declaration, (found = { id, what: new Set() }))
+    found.what.add(what)
+  }
+  private fillIn(block: Block, mention: Block): void {
+    if (block.type === 'na' && mention.type !== 'na') {
+      block.type = mention.type
+      block.directions = mention.directions
+    }
+    if (!this.labelled.has(block) && mention.label) {
+      block.label = mention.label
+      this.labelled.add(block)
+    }
+  }
   private workIds = new Set<string>()
 
   private admitNode(id: string): void {
@@ -175,7 +206,6 @@ export class BlockDb implements BlockModel {
     while (stack.length > 0) {
       const f = stack[stack.length - 1]!
       if (f.at === f.list.length) {
-        f.parent.children = f.children
         if (parserObservationActive('block')) observeParserMutation('block', 'set-children', { id: f.parent.id, children: f.children.map(n => n.id) })
         stack.pop()
         continue
@@ -208,15 +238,33 @@ export class BlockDb implements BlockModel {
           continue
         }
       }
-      // A composite whose header was a link statement has no id of its own.
+      if (this.mentions.has(block)) {
+        // A class or style line leaves a placeholder that the declaration replaces.
+        const known = this.pending.has(block.id) ? undefined : this.byId.get(block.id)
+        if (known) this.fillIn(known, block)
+        else if (!this.mentioned.has(block.id)) this.mentioned.set(block.id, block)
+        continue
+      }
+      // A composite opened by a bare `block` has no id of its own.
       block.id ??= this.generateId()
       if (block.type !== 'space') this.admitNode(block.id)
-      if (!block.label) block.label = block.type === 'composite' ? '' : block.id
+      if (block.label) this.labelled.add(block)
+      else block.label = block.type === 'composite' ? '' : block.id
       const known = this.byId.get(block.id)
       const fresh = known === undefined || this.pending.delete(block.id)
+      const mention = fresh ? this.mentioned.get(block.id) : undefined
+      if (mention) this.fillIn(block, mention)
       if (!fresh) {
-        if (block.type !== 'na') known.type = block.type
+        // A block declared again keeps what the author gave it: a later width and children, and a
+        // composite keeps its children when a later statement gives it a leaf shape.
+        if (known.type === 'composite' && block.type !== 'composite') {
+          if (block.type !== 'na') this.redeclare(block, known.id, 'shape')
+        } else if (block.type !== 'na') known.type = block.type
         if (block.label !== block.id) known.label = block.label
+        if (block.widthInColumns !== undefined && block.widthInColumns !== 1 && block.widthInColumns !== known.widthInColumns) {
+          known.widthInColumns = block.widthInColumns
+          this.redeclare(block, known.id, 'width')
+        }
       } else {
         if (known) {
           block.classes = known.classes
@@ -231,6 +279,7 @@ export class BlockDb implements BlockModel {
       if (block.type === 'space') {
         const width = block.width ?? 1
         assertDiagramWorkLimit('nodes', this.workIds.size + Math.max(width, 0))
+        if (f.merged && width > 0) this.redeclare(f.merged, f.parent.id, 'children')
         for (let j = 0; j < width; j++) {
           const copy = { ...block, id: block.id + '-' + j, width: 1, children: [] }
           this.admitNode(copy.id)
@@ -239,10 +288,11 @@ export class BlockDb implements BlockModel {
           if (parserObservationActive('block')) observeParserMutation('block', 'attach-space', { parentId: f.parent.id, block: copy })
         }
       } else if (fresh) {
+        if (f.merged) this.redeclare(f.merged, f.parent.id, 'children')
         f.children.push(block)
         if (parserObservationActive('block')) observeParserMutation('block', 'attach-child', { parentId: f.parent.id, block })
       }
-      if (inner && inner.length > 0) stack.push(frame(inner, block))
+      if (inner && inner.length > 0) stack.push(fresh ? frame(inner, block) : frame(inner, known!, block))
     }
     this.blocks = this.root.children ?? []
     if (parserObservationActive('block')) observeParserMutation('block', 'complete-hierarchy', { root: this.root, edges: this.edges, classes: this.classes })

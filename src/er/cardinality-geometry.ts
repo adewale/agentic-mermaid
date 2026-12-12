@@ -1,7 +1,7 @@
 import type { Cardinality } from './types.ts'
 import type { Geometry, MarkPaint, ScenePoint } from '../scene/ir.ts'
 import { nodePaintBounds, unionSceneBounds } from '../scene/bounds.ts'
-import type { AxisAlignedBox } from '../shared/transformed-bounds.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 
 export interface ErCardinalityPiece { geometry: Geometry; paint: MarkPaint }
 /** One call-local allowance shared by ER geometry and label repair. */
@@ -118,21 +118,21 @@ export function erCardinalityPieces(
 }
 
 /** The same emitted pieces own layout reservations and final admission. */
-export function erCardinalityInk(point: ScenePoint, toward: ScenePoint, cardinality: Cardinality, lineWidth: number): readonly AxisAlignedBox[] | undefined {
+export function erCardinalityInk(point: ScenePoint, toward: ScenePoint, cardinality: Cardinality, lineWidth: number): readonly Rectangle[] | undefined {
   const paint = { stroke: '#000', strokeWidth: String(lineWidth + 0.25) }
   const pieces = erCardinalityPieces(point, toward, cardinality, paint)
-  const bounds: AxisAlignedBox[] = []
+  const bounds: Rectangle[] = []
   for (const piece of pieces) {
     const bound = nodePaintBounds({ kind: 'shape', id: 'cardinality', role: 'cardinality', geometry: piece.geometry, paint: piece.paint })
-    if (!bound || !Object.values(bound).every(Number.isFinite)) return undefined
+    if (!bound || ![bound.x, bound.y, bound.right, bound.bottom].every(Number.isFinite)) return undefined
     bounds.push(bound)
   }
   return bounds
 }
 
-export function erCardinalityEnvelope(cardinality: Cardinality, lineWidth: number): AxisAlignedBox | undefined {
+export function erCardinalityEnvelope(cardinality: Cardinality, lineWidth: number): Rectangle | undefined {
   const pieces = erCardinalityInk({ x: 0, y: 0 }, { x: 1, y: 0 }, cardinality, lineWidth)
-  return pieces?.reduce<AxisAlignedBox | undefined>((all, piece) => unionSceneBounds(all, piece), undefined)
+  return pieces?.reduce<Rectangle | undefined>((all, piece) => unionSceneBounds(all, piece), undefined)
 }
 
 /** The renderer's exact opaque relationship pill, before palette resolution. */
@@ -141,6 +141,6 @@ export function erLabelPillGeometry(block: { width: number; height: number }, at
   return { kind: 'rect', x: at.x - width / 2, y: at.y - height / 2, width, height, rx: 2, ry: 2 }
 }
 
-export function erLabelPillInk(block: { width: number; height: number }, at: ScenePoint): AxisAlignedBox | undefined {
+export function erLabelPillInk(block: { width: number; height: number }, at: ScenePoint): Rectangle | undefined {
   return nodePaintBounds({ kind: 'shape', id: 'label-pill', role: 'chrome', geometry: erLabelPillGeometry(block, at), paint: { fill: '#000', stroke: '#000', strokeWidth: '0.5' } })
 }

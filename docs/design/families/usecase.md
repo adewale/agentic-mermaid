@@ -7,17 +7,17 @@ family hallmark: Actors participate in named use cases inside system boundaries;
 
 ## Semantics and editing
 
-The native body distinguishes actors from use cases and retains direction,
+The built-in body distinguishes actors from use cases and retains direction,
 boundary membership, typed relationships, notes, JSON records, class definitions
 and metadata. Typed edits operate on the modeled identities and reject broken
 references atomically.
 
 Use `asUsecase` after parsing and `describeOps('usecase')` for the current
 operation schema. A parsed feature is not necessarily a dedicated mutation
-operation; inspect that schema before editing it. Source outside the native
+operation; inspect that schema before editing it. Source outside the family
 grammar remains opaque rather than being rewritten as a partial model.
 
-For strict grammar inspection, `parseUsecaseModel` exposes the actual native
+For strict grammar inspection, `parseUsecaseModel` exposes the actual built-in
 model and statement occurrences; see the [typed parser API](../../api.md#typed-parsers)
 for source-coordinate units. Editable parsing computes its source map from that
 same grammar result. Body nodes follow their first authored occurrence while
@@ -33,24 +33,31 @@ arms and legs enclose; routes sharing a side take those slots top to bottom
 in the order they arrive. A route placement sends out of an actor's top or
 bottom beside the figure and its caption keeps its own vertical leg: the
 figure meets that leg from the side instead of the route running along the
-actor's envelope to reach it. A markdown string ("`…`") label, on a
+actor's envelope to reach it. In a left-right flow a use case whose flank holds
+two ports and a marked end is kept no flatter than a 2.2:1 ellipse, so both
+ports meet it within the arrival angle; with three or more, placement centres
+the flank's ports 10px apart and the ellipse grows, mostly in height, until
+the band where arrivals meet it within that angle holds them all. In a
+top-down flow the top or bottom face is that flank turned on its side: a use
+case keeps its label's proportions while the face's band holds the ports
+placement spreads over it, and past that its ports are centred and it grows,
+mostly in width, the same way. A markdown string ("`…`") label, on a
 node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
 and the writer emits it back unchanged. System boundaries retain owned members.
 Include/extend dependencies keep their stereotype and dashed shaft; graph
-projection preserves typed endpoints. A qualified unconstrained forest can use
-the native producer; compounds, cycles and explicit choices keep their existing
-layout path.
+projection preserves typed endpoints. Graph placement uses ELK, including for
+unconstrained forests; the Native forest producer was removed on 2026-11-17.
 
 ## Executable evidence
 
-The [storefront scenario](../../../eval/layout-compare/fixtures/usecase-native.mmd)
+The [storefront scenario](../../../eval/layout-compare/fixtures/usecase-basic.mmd)
 combines a customer actor, system boundary, two use cases and an include
 relationship. The [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert node kinds, boundary membership and relation types before and after a
 direction edit.
 
-[UseCase tests](../../../src/__tests__/usecase-native.test.ts) independently
+[UseCase tests](../../../src/__tests__/usecase.test.ts) independently
 check ellipse-outline contacts for parallel and reciprocal links, retained JSON
 property order, atomic edits and visible dashed dependency paint. The
 [architectural-plan golden](../../../src/__tests__/testdata/styled/usecase-basic.architectural-plan.svg)

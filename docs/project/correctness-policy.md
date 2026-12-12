@@ -50,7 +50,7 @@ changing the product:
 
 - Matching Mermaid's database mutation methods, parser callbacks, singleton
   state, internal AST tables, generated IDs or publication after rejection.
-  If an equivalent native field exists, the benchmark should observe it
+  If an equivalent field exists in our model, the benchmark should observe it
   honestly. Missing information must remain unsupported.
 - Copying an English error message, caret layout, Jison `.hash` or YAML
   library `.mark`. Our declared error class and authored coordinates still
@@ -79,7 +79,7 @@ limits and refuse typed edits it cannot perform faithfully; opaque fallback
 does not excuse a structured writer that generates invalid source.
 
 A parsed diagram's public `canonicalSource` is an executable family projection:
-copying it must preserve the native reading, including structural indentation.
+copying it must preserve our parser's reading, including structural indentation.
 It can retain a generous input spelling. That field alone is not a certificate
 of external Mermaid acceptance; use the structured writer and its validation
 for portable generated output.
@@ -126,8 +126,8 @@ These counts are evidence for this revision, not a maintained capability roster.
 | Cynefin | 2 failed, 10 unsupported | Keep authored self-transitions rather than copying upstream filtering. The ten unsupported database-method cases do not establish missing transition semantics. |
 | Railroad | 22 unsupported | Eleven request database methods; four inspect expression wrappers that normalize to the same expression; seven expect rejection where default parsing preserves invalid source with explicit diagnostics. None alone establishes missing valid syntax. Lost accessibility fields across our own render/edit surfaces are a legitimate independent defect. |
 | TreeView | 26 unsupported | Sixteen request database methods, eight inspect written indentation width and two distinguish equivalent no-icon spellings. Those demands are parity-only. Losing parentage when copying canonical source is a legitimate defect. |
-| UseCase | 60 unsupported | Forty-four inspect database publication after rejection and three request database model creation. Seven request alternate normalized AST tables and six renderer-derived fields. Native data already retains labels, relationships, animation and source occurrences; any actual loss of these fields would remain a defect. |
-| Venn | 3 unsupported | Invalid identifier/union inputs are explicitly preserved and diagnosed, with rendering refused. A default opaque result is not a false native model or a promise that those inputs are valid. |
+| UseCase | 60 unsupported | Forty-four inspect database publication after rejection and three request database model creation. Seven request alternate normalized AST tables and six renderer-derived fields. Our model already retains labels, relationships, animation and source occurrences; any actual loss of these fields would remain a defect. |
+| Venn | 3 unsupported | Invalid identifier/union inputs are explicitly preserved and diagnosed, with rendering refused. A default opaque result is not a false structured model or a promise that those inputs are valid. |
 | Wardley | No recorded nonpasses | The qualified suite supplies no remaining defect. It cannot prove exhaustive syntax or density support. |
 | Swimlane | No qualified original cases | This is an evidence gap. Use independently qualified semantic witnesses; do not infer perfection or add them to the upstream denominator. |
 
@@ -160,7 +160,7 @@ The review found defects beyond the first blocked benchmark assertion:
   lone CR and mixed endings; preserving physical source must not introduce a
   source-map crash on an already admitted line ending.
 - Railroad parsed accessibility fields but omitted them from its registered
-  body and native SVG, and an unrelated title edit discarded them. Its existing
+  body and SVG, and an unrelated title edit discarded them. Its existing
   body metadata adapter and field writer now retain those fields. The shared
   accessibility block reader preserves internal paragraph breaks, matching the
   existing mutation normalizer. Railroad's classified metadata tokens retain
@@ -178,12 +178,12 @@ The review found defects beyond the first blocked benchmark assertion:
   emulate Mermaid's diagnostic database.
 
 The regression owners are [Mindmap](../../src/__tests__/mindmap-agent-ops.test.ts),
-[Ishikawa](../../src/__tests__/ishikawa-native.test.ts),
-[TreeView](../../src/__tests__/treeview-native.test.ts),
+[Ishikawa](../../src/__tests__/ishikawa.test.ts),
+[TreeView](../../src/__tests__/treeview.test.ts),
 [Railroad](../../src/__tests__/railroad.test.ts),
 [AgentFlow](../../src/__tests__/agentflow.test.ts) and
 [shared accessibility](../../src/__tests__/renderer-accessibility.test.ts).
-The seven UseCase AST witnesses were also followed through native parsing,
+The seven UseCase AST witnesses were also followed through our parsing,
 canonical-copy parsing, export/reload and an unrelated title edit. Their
 represented meaning survives; adding an alternate database-shaped AST would
 not repair a demonstrated product defect.
@@ -213,7 +213,7 @@ through wrappers and transformed grammar rows.
 Keep the original cross-project benchmark unchanged. Report passed, failed,
 unsupported, blocked and reference-unqualified results separately, with pinned
 packages and complete-case denominators. A project-specific filtered score
-would conceal the API differences this document explains. Native contract
+would conceal the API differences this document explains. Our own contract
 witnesses complement the comparison; they do not replace its denominator.
 
 Before/after correctness, runtime, allocation, retained memory and shipped

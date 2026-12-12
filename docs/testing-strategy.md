@@ -37,9 +37,20 @@ same list without the install step, then the website payload budgets that the
 the font subsets, Playwright's Chromium for the payload budgets) is skipped
 with a line saying so; CI always runs it. Unit tests stay
 with focused `bun test <file>` runs and CI's shards. Advisory CI jobs
-(`Layout backend review evidence`, `Generated layout diagnostic (advisory)`)
+(`Layout review evidence`, `Generated layout diagnostic (advisory)`)
 end green and report failed steps as warnings and in the job summary, so a red
 check always means a gating lane failed.
+
+Some tests need tools outside the repository and read environment variables
+to find them. Browser tests in `src/__tests__` run only with
+`AM_BROWSER_TESTS=1`. They, and the benchmark tests under
+`eval/benchmark/tests/` that launch a browser directly, use Playwright's
+Chromium unless `AM_CHROMIUM=<path>` names another executable; set it when the
+installed Playwright browsers do not match the pinned `playwright` version.
+(The `trident` helpers the benchmark tests share also read
+`AM_CHROMIUM_EXECUTABLE`.) Tests that compare against upstream Mermaid need its
+pinned reference install: `bun run reference:mermaid` creates one at
+`../mermaid-reference`, and `MERMAID_REFERENCE_DIR` points tests at it.
 
 CI's artifact job builds the portable bundles, website fixture and verified
 tarball once. Unit and E2E lanes consume those artifacts from the same checkout;
@@ -192,7 +203,7 @@ lanes run the CLI/single-binary, dist-artifact, and tarball-consumer suites.
 Bundle receipt comparisons run their source reference in a fresh production
 process. Launching a browser test from the repository root loads the unit-test
 preload, which forces Scene assertions before source imports; the browser uses
-the production native path. Comparing those different evidence paths produces
+the production direct-drawing path. Comparing those different evidence paths produces
 false receipt mismatches in work counts and viewport precision. Keep full receipt
 equality, diagnostics and parser locations, and compare explicit strict layout
 safety separately, including its refusal of conditional paint.
@@ -264,7 +275,7 @@ sources we did not write:
   Class arrow markers, metadata-shaped Flowchart named edges, quoted Mindmap
   delimiters and reserved Quadrant axis text also have reviewed writer
   assertions. These preservation assertions are complemented by reviewed seeded writer
-  regressions and operation checks: each native family's canonical example plus focused
+  regressions and operation checks: each built-in family's canonical example plus focused
   witnesses compares selected ordered builder operands against the real
   reference. The operation scopes are declared per family and do not imply
   equality of all internal calls.
@@ -280,18 +291,18 @@ sources we did not write:
 
   **All-family grammar assessment** (`bun run eval:mermaid-grammar`) uses the
   actual selected Mermaid 12+ grammar for every core family, including families
-  without native Agentic support. It records lexer tokens, Jison model calls or
-  Langium/Chevrotain syntax trees and native renderer-parser admission. Hooks
-  inside all 17 native parsers record consumed classified statements and actual
+  without built-in Agentic Mermaid support. It records lexer tokens, Jison model calls or
+  Langium/Chevrotain syntax trees and our renderer-parser admission. Hooks
+  inside all 17 built-in parsers record consumed classified statements and actual
   semantic writes, with values copied before later mutation; Flowchart also
-  records its consumed compound fragments. Every observed native attempt has
+  records its consumed compound fragments. Every observed attempt by our parsers has
   an unobserved acceptance/error/model control. A changed result fails the
   assessment as an instrumentation failure.
 
-  Independent per-family adapters compare selected native semantic fields
+  Independent per-family adapters compare selected semantic fields from our parsers
   against actual reference getters/actions/AST, retaining logical IDs, marker
   sides, labels and parents where applicable. Additional adapters compare
-  ordered operands from actual native mutation events and actual reference
+  ordered operands from our parsers' actual mutation events and actual reference
   calls, expanding recorded batch arguments rather than returned IR. These
   arrays are never sorted. Each case declares the compared operation scopes
   and counts omitted kinds, methods and batch operands; empty scoped traces
@@ -307,10 +318,10 @@ sources we did not write:
   Mermaid rejects, ours reads, verify names no problem) and lists them reduced;
   weekly discovery retains confirmed public-contract candidates for human
   review without opening issues. Per-input JSONL and detailed counterexamples are
-  ignored build artifacts. This measures native admission and reference grammar
-  round trips as well as the scoped native semantics/operations. Agentic has
+  ignored build artifacts. This measures our parsers' admission and reference grammar
+  round trips as well as their scoped semantics/operations. Agentic has
   no homologous Mermaid token/`yy` interface, so exact protocol equality
-  remains unavailable; the actual native units are labelled separately. Exact reference stream differences
+  remains unavailable; our parsers' actual units are labelled separately. Exact reference stream differences
   need semantic review and are not conflated with lost content or layout.
 
 - **mermaid-docs corpus** (271 entries) — harvested from Mermaid's own
@@ -473,13 +484,13 @@ property-title suppression list or GitHub issue-writing permission. Model failur
 stops further search for that run and retains the replay evidence.
 
 The grammar stage uses a seed-selected corpus sample (at most eight short inputs
-per native family), 100 text mutations per family, two workers, at most two
+per built-in family), 100 text mutations per family, two workers, at most two
 retained candidates per contract/family and eight reduction checks. These are
 bounded discovery settings, not a claim of exhaustive grammar coverage. It keeps
-portable-write, native reload/meaning and source-diagnostic candidates separately
+portable-write, built-in reload/meaning and source-diagnostic candidates separately
 from raw reference token/action/model differences. A reduction must retain the
 same candidate contract violation; otherwise the original witness remains. Partial
-summaries and the last source survive an interrupted search. Expensive native/
+summaries and the last source survive an interrupted search. Expensive built-in/
 reference instrumentation is a diagnostic; parser disagreement alone is not a bug.
 
 Canonical CI still replays the reviewed corpus in
@@ -710,7 +721,7 @@ table here, which would drift. In broad strokes:
   wrapper/WASM byte identities. Instantiation is outside the render timer;
   timed calls use `render(source, &Options::default(), &Metrics).svg`. Reported
   bundle size includes the WASM embedded in its JS wrapper. This measures
-  standalone browser rendering, not Bezel's GPUI gallery or native execution.
+  standalone browser rendering, not Bezel's GPUI gallery or desktop execution.
   WASM memory is outside the separate V8 JS-memory diagnostic.
   `bun run bench --profile full --suites editor-preview` complements that
   render-only score with actual editor input through verified DOM and two
@@ -794,7 +805,7 @@ table here, which would drift. In broad strokes:
   and calibrate timing noise with `--aa`; an unavailable baseline API is not a
   fast successful edit. `bun run bench:peers` (the built package against
   the pinned browserless and terminal peers in `eval/fork-graph/`, with output checks outside timing/allocation and label
-  checks before timing; includes the native Go Sketch worker, requiring Go >=1.25).
+  checks before timing; includes the compiled Go Sketch worker, requiring Go >=1.25).
   `bench:peers --corpus` attempts every official fence occurrence, including
   unsupported families, with one warmup and three single-call samples per
   successful input per round. This mode checks output presence rather than

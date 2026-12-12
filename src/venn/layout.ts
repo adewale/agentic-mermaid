@@ -4,6 +4,7 @@ import type { VennBody, PositionedVenn } from './types.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { RenderOptions } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
+import { rectangleFromSize, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle, FLOWCHART_STYLE_DEFAULTS } from '../styles.ts'
 
 export function layoutVennDiagram(body: VennBody, options: RenderOptions = {}, face?: InternalStyleFace, title?: string): PositionedVenn {
@@ -36,7 +37,7 @@ export function layoutVennDiagram(body: VennBody, options: RenderOptions = {}, f
     return id
   }
   let outsideY = minY + 12, outsideIndex = 0
-  const occupied: Array<{ x: number; y: number; width: number; height: number }> = []
+  const occupied: Rectangle[] = []
   const regionLabels = new Map<string, { id: string; text: string; sets: string[] }[]>()
   for (const subset of body.subsets) regionLabels.set(vennRegionId(subset.sets), [{ id: allocate('venn-label-'), text: subset.label ?? subset.sets.join(' ∩ '), sets: subset.sets }])
   for (const node of body.textNodes) {
@@ -56,24 +57,23 @@ export function layoutVennDiagram(body: VennBody, options: RenderOptions = {}, f
     const spot = findSpot(circles, inside, outside, probeBudget)
     let measured = values.map(value => ({ ...value, block: measure(value.text) }))
     let height = measured.reduce((sum, value) => sum + value.block.height + 4, -4), width = Math.max(...measured.map(value => value.block.width))
-    type Rect = { x: number; y: number; width: number; height: number }
-    const fitsRect = (rect: Rect): boolean => inside.every(index => {
+    const fitsRectangle = (rect: Rectangle): boolean => inside.every(index => {
       const circle = circles[index]!
-      return Math.hypot(Math.max(Math.abs(rect.x - circle.x), Math.abs(rect.x + rect.width - circle.x)), Math.max(Math.abs(rect.y - circle.y), Math.abs(rect.y + rect.height - circle.y))) <= circle.r
+      return Math.hypot(Math.max(Math.abs(rect.x - circle.x), Math.abs(rect.right - circle.x)), Math.max(Math.abs(rect.y - circle.y), Math.abs(rect.bottom - circle.y))) <= circle.r
     }) && outside.every(index => {
       const circle = circles[index]!, dx = Math.max(rect.x - circle.x, 0, circle.x - rect.x - rect.width), dy = Math.max(rect.y - circle.y, 0, circle.y - rect.y - rect.height)
       return Math.hypot(dx, dy) >= circle.r
-    }) && !occupied.some(other => rect.x < other.x + other.width && rect.x + rect.width > other.x && rect.y < other.y + other.height && rect.y + rect.height > other.y)
+    }) && !occupied.some(other => rectanglesOverlap(rect, other))
     // Try measured wrapping and nearby positions before using a callout. A
     // region must contain every corner of the complete block, not just its center.
-    let placement: { x: number; y: number; rect: Rect } | undefined, checks = 0
+    let placement: { x: number; y: number; rect: Rectangle } | undefined, checks = 0
     for (const wrap of [220, 160, 120, 88]) {
       const blocks = values.map(value => ({ ...value, block: measure(value.text, wrap) })), h = blocks.reduce((sum, value) => sum + value.block.height + 4, -4), w = Math.max(...blocks.map(value => value.block.width))
       for (const distance of [0, 12, 24, 48, 72]) {
         for (let direction = 0; direction < (distance ? 8 : 1); direction++) {
           if (++checks > Math.max(1, Math.min(160, probeBudget))) break
-          const x = spot.x + Math.cos(direction * Math.PI / 4) * distance, y = spot.y + Math.sin(direction * Math.PI / 4) * distance, rect = { x: x - w / 2 - 4, y: y - h / 2 - 4, width: w + 8, height: h + 8 }
-          if (fitsRect(rect)) { placement = { x, y, rect }; measured = blocks; height = h; width = w; break }
+          const x = spot.x + Math.cos(direction * Math.PI / 4) * distance, y = spot.y + Math.sin(direction * Math.PI / 4) * distance, rect = rectangleFromSize(x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8)
+          if (fitsRectangle(rect)) { placement = { x, y, rect }; measured = blocks; height = h; width = w; break }
         }
         if (placement) break
       }

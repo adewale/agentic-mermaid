@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { renderMermaidASCII } from '../ascii/index.ts'
-import { DIAGONAL_CHARS } from '../ascii/validate.ts'
+import { DIAGONAL_CHARS } from './helpers/ascii-diagonals.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseAsciiGoldenFixture } from '../../scripts/ascii-golden-fixture.ts'

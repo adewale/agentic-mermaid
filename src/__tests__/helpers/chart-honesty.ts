@@ -12,7 +12,7 @@ import { BUILTIN_FAMILY_METADATA } from '../../agent/families.ts'
 import { verifyMermaid } from '../../agent/index.ts'
 import type { DiagramKind } from '../../agent/types.ts'
 import { knownStyles, renderMermaidSVG } from '../../index.ts'
-import { SECTION_B_FAMILY_CENSUS_FIXTURES } from '../../scene/section-b-census-fixtures.ts'
+import { SECTION_B_FAMILY_CENSUS_FIXTURES } from './section-b-census-fixtures.ts'
 import { measureRenderedText, requiredContrast } from './rendered-text.ts'
 
 export interface HonestySample {

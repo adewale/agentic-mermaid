@@ -132,13 +132,13 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
   agentflow: {
     family: 'agentflow',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/agentflow-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/agentflow-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 5, edges: 3, groups: 1 },
       facts: ['role llm connector', 'role guide refdoc', 'edge plan -> search', 'edge search -> publish'],
       visibleText: ['LLM API', 'Brand guide', 'Search documents', 'PUBLISHING'],
       edit: { op: { kind: 'set_role', id: 'search', role: 'task' }, beforeFacts: ['role search tool'], afterFacts: ['role search task'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'agentflow') throw Error('Expected native AgentFlow')
+        if (diagram.body.kind !== 'agentflow') throw Error('Expected typed AgentFlow')
         expect([...diagram.body.connectors]).toEqual(['llm'])
         expect([...diagram.body.globals]).toEqual(['llm', 'guide'])
         expect(diagram.body.metadata.get('search')?.connectorRef).toBe('llm.chat')
@@ -148,17 +148,17 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['node', 'group'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/agentflow-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/agentflow-basic.mmd', riskOptions: {},
     textStressSource: 'agentflow-beta TB\nflow team[東京 café é 👩‍💻]\nA[שלום مرحبا]@{shape: task}\nend',
   },
   usecase: {
     family: 'usecase',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/usecase-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/usecase-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 3, edges: 2, groups: 1 }, facts: ['family usecase'], visibleText: ['Customer', 'STOREFRONT', 'Browse catalogue', 'Checkout'],
       edit: { op: { kind: 'set_direction', direction: 'TB' }, beforeFacts: ['direction LR'], afterFacts: ['direction TB'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'usecase') throw Error('Expected native UseCase')
+        if (diagram.body.kind !== 'usecase') throw Error('Expected typed UseCase')
         expect(diagram.body.nodes.map(node => [node.id, node.kind, node.parentId])).toEqual([['Customer', 'actor', undefined], ['Browse', 'usecase', 'Store'], ['Checkout', 'usecase', 'Store']])
         expect(diagram.body.boundaries[0]?.members).toEqual(['Browse', 'Checkout'])
         expect(diagram.body.relationships.map(edge => [edge.source, edge.target, edge.type])).toEqual([['Customer', 'Checkout', 'association'], ['Checkout', 'Browse', 'include']])
@@ -167,18 +167,18 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['node', 'group'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/usecase-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/usecase-basic.mmd', riskOptions: {},
     textStressSource: 'usecase-beta\nactor A("東京 café é 👩‍💻")\nCase("שלום مرحبا")\nA --> Case',
   },
   wardley: {
     family: 'wardley',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/wardley-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/wardley-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 5, edges: 3, groups: 1 }, facts: ['pipeline {"nodeId":"Service","componentIds":["Service_Custom","Service_Utility"]}'],
       visibleText: ['PLATFORM EVOLUTION', 'Customer', 'Service', 'Keep all note text', 'Adopt utility'],
       edit: { op: { kind: 'set_evolution', id: 'Service', x: 95 }, beforeFacts: ['evolution {"nodeId":"Service","targetX":90,"targetY":60}'], afterFacts: ['evolution {"nodeId":"Service","targetX":95,"targetY":60}'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'wardley') throw Error('Expected native Wardley')
+        if (diagram.body.kind !== 'wardley') throw Error('Expected typed Wardley')
         expect(diagram.body.nodes.map(node => [node.id, node.x, node.y])).toEqual([['Customer', 10, 95], ['Service', 50, 60], ['Power', 80, 20], ['Service_Custom', 30, 60], ['Service_Utility', 70, 60]])
         expect(diagram.body.nodes[1]).toMatchObject({ labelOffsetX: -12, labelOffsetY: 8, sourceStrategy: 'build', inertia: true })
         expect(diagram.body.links).toMatchObject([{ source: 'Customer', target: 'Service' }, { source: 'Service', target: 'Power', flow: 'bidirectional', dashed: true, label: 'delivery' }])
@@ -188,17 +188,17 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['node', 'group'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/wardley-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/wardley-basic.mmd', riskOptions: {},
     textStressSource: 'wardley-beta\ncomponent "東京 café é 👩‍💻" [0.8,0.3]\nnote "שלום مرحبا" [0.4,0.6]',
   },
   venn: {
     family: 'venn',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/venn-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/venn-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 4, edges: 0, groups: 0 }, facts: ['region ["A"] size 20 : Alpha', 'region ["B"] size 12 : Beta', 'text item in ["A"] : Owned note'], visibleText: ['Alpha', 'Beta', 'Shared', 'Owned note'],
       edit: { op: { kind: 'set_subset', sets: ['A', 'B'], size: 4, label: 'Shared' }, beforeFacts: ['region ["A","B"] size 3 : Shared'], afterFacts: ['region ["A","B"] size 4 : Shared'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'venn') throw Error('Expected native Venn')
+        if (diagram.body.kind !== 'venn') throw Error('Expected typed Venn')
         expect(diagram.body.subsets.map(subset => subset.sets)).toEqual([['A'], ['B'], ['A', 'B']])
         expect(diagram.body.textNodes).toEqual([{ sets: ['A'], id: 'item', label: 'Owned note' }])
         const a = layout.nodes.find(node => node.id === 'A')!, b = layout.nodes.find(node => node.id === 'B')!
@@ -208,17 +208,17 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['node'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/venn-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/venn-basic.mmd', riskOptions: {},
     textStressSource: 'venn-beta\nset A["東京 café é 👩‍💻"]:20\nset B["שלום مرحبا"]:12\nunion A,B["Shared"]:3',
   },
   cynefin: {
     family: 'cynefin',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/cynefin-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/cynefin-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 5, edges: 2, groups: 5 }, facts: ['domain complex item#0 : Explore', 'transition#0 complex -> clear : Learning', 'transition#1 chaotic -> confusion : Recover'], visibleText: ['Explore', 'Analyse', 'Stabilise', 'Investigate', 'Learning'],
       edit: { op: { kind: 'set_item', domain: 'clear', index: 0, label: 'Automate' }, beforeFacts: ['domain clear item#0 : Operate'], afterFacts: ['domain clear item#0 : Automate'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'cynefin') throw Error('Expected native Cynefin')
+        if (diagram.body.kind !== 'cynefin') throw Error('Expected typed Cynefin')
         expect(diagram.body.domains.map(domain => domain.name)).toEqual(['complex', 'complicated', 'clear', 'chaotic', 'confusion'])
         expect(layout.groups.map(group => group.id)).toEqual(['complex', 'complicated', 'clear', 'chaotic', 'confusion'])
         for (const node of layout.nodes) {
@@ -231,70 +231,70 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['group'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/cynefin-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/cynefin-basic.mmd', riskOptions: {},
     textStressSource: 'cynefin-beta\ncomplex\n  "東京 café é 👩‍💻 שלום مرحبا"',
   },
   railroad: {
     family: 'railroad',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/railroad-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/railroad-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 2, edges: 0, groups: 0 }, facts: ['notation railroad'], visibleText: [{ text: 'entry', role: 'group' }, 'start', 'item', 'end'],
       edit: { op: { kind: 'replace_rule', index: 1, definition: { type: 'terminal', value: 'datum' } }, beforeFacts: ['rule#1 item {"type":"terminal","value":"value"}'], afterFacts: ['rule#1 item {"type":"terminal","value":"datum"}'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'railroad') throw Error('Expected native Railroad')
+        if (diagram.body.kind !== 'railroad') throw Error('Expected typed Railroad')
         expect(diagram.body.rules[0]).toEqual({ name: 'entry', definition: { type: 'sequence', elements: [{ type: 'terminal', value: 'start' }, { type: 'choice', alternatives: [{ type: 'nonterminal', name: 'item' }, { type: 'optional', element: { type: 'terminal', value: 'end' } }] }, { type: 'repetition', min: 0, max: null, element: { type: 'terminal', value: ',' } }] } })
         expect(layout.groups.map(group => group.id)).toEqual(['rule#0:entry', 'rule#1:item'])
         expect(layout.nodes.filter(node => node.label === 'start').map(node => node.parentId)).toEqual(['rule#0:entry'])
       },
     },
     outlines: { kind: 'automatic', roles: ['node'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/railroad-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/railroad-basic.mmd', riskOptions: {},
     textStressSource: 'railroad-beta\nentry = terminal("東京 café é 👩‍💻 שלום مرحبا");',
   },
   swimlane: {
     family: 'swimlane',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/swimlane-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/swimlane-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 4, edges: 3, groups: 2 }, facts: ['group customer : CUSTOMER', 'group team : OPERATIONS', 'edge request -> check'], visibleText: ['Request order', 'Dispatch order', 'CUSTOMER', 'OPERATIONS'],
       edit: { op: { kind: 'set_label', target: 'check', label: 'Available?' }, beforeFacts: ['node check : In stock?'], afterFacts: ['node check : Available?'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'swimlane') throw Error('Expected native Swimlane')
+        if (diagram.body.kind !== 'swimlane') throw Error('Expected typed Swimlane')
         expect(diagram.body.graph.subgraphs.map(group => [group.id, group.nodeIds])).toEqual([['customer', ['request', 'receive']], ['team', ['check', 'fulfill']]])
         expect(layout.nodes.map(node => [node.id, node.parentId]).sort()).toEqual([['check', 'team'], ['fulfill', 'team'], ['receive', 'customer'], ['request', 'customer']])
         expect(layout.edges.map(edge => [edge.from, edge.to])).toEqual([['request', 'check'], ['check', 'fulfill'], ['fulfill', 'receive']])
       },
     },
     outlines: { kind: 'automatic', roles: ['node', 'group'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/swimlane-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/swimlane-basic.mmd', riskOptions: {},
     textStressSource: 'swimlane-beta LR\nsubgraph lane[東京 café é 👩‍💻]\nA[שלום مرحبا]\nend',
   },
   treeview: {
     family: 'treeview',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/treeview-native.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/treeview-basic.mmd'), 'utf8'), options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 5, edges: 3, groups: 0 }, facts: ['node treeview-1 parent treeview-0', 'node treeview-3 parent treeview-2', 'node treeview-1 class highlight', 'node treeview-1 icon logos:react', 'node treeview-1 description main component'], visibleText: ['PROJECT', 'src', 'widgets', '按钮.ts', 'README.md', 'main component'],
       edit: { op: { kind: 'set_label', id: 'treeview-1', label: 'Application.tsx' }, beforeFacts: ['node#1 treeview-1 file : App.tsx'], afterFacts: ['node#1 treeview-1 file : Application.tsx'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'treeview') throw Error('Expected native TreeView')
+        if (diagram.body.kind !== 'treeview') throw Error('Expected typed TreeView')
         expect(diagram.body.nodes.map(node => [node.id, node.parentId, node.nodeType])).toEqual([['treeview-0', undefined, 'directory'], ['treeview-1', 'treeview-0', 'file'], ['treeview-2', 'treeview-0', 'directory'], ['treeview-3', 'treeview-2', 'file'], ['treeview-4', undefined, 'file']])
         expect(layout.edges.map(edge => [edge.from, edge.to])).toEqual([['treeview-0', 'treeview-1'], ['treeview-0', 'treeview-2'], ['treeview-2', 'treeview-3']])
       },
     },
     outlines: { kind: 'none', reason: 'Tree rows, connector guides and fill-only highlights do not draw automatic node outlines.' },
-    riskFixture: '../../../eval/layout-compare/fixtures/treeview-native.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/treeview-basic.mmd', riskOptions: {},
     textStressSource: 'treeView-beta\n"東京 café é 👩‍💻/"\n    "שלום مرحبا" :::highlight',
   },
   zenuml: {
     family: 'zenuml',
     citizenship: {
-      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/zenuml-native-checkout.mmd'), 'utf8'),
+      source: readFileSync(join(EVAL_ROOT, 'layout-compare/fixtures/zenuml-checkout.mmd'), 'utf8'),
       options: FAMILY_CITIZENSHIP_GALLERY_OPTIONS,
       count: { nodes: 4, edges: 7, groups: 1 },
       facts: ['participant Buyer : Customer', 'message Buyer -> API : checkout()', 'message API -> Buyer : ready'],
       visibleText: ['Customer', 'checkout()', 'result = reserve()', 'accepted', 'rejected'],
       edit: { op: { kind: 'rename_participant', id: 'Stock', newId: 'Inventory' }, beforeFacts: ['message API -> Stock : result = reserve()', 'message Stock -> API : accepted', 'message Stock -> API : rejected'], afterFacts: ['message API -> Inventory : result = reserve()', 'message Inventory -> API : accepted', 'message Inventory -> API : rejected'] },
       assertDomain: (diagram, layout) => {
-        if (diagram.body.kind !== 'zenuml') throw Error('Expected native ZenUML')
+        if (diagram.body.kind !== 'zenuml') throw Error('Expected typed ZenUML')
         expect(diagram.body.participants.slice(0, 2).map(participant => participant.id)).toEqual(['Buyer', 'API'])
         expect(diagram.body.participants.length).toBe(3)
         const store = diagram.body.participants[2]!.id
@@ -304,7 +304,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
       },
     },
     outlines: { kind: 'automatic', roles: ['actor', 'block'] },
-    riskFixture: '../../../eval/layout-compare/fixtures/zenuml-native-checkout.mmd', riskOptions: {},
+    riskFixture: '../../../eval/layout-compare/fixtures/zenuml-checkout.mmd', riskOptions: {},
     textStressSource: 'zenuml\nA->B: 東京 café é 👩‍💻 שלום مرحبا',
   },
   eventmodeling: {
@@ -556,7 +556,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'timeline-vertical-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['event', 'section', 'group-header'] },
+    outlines: { kind: 'none', reason: 'Event cards, section frames and bands are outlined in their color family line (the theme line by default), written on each mark; they do not use the shared automatic node outline.' },
     textStressSource: 'timeline\n  title 東京 café 👩‍💻\n  section שלום é\n    2026 : مرحبا بالعالم : 長いイベント',
   },
   class: {
@@ -574,7 +574,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'class-generics-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['class-box', 'group-header', 'chrome', 'note'] },
+    outlines: { kind: 'automatic', roles: ['class-box', 'group-header', 'note'] },
     textStressSource: 'classDiagram\n  class Account {\n    +名前: string\n    +café()\n  }\n  note for Account "東京 👩‍💻 שלום é"',
     externalReferenceSource: 'classDiagram\n  class Docs\n  click Docs href "https://example.com/docs"',
   },
@@ -593,7 +593,7 @@ export const FAMILY_CONFORMANCE_PROFILES: Readonly<Record<DiagramKind, FamilyCon
     },
     riskFixture: 'er-direction-demo.mmd',
     riskOptions: {},
-    outlines: { kind: 'automatic', roles: ['entity', 'group-header', 'chrome'] },
+    outlines: { kind: 'automatic', roles: ['entity', 'group-header'] },
     textStressSource: 'erDiagram\n  CUSTOMER ||--o{ ORDER : "東京 café 👩‍💻"\n  CUSTOMER {\n    string name "שלום é مرحبا"\n  }',
   },
   journey: {

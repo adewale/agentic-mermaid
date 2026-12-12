@@ -19,7 +19,7 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { orthogonalShaftInk } from '../layout/graph-paint-support.ts'
-import { labelRect, labelHaloRect, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
+import { labelRectangle, labelHaloRectangle, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -87,7 +87,7 @@ function expectSeparatedMarkers(edges: PositionedEdge[]): void {
     for (let j = i + 1; j < markers.length; j++) {
       const b = markers[j]!.bounds
       expect(b).toBeDefined()
-      expect(a!.x1 <= b!.x0 || b!.x1 <= a!.x0 || a!.y1 <= b!.y0 || b!.y1 <= a!.y0).toBe(true)
+      expect(a!.right <= b!.x || b!.right <= a!.x || a!.bottom <= b!.y || b!.bottom <= a!.y).toBe(true)
     }
   }
 }
@@ -294,11 +294,11 @@ C -->|wait| C`
     const loop = positioned.edges.find(edge => edge.source === 'm' && edge.target === 'm')!
     const frame = positioned.groups.find(group => group.id === 'ActorLogic')!
     expect(loop.routeCertificate?.invariant).toBe('self-loop')
-    const pill = labelRect(loop, resolveRenderStyle({}))!
+    const pill = labelRectangle(loop, resolveRenderStyle({}))!
     expect(pill.x).toBeGreaterThanOrEqual(frame.x)
-    expect(pill.x + pill.w).toBeLessThanOrEqual(frame.x + frame.width)
+    expect(pill.x + pill.width).toBeLessThanOrEqual(frame.x + frame.width)
     expect(pill.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight!)
-    expect(pill.y + pill.h).toBeLessThanOrEqual(frame.y + frame.height)
+    expect(pill.y + pill.height).toBeLessThanOrEqual(frame.y + frame.height)
     expect(auditRouteContracts(positioned, parseLegacy(source))).toEqual([])
   })
 
@@ -410,7 +410,7 @@ test('choosing an owned loop side keeps a previously clear foreign shaft visible
   const existing = rail('existing', { x: 128, y: -100 }, { x: 128, y: 180 })
   const clear = rail('clear', { x: -80, y: 123 }, { x: 200, y: 123 })
   const contacts = () => {
-    const halo = labelHaloRect(labelRect(loop, style)!, labelHaloExtension(loop, style.lineWidth))
+    const halo = labelHaloRectangle(labelRectangle(loop, style)!, labelHaloExtension(loop, style.lineWidth))
     return [crossing, existing, clear].filter(edge => orthogonalShaftInk(edge, style)!.some(shaft => labelHaloMeetsShaft(halo, shaft)))
   }
   withRouteMarkerCache(() => {

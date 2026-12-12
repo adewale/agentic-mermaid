@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { pieSliceColors } from '../pie/palette.ts'
-import { getSeriesColor } from '../xychart/colors.ts'
+import { getSeriesColor } from '../shared/series-colors.ts'
 import { mixHex, toHex, tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
 import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
 
@@ -304,9 +304,9 @@ it('watercolor keyed marks and legends retain distinguishable categorical paint'
   expect(minPairwiseDeltaEOK(marks.map(mark => mark.get('fill')!))).toBeGreaterThanOrEqual(0.10)
 
   const journey = renderMermaidSVG('journey\n section One\n A:3:Ada\n B:4:Ben\n C:5:Cy', { style: 'watercolor' })
-  const dots = [...journey.matchAll(/<path[^>]*data-role="actor"[^>]*>/g)].map(match => attributes(match[0]))
+  const dots = [...journey.matchAll(/<[a-z]+[^>]*data-role="actor"[^>]*>/g)].map(match => attributes(match[0]))
   expect(dots).toHaveLength(6)
-  expect(dots.every(dot => dot.get('fill-opacity') === '1')).toBe(true)
+  expect(dots.every(dot => (dot.get('fill-opacity') ?? '1') === '1')).toBe(true)
   expect(new Set(dots.map(dot => dot.get('fill'))).size).toBe(3)
 
   const radar = renderMermaidSVG('radar-beta\n axis a,b,c\n curve A{1,2,3}\n curve B{3,2,1}\n curve C{2,1,3}', { style: 'watercolor' })

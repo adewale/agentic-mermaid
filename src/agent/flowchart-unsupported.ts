@@ -106,7 +106,7 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
     }
     const style = /^(?:style|classDef)\s+\S+\s+(.+)$/.exec(text) ?? /^linkStyle\s+(?:default|[\d,\s]+)\s+(.+)$/.exec(text)
     const unspellable = style && Object.entries(parseStyleProps(style[1]!)).find(([, value]) => !flowchartStyleValueCanSerialize(value, style[0].startsWith('classDef')))
-    if (unspellable) warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_style_value', message: `Flowchart style ${unspellable[0]}:${unspellable[1]} is read as native CSS, but pinned Mermaid's inline-style tokens cannot preserve it. The source and drawing are retained; typed style editing is unavailable.` })
+    if (unspellable) warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_style_value', message: `Flowchart style ${unspellable[0]}:${unspellable[1]} is read as CSS, but pinned Mermaid's inline-style tokens cannot preserve it. The source and drawing are retained; typed style editing is unavailable.` })
     if (notes?.has('empty-string')) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_empty_string', message: 'An empty quoted label (A[""], A -->|""| B, subgraph S[""]) is read as an empty label. Pinned Mermaid reads no empty string, and rejects this; put a blank between the quotes (A[" "]), which reads back as an empty label.' })
     }

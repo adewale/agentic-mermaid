@@ -87,7 +87,8 @@ export { parseRegisteredMermaid } from './parse.ts'
 export * from '../diagram-parsers.ts'
 export type { BoundBasis, BoundProvenance, QualityBounds, QualityMeasurementOptions, QualityMetrics, QualityVerdict, RankedViolation, ViolationSeverity } from './quality.ts'
 export { BOUND_PROVENANCE, checkQuality, DEFAULT_BOUNDS, measureQuality } from './quality.ts'
-export { serializeMermaid, synthesizeFromGraph } from './serialize.ts'
+export { serializeMermaid } from './serialize.ts'
+export { synthesizeFromGraph } from './synthesize.ts'
 export type {
   Accessibility,
   AnyMutationOp,

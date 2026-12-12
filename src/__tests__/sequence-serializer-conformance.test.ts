@@ -146,7 +146,7 @@ describe('sequence identities survive portable structured writing', () => {
     'sequenceDiagram J->accDescr:',
     'sequenceDiagram\nalt retry\nJ->>accTitle: reply\nend',
     'sequenceDiagram\nlink >: @http:',
-  ])('unwritable identities retain authored source and native drawing: %s', async source => {
+  ])('unwritable identities retain authored source and direct drawing: %s', async source => {
     expect(await upstream.accepts(source)).toBe(false)
     const parsed = parseMermaid(source)
     expect(parsed.ok).toBe(true)

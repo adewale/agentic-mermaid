@@ -6,6 +6,7 @@ import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-reso
 import { LABEL_PILL_PADDING, labelHaloExtension } from '../shared/edge-label-geometry.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { drawingDocument } from '../shared/scene-document.ts'
+import { groupTitleStartX } from '../shared/group-title.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { PositionedGroup, RenderContext } from '../types.ts'
 import type { PositionedUsecase } from './types.ts'
@@ -16,10 +17,10 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     parts: T[] = []
   const ink = style.nodeTextColor ?? 'var(--_text)',
     line = style.edgeStrokeColor ?? 'var(--_line)'
-  const arrow = tipAnchoredArrow('usecase-arrow', { width: 8, height: 6 }, 'end', { fill: line }, 'userSpaceOnUse')
+  const arrow = tipAnchoredArrow('usecase-arrow', { width: 8, height: 6 }, 'end', { fill: line, stroke: 'none' }, 'userSpaceOnUse')
   const open = tipAnchoredArrow('usecase-dependency', { width: 9, height: 7 }, 'end', { fill: 'none', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse')
   const triangle = { ...tipAnchoredArrow('usecase-generalization', { width: 11, height: 10 }, 'end', { fill: 'var(--bg)', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse'), shape: 'triangle' as const }
-  const reverse = tipAnchoredArrow('usecase-back-arrow', { width: 8, height: 6 }, 'start', { fill: line }, 'userSpaceOnUse')
+  const reverse = tipAnchoredArrow('usecase-back-arrow', { width: 8, height: 6 }, 'start', { fill: line, stroke: 'none' }, 'userSpaceOnUse')
   const circle: MarkerDescriptor = { id: 'usecase-circle', shape: 'circle', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'circle', cx: 4, cy: 4, r: 3 }, paint: { fill: 'var(--bg)', stroke: line, strokeWidth: '1' } }
   const cross: MarkerDescriptor = { id: 'usecase-cross', shape: 'cross', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, paint: { fill: 'none', stroke: line, strokeWidth: '1' } }
   const markers = [arrow, reverse, open, triangle, circle, cross]
@@ -81,11 +82,11 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
           owner,
           text: group.labelBlock.text,
           block: group.labelBlock,
-          x: group.x + group.width / 2,
+          x: groupTitleStartX(group.x, style),
           y: group.y + header / 2,
           fontSize: group.labelBlock.fontSize,
           fontWeight: group.labelBlock.fontWeight,
-          anchor: 'middle',
+          anchor: 'start',
           paint: { fill: style.groupTextColor ?? ink },
         }),
       )

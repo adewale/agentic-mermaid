@@ -458,8 +458,9 @@ describe('sequence layout – render clearance', () => {
   // a connection to the DB]". The title is struck unless an opaque surface
   // painted above the lifelines covers it (the default look's header tab) or
   // no lifeline runs through it: a sketch look draws the tab open (hand-drawn)
-  // or hatched (excalidraw).
-  for (const style of [undefined, 'hand-drawn', 'excalidraw']) it(`keeps lifelines out of a fragment title (${style ?? 'default'} look)`, () => {
+  // or hatched (excalidraw), and a style may give it a fill that does not
+  // hide (transparent), so lifelines stop at the title in every such look.
+  for (const [name, style] of [['default', undefined], ['hand-drawn', 'hand-drawn'], ['excalidraw', 'excalidraw'], ['transparent tab', { roles: { group: { headerFillColor: 'transparent' } } }]] as const) it(`keeps lifelines out of a fragment title (${name} look)`, () => {
     const source = officialDiagrams().find(d => d.id === 'official/sequence:sequenceDiagram.md#29')!.source
     const svg = renderMermaidSVG(source, { ...(style ? { style } : {}), embedFontImport: false })
     const overlayAt = svg.indexOf('class="sequence-block-header-overlay"')
@@ -477,8 +478,10 @@ describe('sequence layout – render clearance', () => {
     const strikes = [...svg.matchAll(/<line [^>]*data-relationship="lifeline"[^>]*>/g)].map(match => match[0]).filter(line =>
       num(line, 'x1') > glyphs.x0 && num(line, 'x1') < glyphs.x1 && Math.min(num(line, 'y1'), num(line, 'y2')) < glyphs.y1 && Math.max(num(line, 'y1'), num(line, 'y2')) > glyphs.y0)
     expect(covered || strikes.length === 0).toBe(true)
-    // Both lifelines run under this title.
-    if (!style) expect(strikes.length).toBe(2)
+    // Both lifelines run under this title's tab, and stop at it.
+    expect(strikes.length).toBe(0)
+    const lifelines = [...svg.matchAll(/<line [^>]*data-relationship="lifeline"[^>]*>/g)].map(match => match[0])
+    expect(new Set(lifelines.filter(line => num(line, 'x1') > glyphs.x0 && num(line, 'x1') < glyphs.x1).map(line => num(line, 'x1'))).size).toBe(2)
   })
 
   it('block header tab bottom is above the first message label', () => {
@@ -1513,6 +1516,108 @@ describe('sequence layout – complete painted bounds (#385)', () => {
     }
   })
 
+  // An icon participant's glyph is a symbol, not a box around its label: the
+  // same drawing, centred on the lifeline, for a one-letter, a long or a
+  // two-line label and for a header narrower than the glyph, inside the
+  // header's bounds, with the pieces the symbol joins touching. Read from the
+  // drawn SVG pieces.
+  type GlyphPiece = { kind: string; n: (name: string) => number; paint: (name: string) => string | undefined; points: ReadonlyArray<readonly [number, number]>; box: { x0: number; y0: number; x1: number; y1: number } }
+  function glyphPieces(svg: string, type: string): GlyphPiece[] {
+    const group = svg.match(new RegExp(`<g class="sequence-actor-glyph sequence-actor-${type}">([^]*?)</g>`))![1]!
+    return [...group.matchAll(/<(\w+)\b([^>]*?)\s*\/>/g)].map(([, kind, attrs]) => {
+      const n = (name: string) => Number(attrs!.match(new RegExp(` ${name}="([-\\d.]+)"`))?.[1])
+      const points: Array<readonly [number, number]> = []
+      if (kind === 'rect') points.push([n('x'), n('y')], [n('x') + n('width'), n('y') + n('height')])
+      else if (kind === 'circle' || kind === 'ellipse') {
+        const rx = kind === 'circle' ? n('r') : n('rx'), ry = kind === 'circle' ? n('r') : n('ry')
+        points.push([n('cx') - rx, n('cy') - ry], [n('cx') + rx, n('cy') + ry])
+      } else if (kind === 'line') points.push([n('x1'), n('y1')], [n('x2'), n('y2')])
+      else if (kind === 'polygon') for (const [, x, y] of attrs!.match(/ points="([^"]+)"/)![1]!.matchAll(/([-\d.]+)[ ,]([-\d.]+)/g)) points.push([Number(x), Number(y)])
+      else {
+        // M, L, H, V and A commands; an arc whose chord is one of its
+        // ellipse's axes bulges by the other radius, to the chord's left for
+        // a sweep flag of 1 (y runs down).
+        for (const [, command, args] of attrs!.match(/ d="([^"]+)"/)![1]!.matchAll(/([MLHVA])([^MLHVAZ]*)/g)) {
+          const v = args!.trim().split(/[\s,]+/).map(Number), [px, py] = points.at(-1) ?? [0, 0]
+          const next: readonly [number, number] = command === 'H' ? [v[0]!, py] : command === 'V' ? [px, v[0]!] : [v.at(-2)!, v.at(-1)!]
+          if (command === 'A') {
+            const dx = Math.sign(next[0] - px), dy = Math.sign(next[1] - py), turn = v[4] === 1 ? 1 : -1
+            if (dx === 0 || dy === 0) points.push([(px + next[0]) / 2 + turn * dy * v[0]!, (py + next[1]) / 2 - turn * dx * v[1]!])
+          }
+          points.push(next)
+        }
+      }
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+      const paint = (name: string) => attrs!.match(new RegExp(` ${name}="([^"]+)"`))?.[1]
+      return { kind: kind!, n, paint, points, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } }
+    })
+  }
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  const glyphJoins: Record<string, (pieces: GlyphPiece[]) => void> = {
+    // A bar joined to the circle by a horizontal stem.
+    boundary: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!
+      const bar = pieces.find(p => p.kind === 'line' && near(p.n('x1'), p.n('x2')))!
+      const stem = pieces.find(p => p.kind === 'line' && near(p.n('y1'), p.n('y2')))!
+      expect(near(stem.box.x0, bar.n('x1'))).toBe(true)
+      expect(stem.n('y1')).toBeGreaterThan(bar.box.y0)
+      expect(stem.n('y1')).toBeLessThan(bar.box.y1)
+      expect(near(Math.hypot(stem.box.x1 - circle.n('cx'), stem.n('y1') - circle.n('cy')), circle.n('r'))).toBe(true)
+    },
+    // A circle resting on a line tangent to its bottom, no wider than it.
+    entity: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!, line = pieces.find(p => p.kind === 'line')!
+      const [cx, cy, r] = [circle.n('cx'), circle.n('cy'), circle.n('r')]
+      expect(near(line.n('y1'), cy + r) && near(line.n('y2'), cy + r)).toBe(true)
+      expect(line.box.x0).toBeGreaterThanOrEqual(cx - r - 1e-6)
+      expect(line.box.x1).toBeLessThanOrEqual(cx + r + 1e-6)
+      expect(line.box.x1 - line.box.x0).toBeGreaterThan(r)
+    },
+    // A solid arrowhead on the circle's rim at the top: its tip on the rim,
+    // its base straddling it, pointing along it.
+    control: pieces => {
+      const circle = pieces.find(p => p.kind === 'circle')!, head = pieces.find(p => p.kind !== 'circle')!
+      const [cx, cy, r] = [circle.n('cx'), circle.n('cy'), circle.n('r')]
+      expect(head.kind).toBe('polygon')
+      expect(head.paint('fill')).toBe(head.paint('stroke'))
+      const distance = (p: readonly [number, number]) => Math.hypot(p[0] - cx, p[1] - cy)
+      const tip = head.points.find(p => near(distance(p), r))!
+      expect(tip[1]).toBeLessThan(cy - r / 2)
+      const base = head.points.filter(p => p !== tip)
+      expect(base.map(p => Math.sign(distance(p) - r)).sort()).toEqual([-1, 1])
+      expect(Math.abs(base[0]![0] - base[1]![0])).toBeLessThan(Math.abs(base[0]![1] - base[1]![1]))
+    },
+    // A pipe on its side: a body as tall as the near end's whole rim,
+    // painted last, running from that rim's centre out to the far end, whose
+    // outline is all that shows of it.
+    queue: pieces => {
+      expect(pieces.map(p => p.kind)).toEqual(['path', 'ellipse'])
+      const [body, rim] = pieces as [GlyphPiece, GlyphPiece]
+      expect(near(body.box.y0, rim.box.y0) && near(body.box.y1, rim.box.y1)).toBe(true)
+      expect(near(body.box.x1, rim.n('cx'))).toBe(true)
+      expect(body.box.x1 - body.box.x0).toBeGreaterThan(rim.box.y1 - rim.box.y0)
+    },
+  }
+  it.each(['boundary', 'control', 'entity', 'database', 'collections', 'queue'])('draws a %s glyph at its own size, centred on its lifeline, at any label width', type => {
+    const spans: number[][] = []
+    for (const [label, config] of [['B', {}], ['Boundary service gateway', {}], ['Support<br/>Engineer', {}], ['B', { width: 10 }]] as const) {
+      const source = `sequenceDiagram\nparticipant A@{ "type": "${type}" } as ${label}\nparticipant Z\nA->>Z: hi`
+      const init = 'width' in config ? `%%{init: {"sequence": {"width": ${config.width}}}}%%\n` : ''
+      const actor = layoutSequenceDiagram(parseSequenceDiagram(source.split('\n')), {}, config).actors[0]!
+      const pieces = glyphPieces(renderMermaidSVG(init + source), type)
+      const x0 = Math.min(...pieces.map(p => p.box.x0)), x1 = Math.max(...pieces.map(p => p.box.x1))
+      const y0 = Math.min(...pieces.map(p => p.box.y0)), y1 = Math.max(...pieces.map(p => p.box.y1))
+      spans.push([x0 - actor.x, x1 - actor.x, y0 - actor.y, y1 - actor.y])
+      expect(near(x0 - actor.x, actor.x - x1), label).toBe(true)
+      expect(x0, label).toBeGreaterThanOrEqual(actor.bounds.x)
+      expect(x1, label).toBeLessThanOrEqual(actor.bounds.x + actor.bounds.width)
+      expect(y0, label).toBeGreaterThanOrEqual(actor.bounds.y)
+      expect(y1, label).toBeLessThanOrEqual(actor.labelPosition.bounds.y)
+      glyphJoins[type]?.(pieces)
+    }
+    for (const span of spans) expect(span.map((value, index) => near(value, spans[0]![index]!))).toEqual([true, true, true, true])
+  })
+
   it('uses resolved metrics for custom font size, weight, tracking, uppercase capitalization, and padding', () => {
     const source = `sequenceDiagram
       actor A as Support<br/>Engineer
@@ -1667,15 +1772,17 @@ describe('sequence layout – complete painted bounds (#385)', () => {
     const lastLineCenterY = firstLineCenterY + (tspanCount - 1) * actorFontSize * 1.3
     expect(firstLineCenterY - actorFontSize / 2).toBeGreaterThanOrEqual(iconBottomY)
 
-    const lifelineAMatch = svg.match(/<line class="lifeline" data-actor="A" x1="([0-9.]+)" y1="([0-9.]+)" x2="([0-9.]+)" y2="([0-9.]+)"/)
-    expect(lifelineAMatch).not.toBeNull()
-    const lifelineATopY = Number(lifelineAMatch![2])
+    // A lifeline is one line, or a group of runs where something hides it.
+    const lifelineRuns = (actor: string) => {
+      const owner = svg.match(new RegExp(`<line class="lifeline" data-actor="${actor}"[^>]*>|<g class="lifeline" data-actor="${actor}">[\\s\\S]*?</g>`))
+      expect(owner).not.toBeNull()
+      return [...owner![0].matchAll(/<line [^>]*>/g)].map(([tag]) => ({ x: Number(tag.match(/ x1="([0-9.]+)"/)![1]), y1: Number(tag.match(/ y1="([0-9.]+)"/)![1]) }))
+    }
+    const lifelineATopY = Math.min(...lifelineRuns('A').map(run => run.y1))
     expect(lifelineATopY).toBeGreaterThan(lastLineCenterY + actorFontSize / 2)
 
     // 3. Self-message polyline + label clear lifeline C
-    const lifelineCMatch = svg.match(/<line class="lifeline" data-actor="C" x1="([0-9.]+)"/)
-    expect(lifelineCMatch).not.toBeNull()
-    const lifelineCX = Number(lifelineCMatch![1])
+    const lifelineCX = lifelineRuns('C')[0]!.x
 
     const selfMsgMatch = svg.match(/<g class="message" data-label="Validate token and refresh lease"[\s\S]*?<polyline points="([^"]+)"[\s\S]*?<text x="([0-9.]+)" y="([0-9.]+)"[^>]*font-size="([0-9.]+)"/)
     expect(selfMsgMatch).not.toBeNull()

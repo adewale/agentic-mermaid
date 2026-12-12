@@ -40,25 +40,8 @@ describe('canonical PNG output-option authority', () => {
   test('initializes the hosted styled PNG adapter in a fresh process', async () => {
     ensureWebsiteBuilt()
     const adapter = join(import.meta.dir, '..', '..', 'website', 'src', 'png-wasm.ts')
-    const probe = `
-      import { readFileSync } from 'node:fs'
-      Bun.plugin({ name: 'worker-resources', setup(build) {
-        build.onLoad({ filter: /\\.(?:ttf|wasm)$/ }, ({ path }) => {
-          const file = readFileSync(path)
-          const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
-          return { loader: 'object', exports: {
-            default: path.endsWith('.wasm') ? new WebAssembly.Module(bytes) : bytes,
-          } }
-        })
-      } })
-      const { renderMermaidPNGWasm } = await import(${JSON.stringify(adapter)})
-      const artifact = await renderMermaidPNGWasm('flowchart LR\\n A --> B', {
-        style: 'hand-drawn', scale: 0.1, minLabelPx: 0,
-      })
-      console.log(JSON.stringify({ bytes: artifact.png.byteLength,
-        backend: artifact.receipt.executionDecision.backend.selectedId }))
-    `
-    const result = await runChild(process.execPath, ['--eval', probe])
+    const probe = join(import.meta.dir, 'children', 'png-output-options-contract', 'hosted-styled-png-adapter.ts')
+    const result = await runChild(process.execPath, [probe, adapter])
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout)).toMatchObject({ backend: 'backend:rough' })
     expect(JSON.parse(result.stdout).bytes).toBeGreaterThan(0)
@@ -146,12 +129,14 @@ describe('canonical PNG output-option authority', () => {
       scale: PNG_DEFAULT_SCALE,
       background: { mode: 'explicit', value: '#123456' },
       fitTo: { mode: 'height', value: 72 },
-      fonts: { callerDirectories: ['/tmp/fonts'], loadSystemFonts: true, systemFonts: 'all' },
+      fonts: { callerDirectories: ['/tmp/fonts'], systemFonts: 'all' },
     })
     expect(Object.isFrozen(native.fonts.callerDirectories)).toBe(true)
     // Omitted and explicit true load system fonts differently, so they differ in the receipt.
-    expect(resolvePngOutputPolicy({}).fonts).toMatchObject({ loadSystemFonts: true, systemFonts: 'fallback' })
-    expect(resolvePngOutputPolicy({ loadSystemFonts: false }).fonts).toMatchObject({ loadSystemFonts: false, systemFonts: 'none' })
+    expect(resolvePngOutputPolicy({}).fonts).toMatchObject({ systemFonts: 'fallback' })
+    expect(resolvePngOutputPolicy({ loadSystemFonts: false }).fonts).toMatchObject({ systemFonts: 'none' })
+    // The receipt's `fonts.loadSystemFonts` alias of `systemFonts` was removed in 0.6.0.
+    expect(native.fonts).not.toHaveProperty('loadSystemFonts')
     expect(resolvePortablePngOutputPolicy({}).fonts).toEqual(resolvePngOutputPolicy({}).fonts)
   })
 
@@ -269,7 +254,7 @@ describe('canonical PNG output-option authority', () => {
     expect(result.stdout).toMatch(/ok   render_png enforces portable WASM parity \(96x[1-9]\d*, sRGB, receipt, runtime, font and legibility warnings\)/)
   })
 
-  test('MCP admission enforces the canonical fit and native-font shapes', () => {
+  test('MCP admission enforces the canonical fit and Native PNG font shapes', () => {
     const hosted = createRenderPngTool('hosted')
     const local = createRenderPngTool('local')
     expect(validateMcpToolArguments(hosted, { source: SOURCE, fitTo: {} }).join(' ')).toMatch(/exactly one/)
@@ -327,7 +312,7 @@ describe('canonical PNG output-option authority', () => {
     expect(fitted.fitTo).toEqual({ mode: 'width', value: 64 })
   })
 
-  test('native rasterization applies width, height, and explicit background', () => {
+  test('Native PNG rasterization applies width, height, and explicit background', () => {
     const width = decodePng(renderMermaidPNGWithReceipt(SOURCE, {
       fitTo: { width: 96 },
       background: '#123456',
@@ -362,6 +347,26 @@ describe('canonical PNG output-option authority', () => {
     expect(portable.receipt).toEqual(native.receipt)
   })
 
+  // The paint certificate holds down to the device scale it states. A raster
+  // drawn smaller (a tiny scale or fit width) cannot carry its `passed`;
+  // every substrate shares the one projection that knows the raster size.
+  test.each([
+    ['the default scale', {}, 'passed'],
+    ['the stated minimum scale', { scale: 1 / 16 }, 'passed'],
+    ['scale 0.05', { scale: 0.05 }, 'unverified'],
+    ['an 8px fit width', { fitTo: { width: 8 } }, 'unverified'],
+  ] as const)('a PNG rasterized at %s (%o) carries a %s paint certificate', (_name, output, status) => {
+    const source = 'flowchart LR\n  A --> B'
+    for (const projection of [renderPngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 }), renderPortablePngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 })]) {
+      const certification = projection.receipt.layoutCertification as unknown as { status: string; minimumDeviceScale: number; issues: { code: string }[] }
+      const viewBox = projection.svg.match(/viewBox="[^"]*? [^"]*? ([^" ]+) ([^" ]+)"/)!.slice(1).map(Number)
+      const scale = Math.min(projection.rasterDimensions.width / viewBox[0]!, projection.rasterDimensions.height / viewBox[1]!)
+      expect(scale < certification.minimumDeviceScale).toBe(status === 'unverified')
+      expect(certification.status).toBe(status)
+      expect(certification.issues.some(issue => issue.code === 'DEVICE_SCALE')).toBe(status === 'unverified')
+    }
+  })
+
   test('a transparent artifact rasterizes unpainted on every substrate unless a PNG background mattes it', () => {
     const options = { style: 'dracula', transparent: true } as const
     expect(renderPngGraphicalProjection(SOURCE, options, { scale: 0.1 }).rasterBackground).toBe('#00000000')
@@ -374,7 +379,7 @@ describe('canonical PNG output-option authority', () => {
     expect(renderPngGraphicalProjection(SOURCE, { bg: 'var(--brand-bg)', transparent: true }, { scale: 0.1 }).rasterBackground).toBe('#00000000')
   })
 
-  test('native rasterization paints valid rgb() artifact backgrounds and rejects unresolved paints', () => {
+  test('Native PNG rasterization paints valid rgb() artifact backgrounds and rejects unresolved paints', () => {
     const red = decodePng(renderMermaidPNGWithReceipt(SOURCE, {
       bg: 'rgb(255 0 0)',
       scale: 0.1,
@@ -419,7 +424,7 @@ describe('canonical PNG output-option authority', () => {
     }
   })
 
-  test('native rasterization rejects an extreme finite scale before allocation', () => {
+  test('Native PNG rasterization rejects an extreme finite scale before allocation', () => {
     expect(() => renderMermaidPNGWithReceipt(SOURCE, {
       scale: 1e308,
       onWarning: () => {},

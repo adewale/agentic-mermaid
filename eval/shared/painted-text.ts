@@ -46,7 +46,7 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 type Api = {
   prepareRenderInput: typeof import('../../src/agent/render-input.ts').prepareRenderInput
   resolveRenderRequestForExecution: typeof import('../../src/render-contract.ts').resolveRenderRequestForExecution
-  positionFamilyForNativeRender: typeof import('../../src/positioning.ts').positionFamilyForNativeRender
+  positionFamilyForDirectRender: typeof import('../../src/positioning.ts').positionFamilyForDirectRender
   renderPositionedMermaidSVG: typeof import('../../src/graphical-render.ts').renderPositionedMermaidSVG
   createScenePartCapture: typeof import('../../src/scene/part-capture.ts').createScenePartCapture
   inspectScenePrimitives: typeof import('../../src/scene/inspection.ts').inspectScenePrimitives
@@ -79,7 +79,7 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
   return (source, options = {}) => {
     const input = api.prepareRenderInput(source)
     const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
-    const layout = api.positionFamilyForNativeRender(request)
+    const layout = api.positionFamilyForDirectRender(request)
     const capture = api.createScenePartCapture()
     const { svg, layoutCertification } = api.renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene) throw new Error('the renderer did not lower a Scene')
@@ -166,7 +166,7 @@ function outline(geometry: Geometry, m: AffineMatrix, api: Api): Segment[] {
             const t = i / STEPS, u = 1 - t
             return [u ** 3 * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t ** 3 * d.x, u ** 3 * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t ** 3 * d.y] as const
           }), false))
-        } else out.push(...box(segment.bounds.x0, segment.bounds.y0, segment.bounds.x1, segment.bounds.y1))
+        } else out.push(...box(segment.bounds.x, segment.bounds.y, segment.bounds.right, segment.bounds.bottom))
         return true
       })
       return out
@@ -209,7 +209,7 @@ function painting(scene: SceneDoc, api: Api): Painting {
       const b = primitive.bounds
       const filled = [source.paint, ...source.childPaints ?? []].some(opaque)
       marks.push({
-        ...part, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, outline: outline(source.geometry, matrix, api),
+        ...part, box: { x0: b.x, y0: b.y, x1: b.right, y1: b.bottom }, outline: outline(source.geometry, matrix, api),
         ...(filled ? { opaque: true as const } : source.geometry.kind === 'line' || source.geometry.kind === 'polyline' ? { stroke: 'line' as const, ends: ends(source.geometry, matrix) } : {}),
       })
     } else if (source.kind === 'connector' && primitive.kind === 'connector') {
@@ -218,7 +218,7 @@ function painting(scene: SceneDoc, api: Api): Painting {
       const g = source.route.geometry, b = primitive.bounds
       const runs = g.kind === 'line' ? [[{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }]] : g.kind === 'path' && g.subpaths?.length ? g.subpaths.map(sub => sub.points) : [g.points]
       marks.push({
-        ...part, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, outline: runs.flatMap(run => outline({ kind: 'polyline', points: run }, matrix, api)),
+        ...part, box: { x0: b.x, y0: b.y, x1: b.right, y1: b.bottom }, outline: runs.flatMap(run => outline({ kind: 'polyline', points: run }, matrix, api)),
         stroke: 'connector', ends: runs.flatMap(run => ends({ kind: 'polyline', points: run }, matrix)),
       })
     }

@@ -635,7 +635,7 @@ ${options.sdkDeclaration}`,
 }
 
 /** The compact-result paths, named in both servers' instructions. */
-export const MCP_COMPACT_RESULTS_NOTE = 'For smaller results, pass receipt:"summary" to render tools and output:"image" to render_png; describe_sdk capability=render-options (field=<name>) gives each render option\'s families and terminal notes, capability=code-mode the execute declaration. Deprecation: 0.6.0 makes receipt:"summary" and output:"image" the defaults; pass receipt:"full" or output:"base64" to keep today\'s results.'
+export const MCP_COMPACT_RESULTS_NOTE = 'Render tools return a summary receipt and render_png returns an MCP image content block by default; pass receipt:"full" for the complete receipt and output:"base64" for png_base64 in the JSON. describe_sdk capability=render-options (field=<name>) gives each render option\'s families and terminal notes, capability=code-mode the execute declaration.'
 
 /** Render tools do not verify. Running verify's checks on every render would
  * add roughly 55-100% CPU to each uncached render (measured locally on 10-60
@@ -672,14 +672,14 @@ ${RENDER_WARNINGS_NOTE} Raster font-coverage and legibility warnings are added.`
     name: 'render_png',
     title: 'Render Mermaid as PNG',
     description: hosted
-      ? `Rasterize a Mermaid source string to PNG. Returns { ok, png_base64 }; output "image"
-returns { ok, bytes, width, height } plus an MCP image content block instead.
+      ? `Rasterize a Mermaid source string to PNG. Returns { ok, bytes, width, height } plus
+an MCP image content block; output "base64" returns { ok, png_base64 } instead.
 Hosted rendering uses resvg-wasm with bundled fonts; bytes may differ from the
 local napi renderer, so hosted PNG is a convenience surface, not part of the
 byte-determinism contract. For file/URL artifacts use the local stdio server.
 ${budget}`
-      : `Rasterize a Mermaid source string to PNG. By default returns base64-encoded PNG bytes;
-output "image" returns { ok, bytes, width, height } plus an MCP image content block instead.
+      : `Rasterize a Mermaid source string to PNG. By default returns { ok, bytes, width, height }
+plus an MCP image content block; output "base64" returns base64-encoded PNG bytes as png_base64.
 Set output to "file" or "url" to write a managed artifact instead; artifact responses include
 {path?, url?, mimeType, bytes, sha256}. File/URL artifacts are generated under the MCP server's
 artifact directory with safe names, size limits, and TTL cleanup.
@@ -689,8 +689,8 @@ Agentic Mermaid outputs SVG, PNG, ASCII, Unicode, and JSON layout. For non-PNG o
     inputSchema: mcpRenderToolInputSchema({
       ...pngProperties,
       output: hosted
-        ? { type: 'string', enum: [...HOSTED_MCP_PNG_OUTPUT_MODES], description: 'base64 (default) JSON field, or image: an MCP image content block beside the JSON.' }
-        : { type: 'string', enum: [...MCP_PNG_OUTPUT_MODES], description: 'PNG return mode (default base64); image returns an MCP image content block beside the JSON.' },
+        ? { type: 'string', enum: [...HOSTED_MCP_PNG_OUTPUT_MODES], description: 'image (default): an MCP image content block beside the JSON, or base64: a png_base64 JSON field.' }
+        : { type: 'string', enum: [...MCP_PNG_OUTPUT_MODES], description: 'PNG return mode (default image: an MCP image content block beside the JSON); base64 returns a png_base64 JSON field.' },
       receipt: mcpRenderReceiptProperty(),
     }),
     annotations: hosted ? PURE_COMPUTE_ANNOTATIONS : MANAGED_ARTIFACT_ANNOTATIONS,

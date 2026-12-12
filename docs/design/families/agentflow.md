@@ -7,7 +7,7 @@ family hallmark: Agent tasks, tools and actions have distinct roles; directed fl
 
 ## Semantics and editing
 
-The native body combines the shared graph topology with family-owned role,
+The built-in body combines the shared graph topology with family-owned role,
 metadata, connector, global and attachment records. Nested and anonymous flows,
 collapsed scopes and connector references retain their authored meaning.
 Metadata on an edge destination belongs to that destination, not its source.
@@ -43,13 +43,12 @@ The renderer reuses the graph pipeline while preserving AgentFlow role shapes
 and scope ownership. A flow keeps its first declared parent; a link to a sibling
 or forward-declared flow cannot move that container into the referring scope.
 Collapsed display can retarget visible links without
-removing children from the editable body. Explicit layout choices and compound
-graphs retain their producer; native forest placement is a bounded optimization,
-not a replacement for every graph layout.
+removing children from the editable body. Graph placement uses ELK, including
+for forests; the Native forest producer was removed on 2026-11-17.
 
 ## Executable evidence
 
-The [publishing workflow](../../../eval/layout-compare/fixtures/agentflow-native.mmd)
+The [publishing workflow](../../../eval/layout-compare/fixtures/agentflow-basic.mmd)
 combines a task, tool, action, connector and global reference document. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert the tool's connector reference, exact scope membership and all three

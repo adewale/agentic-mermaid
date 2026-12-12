@@ -2,7 +2,7 @@ import { writeGrammarText } from './grammar-text.ts'
 
 // Mermaid-universal accessibility directives — accTitle / accDescr single
 // lines and accDescr { … } blocks — belong to our shared source envelope.
-// Families without a pinned Mermaid production diagnose this native extension.
+// Families without a pinned Mermaid production diagnose this Agentic Mermaid extension.
 // Source normalization owns their grammar. Family parsers receive the
 // directive-free grammar view plus this typed projection; they must not scan
 // the source for the same metadata a second time.
@@ -14,7 +14,7 @@ export interface MermaidAccessibility {
 
 export interface ParsedAccessibilityDirective {
   title: boolean
-  form: 'inline' | 'block' | 'native'
+  form: 'inline' | 'block' | 'grammar'
   value: string
   /** Index of the last physical line consumed by this directive. */
   endIndex: number
@@ -47,11 +47,11 @@ export function parseAccessibilityDirective(
   const line = lines[startIndex]
   if (line === undefined) return null
 
-  const native = line.match(/^\s*%% agentic-mermaid (accTitle|accDescr): ("[^\r\n]*")\s*$/)
-  if (native) {
+  const grammar = line.match(/^\s*%% agentic-mermaid (accTitle|accDescr): ("[^\r\n]*")\s*$/)
+  if (grammar) {
     try {
-      const value: unknown = JSON.parse(native[2]!)
-      if (typeof value === 'string') return { title: native[1] === 'accTitle', form: 'native', value, endIndex: startIndex }
+      const value: unknown = JSON.parse(grammar[2]!)
+      if (typeof value === 'string') return { title: grammar[1] === 'accTitle', form: 'grammar', value, endIndex: startIndex }
     } catch { /* Malformed comments remain ordinary authored comments. */ }
   }
 
@@ -209,42 +209,42 @@ export function withAccessibilityObject<T extends AccessibilityObjectProjection>
   }
 }
 
-/** Native metadata for families without an external accessibility production.
+/** Grammar-level metadata for families without an external accessibility production.
  * JSON transports an authored grammar field; shielding global preprocessors
  * keeps decoding at the same field boundary as ordinary accessibility text. */
-export function appendNativeAccessibilityLines(lines: string[], value: AccessibilityFieldProjection): void {
+export function appendGrammarAccessibilityLines(lines: string[], value: AccessibilityFieldProjection): void {
   for (const [name, text] of [['accTitle', value.accessibilityTitle], ['accDescr', value.accessibilityDescription]] as const) {
     if (text === undefined) continue
-    const field = nativeAccessibilityJSON(writeGrammarText(text, ':;,%{}'))
+    const field = grammarAccessibilityJSON(writeGrammarText(text, ':;,%{}'))
     lines.push(`  %% agentic-mermaid ${name}: ${field}`)
   }
 }
 
-function nativeAccessibilityJSON(text: string): string {
+function grammarAccessibilityJSON(text: string): string {
   return JSON.stringify(text).replace(/[&<>#%\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
-/** Classify native fields before any source-global cleanup or directives.
- * A native-looking line inside a family statement is still that family's text.
+/** Classify grammar fields before any source-global cleanup or directives.
+ * A grammar-field-looking line inside a family statement is still that family's text.
  * Replacements retain exact source provenance through the cleanup receipt. */
-export function nativeAccessibilityTransportEdits(text: string, statementEnds?: readonly number[]): Array<{ start: number; end: number; text: string }> {
-  return classifyNativeAccessibilityRegions(text, statementEnds).native.map(region => {
+export function grammarAccessibilityTransportEdits(text: string, statementEnds?: readonly number[]): Array<{ start: number; end: number; text: string }> {
+  return classifyGrammarAccessibilityRegions(text, statementEnds).grammar.map(region => {
     const line = text.slice(region.start, region.end)
     const start = region.start + line.indexOf('"')
-    return { start, end: region.start + line.trimEnd().length, text: nativeAccessibilityJSON(region.directive.value) }
+    return { start, end: region.start + line.trimEnd().length, text: grammarAccessibilityJSON(region.directive.value) }
   }).filter(edit => edit.text !== text.slice(edit.start, edit.end))
 }
 
 interface EnvelopeRegion { start: number; end: number }
-interface NativeAccessibilityRegion extends EnvelopeRegion { directive: ParsedAccessibilityDirective }
+interface GrammarAccessibilityRegion extends EnvelopeRegion { directive: ParsedAccessibilityDirective }
 
 /** Source-ordered ownership: an outer config directive owns scalar lookalikes;
- * an outer native JSON field owns directive-looking text in its string. */
-export function classifyNativeAccessibilityRegions(text: string, statementEnds?: readonly number[]): { native: NativeAccessibilityRegion[]; directives: EnvelopeRegion[] } {
+ * an outer grammar JSON field owns directive-looking text in its string. */
+export function classifyGrammarAccessibilityRegions(text: string, statementEnds?: readonly number[]): { grammar: GrammarAccessibilityRegion[]; directives: EnvelopeRegion[] } {
   const { openers, closings } = directiveDelimiters(text)
-  const directives: EnvelopeRegion[] = [], native: NativeAccessibilityRegion[] = []
+  const directives: EnvelopeRegion[] = [], grammar: GrammarAccessibilityRegion[] = []
   const lines = text.split(/\r\n?|\n/)
-  let offset = 0, next = 0, closing = 0, configEnd = 0, nativeBlockedThrough = -1
+  let offset = 0, next = 0, closing = 0, configEnd = 0, grammarBlockedThrough = -1
   const discoverBefore = (end: number): void => {
     while (next < openers.length && openers[next]! < end) {
       const start = openers[next++]!
@@ -258,15 +258,15 @@ export function classifyNativeAccessibilityRegions(text: string, statementEnds?:
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!
     discoverBefore(offset)
-    if (configEnd <= offset && index > nativeBlockedThrough) {
+    if (configEnd <= offset && index > grammarBlockedThrough) {
       const directive = parseAccessibilityDirective(lines, index)
-      if (directive?.form === 'native') {
+      if (directive?.form === 'grammar') {
         const end = offset + line.length
-        native.push({ start: offset, end, directive })
+        grammar.push({ start: offset, end, directive })
         // Discover openers independently: an unclosed literal opener in this
         // field must not swallow a real directive beginning on a later row.
         while (next < openers.length && openers[next]! < end) next++
-      } else nativeBlockedThrough = directive === undefined ? lines.length
+      } else grammarBlockedThrough = directive === undefined ? lines.length
         : Math.max(statementEndAt(statementEnds, index, lines.length), directive?.endIndex ?? index)
     }
     offset += line.length
@@ -274,7 +274,7 @@ export function classifyNativeAccessibilityRegions(text: string, statementEnds?:
     if (text[offset] === '\n') offset++
   }
   discoverBefore(Infinity)
-  return { native, directives }
+  return { grammar, directives }
 }
 
 /** All opener candidates are independent, including candidates nested inside a
@@ -288,7 +288,7 @@ function directiveDelimiters(text: string): { openers: number[]; closings: Envel
 }
 
 /** Config text is not family quote syntax. Used only to discover the family's
- * statement boundaries before classifying native metadata ownership. */
+ * statement boundaries before classifying grammar metadata ownership. */
 export function maskMermaidConfigForGrammar(text: string): string {
   const { openers, closings } = directiveDelimiters(text), chars = text.split('')
   let closing = 0, end = 0

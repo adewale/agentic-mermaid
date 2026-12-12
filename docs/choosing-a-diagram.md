@@ -41,7 +41,7 @@ not claims of exhaustive syntax support.
 | [Ishikawa](./diagram-families.md#ishikawa) | Cause-and-effect fishbone with nested contributing causes. | `asIshikawa` |
 | [Block](./diagram-families.md#block) | Authored grid placement with column spans and nested composites. | `asBlock` |
 | [Event Modeling](./diagram-families.md#event-modeling) | Time frames, swimlanes and directed information flow. | `asEventModeling` |
-| [ZenUML](./diagram-families.md#zenuml) | Nested calls, replies and control scopes with checked native edits. | `asZenUML` |
+| [ZenUML](./diagram-families.md#zenuml) | Nested calls, replies and control scopes with checked typed edits. | `asZenUML` |
 | [Railroad](./diagram-families.md#railroad) | Grammar sequences, choices, optional branches, repetition tracks and lookahead. | `asRailroad` |
 | [Cynefin](./diagram-families.md#cynefin) | Decision domains, retained items and directed domain transitions. | `asCynefin` |
 | [AgentFlow](./diagram-families.md#agentflow) | Agent roles, tool metadata, attachments and directed workflow connections. | `asAgentflow` |
@@ -136,7 +136,7 @@ Know which constraints apply before you author:
 If the construct you want is not modeled, check whether another family owns
 that metaphor before bending this one. Source preservation does not establish
 render support: C4 refuses a partial drawing when a retained statement has no
-native interpretation. Check the family's documented disposition.
+interpretation in the built-in model. Check the family's documented disposition.
 
 ## Defaults that mislead
 

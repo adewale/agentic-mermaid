@@ -12,9 +12,9 @@ import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import { pointOnRoutingBoundary, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
-import { routeOrthogonal, routeStraight, type RouterBox, type RouterDirection } from '../layout/orthogonal-router.ts'
-import { rectsOverlap } from '../layout/geometry.ts'
-import type { MeasuredBox } from '../layout/measured-route-safety.ts'
+import { routeOrthogonal, routeStraight, type RouterDirection } from '../layout/orthogonal-router.ts'
+import { boxesWithinGap } from '../layout/geometry.ts'
+import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength, terminalReadableGap } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { CLEARANCE, translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
@@ -156,7 +156,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const placementSizes = loops.size ? new Map(nodeSizes) : nodeSizes
   for (const [id, plan] of loops) {
     const node = graph.nodes.get(id)!
-    const size = nodeSizes?.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock)
+    const size = nodeSizes?.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, undefined, node.semanticShape)
     const reach = selfLoopGeometry(plan, size.width, size.height, style, stubGap).reach
     const across = horizontal ? Math.max(reach.N, reach.S) : Math.max(reach.E, reach.W)
     const reserve = horizontal ? { ...reach, N: across, S: across } : { ...reach, E: across, W: across }
@@ -177,8 +177,8 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     for (const node of local.nodes) localNodes.set(node.id, node)
     local.groups.forEach(collectLocal)
   }
-  const cellBox = (cell: LaneCell): MeasuredBox => (cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id)) ?? { x: 0, y: 0, width: 0, height: 0 }
-  const alongOf = (box: MeasuredBox) => horizontal ? box.width : box.height, acrossOf = (box: MeasuredBox) => horizontal ? box.height : box.width
+  const cellBox = (cell: LaneCell): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> => (cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id)) ?? { x: 0, y: 0, width: 0, height: 0 }
+  const alongOf = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>) => horizontal ? box.width : box.height, acrossOf = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>) => horizontal ? box.height : box.width
   // Each rank is as long as its longest cell. A task is aligned along its
   // rank by its own centre, not by its self-loop reserve, so routes between
   // aligned tasks stay straight: its extent before (left or above) and after
@@ -361,7 +361,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     for (const nest of [...grid.nested].reverse()) {
       if (nest.lane !== lane) continue
       const group = localGroups.get(nest.group.id)!, inner = nest.group.children.flatMap(child => frames.get(child.id) ?? localGroups.get(child.id) ?? [])
-      const boxes: MeasuredBox[] = [...nest.cells.map(cellBox), ...inner]
+      const boxes: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>[] = [...nest.cells.map(cellBox), ...inner]
       const header = group.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
       let x0 = Math.min(...boxes.map(box => box.x)) - padX, x1 = Math.max(...boxes.map(box => box.x + box.width)) + padX
       const y0 = Math.min(...boxes.map(box => box.y)) - padY - header, y1 = Math.max(...boxes.map(box => box.y + box.height)) + padY
@@ -407,7 +407,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // Containers are transparent responsibility regions. Nodes and header ink
   // remain obstacles even when a connector crosses an unrelated lane.
-  const headers: MeasuredBox[] = [], bands: MeasuredBox[] = [], topBands: MeasuredBox[] = [], sideBands: MeasuredBox[] = []
+  const headers: Rectangle[] = [], bands: Rectangle[] = [], topBands: Rectangle[] = [], sideBands: Rectangle[] = []
   const addHeader = (group: PositionedGroup): void => {
     // Responsibility boundaries are crossed perpendicularly (the header rule in
     // layout/certification.ts): no segment may travel inside the painted band, so a
@@ -416,7 +416,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     // the frame edge and the title would hug both. A side band's title is
     // reserved across the band's width.
     const { band, title } = graphGroupHeader(group, style)
-    headers.push(group.sideHeader ? { x: band.x, y: title.y - 6, width: band.width, height: title.height + 12 } : { x: band.x - 6, y: title.y - 6, width: title.x + title.width + 12 - band.x, height: title.height + 12 })
+    headers.push(group.sideHeader ? rectangleFromSize(band.x, title.y - 6, band.width, title.height + 12) : rectangleFromSize(band.x - 6, title.y - 6, title.x + title.width + 12 - band.x, title.height + 12))
     bands.push(band)
     ;(group.sideHeader ? sideBands : topBands).push(band)
     group.children.forEach(addHeader)
@@ -425,7 +425,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const fail = (reason: string): never => { throw new Error(`${ROUTING_FAILURE}${reason}`) }
   // Whether a caption's painted box lies across the flow within the source
   // or target lane of its hand-off, rather than a lane it only passes.
-  const joined = (edge: PositionedEdge) => (box: MeasuredBox): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
+  const joined = (edge: PositionedEdge) => (box: Rectangle): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
     const lane = index === undefined ? undefined : groups[index]
     if (!lane) return false
     const [from, size] = horizontal ? [lane.y, lane.height] : [lane.x, lane.width]
@@ -511,7 +511,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Lane and group frames are crossed, never followed: a run along a border
   // reads as the border, or as attached to the lane. Only where no route
   // keeps off them does a route ask again without them.
-  const frameBoxes: RouterBox[] = []
+  const frameBoxes: Rectangle[] = []
   const addFrame = (group: PositionedGroup): void => { frameBoxes.push(routerBox(group)); group.children.forEach(addFrame) }
   groups.forEach(addFrame)
   const swimlaneFrames: SwimlaneFrames = { bands, boxes: frameBoxes }
@@ -564,7 +564,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // ports, then off every line or only unrelated ones, then off none.
   for (let policy = 0; ; policy++) {
     // Each occurrence keeps its caption stretch clear of every other route.
-    const reserved = new Map<PositionedEdge, RouterBox>()
+    const reserved = new Map<PositionedEdge, Rectangle>()
     for (const [owner, channel] of channels) if (channel.stretches[0]![0]!.caption) reserved.set(owner, routerBox(channel.stretches[0]![0]!.caption))
     // A route keeps off the lines of routes already drawn where it can, so
     // independent connectors do not read as one shared bus.
@@ -572,7 +572,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     // An ordinary caption takes its seat as its route is drawn, and later
     // routes keep off it, so a route drawn after it cannot take the only
     // clear seat it had.
-    const seated = new Map<PositionedEdge, MeasuredBox>()
+    const seated = new Map<PositionedEdge, Rectangle>()
     // Crossing one costs as much as a modest detour, never a bend.
     const crossings = { segments: drawn, cost: 400 }
     for (const [order, edge] of edges.entries()) {
@@ -618,7 +618,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       const avoids = !drawn.length && !later.length ? [{}] : policy === 0 ? [keepOff([...drawn.filter((segment, k) => !sharesPort(segment, k)), ...later]), apartFromUnrelated, ...rescues, {}] : policy === 1 ? [every, apartFromUnrelated, ...rescues, {}] : [{}]
       const stub = [source.stub, target.stub] as const
       const stubs = source.lead || target.lead ? [[source.lead ?? source.stub, target.lead ?? target.stub] as const, stub] : [stub]
-      const find = (axisObstacles: typeof across, kept: RouterBox[]) => {
+      const find = (axisObstacles: typeof across, kept: Rectangle[]) => {
         let route: ReturnType<typeof routeOrthogonal>, chosen: HandoffChannel['stretches'][number][number] | undefined, best = Infinity
         framing: for (const frames of frameRules) for (const extra of enclosed.length ? [enclosed, []] : [[]]) {
           const request = {
@@ -653,7 +653,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       // band and level frame side.
       let seat: Point | undefined
       if (route && !channel && edge.label && edge.style !== 'invisible' && edge.source !== edge.target) {
-        const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [{ x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }])]
+        const taken = [...seats, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [rectangleFromSize(box.x, box.y, box.width, box.height)])]
         // The other route of a pair side by side, still to come, runs between
         // its fixed ports: the caption keeps a stub off that line too.
         const partner = [...reciprocal.values(), ...alongLane.values()].find(pair => pair.includes(edge))?.find(other => other !== edge)
@@ -721,7 +721,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       const lane = groups[k]!, at = horizontal ? lane.y : lane.x, end = inner[k]!
       const lo = horizontal ? lane.x : lane.y, hi = lo + (horizontal ? lane.width : lane.height)
       const along = (p: number, q: number) => Math.min(Math.max(p, q), hi) - Math.max(Math.min(p, q), lo) > 1
-      const across = (box: MeasuredBox) => horizontal ? [box.y, box.y + box.height] : [box.x, box.x + box.width]
+      const across = (box: Rectangle) => horizontal ? [box.y, box.y + box.height] : [box.x, box.x + box.width]
       const captions = edges.flatMap(edge => edge.label && edge.labelPosition ? [paintedCaption(edge, edge.labelPosition, style)] : [])
         .filter(box => horizontal ? along(box.x, box.x + box.width) : along(box.y, box.y + box.height))
       if (end !== at) {
@@ -759,7 +759,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       const shift = padding + titleBand.height - contentTop
       if (shift > 0) translatePositionedGraph({ width, height, nodes, groups, edges }, shift)
     }
-    const grow = (box: MeasuredBox): void => {
+    const grow = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>): void => {
       width = Math.max(width, box.x + box.width + padding)
       height = Math.max(height, box.y + box.height + padding)
     }
@@ -824,7 +824,7 @@ function occurrenceNodeSizes(graph: MermaidGraph, pairs: ReadonlyMap<string, Pos
     const first = pair[0]!, alongX = owners.get(first.source) !== owners.get(first.target) ? !horizontal : horizontal
     let span = 0
     for (const edge of pair) for (const marker of graphEdgeMarkerPaintRegions({ ...edge, curve: undefined, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }, { ...style, edgeBendRadius: 0 })) {
-      if (marker.bounds) span = Math.max(span, marker.bounds.y1 - marker.bounds.y0)
+      if (marker.bounds) span = Math.max(span, marker.bounds.bottom - marker.bounds.y)
     }
     if (!span) continue
     // A task's self-loops meet the half of each face nearer their face or
@@ -835,7 +835,7 @@ function occurrenceNodeSizes(graph: MermaidGraph, pairs: ReadonlyMap<string, Pos
     for (const id of first.source === first.target ? [first.source] : [first.source, first.target]) {
       const node = graph.nodes.get(id)
       if (!node || node.shape !== 'rectangle' || node.semanticShape) continue
-      const size = { ...sizes.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock) }
+      const size = { ...sizes.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, undefined, node.semanticShape) }
       let grown = false
       for (const cross of crosses) if (size[cross] < minimum) { size[cross] = minimum; grown = true }
       if (grown) sizes.set(id, size)
@@ -853,7 +853,7 @@ const STRAIGHT_FACES = new Set(['rectangle', 'rounded', 'subroutine'])
 const OPPOSITE: Record<RouterDirection, RouterDirection> = { E: 'W', W: 'E', N: 'S', S: 'N' }
 const STEP: Record<RouterDirection, Point> = { E: { x: 1, y: 0 }, W: { x: -1, y: 0 }, N: { x: 0, y: -1 }, S: { x: 0, y: 1 } }
 
-function terminal(box: MeasuredBox, port: Point, side: RouterDirection, gap: number): Terminal {
+function terminal(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, port: Point, side: RouterDirection, gap: number): Terminal {
   const inset = side === 'E' ? box.x + box.width - port.x : side === 'W' ? port.x - box.x : side === 'S' ? box.y + box.height - port.y : port.y - box.y
   return { port, side, stub: Math.max(0, inset) + gap }
 }
@@ -896,8 +896,8 @@ function outside(segment: readonly [Point, Point], stub: readonly [Point, Point]
   return [...(lo < from ? [[point(lo), point(from)] as const] : []), ...(hi > to ? [[point(to), point(hi)] as const] : [])]
 }
 
-function routerBox(box: MeasuredBox, margin = 0): RouterBox {
-  return { x0: box.x - margin, y0: box.y - margin, x1: box.x + box.width + margin, y1: box.y + box.height + margin }
+function routerBox(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, margin = 0): Rectangle {
+  return rectangleFromEdges(box.x - margin, box.y - margin, box.x + box.width + margin, box.y + box.height + margin)
 }
 
 /** Occurrences (parallel and reciprocal hand-offs, self-loops on a lane or
@@ -907,9 +907,9 @@ function routerBox(box: MeasuredBox, margin = 0): RouterBox {
  * neighbouring lanes across their gap (layoutLanes). The shared router
  * reaches the channel from each port around every card, header and other
  * caption. */
-type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: MeasuredBox }[][]; direction: Direction; region?: RouterBox }
+type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: Rectangle }[][]; direction: Direction; region?: Rectangle }
 
-function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGroup>, allPairs: ReadonlyMap<string, PositionedEdge[]>, headers: MeasuredBox[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan>): Map<PositionedEdge, HandoffChannel> {
+function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGroup>, allPairs: ReadonlyMap<string, PositionedEdge[]>, headers: Rectangle[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan>): Map<PositionedEdge, HandoffChannel> {
   const channels = new Map<PositionedEdge, HandoffChannel>()
   // A task's self-loops stay beside it; the outside channels carry the rest.
   for (const [id, plan] of loops) selfLoopChannels(byId.get(id) as PositionedNode, plan, style, stubGap, channels)
@@ -975,7 +975,7 @@ function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGr
       const halo = labelHaloExtension(edge, style.lineWidth) + 4
       const variants = stretches.map(([first, last]) => {
         const pill = edge.label ? labelBoxAt(edge, alongX ? { x: (first! + last!) / 2, y: lane } : { x: lane, y: (first! + last!) / 2 }, style) : undefined
-        const caption = pill ? { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 } : undefined
+        const caption = pill ? rectangleFromSize(pill.x - halo, pill.y - halo, pill.width + halo * 2, pill.height + halo * 2) : undefined
         const point = (along: number) => alongX ? { x: along, y: lane } : { x: lane, y: along }
         const leads = [...(sign * (first! - from) > 0 ? [from] : []), first!, last!, ...(sign * (to - last!) > 0 ? [to] : [])]
         return [...(leads.length > 2 ? [{ via: leads.map(point), caption }] : []), { via: [first!, last!].map(point), caption }]
@@ -989,31 +989,31 @@ function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGr
 /** A caption's painted box that keeps off every lane and group title band
  * and crosses no frame line: one on a title or across a frame reads as
  * part of the lane, or as two captions (merman#242). */
-function clearOfFrames(box: MeasuredBox, frames: SwimlaneFrames): boolean {
-  if (frames.bands.some(band => rectsOverlap(box, band, 0))) return false
+function clearOfFrames(box: Rectangle, frames: SwimlaneFrames): boolean {
+  if (frames.bands.some(band => boxesWithinGap(box, band, 0))) return false
   const spans = (at: number, from: number, size: number) => from < at && at < from + size
   return frames.boxes.every(frame => {
-    const alongX = box.x < frame.x1 && box.x + box.width > frame.x0, alongY = box.y < frame.y1 && box.y + box.height > frame.y0
-    return !(alongX && (spans(frame.y0, box.y, box.height) || spans(frame.y1, box.y, box.height))) && !(alongY && (spans(frame.x0, box.x, box.width) || spans(frame.x1, box.x, box.width)))
+    const alongX = box.x < frame.right && box.x + box.width > frame.x, alongY = box.y < frame.bottom && box.y + box.height > frame.y
+    return !(alongX && (spans(frame.y, box.y, box.height) || spans(frame.bottom, box.y, box.height))) && !(alongY && (spans(frame.x, box.x, box.width) || spans(frame.right, box.x, box.width)))
   })
 }
-type SwimlaneFrames = { readonly bands: readonly MeasuredBox[]; readonly boxes: readonly RouterBox[] }
+type SwimlaneFrames = { readonly bands: readonly Rectangle[]; readonly boxes: readonly Rectangle[] }
 
 /** The caption's painted box (pill and halo) centred at `point`. */
-function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<typeof resolveRenderStyle>): MeasuredBox {
+function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<typeof resolveRenderStyle>): Rectangle {
   const pill = labelBoxAt(edge, point, style), halo = labelHaloExtension(edge, style.lineWidth)
-  return { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 }
+  return rectangleFromSize(pill.x - halo, pill.y - halo, pill.width + halo * 2, pill.height + halo * 2)
 }
 
 /** The seat `route` offers `edge`'s caption on its own runs, keeping off
  * every task, title, title band and frame line, the routes already drawn and
  * the captions already seated: the midpoint of its longest run where that is
  * clear, else the first clear seat seatHandoffLabels would rank. */
-function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly MeasuredBox[], drawn: PositionedEdge[], taken: readonly MeasuredBox[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: MeasuredBox) => boolean): Point | undefined {
+function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly Rectangle[], drawn: PositionedEdge[], taken: readonly Rectangle[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: Rectangle) => boolean): Point | undefined {
   const points = route.map(point => ({ x: point.x, y: point.y })), probe = { ...edge, points }
   const seats = bundledLabelCandidates(probe, points, nodes, direction, style, (_edge, point) => {
     const box = paintedCaption(probe, point, style)
-    return !headers.some(header => rectsOverlap(box, header, 2)) && !nodes.some(node => rectsOverlap(box, node, 2)) && !taken.some(other => rectsOverlap(box, other, 2))
+    return !headers.some(header => boxesWithinGap(box, header, 2)) && !nodes.some(node => boxesWithinGap(box, node, 2)) && !taken.some(other => boxesWithinGap(box, other, 2))
       && clearOfFrames(box, frames) && !labelTouchesNeighborRoute(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
   })
   const longest = longestSegment(points), middle = longest && { x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }
@@ -1037,17 +1037,17 @@ function longestSegment(points: readonly Point[]): readonly [Point, Point] | und
 /** Boxes a level run keeps out of so that `edge`'s caption, centred on it,
  * clears every task, title band and level frame side: each grown across the
  * run by half the painted caption and the seat margin. */
-function captionRoom(edge: PositionedEdge, nodes: readonly PositionedNode[], bands: readonly MeasuredBox[], frames: readonly RouterBox[], style: ReturnType<typeof resolveRenderStyle>): RouterBox[] {
+function captionRoom(edge: PositionedEdge, nodes: readonly PositionedNode[], bands: readonly Rectangle[], frames: readonly Rectangle[], style: ReturnType<typeof resolveRenderStyle>): Rectangle[] {
   const half = paintedCaption(edge, { x: 0, y: 0 }, style).height / 2 + 2
-  return [...nodes, ...bands].map(box => routerBox(box)).concat(frames.flatMap(frame => [{ ...frame, y1: frame.y0 }, { ...frame, y0: frame.y1 }]))
-    .map(box => ({ x0: box.x0, x1: box.x1, y0: box.y0 - half, y1: box.y1 + half }))
+  return [...nodes, ...bands].map(box => routerBox(box)).concat(frames.flatMap(frame => [rectangleFromEdges(frame.x, frame.y, frame.right, frame.y), rectangleFromEdges(frame.x, frame.bottom, frame.right, frame.bottom)]))
+    .map(box => rectangleFromEdges(box.x, box.y - half, box.right, box.bottom + half))
 }
 
 /** Seats captions on their own routes, each clear of tasks, headers, other
  * captions and neighbouring routes, preferring the first seat clear of the
  * title bands and frame lines too. Captions `keep` accepts keep their
  * seats; without `fail`, a caption with no clear seat keeps its own. */
-function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], headers: MeasuredBox[], channels: ReadonlyMap<PositionedEdge, { direction: Direction }>, direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, fail?: (reason: string) => never, keep: (edge: PositionedEdge) => boolean = () => false): void {
+function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], headers: Rectangle[], channels: ReadonlyMap<PositionedEdge, { direction: Direction }>, direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, fail?: (reason: string) => never, keep: (edge: PositionedEdge) => boolean = () => false): void {
   // Every caption participates: an ordinary route can approach an occurrence
   // channel, and two independent midpoint choices can cover each other's ink.
   const original = new Map(edges.map(edge => [edge, edge.labelPosition])), kept = new Set(edges.filter(edge => edge.labelPosition && keep(edge)))
@@ -1057,11 +1057,11 @@ function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], hea
     const painted = (point: Point) => paintedCaption(edge, point, style)
     const seats = bundledLabelCandidates(edge, edge.points, nodes, channels.get(edge)?.direction ?? direction, style, (_edge, point) => {
       const box = painted(point)
-      if (headers.some(header => rectsOverlap(box, header, 2)) || nodes.some(node => rectsOverlap(box, node, 2))) return false
+      if (headers.some(header => boxesWithinGap(box, header, 2)) || nodes.some(node => boxesWithinGap(box, node, 2))) return false
       if (edges.some(other => {
         if (other === edge || !other.label || !other.labelPosition) return false
         const pill = labelBoxAt(other, other.labelPosition, style), halo = labelHaloExtension(other, style.lineWidth)
-        return rectsOverlap(box, { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 }, 2)
+        return boxesWithinGap(box, { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 }, 2)
       })) return false
       return !labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
     })
@@ -1181,7 +1181,7 @@ function selfLoopChannels(node: PositionedNode, plan: SelfLoopPlan, style: Retur
   // edges stay clear of the face centres they meet.
   const margin = stubGap / 2
   const [p, q] = [at(corner ? a - last.along : -a - last.s - margin, b - last.t), at(a + last.s + margin, b + last.d + last.c + margin)]
-  const region = plan.clear ? { x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) } : undefined
+  const region = plan.clear ? rectangleFromEdges(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y)) : undefined
   for (const [index, loop] of loops.entries()) {
     const source = contact(exit, at(a, b - loop.t), loop.s)
     const target = corner ? contact(entry, at(a - loop.along, b), loop.d) : contact(entry, at(-a, b - loop.t), loop.s)

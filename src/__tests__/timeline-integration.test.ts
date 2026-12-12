@@ -2,7 +2,7 @@
  * Integration tests for timeline diagrams — end-to-end parse → layout → render.
  */
 import { describe, it, expect } from 'bun:test'
-import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
+import { renderMermaidSVG } from '../index.ts'
 import type { RenderOptions } from '../types.ts'
 import { measureTextWidth } from '../text-metrics.ts'
 import { parseRegisteredMermaid, serializeMermaid, verifyMermaid, renderMermaidASCII } from '../agent/index.ts'
@@ -24,7 +24,7 @@ const MERMAID_DOCS_SOCIAL_TIMELINE = `timeline
 
 describe('tracked Unicode timeline titles', () => {
   for (const style of ['crisp', 'excalidraw', 'watercolor'] as const) {
-    it.each(['é Ω ⋯ 😀', 'hello<br>世界'])(`${style} retains authored tracking on the native glyph run: %s`, title => {
+    it.each(['é Ω ⋯ 😀', 'hello<br>世界'])(`${style} retains authored tracking on the direct glyph run: %s`, title => {
       const svg = render(`timeline\ntitle ${title}\n2024 : Release`, {
         embedFontImport: false,
         style: [style, { roles: { label: { letterSpacing: 1.5, fontWeight: 600 } } }],
@@ -239,9 +239,7 @@ describe('renderMermaidSVG – timeline diagrams', () => {
       timeline
       2024 : Private alpha`)
 
-    expect(svg).toContain('--tl-accent:#224466')
-    expect(svg).toContain('--tl-label:#f8f8f8')
-    expect(svg).toContain('--tl-line:#99bbdd')
+    expect(familyPaints(svg)).toMatchObject([{ family: '0', core: '#224466', label: '#f8f8f8', stem: '#99bbdd' }])
   })
 
   it('supports explicit timeline color config from mermaidConfig options', () => {
@@ -255,8 +253,20 @@ describe('renderMermaidSVG – timeline diagrams', () => {
       },
     })
 
-    expect(svg).toContain('--tl-accent:#113355')
-    expect(svg).toContain('--tl-label:#ffffff')
+    expect(familyPaints(svg)).toMatchObject([{ family: '0', core: '#113355', label: '#ffffff' }])
+  })
+
+  it('paints each period in its own color family once colors are inlined', () => {
+    const svg = render(`%%{init: {"themeVariables":{"cScale0":"#ff0000","cScale1":"#0000ff","cScaleInv0":"#aa0000","cScaleInv1":"#0000aa"}}}%%
+      timeline
+      2025 : Alpha
+      2026 : GA`)
+
+    expect(familyPaints(svg).map(({ family, core, stem }) => ({ family, core, stem }))).toEqual([
+      { family: '0', core: '#ff0000', stem: '#aa0000' },
+      { family: '1', core: '#0000ff', stem: '#0000aa' },
+    ])
+    expect(svg).not.toContain('--tl-')
   })
 
   it('respects disableMulticolor for unsectioned timelines', () => {
@@ -306,7 +316,7 @@ describe('renderMermaidSVG – timeline diagrams', () => {
 
 const PALETTE_A: TimelineFamilyPalette = { accent: '#112233', fill: '#445566', label: '#fefefe', line: '#778899' }
 const PALETTE_B: TimelineFamilyPalette = { accent: '#224466', fill: '#6688aa', label: '#eeeeee', line: '#99bbdd' }
-const STYLE_A = '--tl-accent:#112233;--tl-fill:#445566;--tl-label:#fefefe;--tl-line:#778899;--tl-section-bg:color-mix(in srgb, #445566 6%, var(--bg));--tl-section-band:color-mix(in srgb, #445566 12%, var(--bg));--tl-pill-fill:color-mix(in srgb, #445566 11%, var(--bg));--tl-pill-stroke:color-mix(in srgb, #445566 36%, #778899);--tl-event-fill:color-mix(in srgb, #445566 16%, var(--_node-fill))'
+const PAINTS_A = { core: '#112233', label: '#fefefe', stem: '#778899', card: 'color-mix(in srgb, #445566 16%, var(--_node-fill))' }
 
 function positionedPaletteTimeline(periodCount: number): PositionedTimelineDiagram {
   return {
@@ -317,7 +327,8 @@ function positionedPaletteTimeline(periodCount: number): PositionedTimelineDiagr
         id: `P${index}`, sectionId: 'S', label: `P${index}界`, centerX: 50 + 80 * index,
         markerX: 50 + 80 * index, markerY: 80,
         pillX: 20 + 80 * index, pillY: 20, pillWidth: 60, pillHeight: 30,
-        stem: { x1: 50 + 80 * index, y1: 50, x2: 50 + 80 * index, y2: 80 }, events: [],
+        stem: { x1: 50 + 80 * index, y1: 50, x2: 50 + 80 * index, y2: 80 },
+        events: [{ id: `E${index}`, sectionId: 'S', periodId: `P${index}`, periodLabel: `P${index}界`, text: 'e', x: 20 + 80 * index, y: 100, width: 60, height: 30 }],
       })),
     }],
   }
@@ -334,6 +345,24 @@ function periodTags(svg: string): string[] {
   return svg.match(/<g class="timeline-period"[^>]*>/g) ?? []
 }
 
+/** Each period's family and the paint its own marks carry: marker core,
+ *  period label, stem and its first event card. */
+function familyPaints(svg: string): Array<{ family: string; core: string; label: string; stem: string; card: string }> {
+  return svg.split('<g class="timeline-period"').slice(1).map(period => {
+    const attribute = (className: string, name: string) => {
+      const tag = scanSvgStartTags(period).find(candidate => candidate.attributes.some(entry => entry.name === 'class' && entry.value === className))
+      return tag?.attributes.find(entry => entry.name === name)?.value ?? ''
+    }
+    return {
+      family: period.match(/^[^>]* data-family="(\d+)"/)?.[1] ?? '',
+      core: attribute('timeline-marker-core', 'fill'),
+      label: attribute('timeline-period-text', 'fill'),
+      stem: attribute('timeline-stem', 'stroke'),
+      card: attribute('timeline-event-card', 'fill'),
+    }
+  })
+}
+
 describe('public Timeline palette output and request isolation', () => {
   it('projects typed palettes without freezing caller data and snapshots each request', () => {
     const caller = { ...PALETTE_A }
@@ -345,30 +374,34 @@ describe('public Timeline palette output and request isolation', () => {
     expect(tags).toHaveLength(3)
     for (const [index, tag] of tags.entries()) {
       expect(tag).toContain(`data-id="P${index}" data-label="P${index}界" data-family="0"`)
-      expect(tag).toContain(`style="${STYLE_A}"`)
+      expect(tag).not.toContain('style=')
     }
+    expect(familyPaints(svg)).toEqual([0, 1, 2].map(() => ({ family: '0', ...PAINTS_A })))
     expect(svg).toContain('<line class="timeline-stem" x1="50" y1="50" x2="50" y2="80"')
     expect(Object.isFrozen(caller)).toBe(false)
     expect(Object.isFrozen(palettes)).toBe(false)
     expect(Object.isFrozen(positioned)).toBe(false)
     caller.fill = PALETTE_B.fill
     const changed = DefaultBackend.render(publicPaletteScene(palettes, positioned), { seed: 0 })
-    expect(periodTags(changed)[0]).toContain('--tl-fill:#6688aa')
-    expect(periodTags(changed)[0]).toContain('--tl-pill-stroke:color-mix(in srgb, #6688aa 36%, #778899)')
-    expect(periodTags(svg)[0]).toContain('--tl-fill:#445566')
+    expect(familyPaints(changed)[0]!.card).toBe('color-mix(in srgb, #6688aa 16%, var(--_node-fill))')
+    expect(familyPaints(svg)[0]!.card).toBe(PAINTS_A.card)
     expect(DefaultBackend.render(first, { seed: 0 })).toBe(svg)
   })
 
-  it.each(['accent', 'fill', 'label', 'line'] as const)('keeps current %s after a tuple change and an early repeat', field => {
+  it.each([
+    ['accent', 'core', PALETTE_B.accent],
+    ['fill', 'card', 'color-mix(in srgb, #6688aa 16%, var(--_node-fill))'],
+    ['label', 'label', PALETTE_B.label],
+    ['line', 'stem', PALETTE_B.line],
+  ] as const)('keeps current %s after a tuple change and an early repeat', (field, sink, expected) => {
     const changed = { ...PALETTE_A, [field]: PALETTE_B[field] }
-    const tags = periodTags(DefaultBackend.render(publicPaletteScene([PALETTE_A, changed, PALETTE_A, PALETTE_A], positionedPaletteTimeline(4)), { seed: 0 }))
-    expect(tags).toHaveLength(4)
-    expect(tags[0]).toContain(`style="${STYLE_A}"`)
-    expect(tags[1]).toContain(`--tl-${field}:${PALETTE_B[field]}`)
-    expect(tags[2]).toContain(`style="${STYLE_A}"`)
-    expect(tags[3]).toContain(`style="${STYLE_A}"`)
-    if (field === 'fill') expect(tags[1]).toContain('--tl-section-bg:color-mix(in srgb, #6688aa 6%, var(--bg))')
-    if (field === 'line') expect(tags[1]).toContain('--tl-pill-stroke:color-mix(in srgb, #445566 36%, #99bbdd)')
+    const paints = familyPaints(DefaultBackend.render(publicPaletteScene([PALETTE_A, changed, PALETTE_A, PALETTE_A], positionedPaletteTimeline(4)), { seed: 0 }))
+    expect(paints).toEqual([
+      { family: '0', ...PAINTS_A },
+      { family: '1', ...PAINTS_A, [sink]: expected },
+      { family: '2', ...PAINTS_A },
+      { family: '3', ...PAINTS_A },
+    ])
   })
 
   it('keeps nested public lowering from a palette getter isolated from its enclosing request', () => {
@@ -379,43 +412,30 @@ describe('public Timeline palette output and request isolation', () => {
       return PALETTE_A.line
     } })
     const outer = DefaultBackend.render(publicPaletteScene([palette]), { seed: 0 })
-    expect(periodTags(nested)[0]).toContain('--tl-accent:#224466;--tl-fill:#6688aa;--tl-label:#eeeeee;--tl-line:#99bbdd')
-    expect(periodTags(outer)).toHaveLength(3)
-    for (const tag of periodTags(outer)) expect(tag).toContain(`style="${STYLE_A}"`)
+    expect(familyPaints(nested)).toEqual([{ family: '0', core: '#224466', label: '#eeeeee', stem: '#99bbdd', card: 'color-mix(in srgb, #6688aa 16%, var(--_node-fill))' }])
+    expect(familyPaints(outer)).toEqual([0, 1, 2].map(() => ({ family: '0', ...PAINTS_A })))
     expect(Object.isFrozen(caller)).toBe(false)
   })
 
   it('preserves finite family numbers across 129 palettes and later repeats', () => {
     const palettes = Array.from({ length: 129 }, (_, index) => ({ ...PALETTE_A,
       accent: index === 128 ? PALETTE_B.accent : PALETTE_A.accent }))
-    const tags = periodTags(DefaultBackend.render(publicPaletteScene(palettes, positionedPaletteTimeline(258)), { seed: 0 }))
+    const svg = DefaultBackend.render(publicPaletteScene(palettes, positionedPaletteTimeline(258)), { seed: 0 })
+    const tags = periodTags(svg), paints = familyPaints(svg)
     expect(tags).toHaveLength(258)
     for (let index = 0; index < 258; index++) {
       const family = index % 129
       expect(tags[index]).toContain(`data-id="P${index}" data-label="P${index}界" data-family="${family}"`)
-      expect(tags[index]).toContain(`--tl-accent:${family === 128 ? '#224466' : '#112233'}`)
-      expect(tags[index]).toContain('--tl-pill-stroke:color-mix(in srgb, #445566 36%, #778899)')
+      expect(paints[index]).toEqual({ family: String(family), ...PAINTS_A, core: family === 128 ? '#224466' : '#112233' })
     }
   })
 
-  it('keeps direct-backend lexical references, final strict refusal and attribute escaping', () => {
-    const palettes = [PALETTE_A, { ...PALETTE_A, fill: 'url(https://example.test/paint)' }, PALETTE_A]
-    const svg = DefaultBackend.render(publicPaletteScene(palettes), { seed: 0 })
-    expect(periodTags(svg)[1]).toContain('--tl-fill:url(https://example.test/paint)')
-    expect(applyOutputSecurityPolicy(svg, 'default').diagnostics).toContainEqual({
-      code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining('https://example.test/paint'),
-    })
-    expect(() => applyOutputSecurityPolicy(svg, 'strict')).toThrow('OutputSecurityPolicy strict verification failed')
-    const escaped = DefaultBackend.render(publicPaletteScene([{ ...PALETTE_A, fill: 'red" onload="alert(1)' }]), { seed: 0 })
-    expect(escaped).toContain('--tl-fill:red&quot; onload=&quot;alert(1)')
-    expect(verifyNoExternalRefs(escaped)).toEqual({ ok: true, refs: [] })
-    expect(periodTags(DefaultBackend.render(publicPaletteScene([PALETTE_A]), { seed: 0 }))[0]).toContain(`style="${STYLE_A}"`)
-  })
-
-  it.each(['expression(alert(1))', 'url(javascript:alert(1))', 'red;fill:url(data:text/plain,active)', 'url(\\6a avascript:alert(1))'])(
-    'rejects active CSS at construction or backend admission: %s', fill => {
-      expect(() => DefaultBackend.render(publicPaletteScene([{ ...PALETTE_A, fill }], positionedPaletteTimeline(1)), { seed: 0 }))
-        .toThrow(/active content|style may only set custom properties/)
+  it.each(['expression(alert(1))', 'url(javascript:alert(1))', 'red;fill:url(data:text/plain,active)', 'url(\\6a avascript:alert(1))', 'url(https://example.test/paint)', 'red" onload="alert(1)'])(
+    'refuses active, fetching or attribute-breaking palette paint at Scene admission: %s', paint => {
+      for (const field of ['accent', 'fill', 'label', 'line'] as const) {
+        expect(() => DefaultBackend.render(publicPaletteScene([{ ...PALETTE_A, [field]: paint }], positionedPaletteTimeline(1)), { seed: 0 }), field)
+          .toThrow('must be a safe non-fetching CSS paint')
+      }
     },
   )
 })

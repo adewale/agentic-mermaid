@@ -34,7 +34,7 @@ export function readSequenceText(authored: string): { value: string; content?: L
   return { value, content: Object.freeze({ value, authored, prepared }) }
 }
 
-/** Native models retain their normalized label strings for compatibility;
+/** Parser models retain their normalized label strings for compatibility;
  * the sidecar preserves a literal reading that the string cannot express. */
 export function readSequenceLabel(authored: string): { label: string; labelContent?: LabelContent } {
   const text = readSequenceText(authored)

@@ -33,27 +33,25 @@ describe('renderResolvedScene', () => {
     { family: 'class', source: 'classDiagram\nclass A\nclass B\nA <|-- B : inherits\nclassDef default fill:#ffeecc,stroke:#112233,stroke-width:3px,stroke-dasharray:7 3\nclassDef accent fill:#bbf,stroke:#f66,stroke-width:2px\nclass B accent\nstyle B stroke-dasharray:5 5,color:#fff', a: 'class:A', b: 'class:B', relationship: 'rel:A->B#0' },
     { family: 'er', source: 'erDiagram\nA ||--o{ B : links\nclassDef default fill:#ffeecc,stroke:#112233,stroke-width:3px,stroke-dasharray:7 3\nclassDef accent fill:#bbf,stroke:#f66,stroke-width:2px\nclass B accent\nstyle B stroke-dasharray:5 5,color:#fff', a: 'entity:A', b: 'entity:B', relationship: 'rel:A-B#0' },
   ])('keeps $family authored paint and dashes identical to public SVG', ({ source, a, b, relationship }) => {
-    for (const backend of ['elk'] as const) {
-      const options = { graphLayout: { backend, fallback: 'none' as const }, bg: '#ffffff', fg: '#102030', seed: 7, compact: true, idPrefix: 'resolved-paint-', font: 'Inter' }
-      const result = renderResolvedScene(source, options)
-      expect(result.svg).toBe(renderMermaidSVG(source, options))
-      expect(result.colors).toMatchObject({ bg: '#ffffff', fg: '#102030' })
-      const first = result.parts.find(part => part.id === a)!, second = result.parts.find(part => part.id === b)!
-      expect(first.node.kind).toBe('group')
-      expect(second.node.kind).toBe('group')
-      if (first.node.kind !== 'group' || second.node.kind !== 'group') throw new Error('Expected owned entity groups')
-      const firstBox = first.node.children.find(child => child.node.kind === 'shape' && child.node.geometry.kind === 'rect')?.node
-      const secondBox = second.node.children.find(child => child.node.kind === 'shape' && child.node.geometry.kind === 'rect')?.node
-      if (firstBox?.kind !== 'shape' || secondBox?.kind !== 'shape') throw new Error('Expected retained body rectangles')
-      expect(firstBox.paint).toMatchObject({ fill: '#ffeecc', stroke: '#112233', strokeWidth: '3', strokeDasharray: '7 3' })
-      expect(secondBox.paint).toMatchObject({ fill: '#bbf', stroke: '#f66', strokeWidth: '2', strokeDasharray: '5 5' })
-      expect(first.primitives.find(primitive => primitive.kind === 'path')?.paint).toMatchObject({ fill: '#ffeecc', stroke: '#112233', strokeWidth: 3, dashArray: [7, 3] })
-      expect(second.primitives.find(primitive => primitive.kind === 'path')?.paint).toMatchObject({ fill: '#bbbbff', stroke: '#ff6666', strokeWidth: 2, dashArray: [5, 5] })
-      expect(second.primitives).toContainEqual(expect.objectContaining({ kind: 'text', text: 'B', paint: expect.objectContaining({ fill: '#ffffff' }) }))
-      const edge = result.parts.find(part => part.id === relationship)!
-      expect(edge.node.kind === 'connector' && edge.node.endpoints).toMatchObject({ from: 'A', to: 'B' })
-      expect(result).toEqual(JSON.parse(JSON.stringify(result)))
-    }
+    const options = { graphLayout: {}, bg: '#ffffff', fg: '#102030', seed: 7, compact: true, idPrefix: 'resolved-paint-', font: 'Inter' }
+    const result = renderResolvedScene(source, options)
+    expect(result.svg).toBe(renderMermaidSVG(source, options))
+    expect(result.colors).toMatchObject({ bg: '#ffffff', fg: '#102030' })
+    const first = result.parts.find(part => part.id === a)!, second = result.parts.find(part => part.id === b)!
+    expect(first.node.kind).toBe('group')
+    expect(second.node.kind).toBe('group')
+    if (first.node.kind !== 'group' || second.node.kind !== 'group') throw new Error('Expected owned entity groups')
+    const firstBox = first.node.children.find(child => child.node.kind === 'shape' && child.node.geometry.kind === 'rect')?.node
+    const secondBox = second.node.children.find(child => child.node.kind === 'shape' && child.node.geometry.kind === 'rect')?.node
+    if (firstBox?.kind !== 'shape' || secondBox?.kind !== 'shape') throw new Error('Expected retained body rectangles')
+    expect(firstBox.paint).toMatchObject({ fill: '#ffeecc', stroke: '#112233', strokeWidth: '3', strokeDasharray: '7 3' })
+    expect(secondBox.paint).toMatchObject({ fill: '#bbf', stroke: '#f66', strokeWidth: '2', strokeDasharray: '5 5' })
+    expect(first.primitives.find(primitive => primitive.kind === 'path')?.paint).toMatchObject({ fill: '#ffeecc', stroke: '#112233', strokeWidth: 3, dashArray: [7, 3] })
+    expect(second.primitives.find(primitive => primitive.kind === 'path')?.paint).toMatchObject({ fill: '#bbbbff', stroke: '#ff6666', strokeWidth: 2, dashArray: [5, 5] })
+    expect(second.primitives).toContainEqual(expect.objectContaining({ kind: 'text', text: 'B', paint: expect.objectContaining({ fill: '#ffffff' }) }))
+    const edge = result.parts.find(part => part.id === relationship)!
+    expect(edge.node.kind === 'connector' && edge.node.endpoints).toMatchObject({ from: 'A', to: 'B' })
+    expect(result).toEqual(JSON.parse(JSON.stringify(result)))
   })
 
   test('preserves parallel and reciprocal connector identities beside nested Unicode labels', () => {
@@ -157,7 +155,7 @@ describe('resolved SVG values', () => {
   })
 
   test('copies an omitted corner radius before clamping each rectangle axis', () => {
-    // Native Chromium fill for width 20, height 30, rx 12 retains ry=12,
+    // Chromium's own fill for width 20, height 30, rx 12 retains ry=12,
     // while limiting rx to 10. Copying the limited rx would change its ink.
     const [rounded] = resolve('<svg><rect width="20" height="30" rx="12" /></svg>')
     expect(rounded).toMatchObject({ kind: 'path', d: 'M10 0H10A10 12 0 0 1 20 12V18A10 12 0 0 1 10 30H10A10 12 0 0 1 0 18V12A10 12 0 0 1 10 0Z' })
@@ -235,6 +233,21 @@ describe('resolved SVG values', () => {
     expect(marker.matrix[1]).toBeCloseTo(dy / length, 12)
     expect(marker.matrix[2]).toBeCloseTo(-dy / length, 12)
     expect(marker.matrix[3]).toBeCloseTo(dx / length, 12)
+  })
+
+  test('samples a bent route\'s end marker along the whole route, as Chromium does', () => {
+    // Chromium SVGGeometryElement measures this polyline as 259.9544677734375
+    // long, and returns its end (733.739990234375,250.0500030517578) and the
+    // point 0.1 units before it (733.6403198242188,250.05841064453125).
+    const primitives = resolve(`<svg><defs><marker id="tip" orient="auto"
+      markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="0" refY="0">
+      <path d="M0 0L8 4L0 8Z" />
+    </marker></defs><polyline points="474.630621141,250.866998717 588.89,260.5 609.79,260.5 733.74,250.05" marker-end="url(#tip)" /></svg>`)
+    const marker = primitives[1]!
+    const dx = 733.739990234375 - 733.6403198242188, dy = 250.0500030517578 - 250.05841064453125
+    const length = Math.hypot(dx, dy)
+    expect(marker.matrix[0]).toBeCloseTo(dx / length, 12)
+    expect(marker.matrix[1]).toBeCloseTo(dy / length, 12)
   })
 
   test('matches Chromium marker orientation for nearly vertical fractional routes', () => {

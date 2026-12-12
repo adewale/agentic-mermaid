@@ -17,7 +17,7 @@ export interface UsecaseActorGlyph {
 export interface UsecaseActorAttachment { ownerId: string; portId: string; point: Point }
 
 /** Packing includes the caption, but this open glyph has no rectangular
- * painted enclosure. Ports use the native stroke's outside boundary, including
+ * painted enclosure. Ports use the glyph stroke's outside boundary, including
  * its finite butt caps and the joined legs, rather than its centerline. */
 export function usecaseActorGlyph(node: PositionedNode, paddingY: number, strokeWidth: number): UsecaseActorGlyph {
   const cx = node.x + node.width / 2, top = node.y + paddingY, r = 7

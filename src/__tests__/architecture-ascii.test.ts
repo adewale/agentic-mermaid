@@ -98,16 +98,16 @@ describe('renderMermaidASCII – architecture diagrams', () => {
 
   const corpus = JSON.parse(readFileSync(new URL('../../eval/mermaid-docs-corpus/corpus.json', import.meta.url), 'utf8')) as Array<{ family: string; index: number; source: string }>
   it.each([false, true])('keeps every aligned and junction relationship connected through visible owned ink (ASCII=%s)', useAscii => {
-    for (const backend of ['elk'] as const) for (const [index, endpoints] of [
+    for (const [index, endpoints] of [
       [3, [['src_a', 'db_one'], ['src_b', 'db_two'], ['src_c', 'db_three'], ['db_two', 'brief'], ['brief', 'analyst'], ['analyst', 'delivery']]],
       [4, [['left_disk', 'junctionCenter'], ['top_disk', 'junctionCenter'], ['bottom_disk', 'junctionCenter'], ['junctionCenter', 'junctionRight'], ['top_gateway', 'junctionRight'], ['bottom_gateway', 'junctionRight']]],
     ] as const) {
       const source = corpus.find(entry => entry.family === 'architecture' && entry.index === index)!.source
-      const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: { backend } })
+      const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: {} })
       const doc = terminalDocumentOf(rendered)!, edges = doc.regions().filter(region => region.kind === 'edge')
       expect(edges.map(edge => [edge.from, edge.to]).sort()).toEqual([...endpoints].map(pair => [...pair]).sort())
       for (const edge of edges) {
-        expect(connectedOwnedInk(doc, edge), `${backend}/${index}/${edge.id}`).toBe(true)
+        expect(connectedOwnedInk(doc, edge), `elk/${index}/${edge.id}`).toBe(true)
         for (const port of edge.ports!) {
           const dx = port.side === 'L' ? 1 : port.side === 'R' ? -1 : 0
           const dy = port.side === 'T' ? 1 : port.side === 'B' ? -1 : 0
@@ -120,7 +120,7 @@ describe('renderMermaidASCII – architecture diagrams', () => {
           return match[1] === 'row' ? node.canvasRow + ((node.rowSpan ?? 1) - 1) / 2 : (node.canvasColStart + node.canvasColEnd - 1) / 2
         })
         // Integer-cell boxes can differ in parity; rounding may cost half a cell.
-        expect(Math.max(...values) - Math.min(...values), `${backend}/${index}/${match[0]}`).toBeLessThanOrEqual(0.5)
+        expect(Math.max(...values) - Math.min(...values), `elk/${index}/${match[0]}`).toBeLessThanOrEqual(0.5)
       }
       expect(doc.diagnostics).toEqual([])
       expect(rendered.receipt.layoutCertification?.status).toBe('passed')
@@ -133,7 +133,7 @@ describe('renderMermaidASCII – architecture diagrams', () => {
   })
 
   it.each([false, true])('keeps reciprocal container contacts on real frame ink beside wide headers (ASCII=%s)', useAscii => {
-    for (const backend of ['elk'] as const) for (const side of ['T', 'R', 'B', 'L'] as const) {
+    for (const side of ['T', 'R', 'B', 'L'] as const) {
       const source = `architecture-beta
 group outer(cloud)[Outer]
 group inner(server)[Header 界👩🏽‍💻 complete] in outer
@@ -144,15 +144,15 @@ edge-label-0{group}:${side} <--> L:external
 external:R --> ${side}:edge-label-0{group}
 edge-label-0:B --> T:edge-0
 edge-label-0:B --> T:edge-0`
-      const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: { backend } })
+      const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: {} })
       const doc = terminalDocumentOf(rendered)!, edges = doc.regions().filter(region => region.kind === 'edge')
       expect(rendered.text).toContain('Header 界👩🏽‍💻 complete')
       expect(rendered.text).toContain('入口 界👩🏽‍💻')
       expect(edges).toHaveLength(4)
-      for (const edge of edges) expect(connectedOwnedInk(doc, edge), `${backend}/${side}/${edge.id}`).toBe(true)
+      for (const edge of edges) expect(connectedOwnedInk(doc, edge), `elk/${side}/${edge.id}`).toBe(true)
       expect(edges.find(edge => edge.from === 'edge-label-0' && edge.to === 'external')?.ports?.[0]).toMatchObject({ nodeId: 'edge-label-0', boundary: { id: 'inner', kind: 'group' }, side })
       expect(edges.find(edge => edge.from === 'external')?.ports?.[1]).toMatchObject({ nodeId: 'edge-label-0', boundary: { id: 'inner', kind: 'group' }, side })
-      expect(rendered.receipt.layoutCertification?.status, `${backend}/${side}`).toBe('passed')
+      expect(rendered.receipt.layoutCertification?.status, `elk/${side}`).toBe('passed')
       expect(doc.diagnostics).toEqual([])
     }
   })

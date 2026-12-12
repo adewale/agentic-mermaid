@@ -157,7 +157,7 @@ function locateTopologyError(error: MermaidSyntaxError, grammar: readonly string
 
 /** Flowchart supplies overlapping vertex/link syntax only. Container and
  * metadata records are captured before that projection is parsed. Source-only
- * render/label consumers omit occurrence publication; native/edit APIs keep it. */
+ * render/label consumers omit occurrence publication; parser/edit APIs keep it. */
 export function parseAgentflow(source: string, collectMappings = true): AgentflowBody {
   const metadata = new Map<string, Record<string, unknown>>(), connectors = new Set<string>(), globals = new Set<string>(), mappings: AgentflowMapping[] = []
   const grammar: string[] = [], frames: Array<{ global: boolean; id?: string; mapping?: number }> = []

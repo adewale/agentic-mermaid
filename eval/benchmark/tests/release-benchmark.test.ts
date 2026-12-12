@@ -185,8 +185,8 @@ test('browser pass warms only the requested prefix and still attempts every meas
   } as unknown as Page
   try {
     const rows = await renderPass(page, { label: 'candidate', name: 'agentic-mermaid', version: 'test', root: '/unused',
-      kind: 'agentic', bundle: 'test.js', global: 'benchmarkApi', experiments: 'indexed-layout', identity: { integrity: 'test' } }, 'http://localhost', inputs, 1, 30)
-    expect(host.AGENTIC_MERMAID_EXPERIMENTS).toBe('indexed-layout')
+      kind: 'agentic', bundle: 'test.js', global: 'benchmarkApi', experiments: 'position-cache', identity: { integrity: 'test' } }, 'http://localhost', inputs, 1, 30)
+    expect(host.AGENTIC_MERMAID_EXPERIMENTS).toBe('position-cache')
     expect(calls).toEqual([...inputs.slice(0, 30), ...inputs].map(input => input.source))
     expect(rows.map(row => row.id)).toEqual(inputs.map(input => input.id))
     expect(rows[32]?.ok).toBe(false)
@@ -201,7 +201,7 @@ test('browser pass warms only the requested prefix and still attempts every meas
 
 test.each([
   { label: 'artifact defaults', options: new Map<string, string>(), expected: undefined, elkCache: 'off' },
-  { label: 'same explicit features', options: new Map([['features', 'text-spans,indexed-layout'], ['elk-cache', 'on']]), expected: 'text-spans,indexed-layout', elkCache: 'on' },
+  { label: 'same explicit features', options: new Map([['features', 'text-spans,position-cache'], ['elk-cache', 'on']]), expected: 'text-spans,position-cache', elkCache: 'on' },
   { label: 'explicit legacy paths', options: new Map([['features', '']]), expected: '', elkCache: 'off' },
 ] as const)('browser startup preserves $label on both agentic engines without configuring peers', async ({ options, expected, elkCache }) => {
   const performance = browserPerformanceOptions(options)
@@ -493,12 +493,8 @@ test('archive acquisition pins the frozen runtime closure without changing shipp
     })
     expect(strictLegacy.status).not.toBe(0)
     expect(strictLegacy.stderr).toContain('declared runtime roots differ from frozen policy')
-    const normalize = async (version: string, integrity: string, label: string) => runChild(process.execPath, ['-e', `
-      import { installNormalizedNpmBaseline, frozenRuntimePolicy } from './eval/benchmark/release-baseline.ts'
-      const acquired = installNormalizedNpmBaseline(${JSON.stringify({ requested: 'latest', version, integrity })},
-        ${JSON.stringify(join(dir, label))}, frozenRuntimePolicy(${JSON.stringify(source)}), ${JSON.stringify(join(evidence, label))}, 'baseline')
-      console.log(JSON.stringify(acquired))
-    `], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.port}`, npm_config_cache: join(dir, 'npm-cache') } })
+    const normalize = async (version: string, integrity: string, label: string) => runChild(process.execPath, [join(import.meta.dir, '../../../src/__tests__/children/release-benchmark/normalize-npm-baseline.ts'),
+      JSON.stringify({ requested: 'latest', version, integrity }), join(dir, label), source, join(evidence, label)], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.port}`, npm_config_cache: join(dir, 'npm-cache') } })
     const normalized = await normalize('0.0.2', legacy.integrity, 'normalized-legacy')
     expect({ status: normalized.status, stderr: normalized.stderr }).toEqual({ status: 0, stderr: '' })
     const legacyReceipt = JSON.parse(normalized.stdout).runtime as RuntimeReceipt

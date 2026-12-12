@@ -5,11 +5,12 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { mutate, mutatePreservingSource } from '../agent/mutate.ts'
-import { parseMermaid as parseNativeFlowchart } from '../parser.ts'
+import { parseMermaid as parseFlowchartGraph } from '../parser.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource } from '../mermaid-source.ts'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import type { FlowchartMutationOp, FlowchartValidDiagram, SequenceValidDiagram } from '../agent/types.ts'
 import { asFlowchart, asSequence, asState, toFinite, WARNING_TIER } from '../agent/types.ts'
 import { graphGeometryWarnings, verifyMermaid } from '../agent/verify.ts'
@@ -35,7 +36,7 @@ function sequence(src: string): SequenceValidDiagram {
 describe('explicit source-preserving Flowchart labels', () => {
   const style = 'classDef exClass background:#bbb,border:1px s:::colid red;'
   const retained = `graph TD\n   \n      A[ h ] -- hello --> B[" test "]:::exClass & C --> D;\n      ${style}`
-  test('edits a native node while retaining the exact unsupported classDef and original bytes', () => {
+  test('edits a typed node while retaining the exact unsupported classDef and original bytes', () => {
     const diagram = parse(retained)
     expect(diagram.body.kind).toBe('opaque')
     expect(mutate(diagram, { kind: 'set_label', target: 'A', label: 'Changed' }).ok).toBe(false)
@@ -47,7 +48,7 @@ describe('explicit source-preserving Flowchart labels', () => {
     expect(edited.value.diagram.body.kind).toBe('opaque')
     expect(edited.value.diagram.source.spans?.preserved.source.end.offset).toBe(edited.value.source.length)
     expect(verifyMermaid(edited.value.diagram).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_style_value' }))
-    const graph = parseNativeFlowchart(normalizeMermaidSource(edited.value.source).familyBody)
+    const graph = parseFlowchartGraph(normalizeMermaidSource(edited.value.source).familyBody)
     expect(graph.nodes.get('A')?.label).toBe('Changed')
     expect(graph.classDefs.get('exClass')).toEqual({ background: '#bbb', border: '1px s:::colid red' })
     const svg = renderMermaidSVG(edited.value.diagram, { embedFontImport: false })
@@ -60,7 +61,7 @@ describe('explicit source-preserving Flowchart labels', () => {
     expect(ascii).toContain('hello')
     expect(ascii).toContain('test')
   })
-  test('retains both complete native graph frames through nested shape, style and link label edits', () => {
+  test('retains both complete typed graph frames through nested shape, style and link label edits', () => {
     const source = ['---', 'title: Keep wrapper', '---', 'flowchart LR', 'subgraph S[Group]', '  A{Old}:::exClass --> B@{ shape: delay, label: Wait }', 'end', 'style A color:red', 'linkStyle 0 stroke:blue', 'click A href "https://example.com"', style, ''].join('\r\n')
     let diagram = parse(source), previous = source
     for (const label of ['Changed', 'Second']) {
@@ -71,8 +72,8 @@ describe('explicit source-preserving Flowchart labels', () => {
       expect(result.value.source).toContain(style + '\r\n')
       expect(result.value.diagram.meta.wrapperSource).toBe('---\r\ntitle: Keep wrapper\r\n---\r\n')
       for (const normalize of [normalizeMermaidSource, normalizeMermaidRenderSource]) {
-        const before = parseNativeFlowchart(normalize(previous).familyBody)
-        const after = parseNativeFlowchart(normalize(result.value.source).familyBody)
+        const before = parseFlowchartGraph(normalize(previous).familyBody)
+        const after = parseFlowchartGraph(normalize(result.value.source).familyBody)
         expect(after.nodes.get('A')).toEqual({ ...before.nodes.get('A')!, label })
         expect(after.nodes.get('A')?.shape).toBe('diamond')
         expect(after.nodes.get('A')?.href).toBe('https://example.com')
@@ -113,7 +114,7 @@ describe('explicit source-preserving Flowchart labels', () => {
     expect(result.value.source.startsWith(retained)).toBe(true)
     expect(result.value.diagram.meta).toEqual(diagram.meta)
     for (const normalize of [normalizeMermaidSource, normalizeMermaidRenderSource]) {
-      const before = parseNativeFlowchart(normalize(retained).familyBody), after = parseNativeFlowchart(normalize(result.value.source).familyBody)
+      const before = parseFlowchartGraph(normalize(retained).familyBody), after = parseFlowchartGraph(normalize(result.value.source).familyBody)
       expect(after.nodes.get('A')).toEqual({ ...before.nodes.get('A')!, label })
       after.nodes.set('A', before.nodes.get('A')!)
       expect(after).toEqual(before)
@@ -139,8 +140,8 @@ describe('explicit source-preserving Flowchart labels', () => {
       const result = mutatePreservingSource(diagram, { kind: 'set_label', target: 'A', label })
       if (!result.ok) throw new Error(result.error.message)
       expect(result.value.source.startsWith(source)).toBe(true)
-      const authored = parseNativeFlowchart(normalizeMermaidSource(result.value.source).familyBody)
-      const rendered = parseNativeFlowchart(normalizeMermaidRenderSource(result.value.source).familyBody)
+      const authored = parseFlowchartGraph(normalizeMermaidSource(result.value.source).familyBody)
+      const rendered = parseFlowchartGraph(normalizeMermaidRenderSource(result.value.source).familyBody)
       expect(authored.nodes.get('A')?.label).toBe(label)
       expect(rendered.nodes.get('A')?.label).toBe(label)
       expect(authored.nodes.get('B')?.label).toBe('R&amp;D')
@@ -156,7 +157,7 @@ describe('explicit source-preserving Flowchart labels', () => {
     if (!renamed.ok) throw new Error(renamed.error.message)
     expect(renamed.value.source).toBe(source.replace('A[Label A]', 'Start[Label A]').replace('C --> A', 'C --> Start').replace('A --> A', 'Start --> Start'))
     for (const normalize of [normalizeMermaidSource, normalizeMermaidRenderSource]) {
-      const before = parseNativeFlowchart(normalize(source).familyBody), after = parseNativeFlowchart(normalize(renamed.value.source).familyBody)
+      const before = parseFlowchartGraph(normalize(source).familyBody), after = parseFlowchartGraph(normalize(renamed.value.source).familyBody)
       const rename = (id: string) => id === 'A' ? 'Start' : id
       expect([...after.nodes.keys()]).toEqual([...before.nodes.keys()].map(rename))
       expect(after.nodes.get('Start')).toEqual({ ...before.nodes.get('A')!, id: 'Start' })
@@ -181,7 +182,7 @@ describe('explicit source-preserving Flowchart labels', () => {
     const renamed = mutatePreservingSource(original, { kind: 'rename_node', from: id, to: 'Port' })
     if (!renamed.ok) throw new Error(renamed.error.message)
     expect(renamed.value.source).toBe(source.replace(`\n${id}[Keep ${id}]`, `\nPort[Keep ${id}]`).replace(`\n${id} --> A`, '\nPort --> A'))
-    expect(parseNativeFlowchart(normalizeMermaidRenderSource(renamed.value.source).familyBody).nodes.get('Port')?.label).toBe(`Keep ${id}`)
+    expect(parseFlowchartGraph(normalizeMermaidRenderSource(renamed.value.source).familyBody).nodes.get('Port')?.label).toBe(`Keep ${id}`)
   })
   test('refuses rename collisions and structural ID injection without changing the retained input', () => {
     const original = parse(retained), unchanged = JSON.stringify(original)
@@ -373,7 +374,7 @@ describe('BUILD-18 segment-preserving sequence — fast-check properties', () =>
     )
   })
 
-  // Property 3 (the old AGENT_NATIVE whole-opaque property, restated):
+  // Property 3 (the old whole-opaque property from AGENT_NATIVE.md, restated):
   // "segments-or-opaque, always lossless" — for ANY sequence source, parse
   // either segments (structured) or falls back to opaque, and in BOTH cases the
   // round-trip is stable and every original non-blank line survives.

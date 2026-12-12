@@ -6,7 +6,7 @@ and [domain reference](https://en.wikipedia.org/wiki/Kanban_board) define the re
 
 ## Semantics and editing
 
-Columns and tasks retain IDs, labels, metadata, icons and class assignments. Ticket, assignee and priority are visible task data. Canonical writes use the native indentation grammar and structured metadata; moving a card changes its column membership explicitly.
+Columns and tasks retain IDs, labels, metadata, icons and class assignments. Ticket, assignee and priority are visible task data. Canonical writes use the family's indentation grammar and structured metadata; moving a card changes its column membership explicitly.
 
 Use `asKanban` after parsing and `describeOps('kanban')` for the live operation schema.
 Unknown syntax stays preserved as an opaque body and does not pretend to support structured mutation.
@@ -14,7 +14,7 @@ Leading wrappers are preserved by the shared source envelope.
 
 ## Placement and aesthetics
 
-Cards reserve prepared label and metadata rows before placement. The board measures fixed-width columns and full card heights. Typed Scene groups retain membership, while native terminal columns/cards use their own cell measurements. Unknown icon sources remain offline and have explicit text fallbacks; ticket links are inert metadata subject to shared URL policy.
+Cards reserve prepared label and metadata rows before placement. The board measures fixed-width columns and full card heights. Typed Scene groups retain membership, while terminal columns/cards use their own cell measurements. Unknown icon sources remain offline and have explicit text fallbacks; ticket links are inert metadata subject to shared URL policy.
 
 Graphical callers may opt into whole-column wrapping with `kanban: { maxWidth: 720 }` in render options. The width is best-effort: columns retain a readable 160px minimum, measured fonts, source order and card membership. Exceptionally small widths or a long title may exceed the request. Terminal output retains its own `targetWidth` layout. The Editor exposes an explicit **Wrap board to preview width** control and preserves that width for exports and shared links.
 
@@ -25,7 +25,7 @@ Mermaid is the syntax and semantic oracle; its pixels and layout are not renderi
 
 ## Executable evidence
 
-The first official example is retained in kanban-demo.mmd. Native family tests and the pinned grammar benchmark exercise metadata, order, icon/class declarations, typed movement and round-trip closure.
+The first official example is retained in kanban-demo.mmd. Family tests and the pinned grammar benchmark exercise metadata, order, icon/class declarations, typed movement and round-trip closure.
 
 Regenerate a review artifact from the retained source:
 

@@ -4,6 +4,7 @@ import { hierarchyChildren, validateHierarchy } from '../shared/hierarchy-model.
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { diagramTitleBand, FLOWCHART_STYLE_DEFAULTS, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import type { PositionedTreemap, TreemapBody, TreemapCell, TreemapConfig, TreemapNode } from './types.ts'
 
 export function resolveTreemapConfig(input: Record<string, unknown> = {}): TreemapConfig {
@@ -134,7 +135,7 @@ export function layoutTreemapDiagram(body: TreemapBody, options: RenderOptions =
   if (branches.length === 1) { wrappers.length = 0; branches = roots }
   const categories = new Map<string, number>([...wrappers.map(node => [node.id, -1] as const), ...branches.map((node, index) => [node.id, index] as const)])
   const nodesById = new Map(body.nodes.map(node => [node.id, node]))
-  const pending: { items: TreemapNode[]; box: { x: number; y: number; width: number; height: number }; depth: number; category?: number; shade?: number }[] = [{ items: roots, box: { x: padding, y: padding + (titleBand?.height ?? 0), width: width - padding * 2, height: config.height }, depth: 0 }]
+  const pending: { items: TreemapNode[]; box: Rectangle; depth: number; category?: number; shade?: number }[] = [{ items: roots, box: rectangleFromSize(padding, padding + (titleBand?.height ?? 0), width - padding * 2, config.height), depth: 0 }]
   while (pending.length) {
     const plan = pending.pop()!
     const tiles = squarifyTreemap(
@@ -177,7 +178,7 @@ export function layoutTreemapDiagram(body: TreemapBody, options: RenderOptions =
         const gap = Math.min(config.padding, tile.width / 4, Math.max(0, tile.height - header) / 4)
         const gapX = styleFace?.group?.paddingX === undefined ? gap : Math.min(styleFace.group.paddingX, tile.width / 4),
           gapY = styleFace?.group?.paddingY === undefined ? gap : Math.min(styleFace.group.paddingY, Math.max(0, tile.height - header) / 4)
-        pending.push({ items: inner, box: { x: tile.x + gapX, y: tile.y + header + gapY, width: Math.max(0, tile.width - 2 * gapX), height: Math.max(0, tile.height - header - 2 * gapY) }, depth: plan.depth + 1, category, shade: shade + 1 })
+        pending.push({ items: inner, box: rectangleFromSize(tile.x + gapX, tile.y + header + gapY, Math.max(0, tile.width - 2 * gapX), Math.max(0, tile.height - header - 2 * gapY)), depth: plan.depth + 1, category, shade: shade + 1 })
       }
     }
   }

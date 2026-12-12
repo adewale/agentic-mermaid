@@ -47,7 +47,7 @@ try {
       const initial = resourceRows()
       const options = { embedFontImport: false, security: 'strict',
         ...(features.includes('fonts') ? { fontMetrics: 'bundled-inter' } : {}),
-        graphLayout: { backend, fallback: 'none', ...(features.includes('elk-order') ? { quality: 'balanced' } : {}),
+        graphLayout: { ...(features.includes('elk-order') ? { quality: 'balanced' } : {}),
           ...(features.includes('wrap') ? { viewport: { width: 800, height: 600 } } : {}),
         },
       }

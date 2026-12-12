@@ -2,8 +2,8 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { RenderContext } from '../types.ts'
 import { resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { PositionedMindmapDiagram, PositionedMindmapNode } from './types.ts'
-import { MINDMAP_BANG_INNER_RADIUS_RATIO } from './geometry.ts'
-import type { Geometry } from '../scene/ir.ts'
+import { MINDMAP_BRANCH_STROKE_WIDTH, MINDMAP_NODE_STROKE_WIDTH, mindmapBangPoints, mindmapCloud, mindmapCloudOutline } from './geometry.ts'
+import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolveColors } from '../theme.ts'
@@ -68,19 +68,20 @@ export function lowerMindmapDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCont
   const relationId = semanticRelationIds(diagram.nodes.map(node => node.id))
   for (const edge of diagram.edges) {
     const stroke = branchPaint(edge.to)
-    const [start, control1, control2, end] = edge.points
-    if (!start || !control1 || !control2 || !end) {
-      throw new Error(`Mindmap edge "${edge.from}" -> "${edge.to}" requires four cubic control points`)
+    const [start, control1, control2, join, end] = edge.points
+    if (!start || !control1 || !control2 || !join || !end) {
+      throw new Error(`Mindmap edge "${edge.from}" -> "${edge.to}" requires a cubic and a join to its straight run`)
     }
-    const projection = projectConnectorPath(edge.d, start, [{
-      kind: 'cubic', control1, control2, end,
-    }])
+    const projection = projectConnectorPath(edge.d, start, [
+      { kind: 'cubic', control1, control2, end: join },
+      { kind: 'line', end },
+    ])
     parts.push(marks.connector({
       id: relationId(edge.from, edge.to),
       role: 'edge',
       geometry: projection.geometry,
       lineStyle: 'solid',
-      paint: { fill: 'none', stroke, strokeWidth: '2.5' },
+      paint: { fill: 'none', stroke, strokeWidth: String(MINDMAP_BRANCH_STROKE_WIDTH) },
       endpoints: { from: edge.from, to: edge.to },
       relationship: { kind: 'mindmap-branch', direction: 'forward' },
       route: {
@@ -115,9 +116,11 @@ function renderNode<T>(
   const textColor = node.depth === 0
     ? concretePalette ? ensureContrast(colors.bg, rootFill, 4.5, colors.fg) : 'var(--bg)'
     : concretePalette ? ensureContrast(colors.fg, branchFill, 4.5) : 'var(--_text)'
-  const shape = nodeGeometry(node)
+  // A cloud's lobes meet at sharp cusps; round joins keep a miter from
+  // spiking into the cloud there.
+  const paint: MarkPaint = { fill, stroke, strokeWidth: String(MINDMAP_NODE_STROKE_WIDTH), ...(node.shape === 'cloud' ? { strokeLinejoin: 'round' as const } : {}) }
   const children: Array<{ node: T; indent: number }> = [
-    { node: marks.shape({ id: semanticChildId(node.id, 'shape'), role: 'chrome', geometry: shape, paint: { fill, stroke, strokeWidth: '1.5' } }), indent: 2 },
+    { node: marks.shape({ id: semanticChildId(node.id, 'shape'), role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: nodeGeometry(node), paint }), indent: 2 },
   ]
   if (node.icon) {
     const glyph = resolveMindmapIcon(node.icon)
@@ -161,25 +164,22 @@ function renderNode<T>(
   })
 }
 
+/** A node's outline as one closed geometry with one paint, so a sketch look
+ * redraws its stroke and fill as it does a flowchart node's. */
 function nodeGeometry(node: PositionedMindmapNode): Geometry {
   const { x, y, width, height } = node
   const point = (pointX: number, pointY: number) => ({ x: round(pointX), y: round(pointY) })
   if (node.shape === 'circle') return { kind: 'circle', cx: round(x + width / 2), cy: round(y + height / 2), r: round(Math.min(width, height) / 2) }
-  if (node.shape === 'cloud') return { kind: 'ellipse', cx: round(x + width / 2), cy: round(y + height / 2), rx: round(width / 2), ry: round(height / 2) }
+  if (node.shape === 'cloud') {
+    const { start, curves } = mindmapCloudOutline(mindmapCloud(node))
+    const at = (p: { x: number; y: number }) => `${round(p.x)} ${round(p.y)}`
+    return { kind: 'path', d: `M${at(start)}${curves.map(([c1, c2, end]) => `C${at(c1)} ${at(c2)} ${at(end)}`).join('')}Z` }
+  }
   if (node.shape === 'hexagon') return { kind: 'polygon', points: [
     point(x + 12, y), point(x + width - 12, y), point(x + width, y + height / 2),
     point(x + width - 12, y + height), point(x + 12, y + height), point(x, y + height / 2),
   ] }
-  if (node.shape === 'bang') {
-    const points: Array<{ x: number; y: number }> = []
-    for (let index = 0; index < 12; index++) {
-      const angle = -Math.PI / 2 + index * Math.PI / 6
-      const radiusX = (index % 2 === 0 ? width / 2 : width * MINDMAP_BANG_INNER_RADIUS_RATIO)
-      const radiusY = (index % 2 === 0 ? height / 2 : height * 0.38)
-      points.push(point(x + width / 2 + Math.cos(angle) * radiusX, y + height / 2 + Math.sin(angle) * radiusY))
-    }
-    return { kind: 'polygon', points }
-  }
+  if (node.shape === 'bang') return { kind: 'polygon', points: mindmapBangPoints(node).map(p => point(p.x, p.y)) }
   return {
     kind: 'rect', x: round(x), y: round(y), width: round(width), height: round(height),
     rx: node.shape === 'rect' ? 0 : node.shape === 'rounded' ? 10 : 16,

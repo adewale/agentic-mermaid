@@ -1,27 +1,24 @@
 import type { PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import type { LabelMetricsStyle } from '../route-contracts.ts'
-import type { LabelPaintRect } from './label-seat.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
-import { labelHaloExtension, pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
-import { createInkIndex, type InkBounds } from '../shared/ink-index.ts'
+import { labelHaloExtension, pillRectangle, segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
+import { createInkIndex } from '../shared/ink-index.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { sharedTrunkConflict } from './route-lanes.ts'
 
-type Rect = LabelPaintRect | null
 export type LabelSeatSearch = (
   positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] },
   style: LabelMetricsStyle,
   labeled: PositionedEdge[],
-  clearPaintRect: (inner: LabelPaintRect, halo: number, edge: PositionedEdge) => LabelPaintRect | undefined,
-  rectOf: (edge: PositionedEdge) => Rect,
-  intersects: (a: LabelPaintRect, b: LabelPaintRect) => boolean,
+  clearPaintRectangle: (inner: Rectangle, halo: number, edge: PositionedEdge) => Rectangle | undefined,
+  rectOf: (edge: PositionedEdge) => Rectangle | null,
+  intersects: (a: Rectangle, b: Rectangle) => boolean,
 ) => {
   clear: (edge: PositionedEdge, x: number, y: number, maskFree: boolean, others: readonly PositionedEdge[]) => boolean
   memo: <A, B>(search: (a: A, b: B) => boolean) => (a: A, b: B) => boolean
 } | undefined
-
-const around = (rect: LabelPaintRect, margin = 0): InkBounds => ({ x0: rect.x - margin, y0: rect.y - margin, x1: rect.x + rect.w + margin, y1: rect.y + rect.h + margin })
 
 /**
  * Seat search for dense labelled graphs in separateEdgeLabelPills, with the
@@ -35,25 +32,25 @@ const around = (rect: LabelPaintRect, margin = 0): InkBounds => ({ x0: rect.x - 
  * reference search. Callers opt in: C4, whose relationship tables can seat
  * hundreds of colliding labels, does.
  */
-export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, clearPaintRect, rectOf, intersects) => {
+export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, clearPaintRectangle, rectOf, intersects) => {
   if (customTextMeasurementActive()) return undefined
   let moves = 0, indexed = -1
-  let peers: (box: InkBounds) => Array<{ edge: PositionedEdge; rect: LabelPaintRect }> = () => []
-  const fixed = new Map<PositionedEdge, Map<number, Map<number, [Rect?, Rect?]>>>(), trunks = new Map<PositionedEdge, PositionedEdge[]>(), sets = new WeakMap<readonly PositionedEdge[], Set<PositionedEdge>>()
+  let peers: (box: Rectangle) => Array<{ edge: PositionedEdge; rect: Rectangle }> = () => []
+  const fixed = new Map<PositionedEdge, Map<number, Map<number, [(Rectangle | null)?, (Rectangle | null)?]>>>(), trunks = new Map<PositionedEdge, PositionedEdge[]>(), sets = new WeakMap<readonly PositionedEdge[], Set<PositionedEdge>>()
   const segments = createInkIndex(positioned.edges.flatMap(edge => edge.points.slice(1).map((b, index) => {
     const a = edge.points[index]!
-    return { edge, a, b, x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }
-  })), segment => segment, () => {}, Number.MAX_SAFE_INTEGER)
-  const fixedPill = (edge: PositionedEdge, x: number, y: number, maskFree: boolean): Rect => {
+    return { edge, a, b, box: rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)) }
+  })), segment => segment.box, () => {}, Number.MAX_SAFE_INTEGER)
+  const fixedPill = (edge: PositionedEdge, x: number, y: number, maskFree: boolean): Rectangle | null => {
     const metrics = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
-    const pill = clearPaintRect(pillRect(x, y, metrics), labelHaloExtension(edge, style.lineWidth ?? 1), edge)
+    const pill = clearPaintRectangle(pillRectangle(x, y, metrics), labelHaloExtension(edge, style.lineWidth ?? 1), edge)
     // Only an edge sharing a trunk with this one under a pill covering every
     // route can share it under a real pill.
     const plane = { ...edge, labelBlock: { ...metrics, width: 2 ** 40, height: 2 ** 40 } }
     const trunk = trunks.get(edge) ?? trunks.set(edge, positioned.edges.filter(other => other !== edge && sharedTrunkConflict(plane, [other], style, { x: 0, y: 0 }))).get(edge)!
     // The inset masking test only fires on a segment within the halo pill.
     return !pill || sharedTrunkConflict(edge, trunk, style, { x, y })
-      || maskFree && segments(around(pill, 1)).some(({ edge: other, a, b }) => other !== edge && other.style !== 'invisible' && segmentEntersLabelRect(a, b, pill)) ? null : pill
+      || maskFree && segments(inflateRectangle(pill, 1)).some(({ edge: other, a, b }) => other !== edge && other.style !== 'invisible' && segmentEntersLabelRectangle(a, b, pill)) ? null : pill
   }
   return {
     clear(edge, x, y, maskFree, others) {
@@ -63,11 +60,11 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
       const pill = seat[+maskFree]
       if (!pill) return false
       if (indexed !== moves) {
-        peers = createInkIndex(labeled.flatMap(peer => { const rect = rectOf(peer); return rect ? [{ edge: peer, rect, ...around(rect) }] : [] }), item => item, () => {}, Number.MAX_SAFE_INTEGER)
+        peers = createInkIndex(labeled.flatMap(peer => { const rect = rectOf(peer); return rect ? [{ edge: peer, rect, box: inflateRectangle(rect, 0) }] : [] }), item => item.box, () => {}, Number.MAX_SAFE_INTEGER)
         indexed = moves
       }
       const members = sets.get(others) ?? sets.set(others, new Set(others)).get(others)!
-      return !peers(around(pill)).some(({ edge: peer, rect }) => members.has(peer) && intersects(pill, rect))
+      return !peers(inflateRectangle(pill, 0)).some(({ edge: peer, rect }) => members.has(peer) && intersects(pill, rect))
     },
     memo(search) {
       const failed = new Map<unknown, Map<unknown, number>>()

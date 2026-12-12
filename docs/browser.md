@@ -205,7 +205,7 @@ artifacts below. Both use the same renderer and final SVG security boundary.
 
 This is the default for editors, playgrounds, and user-authored previews in
 modern browsers. It is framework-neutral: the package exposes one async
-function, and native ESM loads the selected family on demand.
+function, and the browser's ESM loader fetches the selected family on demand.
 
 ```js
 import { renderMermaidSVGAsync } from 'agentic-mermaid/browser/lazy'

@@ -13,7 +13,7 @@ import { renderMermaidSVG, resolveStyleStack } from '../index.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
 import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
-import { getSeriesColor } from '../xychart/colors.ts'
+import { getSeriesColor } from '../shared/series-colors.ts'
 
 const MIN_DELTA_E = 0.1
 const hexArb = fc.integer({ min: 0, max: 0xffffff }).map(value => `#${value.toString(16).padStart(6, '0')}`)

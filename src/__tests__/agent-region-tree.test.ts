@@ -22,18 +22,18 @@ describe('stable region tree MVP', () => {
       { source: 'classDiagram\nnamespace Domain {\n class A\n}\nnote for A "Note"', note: 'note:0', target: { id: 'A', kind: 'node' } },
     ] as const
     for (const fixture of cases) for (const useAscii of [false, true]) {
-      const native = renderMermaidASCIIWithMeta(fixture.source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
-      expect(native.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
-      const note = native.regions.find(region => region.id === fixture.note)!
+      const asciiRender = renderMermaidASCIIWithMeta(fixture.source, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
+      expect(asciiRender.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
+      const note = asciiRender.regions.find(region => region.id === fixture.note)!
       expect(note).toMatchObject({ projectedText: 'Note', annotationTarget: fixture.target })
       expect(note.parentId).toBeUndefined()
-      const target = native.regions.find(region => region.id === fixture.target.id && region.kind === fixture.target.kind)!
+      const target = asciiRender.regions.find(region => region.id === fixture.target.id && region.kind === fixture.target.kind)!
       expect(target).toBeDefined()
       expect(target.members ?? []).not.toContain(fixture.note)
     }
   })
 
-  for (const backend of ['elk'] as const) test.each([false, true])(`${backend} parallel edge identities remain distinct through regions and edits (named=%s)`, named => {
+  test.each([false, true])(`elk parallel edge identities remain distinct through regions and edits (named=%s)`, named => {
     const source = `flowchart TD
       subgraph Frame
         A ${named ? 'first@' : ''}-->|one| B
@@ -43,7 +43,7 @@ describe('stable region tree MVP', () => {
     const parsed = parseMermaid(source)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    const options = { graphLayout: { backend } }
+    const options = { graphLayout: {} }
     const layout = layoutMermaid(parsed.value, { ...options, debug: true })
     const firstId = named ? 'first' : 'A->B'
     const secondId = named ? 'second' : 'A->B#1'
@@ -70,14 +70,14 @@ describe('stable region tree MVP', () => {
     expect(layout.edges.map(edge => [edge.label?.text, edge.id])).toEqual([['second', 'A->B#1'], ['first', 'A->B']])
   })
 
-  for (const backend of ['elk'] as const) test.each([
+  test.each([
     ['node identity', 'flowchart TD\n A A@-->|one| B\n A second@-->|two| B', 'A->B', 'second'],
     ['repeated authored identity', 'flowchart TD\n A same@-->|one| B\n A same@-->|two| B', 'same', 'A->B#1'],
-  ])(`${backend} projected selectors remain editable with %s`, (_kind, source, firstId, secondId) => {
+  ])(`elk projected selectors remain editable with %s`, (_kind, source, firstId, secondId) => {
     const parsed = parseMermaid(source!)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    const layout = layoutMermaid(parsed.value, { graphLayout: { backend }, regions: true })
+    const layout = layoutMermaid(parsed.value, { graphLayout: {}, regions: true })
     expect(layout.edges.map(edge => edge.id)).toEqual([firstId, secondId])
     const regions = layout.regions ?? []
     expect(new Set(regions.map(region => region.id)).size).toBe(regions.length)

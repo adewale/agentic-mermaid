@@ -8,6 +8,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // detached endpoint edge list.
 // ============================================================================
 
+import { containerTitleCells, paintContainerTitle } from './container-title.ts'
 import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import type {
@@ -19,12 +20,13 @@ import type {
 import type { AsciiConfig, AsciiTheme, ColorMode, Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { mkCanvas } from './canvas.ts'
+import { joinUnmarkedEnds } from './draw.ts'
 import { type TerminalOwner } from './terminal-document.ts'
 import { wrapText } from './wrap.ts'
 import { DEFAULT_ASCII_THEME } from './ansi.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { OccupancyMap } from './occupancy.ts'
-import { allocateFacePort, countFaceDemand, faceSize, paintTerminalFrame } from './terminal-geometry.ts'
+import { allocateFacePort, countFaceDemand, faceSize, facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { visualWidth } from './width.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { oneRowDisplayText } from './multiline-utils.ts'
@@ -34,6 +36,7 @@ import { TERMINAL_CERTIFICATION_LIMITS } from './terminal-limits.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import type { RenderOptions } from '../types.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 interface CellBox {
   id: string
@@ -96,9 +99,9 @@ export function renderArchitectureTerminal(
   })
   const facePort = (box: CellBox, side: ArchitectureEndpoint['side'], index: number): GridCoord => {
     const count = faceDemand.get(box.id)?.[side] ?? 1
-    // Group titles replace top-border ink. Attach beyond their complete
-    // display width, where the physical contact is still an owned frame.
-    const header = box.kind === 'group' && side === 'T' ? visualWidth(box.labelLines[0] ?? '') + 3 : 0
+    // A group title sits just inside the top border. Attach beyond its
+    // complete display width, so the route's first step clears it.
+    const header = box.kind === 'group' && side === 'T' ? Math.max(0, ...containerTitleCells('group', box, box.labelLines).map(cell => cell.x + visualWidth(cell.line) + 1 - box.x)) : 0
     return allocateFacePort(header ? { ...box, x: box.x + header, width: box.width - header } : box, side, index, count)
   }
   const allPixelBounds = [
@@ -212,7 +215,7 @@ export function renderArchitectureTerminal(
     )
     for (const group of groupBoxes.values()) {
       const topDemand = faceDemand.get(group.id)?.T ?? 0
-      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 3 + topDemand * 3 + 2 : 0)
+      group.width = Math.max(group.width, minimum(group.id).width, topDemand ? visualWidth(group.labelLines[0] ?? '') + 4 + 2 * facePortExtent(topDemand) : 0)
       group.height = Math.max(group.height, minimum(group.id).height)
     }
     const allBoxes = [...groupBoxes.values(), ...serviceBoxes.values(), ...junctionBoxes.values()]
@@ -295,6 +298,7 @@ export function renderArchitectureTerminal(
   const connections = new Map<string, Set<Cardinal>>()
   const markerCells: Array<{ point: GridCoord; side: ArchitectureEndpoint['side']; owner: TerminalOwner }> = []
   const edgePaths: Array<{ edge: ArchitectureEdge; points: GridCoord[]; owner: TerminalOwner }> = []
+  const joins: Array<{ owner: TerminalOwner; port: GridCoord & { side: ArchitectureEndpoint['side'] } }> = []
   const connectionOwners = new Map<string, Map<string, { owner: TerminalOwner; dirs: Set<Cardinal> }>>()
   // Reserve every occurrence before routing: a later endpoint marker must not
   // overwrite an earlier shaft that happened to cross its allocated cell.
@@ -328,7 +332,8 @@ export function renderArchitectureTerminal(
     const inward = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
     canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [{ shape: 'arrow', direction: inward[edge.source.side], ascii: config.useAscii }] : [])
     canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [{ shape: 'arrow', direction: inward[edge.target.side], ascii: config.useAscii }] : [])
-    const obstacles = obstacleGrid(edge)
+    const frames: CellBox[] = []
+    const obstacles = obstacleGrid(edge, frames)
     const startExit = outward(start, edge.source.side), endExit = outward(end, edge.target.side)
     const ownContacts = new Set([start, end, ...(edge.hasArrowStart ? [startExit] : []), ...(edge.hasArrowEnd ? [endExit] : [])].map(gridKey))
     for (const port of reservedPorts) if (!ownContacts.has(gridKey(port))) obstacles.set(gridKey(port), true)
@@ -336,7 +341,14 @@ export function renderArchitectureTerminal(
     for (const key of connections.keys()) separated.set(key, true)
     separated.delete(gridKey(start)); separated.delete(gridKey(end))
     const same = (a: GridCoord, b: GridCoord) => a.x === b.x && a.y === b.y
-    const endpointStep = (a: GridCoord, b: GridCoord): boolean => (!same(a, start) || !edge.hasArrowStart || same(b, startExit)) && (!same(b, end) || !edge.hasArrowEnd || same(a, endExit))
+    // A route crosses a permeable group frame perpendicularly where it enters
+    // or leaves, never at a corner; a step along its border, or one that
+    // enters or leaves a corner cell, would read as part of the frame.
+    const corner = (point: GridCoord, box: CellBox): boolean => (point.x === box.x || point.x === right(box)) && (point.y === box.y || point.y === bottom(box))
+    const alongFrame = (a: GridCoord, b: GridCoord): boolean => frames.some(box => corner(a, box) || corner(b, box) || (a.y === b.y
+      ? (a.y === box.y || a.y === bottom(box)) && Math.min(a.x, b.x) >= box.x && Math.max(a.x, b.x) <= right(box)
+      : (a.x === box.x || a.x === right(box)) && Math.min(a.y, b.y) >= box.y && Math.max(a.y, b.y) <= bottom(box)))
+    const endpointStep = (a: GridCoord, b: GridCoord): boolean => !alongFrame(a, b) && (!same(a, start) || !edge.hasArrowStart || same(b, startExit)) && (!same(b, end) || !edge.hasArrowEnd || same(a, endExit))
     const crossingStep = (a: GridCoord, b: GridCoord): boolean => endpointStep(a, b) && [a, b].every(point => {
       const dirs = connections.get(gridKey(point))
       if (!dirs) return true
@@ -360,7 +372,9 @@ export function renderArchitectureTerminal(
     addDirection(start, towardBox[edge.source.side]); addDirection(end, towardBox[edge.target.side])
     for (let index = 1; index < path.length; index++) addConnection(path[index - 1]!, path[index]!)
     if (edge.hasArrowStart) markerCells.push({ point: start, side: edge.source.side, owner })
+    else joins.push({ owner, port: { ...start, side: edge.source.side } })
     if (edge.hasArrowEnd) markerCells.push({ point: end, side: edge.target.side, owner })
+    else joins.push({ owner, port: { ...end, side: edge.target.side } })
   }
 
   for (const key of connections.keys()) {
@@ -410,6 +424,7 @@ export function renderArchitectureTerminal(
     canvas.region(activeOwner, { x: junction.x, y: junction.y, width: junction.width, height: junction.height })
     drawFramedBox(junction, false)
   }
+  joinUnmarkedEnds(canvas, joins, config.useAscii)
 
   for (const { owner, edge } of unrouted) {
     const summary = `${edge.source.id}${edge.source.boundary === 'group' ? '{group}' : ''}:${edge.source.side} ${edge.hasArrowStart ? '<' : ''}--${edge.hasArrowEnd ? '>' : ''} ${edge.target.side}:${edge.target.id}${edge.target.boundary === 'group' ? '{group}' : ''}${edge.label ? ` : ${oneRowDisplayText(edge.label)}` : ''}`
@@ -425,7 +440,9 @@ export function renderArchitectureTerminal(
     return serviceBoxes.get(endpoint.id) ?? junctionBoxes.get(endpoint.id)
   }
 
-  function obstacleGrid(edge: ArchitectureEdge): OccupancyMap {
+  /** Cells a route may not enter, and (into `frames`) the permeable frames
+   * of the endpoints' ancestor groups, which it may only cross. */
+  function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[]): OccupancyMap {
     const occupied = new OccupancyMap()
     const sentinel = true
     const excludedGroups = new Set<string>()
@@ -454,8 +471,11 @@ export function renderArchitectureTerminal(
     for (const box of groupBoxes.values()) {
       // Endpoint ancestors are permeable frames, but their complete headers
       // remain obstacles just like a service label.
-      if (excludedGroups.has(box.id)) mark({ ...box, height: Math.max(1, box.labelLines.length) })
-      else mark(box)
+      if (excludedGroups.has(box.id)) {
+        frames.push(box)
+        mark({ ...box, height: 1 })
+        for (const cell of containerTitleCells('group', box, box.labelLines)) mark({ ...box, x: cell.x - 1, y: cell.y, width: visualWidth(cell.line) + 2, height: 1 })
+      } else mark(box)
     }
     return occupied
   }
@@ -492,8 +512,7 @@ export function renderArchitectureTerminal(
     paintTerminalFrame(canvas, box, activeOwner!, config.useAscii, !group)
 
     if (group) {
-      const start = box.x + 2
-      canvas.scope(activeOwner!, () => box.labelLines.forEach((header, index) => writeText({ x: start, y: box.y + index }, header, true)))
+      paintContainerTitle(canvas, 'group', box, box.labelLines, activeOwner!)
       return
     }
     const startY = box.y + Math.max(1, Math.floor((box.height - box.labelLines.length) / 2))
@@ -505,10 +524,16 @@ export function renderArchitectureTerminal(
   }
 }
 
+/** An icon's name before the label it marks, `[icon] label`, read by both
+ * services and groups so an icon is spelled one way. */
+function iconLabel(icon: string | undefined, text: string): string {
+  return icon ? `[${icon}]${text ? ` ${text}` : ''}` : text
+}
+
 function serviceLabelLines(label: string, icon: string | undefined, iconText?: string): string[] {
   const lines = displayText(label).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   const out = lines.length > 0 ? lines : ['']
-  if (icon) out[0] = `[${icon}]${out[0] ? ` ${out[0]}` : ''}`
+  out[0] = iconLabel(icon, out[0]!)
   if (iconText !== undefined) out.unshift(...iconText.split('\n'))
   return out
 }
@@ -549,11 +574,11 @@ function buildGroupBoxes(
   const ordered = [...diagram.groups].sort((a, b) => groupDepth(diagram, b.id) - groupDepth(diagram, a.id))
   for (const group of ordered) {
     const source = positioned.get(group.id)!
-    const labelLines = wrapText(`${group.icon ? `(${group.icon}) ` : ''}${displayText(group.label)}`, terminalBudget ? Math.max(1, terminalBudget - 8) : undefined)
+    const labelLines = wrapText(iconLabel(group.icon, displayText(group.label)), terminalBudget ? Math.max(1, terminalBudget - 8) : undefined)
     let x = projectX(source.x)
     let y = projectY(source.y)
     let width = Math.max(8, ...labelLines.map(line => visualWidth(line) + 4), Math.ceil(source.width / xScale))
-    let height = Math.max(labelLines.length + BOX_GAP + 2, Math.ceil(source.height / yScale) + 1)
+    let height = Math.max(labelLines.length + BOX_GAP + 3, Math.ceil(source.height / yScale) + 1)
     const children = [
       ...[...services.values()].filter(child => child.parentId === group.id),
       ...[...junctions.values()].filter(child => child.parentId === group.id),
@@ -592,7 +617,7 @@ function buildGroupBoxes(
 /** Resolve integer-cell growth in the containment tree before any ink is emitted. */
 function settleArchitectureBoxes(boxes: CellBox[]): void {
   const children = (parentId?: string) => boxes.filter(box => box.parentId === parentId)
-  const envelope = (box: CellBox): CellBox => ({ ...box, x: box.x - (box.clearance?.L ?? 0), y: box.y - (box.clearance?.T ?? 0), width: box.width + (box.clearance?.L ?? 0) + (box.clearance?.R ?? 0), height: box.height + (box.clearance?.T ?? 0) + (box.clearance?.B ?? 0) })
+  const envelope = (box: CellBox): Rectangle => rectangleFromSize(box.x - (box.clearance?.L ?? 0), box.y - (box.clearance?.T ?? 0), box.width + (box.clearance?.L ?? 0) + (box.clearance?.R ?? 0), box.height + (box.clearance?.T ?? 0) + (box.clearance?.B ?? 0))
   const move = (box: CellBox, dy: number): void => {
     box.y += dy
     if (box.kind === 'group') for (const child of children(box.id)) move(child, dy)
@@ -605,11 +630,12 @@ function settleArchitectureBoxes(boxes: CellBox[]): void {
     const ordered = siblings.sort((a, b) => a.y - b.y || a.x - b.x || compareCodePointStrings(a.id, b.id))
     for (const box of ordered) {
       // Every header line is occupied geometry, including an empty group header.
-      if (parent && box.y < parent.y + parent.labelLines.length + BOX_GAP) move(box, parent.y + parent.labelLines.length + BOX_GAP - box.y)
+      // The title takes the rows just inside the top border (container-title.ts).
+      if (parent && box.y < parent.y + 1 + parent.labelLines.length + BOX_GAP) move(box, parent.y + 1 + parent.labelLines.length + BOX_GAP - box.y)
       for (;;) {
         // Port envelopes may meet, but two frames never share or abut a line:
         // a frame touching its sibling reads as one merged border.
-        const blockers = placed.filter(other => boxesOverlap(envelope(box), envelope(other)) || boxesOverlap({ ...box, x: box.x - 1, y: box.y - 1, width: box.width + 2, height: box.height + 2 }, other))
+        const blockers = placed.filter(other => boxesOverlap(envelope(box), envelope(other)) || boxesOverlap(rectangleFromSize(box.x - 1, box.y - 1, box.width + 2, box.height + 2), cellRectangle(other)))
         if (!blockers.length) break
         move(box, Math.max(...blockers.map(other => bottom(other) + Math.max(BOX_GAP, (other.clearance?.B ?? 0) + (box.clearance?.T ?? 0)) + 1)) - box.y)
       }
@@ -685,13 +711,13 @@ function reserveLabelColumns(boxes: CellBox[], runs: readonly LabelledRun[]): vo
 function placeEdgeLabel(text: string, path: GridCoord[], boxes: CellBox[], routeInk: ReadonlySet<string>): GridCoord {
   const width = visualWidth(text)
   // A label may sit inside a group; only the group's frame is in its way.
-  const obstacles = boxes.flatMap(box => box.kind === 'group' ? groupFrame(box) : [box])
+  const obstacles = boxes.flatMap(box => box.kind === 'group' ? groupFrame(box) : [cellRectangle(box)])
   // A blank column on each side keeps the brackets from reading as a card,
   // frame or line glyph; a tight seat gives it up before moving further out.
   const clear = (x: number, y: number, pad: number): boolean => {
     if (x < 0 || y < 0) return false
     for (let column = x - pad; column < x + width + pad; column++) if (routeInk.has(gridKey({ x: column, y }))) return false
-    const candidate: CellBox = { id: '', kind: 'junction', x: x - pad, y, width: width + 2 * pad, height: 1, labelLines: [], depth: 0 }
+    const candidate = rectangleFromSize(x - pad, y, width + 2 * pad, 1)
     return obstacles.every(obstacle => !boxesOverlap(candidate, obstacle))
   }
   const cells: GridCoord[] = []
@@ -732,21 +758,24 @@ function preferredDirection(side: ArchitectureEndpoint['side']): Direction {
   return Down
 }
 
-/** The four one-cell sides of a group box. */
-function groupFrame(box: CellBox): CellBox[] {
-  const side = (x: number, y: number, width: number, height: number): CellBox => ({ ...box, x, y, width, height })
+/** The four one-cell sides of a group box, and its title's cells. */
+function groupFrame(box: CellBox): Rectangle[] {
   return [
-    side(box.x, box.y, box.width, Math.max(1, box.labelLines.length)),
-    side(box.x, bottom(box), box.width, 1),
-    side(box.x, box.y, 1, box.height),
-    side(right(box), box.y, 1, box.height),
+    rectangleFromSize(box.x, box.y, box.width, 1),
+    ...containerTitleCells('group', box, box.labelLines).map(cell => rectangleFromSize(cell.x, cell.y, visualWidth(cell.line), 1)),
+    rectangleFromSize(box.x, bottom(box), box.width, 1),
+    rectangleFromSize(box.x, box.y, 1, box.height),
+    rectangleFromSize(right(box), box.y, 1, box.height),
   ]
 }
 
 function right(box: CellBox): number { return box.x + box.width - 1 }
 function bottom(box: CellBox): number { return box.y + box.height - 1 }
 
-function boxesOverlap(a: CellBox, b: CellBox): boolean {
-  return a.x <= right(b) && b.x <= right(a) && a.y <= bottom(b) && b.y <= bottom(a)
+function cellRectangle(box: CellBox): Rectangle { return rectangleFromSize(box.x, box.y, box.width, box.height) }
+
+/** Cell ranges share at least one cell: the last cell is `x + width - 1`. */
+function boxesOverlap(a: Rectangle, b: Rectangle): boolean {
+  return a.x <= b.x + b.width - 1 && b.x <= a.x + a.width - 1 && a.y <= b.y + b.height - 1 && b.y <= a.y + a.height - 1
 }
 

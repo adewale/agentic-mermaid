@@ -49,11 +49,9 @@ family docs, and `TODO.md`.
     produce a deterministic, fully qualified diagnostic. Unknown, invalid, and
     no-op values need the same policy across wrappers and explicit options.
 11. **Generate derived views at their delivery boundary.** Keep authored input
-    once; generate discovery, documentation and build artifacts from it. Use
-    behavioral checks for the output contract rather than a committed copy and
-    its freshness test. Hash bytes fetched or shipped when integrity requires
-    it; do not add hashes of our own inputs or receipt-maintenance gates.
-12. **Advertise capabilities independently.** A native family shares meaning
+    once and generate everything derived from it. The current rule, including
+    when to hash bytes, is [`CLAUDE.md`](../../CLAUDE.md) "Generated artifacts".
+12. **Advertise capabilities independently.** A built-in family shares meaning
     across its implemented outputs and editing surfaces. A read-only renderer
     may support SVG without native mutation, layout, terminal geometry or paint
     certification. Make those limits explicit rather than requiring every new
@@ -257,7 +255,7 @@ family docs, and `TODO.md`.
   index rather than proof of the behavior it cites.
 - **A combinatorial estimate must respect its mathematical lower bound.** The planned 350–600-row Style portfolio could never satisfy the declared Look × Palette × three-background obligation: that triple alone requires 900 rows. Keep the obligation and report the miss; never tune a covering-array budget by silently dropping the tuple that made it valuable.
 - **Complexity is a vector and a registration obligation, not one score.** Entity count cannot stand in for nesting, reciprocal/parallel routes, cycles, Unicode classes, authored text volume, configuration, or family-risk syntax. Every family now supplies minimal, representative, dense, text-stress, risk, and real-corpus-outlier sources; adding a family without those witnesses fails closure rather than reducing its test depth invisibly.
-- **Contact sheets are Cynefin probes, not visual proof.** A diversity-selected overview lets a reviewer sense repeated patterns and surprising outliers in a complex aesthetic space, while native-size cells answer readability questions. Bind the selection, source, dimensions, and HTML bytes in a manifest; keep model sanity separate from independent human approval, and leave optional review evidence pending rather than inventing reviewer identity or minutes.
+- **Contact sheets are Cynefin probes, not visual proof.** A diversity-selected overview lets a reviewer sense repeated patterns and surprising outliers in a complex aesthetic space, while actual-size cells answer readability questions. Bind the selection, source, dimensions, and HTML bytes in a manifest; keep model sanity separate from independent human approval, and leave optional review evidence pending rather than inventing reviewer identity or minutes.
 - **Receipt dependencies should follow the build graph, not the repository tree.** Hashing every `src/**/*.ts` file invalidated four visual receipts after unrelated test-only edits while every output byte stayed unchanged; merge-ref CI then found three more broad visual authorities after a script-only package change. A fail-closed transitive local-import graph reduced the seven input sets by 59.9–98.5%, still invalidates true renderer dependencies, and turns receipt churn into causal evidence instead of source-tree noise. *Superseded by #357, which removed input-hash receipts: generate derived views at delivery, and retain committed runtime modules or deliberately reviewed behavior goldens only. Do not replace input-hash receipts with blanket snapshot-freshness tests.*
 - **Run generators after the final source/test edit and final rebase.**
   Dependency-complete receipts correctly became stale after late test changes and
@@ -366,12 +364,7 @@ family docs, and `TODO.md`.
 
 ## How to apply these lessons
 
-- Start with the smallest failing characterization or invariant test.
-- Make one behavior-preserving change at a time; keep one writer per worktree.
-- Run the focused test red→green, then adjacent suites, typecheck, full
-  unit/E2E gates, and quality trackers appropriate to the touched surface.
-  Regenerate imported runtime modules when their inputs change.
-- For visual changes, provide captioned generated evidence and state honestly
-  when the baseline hard-failed rather than fabricating a “before” render.
-- Before a pull request, use the repository’s `good-pr` skill and report residual
-  risks, environment-dependent checks, and accepted divergences explicitly.
+The working rules (change shape, test discipline, local versus CI verification,
+visual evidence and the `good-pr` checklist) are maintained once, in
+[`CLAUDE.md`](../../CLAUDE.md) under "How we work". These lessons explain why
+those rules exist; they do not restate them.

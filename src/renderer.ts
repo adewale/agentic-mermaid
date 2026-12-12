@@ -3,7 +3,7 @@ import { prepareDisplayText, resolveLabelContent } from './shared/display-text.t
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
-import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, RenderContext, RenderOptions } from './types.ts'
+import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { compositeCssColor, toHex } from './shared/color-math.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
@@ -22,15 +22,18 @@ import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
+import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
-import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRect, pillRect } from './shared/edge-label-geometry.ts'
+import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
+import { drawnStateNoteConnector } from './state-note-connector.ts'
+import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
 
 // ============================================================================
 // SVG renderer — converts a PositionedGraph into an SVG string.
 //
-// One typed lowering draws native crisp fragments or the Scene tree consumed
+// One typed lowering draws direct crisp fragments or the Scene tree consumed
 // by styled backends, verification and inspection. Both use the same primitive
 // fields and writers without re-parsing SVG.
 //
@@ -165,7 +168,9 @@ export function lowerGraphDrawing<T>(
 
   // 5. State-diagram notes (placed by the layout pass on their declared side)
   for (const note of graph.notes ?? []) {
-    parts.push(renderStateNote(marks, note, font, style))
+    const anchor = graph.nodes.some(node => node.id === note.target) ? 'node' : 'group'
+    const connector = drawnStateNoteConnector(graph, note)
+    parts.push(renderStateNote(marks, note, font, style, connector ? { points: connector, role: anchor } : undefined))
   }
 
   parts.push(marks.documentClose())
@@ -345,7 +350,6 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
 
 interface Corners { readonly tl: boolean; readonly tr: boolean; readonly br: boolean; readonly bl: boolean }
 interface PoolLanePaint { readonly tinted: boolean; readonly corners: Corners }
-type Box = { x: number; y: number; width: number; height: number }
 const NO_CORNERS: Corners = { tl: false, tr: false, br: false, bl: false }
 const hasCorner = (c: Corners) => c.tl || c.tr || c.br || c.bl
 
@@ -365,7 +369,7 @@ function bandCorners(group: PositionedGroup, c: Corners): Corners {
 }
 
 /** The look's group radius, no larger than the lane or its band allows. */
-function clampedPoolRadius(group: PositionedGroup, band: Box, radius: number): number {
+function clampedPoolRadius(group: PositionedGroup, band: Rectangle, radius: number): number {
   const bandDepth = group.sideHeader ? band.width : band.height
   return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
 }
@@ -386,7 +390,7 @@ function cornerRoundedRectPath(x: number, y: number, width: number, height: numb
 /** A pool lane's outline: its leading edge and sides, its far edge only where
  *  no later lane draws it as their shared divider, and its title band's inner
  *  edge. The pool's outer corners it holds are rounded by `r`. */
-function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corners): string {
+function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: Corners): string {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
   const open = group.poolLane?.openSide
   const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
@@ -398,7 +402,7 @@ function poolLaneOutline(group: PositionedGroup, band: Box, r: number, c: Corner
     ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
     : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
   const side = group.sideHeader?.side
-  const inner = side === 'left' ? `M${band.x + band.width},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
+  const inner = side === 'left' ? `M${band.right},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
   return `${frame} ${inner}`
 }
 
@@ -436,7 +440,7 @@ function regionSeparators(group: PositionedGroup, headerHeight: number): RegionS
 // on the declared side of its state by placeStateNotes.
 // ============================================================================
 
-function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote, font: string, style: ResolvedRenderStyle): T {
+function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote, font: string, style: ResolvedRenderStyle, connector?: { points: Point[]; role: 'node' | 'group' }): T {
   void font
   const { x, y, width: w, height: h } = note
   const rawFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
@@ -452,6 +456,20 @@ function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote,
     open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`,
     close: '</g>',
     children: [
+      // The dashed connector joins the note to its own state, the meaning
+      // the terminal's dashed leader carries.
+      ...(connector ? [{
+        indent: 2,
+        node: marks.connector({
+          id: `${sceneId}:connector`,
+          role: 'edge',
+          geometry: { kind: 'polyline', points: connector.points },
+          lineStyle: 'dashed',
+          paint: { stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox), strokeDasharray: '4 3' },
+          endpoints: { from: note.target, to: sceneId, start: { owner: { id: note.target, role: connector.role } }, end: { owner: { id: sceneId, role: 'note' } } },
+          attributes: { className: 'state-note-connector' },
+        }),
+      }] : []),
       {
         indent: 2,
         node: marks.shape({
@@ -624,12 +642,12 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
   const mid = edge.labelPosition ?? calculatePathMidpoint(edge.points)
   const block = edge.labelBlock ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
   const label = block.text
-  const inner = pillRect(mid.x, mid.y, block)
-  const outer = labelHaloRect(inner, labelHaloExtension(edge, style.lineWidth))
+  const inner = pillRectangle(mid.x, mid.y, block)
+  const outer = labelHaloRectangle(inner, labelHaloExtension(edge, style.lineWidth))
   const halo = marks.shape({
     id: `${sceneId}:halo`,
     role: 'chrome',
-    geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.w, height: outer.h, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS },
+    geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS },
     paint: { fill: 'var(--bg)', stroke: 'none' },
     attributes: { className: 'edge-label-halo' },
   })
@@ -639,7 +657,7 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
   const pill = marks.shape({
     id: `${sceneId}:pill`,
     role: 'chrome',
-    geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.w, height: inner.h, rx: 2, ry: 2 },
+    geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 },
     paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' },
   })
   const labelTextColor = style.edgeTextColor ?? 'var(--_text-sec)'
@@ -774,7 +792,7 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
 }
 
 function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
-  const { x, y, width, height, shape, inlineStyle } = node
+  const { inlineStyle } = node
 
   // Resolve fill and stroke — inline styles (from mermaid `style` directives)
   // override the CSS variable defaults. When no inline style is present, the
@@ -790,6 +808,7 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
     geometry: piece.geometry,
     paint: piece.paint,
     ...(piece.childPaints ? { childPaints: piece.childPaints } : {}),
+    ...(piece.solid ? { solidFill: true } : {}),
   })
 }
 
@@ -799,10 +818,10 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
 
 /** The ink for a node's label and media: the author's color, black or white
  * on the author's fill, the Style's text color, or else the theme tone inked
- * for the node fill it sits on (a shape that paints no fill leaves its label
- * on the page). */
+ * for the node fill it sits on (a shape that paints no fill, or a symbol whose
+ * label sits beside it, leaves its label on the page). */
 function nodeTextInk(node: PositionedNode, style: ResolvedRenderStyle, colors: DiagramColors): string {
-  const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node)
+  const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node) || labelOutsideShape(node)
     ? 'var(--_text)'
     : toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors))
   return resolveInlineNodeTextColor(node.inlineStyle, onNode)
@@ -817,8 +836,9 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
 
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text
-  const cx = node.x + node.width / 2
-  const cy = (node.image || node.icon) && node.imageFrame ? flowchartImagePlacement(node, node.imageFrame, block).labelCenterY : node.y + node.height / 2
+  const { x: cx, y: cy } = (node.image || node.icon) && node.imageFrame
+    ? { x: node.x + node.width / 2, y: flowchartImagePlacement(node, node.imageFrame, block).labelCenterY }
+    : shapeLabelCenter(node, block)
 
   return marks.text({
     id: `node-label:${node.id}`,

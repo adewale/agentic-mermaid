@@ -331,7 +331,7 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
   return { types, texts, starts }
 }
 
-/** Universal directives inside a native quoted token belong to that token. */
+/** Universal directives inside a quoted grammar token belong to that token. */
 export function requirementStatementEnds(lines: readonly string[]): readonly number[] {
   const ends = lines.map((_, index) => index)
   if (!lines.length) return ends

@@ -5,13 +5,13 @@ import { semanticChildId, semanticNamespacedId, semanticRelationIds } from '../s
 import { generatedIds } from '../shared/generated-identity.ts'
 import type { Geometry } from '../scene/ir.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
-import { ensureContrast, isHexColor, mixHex } from '../shared/color-math.ts'
+import { compositeCssColor, ensureContrast, isHexColor, mixHex, toHex } from '../shared/color-math.ts'
 import { safeCssPaint } from '../shared/css-color.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
-import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
+import { buildShadowDefs, buildStyleBlock, opaqueFillValue, resolvedColorValue, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { GITGRAPH_COMMIT_LABEL_PADDING_X, gitCommitLabelPlacement, gitGraphText, gitTagOffset } from './layout.ts'
+import { gitBranchBadge, gitCommitLabelTab, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -88,12 +88,8 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
     for (const branch of diagram.branches) {
       const branchId = branchIds.get(branch.name)!
       const branchPaint = paints.branches.get(branch.name)!
-      const labelX = r(diagram.direction === 'LR' ? branch.x1 - 10 : branch.x1)
-      const labelY = r(diagram.direction === 'LR' ? branch.y1 : branch.y1 - 16)
       const block = branch.labelBlock ?? gitGraphText(branch.name, 12, 600)
-      const extraHeight = block.height - block.lineHeight
-      const labelWidth = r(block.width + 10)
-      const labelBackgroundX = r(diagram.direction === 'LR' ? labelX - labelWidth : labelX - labelWidth / 2)
+      const badge = gitBranchBadge(branch, diagram.direction)
       parts.push(
         marks.group({
           id: branchId,
@@ -106,7 +102,7 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
               node: marks.shape({
                 id: semanticChildId(branchId, 'label-bg'),
                 role: 'chrome',
-                geometry: { kind: 'rect', x: labelBackgroundX, y: r(labelY - block.fontSize - 1 - extraHeight / 2), width: labelWidth, height: r(block.fontSize + 6 + extraHeight), rx: 4, ry: 4 },
+                geometry: { kind: 'rect', x: r(badge.box.x), y: r(badge.box.y), width: r(badge.box.width), height: r(badge.box.height), rx: 4, ry: 4 },
                 paint: { fill: branchPaint.labelBackground, stroke: branchPaint.line, strokeWidth: '1' },
                 attributes: { className: 'git-branch-label-background' },
               }),
@@ -129,10 +125,10 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
                 role: 'label',
                 text: block.text,
                 block,
-                x: labelX,
-                y: labelY - block.fontSize * 0.35,
+                x: r(badge.textX),
+                y: r(badge.baseline) - block.fontSize * 0.35,
                 fontSize: block.fontSize,
-                anchor: diagram.direction === 'LR' ? 'end' : 'middle',
+                anchor: badge.anchor,
                 paint: { fill: branchPaint.label },
                 channels: { category: branch.name },
                 attributes: { className: 'git-branch-label', data: { branch: branch.name } },
@@ -186,21 +182,19 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
   if (diagram.showCommitLabel) {
     const block = commit.labelBlock ?? gitGraphText(gitGraphCommitLabel(commit), paints.commitLabelFontSize, 500)
     const label = block.text
-    const extraHeight = block.height - block.lineHeight
     const place = gitCommitLabelPlacement(block, diagram.direction, diagram.rotateCommitLabel, commit.labelSide)
     const labelX = commit.x + place.dx
     const labelY = commit.y + place.dy
     const anchor = place.anchor
     const rotation = place.angle ? { kind: 'rotate' as const, angle: place.angle, cx: r(labelX), cy: r(labelY) } : undefined
     if (paints.commitLabelBackground) {
-      const width = r(Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2))
-      const backgroundX = r(anchor === 'middle' ? labelX - width / 2 : anchor === 'end' ? labelX + GITGRAPH_COMMIT_LABEL_PADDING_X - width : labelX - GITGRAPH_COMMIT_LABEL_PADDING_X)
+      const tab = gitCommitLabelTab(block, labelX, labelY, anchor)
       children.push({
         node: marks.shape({
           id: semanticChildId(commit.id, 'label-bg'),
           role: 'chrome',
-          geometry: { kind: 'rect', x: backgroundX, y: r(labelY - block.fontSize - extraHeight / 2), width, height: r(block.fontSize + 6 + extraHeight), rx: 3, ry: 3 },
-          paint: { fill: paints.commitLabelBackground, fillOpacity: '0.94', stroke: branchPaint.line, strokeWidth: '0.75' },
+          geometry: { kind: 'rect', x: r(tab.x), y: r(tab.y), width: r(tab.width), height: r(tab.height), rx: 3, ry: 3 },
+          paint: { fill: paints.commitLabelBackground, stroke: branchPaint.line, strokeWidth: '0.75' },
           transform: rotation,
           attributes: { className: 'git-commit-label-background' },
         }),
@@ -212,21 +206,18 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
   const tagBlocks = commit.tagBlocks ?? commit.tags.map(tag => gitGraphText(tag, 10, 600))
   commit.tags.forEach((tag, index) => {
     const block = tagBlocks[index]!
-    const extraHeight = block.height - block.lineHeight
-    const x = commit.x + 14
-    const y = commit.y + gitTagOffset(tagBlocks, index)
-    const width = r(block.width + 10)
+    const badge = gitTagBadge(tagBlocks, index, commit.x, commit.y)
     children.push({
       node: marks.shape({
         id: semanticChildId(commit.id, 'tag-bg', index),
         role: 'chrome',
-        geometry: { kind: 'rect', x: r(x - 4), y: r(y - block.fontSize - 1 - extraHeight / 2), width, height: r(block.fontSize + 5 + extraHeight), rx: 4, ry: 4 },
+        geometry: { kind: 'rect', x: r(badge.box.x), y: r(badge.box.y), width: r(badge.box.width), height: r(badge.box.height), rx: 4, ry: 4 },
         paint: { fill: branchPaint.labelBackground, stroke: branchPaint.line, strokeWidth: '0.75' },
         attributes: { className: 'git-tag-background' },
       }),
       indent: 2,
     })
-    children.push({ node: marks.text({ id: semanticChildId(commit.id, 'tag', index), role: 'label', text: block.text, block, x, y: y - block.fontSize * 0.35, fontSize: block.fontSize, anchor: 'start', paint: { fill: branchPaint.label }, attributes: { className: 'git-tag' } }), indent: 2 })
+    children.push({ node: marks.text({ id: semanticChildId(commit.id, 'tag', index), role: 'label', text: block.text, block, x: badge.textX, y: badge.baseline - block.fontSize * 0.35, fontSize: block.fontSize, anchor: badge.anchor, paint: { fill: branchPaint.label }, attributes: { className: 'git-tag' } }), indent: 2 })
   })
   return marks.group({
     id: commit.id,
@@ -295,9 +286,20 @@ function gitGraphPaints(diagram: PositionedGitGraphDiagram, raw: unknown, colors
   return {
     branches,
     commitLabelColor: safeCssPaint(vars.commitLabelColor) ?? 'var(--_text-sec)',
-    commitLabelBackground: safeCssPaint(vars.commitLabelBackground) ?? (isHexColor(bg) ? bg : 'var(--bg)'),
+    commitLabelBackground: labelCover(safeCssPaint(vars.commitLabelBackground) ?? (isHexColor(bg) ? bg : 'var(--bg)'), colors),
     commitLabelFontSize,
   }
+}
+
+/** A commit label's tab is the cover that keeps rails and connectors
+ * painted earlier out from under its text, so it paints opaquely: a
+ * translucent authored background is flattened over the diagram background
+ * it would show. A paint that cannot be resolved stays as authored. */
+function labelCover(value: string, colors: DiagramColors): string {
+  if (opaqueFillValue(value, colors)) return value
+  const background = resolvedColorValue(colors.bg, colors) ?? colors.bg
+  const flat = compositeCssColor(resolvedColorValue(value, colors) ?? value, background)
+  return flat ? toHex(...flat) : value
 }
 
 function r(value: number): number {

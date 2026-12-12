@@ -28,7 +28,7 @@ const graphFamily = ['flowchart', 'state', 'class', 'er', 'requirement', 'archit
 const options: RenderOptions = {
   security: 'strict', embedFontImport: false,
   ...(input.features.includes('fonts') ? { fontMetrics: 'bundled-inter' } : {}),
-  ...(graphFamily ? { graphLayout: { backend: input.backend, fallback: 'none',
+  ...(graphFamily ? { graphLayout: {
     ...(input.features.includes('elk-order') ? { quality: 'balanced' } : {}),
     ...(input.features.includes('wrap') && input.item.family === 'flowchart' ? { viewport: { width: 800, height: 600 } } : {}),
   } } : {}),

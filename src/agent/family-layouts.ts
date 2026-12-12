@@ -1,3 +1,4 @@
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { positionedPaintCertification } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
@@ -42,7 +43,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
+import { positionResolvedFamilyForProjection, retainedFamilyProjection } from '../positioning.ts'
 import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
@@ -114,10 +115,10 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
     throw new Error(`Resolved request planned family ${descriptor.id}, not ${d.kind}`)
   }
   if (!descriptor.layout || !descriptor.projectPositioned) return null
-  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires native Scene evidence'))
-  let result: ReturnType<typeof positionResolvedFamily>
+  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
+  let result: FamilyLayoutResult
   try {
-    result = positionResolvedFamily(d.kind, request, request.source, options)
+    result = positionResolvedFamilyForProjection(d.kind, request, options)
   } catch (error) {
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
@@ -142,7 +143,7 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
 export function assertFamilyLayoutProjection(request: ResolvedRenderRequest): void {
   const descriptor = resolvedRenderExecutionPlanOf(request).family
   if (!descriptor.layout || !descriptor.projectPositioned) throw new Error(`No public layout projection registered for Mermaid family "${descriptor.id}"`)
-  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires native Scene evidence'))
+  if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
 }
 
 /** Project the exact render result without another request or layout. Borrowed
@@ -348,7 +349,7 @@ export function layoutGeometryWarnings(layout: RenderedLayout, opts: { edgeAncho
       for (const memberId of g.members) {
         const n = nodeById.get(memberId)
         if (!n) continue
-        const inside = frameContains(g, n, RENDERED_ROUNDING, opts.groupContainment === 'center' ? 'center' : 'both')
+        const inside = frameContains(rectangleFromSize(g.x, g.y, g.w, g.h), rectangleFromSize(n.x, n.y, n.w, n.h), RENDERED_ROUNDING, opts.groupContainment === 'center' ? 'center' : 'both')
         if (!inside) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
       }
     }
@@ -385,7 +386,7 @@ export function ganttGeometryWarnings(layout: RenderedLayout): LayoutWarning[] {
     for (const memberId of g.members) {
       const n = nodeById.get(memberId)
       if (!n) continue
-      if (!frameContains(g, n, RENDERED_ROUNDING)) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
+      if (!frameContains(rectangleFromSize(g.x, g.y, g.w, g.h), rectangleFromSize(n.x, n.y, n.w, n.h), RENDERED_ROUNDING)) warnings.push({ code: 'GROUP_BREACH', group: g.id, member: memberId })
     }
   }
   return warnings

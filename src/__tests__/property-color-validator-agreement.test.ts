@@ -403,7 +403,7 @@ describe('typed style ops and direct source agree on independently classified co
       expect(direct.ok, `${op}: direct source with ${property}:${color}`).toBe(expected)
       const built = buildMermaid(family as never, ops as never)
       // Flowchart styleComponent has no parenthesis token: CSS-valid
-      // functions remain native-readable, but cannot be written losslessly.
+      // functions remain readable by our parser, but cannot be written losslessly.
       // Class/State accept these tokens; ER has its own constructive escaping.
       const writable = expected && !(family === 'flowchart' && color.includes('('))
       expect(built.ok, `${op}: typed op must preserve CSS meaning within its owning Mermaid grammar`).toBe(writable)

@@ -1,8 +1,9 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
-import { diamondFacetPorts, labelRect, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
+import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, rectsOverlap } from '../geometry.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
+import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
 export function positionedEdgeForwardish(edge: PositionedEdge, nodeMap: Map<string, PositionedNode>, direction: Direction): boolean {
   if (edge.source === edge.target) return false
@@ -72,20 +73,18 @@ export function rectInsideGroup(rect: { x: number; y: number; width: number; hei
     rect.y + rect.height <= group.y + group.height + 0.5
 }
 
-type Rect = { x: number; y: number; width: number; height: number }
-
 /** A post-ELK node move keeps its node inside every group frame that held it.
  * ELK places each authored member inside its group; a cosmetic snap, resize or
  * symmetric placement that would carry a member across a frame it does not
  * also refit must be declined, or the result cannot certify. */
-export function moveKeepsGroupContainment(before: Rect, after: Rect, groups: PositionedGroup[]): boolean {
+export function moveKeepsGroupContainment(before: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, after: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, groups: PositionedGroup[]): boolean {
   // The frame tolerance identifies which frames held the node; the move
   // itself may not push it any further past their edges than ELK placed it.
   return flattenPositionedGroups(groups).every(group => !rectInsideGroup(before, group) || frameExcess(after, group) <= Math.max(frameExcess(before, group), 1e-6))
 }
 
 /** How far a rectangle reaches past a group frame's nearest edge. */
-export function frameExcess(rect: Rect, group: PositionedGroup): number {
+export function frameExcess(rect: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: PositionedGroup): number {
   return Math.max(0, group.x - rect.x, group.y - rect.y, rect.x + rect.width - group.x - group.width, rect.y + rect.height - group.y - group.height)
 }
 
@@ -115,13 +114,24 @@ export function expandGroupsForMainShift(
   }
 }
 
+// Facet ports lie on the outline only of a diamond whose corners are its box's
+// side midpoints: a symbol drawn on a diamond's box (the hourglass) and a
+// flat-sided polygon (a notched card) have no facet there.
+export function isCardinalDiamond(node: PositionedNode): boolean {
+  const boundary = shapeRoutingProfile(node).boundary
+  if (boundary.kind !== 'polygon' || boundary.points.length !== 4) return false
+  const cx = node.x + node.width / 2, cy = node.y + node.height / 2
+  const corners = [{ x: cx, y: node.y }, { x: node.x + node.width, y: cy }, { x: cx, y: node.y + node.height }, { x: node.x, y: cy }]
+  return corners.every(corner => boundary.points.some(point => Math.hypot(point.x - corner.x, point.y - corner.y) <= 1e-6))
+}
+
 export function connectionPort(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
-  if (node.shape === 'diamond' && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
+  if (isCardinalDiamond(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
   return shapePorts(node)[side as 'N' | 'E' | 'S' | 'W']
 }
 
 export function sourceEmissionPort(source: PositionedNode, direction: Direction, index: number, count: number): Point {
-  if (source.shape === 'diamond') {
+  if (isCardinalDiamond(source)) {
     const portSets: Partial<Record<Direction, Array<'N' | 'E' | 'S' | 'W' | DiamondFacet>>> = count === 2
       ? { LR: ['NE', 'SE'], RL: ['NW', 'SW'], BT: ['NW', 'NE'], TD: ['SW', 'SE'], TB: ['SW', 'SE'] }
       : count === 3
@@ -132,8 +142,11 @@ export function sourceEmissionPort(source: PositionedNode, direction: Direction,
   }
   const f = layoutFlow(direction)
   const t = (index + 1) / (count + 1)
-  if (f.isHorizontal) return { x: f.sourceSide === 'E' ? source.x + source.width : source.x, y: source.y + source.height * t }
-  return { x: source.x + source.width * t, y: f.sourceSide === 'S' ? source.y + source.height : source.y }
+  // Spread across the box, then seated on the outline the shape paints there;
+  // a symbol narrower than its box emits from its own port where it ends.
+  const profile = shapeRoutingProfile(source)
+  const cross = f.isHorizontal ? source.y + source.height * t : source.x + source.width * t
+  return pointOnRoutingBoundary(profile.boundary, f.sourceSide, cross) ?? { ...profile.sides[f.sourceSide].preferred }
 }
 
 export function targetFlowPort(target: PositionedNode, direction: Direction): Point {
@@ -235,11 +248,11 @@ export function crossShiftSafe(
   for (let i = 0; i < moved.length; i++) {
     const a = shifted.get(moved[i]!.id)!
     for (let j = i + 1; j < moved.length; j++) {
-      if (rectsOverlap(a, shifted.get(moved[j]!.id)!, 8)) return false
+      if (boxesWithinGap(a, shifted.get(moved[j]!.id)!, 8)) return false
     }
     for (const other of nodes) {
       if (movedIds.has(other.id)) continue
-      if (rectsOverlap(a, other, 8)) return false
+      if (boxesWithinGap(a, other, 8)) return false
     }
   }
   for (const node of moved) {
@@ -251,8 +264,8 @@ export function crossShiftSafe(
         if (Math.max(a.x, b.x) > box.x + 0.5 && Math.min(a.x, b.x) < box.x + box.width - 0.5 &&
           Math.max(a.y, b.y) > box.y + 0.5 && Math.min(a.y, b.y) < box.y + box.height - 0.5) return false
       }
-      const rect = labelRect(edge, style)
-      if (rect && rectsOverlap(box, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, 8)) return false
+      const rect = labelRectangle(edge, style)
+      if (rect && boxesWithinGap(box, rect, 8)) return false
     }
   }
   return true

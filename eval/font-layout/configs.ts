@@ -9,9 +9,9 @@ export const variants = [
 
 /** Current requests only. Frozen report labels are not rewritten or admitted here. */
 export function assertCurrentConfiguration(backend: unknown, features: readonly string[]): void {
-  if (backend !== 'elk') throw new RangeError('Current font-layout captures support only elk; Native (agentic) has been retired')
+  if (backend !== 'elk') throw new RangeError('Current font-layout captures support only elk; the Agentic backend has been retired')
   for (const feature of features) {
-    if (feature === 'ports') throw new RangeError('The Native ports feature has been retired')
+    if (feature === 'ports') throw new RangeError('The Agentic backend ports feature has been retired')
     if (!['fonts', 'elk-order', 'wrap'].includes(feature)) throw new RangeError(`Unknown font-layout feature: ${feature}`)
   }
 }

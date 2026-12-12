@@ -30,7 +30,7 @@ import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex } from '
 import { unknownOpMessage } from './mutation-ops.ts'
 import { appendOpaqueSegment } from './opaque-segments.ts'
 import type { GanttBody, GanttBodySection, GanttBodyTask, GanttBodyTaskTag, GanttMutationOp, GanttStatement, LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
-import { err, ok } from './types.ts'
+import { DEFAULT_LABEL_CHAR_CAP, err, ok } from './types.ts'
 
 const TASK_ID_RE = /^[\w-]+$/
 // ---- Parser -----------------------------------------------------------------
@@ -738,7 +738,7 @@ const AFTER_OR_UNTIL_RE = /^(?:after|until)\s+(.+)$/
  */
 export function verifyGantt(body: GanttBody, opts: VerifyOptions): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const cap = opts.labelCharCap ?? 40
+  const cap = opts.labelCharCap ?? DEFAULT_LABEL_CHAR_CAP
 
   const tasks = body.sections.flatMap(s => s.tasks)
   const opaqueLines = (body.statements ?? [])

@@ -61,7 +61,7 @@ describe('XYChart shared grammar authority', () => {
     expectClosed(source)
   })
 
-  test('an unknown nonblank statement fails native rendering instead of losing authored data', async () => {
+  test('an unknown nonblank statement fails rendering instead of losing authored data', async () => {
     const validSource = 'xychart-beta\n  bar [1, 2]\n'
     const source = `${validSource}  frob official-data-lost\n`
     mermaid.initialize({ startOnLoad: false })

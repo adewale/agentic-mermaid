@@ -31,19 +31,7 @@ const runSourceChild = useTestChildren(30_000)
  * intentionally forces Scene assertions in this parent; changing its env now
  * cannot undo assertion modules that have already been imported. */
 async function sourcePreviews(examples: readonly { source: string; options: RenderOptions }[]): Promise<Pick<PreviewArtifact, 'svg' | 'receipt' | 'verification'>[]> {
-  const child = await runSourceChild(process.execPath, ['--eval', `
-    const { serialize } = await import('node:v8')
-    await import('./src/index.ts')
-    const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
-    const examples = JSON.parse(await Bun.stdin.text())
-    const results = examples.map(({ source, options }) => {
-      const result = renderAndVerifyMermaid(source, { ...options, security: 'strict', embedFontImport: false })
-      return { svg: result.svg, receipt: result.receipt, verification: {
-        ok: result.verification.ok, warnings: result.verification.warnings, checks: result.verification.checks,
-      } }
-    })
-    process.stdout.write(serialize(results).toString('base64'))
-  `], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(examples) })
+  const child = await runSourceChild(process.execPath, [join(ROOT, 'src', '__tests__', 'children', 'browser', 'source-previews.ts')], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, input: JSON.stringify(examples) })
   expect(child.status, child.stderr).toBe(0)
   expect(child.signal).toBeNull()
   // Preserve optional undefined fields as well as every receipt value. JSON
@@ -435,16 +423,14 @@ it('standalone editor renders and verifies with one persistent Blob worker', asy
       const source = 'flowchart LR\nStandalone --> Verified'
       const artifact = await api.renderMermaidSVGWithReceipt(source)
       const selections = []
-      for (const backend of ['elk']) {
-        const result = await api.renderMermaidSVGWithReceipt(source, { graphLayout: { backend } })
-        selections.push({ selected: result.receipt.layoutDecisions?.[0]?.selected, verified: result.verification.ok })
-      }
+      const result = await api.renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+      selections.push({ selected: result.receipt.layoutDecisions?.[0]?.selected, verified: result.verification.ok })
       const compound = 'flowchart TB\nsubgraph One\n A --> B\nend\nsubgraph Two\n C --> D\nend\nOne --> C'
-      const promoted = await api.renderMermaidSVGWithReceipt(compound, { graphLayout: { backend: 'elk' } })
+      const promoted = await api.renderMermaidSVGWithReceipt(compound, { graphLayout: {} })
       // The former Native rank-limit witness remains a real ELK render.
       const longLinkSource = ['flowchart LR', 'subgraph One', ' A[Leaf]', ' B[Tail]', ' A ' + '-'.repeat(2049) + '> B', 'end'].join('\n')
       const longLink = await api.renderMermaidSVGWithReceipt(longLinkSource, {
-        graphLayout: { backend: 'elk', fallback: 'none' },
+        graphLayout: {},
       })
       return { checks: artifact.verification.checks, selections, promoted: promoted.receipt.layoutDecisions?.[0], longLink: longLink.receipt.layoutDecisions?.[0] }
     })
@@ -507,8 +493,8 @@ it('standalone editor renders and verifies with one persistent Blob worker', asy
       const api = (window as any).__mermaid
       const source = 'flowchart LR\nRecovered --> Verified'
       const [ascii, unicode] = await Promise.all([
-        api.renderMermaidASCIIWithReceipt(source, { colorMode: 'none', graphLayout: { backend: 'elk' } }),
-        api.renderMermaidUnicodeWithReceipt(source, { colorMode: 'none', graphLayout: { backend: 'elk' } }),
+        api.renderMermaidASCIIWithReceipt(source, { colorMode: 'none', graphLayout: {} }),
+        api.renderMermaidUnicodeWithReceipt(source, { colorMode: 'none', graphLayout: {} }),
       ])
       return {
         ascii: ascii.text,

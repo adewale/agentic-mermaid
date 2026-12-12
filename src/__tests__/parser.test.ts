@@ -26,13 +26,7 @@ const runChild = useTestChildren(20_000)
 
 describe('parseMermaid – graph header', () => {
   it('parses graph families in a fresh process without registry side effects', async () => {
-    const script = `
-      const { parseMermaid } = await import('./src/parser.ts')
-      const flowchart = parseMermaid('flowchart LR\\n  A --> B')
-      const state = parseMermaid('stateDiagram-v2\\n  [*] --> Ready')
-      if (flowchart.direction !== 'LR' || state.direction !== 'TD') process.exit(1)
-    `
-    const result = await runChild('bun', ['-e', script], { cwd: join(import.meta.dir, '..', '..') })
+    const result = await runChild('bun', [join(import.meta.dir, 'children', 'parser', 'graph-families-without-registry.ts')], { cwd: join(import.meta.dir, '..', '..') })
     expect(result.status, result.stderr || result.stdout).toBe(0)
   })
 

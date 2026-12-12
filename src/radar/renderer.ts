@@ -118,7 +118,7 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   const shadowDefs = buildShadowDefs(colors)
   if (shadowDefs) preludeSegments.push(`<defs>${shadowDefs}</defs>`)
   parts.push(marks.documentOpen(
-    { id: 'prelude', width: chart.width, height: chart.height, colors, transparent, font, hasMonoFont: false },
+    { id: 'prelude', width: chart.width, height: chart.height, colors, transparent, font, hasMonoFont: false, ...(chart.visual.useMaxWidth ? { maxWidth: chart.width } : {}) },
     preludeSegments.join('\n'),
   ))
 
@@ -375,7 +375,7 @@ function openRadarSvgTag(
   descId: string,
 ): string {
   const overrides = chart.visual.useMaxWidth
-    ? { width: '100%', height: '100%', style: `max-width:${chart.width}px` }
+    ? { width: '100%', height: '100%', maxWidth: chart.width }
     : {}
   return svgOpenTag(chart.width, chart.height, colors, transparent, {
     ...overrides,

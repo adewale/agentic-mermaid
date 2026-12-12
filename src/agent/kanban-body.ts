@@ -7,7 +7,7 @@ import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { quoteMetadataString } from '../shared/metadata-yaml.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { isPlainRecord } from '../shared/plain-data.ts'
-import { appendNativeAccessibilityLines, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import type { LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
@@ -25,8 +25,8 @@ export function renderKanban(body: KanbanBody): string {
   const lines = ['kanban']
   // Mermaid's Kanban grammar has no accessibility statements: it reads
   // `accTitle: …` as a column and rejects braces there. The title and
-  // description travel in owned native comments, which Mermaid ignores.
-  appendNativeAccessibilityLines(lines, body)
+  // description travel in owned grammar comments, which Mermaid ignores.
+  appendGrammarAccessibilityLines(lines, body)
   const emit = (item: KanbanItem, indent: string): void => {
     // Mermaid's case-insensitive keyword token also matches kanban-… and
     // kanban followed by a non-ASCII letter. Its implicit-ID form retains
@@ -205,7 +205,7 @@ export function mutateKanban(body: KanbanBody, op: KanbanMutationOp): Result<Kan
   return ok(next)
 }
 /** Accessibility statements are read as metadata; pinned Mermaid reads such
- * a line as a column, or rejects it. Owned native comments are not reported. */
+ * a line as a column, or rejects it. Owned grammar comments are not reported. */
 export function kanbanUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
   const lines = canonicalSource.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*kanban\s*$/i.test(line))
@@ -219,7 +219,7 @@ export function kanbanUnsupportedSyntaxWarnings(canonicalSource: string): Layout
       code: 'UNSUPPORTED_SYNTAX',
       syntax: 'kanban_accessibility',
       line: index + 1,
-      message: 'Kanban accessibility metadata is read here and carried in native comments on export. Pinned Mermaid\'s Kanban grammar has no accessibility statement: it draws this line as a column, or rejects it.',
+      message: 'Kanban accessibility metadata is read here and carried in Agentic Mermaid metadata comments on export. Pinned Mermaid\'s Kanban grammar has no accessibility statement: it draws this line as a column, or rejects it.',
     })
     index = directive.endIndex
   }

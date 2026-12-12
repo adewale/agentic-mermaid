@@ -119,11 +119,11 @@ describe('architecture structured parse', () => {
     })
   })
 
-  test('quoted titles keep interior whitespace through native parsing, edits and export', () => {
+  test('quoted titles keep interior whitespace through family parsing, edits and export', () => {
     const label = 'First\n  Indented\n\nLast'
     const source = `architecture-beta\ngroup g["${label}"]\nservice a['${label}'] in g\nservice b[Peer]\na:R -["${label}"]-> L:b`
-    const native = parseArchitectureDiagram(source.split('\n'))
-    expect([native.groups[0]?.label, native.services[0]?.label, native.edges[0]?.label]).toEqual([label, label, label])
+    const familyBody = parseArchitectureDiagram(source.split('\n'))
+    expect([familyBody.groups[0]?.label, familyBody.services[0]?.label, familyBody.edges[0]?.label]).toEqual([label, label, label])
     const d = architecture(source)
     expect([d.body.groups[0]?.label, d.body.services[0]?.label, d.body.edges[0]?.label]).toEqual([label, label, label])
     const changedLabel = 'Updated\n  Peer\n\nDone'

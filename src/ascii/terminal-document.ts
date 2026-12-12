@@ -6,7 +6,7 @@ import { sanitizeTerminalText } from '../terminal-security.ts'
 import type { TerminalProjectionDiagnostic } from '../terminal-style.ts'
 import { colorizeLine, colorizeText, DEFAULT_ASCII_THEME } from './ansi.ts'
 import { TERMINAL_CERTIFICATION_LIMITS, TERMINAL_OWNER_COMPOSITION_LIMIT, TERMINAL_SHARED_CELL_OWNERS, TerminalWorkLimitError } from './terminal-limits.ts'
-import { terminalPathAdmission } from './terminal-route.ts'
+import { snapshotTerminalPort, terminalPathAdmission } from './terminal-route.ts'
 import type { AsciiTheme, CharRole, ColorMode } from './types.ts'
 import { charVisualWidth, visualWidth, WIDE_CHAR_CONTINUATION } from './width.ts'
 
@@ -54,15 +54,58 @@ export type TerminalElement = Readonly<TerminalOwner> & { readonly [elementBrand
 export type TerminalOwnerSet = readonly TerminalOwner[] & { readonly [ownerSetBrand]: true }
 export type TerminalSide = 'T' | 'R' | 'B' | 'L'
 export const TERMINAL_STROKE_PORTS = { T: 1, R: 2, B: 4, L: 8 } as const
+/**
+ * A line's semantic style. `dashed` is every line Mermaid draws broken:
+ * flowchart `-.->`, class `..>`/`..|>`/`..`, ER non-identifying `..`,
+ * sequence `-->>`, requirement relationships, block and swimlane dotted
+ * links, and a note's connector to what it annotates. `dotted` is a second,
+ * finer broken style, used only where a family distinguishes it from dashed
+ * (a C4 relationship's `lineStyle: dotted`) and for region dividers.
+ */
 export type TerminalLineStyle = 'solid' | 'dashed' | 'dotted' | 'heavy' | 'double'
+/** A straight run of one style in one charset. */
+export interface TerminalLineGlyphs { readonly horizontal: string; readonly vertical: string }
+/**
+ * The one glyph table for line styles, read for every stroke of every
+ * family: a style cannot be given glyphs in one charset and not the other.
+ * Corners and junctions keep the solid glyphs (`+` in ASCII); a double rule
+ * has its own corners. ASCII has a single broken pair, so dashed and dotted
+ * coincide there.
+ */
+export const TERMINAL_LINE_GLYPHS: Readonly<Record<TerminalLineStyle, Readonly<Record<'ascii' | 'unicode', TerminalLineGlyphs>>>> = {
+  solid: { ascii: { horizontal: '-', vertical: '|' }, unicode: { horizontal: '─', vertical: '│' } },
+  dashed: { ascii: { horizontal: '.', vertical: ':' }, unicode: { horizontal: '╌', vertical: '╎' } },
+  dotted: { ascii: { horizontal: '.', vertical: ':' }, unicode: { horizontal: '┈', vertical: '┊' } },
+  heavy: { ascii: { horizontal: '=', vertical: '|' }, unicode: { horizontal: '━', vertical: '┃' } },
+  double: { ascii: { horizontal: '=', vertical: '|' }, unicode: { horizontal: '═', vertical: '║' } },
+}
 export interface TerminalStroke {
   mask: number
   ascii?: boolean
   style?: TerminalLineStyle
   rounded?: boolean
 }
+/** The side facing `side`: the direction a marker on that face points (inward). */
+export function oppositeTerminalSide(side: TerminalSide): TerminalSide {
+  return ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[side]
+}
+/**
+ * The line style of a graph edge's authored pattern (`-->`, `-.->`, `==>`),
+ * read by every family that draws Flowchart-style links: Flowchart, State,
+ * Block and Swimlane draw one pattern one way.
+ */
+export function terminalEdgeLineStyle(pattern: string | undefined): TerminalLineStyle {
+  return pattern === 'thick' ? 'heavy' : pattern === 'dotted' ? 'dashed' : 'solid'
+}
+/**
+ * The marker for a graph edge's authored end (`>`, `o`, `x`), read by every
+ * family that draws Flowchart-style links, so one end reads one way.
+ */
+export function terminalEdgeMarker(end: 'arrow' | 'circle' | 'cross' | undefined, direction: TerminalSide, ascii: boolean): TerminalMarker {
+  return { shape: end === 'circle' ? 'wide-circle' : end === 'cross' ? 'cross' : 'arrow', direction, ascii }
+}
 export interface TerminalMarker {
-  shape: 'arrow' | 'triangle' | 'open-arrow' | 'circle' | 'cross' | 'diamond' | 'wide-circle' | 'lollipop' | 'filled-diamond' | 'hollow-diamond' | 'sequence-cross' | 'half-top' | 'half-bottom' | 'stick-top' | 'stick-bottom' | 'cardinality-one' | 'cardinality-many'
+  shape: 'arrow' | 'open-arrow' | 'circle' | 'cross' | 'wide-circle' | 'lollipop' | 'filled-diamond' | 'hollow-diamond' | 'sequence-cross' | 'half-top' | 'half-bottom' | 'stick-top' | 'stick-bottom' | 'cardinality-one' | 'cardinality-many'
   direction?: TerminalSide
   ascii?: boolean
 }
@@ -181,14 +224,6 @@ export interface TerminalPort {
   markerProjection?: string
   /** Sequence contacts a participant lifeline, not its header-card frame. */
   surface?: 'frame' | 'lifeline'
-}
-
-/** Ports retain independent immutable marker definitions across allocation and import. */
-export function snapshotTerminalPort<T extends TerminalPort>(port: T): T {
-  const snapshot = { ...port }
-  if (snapshot.boundary) snapshot.boundary = Object.freeze({ ...snapshot.boundary })
-  if (snapshot.markers) snapshot.markers = Object.freeze(snapshot.markers.map(marker => Object.freeze({ ...marker })))
-  return snapshot
 }
 
 export interface TerminalRegion {
@@ -313,8 +348,9 @@ const strokePorts: Readonly<Record<string, number>> = {
   '╷': 4,
 }
 const portGlyph = new Map(Object.entries(strokePorts).map(([glyph, ports]) => [ports, glyph]))
-const styledPorts: Readonly<Record<string, number>> = { '┄': 10, '╌': 10, '┈': 10, '━': 10, '═': 10, '┆': 5, '┊': 5, '╎': 5, '┃': 5, '║': 5, '╔': 6, '╗': 12, '╚': 3, '╝': 9 }
-const asciiPorts: Readonly<Record<string, number>> = { '-': 10, '=': 10, '.': 10, '|': 5, ':': 5, '+': 15 }
+const lineGlyphPorts = (charset: 'ascii' | 'unicode') => Object.values(TERMINAL_LINE_GLYPHS).flatMap(row => [[row[charset].horizontal, 10], [row[charset].vertical, 5]] as const)
+const styledPorts: Readonly<Record<string, number>> = { ...Object.fromEntries(lineGlyphPorts('unicode')), '╔': 6, '╗': 12, '╚': 3, '╝': 9, '╟': 7, '╢': 13, '╤': 14, '╧': 11, '╬': 15 }
+const asciiPorts: Readonly<Record<string, number>> = { ...Object.fromEntries(lineGlyphPorts('ascii')), '+': 15 }
 
 /** Cardinal contacts of the emitted glyph. ASCII shafts and junctions expose
  * their complete visible axes even when a semantic stroke has one port. */
@@ -371,6 +407,26 @@ const flipXGlyph: Readonly<Record<string, string>> = {
   '╝': '╚',
   '◁': '▷',
   '▷': '◁',
+  // Free-standing slants, arcs and corner marks; a node's own shape marks
+  // move with the node instead (see flip).
+  '/': '\\',
+  '\\': '/',
+  '(': ')',
+  ')': '(',
+  '⌜': '⌝',
+  '⌝': '⌜',
+  '⌞': '⌟',
+  '⌟': '⌞',
+  '◜': '◝',
+  '◝': '◜',
+  '◟': '◞',
+  '◞': '◟',
+  '╟': '╢',
+  '╢': '╟',
+  '⎧': '⎫',
+  '⎫': '⎧',
+  '⎩': '⎭',
+  '⎭': '⎩',
 }
 const flipYGlyph: Readonly<Record<string, string>> = {
   '^': 'v',
@@ -399,23 +455,48 @@ const flipYGlyph: Readonly<Record<string, string>> = {
   '╝': '╗',
   '△': '▽',
   '▽': '△',
+  // Free-standing slants, arcs and corner marks; a node's own shape marks
+  // move with the node instead (see flip).
+  '/': '\\',
+  '\\': '/',
+  '.': "'",
+  "'": '.',
+  '⌜': '⌞',
+  '⌞': '⌜',
+  '⌝': '⌟',
+  '⌟': '⌝',
+  '◜': '◟',
+  '◟': '◜',
+  '◝': '◞',
+  '◞': '◝',
+  '⎧': '⎩',
+  '⎩': '⎧',
+  '⎫': '⎭',
+  '⎭': '⎫',
 }
 
 function strokeGlyph(stroke: TerminalStroke): string {
   const { mask, ascii = false, style = 'solid' } = stroke
   const horizontal = (mask & 10) !== 0,
     vertical = (mask & 5) !== 0
-  if (ascii) return horizontal && vertical ? '+' : horizontal ? (style === 'dashed' || style === 'dotted' ? '.' : style === 'double' || style === 'heavy' ? '=' : '-') : style === 'dashed' || style === 'dotted' ? ':' : '|'
+  if (ascii) return horizontal && vertical ? '+' : TERMINAL_LINE_GLYPHS[style].ascii[horizontal ? 'horizontal' : 'vertical']
   if (stroke.rounded && !ascii && (mask === 6 || mask === 12 || mask === 3 || mask === 9)) return ({ 6: '╭', 12: '╮', 3: '╰', 9: '╯' } as Record<number, string>)[mask]!
-  if (style === 'double') return ({ 10: '═', 5: '║', 6: '╔', 12: '╗', 3: '╚', 9: '╝', 7: '╠', 13: '╣', 14: '╦', 11: '╩', 15: '╬' } as Record<number, string>)[mask] ?? portGlyph.get(mask) ?? '─'
-  if (style === 'heavy' && mask === 10) return '━'
-  if (style === 'heavy' && mask === 5) return '┃'
-  if (style === 'dashed' && mask === 10) return '╌'
-  if (style === 'dashed' && mask === 5) return '┊'
-  if (style === 'dotted' && mask === 10) return '┄'
-  if (style === 'dotted' && mask === 5) return '┆'
+  // A double rule is a frame's side; a route that branches off it is a
+  // single line, so a double tee keeps only the rule double (`╟`).
+  if (style === 'double') return ({ 10: '═', 5: '║', 6: '╔', 12: '╗', 3: '╚', 9: '╝', 7: '╟', 13: '╢', 14: '╤', 11: '╧', 15: '╬' } as Record<number, string>)[mask] ?? portGlyph.get(mask) ?? '─'
+  if (mask === 10) return TERMINAL_LINE_GLYPHS[style].unicode.horizontal
+  if (mask === 5) return TERMINAL_LINE_GLYPHS[style].unicode.vertical
   return portGlyph.get(mask) ?? '┼'
 }
+/**
+ * The one marker glyph table: one glyph per meaning in each charset. A
+ * filled arrowhead is `►` in every family (never the emoji-prone `▶`).
+ * Deliberate distinctions: a Flowchart-style circle end (`◯`) is wider than
+ * a cardinality or central-connection circle (`○`); a class lollipop is
+ * `O` in ASCII so it is not read as an aggregation's `o`; Sequence's lost
+ * message head and destroyed lifeline share their own `X`. ASCII has one
+ * arrowhead per direction, so filled and open heads coincide there.
+ */
 function markerGlyph(marker: TerminalMarker): string {
   const direction = marker.direction ?? 'R',
     index = ['T', 'R', 'B', 'L'].indexOf(direction)
@@ -434,9 +515,8 @@ function markerGlyph(marker: TerminalMarker): string {
   if (marker.shape === 'cardinality-many') return (marker.ascii ? ['^', '>', 'v', '<'] : ['┴', '╢', '┬', '╟'])[index]!
   if (marker.shape === 'circle') return marker.ascii ? 'o' : '○'
   if (marker.shape === 'cross') return marker.ascii ? 'x' : '✕'
-  if (marker.shape === 'diamond') return marker.ascii ? 'o' : '◆'
   if (marker.ascii) return ['^', '>', 'v', '<'][index]!
-  return (marker.shape === 'open-arrow' ? ['△', '▷', '▽', '◁'] : marker.shape === 'triangle' ? ['▲', '▶', '▼', '◀'] : ['▲', '►', '▼', '◄'])[index]!
+  return (marker.shape === 'open-arrow' ? ['△', '▷', '▽', '◁'] : ['▲', '►', '▼', '◄'])[index]!
 }
 function reflectedMarker(marker: Readonly<TerminalMarker>, horizontal: boolean, vertical: boolean): Readonly<TerminalMarker> {
   let direction = marker.direction ?? 'R',
@@ -473,7 +553,7 @@ function union(a: TerminalBounds, b: TerminalBounds): TerminalBounds {
 export class TerminalDocument {
   width: number
   height: number
-  /** A native title policy may deliberately suppress an otherwise valid title. */
+  /** A family's own title policy may deliberately suppress an otherwise valid title. */
   titleHandled = false
   readonly diagnostics: TerminalProjectionDiagnostic[] = []
   readonly metrics = { writes: 0, overlayVisits: 0, outputCells: 0 }
@@ -493,6 +573,7 @@ export class TerminalDocument {
   private alignedOwnerSets = new WeakMap<readonly TerminalOwner[], WeakMap<TerminalOwnerSet, boolean>>()
   private warningFeatures = new WeakMap<TerminalOwnerSet, { feature: string; keys: Partial<Record<TerminalCompositionDiagnostic['code'], string>> }>()
   private declared = new Map<string, TerminalBounds>()
+  private closedFrames: Array<{ key: string; bounds: TerminalBounds; openings: Array<{ x: number; y: number }> }> = []
   private ports = new Map<string, TerminalPort[]>()
   private activeOwner: TerminalOwner | undefined
   private activeTextBlock: TextBlock | undefined
@@ -863,6 +944,15 @@ export class TerminalDocument {
     this.declared.set(key, previous ? union(previous, bounds) : { ...bounds })
   }
 
+  /** A closed rectangle the owner draws: four corners and unbroken sides,
+   * except the listed border cells it leaves open by design. Certification
+   * checks the drawn cells against it (TERMINAL_FRAME_OPEN). */
+  frame(owner: TerminalOwner, bounds: TerminalBounds, openings: Iterable<{ x: number; y: number }> = []): void {
+    for (const [label, value] of Object.entries({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height })) integer(value, label)
+    if (bounds.width < 2 || bounds.height < 2) return
+    this.closedFrames.push({ key: ownerKey(this.remember(owner)!), bounds: { ...bounds }, openings: [...openings].map(({ x, y }) => ({ x, y })) })
+  }
+
   port(owner: TerminalOwner, port: TerminalPort): void {
     port = snapshotTerminalPort(port)
     integer(port.x, 'port x')
@@ -876,7 +966,7 @@ export class TerminalDocument {
     this.resize(port.x + 1, port.y + 1)
   }
 
-  /** Allocate from the native family model, never infer intent from ink. */
+  /** Allocate from the family model, never infer intent from ink. */
   expectMarkers(owner: TerminalOwner, end: TerminalPort['end'], markers: readonly TerminalMarker[], offset = 0): void {
     const port = this.ports.get(ownerKey(this.remember(owner)!))?.find(port => port.end === end)
     if (!port || port.markers) throw new TypeError(`Terminal endpoint ${owner.id}/${end} must have one allocated marker contract`)
@@ -931,7 +1021,7 @@ export class TerminalDocument {
       }
       return found
     }
-    // Owned link summaries and labels are not surfaces. Explicit native card
+    // Owned link summaries and labels are not surfaces. Explicit card
     // allocation wins over inferred ink bounds, which may include annotations.
     for (const [x, y, cell] of this.entries()) {
       visit()
@@ -1016,7 +1106,7 @@ export class TerminalDocument {
             cell = this.cell(x, y)
           sites.add(`${x},${y}`)
           if (x >= (this.lineWidths?.[y] ?? this.width) || !owns(cell) || cell?.kind !== 'marker' || !cell.marker || cell.marker.shape !== marker.shape || (cell.marker.direction ?? 'R') !== (marker.direction ?? 'R') || !!cell.marker.ascii !== !!marker.ascii || cell.glyph !== markerGlyph(marker)) fail()
-          if (['arrow', 'triangle', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side!]) fail()
+          if (['arrow', 'open-arrow', 'half-top', 'half-bottom', 'stick-top', 'stick-bottom'].includes(marker.shape) && marker.direction !== oppositeTerminalSide(port.side!)) fail()
         }
       }
     }
@@ -1766,6 +1856,7 @@ export class TerminalDocument {
       }
     for (const owner of other.elements.values()) this.remember(owner)
     for (const [key, bounds] of other.declared) this.region(other.elements.get(key)!, { ...bounds, x: bounds.x + dx, y: bounds.y + dy })
+    for (const { key, bounds, openings } of other.closedFrames) this.frame(other.elements.get(key)!, { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, openings.map(({ x, y }) => ({ x: x + dx, y: y + dy })))
     for (const [key, ports] of other.ports) for (const port of ports) this.port(other.elements.get(key)!, { ...port, x: port.x + dx, y: port.y + dy })
     this.reserveStrokeProvenance(other.strokeProvenanceWork)
     this.reserveOwnerComposition(other.ownerCompositionWork)
@@ -1800,19 +1891,103 @@ export class TerminalDocument {
       }
     this.lineWidths = undefined
     const next = new Map<number, Map<number, TerminalCell>>()
+    // A bordered node's drawing is not layout. Its label and its shape marks
+    // (border glyphs painted with no stroke, marker or mark primitive: a
+    // trapezoid's slants, a rounded box's `.` and `'`, a hexagon's `⌜`)
+    // move with the node's ink and keep their orientation, so the mirrored
+    // layout still shows the node as itself. Strokes, markers, routes and
+    // other text mirror; other glyphs go through the tables above, and text
+    // is never remapped.
+    const nodeKey = (cell: TerminalCell): string | undefined => (cell.owners.length === 1 && (cell.owners[0]!.kind ?? 'node') === 'node' ? ownerKey(cell.owners[0]!) : undefined)
+    const shapeMark = (cell: TerminalCell): boolean => cell.role === 'border' && !cell.stroke && !cell.marker && !cell.numericMark && (cell.kind === 'marker' || cell.kind === 'mark')
+    // A node's box is its ink's extent. Its surface fills the inside of its
+    // border, so where the surface reaches that extent the node draws no
+    // face there (an omitted rectangle border, a brace's open side) and the
+    // box runs one cell further.
+    type Extent = { x: number; y: number; right: number; bottom: number }
+    const nodeInk = new Map<string, Extent>()
+    const nodeSurface = new Map<string, Extent>()
+    const blockNode = new Map<TextBlock, string | null>()
+    const extend = (extent: Extent, x: number, y: number) => {
+      extent.x = Math.min(extent.x, x)
+      extent.y = Math.min(extent.y, y)
+      extent.right = Math.max(extent.right, x)
+      extent.bottom = Math.max(extent.bottom, y)
+    }
+    if (horizontal || vertical)
+      for (const row of this.rows.values())
+        for (const cell of row.values()) {
+          const key = cell.role === 'border' ? nodeKey(cell) : undefined
+          if (key) nodeInk.set(key, { x: Infinity, y: Infinity, right: -1, bottom: -1 })
+        }
+    if (nodeInk.size)
+      for (const [y, row] of this.rows)
+        for (const [x, cell] of row) {
+          for (const owner of cell.owners) {
+            const key = ownerKey(owner),
+              ink = nodeInk.get(key)
+            if (!ink) continue
+            extend(ink, x, y)
+            if (cell.kind === 'surface' && !cell.textBlock && cell.owners.length === 1) {
+              let surface = nodeSurface.get(key)
+              if (!surface) nodeSurface.set(key, (surface = { x, y, right: x, bottom: y }))
+              extend(surface, x, y)
+            }
+          }
+          const readable = cell.textBlock
+          if (readable && (cell.kind === 'text' || cell.kind === 'surface')) {
+            const key = nodeKey(cell) ?? null,
+              previous = blockNode.get(readable)
+            blockNode.set(readable, previous === undefined || previous === key ? key : null)
+          }
+        }
+    for (const [key, surface] of nodeSurface) {
+      const ink = nodeInk.get(key)!
+      if (surface.x === ink.x) ink.x--
+      if (surface.y === ink.y) ink.y--
+      if (surface.right === ink.right) ink.right++
+      if (surface.bottom === ink.bottom) ink.bottom++
+    }
+    const carriedX = (ink: { x: number; right: number } | undefined, x: number, width: number) => (!horizontal ? x : ink ? this.width - 1 - ink.right + x - ink.x : this.width - width - x)
+    const carriedY = (ink: { y: number; bottom: number } | undefined, y: number, height: number) => (!vertical ? y : ink ? this.height - 1 - ink.bottom + y - ink.y : this.height - height - y)
+    const moveBlock = (block: TextBlock): TextBlock => {
+      const key = blockNode.get(block),
+        ink = key ? nodeInk.get(key) : undefined
+      return this.movedTextBlock(block, carriedX(ink, block.x, block.width), carriedY(ink, block.y, block.height))
+    }
     const blocks = new Map<TextBlock, TextBlock>()
-    for (const block of this.retainedTextBlocks) blocks.set(block, this.movedTextBlock(block, horizontal ? this.width - block.x - block.width : block.x, vertical ? this.height - block.y - block.height : block.y))
+    for (const block of this.retainedTextBlocks) blocks.set(block, moveBlock(block))
     this.retainedTextBlocks = new Set(blocks.values())
     type MovedCell = { x: number; y: number; cell: TerminalCell; block?: TextBlock }
     const moved: MovedCell[] = []
     const diagnosticCount = this.diagnostics.length
     const diagnosticSites = new Set(this.diagnostics.flatMap(diagnostic => (diagnostic.cell ? [`${diagnostic.cell.column},${diagnostic.cell.row}`] : [])))
     const movedSites = new Map<string, { column: number; row: number }>()
+    // A carried mark that replaced one of its node's border strokes (a
+    // note's fold over the frame's top-right corner) keeps its cell, so the
+    // mirrored stroke that would land there is carried with the node
+    // unreflected instead, into the corner the mark vacated: the node's
+    // border stays closed around its mark.
+    const carriedMarks = new Set<string>()
+    for (const [y, row] of this.rows)
+      for (const [x, cell] of row) {
+        const markNode = shapeMark(cell) ? nodeKey(cell) : undefined
+        const ink = markNode === undefined ? undefined : nodeInk.get(markNode)
+        if (ink) carriedMarks.add(`${markNode}\u0000${carriedX(ink, x, cell.width)},${carriedY(ink, y, 1)}`)
+      }
     for (const [y, row] of this.rows)
       for (const [x, cell] of row) {
         if (cell.glyph === WIDE_CHAR_CONTINUATION) continue
-        let nx = horizontal ? this.width - cell.width - x : x
-        let ny = vertical ? this.height - 1 - y : y
+        const markNode = shapeMark(cell) ? nodeKey(cell) : undefined
+        const ink = markNode === undefined ? undefined : nodeInk.get(markNode)
+        let nx = carriedX(ink, x, cell.width)
+        let ny = carriedY(ink, y, 1)
+        const strokeNode = cell.stroke && cell.role === 'border' ? nodeKey(cell) : undefined
+        const strokeInk = strokeNode === undefined ? undefined : nodeInk.get(strokeNode)
+        if (strokeInk && carriedMarks.has(`${strokeNode}\u0000${nx},${ny}`)) {
+          moved.push({ x: carriedX(strokeInk, x, cell.width), y: carriedY(strokeInk, y, 1), cell: { ...cell, head: carriedX(strokeInk, x, cell.width) } })
+          continue
+        }
         let block: TextBlock | undefined
         let glyph = cell.glyph
         let stroke = cell.stroke,
@@ -1823,7 +1998,7 @@ export class TerminalDocument {
           const old = readableBlock
           block = blocks.get(old)
           if (!block) {
-            block = this.movedTextBlock(old, horizontal ? this.width - old.x - old.width : old.x, vertical ? this.height - old.y - old.height : old.y)
+            block = moveBlock(old)
             blocks.set(old, block)
           }
           nx = block.x + x - old.x
@@ -1837,7 +2012,7 @@ export class TerminalDocument {
         } else if (numericMark) {
           if ((numericMark.axis === 'horizontal' && horizontal) || (numericMark.axis === 'vertical' && vertical)) numericMark = Object.freeze({ ...numericMark, coverage: numericMark.coverage === 1 ? 2 : numericMark.coverage === 2 ? 1 : 3 })
           glyph = numericMarkGlyph(numericMark)
-        } else {
+        } else if (!ink && cell.kind !== 'text') {
           if (horizontal) glyph = flipXGlyph[glyph] ?? glyph
           if (vertical) glyph = flipYGlyph[glyph] ?? glyph
         }
@@ -1857,9 +2032,13 @@ export class TerminalDocument {
         }
       }
     this.rows = next
-    for (const bounds of this.declared.values()) {
+    for (const bounds of [...this.declared.values(), ...this.closedFrames.map(frame => frame.bounds)]) {
       if (horizontal) bounds.x = this.width - bounds.x - bounds.width
       if (vertical) bounds.y = this.height - bounds.y - bounds.height
+    }
+    for (const opening of this.closedFrames.flatMap(frame => frame.openings)) {
+      if (horizontal) opening.x = this.width - 1 - opening.x
+      if (vertical) opening.y = this.height - 1 - opening.y
     }
     for (const ports of this.ports.values())
       for (const port of ports) {
@@ -1991,7 +2170,7 @@ export class TerminalDocument {
     return (this.emittedText = lines.join('\n'))
   }
 
-  /** Retained native evidence. Iterables are consumed only by bounded final certification. */
+  /** Retained cell-document evidence. Iterables are consumed only by bounded final certification. */
   layoutEvidence() {
     const document = this
     return {
@@ -2006,6 +2185,9 @@ export class TerminalDocument {
       pathWitnesses: pathWitnessStates.get(this)?.witnesses.values(),
       declarations: (function* () {
         for (const [key, bounds] of document.declared) yield [document.elements.get(key)!, bounds] as const
+      })(),
+      frames: (function* () {
+        for (const { key, bounds, openings } of document.closedFrames) yield [document.elements.get(key)!, bounds, openings as readonly Readonly<{ x: number; y: number }>[]] as const
       })(),
       ports: (function* () {
         for (const [key, ports] of document.ports) for (const port of ports) yield [document.elements.get(key)!, port] as const

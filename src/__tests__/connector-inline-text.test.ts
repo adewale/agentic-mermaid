@@ -34,8 +34,8 @@ describe('connector-owned prepared text', () => {
     expect(decodeXML(svg.match(/<text\b[\s\S]*?<\/text>/)![0].replace(/<[^>]*>/g, ''))).toBe('<b>literal</b>second line')
     const bounds = connectorInlineLabelVisualBounds(label)!
     const single = connectorInlineLabelVisualBounds({ ...label, text: 'second line' })!
-    expect(bounds.y1 - bounds.y0).toBeGreaterThan(single.y1 - single.y0)
-    expect(bounds.x1 - bounds.x0).toBeGreaterThan(connectorInlineLabelVisualBounds({ ...label, fontWeight: 400, letterSpacing: 0 })!.x1 - connectorInlineLabelVisualBounds({ ...label, fontWeight: 400, letterSpacing: 0 })!.x0)
+    expect(bounds.bottom - bounds.y).toBeGreaterThan(single.bottom - single.y)
+    expect(bounds.right - bounds.x).toBeGreaterThan(connectorInlineLabelVisualBounds({ ...label, fontWeight: 400, letterSpacing: 0 })!.right - connectorInlineLabelVisualBounds({ ...label, fontWeight: 400, letterSpacing: 0 })!.x)
   })
 
   test('uses a supplied prepared block without interpreting or capitalizing its content again', () => {
@@ -70,7 +70,7 @@ describe('connector-owned prepared text', () => {
   test('multiline bounds contain independently rasterized CJK, combining marks and emoji', () => {
     const label = { ...placed, text: 'First line\n第二行 👩‍💻 é', fontWeight: 800, letterSpacing: 2, clearance: 4, halo: { color: '#fff', width: 3 } }
     const bounds = connectorInlineLabelVisualBounds(label)!
-    expect(bounds.y1 - bounds.y0).toBeGreaterThan(48)
+    expect(bounds.bottom - bounds.y).toBeGreaterThan(48)
     const text = sceneNodeSerialization(connector(label)).match(/<text\b[\s\S]*?<\/text>/)![0]
     const image = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><style>text{font-family:Inter}</style>${text}</svg>`, {
       font: { loadSystemFonts: false, fontDirs: [join(import.meta.dir, '..', '..', 'assets', 'fonts')], defaultFontFamily: 'Inter' },
@@ -85,9 +85,9 @@ describe('connector-owned prepared text', () => {
       top = Math.min(top, y); bottom = Math.max(bottom, y)
     }
     expect(count).toBeGreaterThan(100)
-    expect(left).toBeGreaterThanOrEqual(Math.floor(bounds.x0) - 1)
-    expect(right).toBeLessThanOrEqual(Math.ceil(bounds.x1) + 1)
-    expect(top).toBeGreaterThanOrEqual(Math.floor(bounds.y0) - 1)
-    expect(bottom).toBeLessThanOrEqual(Math.ceil(bounds.y1) + 1)
+    expect(left).toBeGreaterThanOrEqual(Math.floor(bounds.x) - 1)
+    expect(right).toBeLessThanOrEqual(Math.ceil(bounds.right) + 1)
+    expect(top).toBeGreaterThanOrEqual(Math.floor(bounds.y) - 1)
+    expect(bottom).toBeLessThanOrEqual(Math.ceil(bounds.bottom) + 1)
   })
 })

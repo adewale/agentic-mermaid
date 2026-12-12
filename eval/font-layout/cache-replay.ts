@@ -32,7 +32,7 @@ if (!variant) {
     // Identical request construction to the retained quality worker.
     const options = { security: 'strict', embedFontImport: false,
       ...(variant.features.includes('fonts') ? { fontMetrics: 'bundled-inter' } : {}),
-      ...(graphFamily ? { graphLayout: { backend, fallback: 'none',
+      ...(graphFamily ? { graphLayout: {
         ...(variant.features.includes('elk-order') ? { quality: 'balanced' } : {}),
         ...(variant.features.includes('wrap') && item.family === 'flowchart' ? { viewport: { width: 800, height: 600 } } : {}),
       } } : {}),

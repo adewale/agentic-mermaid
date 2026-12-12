@@ -107,110 +107,12 @@ const REPO = join(import.meta.dir, '..', '..', '..')
 // cannot be mistaken for a reply.
 const REPLY = '\u0001am-upstream\u0001'
 
-const WORKER = `
-import { JSDOM } from 'jsdom'
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'SVGElement', 'Element', 'Node', 'Option', 'location', 'localStorage']) {
-  Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] })
-}
-const { default: mermaid } = await import('mermaid')
-mermaid.initialize({ startOnLoad: false })
-const { createZenUMLReference } = await import(${JSON.stringify(new URL('../../../eval/mermaid-modern-compat/zenuml-reference.mjs', import.meta.url).href)})
-const { readFileSync } = await import('node:fs')
-const mermaidVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.resolve('mermaid')), 'utf8')).version
-const zen = createZenUMLReference(mermaid, mermaidVersion)
-const referenceDiagram = source => zen.diagram(source)
-const REPLY = ${JSON.stringify(REPLY)}
-function flowchart(db) {
-  if (typeof db?.getVertices !== 'function' || typeof db?.getEdges !== 'function') return undefined
-  return {
-    vertices: [...db.getVertices().values()].map(v => ({ id: v.id, text: String(v.text ?? ''), type: v.type })),
-    edges: db.getEdges().map(e => ({ start: e.start, end: e.end, type: e.type, stroke: e.stroke, text: String(e.text ?? '') })),
-    subgraphs: (db.getSubGraphs?.() ?? []).map(s => ({ id: s.id, title: String(s.title ?? ''), nodes: [...s.nodes] })),
-  }
-}
-function sequence(db) {
-  if (typeof db?.getActors !== 'function' || typeof db?.getMessages !== 'function') return undefined
-  return {
-    actors: [...db.getActors().values()].map(a => ({ name: a.name, description: String(a.description ?? ''), type: String(a.type ?? ''), links: { ...a.links } })),
-    messages: db.getMessages().map(m => ({ from: m.from, to: m.to, message: String(m.message ?? ''), type: m.type })),
-    created: Object.fromEntries(db.getCreatedActors?.() ?? []),
-    destroyed: Object.fromEntries(db.getDestroyedActors?.() ?? []),
-  }
-}
-const DB_GETTERS = ['getDiagramTitle', 'getAccTitle', 'getAccDescription', 'getSections', 'getShowData', 'getTasks',
-  'getDateFormat', 'getAxisFormat', 'getTickInterval', 'getTodayMarker', 'topAxisEnabled', 'getDisplayMode', 'getIncludes',
-  'getExcludes', 'getWeekday', 'getXYChartData', 'getQuadrantData', 'getAxes', 'getCurves', 'getOptions', 'getServices',
-  'getGroups', 'getJunctions', 'getEdges', 'getCommits', 'getBranches', 'getDirection', 'getEntities', 'getRelationships']
-function plain(value, seen = new Map(), path = '$') {
-  if (typeof value === 'function' || typeof value === 'undefined') return undefined
-  if (!value || typeof value !== 'object') return value
-  if (value instanceof Date) return value.toISOString()
-  if (seen.has(value)) return { $ref: seen.get(value) }
-  seen.set(value, path)
-  if (value instanceof Map) return [...value].map(([key, entry], index) => [key, plain(entry, seen, path + '[' + index + '][1]')])
-  if (value instanceof Set) return [...value].map((entry, index) => plain(entry, seen, path + '[' + index + ']'))
-  if (Array.isArray(value)) return value.map((entry, index) => plain(entry, seen, path + '[' + index + ']'))
-  const out = {}
-  for (const [key, entry] of Object.entries(value)) if (typeof entry !== 'function' && key !== 'domId') out[key] = plain(entry, seen, path + '.' + key)
-  return out
-}
-function database(db) {
-  const out = {}
-  for (const getter of DB_GETTERS) {
-    if (typeof db?.[getter] !== 'function') continue
-    try { out[getter] = plain(db[getter]()) } catch { /* not this family's getter */ }
-  }
-  return JSON.stringify(out).replace(/\\b\\d+-[0-9a-f]{7}\\b/g, '<commit>')
-}
-const failure = error => ({ ok: false, error: String(error?.message ?? error).split('\\n')[0] })
-async function project(sources, projection) {
-  const results = []
-  for (const source of sources) {
-    try {
-      results.push({ ok: true, value: await projection(await referenceDiagram(source)) })
-    } catch (error) {
-      results.push(failure(error))
-    }
-  }
-  return results
-}
-const decoder = new TextDecoder()
-let buffered = ''
-for await (const chunk of process.stdin) {
-  buffered += decoder.decode(chunk, { stream: true })
-  for (let nl = buffered.indexOf('\\n'); nl >= 0; nl = buffered.indexOf('\\n')) {
-    const line = buffered.slice(0, nl)
-    buffered = buffered.slice(nl + 1)
-    let reply
-    try {
-      const request = JSON.parse(line)
-      if (typeof request.projection === 'string') {
-        reply = { ok: true, results: await project(request.sources, (0, eval)('(' + request.projection + ')')) }
-      } else {
-        const source = typeof request === 'string' ? request : request.source
-        if (request?.publicParse) {
-          reply = { ok: !!await referenceDiagram(source) }
-        } else {
-          const diagram = await referenceDiagram(source)
-          reply = typeof request === 'string'
-            ? { ok: true, type: diagram.type, flowchart: flowchart(diagram.db), sequence: sequence(diagram.db) }
-            : { ok: true, type: diagram.type, database: database(diagram.db) }
-        }
-      }
-    } catch (error) {
-      reply = failure(error)
-    }
-    process.stdout.write(REPLY + JSON.stringify(reply) + '\\n')
-  }
-}
-`
 
 type UpstreamReply = UpstreamParse & { database?: string; results?: Array<UpstreamProjection<unknown>> }
 
 export function startUpstreamMermaid(): UpstreamMermaid {
   const child = Bun.spawn({
-    cmd: ['node', '--input-type=module', '-e', WORKER],
+    cmd: ['node', join(import.meta.dir, '..', 'children', 'upstream-mermaid', 'reference-worker.mjs'), REPLY],
     cwd: REPO,
     stdin: 'pipe',
     stdout: 'pipe',

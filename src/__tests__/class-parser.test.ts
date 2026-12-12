@@ -125,19 +125,19 @@ describe('parseClassDiagram – class definitions', () => {
   it.each([
     // Mermaid's class string has no escapes: a backslash before the closing
     // quote is text, and the string ends on its line.
-    { body: 'class A["C:\\"]\nB --> C\nclass D["x"]', native: { classes: [{ id: 'A', label: 'C:\\' }, { id: 'B' }, { id: 'C' }, { id: 'D', label: 'x' }], relationships: [{ from: 'B', to: 'C' }] }, typed: { classes: [{ id: 'A', label: 'C:\\' }, { id: 'B' }, { id: 'C' }, { id: 'D', label: 'x' }], relations: [{ from: 'B', to: 'C' }] }, written: 'class A["C:\\"]' },
-    { body: 'note for A "C:\\"\nclass B', native: { notes: [{ for: 'A', text: 'C:\\' }], classes: [{ id: 'A' }, { id: 'B' }] }, typed: { notes: [{ for: 'A', text: 'C:\\' }] }, written: 'note for A "C:&#92;"' },
-    { body: 'note "a\\\\b"', native: { notes: [{ text: 'a\\\\b' }] }, typed: { notes: [{ text: 'a\\\\b' }] }, written: 'note "a&#92;&#92;b"' },
-    { body: 'A "0..*\\" --> B\nB "1" --> C', native: { relationships: [{ from: 'A', fromCardinality: '0..*\\' }, { from: 'B', fromCardinality: '1' }] }, typed: { relations: [{ from: 'A', fromCardinality: '0..*\\' }, { from: 'B', fromCardinality: '1' }] }, written: 'A "0..*\\" --> B' },
-    { body: 'note for A "l1\nl2"', native: { notes: [{ for: 'A', text: 'l1\nl2' }] }, typed: { notes: [{ for: 'A', text: 'l1<br>l2' }] }, written: 'note for A "l1<br>l2"' },
-    { body: 'note "a\nb"', native: { notes: [{ text: 'a\nb' }] }, typed: { notes: [{ text: 'a<br>b' }] }, written: 'note "a<br>b"' },
-    { body: 'A "many\nitems" --> B', native: { relationships: [{ fromCardinality: 'many\nitems' }] }, typed: { relations: [{ fromCardinality: 'many\nitems' }] }, written: 'A "many<br/>items" --> B' },
-    { body: 'A "x\ny" --> "one\nor\nmore" B : r', native: { relationships: [{ fromCardinality: 'x\ny', toCardinality: 'one\nor\nmore', label: 'r' }] }, typed: { relations: [{ fromCardinality: 'x\ny', toCardinality: 'one\nor\nmore', label: 'r' }] }, written: 'A "x<br/>y" --> "one<br/>or<br/>more" B : r' },
-    { body: 'class A["l1\nl2"] {\n+x\n}', native: { classes: [{ id: 'A', label: 'l1\nl2' }] }, typed: { classes: [{ id: 'A', label: 'l1<br>l2', members: ['+x'] }] }, written: 'class A["l1<br>l2"] {' },
-    { body: 'namespace N["l1\nl2"] {\nclass A\nnote "a\nb" }', native: { namespaces: [{ name: 'N', label: 'l1\nl2', classIds: ['A'] }], notes: [{ text: 'a\nb' }] }, typed: { namespaces: [{ name: 'N', label: 'l1<br>l2' }], notes: [{ text: 'a<br>b' }] }, written: 'namespace N["l1<br>l2"] {' },
-  ])('reads quoted text, on one line or across lines, to the quote that closes it: $body', ({ body, native, typed, written }) => {
+    { body: 'class A["C:\\"]\nB --> C\nclass D["x"]', model: { classes: [{ id: 'A', label: 'C:\\' }, { id: 'B' }, { id: 'C' }, { id: 'D', label: 'x' }], relationships: [{ from: 'B', to: 'C' }] }, typed: { classes: [{ id: 'A', label: 'C:\\' }, { id: 'B' }, { id: 'C' }, { id: 'D', label: 'x' }], relations: [{ from: 'B', to: 'C' }] }, written: 'class A["C:\\"]' },
+    { body: 'note for A "C:\\"\nclass B', model: { notes: [{ for: 'A', text: 'C:\\' }], classes: [{ id: 'A' }, { id: 'B' }] }, typed: { notes: [{ for: 'A', text: 'C:\\' }] }, written: 'note for A "C:&#92;"' },
+    { body: 'note "a\\\\b"', model: { notes: [{ text: 'a\\\\b' }] }, typed: { notes: [{ text: 'a\\\\b' }] }, written: 'note "a&#92;&#92;b"' },
+    { body: 'A "0..*\\" --> B\nB "1" --> C', model: { relationships: [{ from: 'A', fromCardinality: '0..*\\' }, { from: 'B', fromCardinality: '1' }] }, typed: { relations: [{ from: 'A', fromCardinality: '0..*\\' }, { from: 'B', fromCardinality: '1' }] }, written: 'A "0..*\\" --> B' },
+    { body: 'note for A "l1\nl2"', model: { notes: [{ for: 'A', text: 'l1\nl2' }] }, typed: { notes: [{ for: 'A', text: 'l1<br>l2' }] }, written: 'note for A "l1<br>l2"' },
+    { body: 'note "a\nb"', model: { notes: [{ text: 'a\nb' }] }, typed: { notes: [{ text: 'a<br>b' }] }, written: 'note "a<br>b"' },
+    { body: 'A "many\nitems" --> B', model: { relationships: [{ fromCardinality: 'many\nitems' }] }, typed: { relations: [{ fromCardinality: 'many\nitems' }] }, written: 'A "many<br/>items" --> B' },
+    { body: 'A "x\ny" --> "one\nor\nmore" B : r', model: { relationships: [{ fromCardinality: 'x\ny', toCardinality: 'one\nor\nmore', label: 'r' }] }, typed: { relations: [{ fromCardinality: 'x\ny', toCardinality: 'one\nor\nmore', label: 'r' }] }, written: 'A "x<br/>y" --> "one<br/>or<br/>more" B : r' },
+    { body: 'class A["l1\nl2"] {\n+x\n}', model: { classes: [{ id: 'A', label: 'l1\nl2' }] }, typed: { classes: [{ id: 'A', label: 'l1<br>l2', members: ['+x'] }] }, written: 'class A["l1<br>l2"] {' },
+    { body: 'namespace N["l1\nl2"] {\nclass A\nnote "a\nb" }', model: { namespaces: [{ name: 'N', label: 'l1\nl2', classIds: ['A'] }], notes: [{ text: 'a\nb' }] }, typed: { namespaces: [{ name: 'N', label: 'l1<br>l2' }], notes: [{ text: 'a<br>b' }] }, written: 'namespace N["l1<br>l2"] {' },
+  ])('reads quoted text, on one line or across lines, to the quote that closes it: $body', ({ body, model, typed, written }) => {
     const source = `classDiagram\n${body}`
-    expect(parse(source)).toMatchObject(native)
+    expect(parse(source)).toMatchObject(model)
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     const diagram = asClass(parsed.value)

@@ -239,18 +239,18 @@ end`)
   // [unicode, ascii] glyphs each message endpoint owns on its lifeline, after
   // the given lines ahead of the `destroy`.
   test.each([
-    ['a filled head into the destroyed receiver', 'A->>C: bye', { end: ['▶', '>'] }, ''],
+    ['a filled head into the destroyed receiver', 'A->>C: bye', { end: ['►', '>'] }, ''],
     ['an async head into the destroyed receiver', 'A-)C: bye', { end: ['▷', '>'] }, ''],
     ['a central head into the destroyed receiver', 'A->>()C: bye', { end: ['○', 'o'] }, ''],
     ['a cross head into the destroyed receiver', 'A-xC: bye', { end: ['X', 'X'] }, ''],
-    ['a bidirectional message from the destroyed sender', 'C<<->>A: bye', { start: ['▶', '>'], end: ['◀', '<'] }, ''],
-    ['a self-message by the destroyed participant', 'C->>C: bye', { end: ['◀', '<'] }, ''],
-    ['a par branch followed by a note', 'par first\nA->>C: bye\nNote over C: after\nand second\nB->>A: other\nend', { end: ['▶', '>'] }, ''],
+    ['a bidirectional message from the destroyed sender', 'C<<->>A: bye', { start: ['►', '>'], end: ['◄', '<'] }, ''],
+    ['a self-message by the destroyed participant', 'C->>C: bye', { end: ['◄', '<'] }, ''],
+    ['a par branch followed by a note', 'par first\nA->>C: bye\nNote over C: after\nand second\nB->>A: other\nend', { end: ['►', '>'] }, ''],
     // Activations still open on the destroyed participant end with its lifeline.
-    ['an activation the destroy message opens', 'A->>+C: bye', { end: ['▶', '>'] }, ''],
-    ['an activation opened before the destroy', 'A->>C: bye', { end: ['▶', '>'] }, 'A->>+C: open\n'],
-    ['nested activations around a destroyed self-message', 'C->>C: bye', { end: ['◀', '<'] }, 'A->>+C: open\nactivate C\n'],
-    ['an activation closed after the destroy', 'A->>C: bye\nA->>B: later\ndeactivate C', { end: ['▶', '>'] }, 'A->>+C: open\n'],
+    ['an activation the destroy message opens', 'A->>+C: bye', { end: ['►', '>'] }, ''],
+    ['an activation opened before the destroy', 'A->>C: bye', { end: ['►', '>'] }, 'A->>+C: open\n'],
+    ['nested activations around a destroyed self-message', 'C->>C: bye', { end: ['◄', '<'] }, 'A->>+C: open\nactivate C\n'],
+    ['an activation closed after the destroy', 'A->>C: bye\nA->>B: later\ndeactivate C', { end: ['►', '>'] }, 'A->>+C: open\n'],
   ] as const)('ends a destroyed lifeline with its own cross below %s', (_name, body, heads, opened) => {
     for (const useAscii of [false, true]) {
       const { doc, region } = render(`${opened}destroy C\n${body}\nB->>A: tail`, useAscii)
@@ -329,9 +329,10 @@ end`)
       const doc = artifact.document
       // The created card: the first frame the participant owns below the top row.
       const owned = [...doc.entries()].filter(([, , cell]) => cell.kind !== 'text' && cell.owners.some(owner => owner.id === id))
-      const corner = useAscii ? '+' : '┌'
-      const top = Math.min(...owned.filter(([, , cell]) => cell.glyph === corner).map(([, row]) => row))
-      const cardBottom = Math.min(...owned.filter(([, row, cell]) => row > top && cell.glyph === (useAscii ? '+' : '└')).map(([, row]) => row))
+      // A square card, or the rounded corners of a database's cue.
+      const corners = useAscii ? ['+', '.'] : ['┌', '╭'], feet = useAscii ? ['+', "'"] : ['└', '╰']
+      const top = Math.min(...owned.filter(([, , cell]) => corners.includes(cell.glyph)).map(([, row]) => row))
+      const cardBottom = Math.min(...owned.filter(([, row, cell]) => row > top && feet.includes(cell.glyph)).map(([, row]) => row))
       const left = Math.min(...owned.filter(([, row]) => row === top).map(([x]) => x)), right = Math.max(...owned.filter(([, row]) => row === top).map(([x]) => x))
       const message = doc.regions().find(region => region.id === `message:${index}`)!
       const start = message.ports!.find(port => port.end === 'start')!, end = message.ports!.find(port => port.end === 'end')!
@@ -351,17 +352,43 @@ end`)
     expect(renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' }).receipt.layoutCertification?.status).toBe('passed')
   })
 
-  test('keeps the crossed lifeline on each side of a reserved message label', () => {
-    const { doc, region } = render('A->>C: hello')
-    const column = region('B').authoredTextCells![0]!.column
-    const message = region('message:0')
-    for (const row of [message.canvasRow - 1, message.ports![0]!.y + 1]) {
-      expect(doc.cell(column, row)?.kind).toBe('stroke')
-      expect(doc.cell(column, row)?.owners.some(owner => owner.id === 'B')).toBe(true)
+  // A message label sits in one gap between lifelines with a blank cell
+  // either side; a lifeline it passes stays unbroken beside it.
+  test.each(['A->>C: hello', 'C->>A: hello', 'A->>D: hi', 'A->>D: a much longer label than the gaps', 'B->>D: x', 'D->>A: x'])('keeps a message label off every lifeline (%s)', message => {
+    const { doc, regions, region } = render(message)
+    const edge = region('message:0'), row = edge.canvasRow
+    const text = [...doc.entries()].filter(([, y, cell]) => y === row && cell.kind === 'text' && cell.owners.some(owner => owner.id === 'message:0') && cell.glyph.trim())
+    expect(text.length).toBeGreaterThan(0)
+    const first = Math.min(...text.map(([x]) => x)), last = Math.max(...text.map(([x]) => x))
+    for (const participant of regions.filter(item => item.kind === 'node')) {
+      const lifeline = [...doc.entries()].find(([, y, cell]) => y === row - 1 && cell.stroke?.mask === 5 && cell.owners.some(owner => owner.id === participant.id))?.[0]
+      expect(lifeline, participant.id).toBeDefined()
+      expect(lifeline! < first - 1 || lifeline! > last + 1, `${participant.id} at ${lifeline}, label ${first}..${last}`).toBe(true)
+      expect(doc.cell(lifeline!, row)?.owners.some(owner => owner.id === participant.id), participant.id).toBe(true)
     }
-    const label = doc.cell(column, message.canvasRow)!
-    expect(label.kind).toBe('text')
-    expect(label.owners.map(owner => owner.id)).toEqual(['message:0'])
+    expect(doc.diagnostics.filter(item => /COLLISION|OVERLAP/.test(item.code))).toEqual([])
+  })
+
+  // Activation bars stack right of a lifeline (one cell per open bar) and one
+  // cell left of it; the label keeps its blank cell from the outermost bar.
+  // Bars opened after a message run beside the next message's label.
+  test.each([
+    ['A->>B: go\nactivate B\nactivate B\nB->>C: deep label here', 1],
+    ['A->>B: go\nactivate B\nactivate B\nactivate B\nB->>C: three bars deep', 1],
+    ['A->>B: go\nactivate C\nactivate C\nB->>C: bars on the right', 1],
+    ['B->>C: go\nactivate A\nactivate A\nA->>C: wide label', 1],
+    ['A->>+B: one\nA->>+B: two\nB->>C: opened by arrows', 2],
+    ['A->>B: go\nactivate B\nactivate B\nB->>C: first\ndeactivate B\ndeactivate B\nB->>C: after the bars close', 2],
+  ] as const)('keeps a message label off every activation bar (%s)', (body, index) => {
+    const { doc, region } = render(body)
+    const row = region(`message:${index}`).canvasRow
+    const text = [...doc.entries()].filter(([, y, cell]) => y === row && cell.kind === 'text' && cell.owners.some(owner => owner.id === `message:${index}`) && cell.glyph.trim())
+    expect(text.length).toBeGreaterThan(0)
+    const first = Math.min(...text.map(([x]) => x)), last = Math.max(...text.map(([x]) => x))
+    // Every lifeline and bar runs through the row above the label.
+    const verticals = [...doc.entries()].filter(([, y, cell]) => y === row - 1 && cell.kind === 'stroke' && (cell.stroke?.mask ?? 0) & 5).map(([x]) => x)
+    expect(verticals.length).toBeGreaterThan(2)
+    for (const x of verticals) expect(x < first - 1 || x > last + 1, `stroke at ${x}, label ${first}..${last}\n${doc.serialize({ colorMode: 'none' })}`).toBe(true)
     expect(doc.diagnostics.filter(item => /COLLISION|OVERLAP/.test(item.code))).toEqual([])
   })
 
@@ -422,7 +449,7 @@ A-xC: goodbye`, config)
     expect(render('A->>B: message').doc.diagnostics).toEqual([])
   })
 
-  test('native authored participant IDs cannot alias generated note or fragment IDs', () => {
+  test('built-in authored participant IDs cannot alias generated note or fragment IDs', () => {
     const config: AsciiConfig = { useAscii: false, paddingX: 1, paddingY: 1, boxBorderPadding: 1, graphDirection: 'TD' }
     const source = 'sequenceDiagram\nparticipant note:0 as Authored\nparticipant block:0 as Other\nparticipant A\nloop generated\nNote over A: Generated note\nend'
     // Exercise the real accepted source grammar, rather than a fabricated model.
@@ -437,7 +464,7 @@ A-xC: goodbye`, config)
     expect(regions.find(item => item.id === 'note:0#1')?.parentId).toBe('block:0#1')
   })
 
-  test('empty and title-only native diagrams retain drawings, including actor-free fragments', () => {
+  test('empty and title-only built-in diagrams retain drawings, including actor-free fragments', () => {
     for (const [source, required] of [['sequenceDiagram', ''], ['sequenceDiagram\ntitle Only title', 'Only title'], ['sequenceDiagram\nloop Empty fragment\nend', 'Empty fragment']] as const) {
       const config: AsciiConfig = { useAscii: false, paddingX: 1, paddingY: 1, boxBorderPadding: 1, graphDirection: 'TD' }
         const artifact = renderSequenceAscii(source, config)

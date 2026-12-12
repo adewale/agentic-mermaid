@@ -36,10 +36,10 @@ describe('source-preserving edits across agent channels', () => {
     expect(applyOps({ source, ops: [op] }).ok).toBe(false)
     const file = join(temp.dir('source-mode-'), 'diagram.mmd')
     writeFileSync(file, source)
-    const cli = capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--preserve-source', '--json']))
+    const cli = capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--json']))
     expect(cli.code).toBe(0)
     expect(JSON.parse(cli.out)).toMatchObject({ ok: true, source: result.source, mode: 'source-preserving' })
-    expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op, preserveSource: true }))).toMatchObject({ ok: true, data: { source: result.source, mode: 'source-preserving' } })
+    expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op }))).toMatchObject({ ok: true, data: { source: result.source, mode: 'source-preserving' } })
     const response = await handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op], mode: 'source-preserving' } } })
     expect(JSON.parse((response!.result as any).content[0].text)).toEqual(result)
     const script = await executeInSandbox(`const d=mermaid.parseRegisteredMermaid(${JSON.stringify(source)}).value; const edited=mermaid.mutatePreservingSource(d,${JSON.stringify(op)}); if(!edited.ok) return edited; return {source:edited.value.source, warnings:mermaid.verifyMermaid(edited.value.diagram).warnings};`)
@@ -67,14 +67,19 @@ describe('source-preserving edits across agent channels', () => {
     expect(result.source).toBe(expected ?? structured.source)
     const file = join(temp.dir('structured-source-mode-'), 'diagram.mmd')
     writeFileSync(file, source)
-    expect(JSON.parse(capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--preserve-source', '--json'])).out)).toMatchObject({ ok: true, source: result.source, mode: 'source-preserving', preservation: result.preservation })
-    const text = capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--preserve-source']))
+    // Source-preserving is the CLI and MCP default; --canonical and mode
+    // "structured" select the whole-diagram rewrite.
+    expect(JSON.parse(capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--json'])).out)).toMatchObject({ ok: true, source: result.source, mode: 'source-preserving', preservation: result.preservation })
+    const text = capture(() => runCli(['mutate', file, '--op', JSON.stringify(op)]))
     expect({ code: text.code, out: text.out, noted: text.err.includes('fell back to canonical serialization') }).toEqual({ code: 0, out: result.source, noted: method === 'canonical' })
     expect(capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--canonical'])).out).toBe(structured.source)
-    expect(capture(() => runCli(['mutate', file, '--op', JSON.stringify(op), '--canonical', '--preserve-source'])).code).toBe(2)
-    expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op, preserveSource: true }))).toMatchObject({ ok: true, data: { source: result.source, mode: 'source-preserving' } })
-    const response = await handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op], mode: 'source-preserving' } } })
-    expect(JSON.parse((response!.result as any).content[0].text)).toEqual(result)
+    // `am batch` defaults like `am mutate`; preserveSource: false is its --canonical.
+    expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op }))).toMatchObject({ ok: true, data: { source: result.source, mode: 'source-preserving', preservation: result.preservation } })
+    expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutation: op, preserveSource: false }))).toMatchObject({ ok: true, data: { source: structured.source } })
+    const mcp = async (mode?: string) => JSON.parse(((await handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mutate', arguments: { source, ops: [op], ...(mode ? { mode } : {}) } } }))!.result as any).content[0].text)
+    expect(await mcp()).toEqual(result)
+    expect(await mcp('source-preserving')).toEqual(result)
+    expect(await mcp('structured')).toEqual(structured)
     const direct = await executeInSandbox(`const d=mermaid.parseRegisteredMermaid(${JSON.stringify(source)}).value; return mermaid.mutatePreservingSource(d,${JSON.stringify(op)});`)
     expect(direct.ok).toBe(true)
     expect(direct.value).toEqual(result)
@@ -89,7 +94,7 @@ describe('source-preserving edits across agent channels', () => {
     for (const ops of [[rename, missing], [rename]]) {
       const expected = await mcp(ops)
       const { source: _source, verify: _verify, ...shared } = expected
-      expect(Object.keys(shared).sort(), JSON.stringify(ops)).toEqual(ops.length === 2 ? ['error', 'family', 'ok', 'opIndex'] : ['family', 'ok'])
+      expect(Object.keys(shared).sort(), JSON.stringify(ops)).toEqual(ops.length === 2 ? ['error', 'family', 'ok', 'opIndex'] : ['family', 'mode', 'ok', 'preservation'])
       const cli = JSON.parse(capture(() => runCli(['mutate', file, '--ops', JSON.stringify(ops), '--json'])).out)
       expect(cli).toMatchObject(ops.length === 2 ? shared : { ...shared, source: expected.source })
       const batch = runBatchLine(JSON.stringify({ op: 'mutate', source, mutations: ops }))
@@ -1164,10 +1169,12 @@ describe('CLI — sad paths via runCli', () => {
     ['sequence', 'sequenceDiagram\n  A->>B: hi\n  B-->>A: ok\n'],
     ['parse failure under a known header', 'flowchart TD\n  A -->\n'],
     ['unknown header', 'notADiagram\n  A --> B\n'],
-  ])('verify --summary prints the MCP verify payload; its counts and bounds are the full layout\'s (%s)', async (_label, source) => {
+  ])('verify prints the MCP verify payload by default; its counts and bounds are --full\'s layout (%s)', async (_label, source) => {
     const tmp = tmpFile('verify-summary.mmd', source)
-    const full = capture(() => runCli(['verify', tmp]))
-    const summary = capture(() => runCli(['verify', tmp, '--summary']))
+    const full = capture(() => runCli(['verify', tmp, '--full']))
+    const summary = capture(() => runCli(['verify', tmp]))
+    const removed = capture(() => runCli(['verify', tmp, '--summary']))
+    expect({ code: removed.code, hint: removed.err.includes('compact view is the default') }).toEqual({ code: 2, hint: true })
     expect(summary.code).toBe(full.code)
     const fullPayload = JSON.parse(full.out)
     const summaryPayload = JSON.parse(summary.out)
@@ -1181,11 +1188,11 @@ describe('CLI — sad paths via runCli', () => {
     }
   })
 
-  test('mutate --json --summary embeds the compact verify of the edited diagram', () => {
+  test('mutate --json embeds the compact verify of the edited diagram by default', () => {
     const tmp = tmpFile('mutate-summary.mmd', 'flowchart TD\n  A --> B\n')
     const op = JSON.stringify({ kind: 'add_node', id: 'C', label: 'X'.repeat(80) })
-    const full = JSON.parse(capture(() => runCli(['mutate', tmp, '--op', op, '--json'])).out)
-    const { code, out } = capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--summary']))
+    const full = JSON.parse(capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--canonical', '--full'])).out)
+    const { code, out } = capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--canonical']))
     expect(code).toBe(0)
     const summary = JSON.parse(out)
     expect({ ok: summary.ok, family: summary.family, source: summary.source }).toEqual({ ok: full.ok, family: full.family, source: full.source })
@@ -1197,8 +1204,10 @@ describe('CLI — sad paths via runCli', () => {
       checks: full.verify.checks,
       layout: { bounds: full.verify.layout.bounds, nodes: full.verify.layout.nodes.length, edges: full.verify.layout.edges.length },
     })
-    expect(capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--full'])).out).toBe(`${JSON.stringify(full)}\n`)
-    expect(capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--summary', '--full'])).code).toBe(2)
+    // The default source-preserving edit always embeds the compact { ok, warnings, checks }.
+    const preserved = JSON.parse(capture(() => runCli(['mutate', tmp, '--op', op, '--json'])).out)
+    expect(preserved.verify).toEqual({ ok: full.verify.ok, warnings: full.verify.warnings, checks: full.verify.checks })
+    expect(capture(() => runCli(['mutate', tmp, '--op', op, '--json', '--summary'])).code).toBe(2)
   })
 
   test('mutate supports class diagrams through the public CLI surface', () => {
@@ -1260,8 +1269,10 @@ describe('CLI — sad paths via runCli', () => {
       // The edit introduces it: reject the edit, with the internal exit code.
       const addDefect = { kind: 'add_node', id: 'Defect', label: 'Defect' }
       expect(applyOps({ source: 'flowchart LR\n  A --> B', ops: [addDefect] })).toMatchObject({ ok: false, error: { code: 'VERIFY_FAILED', details: expect.arrayContaining([layoutDefect]) } })
-      const rejected = capture(() => runCli(['mutate', tmpFile('defect-after.mmd', 'flowchart LR\n  A --> B'), '--op', JSON.stringify(addDefect)]))
-      expect(rejected.code).toBe(4)
+      for (const mode of [[], ['--canonical']]) {
+        const rejected = capture(() => runCli(['mutate', tmpFile('defect-after.mmd', 'flowchart LR\n  A --> B'), '--op', JSON.stringify(addDefect), ...mode]))
+        expect({ mode, code: rejected.code }).toEqual({ mode, code: 4 })
+      }
       // A pre-existing defect does not excuse a different one the edit adds.
       const addOther = { kind: 'add_node', id: 'Other', label: 'Other' }
       expect(applyOps({ source: before, ops: [addOther] })).toMatchObject({ ok: false, error: { code: 'VERIFY_FAILED' } })

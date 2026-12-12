@@ -15,7 +15,7 @@ Flowchart/State leaf and frame routes preserve scope placement and frame headers
 Ancestor container endpoints, ambiguous identities, active hints and exhausted
 corridor searches still decline. Architecture compounds use owned placement;
 ports, alignments and final routing remain owned by its adapter. The current
-research and campaign are in [layout-qualification.md](../../design/system/layout-qualification.md).
+research and campaign are in [layout-qualification.md](pr449-owned-layout/layout-qualification.md).
 Quality and cost qualification remains
 in progress; admission is not proof of parity. Implementation scheduling remains
 in root TODO.md.

@@ -52,7 +52,7 @@ describe('Terminal grid family adapters emit owned primitives', () => {
     }
   })
 
-  test('native title fallbacks share each family display policy and inline titles retain priority', () => {
+  test('built-in title fallbacks share each family display policy and inline titles retain priority', () => {
     const renderers = [
       ['classDiagram', 'class A', (source: string, config: AsciiConfig) => renderClassAscii(source, config)],
       ['sequenceDiagram', 'participant A', (source: string, config: AsciiConfig) => renderSequenceAscii(source, config)],
@@ -115,7 +115,7 @@ class A hot`, config, 'none'))
     expect(cells.some(([, , cell]) => cell.kind === 'stroke' && cell.color === '#00ff00')).toBe(true)
   })
 
-  test('Class reports only actual authored style projections and retains empty native captures', () => {
+  test('Class reports only actual authored style projections and retains empty family captures', () => {
     const styled = capture(config => renderClassAscii('classDiagram\nclass A\nstyle A fill:#f00,stroke-width:4px', config))
     expect(styled.doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'class.A.style.fill' }))
     expect(styled.doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'class.A.style.stroke-width' }))
@@ -187,7 +187,7 @@ A ||--o{ B : "owns é"`, config))
     expect(doc.diagnostics.filter(item => item.code === 'TERMINAL_TEXT_COLLISION')).toEqual([])
   })
 
-  test('ER native groups retain frames, local directions and actual group-boundary relationship ports', () => {
+  test('ER built-in groups retain frames, local directions and actual group-boundary relationship ports', () => {
     const { output, doc, region } = capture(config => renderErAscii(`erDiagram
 subgraph G["Domain"]
 direction TB
@@ -258,8 +258,8 @@ api:B -["async fan-out"]-> T:bus`
     const siblings = capture(config => renderArchitectureAscii(source.split('\n'), config), useAscii)
     const edge = siblings.region('edge'), app = siblings.region('app')
     expect(edge.canvasRow + (edge.rowSpan ?? 1)).toBeLessThan(app.canvasRow)
-    expect(siblings.output).toContain('(cloud) Edge')
-    expect(siblings.output).toContain('(server) Application')
+    expect(siblings.output).toContain('[cloud] Edge')
+    expect(siblings.output).toContain('[server] Application')
     expect(siblings.doc.diagnostics).toEqual([])
 
     const nested = capture(config => renderArchitectureAscii(`architecture-beta
@@ -279,7 +279,7 @@ db:L --> R:api`.split('\n'), config), useAscii)
       expect(child.canvasRow + (child.rowSpan ?? 1)).toBeLessThan(parent.canvasRow + (parent.rowSpan ?? 1))
     }
     expect(nested.region('outer').members).toEqual(['inner', 'db'])
-    expect(nested.region('inner').projectedText).toBe('(server) First header\nSecond complete header')
+    expect(nested.region('inner').projectedText).toBe('[server] First header\nSecond complete header')
     expect(nested.region('api').canvasRow).toBeGreaterThan(nested.region('inner').canvasRow + 2)
     expect(nested.output).toContain('A child much wider than its initial slot')
     expect(nested.doc.diagnostics).toEqual([])

@@ -120,7 +120,7 @@ def community(path):
                       "caseIds": expected, "rounds": rounds, "unit": "sum of per-case median milliseconds",
                       "cachePolicies": sorted({o["metrics"]["cache"] for o in rows if o["metrics"].get("cache")}),
                       "noiseQualification": "Uncalibrated historical three-round distributions; descriptive ordering, no statistically qualified speedup claim",
-                      "qualification": "SVG: XML/canvas/authored-label admission, not diagram semantic fidelity. Parse: Mermaid syntax acceptance; peers may additionally validate native models. Public call time excludes those validators.",
+                      "qualification": "SVG: XML/canvas/authored-label admission, not diagram semantic fidelity. Parse: Mermaid syntax acceptance; peers may additionally validate their own models. Public call time excludes those validators.",
                       "cells": cells})
     # Keep the declared portfolio denominator. Functional-only corpus rows carry
     # no speed samples and are never silently promoted into a timing rank.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidSVG, renderMermaidASCIIWithReceipt } from '../index.ts'
+import { renderMermaidSVG, renderMermaidASCIIWithReceipt, renderResolvedScene, type Geometry, type RenderOptions, type SceneNode } from '../index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
@@ -65,12 +65,105 @@ describe('C4 presentation', () => {
     expect(legend).toContain('stroke-dasharray="5 3"')
   })
 
+  // A legend swatch explains a mark, so it is that mark in miniature: the
+  // same pieces (outline, queue ends, cylinder caps, person figure) with the
+  // same fill, stroke and dash as the card the diagram draws, and a dash
+  // pattern short enough to read on each piece. Relationship swatches carry
+  // the connector's own dash.
+  describe('legend swatches are miniatures of the marks they explain', () => {
+    const SWATCH_SOURCE = `C4Container
+AddRelTag("async", $lineStyle="dashed", $legendText="Async")
+AddRelTag("poll", $lineStyle="dotted", $legendText="Polling")
+Person(p, "Person")
+Person_Ext(pe, "External person")
+System(s, "System")
+System_Ext(se, "External system")
+SystemDb(sd, "System DB")
+SystemDb_Ext(sde, "External DB")
+SystemQueue(sq, "System queue")
+SystemQueue_Ext(sqe, "External queue")
+Container(c, "Container", "Go")
+Container_Ext(ce, "External container", "Go")
+ContainerDb_Ext(cde, "External container DB", "PG")
+ContainerQueue_Ext(cqe, "External container queue", "Kafka")
+Component_Ext(cpe, "External component", "Go")
+Rel(p, s, "Uses", $tags="async")
+Rel(pe, se, "Polls", $tags="poll")
+Rel(s, sd, "Reads")
+Rel(c, ce, "Uses")
+SHOW_LEGEND()`
+    // Card id → the legend row that explains it.
+    const CARDS: ReadonlyArray<readonly [string, string]> = [
+      ['p', 'Person'], ['pe', 'External Person'], ['s', 'System'], ['se', 'External System'],
+      ['sd', 'System / Database'], ['sde', 'External System / Database'], ['sq', 'System / Queue'],
+      ['sqe', 'External System / Queue'], ['c', 'Container'], ['ce', 'External Container'],
+      ['cde', 'External Container / Database'], ['cqe', 'External Container / Queue'], ['cpe', 'External Component'],
+    ]
+    const RELATIONSHIPS: ReadonlyArray<readonly [string, string]> = [['Async', 'Uses'], ['Polling', 'Polls']]
+    interface Piece { geometry: Geometry; fill?: string; stroke?: string; dash?: string }
+    const pieces = (node: SceneNode): Piece[] => {
+      if (node.kind === 'group') return node.children.flatMap(child => pieces(child.node))
+      if (node.kind !== 'shape') return []
+      const paints = node.childPaints, flat = node.geometry.kind === 'compound' ? node.geometry.children : [node.geometry]
+      return flat.map((geometry, index) => {
+        const paint = paints?.[index] ?? node.paint
+        return { geometry, fill: paint.fill, stroke: paint.stroke, dash: paint.strokeDasharray }
+      })
+    }
+    const extent = (geometry: Geometry): number => {
+      if (geometry.kind === 'rect') return Math.max(geometry.width, geometry.height)
+      if (geometry.kind === 'circle') return geometry.r * 2
+      if (geometry.kind === 'ellipse') return Math.max(geometry.rx, geometry.ry) * 2
+      if (geometry.kind === 'line') return Math.hypot(geometry.x2 - geometry.x1, geometry.y2 - geometry.y1)
+      if (geometry.kind === 'path') {
+        const values = (geometry.d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
+        const xs = values.filter((_v, i) => i % 2 === 0), ys = values.filter((_v, i) => i % 2 === 1)
+        return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
+      }
+      throw new Error(`unexpected swatch geometry ${geometry.kind}`)
+    }
+    const looks: ReadonlyArray<readonly [string, RenderOptions['style']]> = [
+      ['default', undefined], ['excalidraw', 'excalidraw'], ['hand-drawn', 'hand-drawn'], ['hand-drawn dracula', ['hand-drawn', 'dracula']], ['watercolor', ['watercolor', 'solarized-light']],
+    ]
+    test.each(looks)('%s', (_name, style) => {
+      const scene = renderResolvedScene(SWATCH_SOURCE, style === undefined ? {} : { style })
+      const part = (id: string): SceneNode => {
+        const found = scene.parts.find(candidate => candidate.id === id)
+        if (!found) throw new Error(`missing scene part ${id}`)
+        return found.node
+      }
+      const legend = part('c4:legend:container')
+      if (legend.kind !== 'group') throw new Error('legend is not a group')
+      const rows = new Map<string, Piece[]>()
+      let pending: Piece[] = []
+      for (const { node } of legend.children) {
+        if (node.kind === 'text') { rows.set(node.text, pending); pending = [] } else pending.push(...pieces(node))
+      }
+      const paintOf = (piece: Piece) => ({ kind: piece.geometry.kind, fill: piece.fill ?? 'none', stroke: piece.stroke ?? 'none', dash: piece.dash ?? 'solid' })
+      for (const [id, label] of CARDS) {
+        const card = pieces(part(`c4:${id}:card`)), swatch = rows.get(label) ?? []
+        expect({ label, swatch: swatch.map(paintOf) }).toEqual({ label, swatch: card.map(paintOf) })
+        // A whole dash period fits along every dashed piece, so it reads as
+        // part of a dashed outline rather than as fragments.
+        const unreadable = swatch.filter(piece => piece.dash && extent(piece.geometry) < piece.dash.split(/[\s,]+/).map(Number).reduce((a, b) => a + b, 0))
+        expect({ label, unreadable: unreadable.map(piece => piece.geometry.kind) }).toEqual({ label, unreadable: [] })
+      }
+      for (const [label, caption] of RELATIONSHIPS) {
+        const connector = scene.parts.map(candidate => candidate.node).find(node => node.kind === 'connector' && node.labels.some(text => text.text.startsWith(caption)))
+        if (connector?.kind !== 'connector') throw new Error(`missing connector ${caption}`)
+        const swatch = rows.get(label) ?? []
+        expect({ label, line: swatch.map(piece => [piece.stroke, piece.dash ?? 'solid']) }).toEqual({ label, line: [[connector.stroke.color, [connector.stroke.dash?.array ?? 'solid'].flat().join(' ')]] })
+      }
+    })
+  })
+
   test('palette and node/group/edge style faces paint C4 surfaces and retain no-color type cues', () => {
     const palette = renderMermaidSVG('C4Context\nSystem(a,"A")', { style: { colors: { bg: '#0b1020', fg: '#f1f5f9', surface: '#172554', border: '#3b82f6' } } })
     expect(palette).toMatch(/<rect\b[^>]*fill="#172554"[^>]*stroke="#3b82f6"[^>]*data-id="c4:a:surface"/)
     const source = 'C4Container\nSystem_Boundary(app,"Application") {\nPerson(user,"User")\nContainerDb_Ext(db,"Store","SQL")\n}\nRel(user,db,"Reads")'
     const svg = renderMermaidSVG(source, { style: { colors: { bg: '#ffffff', fg: '#111827', surface: '#eff6ff', border: '#2563eb' }, roles: { node: { fillColor: '#dbeafe', borderColor: '#1d4ed8', lineWidth: 2 }, group: { fillColor: '#f8fafc', headerFillColor: '#e2e8f0', borderColor: '#64748b' }, edge: { strokeColor: '#7c3aed', lineWidth: 3 } } } })
-    expect(svg).toMatch(/<path\b[^>]*fill="#dbeafe"[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"/)
+    // The database: its bottom cap, its body and a wall.
+    expect(svg).toMatch(/<ellipse\b[^>]*fill="#dbeafe"[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"[^>]*data-id="c4:db:surface"[^>]*\/>\s*<rect\b[^>]*fill="#dbeafe"[^>]*stroke="none"[^>]*\/>\s*<line\b[^>]*stroke="#1d4ed8"[^>]*stroke-width="2"/)
     expect(svg).toMatch(/<rect\b[^>]*fill="#f8fafc"[^>]*stroke="#64748b"/)
     expect(svg).toMatch(/<path\b[^>]*fill="#e2e8f0"/)
     expect(svg).toMatch(/<polyline\b[^>]*stroke="#7c3aed"[^>]*stroke-width="3"/)

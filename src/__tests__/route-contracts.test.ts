@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { bendCount } from '../layout/route-geometry.ts'
+import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
 import { seatCaption } from '../layout/label-seat.ts'
-import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline, segmentThroughShape } from '../layout-rubric.ts'
+import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { layoutMermaid, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
@@ -18,7 +19,7 @@ import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, 
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
-import { labelRect } from '../route-contracts.ts'
+import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
@@ -28,9 +29,12 @@ import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
-import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { endpointRepairMoves, repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
+import { bentArrowheads } from '../../eval/quality/score.ts'
 import { alignPortLanes } from '../layout/passes/port-lanes.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
+import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { clonePositioned } from '../experimental/position-cache.ts'
@@ -38,6 +42,7 @@ import { denseLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
+import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
@@ -54,6 +59,149 @@ describe('outward exact endpoint approaches', () => {
     expect(countOpposingRouteOverlaps(positioned.edges)).toBe(0)
     expect(verifyMermaid(source).ok).toBe(true)
     expect(renderMermaidSVG(source)).toContain('<svg')
+  })
+  // pele-110 in the chalkboard look reaches the endpoint repair with A --> B
+  // leaving from beside A, off its outline. Only a too-steep end may take the
+  // arrival rule's extra seats; this one keeps the original repair (A's own
+  // bottom port), and no seat may wrap the route round A along its border.
+  it.each([
+    { name: 'beside its siblings A --> C and A --> E', siblings: ['C', 'E'] },
+    { name: 'beside its sibling A --> C', siblings: ['C'] },
+  ] as Array<{ name: string; siblings: string[] }>)('repairs an off-outline unmarked end at its own port first, $name', ({ siblings }) => {
+    const card = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 61.92, height: 44.8 })
+    const link = (target: string, points: number[][]): PositionedEdge => ({ source: 'A', target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+    const nodes = [card('A', 119.6, 40), card('B', 84.96, 132.8), card('C', 40, 230.525), card('E', 129.92, 389.3)].filter(node => node.id < 'C' || siblings.includes(node.id))
+    const edges = [
+      link('B', [[115.92, 84.8], [115.92, 132.8]]),
+      link('C', [[150.56, 84.8], [150.56, 96.8], [70.96, 96.8], [70.96, 230.525]]),
+      link('E', [[166.04, 84.8], [166.04, 113.725], [228.34, 113.725], [228.34, 370.225], [176.36, 370.225], [176.36, 389.3]]),
+    ].filter(edge => edge.target === 'B' || siblings.includes(edge.target))
+    repairInwardEndpointApproaches(nodes, edges, [])
+    const route = edges[0]!.points
+    expect(route.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual([[150.56, 84.8], [150.56, 108.8], [115.92, 108.8], [115.92, 132.8]])
+    expect(runsAlongOwnBorder(route, nodes[0], nodes[1])).toBe(false)
+  })
+  // A too-steep end's seat search measures each trial against what the trial
+  // route can meet. Captioned routes far from the end change neither the seat
+  // nor the work the search charges: the cost of a trial follows its
+  // neighbourhood, not the size of the graph.
+  it('seats a too-steep arrival with work independent of distant routes', () => {
+    const seat = (far: number) => {
+      const nodes: PositionedNode[] = [
+        { id: 'A', label: 'A', shape: 'rectangle', x: 220, y: 50, width: 60, height: 40 },
+        { id: 'B', label: 'B', shape: 'circle', x: 200, y: 200, width: 60, height: 60 },
+        { id: 'C', label: 'C', shape: 'rectangle', x: 100, y: 50, width: 60, height: 40 },
+      ]
+      const link = (source: string, target: string, points: number[][], label?: string): PositionedEdge => ({ source, target, label, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+      // A --> B meets the circle 20px off its centre line, 42° from its normal.
+      const edges = [link('A', 'B', [[250, 90], [250, 207.64]]), link('C', 'B', [[130, 90], [130, 230], [200, 230]])]
+      for (let i = 0; i < far; i++) {
+        const x = 5000 + (i % 10) * 200, y = 5000 + Math.floor(i / 10) * 200
+        nodes.push({ id: `F${i}`, label: 'f', shape: 'circle', x, y, width: 60, height: 60 }, { id: `G${i}`, label: 'g', shape: 'rectangle', x: x + 100, y, width: 60, height: 60 })
+        edges.push({ ...link(`F${i}`, `G${i}`, [[x + 60, y + 30], [x + 100, y + 30]], 'far'), labelPosition: { x: x + 80, y: y + 30 } })
+      }
+      let work = 0
+      expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(1)
+      expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { work += operations })).toBe(1)
+      expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(0)
+      return { route: edges[0]!.points, work }
+    }
+    const alone = seat(0)
+    expect(alone.work).toBeGreaterThan(0)
+    expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
+    expect(seat(60)).toEqual(alone)
+  })
+  // A curved flowchart node in a loop with each of its k steps (a captioned
+  // edge out to each and one back) is laid out so every arrow meets its
+  // outline within the arrival angle (40° of the outline's normal) where the
+  // layout first seats it: the endpoint repair moves no end for being too
+  // steep. The normal is the shape's own, taken from the node's box: an
+  // ellipse's (a circle's), or a stadium's round cap or flat side.
+  const outwardAngle = (node: { x: number; y: number; w: number; h: number }, shape: string, end: readonly number[], prior: readonly number[]): number => {
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2, dx = end[0]! - cx, dy = end[1]! - cy
+    let normal: [number, number]
+    if (shape === 'stadium') {
+      const core = node.w / 2 - node.h / 2
+      normal = Math.abs(dx) <= core ? [0, Math.sign(dy)] : [dx - Math.sign(dx) * core, dy]
+    } else normal = [dx / (node.w / 2) ** 2, dy / (node.h / 2) ** 2]
+    const run = [prior[0]! - end[0]!, prior[1]! - end[1]!]
+    const cosine = (run[0]! * normal[0] + run[1]! * normal[1]) / Math.hypot(...run) / Math.hypot(...normal)
+    return Math.acos(Math.min(1, cosine)) * 180 / Math.PI
+  }
+  // Neighbouring arrowheads on the face stay at least one arrowhead apart
+  // across their runs: 5.75 stroke widths, 6px in the default look (1px
+  // stroke) and 15px in accessible-high-contrast (2.6px).
+  it.each([
+    { shape: 'circle', node: '((Seat hub))', steps: 5, look: undefined, apart: 6 },
+    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4, look: undefined, apart: 6 },
+    { shape: 'stadium', node: '([Seat hub])', steps: 4, look: undefined, apart: 6 },
+    { shape: 'circle', node: '((Seat hub))', steps: 5, look: 'accessible-high-contrast', apart: 15 },
+    { shape: 'ellipse', node: '(-Seat hub-)', steps: 4, look: 'accessible-high-contrast', apart: 15 },
+    { shape: 'stadium', node: '([Seat hub])', steps: 4, look: 'accessible-high-contrast', apart: 15 },
+  ])('seats the marked ends of a $shape looping through $steps steps within the arrival angle ($look)', ({ shape, node, steps, look, apart }) => {
+    const loops = Array.from({ length: steps }, (_, i) => `B -->|go ${i}| T${i}[step ${i}]\nT${i} -->|back ${i}| B`).join('\n')
+    const parsed = agentParse(`flowchart LR\nB${node}\nA[start] --> B\n${loops}`)
+    if (!parsed.ok) throw new Error('parse failed')
+    const moved = endpointRepairMoves.tooSteep
+    const layout = layoutMermaid(parsed.value, look ? { style: [look] } : {})
+    expect(endpointRepairMoves.tooSteep - moved).toBe(0)
+    const hub = layout.nodes.find(candidate => candidate.id === 'B')!
+    const arrivals = layout.edges.filter(edge => edge.to === 'B')
+    const ends = arrivals.map(edge => outwardAngle(hub, shape, edge.path.at(-1)!, edge.path.at(-2)!))
+    expect(ends).toHaveLength(steps + 1)
+    for (const angle of ends) expect(angle).toBeLessThanOrEqual(40)
+    const west = arrivals.map(edge => edge.path.at(-1)!).filter(end => end[0]! < hub.x + hub.w / 2).map(end => end[1]!).sort((a, b) => a - b)
+    for (let i = 1; i < west.length; i++) expect(west[i]! - west[i - 1]!).toBeGreaterThanOrEqual(apart)
+  })
+  // mermaid#3739: Velero Controller, a circle with three arrivals and three
+  // departures, takes a feedback edge back from each departure's target.
+  // Drawn by hand, Job-1's return runs over the circle, Job-3's under it and
+  // Job-2's "Succeeded" into the east face between the departures; the one
+  // crossing left is that return leaving Job-2's own east face across its
+  // "Create" to Worker Pod#1. A crossing more is a feedback end wrapped
+  // round the circle to its west face, under the departures.
+  it('lays out feedback edges into a curved hub with one crossing (mermaid#3739)', () => {
+    const parsed = agentParse(readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8'))
+    if (!parsed.ok) throw new Error('parse failed')
+    const segments = layoutMermaid(parsed.value).edges.flatMap((edge, route) => edge.path.slice(1).map((point, i) => ({ route, a: edge.path[i]!, b: point })))
+    const between = (value: number, p: number, q: number) => value > Math.min(p, q) + 0.5 && value < Math.max(p, q) - 0.5
+    let crossings = 0
+    for (const level of segments) for (const upright of segments) {
+      if (level.route === upright.route || level.a[1] !== level.b[1] || upright.a[0] !== upright.b[0]) continue
+      if (between(upright.a[0]!, level.a[0]!, level.b[0]!) && between(level.a[1]!, upright.a[1]!, upright.b[1]!)) crossings++
+    }
+    expect(crossings).toBe(1)
+  })
+  // Arrowheads on one curved face stay distinct, and no closer than ELK's
+  // spread of the face put them before the circle was sized: Velero
+  // Controller takes six arrivals on its west face, spread over its unsized
+  // diameter in seven steps (157px in the default look, 214px in
+  // accessible-high-contrast, 192px in publication-figure), so the three
+  // Backup CRs' arrowheads stay at least 22px, 30px and 27px apart. That is
+  // more than one arrowhead across (5.75 stroke widths: 6px, 15px and
+  // 8.4px), and the looks' paint certificate passes, as it did before.
+  it.each([
+    { look: undefined, apart: 22 },
+    { look: 'accessible-high-contrast', apart: 30 },
+    { look: 'publication-figure', apart: 27 },
+  ])('keeps arrowheads on a curved face a marker apart (mermaid#3739, $look)', ({ look, apart }) => {
+    const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8')
+    const parsed = agentParse(source)
+    if (!parsed.ok) throw new Error('parse failed')
+    const seats = layoutMermaid(parsed.value, look ? { style: [look] } : {}).edges.filter(edge => edge.to === 'B' && ['A', 'C', 'M'].includes(edge.from)).map(edge => edge.path.at(-1)![1]!).sort((a, b) => a - b)
+    expect(seats).toHaveLength(3)
+    expect(Math.min(seats[1]! - seats[0]!, seats[2]! - seats[1]!)).toBeGreaterThanOrEqual(apart)
+    expect(renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {}).receipt.layoutCertification?.status).toBe('passed')
+  })
+  // A seat the arrival rule gives an end keeps a last run long enough for
+  // its whole marker (terminalHookLength): a thick arrowhead, or one in a
+  // look with larger markers, would otherwise sit on the bend.
+  it.each([
+    { fixture: 'coincident-thick-arrivals', style: undefined, look: 'the default look' },
+    { fixture: 'mermaid-rs-renderer-29', style: 'chalkboard', look: 'chalkboard' },
+  ])('no seated arrowhead sits on a bend in $fixture in $look', ({ fixture, style }) => {
+    const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
+    expect(bentArrowheads(renderMermaidSVG(source, style ? { style } : {}))).toBe(0)
   })
   const source = 'flowchart LR\nsubgraph S\nA\nend\nA o-- kept label --o B'
   const rotate = (point: Point, turns: number): Point => {
@@ -295,6 +443,19 @@ describe('route proposal crossing consistency', () => {
       finding => finding.code === 'ROUTE_STALE_AFTER_NODE_MOVE' && finding.node === 'C')).toBe(false)
   })
 
+  // A labelled symbol's box holds the symbol and its label beside it; its
+  // base shape's outline (an ellipse or diamond across the box) leaves the
+  // label's corners out. Unlabelled, the box is the symbol and keeps the
+  // curved graze policy at its corners.
+  it.each(([['sm-circ', 'circle'], ['f-circ', 'circle'], ['cross-circ', 'circle'], ['fr-circ', 'doublecircle'], ['hourglass', 'diamond']] as const)
+    .flatMap(([semanticShape, shape]) => [{ semanticShape, shape, labelled: true }, { semanticShape, shape, labelled: false }]))(
+    'scores a shaft through the corner of a $semanticShape box (labelled: $labelled)', ({ semanticShape, shape, labelled }) => {
+      const room = LABEL_ROOM[semanticShape] as { width: number; height: number }
+      const width = labelled ? 160 : room.width, height = labelled ? 40 : room.height
+      const card: PositionedNode = { id: 'C', label: labelled ? 'Node label' : '', shape, semanticShape, x: 100, y: 100, width, height }
+      expect(segmentThroughShape({ x: 101, y: 90 }, { x: 101, y: 100 + height + 10 }, card)).toBe(labelled)
+    })
+
   it.each(['LR', 'TB', 'BT'] as const)('uses live group headers in %s lane prediction, production and hitch closure', direction => {
     const horizontal = direction === 'LR', ancestor = direction === 'BT'
     const graph = parseMermaid(ancestor ? 'flowchart BT\nsubgraph G\nA\nC\nend\nA-->B' : `flowchart ${direction}\nA-->B\nsubgraph G\nC\nend`)
@@ -459,10 +620,10 @@ describe('route proposal crossing consistency', () => {
   ] as const)('port-lane header admission: a vertical shaft that %s', (_case, x, points, breaks) => {
     const style = resolveRenderStyle({})
     const group: PositionedGroup = { id: 'G', label: 'Title', x: 100, y: 100, width: 80, height: 120, headerHeight: 28, labelBlock: graphEdgeTextBlock('Title', style), children: [] }
-    const band = { x0: 100, y0: 100, x1: 180, y1: 128 }
-    expect(shaftBreaksHeader({ x0: x - 0.5, y0: 40, x1: x + 0.5, y1: 160 }, band, group, points, style)).toBe(breaks)
+    const band = rectangleFromEdges(100, 100, 180, 128)
+    expect(shaftBreaksHeader(rectangleFromEdges(x - 0.5, 40, x + 0.5, 160), band, group, points, style)).toBe(breaks)
     // A horizontal shaft inside the band never crosses it.
-    expect(shaftBreaksHeader({ x0: 110, y0: 113.5, x1: 170, y1: 114.5 }, band, group, points, style)).toBe(true)
+    expect(shaftBreaksHeader(rectangleFromEdges(110, 113.5, 170, 114.5), band, group, points, style)).toBe(true)
   })
 
   it('keeps settled reciprocal labels as obstacles in the final closure and its auditor', () => {
@@ -535,10 +696,10 @@ describe('colliding duplicate labels', () => {
     for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
       const a = labels[i]!, b = labels[j]!
       if (a.source !== b.source || a.target !== b.target) continue
-      const ra = labelRect(a, resolveRenderStyle())!, rb = labelRect(b, resolveRenderStyle())!
+      const ra = labelRectangle(a, resolveRenderStyle())!, rb = labelRectangle(b, resolveRenderStyle())!
       // These fixtures paint four-pixel halos beyond the measured pills.
-      const width = Math.min(ra.x + ra.w + 4, rb.x + rb.w + 4) - Math.max(ra.x - 4, rb.x - 4)
-      const height = Math.min(ra.y + ra.h + 4, rb.y + rb.h + 4) - Math.max(ra.y - 4, rb.y - 4)
+      const width = Math.min(ra.x + ra.width + 4, rb.x + rb.width + 4) - Math.max(ra.x - 4, rb.x - 4)
+      const height = Math.min(ra.y + ra.height + 4, rb.y + rb.height + 4) - Math.max(ra.y - 4, rb.y - 4)
       expect(width > 0.5 && height > 0.5).toBe(false)
     }
   })
@@ -561,9 +722,9 @@ describe('label candidate endpoint clearance', () => {
     else if (operation === 'shared-trunk') repairLabelsOnSharedTrunks(positioned, graph, style)
     else separateEdgeLabelPills(positioned, graph, style, { preserveRouteClearance: true })
     expect(edge.labelPosition).not.toEqual(before.labelPosition)
-    const pill = labelRect(edge, style)!, halo = 4
-    expect(pill.x - halo < header.x + header.width && pill.x + pill.w + halo > header.x
-      && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.h + halo > header.y).toBe(false)
+    const pill = labelRectangle(edge, style)!, halo = 4
+    expect(pill.x - halo < header.x + header.width && pill.x + pill.width + halo > header.x
+      && pill.y - halo < header.y + header.headerHeight! && pill.y + pill.height + halo > header.y).toBe(false)
     expect(edge.points).toEqual(before.points)
     expect([edge.source, edge.target, edge.label]).toEqual(['A', 'B', 'handoff'])
   })
@@ -600,7 +761,7 @@ describe('label candidate endpoint clearance', () => {
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
     const source = [`flowchart ${direction}`, 'A[(Node 2-3)]', 'B{Node 2-5}', 'C(Node 2-0)', 'D((Node 2-7))',
       'A -->|edge 4 xxxxxxx| B', 'D -->|another long label xxxxxxxxxxxxx| B', 'A --> C', 'B --> C', 'A --> B', 'D --> B'].join('\n')
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     const connectors = tags.filter(tag => tag.attrs.class?.split(/\s+/).includes('edge'))
     expect(connectors.map(tag => [tag.attrs['data-from'], tag.attrs['data-to']])).toEqual([
@@ -631,8 +792,8 @@ describe('label candidate endpoint clearance', () => {
     const positioned = { nodes, groups: [], edges: [labeled, foreign] }, style = resolveRenderStyle()
     const marker = graphEdgeMarkerPaintRegions(labeled, style)[0]!.bounds!
     const coversMarker = (): boolean => {
-      const pill = labelRect(labeled, style)!
-      return pill.x - 4 < marker.x1 && pill.x + pill.w + 4 > marker.x0 && pill.y - 4 < marker.y1 && pill.y + pill.h + 4 > marker.y0
+      const pill = labelRectangle(labeled, style)!
+      return pill.x - 4 < marker.right && pill.x + pill.width + 4 > marker.x && pill.y - 4 < marker.bottom && pill.y + pill.height + 4 > marker.y
     }
     expect(coversMarker()).toBe(true)
     expect(measureLabelConflicts(positioned, style).labelEdge).toBe(0)
@@ -661,21 +822,21 @@ describe('label candidate endpoint clearance', () => {
       const protectedInk = graphEdgeMarkerPaintRegions(protectedEdge, style)[0]!.bounds!
       expect(labeled[1]!.labelPosition).not.toEqual({ x: 150, y: 110 })
       for (const edge of labeled) {
-        const pill = labelRect(edge, style)!, halo = Math.max(4, style.lineWidth * 2)
-        expect(pill.x - halo < protectedInk.x1 && pill.x + pill.w + halo > protectedInk.x0 && pill.y - halo < protectedInk.y1 && pill.y + pill.h + halo > protectedInk.y0).toBe(false)
+        const pill = labelRectangle(edge, style)!, halo = Math.max(4, style.lineWidth * 2)
+        expect(pill.x - halo < protectedInk.right && pill.x + pill.width + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.height + halo > protectedInk.y).toBe(false)
         // Close parallel carriers have no clear centred seat. Retain contact
         // with the owned shaft while proving the foreign shaft stays visible.
-        expect(Math.abs(edge.labelPosition!.y - edge.points[0]!.y)).toBeLessThanOrEqual(pill.h / 2 + halo)
+        expect(Math.abs(edge.labelPosition!.y - edge.points[0]!.y)).toBeLessThanOrEqual(pill.height / 2 + halo)
         for (const other of labeled) if (other !== edge) {
           const y = other.points[0]!.y, radius = style.lineWidth / 2
-          expect(pill.y + pill.h + halo < y - radius || pill.y - halo > y + radius).toBe(true)
+          expect(pill.y + pill.height + halo < y - radius || pill.y - halo > y + radius).toBe(true)
         }
       }
       const offRoute: PositionedEdge = { ...labeled[1]!, labelPosition: { x: 75, y: -100 },
         points: [{ x: -25, y: 110 }, { x: 175, y: 110 }] }
       seatCaption(offRoute, { nodes: [], groups: [], edges: [offRoute, protectedEdge] }, style, offRoute.labelPosition)
-      const pill = labelRect(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
-      expect(pill.x - halo < protectedInk.x1 && pill.x + pill.w + halo > protectedInk.x0 && pill.y - halo < protectedInk.y1 && pill.y + pill.h + halo > protectedInk.y0).toBe(false)
+      const pill = labelRectangle(offRoute, style)!, halo = Math.max(4, style.lineWidth * 2)
+      expect(pill.x - halo < protectedInk.right && pill.x + pill.width + halo > protectedInk.x && pill.y - halo < protectedInk.bottom && pill.y + pill.height + halo > protectedInk.y).toBe(false)
       expect(offRoute.labelPosition!.y).toBe(110)
     })
   }
@@ -1017,12 +1178,12 @@ describe('certificates', () => {
     expect(e.routeCertificate?.directLaneBlockedBy).toContainEqual({ kind: 'span', id: 'C->A' })
   })
 
-  it('straight forward lanes certify as straight (natively or by proof)', () => {
+  it('straight forward lanes certify as straight (as laid out or by proof)', () => {
     const positioned = layoutGraphSync(parseMermaid(MFA_SOURCE))
     const e = findEdge(positioned.edges, 'B', 'C')
     expect(e.routeCertificate?.invariant).toBe('straight')
     // With feedback routed around, ELK often produces this lane straight
-    // natively — then there is nothing to straighten and no proof is needed.
+    // on its own — then there is nothing to straighten and no proof is needed.
     if (e.routeCertificate?.straightened) {
       expect(e.routeCertificate?.directLaneClear).toBe(true)
     } else {
@@ -3084,17 +3245,20 @@ describe('route contracts — properties', () => {
 })
 
 describe('DECISION_BRANCH_UNLABELED lint (ISO 5807 10.3.1.2 / ANSI X3.5 4.10.2)', () => {
-  it('fires once per unlabeled branch of a multi-exit decision', () => {
-    const { warnings } = verifyMermaid('flowchart LR\n  Q{Decide} -- yes --> A[Go]\n  Q --> B[Stop]')
+  it.each(['Q{Decide}', 'Q@{ shape: diam, label: "Decide" }', 'Q@{ shape: decision, label: "Decide" }'])('fires once per unlabeled branch of a multi-exit decision drawn as %s', decision => {
+    const { warnings } = verifyMermaid(`flowchart LR\n  ${decision} -- yes --> A[Go]\n  Q --> B[Stop]`)
     const hits = warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')
     expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B#0' }])
   })
 
-  it('stays silent for fully labeled decisions, single exits, and non-diamonds', () => {
+  it('stays silent for fully labeled decisions, single exits, and non-decisions', () => {
     for (const src of [
       'flowchart LR\n  Q{Decide} -- yes --> A[Go]\n  Q -- no --> B[Stop]',
       'flowchart LR\n  Q{Decide} --> A[Only]',
       'flowchart LR\n  Q[Box] --> A[One]\n  Q --> B[Two]',
+      // The hourglass (collate) draws on a diamond base but asks no question.
+      'flowchart LR\n  Q@{ shape: hourglass, label: "Collate" } -- yes --> A[Go]\n  Q --> B[Stop]',
+      'flowchart LR\n  Q@{ shape: collate, label: "Collate" } --> A[Go]\n  Q --> B[Stop]',
     ]) {
       expect(verifyMermaid(src).warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')).toEqual([])
     }
@@ -3487,7 +3651,7 @@ describe('unresolved marker-label seats', () => {
     const edges = [owner, blocker, hidden]
     const paint = labelSeatPaintContext([], edges, [], style, () => true, labelShafts(edges, style))!
     const halo = paint.label(hidden, hidden.labelPosition!)!
-    expect(paint.protectedHalos(owner, blocker)).toContainEqual({ x: halo.x0, y: halo.y0, w: halo.x1 - halo.x0, h: halo.y1 - halo.y0 })
+    expect(paint.protectedHalos(owner, blocker)).toContainEqual(rectangleFromSize(halo.x, halo.y, halo.right - halo.x, halo.bottom - halo.y))
     const next = [{ x: 230, y: 0 }, { x: 230, y: 200 }]
     expect(paint.clear(hidden, hidden.labelPosition!, new Map())).toBe(true)
     expect(paint.refreshRoute(blocker, next)).toBe(true)
@@ -3516,10 +3680,10 @@ describe('unresolved marker-label seats', () => {
     } else expect(edge.labelPosition).toEqual({ x: 150, y: 100 })
   })
   const clear = (edge: PositionedEdge, edges: PositionedEdge[]): boolean => {
-    const pill = labelRect(edge, style)!, halo = 4
+    const pill = labelRectangle(edge, style)!, halo = 4
     return edges.every(peer => graphEdgeMarkerPaintRegions(peer, style).every(marker => {
       const b = marker.bounds!
-      return !(pill.x - halo < b.x1 && pill.x + pill.w + halo > b.x0 && pill.y - halo < b.y1 && pill.y + pill.h + halo > b.y0)
+      return !(pill.x - halo < b.right && pill.x + pill.width + halo > b.x && pill.y - halo < b.bottom && pill.y + pill.height + halo > b.y)
     }))
   }
   for (const transpose of [false, true]) it.each(['2', '20', 'var(--unknown-width)'])('protects a foreign %s shaft during caption rescue (transpose=' + transpose + ')', width => {
@@ -3535,9 +3699,9 @@ describe('unresolved marker-label seats', () => {
       return
     }
     expect(edge.labelPosition).not.toEqual(before.edges[0]!.labelPosition)
-    const pill = labelRect(edge, style)!, halfStroke = Number(width) / 2
+    const pill = labelRectangle(edge, style)!, halfStroke = Number(width) / 2
     const low = transpose ? pill.y - 4 : pill.x - 4
-    const high = transpose ? pill.y + pill.h + 4 : pill.x + pill.w + 4
+    const high = transpose ? pill.y + pill.height + 4 : pill.x + pill.width + 4
     expect(high < 150 - halfStroke || low > 150 + halfStroke).toBe(true)
     expect(positioned.edges.map(value => value.points)).toEqual(before.edges.map(value => value.points))
     expect(positioned.edges.map(value => [value.source, value.target, value.label])).toEqual(before.edges.map(value => [value.source, value.target, value.label]))
@@ -3589,8 +3753,8 @@ describe('marker-label rescue refusal and custody', () => {
     const edge=loop(),rail:PositionedEdge={source:'C',target:'D',style:'thick',hasArrowStart:false,hasArrowEnd:false,points:[{x:0,y:70},{x:300,y:70}]}
     const positioned={nodes:[{id:'A',label:'A',shape:'rectangle' as const,x:100,y:100,width:100,height:50}],groups:[],edges:[edge,rail]},before=structuredClone(edge.labelPosition)
     separateEdgeLabelPills(positioned,graph,style)
-    const pill=labelRect(edge,style)!
-    if(JSON.stringify(edge.labelPosition)!==JSON.stringify(before))expect(!(pill.y-4<71&&pill.y+pill.h+4>69)).toBe(true)
+    const pill=labelRectangle(edge,style)!
+    if(JSON.stringify(edge.labelPosition)!==JSON.stringify(before))expect(!(pill.y-4<71&&pill.y+pill.height+4>69)).toBe(true)
     expect(rail.points).toEqual([{x:0,y:70},{x:300,y:70}])
     expect(positioned.nodes[0]).toMatchObject({x:100,y:100,width:100,height:50})
   })
@@ -3874,7 +4038,7 @@ it('withholds the new overhang rescue for a rounded subject without changing its
 it('label rescue retains full thick header borders while admitting a separated seat',()=>{
  const style=resolveRenderStyle(),edge:PositionedEdge={source:'A',target:'B',style:'solid',hasArrowStart:false,hasArrowEnd:false,label:'caption',labelPosition:{x:150,y:100},points:[{x:100,y:100},{x:200,y:100}]}
  const header:PositionedGroup={id:'scope',label:'scope',x:0,y:0,width:500,height:200,headerHeight:28,children:[],inlineStyle:{'stroke-width':'12'}}
- const paint=labelSeatPaintContext([], [edge], [header],style,()=>true)!,half=labelRect(edge,style)!.h/2+4
+ const paint=labelSeatPaintContext([], [edge], [header],style,()=>true)!,half=labelRectangle(edge,style)!.height/2+4
  expect(paint.clear(edge,{x:150,y:34+half-.5},new Map())).toBe(false)
  expect(paint.clear(edge,{x:150,y:34+half+1},new Map())).toBe(true)
 })
@@ -4014,15 +4178,15 @@ describe('marker terminal repair', () => {
     const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 50, y: 40 }, { x: 50, y: 194 }, { x: 250, y: 194 }, { x: 250, y: 200 }] }
     // Seat the caption on the long run with its halo ending just above the
     // drawn turn, where a repaired turn would fall beneath it.
-    const pill = labelRect({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
-    edge.labelPosition = { x: 50, y: 193 - pill.h / 2 - 4 }
+    const pill = labelRectangle({ ...edge, labelPosition: { x: 0, y: 0 } }, style)!
+    edge.labelPosition = { x: 50, y: 193 - pill.height / 2 - 4 }
     repairMarkerTerminals({ nodes, edges: [edge], groups: [] }, graph, style)
     const [end, turn] = [edge.points.at(-1)!, edge.points.at(-2)!]
     expect(end).toEqual({ x: 250, y: 200 })
     expect(turn.x).toBe(250)
     expect(end.y - turn.y).toBeGreaterThanOrEqual(12) // an 8px head with visible shaft before the turn
-    const rect = labelRect(edge, style)!
-    const halo = { x0: rect.x - 4, x1: rect.x + rect.w + 4, y0: rect.y - 4, y1: rect.y + rect.h + 4 }
+    const rect = labelRectangle(edge, style)!
+    const halo = { x0: rect.x - 4, x1: rect.x + rect.width + 4, y0: rect.y - 4, y1: rect.y + rect.height + 4 }
     expect(edge.points.slice(1, -1).filter(p => p.x > halo.x0 && p.x < halo.x1 && p.y > halo.y0 && p.y < halo.y1)).toEqual([])
     expect(Math.abs(edge.labelPosition!.x - 50)).toBeLessThan(0.5) // still on its own run
   })

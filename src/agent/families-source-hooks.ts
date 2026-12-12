@@ -1342,7 +1342,7 @@ export const ARCHITECTURE_SOURCE_HOOKS = {
 // ---- Mindmap ---------------------------------------------------------------
 export const MINDMAP_SOURCE_HOOKS = {
   canonicalSource: 'preserved',
-  bodyAccessibility: ownBodyAccessibility('mindmap', 'native'),
+  bodyAccessibility: ownBodyAccessibility('mindmap', 'grammar'),
   renderSource: () => 'serialized',
   extractLabels: extractLabelsGeneric,
   parse: ({ source, opaqueSource, meta }) => {
@@ -1352,7 +1352,7 @@ export const MINDMAP_SOURCE_HOOKS = {
       const body = parseMindmapBody(source.familyBody, opaqueSource)
       return ok(mindmapSerializationProblem(body, opaqueSource) ? { kind: 'opaque', family: 'mindmap', source: opaqueSource } : body)
     } catch (error) {
-      return err([{ code: 'PARSE_FAILED', message: error instanceof Error ? error.message : String(error), ...(error instanceof LocatedParserError ? { line: error.line, column: error.column, col: error.column, diagramType: error.diagramType } : {}) }])
+      return err([{ code: 'PARSE_FAILED', message: error instanceof Error ? error.message : String(error), ...(error instanceof LocatedParserError ? { line: error.line, column: error.column, diagramType: error.diagramType } : {}) }])
     }
   },
   serialize: body => {
@@ -1379,7 +1379,7 @@ export const GITGRAPH_SOURCE_HOOKS = {
       })
       return ok(body)
     } catch (error) {
-      return err([{ code: 'PARSE_FAILED', message: error instanceof Error ? error.message : String(error), ...(error instanceof LocatedParserError ? { line: error.line, column: error.column, col: error.column, diagramType: error.diagramType } : {}) }])
+      return err([{ code: 'PARSE_FAILED', message: error instanceof Error ? error.message : String(error), ...(error instanceof LocatedParserError ? { line: error.line, column: error.column, diagramType: error.diagramType } : {}) }])
     }
   },
   serialize: body => {

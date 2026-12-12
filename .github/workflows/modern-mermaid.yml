@@ -77,7 +77,7 @@ jobs:
           name: modern-mermaid-semantic-results
           path: |
             eval/mermaid-modern-compat/output/semantic-gate.json
-            eval/mermaid-modern-compat/output/native-operations-gate.json
+            eval/mermaid-modern-compat/output/grammar-operations-gate.json
             eval/mermaid-modern-compat/output/grammar-regressions-gate.json
             eval/mermaid-modern-compat/output/grammar-triage/
             eval/mermaid-modern-compat/output/summary.json

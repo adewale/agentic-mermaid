@@ -37,9 +37,13 @@ differs:
   lines or rewriting the whole source are both allowed. It may run
   `am verify` and `am render` and retry. Typed editing surfaces are off-limits.
 - **B — typed path.** The agent edits through parse → narrow → mutate → verify
-  → serialize (CLI `am mutate [--preserve-source]` or the library), with a
+  → serialize (CLI `am mutate`, source-preserving by default, or the library), with a
   declared "source-level fallback" for anything no operation expresses.
 - **C — no tools** (optional). The agent answers from the request alone.
+
+Arm B's Tools section changed in 0.6.0: `am mutate` keeps untouched lines by
+default and `--canonical` selects the rewrite, so requests generated since then
+are not byte-identical to the pilots' below.
 
 ## Oracle
 
@@ -180,10 +184,11 @@ per-run assumption (see PREREGISTRATION.md §8).
   opaque. Agentic Mermaid fails to verify two diagrams that Mermaid 12.2.0
   accepts (`fluid-remote-message-processor`, dotted state ids;
   `airflow-dagrun-metrics`, a `2min` duration). Both arms meet those failures
-  when they verify. `am mutate` re-serializes a structured body canonically by default;
-  `--preserve-source` (and MCP `mode: "source-preserving"`) keeps untouched
-  authored lines for structured bodies too, so arm B's preservation depends on
-  which mode agents choose.
+  when they verify. At that revision `am mutate` re-serialized a structured
+  body canonically unless `--preserve-source` (MCP `mode: "source-preserving"`)
+  was given, so arm B's preservation depended on which mode agents chose. Since
+  0.6.0 both keep untouched authored lines by default, `--canonical` (MCP
+  `mode: "structured"`) selects the rewrite, and `--preserve-source` is refused.
 
 ## Pilot (2026-11-13) and why the full run is deferred
 
@@ -225,7 +230,8 @@ first-pilot responses were reused, since nothing arm A runs changed.
 | B — typed path | 10/10 | 0/10 | 99.2% (comments 100%) |
 
 B − A preservation is −0.8 points (bootstrap 95% CI −2.5 to 0). Nine B runs
-used `am mutate --preserve-source`; one added a sequence note by text edit,
+used `am mutate` with its source-preservation flag (removed in 0.6.0, when
+source preservation became the default); one added a sequence note by text edit,
 since no operation adds notes. The single lost line is an edge line that also
 declared a node: removing the edge moved the declaration to the next edge
 that names the node. Two runs noted cosmetic indentation in a newly created

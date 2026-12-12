@@ -243,7 +243,7 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
 }
 
 
-/** Let universal accessibility removal reuse consumed native records rather
+/** Let universal accessibility removal reuse consumed grammar records rather
  * than treating directive-looking lines inside a label as envelope metadata. */
 export function kanbanStatementEnds(lines: readonly string[]): number[] {
   const ends = lines.map((_, index) => index)

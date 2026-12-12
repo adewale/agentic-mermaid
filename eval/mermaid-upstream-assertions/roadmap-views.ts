@@ -1,9 +1,9 @@
 import type { RailroadNode } from '../../src/railroad/types.ts'
-import type { NativeDb } from './runtime.ts'
+import type { AgenticDb } from './runtime.ts'
 import { unavailable } from './runtime.ts'
 
-/** The pinned database's display IR, projected from the richer native grammar.
- * Native bodies retain predicates/ordering and JSON-safe unbounded repeats. */
+/** The pinned database's display IR, projected from the richer Agentic grammar.
+ * Agentic bodies retain predicates/ordering and JSON-safe unbounded repeats. */
 function railroadDefinition(node: RailroadNode): any {
   switch (node.type) {
     case 'terminal': return { type: 'terminal', value: node.value }
@@ -24,7 +24,7 @@ function railroadDefinition(node: RailroadNode): any {
 
 /** Public database schemas over the actual family models. Builder calls and
  * renderer measurements remain unavailable; these views never parse test data. */
-export function roadmapGetter(db: NativeDb, key: string): any {
+export function roadmapGetter(db: AgenticDb, key: string): any {
   const family = db.context.family,
     model = db.model
   if (family === 'treeview') {

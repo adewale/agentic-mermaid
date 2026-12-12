@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
-import { canvasOf, f, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -43,7 +43,7 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
           paint: { fill, stroke, strokeWidth: node.style['stroke-width'] ?? String(p.style.nodeLineWidth), ...(node.style['stroke-dasharray'] !== undefined ? { strokeDasharray: node.style['stroke-dasharray'] } : {}) },
         }),
       },
-      { indent: 2, node: marks.shape({ id: `separator:${node.id}`, role: 'chrome', geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
+      { indent: 2, node: marks.shape({ id: `separator:${node.id}`, role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
       { indent: 2, node: marks.text({ id: `header:${node.id}`, role: 'label', owner: { id: node.id, role: 'node' }, text: node.header.text, block: node.header, x: node.x + node.width / 2, y: node.y + node.headerHeight / 2, fontSize: node.header.fontSize, anchor: 'middle', paint: { fill: ink } }) },
       ...node.rows.map((row, i) => ({ indent: 2, node: marks.text({ id: `field:${node.id}:${i}`, role: 'attribute', owner: { id: node.id, role: 'node' }, text: row.block.text, block: row.block, x: node.x + node.paddingX, y: node.y + row.y, fontSize: row.block.fontSize, anchor: 'start', paint: { fill: ink } }) })),
     ]
@@ -92,8 +92,8 @@ export function renderRequirementSvg(ctx: RenderContext<PositionedRequirementDia
   return DefaultBackend.render(lowerRequirementScene(ctx), { seed: 0 })
 }
 export function projectRequirementPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedRequirementDiagram>): FamilyPositionedView {
-  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelRect(n) })))
-  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) })
+  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelContainerBounds(n) })))
+  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) })
   return {
     version: 1,
     bounds: { w: f(p.width), h: f(p.height) },

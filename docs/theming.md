@@ -140,7 +140,7 @@ const svg = renderMermaidSVG(source, {
 })
 ```
 
-For per-element emphasis, keep using Mermaid-native directives such as `classDef`, `class`, `style`, and `linkStyle`. See [`api.md`](./api.md) for the full `RenderOptions` table.
+For per-element emphasis, keep using Mermaid's own directives such as `classDef`, `class`, `style`, and `linkStyle`. See [`api.md`](./api.md) for the full `RenderOptions` table.
 
 ## Security and fonts
 

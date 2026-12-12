@@ -25,11 +25,11 @@ function radar(src: string): RadarValidDiagram {
 }
 
 describe('radar agent surface', () => {
-  test('quoted axis and curve text keeps physical whitespace through native parsing and export', () => {
+  test('quoted axis and curve text keeps physical whitespace through family parsing and export', () => {
     const label = 'First\n  Indented\n\nLast'
     const source = `radar-beta\naxis a["${label}"],b\ncurve x["${label}"]{1,2}`
-    const native = parseRadarChart(source.split('\n'))
-    expect([native.axes[0]?.label, native.curves[0]?.label]).toEqual([label, label])
+    const familyBody = parseRadarChart(source.split('\n'))
+    expect([familyBody.axes[0]?.label, familyBody.curves[0]?.label]).toEqual([label, label])
     const d = radar(source)
     expect([d.body.axes[0]?.label, d.body.curves[0]?.label]).toEqual([label, label])
     const again = radar(serializeMermaid(d))
@@ -167,9 +167,9 @@ describe('radar agent surface', () => {
   ])('%s stays readable and source-preserved when its identity has no portable spelling', async (_name, body, id, role) => {
     const source = `%% keep this source\nradar-beta\n${body}\n`
     expect(await upstream.accepts(source)).toBe(false)
-    const native = parseRadarChart(normalizeMermaidSource(source).lines)
-    expect(role === 'axis' ? native.axes[0]?.id : native.curves[0]?.id).toBe(id)
-    expect(native.curves[0]?.values).toEqual([1, 2])
+    const familyBody = parseRadarChart(normalizeMermaidSource(source).lines)
+    expect(role === 'axis' ? familyBody.axes[0]?.id : familyBody.curves[0]?.id).toBe(id)
+    expect(familyBody.curves[0]?.values).toEqual([1, 2])
     const parsed = expectOk(parseMermaid(source))
     expect(parsed.body.kind).toBe('opaque')
     expect(serializeMermaid(parsed)).toBe(source)

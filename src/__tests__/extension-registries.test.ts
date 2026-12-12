@@ -36,8 +36,9 @@ import { HOSTED_FONT_RESOURCES } from '../font-manifest.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
+const program = (name: string): string => join(import.meta.dir, 'children', 'extension-registries', name)
 
-const BACKEND_COMPATIBILITY = Object.freeze({ core: '^0.5.0', scene: '^2.0.0' })
+const BACKEND_COMPATIBILITY = Object.freeze({ core: '^0.6.0', scene: '^2.0.0' })
 const BACKEND_REGISTRATION_OPTIONS = Object.freeze({ compatibility: BACKEND_COMPATIBILITY })
 const PACKAGE_VERSION = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8')).version as string
 const ESCAPED_PACKAGE_VERSION = PACKAGE_VERSION.replaceAll('.', '\\.')
@@ -46,63 +47,8 @@ const registerBackendFromJs = registerBackend as unknown as (
   options?: { readonly compatibility?: Readonly<Record<string, string>> },
 ) => () => void
 
-test('geometry captured by a replaced native producer cannot poison later original rendering', async () => {
-  const child = await runChild(process.execPath, ['-e', `
-    import assert from 'node:assert/strict'
-    import { renderMermaidSVGWithReceipt } from './src/index.ts'
-    import { getFamily, replaceFamilyForTest } from './src/agent/families.ts'
-    import { sceneLowering, nativeDrawingOf, inheritNativeDrawing } from './src/scene/drawing.ts'
-    import { withRenderStageObserver } from './src/render-stages.ts'
-    const options = { embedFontImport: false }
-    const cases = [
-      { kind: 'sequence', source: id => 'sequenceDiagram\\nProducer' + id + 'A->>Producer' + id + 'B: isolated',
-        coordinate: positioned => positioned.messages[0].points[0] },
-      { kind: 'class', source: id => 'classDiagram\\nProducer' + id + 'A --> Producer' + id + 'B',
-        coordinate: positioned => positioned.classes[0] },
-      { kind: 'er', source: id => 'erDiagram\\nProducer' + id + 'A ||--o{ Producer' + id + 'B : isolated',
-        coordinate: positioned => positioned.entities[0] },
-      { kind: 'packet', source: id => 'packet\\n0-7: "isolated ' + id + '"',
-        coordinate: positioned => positioned.fields[0] },
-    ]
-    for (const entry of cases) {
-      const original = getFamily(entry.kind), lower = original.lowerScene
-      const producer = nativeDrawingOf(lower), originalSource = sceneLowering(producer)
-      for (const late of [false, true]) for (const warm of [0, 1, 3]) {
-        const source = entry.source(late + String(warm))
-        const restoreFamily = replaceFamilyForTest(entry.kind, { ...original })
-        let expected
-        try { expected = renderMermaidSVGWithReceipt(source, options) } finally { restoreFamily() }
-        for (let index = 0; index < warm; index++) assert.deepEqual(renderMermaidSVGWithReceipt(source, options), expected)
-        let captured, calls = 0
-        const custom = sceneLowering((factory, context) => {
-          calls++
-          captured = context.positioned
-          return producer(factory, context)
-        })
-        if (!late) inheritNativeDrawing(custom, lower)
-        try {
-          const actual = withRenderStageObserver(sample => {
-            if (late && sample.stage === 'layout') inheritNativeDrawing(custom, lower)
-          }, () => renderMermaidSVGWithReceipt(source, options))
-          assert.deepEqual(actual, expected)
-        }
-        finally { inheritNativeDrawing(originalSource, lower) }
-        assert.equal(calls, 1)
-        assert.equal(nativeDrawingOf(lower), producer)
-        const reads = []
-        Object.defineProperty(entry.coordinate(captured), 'x', { enumerable: true, get() {
-          reads.push('escaped coordinate')
-          throw new Error('escaped caller geometry')
-        } })
-        let restored
-        assert.doesNotThrow(() => { restored = renderMermaidSVGWithReceipt(source, options) })
-        assert.deepEqual(restored, expected)
-        const { layoutMermaidWithReceipt } = await import('./src/agent/index.ts')
-        assert.equal(layoutMermaidWithReceipt(source, options).layout.kind, entry.kind)
-        assert.deepEqual(reads, [])
-      }
-    }
-  `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
+test('geometry captured by a replaced built-in producer cannot poison later original rendering', async () => {
+  const child = await runChild(process.execPath, [program('replaced-producer-cannot-poison-original.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
 }, 30_000)
@@ -152,13 +98,13 @@ describe('shared extension identity', () => {
       id: 'look:test/future-contract',
       kind: 'look',
       version: '1.0.0',
-      compatibility: { core: '^0.5.0', 'acme:future-scene': '^99.0.0' },
+      compatibility: { core: '^0.6.0', 'acme:future-scene': '^99.0.0' },
       provenance: { owner: 'test', source: 'test' },
     })
     expect(evaluateExtensionCompatibility(forwardCompatible)).toEqual({
       accepted: true,
       resolutions: [
-        { contract: 'core', range: '^0.5.0', status: 'compatible', version: PACKAGE_VERSION },
+        { contract: 'core', range: '^0.6.0', status: 'compatible', version: PACKAGE_VERSION },
         { contract: 'acme:future-scene', range: '^99.0.0', status: 'deferred' },
       ],
     })
@@ -171,7 +117,7 @@ describe('shared extension identity', () => {
       enumerable: true,
       get() {
         reads.core++
-        return reads.core === 1 ? '^0.5.0' : '^99.0.0'
+        return reads.core === 1 ? '^0.6.0' : '^99.0.0'
       },
     })
     const provenance: Record<string, unknown> = { source: 'test' }
@@ -220,7 +166,7 @@ describe('shared extension identity', () => {
       id: 'look:test/identity-snapshot',
       kind: 'look',
       version: '1.2.3',
-      compatibility: { core: '^0.5.0' },
+      compatibility: { core: '^0.6.0' },
       provenance: { owner: 'snapshot-owner', source: 'test' },
     })
   })
@@ -479,7 +425,7 @@ describe('canonical style identities', () => {
       enumerable: true,
       get() {
         reads.core++
-        return reads.core === 1 ? '^0.5.0' : '^99.0.0'
+        return reads.core === 1 ? '^0.6.0' : '^99.0.0'
       },
     })
     const provenance: Record<string, unknown> = { source: 'test' }
@@ -539,7 +485,7 @@ describe('canonical style identities', () => {
       const descriptor = knownStyleDescriptors().find(candidate => candidate.identity.id === id)!
       expect(descriptor.identity).toMatchObject({
         version: '1.2.3',
-        compatibility: { core: '^0.5.0' },
+        compatibility: { core: '^0.6.0' },
         provenance: { owner: 'style-snapshot-test', source: 'test' },
       })
       expect(Object.isFrozen(descriptor.spec)).toBe(true)
@@ -682,16 +628,7 @@ describe('backend registration and host policy', () => {
   test('first-party backend implementations are inert and have one enrollment authority', async () => {
     // A fresh process observes import side effects that this file's own
     // import of builtin-backends.ts has already applied.
-    const probe = await runChild(process.execPath, ['--eval', `
-      const { knownBackendDescriptors } = await import('./src/scene/backend.ts')
-      const ids = () => knownBackendDescriptors().map(entry => entry.identity.id)
-      const initial = ids()
-      await import('./src/scene/rough-backend.ts')
-      await import('./src/scene/hybrid-backend.ts')
-      const afterImplementations = ids()
-      const { BUILTIN_BACKENDS } = await import('./src/scene/builtin-backends.ts')
-      console.log(JSON.stringify({ initial, afterImplementations, enrolled: ids(), builtins: BUILTIN_BACKENDS.map(backend => backend.id) }))
-    `], { cwd: join(import.meta.dir, '..', '..') })
+    const probe = await runChild(process.execPath, [program('first-party-backends-are-inert.ts')], { cwd: join(import.meta.dir, '..', '..') })
     expect({ status: probe.status, stderr: probe.stderr }).toEqual({ status: 0, stderr: '' })
     const observed = JSON.parse(probe.stdout) as Record<'initial' | 'afterImplementations' | 'enrolled' | 'builtins', string[]>
     expect(observed.builtins).toEqual(BUILTIN_BACKENDS.map(backend => backend.id))
@@ -761,7 +698,7 @@ describe('backend registration and host policy', () => {
         incompatibleWitnessCalls++
         return DefaultBackend.render(document, context)
       },
-    }, { compatibility: { core: '^0.5.0', scene: '^99.0.0' } }))
+    }, { compatibility: { core: '^0.6.0', scene: '^99.0.0' } }))
       .toThrow(/scene.*\^99\.0\.0.*host version 2\.0\.0/i)
     expect(incompatibleWitnessCalls).toBe(0)
     expect(() => registerBackendFromJs({
@@ -771,7 +708,7 @@ describe('backend registration and host policy', () => {
         ...claim,
         target: 'backend:test/scene-v1',
       })),
-    }, { compatibility: { core: '^0.5.0', scene: '^1.0.0' } }))
+    }, { compatibility: { core: '^0.6.0', scene: '^1.0.0' } }))
       .toThrow(/scene.*\^1\.0\.0.*host version 2\.0\.0/i)
   })
 
@@ -790,7 +727,7 @@ describe('backend registration and host policy', () => {
         witnessCalls++
         return DefaultBackend.render(document, context)
       },
-    }, { compatibility: { core: '^0.5.0' } }))
+    }, { compatibility: { core: '^0.6.0' } }))
       .toThrow(/must declare an explicit compatible "scene" range/i)
     expect(witnessCalls).toBe(0)
     expect(getBackend(id)).toBeUndefined()
@@ -1155,40 +1092,7 @@ describe('built-in backend conformance', () => {
   test('refuses a non-conforming built-in at its first render instead of at registration', async () => {
     // A fresh process: a built-in cannot be unregistered, and a failing one
     // left in this process would break every later test of the built-in set.
-    const probe = await runChild(process.execPath, ['--eval', `
-      const { DefaultBackend, knownBackendDescriptors, registerBackend, registerBuiltInBackend } = await import('./src/scene/backend.ts')
-      const builtIn = (inputName, render) => ({
-        ...DefaultBackend,
-        id: inputName,
-        capabilities: DefaultBackend.capabilities.map(claim => ({ ...claim, target: 'backend:' + inputName })),
-        render,
-      })
-      const attempt = call => { try { call(); return 'returned' } catch (error) { return error.message } }
-      let calls = 0
-      const inputName = 'test-nondeterministic-built-in'
-      const id = 'backend:' + inputName
-      const backend = builtIn(inputName, (doc, context) => DefaultBackend.render(doc, context).replace('<svg ', '<svg data-conformance-call="' + ++calls + '" '))
-      registerBuiltInBackend(backend)
-      const callsAtRegistration = calls
-      const first = attempt(() => backend.render(undefined, { seed: 0 }))
-      const callsAfterFirst = calls
-      const second = attempt(() => backend.render(undefined, { seed: 0 }))
-      const passed = knownBackendDescriptors().find(entry => entry.identity.id === id)?.conformance.passed
-      // A first drawNode proves conformance just as a first render does.
-      let drawCalls = 0
-      const drawer = builtIn('test-nondeterministic-drawer', (doc, context) => DefaultBackend.render(doc, context).replace('<svg ', '<svg data-conformance-call="' + ++drawCalls + '" '))
-      registerBuiltInBackend(drawer)
-      const firstDraw = attempt(() => drawer.drawNode(undefined, undefined))
-      // The lazy run holds the registry closed, as a registration's run does.
-      let mutation
-      const mutator = builtIn('test-mutating-built-in', (doc, context) => {
-        mutation ??= attempt(() => registerBackend(undefined, undefined))
-        return DefaultBackend.render(doc, context)
-      })
-      registerBuiltInBackend(mutator)
-      attempt(() => mutator.render(undefined, { seed: 0 }))
-      console.log(JSON.stringify({ callsAtRegistration, first, second, reran: calls !== callsAfterFirst, passed, firstDraw, mutation }))
-    `], { cwd: join(import.meta.dir, '..', '..') })
+    const probe = await runChild(process.execPath, [program('non-conforming-built-in-refused-at-first-render.ts')], { cwd: join(import.meta.dir, '..', '..') })
     expect({ status: probe.status, stderr: probe.stderr }).toEqual({ status: 0, stderr: '' })
     const observed = JSON.parse(probe.stdout) as { callsAtRegistration: number; first: string; second: string; reran: boolean; passed: boolean; firstDraw: string; mutation: string }
     expect(observed.callsAtRegistration).toBe(0)

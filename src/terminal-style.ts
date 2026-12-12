@@ -387,7 +387,7 @@ function projectConnectorScene(
       code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
       feature: 'connectors',
       message: projectionFailed
-        ? 'Optional Scene connector projection failed; native terminal rendering continued independently.'
+        ? 'Optional Scene connector projection failed; the terminal cell renderer continued independently.'
         : 'The family renders terminal output but exposes no Scene connector projection evidence.',
     })
   }

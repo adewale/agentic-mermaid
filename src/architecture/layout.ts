@@ -13,6 +13,7 @@ import { runElkGraphBackend } from '../layout/backend.ts'
 import { architectureToMermaidGraph } from './parser.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
+import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type {
   ArchitectureChildRef,
   ArchitectureDiagram,
@@ -52,11 +53,10 @@ interface LayoutGroup {
   children: LayoutGroup[]
 }
 
-interface Bounds {
-  x: number
-  y: number
-  width: number
-  height: number
+/** A positioned unit's box as it stands now. Units move during layout, so
+ * read it again after a move rather than keep an earlier one. */
+function unitRectangle(unit: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>): Rectangle {
+  return rectangleFromSize(unit.x, unit.y, unit.width, unit.height)
 }
 
 interface ResolvedEndpoint {
@@ -762,8 +762,8 @@ function applyArchitectureSideConstraints(
   serviceMeta: Map<string, ArchitectureService>,
   groupMeta: Map<string, ArchitectureGroup>,
   junctionMeta: Map<string, ArchitectureDiagram['junctions'][number]>,
-  positionedServices: Map<string, Bounds>,
-  positionedJunctions: Map<string, Bounds>,
+  positionedServices: Map<string, PositionedArchitectureService>,
+  positionedJunctions: Map<string, PositionedArchitectureJunction>,
   edgeLabels: readonly ({ width: number; height: number } | undefined)[],
   labelPadding: number,
   reservedHeaderPadding?: number,
@@ -831,11 +831,10 @@ function applyArchitectureSideConstraints(
 
   const siblingRefs = (parentId: string | undefined): ArchitectureChildRef[] =>
     parentId ? groupMeta.get(parentId)?.children ?? [] : diagram.rootChildren
-  const unitBounds = (key: string): Bounds | undefined => {
+  const unitBounds = (key: string): Rectangle | undefined => {
     const { kind, id } = splitUnitKey(key)
-    if (kind === 'group') return groups.get(id)
-    if (kind === 'service') return positionedServices.get(id)
-    return positionedJunctions.get(id)
+    const unit = kind === 'group' ? groups.get(id) : kind === 'service' ? positionedServices.get(id) : positionedJunctions.get(id)
+    return unit && unitRectangle(unit)
   }
   const translateUnit = (key: string, axis: SideConstraintAxis, delta: number): void => {
     if (Math.abs(delta) <= ROUTE_EPSILON) return
@@ -888,13 +887,13 @@ function applyArchitectureSideConstraints(
       values.push(key)
       members.set(root, values)
     }
-    const bounds = (root: string): Bounds => {
+    const bounds = (root: string): Rectangle => {
       const values = members.get(root)!.map(key => unitBounds(key)!)
       const x = Math.min(...values.map(value => value.x))
       const y = Math.min(...values.map(value => value.y))
       const right = Math.max(...values.map(value => value.x + value.width))
       const bottom = Math.max(...values.map(value => value.y + value.height))
-      return { x, y, width: right - x, height: bottom - y }
+      return rectangleFromEdges(x, y, right, bottom)
     }
     return { find, members, bounds }
   }
@@ -986,7 +985,7 @@ function applyArchitectureSideConstraints(
     const predecessors = new Map(components.map(component => [component, [] as string[]]))
     for (const [before, afters] of arcs) for (const after of afters) predecessors.get(after)!.push(before)
     const constrained = new Set([...arcs].flatMap(([before, afters]) => [before, ...afters]))
-    const startOf = (bounds: Bounds): number => axis === 'x' ? bounds.x : bounds.y
+    const startOf = (bounds: Rectangle): number => axis === 'x' ? bounds.x : bounds.y
     const origin = Math.min(...[...constrained].map(component => startOf(componentBounds(component))))
     // An unlabelled relation between facing sides of two siblings wants its
     // two contacts level across its own axis, which is this one. Packing each
@@ -999,7 +998,7 @@ function applyArchitectureSideConstraints(
     // is a cycle, each unit is packed alone as before.
     const levelOrder = levelPacking(diagram, edgeLabels, axis, siblingKeys, itemPath, find, components, predecessors, member => startOf(componentBounds(member)))
     if (levelOrder) {
-      const sizeOf = (bounds: Bounds): number => axis === 'x' ? bounds.width : bounds.height
+      const sizeOf = (bounds: Rectangle): number => axis === 'x' ? bounds.width : bounds.height
       const levelOf = new Map(levelOrder.flatMap(members => members.map(member => [member, members] as const)))
       /** Where each placed level ends. */
       const ends = new Map<readonly string[], number>()
@@ -1027,7 +1026,7 @@ function applyArchitectureSideConstraints(
           const keys = componentMembers.get(member)!
           const item = keys.length === 1 ? positionedServices.get(splitUnitKey(keys[0]!).id) ?? positionedJunctions.get(splitUnitKey(keys[0]!).id) : undefined
           if (!item || splitUnitKey(keys[0]!).kind === 'group') continue
-          for (let step = 0; step < 2 && startOf(item) + sizeOf(item) / 2 !== start + half; step++) item[axis] += start + half - startOf(item) - sizeOf(item) / 2
+          for (let step = 0, box = unitRectangle(item); step < 2 && startOf(box) + sizeOf(box) / 2 !== start + half; step++, box = unitRectangle(item)) item[axis] += start + half - startOf(box) - sizeOf(box) / 2
         }
       }
       expandGroupBounds(roots, services, junctions, true, reservedHeaderPadding)
@@ -1093,7 +1092,7 @@ function applyArchitectureSideConstraints(
     ...diagram.groups.map(group => ({ parentId: group.id, depth: groupAncestors(group.id).length })),
     { parentId: undefined, depth: 0 },
   ].sort((a, b) => b.depth - a.depth || compareCodePointStrings(a.parentId ?? '', b.parentId ?? ''))
-  const overlaps = (a: Bounds, b: Bounds): boolean =>
+  const overlaps = (a: Rectangle, b: Rectangle): boolean =>
     a.x < b.x + b.width - ROUTE_EPSILON && b.x < a.x + a.width - ROUTE_EPSILON
       && a.y < b.y + b.height - ROUTE_EPSILON && b.y < a.y + a.height - ROUTE_EPSILON
 
@@ -1168,8 +1167,8 @@ function applyArchitectureSideConstraints(
         // Every other pair keeps the node spacing too, measured between the
         // nearest points of the two boxes: a unit below another moves down
         // until it is that far away.
-        const gapX = (other: Bounds): number => Math.max(0, other.x - bounds.x - bounds.width, bounds.x - other.x - other.width)
-        const gapY = (other: Bounds): number => Math.max(0, other.y - bounds.y - bounds.height, bounds.y - other.y - other.height)
+        const gapX = (other: Rectangle): number => Math.max(0, other.x - bounds.x - bounds.width, bounds.x - other.x - other.width)
+        const gapY = (other: Rectangle): number => Math.max(0, other.y - bounds.y - bounds.height, bounds.y - other.y - other.height)
         const blockers = placed.map(boundsFor).filter(other => overlaps(bounds, other) || Math.hypot(gapX(other), gapY(other)) < spacing - ROUTE_EPSILON)
         if (blockers.length === 0) break
         const targetY = Math.max(...blockers.map(other => other.y + other.height + Math.sqrt(Math.max(0, spacing * spacing - gapX(other) ** 2))))
@@ -1207,18 +1206,18 @@ function applyArchitectureSideConstraints(
   const straightRunClear = (edge: ArchitectureDiagram['edges'][number]): boolean => {
     const source = positionedServices.get(edge.source.id) ?? positionedJunctions.get(edge.source.id)!
     const target = positionedServices.get(edge.target.id) ?? positionedJunctions.get(edge.target.id)!
-    const a = rectAnchor(source, edge.source.side), b = rectAnchor(target, edge.target.side)
+    const a = rectAnchor(unitRectangle(source), edge.source.side), b = rectAnchor(unitRectangle(target), edge.target.side)
     const run = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
-    const enters = (box: Bounds): boolean => run.x < box.x + box.width - ROUTE_EPSILON && run.x + run.width > box.x + ROUTE_EPSILON
+    const enters = (box: Rectangle): boolean => run.x < box.x + box.width - ROUTE_EPSILON && run.x + run.width > box.x + ROUTE_EPSILON
       && run.y < box.y + box.height - ROUTE_EPSILON && run.y + run.height > box.y + ROUTE_EPSILON
     const sourcePath = new Set(itemPath(edge.source.id) ?? []), targetPath = new Set(itemPath(edge.target.id) ?? [])
-    for (const item of [...positionedServices.values(), ...positionedJunctions.values()]) if (item !== source && item !== target && enters(item)) return false
+    for (const item of [...positionedServices.values(), ...positionedJunctions.values()]) if (item !== source && item !== target && enters(unitRectangle(item))) return false
     for (const group of groups.values()) {
       const inSource = sourcePath.has(unitKey('group', group.id)), inTarget = targetPath.has(unitKey('group', group.id))
       const band = { ...group, height: group.headerHeight ?? 0 }
       // A run entering or leaving the group crosses its band beside the title.
       const blocking = !inSource && !inTarget ? group : inSource !== inTarget && run.width <= ROUTE_EPSILON ? { ...band, width: titleClearX(group, labelPadding) - group.x } : band
-      if (enters(blocking)) return false
+      if (enters(unitRectangle(blocking))) return false
     }
     return true
   }
@@ -1237,7 +1236,7 @@ function applyArchitectureSideConstraints(
     }
     return total
   }
-  const nearest = (a: Bounds, b: Bounds): number => Math.hypot(Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width), Math.max(0, a.y - b.y - b.height, b.y - a.y - a.height))
+  const nearest = (a: Rectangle, b: Rectangle): number => Math.hypot(Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width), Math.max(0, a.y - b.y - b.height, b.y - a.y - a.height))
   // Lining one relation up can move a unit that an earlier relation was
   // already level with; a second pass lines that relation up again, still
   // moving each unit at most once per axis.
@@ -1265,7 +1264,7 @@ function applyArchitectureSideConstraints(
     for (const [unit, anchor, delta] of [[targetPath[common]!, sourcePath[common]!, from - to], [sourcePath[common]!, targetPath[common]!, to - from]] as const) {
       if (pinned[axis].has(unit) || aligned(unit)) continue
       const bounds = unitBounds(unit)!
-      const moved = { ...bounds, [axis]: bounds[axis] + delta }
+      const moved = axis === 'x' ? rectangleFromSize(bounds.x + delta, bounds.y, bounds.width, bounds.height) : rectangleFromSize(bounds.x, bounds.y + delta, bounds.width, bounds.height)
       if (parent && (moved.x - GROUP_EDGE_PAD < parent.x - ROUTE_EPSILON || moved.y - topPadding < parent.y - ROUTE_EPSILON
         || moved.x + moved.width + GROUP_EDGE_PAD > parent.x + parent.width + ROUTE_EPSILON || moved.y + moved.height + GROUP_EDGE_PAD > parent.y + parent.height + ROUTE_EPSILON)) continue
       if (moved.x < corner.x - ROUTE_EPSILON || moved.y < corner.y - ROUTE_EPSILON) continue
@@ -1362,7 +1361,7 @@ function memberExtentX(
   services: readonly PositionedArchitectureService[],
   junctions: readonly PositionedArchitectureJunction[],
 ): { left: number; right: number } | undefined {
-  const members: Bounds[] = [...group.children, ...services.filter(item => item.parentId === group.id), ...junctions.filter(item => item.parentId === group.id)]
+  const members = [...group.children, ...services.filter(item => item.parentId === group.id), ...junctions.filter(item => item.parentId === group.id)]
   if (members.length === 0) return undefined
   return { left: Math.min(...members.map(member => member.x)), right: Math.max(...members.map(member => member.x + member.width)) }
 }
@@ -1405,8 +1404,8 @@ function expandSingleGroup(
   junctions: PositionedArchitectureJunction[],
   refitAfterAlignment: boolean,
   reservedHeaderPadding?: number,
-): Bounds {
-  const childBounds: Bounds[] = []
+): PositionedArchitectureGroup {
+  const childBounds: Array<PositionedArchitectureGroup | PositionedArchitectureService | PositionedArchitectureJunction> = []
   for (const child of group.children) childBounds.push(expandSingleGroup(child, services, junctions, refitAfterAlignment, reservedHeaderPadding))
   for (const service of services) {
     if (service.parentId === group.id) childBounds.push(service)
@@ -1458,7 +1457,7 @@ function clearGroupTitlesOverTopContacts(
   reservedHeaderPadding?: number,
 ): boolean {
   const junctionsById = new Map(junctions.map(junction => [junction.id, junction]))
-  const items = new Map<string, Bounds>([...services, ...junctions].map(item => [item.id, item]))
+  const items = new Map<string, PositionedArchitectureService | PositionedArchitectureJunction>([...services, ...junctions].map(item => [item.id, item]))
   const ancestors = (id: string | undefined): string[] => {
     const result: string[] = []
     for (let current = id; current && !result.includes(current); current = groups.get(current)?.parentId) result.push(current)
@@ -1486,12 +1485,12 @@ function clearGroupTitlesOverTopContacts(
             if (owner !== id) left = Math.min(frame.x, left - GROUP_EDGE_PAD)
             if (left >= frame.x - ROUTE_EPSILON) break
             const strip = { x: left - GROUP_EDGE_PAD, y: frame.y, width: frame.x - left + GROUP_EDGE_PAD, height: frame.height }
-            const overlaps = (box: Bounds) => box.x < strip.x + strip.width && box.x + box.width > strip.x && box.y < strip.y + strip.height && box.y + box.height > strip.y
+            const overlaps = (box: Rectangle) => box.x < strip.x + strip.width && box.x + box.width > strip.x && box.y < strip.y + strip.height && box.y + box.height > strip.y
             const outside = [
               ...[...services, ...junctions].filter(unit => !within(frame, unit.parentId)),
               ...[...groups.values()].filter(other => other.id !== owner && !within(frame, other.parentId) && !ancestors(owner).includes(other.id)),
             ]
-            if (outside.some(overlaps)) { clear = false; break }
+            if (outside.some(unit => overlaps(unitRectangle(unit)))) { clear = false; break }
           }
           if (!clear) continue
           group.width += shift
@@ -1509,8 +1508,8 @@ function clearGroupTitlesOverTopContacts(
 function routeArchitectureEdge(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
-  serviceBounds: Map<string, Bounds>,
-  junctionBounds: Map<string, Bounds>,
+  serviceBounds: Map<string, PositionedArchitectureService>,
+  junctionBounds: Map<string, PositionedArchitectureJunction>,
   groups: Map<string, PositionedArchitectureGroup>,
   services: PositionedArchitectureService[],
   junctionsById: Map<string, PositionedArchitectureJunction>,
@@ -1524,7 +1523,7 @@ function routeArchitectureEdge(
   const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById, labelPadding)
   const strips = titleStrips(groups, services, junctionsById)
   const groupFrames = ancestorFrameLines(edge, servicesById, groups, junctionsById)
-  const cardFrames = [edge.source.id, edge.target.id].flatMap(id => { const card = serviceBounds.get(id); return card ? boxLines(card) : [] })
+  const cardFrames = [edge.source.id, edge.target.id].flatMap(id => { const card = serviceBounds.get(id); return card ? boxLines(unitRectangle(card)) : [] })
   // Other relations' ink this route must not run on or beside: drawn on top
   // of each other, two relations cannot be told apart (mermaid-v13#1176).
   const apartLines: FrameLine[] = apart.flatMap(points => points.slice(1).map((point, index) => [points[index]!, point] as const))
@@ -1666,7 +1665,11 @@ function routeArchitectureEdge(
   }
 }
 
-interface RouteObstacle extends Bounds {
+interface RouteObstacle {
+  x: number
+  y: number
+  width: number
+  height: number
   id: string
   /** `group-band` blocks only runs along the band (a header band crossed
    * edge to edge); `group-header` blocks every run through it. */
@@ -1748,7 +1751,7 @@ function architectureRouteObstacles(
 ): RouteObstacle[] {
   const excludedGroups = endpointAncestorGroups(edge, servicesById, groups, junctionsById)
   const crossed = groupsEdgeEntersOrLeaves(edge, servicesById, groups, junctionsById)
-  const inflate = (id: string, kind: RouteObstacle['kind'], bounds: Bounds): RouteObstacle => ({
+  const inflate = (id: string, kind: RouteObstacle['kind'], bounds: Rectangle): RouteObstacle => ({
     id,
     kind,
     x: bounds.x - ROUTE_CLEARANCE,
@@ -1759,15 +1762,15 @@ function architectureRouteObstacles(
   const obstacles: RouteObstacle[] = []
   for (const service of services) {
     if (service.id === edge.source.id || service.id === edge.target.id) continue
-    obstacles.push(inflate(service.id, 'service', service))
+    obstacles.push(inflate(service.id, 'service', unitRectangle(service)))
   }
   for (const junction of junctionsById.values()) {
     if (junction.id === edge.source.id || junction.id === edge.target.id) continue
-    obstacles.push(inflate(junction.id, 'junction', junction))
+    obstacles.push(inflate(junction.id, 'junction', unitRectangle(junction)))
   }
   for (const group of groups.values()) {
     if (excludedGroups.has(group.id)) obstacles.push(...architectureHeaderObstacles(group, crossed.has(group.id), labelPadding))
-    else obstacles.push(inflate(group.id, 'group', group))
+    else obstacles.push(inflate(group.id, 'group', unitRectangle(group)))
   }
   return obstacles
 }
@@ -1826,14 +1829,14 @@ function ancestorFrameLines(
   for (const id of endpointAncestorGroups(edge, servicesById, groups, junctionsById)) {
     const group = groups.get(id)
     if (!group) continue
-    lines.push(...boxLines(group))
+    lines.push(...boxLines(unitRectangle(group)))
     if (group.headerHeight) lines.push([{ x: group.x, y: group.y + group.headerHeight }, { x: group.x + group.width, y: group.y + group.headerHeight }])
   }
   return lines
 }
 
 /** The four sides of a drawn box. */
-function boxLines(box: Bounds): FrameLine[] {
+function boxLines(box: Rectangle): FrameLine[] {
   const x0 = box.x, y0 = box.y, x1 = box.x + box.width, y1 = box.y + box.height
   return [[{ x: x0, y: y0 }, { x: x1, y: y0 }], [{ x: x0, y: y1 }, { x: x1, y: y1 }], [{ x: x0, y: y0 }, { x: x0, y: y1 }], [{ x: x1, y: y0 }, { x: x1, y: y1 }]]
 }
@@ -1949,7 +1952,7 @@ function routeOrthogonalAroundObstacles(start: Point, end: Point, obstacles: Rou
   return route ? route.map(point => ({ x: point.x, y: point.y })) : null
 }
 const ANY_DIRECTION = ['E', 'S', 'W', 'N'] as const
-const routerBox = (obstacle: Bounds) => ({ x0: obstacle.x, y0: obstacle.y, x1: obstacle.x + obstacle.width, y1: obstacle.y + obstacle.height })
+const routerBox = (obstacle: RouteObstacle): Rectangle => rectangleFromEdges(obstacle.x, obstacle.y, obstacle.x + obstacle.width, obstacle.y + obstacle.height)
 /** Direction of an axis-aligned lead from `from` to `to`, when it has length. */
 function headingOf(from: Point, to: Point): RouterDirection | undefined {
   if (from.x === to.x && from.y === to.y) return undefined
@@ -1972,24 +1975,23 @@ function separateEdgeLabels(
   services: PositionedArchitectureService[],
   metrics?: ArchitectureLayoutMetrics,
 ): void {
-  interface Box { x0: number; y0: number; x1: number; y1: number }
   const FS = metrics?.edgeFontSize ?? 11
   const FW = metrics?.edgeFontWeight ?? 400
   const PAD = 6
-  const boxAt = (edge: PositionedArchitectureEdge, cx: number, cy: number): Box => {
+  const boxAt = (edge: PositionedArchitectureEdge, cx: number, cy: number): Rectangle => {
     const block = edge.labelBlock ?? preparePixelText(edge.label!, { display: 'formatted', fontSize: FS, fontWeight: FW, letterSpacing: metrics?.edgeLetterSpacing })
     const w = block.width + PAD * 2
     const h = block.height + PAD * 2
-    return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }
+    return rectangleFromEdges(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
   }
-  const intersects = (a: Box, b: Box): boolean =>
-    Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5
-  const serviceBoxes: Box[] = services.map(sv => ({ x0: sv.x, y0: sv.y, x1: sv.x + sv.width, y1: sv.y + sv.height }))
+  const intersects = (a: Rectangle, b: Rectangle): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
+  const serviceBoxes: Rectangle[] = services.map(sv => rectangleFromSize(sv.x, sv.y, sv.width, sv.height))
   const labeled = edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
-  const placed: Box[] = []
+  const placed: Rectangle[] = []
   for (const edge of labeled) {
     const current = boxAt(edge, edge.labelPosition!.x, edge.labelPosition!.y)
-    const collides = (b: Box): boolean => placed.some(o => intersects(b, o)) || serviceBoxes.some(o => intersects(b, o))
+    const collides = (b: Rectangle): boolean => placed.some(o => intersects(b, o)) || serviceBoxes.some(o => intersects(b, o))
     if (!collides(current)) { placed.push(current); continue }
     // Arc-length candidates along the polyline, center-out.
     const pts = edge.points
@@ -2021,8 +2023,8 @@ function separateEdgeLabels(
 function resolveEndpoint(
   endpoint: ArchitectureEndpoint,
   servicesById: Map<string, ArchitectureService>,
-  serviceBounds: Map<string, Bounds>,
-  junctionBounds: Map<string, Bounds>,
+  serviceBounds: Map<string, PositionedArchitectureService>,
+  junctionBounds: Map<string, PositionedArchitectureJunction>,
   groups: Map<string, PositionedArchitectureGroup>,
   lead = 0,
   along?: number,
@@ -2031,14 +2033,14 @@ function resolveEndpoint(
     const service = servicesById.get(endpoint.id)!
     const serviceBoundsEntry = serviceBounds.get(endpoint.id)!
     const group = groups.get(service.parentId!)!
-    const anchor = groupAnchor(group, serviceBoundsEntry, endpoint.side)
+    const anchor = groupAnchor(group, unitRectangle(serviceBoundsEntry), endpoint.side)
     if (along !== undefined) anchor[endpoint.side === 'L' || endpoint.side === 'R' ? 'y' : 'x'] = along
     return { anchor, exit: movePoint(anchor, endpoint.side, Math.max(EDGE_EXIT_GAP, lead)) }
   }
 
   const serviceBoundsEntry = serviceBounds.get(endpoint.id)
   if (serviceBoundsEntry) {
-    const anchor = rectAnchor(serviceBoundsEntry, endpoint.side)
+    const anchor = rectAnchor(unitRectangle(serviceBoundsEntry), endpoint.side)
     if (along !== undefined) anchor[endpoint.side === 'L' || endpoint.side === 'R' ? 'y' : 'x'] = along
     return { anchor, exit: movePoint(anchor, endpoint.side, Math.max(EDGE_EXIT_GAP, lead)) }
   }
@@ -2048,11 +2050,11 @@ function resolveEndpoint(
     throw new Error(`Unknown architecture endpoint "${endpoint.id}"`)
   }
 
-  const anchor = circleAnchor(junctionBoundsEntry, endpoint.side)
+  const anchor = circleAnchor(unitRectangle(junctionBoundsEntry), endpoint.side)
   return { anchor, exit: movePoint(anchor, endpoint.side, Math.max(EDGE_EXIT_GAP * 0.75, lead)) }
 }
 
-function rectAnchor(bounds: Bounds, side: ArchitectureEndpoint['side']): Point {
+function rectAnchor(bounds: Rectangle, side: ArchitectureEndpoint['side']): Point {
   switch (side) {
     case 'L': return { x: bounds.x, y: bounds.y + bounds.height / 2 }
     case 'R': return { x: bounds.x + bounds.width, y: bounds.y + bounds.height / 2 }
@@ -2061,7 +2063,7 @@ function rectAnchor(bounds: Bounds, side: ArchitectureEndpoint['side']): Point {
   }
 }
 
-function circleAnchor(bounds: Bounds, side: ArchitectureEndpoint['side']): Point {
+function circleAnchor(bounds: Rectangle, side: ArchitectureEndpoint['side']): Point {
   const cx = bounds.x + bounds.width / 2
   const cy = bounds.y + bounds.height / 2
   const r = Math.min(bounds.width, bounds.height) / 2
@@ -2074,7 +2076,7 @@ function circleAnchor(bounds: Bounds, side: ArchitectureEndpoint['side']): Point
   }
 }
 
-function groupAnchor(group: PositionedArchitectureGroup, child: Bounds, side: ArchitectureEndpoint['side']): Point {
+function groupAnchor(group: PositionedArchitectureGroup, child: Rectangle, side: ArchitectureEndpoint['side']): Point {
   const childCx = child.x + child.width / 2
   const childCy = child.y + child.height / 2
 

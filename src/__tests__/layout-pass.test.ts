@@ -13,9 +13,10 @@ import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import * as rubric from '../layout-rubric.ts'
+import * as routeClearance from '../route-clearance.ts'
 const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } = rubric
 import { resolveRenderStyle } from '../styles.ts'
-import { labelRect } from '../route-contracts.ts'
+import { labelRectangle } from '../route-contracts.ts'
 import * as routeContracts from '../route-contracts.ts'
 import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes } from '../layout/passes/index.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -40,7 +41,7 @@ describe('source-aware ELK child order', () => {
   })
 })
 
-describe('declared pass budgets on actual native geometry', () => {
+describe('declared pass budgets on actual ELK geometry', () => {
   test('duplicate lane repair cannot precede symmetric parallel repair', () => {
     const graph = parseMermaid(`flowchart TD
 N0((ok))
@@ -327,17 +328,17 @@ S1["same word ok"] --> D`],
     const { metrics } = assessLayout(graph, positioned)
     expect(metrics.edgeCrossings).toBe(0)
     expect(metrics.labelOffRoute).toBe(0)
-    const boxes = pair.map(edge => labelRect(edge, resolveRenderStyle())!)
+    const boxes = pair.map(edge => labelRectangle(edge, resolveRenderStyle())!)
     for (const box of boxes) {
       for (const node of positioned.nodes) {
-        const overlapWidth = Math.min(box.x + box.w, node.x + node.width) - Math.max(box.x, node.x)
-        const overlapHeight = Math.min(box.y + box.h, node.y + node.height) - Math.max(box.y, node.y)
+        const overlapWidth = Math.min(box.x + box.width, node.x + node.width) - Math.max(box.x, node.x)
+        const overlapHeight = Math.min(box.y + box.height, node.y + node.height) - Math.max(box.y, node.y)
         expect(overlapWidth > 0 && overlapHeight > 0).toBe(false)
       }
     }
     const [first, second] = boxes
-    expect(Math.min(first!.x + first!.w, second!.x + second!.w) <= Math.max(first!.x, second!.x)
-      || Math.min(first!.y + first!.h, second!.y + second!.h) <= Math.max(first!.y, second!.y)).toBe(true)
+    expect(Math.min(first!.x + first!.width, second!.x + second!.width) <= Math.max(first!.x, second!.x)
+      || Math.min(first!.y + first!.height, second!.y + second!.height) <= Math.max(first!.y, second!.y)).toBe(true)
     expect(countParallelRouteOverlaps(pair)).toBe(0)
   })
 
@@ -364,7 +365,7 @@ S1["same word ok"] --> D`],
     if (retained) for (const edge of edges) expect(edge.labelBlock).toBe(block)
   })
 
-  test.each([false, true])('mixed duplicate admission proves the label seat it publishes (Native clearance: %s)', native => {
+  test.each([false, true])('mixed duplicate admission proves the label seat it publishes (label preservation: %s)', preserveLabels => {
     const graph = parseMermaid('flowchart LR\nA-->B\nA-->|first<br/>second<br/>third|B\nO\nP\nQ')
     const nodes: PositionedNode[] = [
       { id: 'A', label: 'A', shape: 'rectangle', x: 0, y: 0, width: 120, height: 160 },
@@ -382,17 +383,17 @@ S1["same word ok"] --> D`],
       ...(edge.label ? { labelPosition: { x: 260, y: 80 } } : {}),
     }))
     const style = resolveRenderStyle()
-    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, native ? style : undefined)
+    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, preserveLabels ? style : undefined)
     expect(countParallelRouteOverlaps(edges)).toBe(0)
-    const box = labelRect(edges[1]!, style)!
+    const box = labelRectangle(edges[1]!, style)!
     expect(box.x).toBeGreaterThan(285)
-    for (const node of nodes) expect(Math.min(box.x + box.w, node.x + node.width) > Math.max(box.x, node.x)
-      && Math.min(box.y + box.h, node.y + node.height) > Math.max(box.y, node.y)).toBe(false)
+    for (const node of nodes) expect(Math.min(box.x + box.width, node.x + node.width) > Math.max(box.x, node.x)
+      && Math.min(box.y + box.height, node.y + node.height) > Math.max(box.y, node.y)).toBe(false)
     for (let i = 1; i < edges[0]!.points.length; i++) {
       const a = edges[0]!.points[i - 1]!, b = edges[0]!.points[i]!
       const enters = a.x === b.x
-        ? a.x > box.x && a.x < box.x + box.w && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.h
-        : a.y > box.y && a.y < box.y + box.h && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.w
+        ? a.x > box.x && a.x < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height
+        : a.y > box.y && a.y < box.y + box.height && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width
       expect(enters).toBe(false)
     }
   })
@@ -1097,7 +1098,7 @@ describe('the finished positioned graph', () => {
 describe('layer alignment keeps the route clearance', () => {
   test.each(['mermaid-4458', 'zombie-mermaid-2110'])('%s: no border run or short terminal shaft', name => {
     const positioned = layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
-    const findings = rubric.routeClearanceFindings(positioned.edges, rubric.clearanceBoxes(positioned))
+    const findings = routeClearance.routeClearanceFindings(positioned.edges, routeClearance.clearanceBoxes(positioned))
     expect(findings.filter(finding => finding.kind !== 'cornerEnd').map(finding => finding.detail)).toEqual([])
   })
 })
@@ -1108,6 +1109,6 @@ describe('layer alignment keeps the route clearance', () => {
 // its side, clear of the corner.
 test.each(['zombie-mermaid-2110', 'mermaid-2793'])('%s: edges from a group leave its side, not a corner', name => {
   const positioned = layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
-  const findings = rubric.routeClearanceFindings(positioned.edges, rubric.clearanceBoxes(positioned))
+  const findings = routeClearance.routeClearanceFindings(positioned.edges, routeClearance.clearanceBoxes(positioned))
   expect(findings.filter(finding => finding.kind === 'cornerEnd').map(finding => finding.detail)).toEqual([])
 })

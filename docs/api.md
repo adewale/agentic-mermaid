@@ -76,7 +76,7 @@ A **family** is a Mermaid diagram type, such as Flowchart or Sequence. A **part*
 <!-- END GENERATED: diagram-terminology -->
 
 <!-- BEGIN GENERATED: family-narrowing -->
-Narrowing selects a structured, typed family with an as* helper. It does not select one element or freeze layout coordinates.
+Narrowing asks whether a parsed diagram has its family's structured, typed body. The family's narrower, an as* helper such as asFlowchart, returns that typed diagram, or null when the body is opaque; a null result does not mean the source is empty or invalid. A narrowed diagram can still keep unmodelled lines as opaque segments, which typed operations do not edit. Narrowing does not select one element or freeze layout coordinates.
 <!-- END GENERATED: family-narrowing -->
 
 The API names stay specific to their layer:
@@ -102,7 +102,7 @@ The resolved-scene API's separate `marker-mid` limitation still applies.
 ## Versions
 
 <!-- BEGIN GENERATED: api-versions -->
-This reference describes source version **0.5.7**. The latest release recorded in the [changelog](../CHANGELOG.md) is **0.5.6** (2026-11-02). [Read that version's reference](https://github.com/adewale/agentic-mermaid/blob/v0.5.6/docs/api.md). Changes under **Unreleased**, including new exports, are not part of that recorded release.
+This reference describes source version **0.6.0**. The latest release recorded in the [changelog](../CHANGELOG.md) is **0.5.6** (2026-11-02). [Read that version's reference](https://github.com/adewale/agentic-mermaid/blob/v0.5.6/docs/api.md). Changes under **Unreleased**, including new exports, are not part of that recorded release.
 <!-- END GENERATED: api-versions -->
 
 ```bash
@@ -173,7 +173,7 @@ This conservative policy rejects improvements that require an aesthetic tradeoff
 Combining the options does not guarantee that their gains compose.
 
 Graph callers can opt into bounded quality exploration with
-`graphLayout: { backend: 'elk', quality: 'balanced' }`. ELK may prefer source
+`graphLayout: { quality: 'balanced' }`. ELK may prefer source
 order instead of fixing it when the original result has crossings or label
 conflicts. Explicit adjacency and family-owned child order remain authoritative.
 ELK exploration runs after the complete existing recovery policy; it cannot
@@ -195,11 +195,13 @@ Nested public renders have separate allowances. All these choices are opt-in;
 omitting them preserves the existing layout policy.
 
 ELK.ts is the sole general graph-placement engine. Omitting `graphLayout`
-uses ELK, including the forest inputs that previously used Native. Existing
+uses ELK, including the forest inputs the retired Agentic backend used to place. Existing
 specialized sequence, chart and terminal layouts remain in their family adapters.
-`backend: 'elk'` and `fallback: 'none'` are optional compatibility spellings;
-`backend: 'agentic'` and `fallback: 'elk'` are rejected instead of silently
-substituting a different engine.
+There is no engine to select: `graphLayout` takes only `quality` and
+`viewport`. The `backend` and `fallback` fields were removed in 0.6.0 and are
+rejected like any other unknown field, with a hint naming the removal. Pass
+`graphLayout: {}` where you passed `{ backend: 'elk' }` and want the receipt to
+record the layout decision; omit `graphLayout` otherwise.
 
 ```ts
 import { renderMermaidSVGWithReceipt } from 'agentic-mermaid'
@@ -213,7 +215,7 @@ console.log(receipt.layoutDecisions)
 
 The same bounded ELK candidate and option-degradation policy remains, with
 shared shape, route, label, ownership and final certification checks. Removing
-Native does not turn unknown paint evidence into a passed certificate.
+the Agentic backend does not turn unknown paint evidence into a passed certificate.
 
 <!-- BEGIN GENERATED: graph-layout-limits -->
 | Scope | Limit |
@@ -231,7 +233,7 @@ placement needs it. Payload reports include that selected solver and its dynamic
 dependencies; there is no secondary graph solver to load.
 The synchronous `agentic-mermaid/browser` entry remains an all-in-one bundle.
 
-The CLI accepts `am render diagram.mmd --graph-layout elk`. Mermaid source configuration is preserved and is
+`am render --options` accepts the same `graphLayout` object. Mermaid source configuration is preserved and is
 not an alias for these options. Terminal-cell placement retains its family
 rules; optional graphical companions and Architecture's pixel placement honor
 these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for
@@ -417,7 +419,7 @@ for precedence and custom looks. This table is generated from runtime descriptor
 |---|---|---|---|
 | `fontMetrics` | `'estimate' \| 'bundled-inter'` | `estimate` | Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates. Not consumed by terminal output. |
 | `layoutHints` | `{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }` | unset | Relative ranks, sibling adjacency and short-edge preferences. Built-in families: flowchart, state, usecase, swimlane, agentflow. Not consumed by terminal output. |
-| `graphLayout` | `{ backend?: 'elk'; fallback?: 'none'; quality?: 'balanced'; viewport?: { width: number; height: number } }` | `elk`, no fallback | ELK graph placement and bounded quality preferences. Native selection and backend fallback have been removed. Built-in families: flowchart, state, architecture, class, er, requirement. |
+| `graphLayout` | `{ quality?: 'balanced'; viewport?: { width: number; height: number } }` | unset | ELK graph placement quality preferences. ELK is the only graph engine, so there is no engine to select. Built-in families: flowchart, state, architecture, class, er, requirement. |
 | `mergeEdges` | `boolean` | `true` | Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain. Built-in families: flowchart, state, usecase, agentflow. Not consumed by terminal output. |
 | `layoutSafety` | `'report' \| 'strict'` | `report` | Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence. |
 | `bg` | `string` | `#FFFFFF` | Background color or CSS variable. |
@@ -430,8 +432,8 @@ for precedence and custom looks. This table is generated from runtime descriptor
 | `font` | `string` | `Inter` | CSS font family or stack. |
 | `style` | `StyleInput \| StyleInput[]` | `crisp` | Registered Style/Palette name, inline StyleSpec, or left-to-right stack. |
 | `padding` | `number` | `40` | Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8. Built-in families: flowchart, state, architecture, c4, requirement, block, packet, kanban, eventmodeling, usecase, wardley, cynefin, swimlane, agentflow. Not consumed by terminal output. |
-| `nodeSpacing` | `number` | `24` | Horizontal spacing between sibling nodes. Built-in families: flowchart, state, class, er, architecture, c4, eventmodeling, swimlane. Not consumed by terminal output. |
-| `layerSpacing` | `number` | `40` | Vertical spacing between graph layers. Built-in families: flowchart, state, class, er, architecture, c4, requirement, usecase, agentflow. Not consumed by terminal output. |
+| `nodeSpacing` | `number` | family default (Flowchart and State: `28`) | Horizontal spacing between sibling nodes. Built-in families: flowchart, state, class, er, architecture, c4, eventmodeling, swimlane. Not consumed by terminal output. |
+| `layerSpacing` | `number` | family default (Flowchart and State: `48`) | Vertical spacing between graph layers. Built-in families: flowchart, state, class, er, architecture, c4, requirement, usecase, agentflow. Not consumed by terminal output. |
 | `wrappingWidth` | `number` | unset | Flowchart measured-label wrapping budget in pixels. Built-in families: flowchart. Not consumed by terminal output. |
 | `componentSpacing` | `number` | extension-defined | Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it. Built-in families: none; extension-defined. Not consumed by terminal output. |
 | `transparent` | `boolean` | `false` | Omit the painted SVG canvas background. |
@@ -476,7 +478,7 @@ Mermaid source directive or a terminal-cell routing control.
 | `background` | `string` | artifact background, then white | Portable on the same surfaces. Safe explicit PNG background color. |
 | `fitTo` | `{ width?: number; height?: number }` | — | Portable on the same surfaces. Constrain output to exactly one positive width or height. |
 | `minLabelPx` | `number` | `9` | Portable on the same surfaces. Warn with `BELOW_READABLE_SIZE` when rasterization puts the smallest measurable label below this effective-pixel floor; `0` disables the gate. The default is provisional product policy for general-purpose screen diagrams, not a universal readability or accessibility threshold. |
-| `fontDirs` | `string[]` | — | Trusted native-host input: Node/Bun library, CLI, and local MCP only. Extra font directories for unbundled families and scripts the bundled fonts do not cover. CLI: `--font-dirs <dirs>` (comma-separated). |
+| `fontDirs` | `string[]` | — | Trusted native-host input: Node/Bun library, CLI, and local MCP only. Extra font directories for unbundled families and scripts the bundled fonts do not cover. Faces rank bundled, then these directories in order, then installed fonts: as a fallback a face draws only characters no earlier face maps (the Latin of a mixed Latin+CJK label stays Inter), while a family the diagram names draws all of its text. CLI: `--font-dirs <dirs>` (comma-separated). |
 | `loadSystemFonts` | `boolean` | omitted | Trusted native-host input on the same native surfaces. Omitted: installed system fonts draw only characters no bundled or `fontDirs` face covers, so text the bundled faces cover is byte-identical on every host. `true`: load every installed font, so a diagram can name an installed family (host-dependent output). `false`: bundled and `fontDirs` faces only (use it for golden tests). CLI: `--system-fonts` / `--no-system-fonts`. The receipt records `fonts.systemFonts: 'fallback' \| 'all' \| 'none'`. |
 | `onWarning` | `(w: PngRasterWarning) => void` | stderr | Native library callback only. Receives `PNG_FONT_COVERAGE` and `BELOW_READABLE_SIZE` warnings; callbacks never enter serializable requests or receipts. |
 

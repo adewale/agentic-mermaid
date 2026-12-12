@@ -550,7 +550,7 @@ describe('shipped examples run', () => {
     const payload = JSON.parse(r.stdout)
     expect(payload.ok).toBe(true)
     expect(payload.channelA).toBe('mcp.execute')
-    expect(payload.channelB).toBe('am mutate --ops')
+    expect(payload.channelB).toBe('am mutate --ops --canonical')
     expect(payload.cases).toEqual(['auth-flow', 'order-domain-er'])
     expect(payload.sources['auth-flow']).toContain('G --> H[Dashboard]')
     expect(payload.sources['order-domain-er']).toContain('CUSTOMER ||--o{ ORDER : places')

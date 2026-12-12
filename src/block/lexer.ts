@@ -29,7 +29,41 @@ const DIRECTIONS = ['right', 'left', 'x', 'y', 'up', 'down']
 // Characters that end a node id: ( ) [ { } < > - : = and whitespace.
 const ID_STOP = new Uint8Array(128)
 for (const c of [9, 10, 11, 12, 13, 32, 40, 41, 45, 58, 60, 61, 62, 91, 123, 125]) ID_STOP[c]! = 1
+// An `o` or `x` that touches a `--`, `==` or `-.` link operator, after the node that ends the previous
+// token on its line, in a statement that is not a composite header, is the link's start marker, unless
+// the diagram names a block with that letter. Mermaid's lexer reads it as a block of that name.
+// Every reader of these tokens (parser, verify, source maps) sees the same decision.
 export function tokenize(src: string, onComment?: (start: number, end: number) => void): Tokens {
+  let comments: number[] = []
+  const record = onComment && ((start: number, end: number) => void comments.push(start, end))
+  let tokens = lex(src, 'ox', record)
+  let used = ''
+  for (let k = 0; k < tokens.types.length; k++) {
+    const type = tokens.types[k]!
+    if (type !== T.LINK && type !== T.START_LINK) continue
+    const marker = tokens.texts[k]!.charAt(0)
+    if ((marker === 'o' || marker === 'x') && !used.includes(marker)) used += marker
+  }
+  if (used) {
+    // A block is named wherever its id is a node (declared, linked, or a composite header) or a
+    // style or class target, on any line. Disabling a marker only adds its letter as a node, so
+    // the second reading is final.
+    const named = new Set<string>()
+    for (let k = 0; k < tokens.types.length; k++) {
+      const type = tokens.types[k]!
+      if (type === T.NODE_ID) named.add(tokens.texts[k]!)
+      else if (type === T.STYLE_ENTITY_IDS || type === T.CLASSENTITY_IDS) for (const id of tokens.texts[k]!.split(',')) named.add(id.trim())
+    }
+    const markers = [...'ox'].filter(m => !(used.includes(m) && named.has(m))).join('')
+    if (markers !== 'ox') {
+      comments = []
+      tokens = lex(src, markers, record)
+    }
+  }
+  for (let k = 0; k < comments.length; k += 2) onComment!(comments[k]!, comments[k + 1]!)
+  return tokens
+}
+function lex(src: string, markers: string, onComment?: (start: number, end: number) => void): Tokens {
   const n = src.length
   const types: number[] = []
   const texts: string[] = []
@@ -105,7 +139,8 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
   const link = (): boolean => {
     const e = linkEnd(p)
     if (e >= 0) return emit(T.LINK, ws(e))
-    const q = src.charCodeAt(p) === 60 ? p + 1 : p
+    const m = src.charCodeAt(p)
+    const q = m === 60 || m === 111 || m === 120 ? p + 1 : p
     const a = src.charCodeAt(q)
     const b = src.charCodeAt(q + 1)
     if ((a === 45 && (b === 45 || b === 46)) || (a === 61 && b === 61)) {
@@ -113,6 +148,23 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
       return emit(T.START_LINK, ws(q + 2))
     }
     return false
+  }
+  // A link may follow the node that ends the previous token on this line, unless that node belongs
+  // to a composite header: there the next node starts the composite's first statement. After a
+  // width (`A:2`) both readers drop the width when a link follows, so the marker would lose it.
+  const afterNode = (): boolean => {
+    const last = types.length - 1
+    if (last < 0) return false
+    const t = types[last]!
+    return (t === T.NODE_ID || t === T.NODE_DEND || t === T.BLOCK_ARROW_END) && !header && !src.slice(starts[last]!, p).includes('\n')
+  }
+  // Whether the current node statement is a composite header: a node after a link continues the
+  // statement, a node after `block:` starts a header, and any other node starts a plain statement.
+  let header = false
+  const nodeId = (end: number): true => {
+    const before = types[types.length - 1]
+    header = before === T.ID_BLOCK || (header && before === T.LINK)
+    return emit(T.NODE_ID, end)
   }
   const lineState = (type: number): true => {
     let e = src.indexOf('\n', p)
@@ -253,6 +305,14 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
         push(S.NODE)
         return emit(T.NODE_DSTART, d === 91 || d === 124 || d === 40 || d === 92 || d === 47 ? p + 2 : p + 1)
       }
+      case 111:
+      case 120: {
+        // Only before an operator that is a Block link without the marker:
+        // `--`, `==` and `-.` forms. `x.->` is no link to either reader.
+        const op = src.charCodeAt(p + 1)
+        if ((op === 45 || op === 61) && markers.includes(src[p]!) && afterNode() && link()) return true
+        break
+      }
       case 58: {
         const e = digits(p + 1)
         if (e > p + 1) return put(T.SIZE, src.slice(p + 1, e), e)
@@ -265,7 +325,7 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
       if (ch < 128 ? ID_STOP[ch]! === 1 : isSpace(ch)) break
       q++
     }
-    return q > p && emit(T.NODE_ID, q)
+    return q > p && nodeId(q)
   }
   const nodeEnd = (c: number): boolean => {
     const d = src.charCodeAt(p + 1)

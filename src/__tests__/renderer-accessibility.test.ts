@@ -14,7 +14,7 @@ import { startUpstreamMermaid, type UpstreamDiagram } from './helpers/upstream-m
 import { createMermaid } from '../agent/create.ts'
 import { parseEventModeling } from '../eventmodeling/parser.ts'
 import { parseVennDiagram } from '../venn/parser.ts'
-import { parseZenUML } from '../zenuml/native-parser.ts'
+import { parseZenUML } from '../zenuml/parser.ts'
 import { synthesizeFromGraph } from '../agent/index.ts'
 import { parseMindmap } from '../mindmap/parser.ts'
 import { decodeXML } from 'entities'
@@ -77,7 +77,7 @@ test.each([
 ] as const)('%s accessibility clears close through the final envelope and checked edits', (header, content) => {
   const source = `---\ntitle: Preserved wrapper\n---\n%% authored wrapper\n${header}\naccTitle: Original\naccDescr: Preserve until cleared\n${content}`
   const parsed = parseMermaid(source)
-  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw new Error('Expected editable native family')
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw new Error('Expected editable typed family')
   const original = structuredClone(parsed.value)
   for (const edit of [mutate, mutateChecked]) {
     for (const op of [{ kind: 'set_accessibility_title', title: null }, { kind: 'set_accessibility_description', description: null }] as const) {
@@ -108,7 +108,7 @@ test.each([
   ['railroad-beta', 'entry = terminal("a");'],
 ] as const)('%s display title edits own the existing frontmatter scalar', (header, content) => {
   const parsed = parseMermaid(`---\ntitle: Original display\nconfig:\n  theme: dark\n---\n%% wrapper rationale\n${header}\naccTitle: Accessible\n${content}`)
-  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw new Error('Expected typed native family')
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw new Error('Expected typed built-in family')
   for (const edit of [mutate, mutateChecked]) for (const title of [null, 'Changed display']) {
     const result = edit(parsed.value, { kind: 'set_title', title })
     if (!result.ok) throw new Error(JSON.stringify(result.error))
@@ -130,18 +130,18 @@ test.each([
   ['eventmodeling', 'eventmodeling\n%% retained body comment\ntf 01 ui Main', parseEventModeling],
   ['zenuml', 'zenuml\n%% retained body comment\nAlice->Bob: hello', parseZenUML],
   ['venn', 'venn-beta\n%% retained body comment\nset A:10', parseVennDiagram],
-] as const)('%s native accessibility decodes protected punctuation once through checked edits and public reload', (family, source, readNative) => {
+] as const)('%s typed accessibility decodes protected punctuation once through checked edits and public reload', (family, source, readFamily) => {
   const parsed = parseMermaid('%% retained wrapper comment\n' + source)
-  if (!parsed.ok || parsed.value.body.kind !== family) throw new Error('Expected typed native metadata owner')
+  if (!parsed.ok || parsed.value.body.kind !== family) throw new Error('Expected typed metadata owner')
   for (const initial of [createMermaid(family), parsed.value]) for (const text of ['https://example.com?a=1&b=2', 'Literal #58; &amp; #35; %% text', 'Control %%{init: {theme: dark}}%% and <b>literal</b>']) {
     const original = structuredClone(initial), description = text + '\nSecond line'
     const titled = mutateChecked(initial, { kind: 'set_accessibility_title', title: text })
     if (!titled.ok) throw new Error(JSON.stringify(titled.error))
     const changed = mutateChecked(titled.value, { kind: 'set_accessibility_description', description })
     if (!changed.ok) throw new Error(JSON.stringify(changed.error))
-    if (changed.value.body.kind !== family) throw new Error('Metadata edit changed its native family')
+    if (changed.value.body.kind !== family) throw new Error('Metadata edit changed its family')
     expect(changed.value.meta.accessibility).toEqual({ title: text, descr: description })
-    const saved = serializeMermaid(changed.value), direct = readNative(saved), reload = parseMermaid(saved)
+    const saved = serializeMermaid(changed.value), direct = readFamily(saved), reload = parseMermaid(saved)
     expect(direct.accessibilityTitle).toBe(text)
     expect(direct.accessibilityDescription).toBe(description)
     if (!reload.ok || reload.value.body.kind !== family) throw new Error('Expected typed public reload')
@@ -390,7 +390,7 @@ function parseMermaidOk(src: string) {
 }
 
 
-test('native accessibility comments preserve editable metadata and external topology without changing captured wrappers', async () => {
+test('Agentic accessibility comments preserve editable metadata and external topology without changing captured wrappers', async () => {
   const pin = startUpstreamMermaid()
   const wrapper = '---\ntitle: Diagram\n---\n%% wrapper rationale\n'
   const project = (d: UpstreamDiagram) => {
@@ -411,7 +411,7 @@ test('native accessibility comments preserve editable metadata and external topo
       expect(await pin.project(written, project)).toEqual(await pin.project(wrapper + bare, project))
       expect(await pin.publicAccepts(written), written).toBe(true)
       const reload = parseMermaid(written)
-      if (!reload.ok) throw new Error('Expected native comment reload')
+      if (!reload.ok) throw new Error('Expected Agentic comment reload')
       expect(reload.value.meta.accessibility).toEqual({ title: 'Accessible', descr: 'First line\nSecond line' })
       expect(reload.value.meta.comments).not.toContainEqual(expect.objectContaining({ text: expect.stringContaining('agentic-mermaid acc') }))
       expect(serializeMermaid(reload.value)).toBe(written)
@@ -429,7 +429,7 @@ test('native accessibility comments preserve editable metadata and external topo
     }
     for (const bare of ['mindmap\n  root((Root))', 'ishikawa\nEffect\n  Cause']) {
       const parsed = parseMermaid(bare)
-      if (!parsed.ok) throw new Error('Expected native diagram')
+      if (!parsed.ok) throw new Error('Expected typed diagram')
       for (const title of ['literal #44; &amp; ﬂ°12¶ß', '%%{init:{"theme":"dark"}}%% <b>text</b>', 'Product%%cut', 'A\u2028B', 'A\u2029B', 'A<br>B', 'A<br/>B', 'A\nB']) {
         const edited = mutate(parsed.value, { kind: 'set_accessibility_title', title })
         if (!edited.ok) throw new Error('Expected constructive metadata: ' + JSON.stringify(edited))
@@ -447,12 +447,12 @@ test('native accessibility comments preserve editable metadata and external topo
 })
 
 
-test('native metadata owns preprocessing, while moved ordinary comments remain comments', () => {
+test('Agentic metadata owns preprocessing, while moved ordinary comments remain comments', () => {
   for (const bare of ['block\nA["A"]', 'sankey-beta\nA,B,1', 'mindmap\n root((Root))', 'ishikawa\nEffect\n Cause']) {
     for (const title of ['%%{init: {theme: dark}}%%', '%%{wrap}%%', 'A\u2028B', 'A\u2029B', 'A<br/>B']) {
-      const native = '%% agentic-mermaid accTitle: ' + JSON.stringify(title) + '\n'
-      const parsed = parseMermaid(native + bare)
-      if (!parsed.ok) throw new Error('Expected native field read')
+      const metadataComment = '%% agentic-mermaid accTitle: ' + JSON.stringify(title) + '\n'
+      const parsed = parseMermaid(metadataComment + bare)
+      if (!parsed.ok) throw new Error('Expected Agentic field read')
       expect(parsed.value.meta.accessibility).toEqual({ title })
       expect(parsed.value.meta.initDirectives).toEqual([])
       expect(parsed.value.meta.frontmatter?.wrap).toBeUndefined()
@@ -462,7 +462,7 @@ test('native metadata owns preprocessing, while moved ordinary comments remain c
       if (!reload.ok) throw new Error('Expected metadata reload')
       expect(reload.value.meta.accessibility).toEqual({ title })
       const body = parsed.value.body
-      if (body.kind !== 'block' && body.kind !== 'sankey' && body.kind !== 'mindmap' && body.kind !== 'ishikawa') throw new Error('Expected native metadata family')
+      if (body.kind !== 'block' && body.kind !== 'sankey' && body.kind !== 'mindmap' && body.kind !== 'ishikawa') throw new Error('Expected Agentic metadata family')
       const synthesized = synthesizeFromGraph({
         kind: body.kind,
         body: body.kind === 'sankey' ? body : { ...body, accessibilityTitle: title },
@@ -482,7 +482,7 @@ test('native metadata owns preprocessing, while moved ordinary comments remain c
     for (const [field, expected] of [['&amp;', '&'], ['&amp;amp;', '&amp;'], ['&#35;44;', ','], ['&lt;br&gt;', '<br>'], ['#amp;amp#59;', '&amp;']] as const) {
       const source = '%% agentic-mermaid accTitle: ' + JSON.stringify(field) + '\n' + bare
       const parsed = parseMermaid(source)
-      if (!parsed.ok) throw new Error('Expected authored native field')
+      if (!parsed.ok) throw new Error('Expected authored Agentic field')
       expect(parsed.value.meta.accessibility.title).toBe(expected)
       for (const input of [source, serializeMermaid(parsed.value)]) {
         const svg = renderMermaidSVG(input)
@@ -504,12 +504,12 @@ test('native metadata owns preprocessing, while moved ordinary comments remain c
 })
 
 
-test('leading native metadata keeps exact header, wrapper and directive source ownership', () => {
+test('leading Agentic metadata keeps exact header, wrapper and directive source ownership', () => {
   for (const ending of ['\n', '\r\n', '\r']) {
     const wrapper = ['---', 'title: Diagram', '---', '%% wrapper rationale', ''].join(ending)
-    const native = '%% agentic-mermaid accTitle: "%%{wrap}%% &amp; #35;44; 👩🏽‍💻"' + ending
+    const metadataComment = '%% agentic-mermaid accTitle: "%%{wrap}%% &amp; #35;44; 👩🏽‍💻"' + ending
     const init = ['%%{init: {', '"theme": "dark"', '}}%%', ''].join(ending)
-    const source = wrapper + native + init + 'mindmap' + ending + ' root((Root))'
+    const source = wrapper + metadataComment + init + 'mindmap' + ending + ' root((Root))'
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error('Expected metadata and config before header')
     expect(parsed.value.meta.wrapperSource).toBe(wrapper)
@@ -519,7 +519,7 @@ test('leading native metadata keeps exact header, wrapper and directive source o
     expect(text(spans.header)).toBe('mindmap')
     expect(text(spans.wrapper!)).toBe(wrapper)
     expect(spans.initDirectives?.map(text)).toEqual([init])
-    expect(spans.accessibilityDirectives?.map(text)).toEqual([native])
+    expect(spans.accessibilityDirectives?.map(text)).toEqual([metadataComment])
     const reload = parseMermaid(serializeMermaid(parsed.value))
     if (!reload.ok) throw new Error('Expected owned metadata reload')
     expect(reload.value.meta.accessibility).toEqual(parsed.value.meta.accessibility)
@@ -528,13 +528,13 @@ test('leading native metadata keeps exact header, wrapper and directive source o
 })
 
 
-test('an enclosing init scalar owns native-looking text even after a literal unclosed opener', () => {
+test('an enclosing init scalar owns Agentic-metadata-looking text even after a literal unclosed opener', () => {
   for (const ending of ['\n', '\r\n', '\r']) for (const title of [undefined, 'ordinary', '%%{init: literal opener']) {
     const prefix = '%% agentic-mermaid accTitle: "A&B"\n'
     const init = ['%%{init:', 'sankey:', '  showValues: true', '  prefix: |', '    ' + prefix.trimEnd(), '}%%', ''].join(ending)
-    const native = '%% agentic-mermaid accDescr: "Actual metadata"' + ending
+    const metadataComment = '%% agentic-mermaid accDescr: "Actual metadata"' + ending
     const leading = title === undefined ? '' : '%% agentic-mermaid accTitle: ' + JSON.stringify(title) + ending
-    const source = leading + init + native + 'sankey-beta' + ending + 'A,B,1'
+    const source = leading + init + metadataComment + 'sankey-beta' + ending + 'A,B,1'
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error('Expected lenient config read')
     expect(parsed.value.meta.accessibility).toEqual({ ...(title === undefined ? {} : { title }), descr: 'Actual metadata' })
@@ -542,7 +542,7 @@ test('an enclosing init scalar owns native-looking text even after a literal unc
     const spans = parsed.value.source.spans!.preserved
     const slice = (span: { start: { offset: number }; end: { offset: number } }) => source.slice(span.start.offset, span.end.offset)
     expect(spans.initDirectives?.map(slice)).toEqual([init])
-    expect(spans.accessibilityDirectives?.map(slice)).toEqual(leading ? [leading, native] : [native])
+    expect(spans.accessibilityDirectives?.map(slice)).toEqual(leading ? [leading, metadataComment] : [metadataComment])
     const written = serializeMermaid(parsed.value)
     const reloaded = parseMermaid(written)
     if (!reloaded.ok) throw new Error('Expected verbatim config preservation')

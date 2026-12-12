@@ -146,7 +146,7 @@ describe('Class Diagram Arrow Directions', () => {
       const diagram = `classDiagram
         Person --> Address
         Person --> Phone`
-      const result = drawnRelationships(diagram, [['Person', 'Address'], ['Person', 'Phone']], 'end', 'triangle', 'B')
+      const result = drawnRelationships(diagram, [['Person', 'Address'], ['Person', 'Phone']], 'end', 'arrow', 'B')
 
       // Person should be above both targets
       const lines = result.split('\n')
@@ -210,7 +210,7 @@ describe('Class Diagram Arrow Directions', () => {
       const diagram = `classDiagram
         Client ..> Server
         Client ..> Database`
-      const result = drawnRelationships(diagram, [['Client', 'Server'], ['Client', 'Database']], 'end', 'triangle', 'B', true)
+      const result = drawnRelationships(diagram, [['Client', 'Server'], ['Client', 'Database']], 'end', 'arrow', 'B', true)
 
       const lines = result.split('\n')
       const clientLine = lines.findIndex(l => l.includes('Client'))

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
+import { renderMermaidSVG } from '../index.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { applyRouteContracts, auditRouteContracts, shapePorts } from '../route-contracts.ts'
@@ -52,8 +53,30 @@ describe('canonical shape outline authority', () => {
   test('compound outlines dash each stroked piece and leave the fill-only body intact', () => {
     const positioned = node('cylinder')
     const paints = shapeOutline(positioned, { ...PAINT, strokeDasharray: '5 2' }).childPaints!
-    expect(paints[0]).toEqual({ fill: '#fff', stroke: 'none' })
-    for (const piece of paints.slice(1)) expect(piece.strokeDasharray).toBe('5 2')
+    const bodies = paints.filter(piece => piece.stroke === 'none')
+    expect(bodies).toEqual([{ fill: '#fff', stroke: 'none' }])
+    for (const piece of paints) if (piece.stroke !== 'none') expect(piece.strokeDasharray).toBe('5 2')
+  })
+
+  // A filled cylinder is opaque: its base shows the near arc only. A full
+  // ellipse painted over the body draws the far rim through the label.
+  test.each([
+    ['flowchart', 'flowchart LR\n  A[(Store)]', /<g class="node" data-id="A"[^]*?<\/g>/],
+    ['C4', 'C4Container\nContainerDb(db,"Store","SQL","Keeps rows")', /<g class="node c4-container" data-id="db"[^]*?<\/g>/],
+    ['sequence', 'sequenceDiagram\n  participant D@{ "type": "database" }\n  D->>D: Tick', /<g class="sequence-actor-glyph[^]*?<\/g>/],
+  ] as const)('a filled %s database shows its whole top rim and only the near arc of its base', (_family, source, group) => {
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1])
+    const pieces = [...renderMermaidSVG(source).match(group)![0].matchAll(/<(rect|line|ellipse|path)\b[^>]*>/g)].map(([tag, kind]) => ({ tag, kind }))
+    const rim = pieces.at(-1)!
+    expect(rim.kind).toBe('ellipse')
+    const caps = pieces.flatMap((piece, index) => piece.kind === 'ellipse' && index < pieces.length - 1 ? [{ index, cx: number(piece.tag, 'cx'), cy: number(piece.tag, 'cy'), rx: number(piece.tag, 'rx'), ry: number(piece.tag, 'ry') }] : [])
+    for (const cap of caps) {
+      expect(cap.cy).toBeGreaterThan(number(rim.tag, 'cy'))
+      // A later fill covers the cap's far half, from its top down to its centre line.
+      expect(pieces.slice(cap.index + 1).some(({ tag, kind }) => kind === 'rect' && !/\bfill="none"/.test(tag)
+        && number(tag, 'x') <= cap.cx - cap.rx && number(tag, 'x') + number(tag, 'width') >= cap.cx + cap.rx
+        && number(tag, 'y') <= cap.cy - cap.ry && number(tag, 'y') + number(tag, 'height') >= cap.cy)).toBe(true)
+    }
   })
 
   test('authored rectangle radii govern paint, curved contact, straight attachment spans and cache invalidation', () => {
@@ -87,13 +110,17 @@ describe('canonical shape outline authority', () => {
       const point = clipEdgeToShape([{ x: 60, y: 40 }, target], ellipse, true)[0]!
       expect(((point.x - 60) / 50) ** 2 + ((point.y - 40) / 20) ** 2).toBeCloseTo(1, 8)
     }
-    for (const backend of ['elk'] as const) {
-      const positioned = layoutGraphSync(parseMermaid('flowchart LR\nA(-a wide ellipse label-) --> B[Done]'), { graphLayout: { backend } })
-      const source = positioned.nodes.find(candidate => candidate.id === 'A')!
-      expect(positioned.edges[0]!.points[0]).toEqual(shapePorts(source).E)
-      const text = source.labelBlock!
-      expect((text.width / source.width) ** 2 + (text.height / source.height) ** 2).toBeLessThan(1)
+    // The independent endpoint audit judges contact on the same ellipse, not its box.
+    for (const angle of [Math.PI / 4, Math.PI * 0.8, -Math.PI / 3]) {
+      const point = { x: 60 + 50 * Math.cos(angle), y: 40 + 20 * Math.sin(angle) }
+      expect(renderedEndpointContact(ellipse, point, .5)).toEqual({ policy: 'exact', onBoundary: true })
     }
+    expect(renderedEndpointContact(ellipse, { x: 110, y: 22 }, .5).onBoundary).toBe(false)
+    const positioned = layoutGraphSync(parseMermaid('flowchart LR\nA(-a wide ellipse label-) --> B[Done]'), { graphLayout: {} })
+    const source = positioned.nodes.find(candidate => candidate.id === 'A')!
+    expect(positioned.edges[0]!.points[0]).toEqual(shapePorts(source).E)
+    const text = source.labelBlock!
+    expect((text.width / source.width) ** 2 + (text.height / source.height) ** 2).toBeLessThan(1)
   })
   // Node text is inked against the node's fill only where the outline paints
   // it (an open symbol leaves its label on the page), so the two must agree.
@@ -148,7 +175,7 @@ describe('canonical shape outline authority', () => {
   })
 
   test('exact polygon/circle paint geometry is the routing geometry', () => {
-    for (const semanticShape of ['bang', 'notch-rect', 'hourglass', 'bolt', 'tri', 'notch-pent', 'flip-tri', 'tag-rect']) {
+    for (const semanticShape of ['bang', 'notch-rect', 'hourglass', 'bolt', 'tri', 'notch-pent', 'flip-tri', 'sl-rect']) {
       const outline = shapeOutline(node(FLOWCHART_V11_SHAPES[semanticShape]!.geometry, semanticShape), PAINT)
       expect(outline.geometry.kind, semanticShape).toBe('polygon')
       expect(outline.routing.kind, semanticShape).toBe('polygon')
@@ -156,11 +183,12 @@ describe('canonical shape outline authority', () => {
         expect(outline.routing.points, semanticShape).toEqual(outline.geometry.points)
       }
     }
+    // Symbols keep their own size at the box centre; the box also holds the label.
     const small = shapeOutline(node('circle', 'sm-circ'), PAINT)
-    expect(small.geometry).toEqual({ kind: 'circle', cx: 60, cy: 40, r: 8.8 })
-    expect(small.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 8.8, ry: 8.8 })
+    expect(small.geometry).toEqual({ kind: 'circle', cx: 60, cy: 40, r: 7 })
+    expect(small.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 7, ry: 7 })
     const crossed = shapeOutline(node('circle', 'cross-circ'), PAINT)
-    expect(crossed.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 50, ry: 20 })
+    expect(crossed.routing).toEqual({ kind: 'ellipse', cx: 60, cy: 40, rx: 12, ry: 12 })
   })
 
   test('state start/end clipping uses the painted outer radius, not the layout box', () => {
@@ -227,11 +255,12 @@ describe('canonical shape outline authority', () => {
   })
 
   test('polygon clipping repairs a contact whose shaft re-enters a concave outline', () => {
-    const hourglass = { ...node(FLOWCHART_V11_SHAPES.hourglass!.geometry, 'hourglass'), x: 0, y: 0, width: 100, height: 60 }
+    // An unlabelled hourglass: the 30x30 symbol fills its box.
+    const hourglass = { ...node(FLOWCHART_V11_SHAPES.hourglass!.geometry, 'hourglass'), label: '', x: 0, y: 0, width: 30, height: 30 }
     for (const [contact, adjacent, expected] of [
-      [{ x: 81, y: 15 }, { x: 81, y: 160 }, { x: 81, y: 60 }],
-      [{ x: 81, y: 45 }, { x: 81, y: -100 }, { x: 81, y: 0 }],
-      [{ x: 81, y: 15 }, { x: 90, y: 160 }, { x: 81, y: 60 }],
+      [{ x: 24, y: 5 }, { x: 24, y: 160 }, { x: 24, y: 30 }],
+      [{ x: 24, y: 25 }, { x: 24, y: -100 }, { x: 24, y: 0 }],
+      [{ x: 24, y: 5 }, { x: 27, y: 160 }, { x: 24, y: 30 }],
     ]) {
       expect(clipEdgeToShape([contact!, adjacent!], hourglass, true)[0]).toEqual(expected)
       expect(clipEdgeToShape([adjacent!, contact!], hourglass, false)[1]).toEqual(expected)
@@ -268,7 +297,7 @@ describe('canonical shape outline authority', () => {
   test('small-circle clipping cannot fall back to its full-size circle geometry', () => {
     const small = node('circle', 'sm-circ')
     const clipped = clipEdgeToShape([{ x: 110, y: 40 }, { x: 140, y: 40 }], small, true)[0]!
-    expect(clipped.x).toBeCloseTo(68.8, 8)
+    expect(clipped.x).toBeCloseTo(67, 8)
     expect(clipped.y).toBe(40)
   })
 
@@ -276,7 +305,7 @@ describe('canonical shape outline authority', () => {
     const graph = layoutGraphSync(parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }'))
     const target = graph.nodes.find(candidate => candidate.id === 'B')!
     const endpoint = graph.edges[0]!.points.at(-1)!
-    expect(endpoint.x).toBeCloseTo(target.x + target.width / 2 - target.height * .22, 8)
+    expect(endpoint.x).toBeCloseTo(target.x + target.width / 2 - 7, 8)
     expect(endpoint.y).toBeCloseTo(target.y + target.height / 2, 8)
   })
 
@@ -284,10 +313,8 @@ describe('canonical shape outline authority', () => {
     const source = parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }')
     const positioned = structuredClone(layoutGraphSync(source))
     const target = positioned.nodes.find(candidate => candidate.id === 'B')!
-    positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = {
-      x: target.x,
-      y: target.y + target.height / 2,
-    }
+    // The unlabelled symbol fills its box, so the box corner is off the circle.
+    positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = { x: target.x, y: target.y }
     expect(auditRouteContracts(positioned, source)).toContainEqual({
       code: 'ROUTE_SHAPE_MISANCHOR',
       edge: 'A->B#0',
