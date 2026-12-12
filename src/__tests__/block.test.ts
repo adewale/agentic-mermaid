@@ -147,7 +147,7 @@ describe('built-in block', () => {
   // lists ids with widths and composite children; `warns` overrides when Mermaid reads the marker too.
   // A composite header that carries a link keeps the composite and its links (`headerLink`), where
   // Mermaid loses its id, the link and the linked blocks.
-  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean; headerLink?: boolean }>([
+  test.each<{ line: string; blocks: string; edges: string[][]; warns?: boolean; headerLink?: boolean; chain?: boolean }>([
     { line: 'A o--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_cross', 'solid', 'normal', '']] },
     { line: 'A o--o B', blocks: 'A B', edges: [['A', 'B', 'arrow_circle', 'arrow_circle', 'solid', 'normal', '']] },
     { line: 'A x--x B', blocks: 'A B', edges: [['A', 'B', 'arrow_cross', 'arrow_cross', 'solid', 'normal', '']] },
@@ -183,7 +183,12 @@ describe('built-in block', () => {
     { line: 'block:g --> h --> k\nc\nend\nk:3', blocks: 'g(c) h k:3', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['h', 'k', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     { line: 'block:g --> h["Hdr"]\nc\nend\nh("Decl")', blocks: 'g(c) h"Decl"', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
     { line: 'h\nblock:g --> h["Hdr"]\nc\nend', blocks: 'h"Hdr" g(c)', edges: [['g', 'h', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], headerLink: true },
-  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false }) => {
+    // Mermaid keeps only the last link of a chained statement; a start marker it reads as a block splits one.
+    { line: 'A --> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: true },
+    { line: 'block:g\nA --> B -- "m" --> C\nend', blocks: 'g(A B C)', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', 'm']], chain: true },
+    { line: 'A --> B x--> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_open', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_cross', 'arrow_point', 'solid', 'normal', '']] },
+    { line: 'A x--> B --> C', blocks: 'A B C', edges: [['A', 'B', 'arrow_cross', 'arrow_point', 'solid', 'normal', ''], ['B', 'C', 'arrow_open', 'arrow_point', 'solid', 'normal', '']], chain: true },
+  ])('link markers in `$line` read and round-trip', ({ line, blocks, edges, warns, headerLink = false, chain = false }) => {
     const fields = (body: BlockBody) => body.edges.map(e => [e.start, e.end, e.arrowTypeStart, e.arrowTypeEnd, e.pattern, e.thickness, e.label ?? ''])
     const parsed = structured(`block\n${line}\n`), reread = structured(serializeMermaid(parsed))
     expect(blockTree(parsed.body.root.children)).toBe(blocks)
@@ -194,6 +199,7 @@ describe('built-in block', () => {
     const warnings = verifyMermaid(`block\n${line}\n`).warnings.filter(w => w.code === 'UNSUPPORTED_SYNTAX')
     expect(warnings.some(w => w.syntax === 'block_link_start_marker')).toBe(marked)
     expect(warnings.some(w => w.syntax === 'block_header_link')).toBe(headerLink)
+    expect(warnings.some(w => w.syntax === 'block_link_chain')).toBe(chain)
   })
   // Mermaid keeps a block's first declaration and drops a later one's width and children; ours keeps
   // them (and warns), placing the block where it first appears. A composite left with no children has
