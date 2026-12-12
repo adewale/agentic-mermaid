@@ -434,6 +434,16 @@ const STYLE_CLASS_BEFORE_DEF = `classDiagram
 // Mermaid builds Blocks and ER entities in statement order, failing a Block
 // `style` above its block and dropping the others, so the new line goes after
 // the block or entity it names, not beside the classDef.
+// Nodes declared alone, then a subgraph, then edges: the writer puts the
+// subgraph first and the nodes on their edges.
+const ISOLATED_AND_GROUPED = `flowchart LR
+  A[Alpha]
+  B[Beta]
+  subgraph G[Group]
+    C --> D
+  end
+  A --> C
+`
 const BLOCK_CLASSDEF_ABOVE = `block
   classDef k stroke:#222
   h:3
@@ -583,6 +593,7 @@ const CASES: Case[] = [
   { name: 'sequence set_fragment_message_text keeps the message\'s authored spacing', source: BRANCHED_SEQUENCE, op: { kind: 'set_fragment_message_text', fragmentIndex: 0, index: 0, text: 'yes please' }, touched: ['      A ->> B : yes'], reference: [['B : yes', 'B : yes please']] },
   { name: 'sequence move_message across a difference larger than the diff table', source: MANY_MESSAGES, op: { kind: 'move_message', from: 0, to: 2100 }, touched: ['  A ->> B: first'], reference: [['  A ->> B: first\n', ''], ['  B->>A: m2099\n', '  B->>A: m2099\n  A ->> B: first\n']] },
   { name: 'flowchart remove_node keeps the subgraph member its edge declared', source: EDGE_MEMBERS, op: { kind: 'remove_node', id: 'a1' }, touched: ['    a1-->a2'], reference: [['    a1-->a2\n', '    a2\n']] },
+  { name: 'flowchart add_edge after a subgraph and nodes declared alone is appended', source: ISOLATED_AND_GROUPED, op: { kind: 'add_edge', from: 'B', to: 'D' }, reference: [['  A --> C\n', '  A --> C\n  B --> D\n']] },
   { name: 'flowchart add_node after edges inside a subgraph stays outside it', source: EDGE_MEMBERS, op: { kind: 'add_node', id: 'N', label: 'New' }, reference: [['      b1-->b2\n    end\n', '      b1-->b2\n    end\n    N[New]\n']] },
   { name: 'flowchart remove_edge from a line with two edges and a class', source: AMPERSAND_CLASSES, op: { kind: 'remove_edge', id: 'A->C' }, touched: ['  A:::hot & B --> C'], reference: [['  A:::hot & B --> C\n', '  B --> C\n  A[A]\n  class A hot\n']] },
   { name: 'flowchart add_edge from a node declared on its own line keeps its label there', source: DECLARED_FIRST, op: { kind: 'add_edge', from: 'n0', to: 'n1' }, reference: [['  n2 --> n1\n', '  n2 --> n1\n  n0 --> n1\n']] },
@@ -658,6 +669,27 @@ const snapshot = (diagram: UpstreamDiagram) => {
   }
   return out
 }
+
+// AgentFlow sources whose node order is not the writer's (it writes flows
+// first and nodes on their edges): a local edit keeps the authored order,
+// which the edited model holds too, the edit applied where the op puts it.
+const AGENTFLOW_AUTHOR_ORDER = 'agentflow-beta LR\n  i[I]\n  t[T]\n  flow box[Box]\n    x[X]\n  end\n  i --> t\n'
+describe('source-preserving AgentFlow edits keep the author\'s node order', () => {
+  test.each([
+    ['add_edge', { kind: 'add_edge', from: 't', to: 'x' }, `${AGENTFLOW_AUTHOR_ORDER}  t --> x\n`, ['i', 't', 'x']],
+    ['add_node', { kind: 'add_node', id: 'N', label: 'New' }, `${AGENTFLOW_AUTHOR_ORDER}  N[New]\n`, ['i', 't', 'x', 'N']],
+    ['set_shape', { kind: 'set_shape', id: 't', shape: 'double-circle' }, `${AGENTFLOW_AUTHOR_ORDER}  t@{\n    shape: "double-circle"\n    label: "T"\n  }\n`, ['i', 't', 'x']],
+  ] as const)('%s', (_kind, op, expected, order) => {
+    const result = applyOps({ source: AGENTFLOW_AUTHOR_ORDER, ops: [op], mode: 'source-preserving' })
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    expect({ preservation: result.preservation, source: result.source }).toEqual({ preservation: { method: 'local' }, source: expected })
+    const edited = mutateChecked(parse(AGENTFLOW_AUTHOR_ORDER), op)
+    if (!edited.ok || edited.value.body.kind !== 'agentflow') throw new Error('the edit failed')
+    const written = parse(result.source)
+    if (written.body.kind !== 'agentflow') throw new Error('not AgentFlow')
+    expect({ written: [...written.body.graph.nodes.keys()], edited: [...edited.value.body.graph.nodes.keys()] }).toEqual({ written: [...order], edited: [...order] })
+  })
+})
 
 describe('source-preserving typed edits of structured bodies', () => {
   const upstream = startUpstreamMermaid()
