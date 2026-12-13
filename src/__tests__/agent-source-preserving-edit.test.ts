@@ -770,14 +770,27 @@ describe('source-preserving typed edits of structured bodies', () => {
     expect(read!.ok).toBe(true)
   }, 20_000)
 
-  // Mermaid reads no declaration of a block only a composite header's link
-  // names, so it rejects any `style` line for it: a style for one is written
-  // where Mermaid reads it, declaring the block.
-  test('a Block style on a block only a header link names is written where Mermaid reads it', async () => {
-    const result = applyOps({ source: 'block\n  block:g --> h\n    c\n  end\n', ops: [{ kind: 'set_node_style', id: 'h', style: 'fill:#f00' }], mode: 'source-preserving' })
+  // Mermaid reads no declaration of a block only a composite header's link or
+  // a chained link names: it rejects any `style` line for it and draws no
+  // block for a `class` line. A style or class for one is written where
+  // Mermaid reads it, declaring the block, and Mermaid draws it with them.
+  test.each([
+    ['block\n  block:g --> h\n    c\n  end\n', { kind: 'set_node_style', id: 'h', style: 'fill:#f00' }],
+    ['block\n  block:g --> h\n    c\n  end\n', { kind: 'set_node_class', id: 'h', className: 'k' }],
+    ['block\n  a --> b --> c\n', { kind: 'set_node_style', id: 'b', style: 'fill:#f00' }],
+    ['block\n  a --> b --> c\n', { kind: 'set_node_class', id: 'b', className: 'k' }],
+  ] as const)('a Block paint edit on a block Mermaid reads no declaration of is written where Mermaid reads it: %j %j', async (source, op) => {
+    const result = applyOps({ source, ops: [op], mode: 'source-preserving' })
     if (!result.ok) throw new Error(JSON.stringify(result.error))
-    const [read] = await upstream.projectEach([result.source], snapshot)
-    expect(read!.ok).toBe(true)
+    const [read] = await upstream.projectEach([result.source], diagram => {
+      const blocks: Array<{ id: string; classes: string[]; styles: string[] }> = []
+      const walk = (block: { id: string; classes?: string[]; styles?: string[]; children?: unknown[] }) => { blocks.push({ id: block.id, classes: block.classes ?? [], styles: block.styles ?? [] }); for (const child of block.children ?? []) walk(child as typeof block) }
+      walk(diagram.db.getBlocksFlat()[0])
+      return blocks
+    })
+    if (!read!.ok) throw new Error(read!.error)
+    const painted = read!.value.find(block => block.id === op.id)
+    expect(op.kind === 'set_node_class' ? painted?.classes : painted?.styles.map(style => style.replace(/\s/g, ''))).toEqual([op.kind === 'set_node_class' ? op.className : op.style])
   }, 20_000)
 
   // A kept classDef that must follow a new cssClass, but would pass a

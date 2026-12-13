@@ -18,17 +18,20 @@ export function blockExistingTargets(statement: string): string[] {
 
 /** The `style` and `class` statements of a Block source written above the
  * declaration of a block they name that Mermaid reads, where Mermaid fails
- * the diagram (`style`) or drops the block (`class`): the reader's own record
- * of Mermaid's statement order, the one verify reports from. A `class` for a
- * block Mermaid reads no declaration of (an inner node of a chained link) is
- * no effect in Mermaid wherever it stands, so it is not counted here. */
+ * the diagram (`style`) or drops the block (`class`), or naming a block
+ * Mermaid reads no declaration of (one named only by a composite header's
+ * link or inside a chained link), which Mermaid never draws with them: the
+ * reader's own record of Mermaid's statement order, the one verify reports
+ * from. No place in the source gives such a statement Mermaid's reading, so
+ * an edit that adds one is written by the canonical writer, which declares
+ * the block on a line of its own. */
 export function blockPrematureStatements(source: string): PrematureStatement[] {
   const reading = readBlockSource(source)
   if (!reading) return []
   const lines = source.split(/\r?\n/)
   const premature = new Map<number, string[]>()
-  for (const { id, early, unknown, mermaid, offset } of reading.read.styleTargets) {
-    if (!early || unknown || (mermaid !== 'drops' && mermaid !== 'rejects') || offset === undefined) continue
+  for (const { id, early, unknown, mermaid, read, offset } of reading.read.styleTargets) {
+    if (!early || unknown || (mermaid !== 'drops' && mermaid !== 'rejects' && read) || offset === undefined) continue
     const line = reading.lineAt(offset)
     premature.set(line, [...(premature.get(line) ?? []), id])
   }
