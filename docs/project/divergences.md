@@ -433,7 +433,8 @@ layout reserves the note's room in X's own layer, where the transitions
 route around it (Pele does the same). Mermaid draws such notes beside the
 state, wherever its layout puts them. The side stays in the typed body and
 the written source, the SVG keeps it as `data-side`, and top-to-bottom and
-bottom-to-top diagrams draw notes on their declared side.
+bottom-to-top diagrams draw notes on their declared side. Terminal output
+follows the same rule.
 
 ### Mutation surface is intentionally narrower than Mermaid syntax
 
