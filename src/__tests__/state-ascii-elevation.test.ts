@@ -247,24 +247,34 @@ describe('State terminal notes and concurrency regions (B05/S4)', () => {
     expect(connectorRow!.slice(note.right + 1, composite.left)).toMatch(/^\.+$/)
   })
 
-  test('places one continuous concurrency separator strictly between intact region node boxes', () => {
-    const output = renderMermaidASCII(`stateDiagram-v2
-      state Parallel {
-        [*] --> LeftWork
-        --
-        RightWork --> [*]
-      }`, { useAscii: true, colorMode: 'none' })
-    const rows = output.split('\n')
-    const left = expectAsciiBox(output, 'LeftWork', true)
-    const right = expectAsciiBox(output, 'RightWork', true)
-    const counts = Array.from({ length: Math.max(...rows.map(row => row.length)) }, (_, col) =>
-      rows.reduce((count, row) => count + (row[col] === ':' ? 1 : 0), 0),
-    )
-    const separator = counts.indexOf(Math.max(...counts))
-    expect(separator).toBeGreaterThan(left.right)
-    expect(separator).toBeLessThan(right.left)
-    for (let row = Math.min(left.top, right.top); row <= Math.max(left.bottom, right.bottom); row++) {
-      expect(rows[row]![separator], `separator row ${row}`).toBe(':')
-    }
+  // The divider runs between the regions however they lie, crossing no state
+  // or transition, and spans every region's states.
+  test.each([false, true].flatMap(useAscii => ([
+    ['side-by-side regions', 'state Parallel {\n  [*] --> LeftWork\n  --\n  RightWork --> [*]\n}', [['LeftWork'], ['RightWork']]],
+    ['side-by-side regions, one far longer', 'state P {\n  A --> B\n  B --> C\n  C --> D\n  D --> E\n  E --> F\n  --\n  X --> Y\n}', [['A', 'B', 'C', 'D', 'E', 'F'], ['X', 'Y']]],
+    // Stacked regions whose bounds share a row: read as neither side by side
+    // nor stacked, the divider was drawn down through a transition.
+    ['stacked regions sharing a row', 'direction LR\nstate P {\n  A --> B\n  B --> C\n  C --> D\n  D --> E\n  E --> F\n  --\n  X --> Y\n}', [['A', 'B', 'C', 'D', 'E', 'F'], ['X', 'Y']]],
+  ] as const).map(([name, body, regions]) => [name, useAscii, body, regions] as const)))('%s: the concurrency divider runs between them (ascii=%p)', (_name, useAscii, body, regions) => {
+    const doc = terminalDocumentOf(renderMermaidASCIIWithReceipt(`stateDiagram-v2\n${body}`, { useAscii, colorMode: 'none' }))!
+    const parent = body.match(/state (\w+) \{/)![1]!
+    const cells = [...doc.entries()]
+    const frame = cells.filter(([, , cell]) => cell.stroke && cell.owners.some(owner => owner.id === parent))
+    const [left, right] = [Math.min(...frame.map(([x]) => x)), Math.max(...frame.map(([x]) => x))]
+    const [top, bottom] = [Math.min(...frame.map(([, y]) => y)), Math.max(...frame.map(([, y]) => y))]
+    const divider = frame.filter(([x, y]) => x > left && x < right && y > top && y < bottom)
+    expect(divider.length).toBeGreaterThan(0)
+    for (const [x, y, cell] of divider) expect(cell.owners.filter(owner => owner.kind === 'edge' || owner.kind === 'node').map(owner => owner.id), `divider cell ${x},${y}`).toEqual([])
+    const columns = new Set(divider.map(([x]) => x)), rows = new Set(divider.map(([, y]) => y))
+    expect(columns.size === 1 || rows.size === 1).toBe(true)
+    const vertical = columns.size === 1, line = vertical ? [...columns][0]! : [...rows][0]!
+    const along = (x: number, y: number) => vertical ? y : x, across = (x: number, y: number) => vertical ? x : y
+    const covered = new Set(divider.map(([x, y]) => along(x, y)))
+    const sides = regions.map(names => {
+      const ink = cells.filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'node' && names.includes(owner.id as never)))
+      for (const [x, y] of ink) expect(covered.has(along(x, y)), `divider spans ${x},${y}`).toBe(true)
+      return new Set(ink.map(([x, y]) => Math.sign(across(x, y) - line)))
+    })
+    expect(sides.map(side => [...side])).toEqual([[-1], [1]])
   })
 })
