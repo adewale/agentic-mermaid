@@ -670,6 +670,15 @@ describe('built-in block', () => {
       expect(point.y).toBeGreaterThanOrEqual(frame.y)
       expect(point.y).toBeLessThanOrEqual(frame.y + frame.height)
     }
+    // The terminal draws it inside the frame too: no cell the link owns lies outside it.
+    for (const useAscii of [false, true]) {
+      const rendered = renderMermaidASCIIWithReceipt(text, { useAscii, colorMode: 'none' }), document = terminalDocumentOf(rendered)!
+      expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+      const cluster = document.regions().find(region => region.kind === 'cluster' && region.id === outer)!
+      const outside = [...document.entries()].filter(([x, y, cell]) => cell.owners.some(owner => owner.kind === 'edge') && cell.glyph.trim()
+        && (x < cluster.canvasColStart || x >= cluster.canvasColEnd || y < cluster.canvasRow || y >= cluster.canvasRow + (cluster.rowSpan ?? 1)))
+      expect(outside.map(([x, y]) => `${x},${y}`)).toEqual([])
+    }
   })
   // A link inside its frame that another route would run along or end on, or whose ends or label
   // a label would cover, turns to another side or is drawn between cells; it never fails certification.

@@ -88,9 +88,50 @@ export interface BoxRoute {
 
 const delta: Record<BoxSide, GridCoord> = { T: { x: 0, y: -1 }, B: { x: 0, y: 1 }, L: { x: -1, y: 0 }, R: { x: 1, y: 0 } }
 const preferred: Record<BoxSide, Direction> = { T: Up, B: Down, L: Left, R: Right }
+const opposite = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
+
+/** The rows a container's header band takes from its top border down. */
+const headerRows = (box: TerminalBox) => Math.max(1, box.headerHeight ?? 1)
+/** The container end of a relation between a container and a card its frame
+ * holds (a box strictly inside the container's). */
+function holder(relation: BoxRelation, boxes?: ReadonlyMap<string, TerminalBox>): TerminalBox | undefined {
+  const from = boxes?.get(relation.from), to = boxes?.get(relation.to)
+  const holds = (outer: TerminalBox | undefined, inner: TerminalBox | undefined) => !!outer?.container && !!inner && outer !== inner
+    && inner.x > outer.x && inner.y >= outer.y + headerRows(outer) && inner.x + inner.width < outer.x + outer.width && inner.y + inner.height < outer.y + outer.height
+  return holds(from, to) ? from : holds(to, from) ? to : undefined
+}
+/** The rectangle whose exterior faces are a container's inner faces: one
+ * cell inside its frame, below its header band. */
+const innerFaces = (box: TerminalBox): TerminalBox => ({ id: box.id, x: box.x + 2, y: box.y + headerRows(box) + 1, width: box.width - 4, height: box.height - headerRows(box) - 3 })
+/**
+ * The container faces (`id\0side`) with a port inside the frame, for a link
+ * to a card the container holds. Every port of such a face, inside or out,
+ * takes its own slot along the inner face, so no two stand either side of
+ * one border cell, where their joins would read as one line through it.
+ */
+function heldFaces(relations: readonly BoxRelation[], direction: DiagramDirection, boxes?: ReadonlyMap<string, TerminalBox>): Set<string> {
+  const faces = new Set<string>()
+  for (const relation of relations) {
+    const outer = holder(relation, boxes)
+    if (outer) faces.add(`${outer.id}\0${sides(relation, direction, boxes)[0]}`)
+  }
+  return faces
+}
+
 function sides(relation: BoxRelation, direction: DiagramDirection, boxes?: ReadonlyMap<string, TerminalBox>): readonly [BoxSide, BoxSide] {
   if (relation.from === relation.to) return ['R', 'B']
   const from = boxes?.get(relation.from), to = boxes?.get(relation.to)
+  // A link between a container and a card it holds stays inside the frame:
+  // both ends take the frame side nearest the card (the container on its
+  // inner face there, the card on its own face toward it); never a top
+  // whose header band stands between the frame and the face.
+  const outer = holder(relation, boxes)
+  if (outer) {
+    const inner = outer === from ? to! : from!
+    const gaps: Array<[BoxSide, number]> = [['T', headerRows(outer) > 1 ? Infinity : inner.y - outer.y - 1], ['B', outer.y + outer.height - 1 - inner.y - inner.height], ['L', inner.x - outer.x - 1], ['R', outer.x + outer.width - 1 - inner.x - inner.width]]
+    const [side] = gaps.reduce((best, gap) => gap[1] < best[1] ? gap : best)
+    return [side, side]
+  }
   if (from && to) {
     const vertical = direction !== 'LR' && direction !== 'RL'
     if (vertical && from.y + from.height <= to.y) return ['B', 'T']
@@ -201,8 +242,12 @@ export function renderWithBuses<T>(render: (choose: BusChoice) => T, denseSide: 
 
 /** Face capacity belongs to allocation, before any node or connector is painted. */
 export function boxFaceSizes(relations: readonly BoxRelation[], direction: DiagramDirection, boxes?: readonly TerminalBox[], buses: readonly BoxBus[] = []): Map<string, { width: number; height: number }> {
-  const counts = faceCounts(relations, direction, boxes ? new Map(boxes.map(box => [box.id, box])) : undefined, buses)
-  return new Map([...counts].map(([id, count]) => [id, faceSize(count)]))
+  const byId = boxes ? new Map(boxes.map(box => [box.id, box])) : undefined, held = heldFaces(relations, direction, byId)
+  return new Map([...faceCounts(relations, direction, byId, buses)].map(([id, count]) => {
+    // A face seated along its inner face needs the frame's inset beside it.
+    const size = faceSize(count), box = byId?.get(id), has = (side: BoxSide) => held.has(`${id}\0${side}`)
+    return [id, box && (has('T') || has('B') || has('L') || has('R')) ? { width: size.width + (has('T') || has('B') ? 4 : 0), height: size.height + (has('L') || has('R') ? headerRows(box) + 3 : 0) } : size]
+  }))
 }
 
 /** The bus each relation index belongs to. */
@@ -364,22 +409,28 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   // reads as the divider running on into the route, so its port keeps off
   // the card's divider rows where its face has room (allocateFacePort).
   const dividers = new Map(boxes.flatMap(box => refine && box.sections ? [[box.id, new Set(multiBoxDividerRows(box.sections))] as const] : []))
-  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string, joins = false): BoxPort => {
+  // A container holding the other end's card is seated one cell inside its
+  // frame (`inside`), its approach running inward; every port of that face
+  // takes its slot along the inner face (heldFaces).
+  const held = heldFaces(relations, direction, byId)
+  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string, joins = false, inside = false): BoxPort => {
     const known = shared === undefined ? undefined : sharedPorts.get(shared)
     if (known) return known
-    const box = byId.get(id)!, count = counts.get(id)![side]
-    if (loop !== undefined) return allocateFacePort(box, side, count - 1 - loop, count)
-    const key = `${id}\0${side}`, index = slots.get(end) ?? cursors.get(key) ?? 0
-    cursors.set(key, (cursors.get(key) ?? 0) + 1)
-    const allocated = allocateFacePort(box, side, index, count, joins && (side === 'L' || side === 'R') ? dividers.get(id) : undefined)
+    const box = byId.get(id)!, count = counts.get(id)![side], lined = held.has(`${id}\0${side}`)
+    const key = `${id}\0${side}`, index = loop !== undefined ? count - 1 - loop : slots.get(end) ?? cursors.get(key) ?? 0
+    if (loop === undefined) cursors.set(key, (cursors.get(key) ?? 0) + 1)
+    const seated = allocateFacePort(lined ? innerFaces(box) : box, side, index, count, loop === undefined && joins && (side === 'L' || side === 'R') ? dividers.get(id) : undefined)
+    const allocated = !lined ? seated : Object.freeze(inside ? { x: seated.x, y: seated.y, side: opposite[side] }
+      : side === 'T' ? { x: seated.x, y: box.y - 1, side } : side === 'B' ? { x: seated.x, y: box.y + box.height, side }
+      : side === 'L' ? { x: box.x - 1, y: seated.y, side } : { x: box.x + box.width, y: seated.y, side })
     if (shared !== undefined) sharedPorts.set(shared, allocated)
     return allocated
   }
   const plans = relations.map((relation, index) => {
     if (!byId.has(relation.from) || !byId.has(relation.to)) throw new Error(`Terminal route ${relation.id} has no allocated endpoint box`)
-    const [from, to] = sides(relation, direction, byId)
+    const [from, to] = sides(relation, direction, byId), outer = holder(relation, byId)?.id
     const loop = selfRank.get(relation), bus = member.get(index)
-    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`, relation.joins?.includes('start')), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`, relation.joins?.includes('end')), ...(loop === undefined ? {} : { loop }) }
+    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`, relation.joins?.includes('start'), outer === relation.from), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`, relation.joins?.includes('end'), outer === relation.to), ...(loop === undefined ? {} : { loop }), ...(outer === undefined ? {} : { outer }) }
   })
   // The map is a search adapter over cell rectangles; its payload is unused by
   // getPath. No family-specific node store or dense output canvas is copied.
@@ -432,9 +483,11 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     for (let x = box.x; x <= right; x++) for (const y of [box.y, bottom]) borderCells.set(x * 0x4000000 + y, { frame, axis: x === box.x || x === right ? 0 : 2 })
     for (let y = box.y + 1; y < bottom; y++) for (const x of [box.x, right]) borderCells.set(x * 0x4000000 + y, { frame, axis: 1 })
   })
-  const stepPolicy = (relation: BoxRelation): RouteStep | undefined => {
+  const stepPolicy = (relation: BoxRelation, outer?: string): RouteStep | undefined => {
     if (!borderCells.size) return acrossBands
-    const entered = enclosures.map(box => !box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to))
+    // A link between a container and a card it holds never crosses that
+    // container's frame: both its ports are inside it.
+    const entered = enclosures.map(box => box.id !== outer && (!box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to)))
     const crosses = (key: number, axis: number): boolean => {
       const border = borderCells.get(key)
       return !border || (entered[border.frame]! && border.axis === axis)
@@ -693,7 +746,6 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
    */
   function constructBuses(): Set<number> {
     const done = new Set<number>(), planAt = new Map(plans.map(plan => [plan.index, plan]))
-    const opposite = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
     for (const bus of buses) {
       const members = bus.members.map(index => planAt.get(index)!), side = members[0]!.source.side
       const unavailable = () => new TerminalBoxRouteUnavailable(`No feasible terminal bus for ${bus.id}; move its cards apart`, bus.members[0]!)
@@ -765,7 +817,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
         if (measured && !label) continue
         if (policyChecks++ >= 4) break search
         for (const plan of members) {
-          const policy = stepPolicy(plan.relation), points = path(plan.source, plan.target, collector, junction)
+          const policy = stepPolicy(plan.relation, plan.outer), points = path(plan.source, plan.target, collector, junction)
           if (policy && points.some((point, index) => index > 0 && !policy(points[index - 1]!.x, points[index - 1]!.y, point.x, point.y))) continue search
         }
         chosen = { collector, junction, ...(label ? { label } : {}) }
@@ -857,7 +909,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       return Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => step).every(step => !cardCells.has(`${point.x + d.x * step},${point.y + d.y * step}`))
     }
     const exitsClear = sourceExit.x >= 0 && sourceExit.y >= 0 && targetExit.x >= 0 && targetExit.y >= 0 && clearExit(source) && clearExit(target)
-    const policy = stepPolicy(relation)
+    const policy = stepPolicy(relation, plan.outer)
     const clearAxis = () => {
       const straight = getClearAxisPath(occupied, sourceExit, targetExit)
       return straight && policy && straight.some((point, index) => index > 0 && !policy(straight[index - 1]!.x, straight[index - 1]!.y, point.x, point.y)) ? null : straight
