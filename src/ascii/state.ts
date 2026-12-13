@@ -12,6 +12,7 @@ import { flipCanvasVertically } from './canvas.ts'
 import { allocateTerminalRoute, paintTerminalRoute, TERMINAL_NOTE_CONNECTOR_STYLE } from './terminal-route.ts'
 import type { TerminalBounds, TerminalDocument, TerminalOwner, TerminalSide } from './terminal-document.ts'
 import { paintTerminalNote } from './terminal-geometry.ts'
+import { certifyTerminalLayout } from './terminal-certification.ts'
 
 /** Shared graph rendering plus State-only note geometry. */
 export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, colorMode: ColorMode, theme: AsciiTheme, targetWidth?: number): TerminalArtifact {
@@ -20,6 +21,7 @@ export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, c
     if (parsed.stateNotes?.length) seatNotes(graph, parsed.stateNotes, noteLineWidth)
     createMapping(graph)
     drawGraph(graph)
+    if (parsed.direction === 'BT') flipCanvasVertically(graph.canvas)
     return graph
   }
   const budget = targetWidth ?? config.maxWidth
@@ -28,23 +30,34 @@ export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, c
   // Notes sit beside their states, a stack of them side by side across a
   // left-right flow, so how wide a note may be depends on the drawing around
   // it. Where the drawing is wider than the target, the notes are wrapped to
-  // the widest lines that let it fit, no narrower than their longest word;
-  // where none does, to that word.
+  // the widest lines that let it fit and still certify, no narrower than
+  // their longest word. The narrowest wrap is tried first: where even it is
+  // too wide, no wrap fits, and it is kept, as the drawing nearest the
+  // target.
   if (targetWidth !== undefined && initial !== undefined && parsed.stateNotes?.length && drawnWidth(graph) > targetWidth) {
     const words = parsed.stateNotes.flatMap(note => displayText(resolveLabelContent(note.text, note.textContent)).split(/\s+/))
     const shortest = Math.min(initial, Math.max(1, ...words.map(visualWidth)))
-    let low = shortest, high = initial - 1, fitting: AsciiGraph | undefined
-    while (low <= high) {
-      const middle = Math.floor((low + high + 1) / 2), candidate = render(middle)
-      if (drawnWidth(candidate) <= targetWidth) { fitting = candidate; low = middle + 1 }
-      else high = middle - 1
+    const narrowest = shortest < initial ? render(shortest) : graph
+    if (drawnWidth(narrowest) > targetWidth) graph = narrowest
+    else {
+      let low = shortest + 1, high = initial - 1, fitting = certifies(narrowest) ? narrowest : undefined
+      while (low <= high) {
+        const middle = Math.floor((low + high + 1) / 2), candidate = render(middle)
+        if (drawnWidth(candidate) > targetWidth) high = middle - 1
+        else {
+          low = middle + 1
+          if (certifies(candidate)) fitting = candidate
+        }
+      }
+      if (fitting) graph = fitting
     }
-    graph = fitting ?? (shortest < initial ? render(shortest) : graph)
-  }
-  if (parsed.direction === 'BT') {
-    flipCanvasVertically(graph.canvas)
   }
   return terminalArtifact(graph.canvas, { colorMode, theme })
+}
+
+/** Whether a drawing's cells pass terminal layout certification. */
+function certifies(graph: AsciiGraph): boolean {
+  return certifyTerminalLayout(graph.canvas, graph.canvas.serialize({ trimEnd: true }), 'none').status === 'passed'
 }
 
 /** The columns a drawing's ink reaches. */

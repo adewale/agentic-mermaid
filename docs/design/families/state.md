@@ -282,7 +282,9 @@ round-trip proof per op):
   as its widest line, and the note sits just past it (nullean/mermaider#49).
   Under a target width a note's lines wrap at half the width; where the
   drawing is still wider, the notes wrap to the widest lines that let it
-  fit, no narrower than their longest word (mermaid#2775 lays two notes
-  side by side on each of two states). A note that still finds no lane
+  fit with its terminal certification passing, no narrower than their
+  longest word (mermaid#2775 lays two notes side by side on each of two
+  states); the narrowest wrap is tried first, so a target no wrap meets
+  costs two renders before the width error. A note that still finds no lane
   is drawn without a connector, and terminal certification fails the render
   with TERMINAL_GEOMETRY_COLLISION.

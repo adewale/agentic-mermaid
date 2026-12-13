@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DiagramKind } from '../agent/types.ts'
-import { AsciiWidthError, renderMermaidASCII } from '../ascii/index.ts'
+import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
 import { TerminalOutputPolicyError } from '../terminal-contract.ts'
@@ -165,6 +165,60 @@ describe('targetWidth hard terminal contract', () => {
       const output = renderMermaidASCII(source, { targetWidth, colorMode: 'none' })
       expect(outputWidth(output), family).toBeLessThanOrEqual(targetWidth)
       expect(output, family).toContain(token)
+    }
+  })
+
+  test('keeps a narrower State note wrap only where the drawing still certifies', () => {
+    // Generated: a note on a composite, and on states inside it, whose
+    // narrower wraps fit 60 columns only by painting a note over a frame.
+    const cases = [
+      `stateDiagram-v2
+direction BT
+S0 --> S1
+S0 --> C2
+state C2 {
+  S3 --> S4 : t0
+  S4 --> S5 : t1
+  S5 --> S6
+  --
+  S7 --> S8
+  S8 --> S9
+}
+note right of C2 : a note
+note left of S6 : a note
+note right of S4 : x`,
+      `stateDiagram-v2
+direction BT
+S0 --> S1
+S0 --> S0 : a long loop label
+S1 --> C2
+state C2 {
+  S3 --> S4
+  S4 --> S5
+  S5 --> S3 : back
+  S4 --> C6
+  state C6 {
+    S7 --> S8
+    S8 --> S9
+    S9 --> S10
+    --
+    S11 --> S12 : t0
+    S12 --> S13 : t1
+    S13 --> S14 : t2
+  }
+}
+C2 --> S0
+note left of S14 : x
+note left of S13 : 注释 宽字符 😀`,
+    ]
+    for (const source of cases) {
+      let rendered: ReturnType<typeof renderMermaidASCIIWithReceipt> | undefined
+      try {
+        rendered = renderMermaidASCIIWithReceipt(source, { targetWidth: 60, colorMode: 'none' })
+      } catch (error) {
+        expect(error).toBeInstanceOf(AsciiWidthError)
+      }
+      if (rendered) expect(rendered.receipt.layoutCertification?.status, rendered.text).toBe('passed')
     }
   })
 
