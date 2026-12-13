@@ -863,6 +863,43 @@ a reproduction for actionable defects. The change author reconciles findings
 against the combined candidate. A severity label or number of agents does not
 replace that reconciliation.
 
+### A finding earns code by occurring in real input
+
+Generated inputs, fuzzers and adversarial reviewers find far more cases than
+people draw. Treating each as a defect makes the implementation worse: every
+synthetic case adds a fallback, retry, work budget or special case, and those
+mechanisms then constrain the fix for the diagram someone actually drew.
+Classify each finding before fixing it.
+
+1. **Invariant break.** A crash or hang; lost or garbled content (a dropped
+   node, a missing connector); output Mermaid cannot read; our own surfaces
+   (renderer, typed body, serializer, terminal) disagreeing; a certificate
+   that passes a wrong drawing; or a security hole that an attacker in a
+   supported deployment can reach. Any input may find one. Fix it, by
+   construction where possible. Where the only fix is a new mechanism and no
+   real input shows the break, prefer having `verify` or certification report
+   it.
+2. **Everything else.** Placement, routing, how written text is spelled,
+   behaviour that differs from a Mermaid quirk, speed at sizes nobody draws.
+   These need a real occurrence: a real diagram
+   ([diagram-quality.md](contributing/diagram-quality.md) §1, added with
+   `bun run quality:add-real`), a size real diagrams reach, or a user report.
+   Without one, report the finding with its numbers and stop.
+
+A finding report states its class and its real occurrence: the count over the
+real diagrams with their ids, or "none found". A change whose only
+beneficiaries are robustness inputs may not add a mechanism; it is acceptable
+only by construction with no more code. When a mechanism turns out to serve
+only robustness inputs and no real output depends on it, delete it. A review
+round ends when it reports no invariant break and no other finding with a real
+occurrence.
+
+Signs of a synthetic chase: the reproduction is generated or minimised and no
+real diagram reproduces it; successive commits each patch one more case of the
+same assumption; the fix adds a fallback, retry ladder or work budget;
+`quality:impact` shows no real diagram changing while the diff grows; a review
+round's findings come only from fuzzers.
+
 Completion requires resolved confirmed in-scope defects, evidence for the
 declared contracts, disclosed remaining limitations, and successful required CI
 for the exact final head. Record the base/head and dependency revision, link

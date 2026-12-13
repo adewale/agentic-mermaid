@@ -98,6 +98,18 @@ already catch it. Then:
   generated values against independent expectations, choose string domains
   explicitly, and keep reduced counterexamples as `examples`.
 
+### Real input decides what we build
+
+A finding earns code only by occurring in real input. Invariant breaks (a
+crash, lost content, output Mermaid cannot read, our surfaces disagreeing, a
+certificate passing a wrong drawing, a reachable security hole) may come from
+any input. Everything else (placement, spelling, Mermaid quirks, speed at sizes
+nobody draws) needs a real diagram as defined in
+`docs/contributing/diagram-quality.md` §1. Report each finding's class and its
+count over the real diagrams; a fix that helps only generated inputs may not add
+a fallback, retry, budget or special case. See
+[A finding earns code by occurring in real input](docs/testing-strategy.md#a-finding-earns-code-by-occurring-in-real-input).
+
 ### Generated artifacts
 
 Generate transient build outputs and one-off benchmark/evidence reports in the
