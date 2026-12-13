@@ -256,11 +256,14 @@ round-trip proof per op):
   where it fits; left to right (and right to left) `right of` sits directly
   below and `left of` directly above, centred across. A note on a
   composite sits so against the composite's frame. Notes on one side of one
-  target share that seat, laid along the flow, which can lengthen the
-  target to keep a face lane for each (one real diagram, mermaid#2775).
-  The connector is one straight dashed run from the target's face to the
-  note (`${note.id}:link`), painted with the notes before any transition,
-  on a lane no allocated port takes; a transition that needs the noted face
-  crosses it rather than running along it. A note that still finds no lane
+  target share that seat, laid along the flow and centred on the target
+  without lengthening it (one real diagram, mermaid#2775). The connector
+  (`${note.id}:link`) is painted with the notes before any transition, on a
+  lane of the target's face no allocated port takes: one straight dashed
+  run to a note level with the face, or, to a note of a stack past the
+  face, a run that turns twice in the gap. Lanes rise with the notes along
+  the face and the farthest note's run turns nearest the face, so no two
+  connectors cross. A transition that needs the noted face crosses a
+  connector rather than running along it. A note that still finds no lane
   is drawn without a connector, and terminal certification fails the render
   with TERMINAL_GEOMETRY_COLLISION.

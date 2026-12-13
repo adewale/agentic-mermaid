@@ -52,48 +52,81 @@ function seatNotes(graph: AsciiGraph, notes: readonly StateNoteSpec[], targetWid
     paint(document: TerminalDocument, boxes: readonly TerminalBounds[], target: TerminalBounds, ports: readonly GridCoord[]) {
       const kind = 'children' in of ? 'cluster' as const : 'node' as const
       seated.forEach(({ note, lines }, index) => {
-        const box = boxes[index]!
-        paintTerminalNote(document, box, lines, document.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind } }), graph.config.useAscii)
-        attachNote(document, note, kind, box, target, ports, graph.config.useAscii)
+        paintTerminalNote(document, boxes[index]!, lines, document.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind } }), graph.config.useAscii)
       })
+      attachNotes(document, seated.map(({ note }) => note), kind, boxes, target, ports, graph.config.useAscii)
     },
   })))
 }
 
 /**
- * Draw a note's connector: a straight dashed line from its target's face to
- * the note, at the row (or column) both share nearest the note's middle
- * where the face is the target's ink and the line can be painted. Owned as
- * `${note.id}:link`, from the target to the note. Without one, the note
- * stays visible and the render reports a geometry collision.
+ * Draw each note's connector, owned as `${note.id}:link`, from its target to
+ * the note. A note level with the target's face is joined by a straight
+ * dashed line, at the row (or column) both share nearest the note's middle
+ * where the face is the target's ink and no transition's port. A note past
+ * the face (one of several on that side) is joined by a line that leaves the
+ * face, turns in the gap toward the note's middle and turns again into it:
+ * the farthest note leaves from the outermost lane and turns nearest the
+ * face, so no two connectors cross. A note left without one stays visible
+ * and the render reports a geometry collision.
  */
-function attachNote(document: TerminalDocument, note: StateNoteSpec, kind: 'node' | 'cluster', box: TerminalBounds, target: TerminalBounds, ports: readonly GridCoord[], ascii: boolean): void {
-  const owner: TerminalOwner = { id: `${note.id}:link`, kind: 'edge', from: note.target, to: note.id }
-  const right = box.x >= target.x + target.width, left = box.x + box.width <= target.x, below = box.y >= target.y + target.height
-  const horizontal = right || left
-  // The face's port, the note's, and the cells between them for each
-  // shared row (or column), nearest the note's middle first.
-  const [low, high] = horizontal
-    ? [Math.max(target.y, box.y) + 1, Math.min(target.y + target.height, box.y + box.height) - 2]
-    : [Math.max(target.x, box.x) + 1, Math.min(target.x + target.width, box.x + box.width) - 2]
-  const middle = horizontal ? box.y + Math.floor(box.height / 2) : box.x + Math.floor(box.width / 2)
-  const lanes = Array.from({ length: Math.max(0, high - low + 1) }, (_, index) => low + index).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b)
+function attachNotes(document: TerminalDocument, notes: readonly StateNoteSpec[], kind: 'node' | 'cluster', boxes: readonly TerminalBounds[], target: TerminalBounds, ports: readonly GridCoord[], ascii: boolean): void {
+  // The stack as one box, wholly on one side of the target.
+  const x0 = Math.min(...boxes.map(box => box.x)), y0 = Math.min(...boxes.map(box => box.y))
+  const x1 = Math.max(...boxes.map(box => box.x + box.width)), y1 = Math.max(...boxes.map(box => box.y + box.height))
+  const right = x0 >= target.x + target.width, left = x1 <= target.x, below = y0 >= target.y + target.height
+  const horizontal = right || left, sign = right || below ? 1 : -1
   const [from, to]: [TerminalSide, TerminalSide] = right ? ['R', 'L'] : left ? ['L', 'R'] : below ? ['B', 'T'] : ['T', 'B']
-  for (const lane of lanes) {
-    const port = horizontal
-      ? { x: right ? target.x + target.width - 1 : target.x, y: lane }
-      : { x: lane, y: below ? target.y + target.height - 1 : target.y }
-    const end = horizontal
-      ? { x: right ? box.x : box.x + box.width - 1, y: lane }
-      : { x: lane, y: below ? box.y : box.y + box.height - 1 }
-    const face = document.cell(port.x, port.y)
-    if (ports.some(taken => taken.x === port.x && taken.y === port.y)) continue
-    if (face?.kind !== 'stroke' || !face.glyph.trim() || !face.owners.some(element => element.kind === kind && element.id === note.target)) continue
-    const step = { R: { x: 1, y: 0 }, L: { x: -1, y: 0 }, B: { x: 0, y: 1 }, T: { x: 0, y: -1 } }[from], path: GridCoord[] = []
-    for (let x = port.x + step.x, y = port.y + step.y; x !== end.x || y !== end.y; x += step.x, y += step.y) path.push({ x, y })
-    if (!path.length) break
-    const route = allocateTerminalRoute(owner.id, { nodeId: note.target, markers: [], end: 'start', side: from, ...port }, { nodeId: note.id, markers: [], end: 'end', side: to, ...end }, path)
-    if (paintTerminalRoute(document, route, owner, ascii, TERMINAL_NOTE_CONNECTOR_STYLE)) return
+  // Coordinates along the face (a) and across it (c), as a cell.
+  const cell = (a: number, c: number): GridCoord => horizontal ? { x: c, y: a } : { x: a, y: c }
+  const span = (box: TerminalBounds): [number, number] => horizontal ? [box.y, box.y + box.height - 1] : [box.x, box.x + box.width - 1]
+  const face = horizontal ? (right ? target.x + target.width - 1 : target.x) : (below ? target.y + target.height - 1 : target.y)
+  const [lo, hi] = span(target)
+  const lanes = Array.from({ length: Math.max(0, hi - lo - 1) }, (_, index) => lo + 1 + index).filter(lane => {
+    const port = cell(lane, face), ink = document.cell(port.x, port.y)
+    return !ports.some(taken => taken.x === port.x && taken.y === port.y)
+      && ink?.kind === 'stroke' && !!ink.glyph.trim() && ink.owners.some(element => element.kind === kind && element.id === notes[0]!.target)
+  })
+  // Lanes rise with the notes along the face, so no two connectors cross:
+  // each note takes, of the lanes that leave one for every note after it,
+  // the one nearest its middle level with it (a straight connector), else
+  // the one nearest the note (a bent connector).
+  let next = 0
+  const plans = boxes.map((box, index) => {
+    const [b0, b1] = span(box), middle = b0 + Math.floor((b1 - b0 + 1) / 2)
+    const near = horizontal ? (right ? box.x : box.x + box.width - 1) : (below ? box.y : box.y + box.height - 1)
+    const open = lanes.slice(next, lanes.length - (boxes.length - 1 - index))
+    const level = open.filter(lane => lane > b0 && lane < b1).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b)
+    const lane = level[0] ?? (middle < open[0]! ? open[0] : open.at(-1))
+    if (lane !== undefined) next = lanes.indexOf(lane) + 1
+    return { note: notes[index]!, box, middle, near, lane, level, straight: level.length > 0, turn: undefined as number | undefined }
+  })
+  // A bent connector turns in the gap, the farthest note's nearest the face.
+  const gap = Math.abs((plans[0]?.near ?? face) - face) - 1
+  for (const group of [
+    plans.filter(plan => !plan.straight && plan.lane !== undefined && plan.middle < plan.lane),
+    plans.filter(plan => !plan.straight && plan.lane !== undefined && plan.middle >= plan.lane).reverse(),
+  ]) group.forEach((plan, index) => {
+    if (gap >= group.length) plan.turn = face + sign * (1 + index + Math.floor((gap - group.length) * (index + 1) / (group.length + 1)))
+    else plan.lane = undefined
+  })
+  for (const { note, box, near, straight, lane, level, turn, middle } of plans) {
+    const owner: TerminalOwner = { id: `${note.id}:link`, kind: 'edge', from: note.target, to: note.id }
+    let joined = false
+    // A lone note tries each lane level with it in turn.
+    for (const start of lane === undefined ? [] : straight && plans.length === 1 ? level : [lane]) {
+      const end = straight ? start : middle
+      const path: GridCoord[] = []
+      if (straight) for (let c = face + sign; c !== near; c += sign) path.push(cell(start, c))
+      else if (turn !== undefined) {
+        for (let c = face + sign; c !== turn + sign; c += sign) path.push(cell(start, c))
+        for (let a = start + Math.sign(end - start); a !== end + Math.sign(end - start); a += Math.sign(end - start)) path.push(cell(a, turn))
+        for (let c = turn + sign; c !== near; c += sign) path.push(cell(end, c))
+      }
+      if (!path.length) break
+      const route = allocateTerminalRoute(owner.id, { nodeId: note.target, markers: [], end: 'start', side: from, ...cell(start, face) }, { nodeId: note.id, markers: [], end: 'end', side: to, ...cell(end, near) }, path)
+      if ((joined = paintTerminalRoute(document, route, owner, ascii, TERMINAL_NOTE_CONNECTOR_STYLE))) break
+    }
+    if (!joined) document.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${note.id}`, cell: { column: box.x, row: box.y }, message: `No complete terminal attachment route could be allocated from ${note.target} to ${note.id}. The note remains visible without an attached connector.` })
   }
-  document.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${note.id}`, cell: { column: box.x, row: box.y }, message: `No complete terminal attachment route could be allocated from ${note.target} to ${note.id}. The note remains visible without an attached connector.` })
 }

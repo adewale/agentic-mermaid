@@ -172,14 +172,22 @@ export function seatSize(seat: NonNullable<AsciiNode['seat']>): { width: number;
 
 /** A seat's three tracks each way: across the flow, the room its
  * annotations need; along it, its target's own, as the room spills past
- * them (spillSeats), except that a stack of annotations takes its whole
- * length, so that the target's face reaches each of them. */
+ * them (spillSeats). A stack of annotations does not lengthen its target:
+ * the target's face needs only a lane for each, as an annotation past the
+ * face is reached by a bent connector. */
 export function seatTracks(seat: NonNullable<AsciiNode['seat']>): { gridColumns: [number, number, number]; gridRows: [number, number, number] } {
-  const { width, height } = seatSize(seat), stack = seat.annotations.items.length > 1
+  const { width, height } = seatSize(seat), lanes = seat.annotations.items.length
   return {
-    gridColumns: seat.across === 'x' || stack ? [1, width - 2, 1] : [1, 1, 1],
-    gridRows: seat.across === 'y' || stack ? [1, height - 2, 1] : [1, 1, 1],
+    gridColumns: seat.across === 'x' ? [1, width - 2, 1] : [1, lanes, 1],
+    gridRows: seat.across === 'y' ? [1, height - 2, 1] : [1, lanes, 1],
   }
+}
+
+/** The gap track between a seat and its target, across the flow. */
+function seatLink(node: AsciiNode): number {
+  const { annotations: { of }, across } = node.seat!, at = node.gridCoord![across]
+  const own = isGroup(of) ? of.nodes.filter(member => !member.seat && member.gridCoord) : [of]
+  return own.some(member => member.gridCoord![across] < at) ? at - 1 : at + 3
 }
 
 /**
@@ -194,7 +202,11 @@ export function spillSeats(graph: AsciiGraph): void {
   for (const node of graph.nodes) {
     if (!node.seat) continue
     const along = node.seat.across === 'x' ? 'y' : 'x', sizes = along === 'y' ? graph.rowHeight : graph.columnWidth
-    const at = node.gridCoord!, p = at[along]
+    const at = node.gridCoord!, p = at[along], link = seatLink(node)
+    // A stack's bent connectors turn in the gap between seat and target, each
+    // in a line of its own (paintSeat).
+    const count = node.seat.annotations.items.length, gaps = along === 'y' ? graph.columnWidth : graph.rowHeight
+    if (count > 1) gaps.set(link, Math.max(gaps.get(link) ?? 0, 2 * count - 1))
     const deficit = seatSize(node.seat)[along === 'y' ? 'height' : 'width'] - [0, 1, 2].reduce((sum, i) => sum + (sizes.get(p + i) ?? 0), 0)
     if (deficit <= 0) continue
     const spill = { before: Math.ceil(deficit / 2), after: Math.floor(deficit / 2) }
@@ -207,6 +219,7 @@ export function spillSeats(graph: AsciiGraph): void {
       const key = `${along}:${track}`, grown = growth.get(key) ?? { before: 0, after: 0 }
       grown[side] = Math.max(grown[side], amount); growth.set(key, grown)
       for (let i = 0; i < 3; i++) graph.grid.set(gridKey(along === 'y' ? { x: at.x + i, y: track } : { x: track, y: at.y + i }), node)
+      graph.grid.set(gridKey(along === 'y' ? { x: link, y: track } : { x: track, y: link }), node)
     }
   }
   for (const [key, { before, after }] of growth) {
@@ -259,9 +272,11 @@ export function paintSeat(document: Canvas, node: AsciiNode, graph: AsciiGraph):
       return box
     })
   }
-  // Each item needs a lane: a cell of the target's facing face, level with
-  // the item's interior, that no edge's allocated port takes (a self-loop
-  // on that face). Centred where that holds, else the nearest start that does.
+  // Each item level with the target's face needs a lane: a cell of that
+  // face, level with the item's interior, that no edge's allocated port
+  // takes (a self-loop on that face). Centred where that holds, else the
+  // nearest start that does. An item past the face is reached by a bent
+  // connector, from a lane of its own (the painter's).
   const face = beside ? (past ? target.x + target.width - 1 : target.x) : (past ? target.y + target.height - 1 : target.y)
   const taken = new Set(ports.filter(port => (beside ? port.x : port.y) === face).map(port => beside ? port.y : port.x))
   const laned = (box: TerminalBounds) => {
@@ -269,7 +284,7 @@ export function paintSeat(document: Canvas, node: AsciiNode, graph: AsciiGraph):
       ? [Math.max(target.y, box.y) + 1, Math.min(target.y + target.height, box.y + box.height) - 2]
       : [Math.max(target.x, box.x) + 1, Math.min(target.x + target.width, box.x + box.width) - 2]
     for (let lane = low; lane <= high; lane++) if (!taken.has(lane)) return true
-    return false
+    return high < low
   }
   const starts = Array.from({ length: Math.max(0, last - first) + 1 }, (_, index) => first + index)
     .sort((a, b) => Math.abs(a - centred) - Math.abs(b - centred) || a - b)

@@ -311,9 +311,11 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
 // A state note has one seat, reserved before any transition is routed: in a
 // top-down flow beside its target on the declared side, rows overlapping; in
 // a left-right one `right of` below and `left of` above it, columns
-// overlapping; several notes on one side share that seat. A composite note
-// sits so against its frame. Each connector is one straight run from the target's
-// face to the note, whatever transitions use that face.
+// overlapping; several notes on one side share that seat, laid along the flow,
+// without lengthening the target. A composite note sits so against its
+// frame. Each connector is one straight run from the target's face to the
+// note, whatever transitions use that face; a stacked note past the face is
+// reached by a run that turns twice in the gap.
 test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as const).flatMap(side => [false, true].map(useAscii => [direction, side, useAscii] as const))))('a state note sits in its seat with a straight connector (%s, %s, ASCII=%p)', (direction, side, useAscii) => {
   for (const [body, notes] of [
     ['[*] --> S\nS --> T', [['S', 'a note']]],
@@ -321,6 +323,8 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
     ['A --> S\nS --> T\nT --> A', [['S', 'a note']]],
     ['S --> S : again\nS --> T', [['S', 'a note']]],
     ['A --> S\nS --> T', [['S', 'first'], ['S', 'second note<br>on two rows']]],
+    // Notes longer than their state, as in mermaid#2775, and a third between them.
+    ['A --> S\nS --> T', [['S', 'a note much longer than its state'], ['S', 'mid'], ['S', 'another note longer than its state']]],
     ['[*] --> C\nstate C {\n  X --> Y\n}\nC --> T', [['C', 'a note']]],
     ['D --> E\nC --> E\nA --> B\nD --> A\nD --> C\nE --> C\nB --> D', [['A', 'a note'], ['B', 'b note']]],
     // A transition back to the first state, whose only open faces lie off the grid.
@@ -337,18 +341,23 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
       return { x: Math.min(...spans.map(span => span.start)), right: Math.max(...spans.map(span => span.end)), y: Math.min(...spans.map(span => span.row)), bottom: Math.max(...spans.map(span => span.row)) + 1 }
     }
     const across = direction === 'TB' || direction === 'BT'
+    // The same diagram without its notes: a target with a stack keeps its size.
+    const bare = terminalDocumentOf(renderMermaidASCIIWithReceipt(`stateDiagram-v2\ndirection ${direction}\n${body}`, { useAscii, colorMode: 'none' }))!.regions()
     let previous: ReturnType<typeof rect> | undefined
     for (const [target, text] of notes) {
       const note = regions.find(region => region.kind === 'node' && region.projectedText?.replace(/\n/g, ' ').includes(text.split('<br>')[0]!))!
       const owner = regions.find(region => region.id === target && (region.kind === 'node' || region.kind === 'cluster'))!
       expect(note.annotationTarget?.id, context).toBe(target)
       const a = rect(note), b = rect(owner)
+      const stacked = notes.filter(([other]) => other === target).length > 1
+      if (stacked) {
+        const unnoted = rect(bare.find(region => region.id === target && region.kind === owner.kind)!)
+        expect([b.right - b.x, b.bottom - b.y], context).toEqual([unnoted.right - unnoted.x, unnoted.bottom - unnoted.y])
+      } else expect(across ? a.y < b.bottom && b.y < a.bottom : a.x < b.right && b.x < a.right, context).toBe(true)
       if (across) {
-        expect(a.y < b.bottom && b.y < a.bottom, context).toBe(true)
         if (side === 'right') expect(a.x, context).toBeGreaterThanOrEqual(b.right)
         else expect(a.right, context).toBeLessThanOrEqual(b.x)
       } else {
-        expect(a.x < b.right && b.x < a.right, context).toBe(true)
         if (side === 'right') expect(a.y, context).toBeGreaterThanOrEqual(b.bottom)
         else expect(a.bottom, context).toBeLessThanOrEqual(b.y)
       }
@@ -358,9 +367,12 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
       const connector = regions.find(region => region.kind === 'edge' && region.from === target && region.to === note.id)!
       expect(connector?.ports, context).toHaveLength(2)
       // One straight run: every cell it owns joins on one axis, where it
-      // crosses a transition too.
-      const masks = new Set([...doc.entries()].flatMap(([, , cell]) => cell.owners.flatMap((element, index) => element.id === connector.id ? [terminalOwnedStrokeMask(cell, index)] : [])))
-      expect([...masks].every(mask => mask === 5) || [...masks].every(mask => mask === 10), `${context}\n${[...masks]}`).toBe(true)
+      // crosses a transition too. A stacked note past the face: two turns.
+      const masks = [...doc.entries()].flatMap(([, , cell]) => cell.owners.flatMap((element, index) => element.id === connector.id ? [terminalOwnedStrokeMask(cell, index)] : []))
+      const turns = masks.filter(mask => (mask & 5) && (mask & 10)).length
+      const straight = masks.every(mask => mask === 5) || masks.every(mask => mask === 10)
+      if (!stacked) expect(straight, `${context}\n${masks}`).toBe(true)
+      else expect(straight || turns === 2, `${context}\n${masks}`).toBe(true)
     }
   }
 })
