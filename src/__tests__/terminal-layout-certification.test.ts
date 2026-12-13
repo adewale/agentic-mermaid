@@ -210,17 +210,20 @@ describe('final terminal cell certification', () => {
     expect(certificate.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['TERMINAL_MEMBERSHIP_MISMATCH', 'TERMINAL_PORT_ENDPOINT_MISMATCH']))
   })
 
-  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face'] as const)('rejects a declared connected route with misleading %s ink', damage => {
+  // A stub: a junction arm leading to no stroke, marker, label, card or port
+  // (a shared trunk's fixed junction glyph once drew one, and passed).
+  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face', 'stub'] as const)('rejects a declared connected route with misleading %s ink', damage => {
     const document = markerDocument(true)
     expect(inspect(document).status).toBe('passed')
     if (damage === 'foreign') document.cell(4, 1)!.owners = document.owners([owner('foreign')])
     else if (damage === 'label') document.textBlock(4, 1, measuredText('x'), { owner: { id: 'r', kind: 'edge' } })
-    else if (damage === 'corner') {
-      document.cell(4, 1)!.stroke = { mask: 3 }
-      document.cell(4, 1)!.glyph = '└'
+    else if (damage === 'corner' || damage === 'stub') {
+      document.cell(4, 1)!.stroke = { mask: damage === 'corner' ? 3 : 11 }
+      document.cell(4, 1)!.glyph = damage === 'corner' ? '└' : '┴'
     } else document.cell(damage === 'missing-face' ? 2 : 4, 1)!.glyph = ' '
     const certificate = inspect(document)
-    expect(certificate.issues).toContainEqual(expect.objectContaining({ code: damage === 'missing-face' ? 'TERMINAL_ROUTE_CONTACT_FAILED' : 'TERMINAL_ROUTE_DISCONNECTED', elementId: 'r' }))
+    const code = { 'missing-face': 'TERMINAL_ROUTE_CONTACT_FAILED', stub: 'TERMINAL_ROUTE_STUB' }[damage as string] ?? 'TERMINAL_ROUTE_DISCONNECTED'
+    expect(certificate.issues).toContainEqual(expect.objectContaining({ code, elementId: 'r' }))
   })
 
   test.each(['ancestor', 'unrelated', 'wrong-kind', 'wrong-face'] as const)('checks explicit physical container contacts against authored item ancestry: %s', contact => {

@@ -2195,11 +2195,14 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
   }
   for (const junction of graph.trunkJunctions) {
     // Members share one style; an invisible trunk has no junction to draw.
-    const owners = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible').map(edgeOwner)
-    if (!owners.length) continue
+    const members = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible')
+    // The junction has an arm toward each neighbour its members' paths reach
+    // it from or leave it for, and no other.
+    const arms = members.reduce((mask, edge) => mask | junctionArms(edge.path, junction), 0)
+    if (!members.length || !arms) continue
     const point = gridToDrawingCoord(graph, junction), drawing = document.blank()
-    drawing.stroke(point.x, point.y, graph.config.graphDirection === 'LR' ? graph.config.reverseDirection ? 13 : 7 : 14, { ascii: graph.config.useAscii })
-    add(6, drawing, owners, 'junction')
+    drawing.stroke(point.x, point.y, arms, { ascii: graph.config.useAscii })
+    add(6, drawing, members.map(edgeOwner), 'junction')
   }
   const allocated = graph.edges.filter(edge => edge.cellAllocation)
   const retained = allocated.length ? document.blank() : document
@@ -2251,4 +2254,19 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     document.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature, message: 'No complete terminal route was allocated; the authored relationship is retained in an owned endpoint summary.' })
   }
   return document
+}
+
+/** The arms (up 1, right 2, down 4, left 8) a path of grid corners has at
+ * `point`: toward each end of every segment that passes through it. */
+function junctionArms(path: readonly GridCoord[], point: GridCoord): number {
+  let arms = 0
+  const toward = (to: GridCoord) => to.y < point.y ? 1 : to.x > point.x ? 2 : to.y > point.y ? 4 : to.x < point.x ? 8 : 0
+  for (let index = 1; index < path.length; index++) {
+    const from = path[index - 1]!, to = path[index]!
+    const on = from.x === to.x
+      ? point.x === from.x && point.y >= Math.min(from.y, to.y) && point.y <= Math.max(from.y, to.y)
+      : point.y === from.y && point.x >= Math.min(from.x, to.x) && point.x <= Math.max(from.x, to.x)
+    if (on) arms |= toward(from) | toward(to)
+  }
+  return arms
 }

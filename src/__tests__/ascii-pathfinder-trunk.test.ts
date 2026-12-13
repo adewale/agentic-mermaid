@@ -45,6 +45,22 @@ describe('#113 fanout trunk-sharing', () => {
     expect(new Set(junctions.map(j => j.split('@')[1]!.split(',')[0])).size).toBe(1)
   })
 
+  // A shared trunk's junction has an arm toward each run its routes draw from
+  // it, and no other: a fixed tee per direction once left an arm leading
+  // nowhere, and the certificate passed it.
+  test.each([
+    // docs/fork-differences.md (Mermaid docs corpus #94): `┌┼────┼` beside c1.
+    ['flowchart TB\n  c1-->a2\n  subgraph one\n  a1-->a2\n  end\n  subgraph two\n  b1-->b2\n  end\n  subgraph three\n  c1-->c2\n  end', '┌┼────┤'],
+    // The second route runs back down the trunk: the branch point is its end.
+    ['stateDiagram-v2\ndirection LR\nE --> B\nE --> C\nnote right of E : a note\nnote left of C : a note', '┌─────────►'],
+  ] as const)('a trunk junction has only the arms its routes draw (%#)', (source, junction) => {
+    for (const useAscii of [false, true]) {
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
+    }
+    expect(renderMermaidASCII(source, { colorMode: 'none' })).toContain(junction)
+  })
+
   test('a fan-out fork row contains a horizontal line', () => {
     const out = renderMermaidASCII('flowchart TD\n  A --> B\n  A --> C\n  A --> D')
     const lines = out.split('\n')

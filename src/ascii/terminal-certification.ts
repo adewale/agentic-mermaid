@@ -73,6 +73,13 @@ const keyOf = (owner: Pick<TerminalOwner, 'id' | 'kind'>) => {
   return key
 }
 const siteOf = (x: number, y: number) => `${x},${y}`
+/** A stroke's arms: its bit, the step to the cell it points at, and that cell's bit pointing back. */
+const ARMS = [
+  [1, 0, -1, 4],
+  [2, 1, 0, 8],
+  [4, 0, 1, 1],
+  [8, -1, 0, 2],
+] as const
 
 /** Cells shared by more owners than this (a bus, or a text its members
  * share) index their owners once per interned owner set for every route or
@@ -408,6 +415,15 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           connected.set(keyOf(owner), witness ? { owner, ports: [], witness } : { owner, ports: [], cells: new Map() })
         }
       }
+      // Routes that join declared ports, whose every stroke arm must lead
+      // on, and the cells of those ports.
+      const ported = new Set<string>(),
+        portSites = new Set<string>()
+      for (const [owner, port] of document.layoutEvidence().ports) {
+        visit()
+        ported.add(keyOf(owner))
+        portSites.add(keyOf(owner) + '\0' + siteOf(port.x, port.y))
+      }
       const expectedText = new Set<string>()
       for (const allocation of evidence.textAllocations) {
         visit()
@@ -552,6 +568,22 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           if (owner.parent && (['group', 'cluster', 'subgraph'].includes(owner.parent.kind) || owner.kind === 'compartment')) {
             const frame = frames.get(keyOf(owner.parent))
             if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'Owned content escapes its independently allocated container frame.', owner.id, x, y)
+          }
+        }
+        // Every arm of a ported route's stroke leads on: into another route
+        // stroke that meets it, a marker, a label, a card's border or its
+        // own port (a message from outside the diagram starts at one).
+        if (directionalStroke && cell.owners.length && cell.owners.every(owner => owner.kind === 'edge' && (owner.route === 'connected' || ported.has(keyOf(owner))))) {
+          const arms = cell.stroke?.mask ?? terminalCellConnections(cell)
+          for (const [bit, dx, dy, opposite] of ARMS) {
+            if (!(arms & bit)) continue
+            visit()
+            const next = x + dx >= 0 && y + dy >= 0 ? document.cell(x + dx, y + dy) : undefined,
+              nextArms = next?.kind === 'stroke' ? (next.stroke?.mask ?? terminalCellConnections(next)) : 0
+            const meets = next?.glyph.trim() || next?.kind === 'text'
+              ? next.kind !== 'stroke' || !nextArms || !next.owners.every(owner => owner.kind === 'edge') || (nextArms & opposite) !== 0
+              : cell.owners.some(owner => portSites.has(keyOf(owner) + '\0' + siteOf(x + dx, y + dy)))
+            if (!meets) add('TERMINAL_ROUTE_STUB', 'failed', 'A route stroke has an arm that leads to no stroke, marker, label or card.', cell.owners[0]!.id, x, y)
           }
         }
         if (!checked && cell.kind === 'stroke' && cell.owners.length && !terminalStrokeProvenanceMatches(cell, strokeUnion)) add('TERMINAL_STROKE_PROVENANCE_CHANGED', 'failed', 'Final stroke ink disagrees with its original owner contributions.', cell.owners[0]?.id, x, y)
