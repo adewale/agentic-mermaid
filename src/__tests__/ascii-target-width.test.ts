@@ -115,6 +115,8 @@ describe('targetWidth hard terminal contract', () => {
       // Notes wrapped narrower than half the target where the drawing needs it.
       ['state', fixture('nullean-mermaider-49.mmd'), 70, 'FirewallService'],
       ['state', fixture('mermaid-2775.mmd'), 120, 'Uppercase'],
+      // Its rooms, one above a state and one below the next, share the gap between them.
+      ['state', fixture('mermaid-2775.mmd'), 60, 'Uppercase'],
       [
         'sequence',
         `sequenceDiagram

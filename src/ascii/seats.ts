@@ -194,11 +194,13 @@ function seatLink(node: AsciiNode): number {
  * Along the flow a seat's own tracks are its target's; where its
  * annotations need more, the room spills evenly into the gap tracks either
  * side, which grow by what spills into them from each side, and whose cells
- * beside the room no edge takes. Run once the tracks are sized and before
- * any edge is routed.
+ * beside the room no edge takes. Rooms that do not share a track across the
+ * flow (one below a row, one above it) never meet, so a gap track grows by
+ * the most that rooms sharing tracks across it spill into it. Run once the
+ * tracks are sized and before any edge is routed.
  */
 export function spillSeats(graph: AsciiGraph): void {
-  const growth = new Map<string, { before: number; after: number }>()
+  const growth = new Map<string, Array<{ across: number; side: 'before' | 'after'; amount: number }>>()
   for (const node of graph.nodes) {
     if (!node.seat) continue
     const along = node.seat.across === 'x' ? 'y' : 'x', sizes = along === 'y' ? graph.rowHeight : graph.columnWidth
@@ -211,20 +213,24 @@ export function spillSeats(graph: AsciiGraph): void {
     if (deficit <= 0) continue
     const spill = { before: Math.ceil(deficit / 2), after: Math.floor(deficit / 2) }
     node.seat.spill = spill
-    // A gap track takes the most spilled into it from the room after it and
-    // the most from the room before it. Before the first track the drawing
-    // is offset instead (offsetDrawingForSubgraphs).
+    // Before the first track the drawing is offset instead
+    // (offsetDrawingForSubgraphs); no grid route reaches there.
     for (const [track, side, amount] of [[p - 1, 'before', spill.before], [p + 3, 'after', spill.after]] as const) {
       if (track < 0) continue
-      const key = `${along}:${track}`, grown = growth.get(key) ?? { before: 0, after: 0 }
-      grown[side] = Math.max(grown[side], amount); growth.set(key, grown)
+      const key = `${along}:${track}`
+      growth.set(key, [...growth.get(key) ?? [], { across: at[node.seat.across], side, amount }])
       for (let i = 0; i < 3; i++) graph.grid.set(gridKey(along === 'y' ? { x: at.x + i, y: track } : { x: track, y: at.y + i }), node)
       graph.grid.set(gridKey(along === 'y' ? { x: link, y: track } : { x: track, y: link }), node)
     }
   }
-  for (const [key, { before, after }] of growth) {
+  for (const [key, spills] of growth) {
+    // A gap track takes, for each room, the most spilled into it from after
+    // and from before by the rooms sharing a track with that one across.
+    const most = (from: { across: number }, side: 'before' | 'after') =>
+      Math.max(0, ...spills.filter(other => other.side === side && Math.abs(other.across - from.across) < 3).map(other => other.amount))
+    const amount = Math.max(...spills.map(spill => most(spill, 'before') + most(spill, 'after')))
     const [along, track] = [key[0], Number(key.slice(2))], sizes = along === 'y' ? graph.rowHeight : graph.columnWidth
-    sizes.set(track, (sizes.get(track) ?? 0) + before + after)
+    sizes.set(track, (sizes.get(track) ?? 0) + amount)
   }
 }
 

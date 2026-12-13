@@ -262,7 +262,9 @@ round-trip proof per op):
   below and `left of` directly above, centred across. A note on a
   composite sits so against the composite's frame. Notes on one side of one
   target share that seat, laid along the flow and centred on the target
-  without lengthening it (one real diagram, mermaid#2775). The connector
+  without lengthening it (one real diagram, mermaid#2775); a stack wider
+  than its target spills into the gaps beside it, which rooms on opposite
+  sides of a row share. The connector
   (`${note.id}:link`) is painted with the notes before any transition, on a
   lane of the target's face no allocated port takes: one straight dashed
   run to a note level with the face, or, to a note of a stack past the
