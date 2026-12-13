@@ -189,8 +189,13 @@ export interface AsciiEdge {
    */
   attachFromSubgraph?: AsciiSubgraph
   attachToSubgraph?: AsciiSubgraph
-  /** Physical face slots reserved from complete incident demand before paint. */
-  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number }
+  /**
+   * Physical face slots reserved from complete incident demand before paint.
+   * `bendEscape` is the face's approach where the escape runs past it (a
+   * self-loop on a left face leads out to its label): the bend lanes the
+   * route needs beyond its lead are the approach's, not the longer run's.
+   */
+  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number; bendEscape?: number }
   /** Final cell route and label origin, consumed unchanged by drawing. */
   cellRoute?: { points: DrawingCoord[]; label?: DrawingCoord }
 }

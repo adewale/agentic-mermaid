@@ -23,7 +23,7 @@ import { maxLineWidth, lineCount } from './multiline-utils.ts'
 import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
 import { placeSeats, seatRoom, seatTracks, spillSeats } from './seats.ts'
-import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf } from './graph-capacity.ts'
+import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf, leftLoopReach } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 // ============================================================================
@@ -402,7 +402,7 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
     return false
   }
   const bendCapacity = (envelope: Envelope) => envelope.approach
-    ? graphEdgeEscape(envelope.approach.edge, envelope.approach.start) / 2 + 1 : 2
+    ? (envelope.approach.edge.cellAllocation?.bendEscape ?? graphEdgeEscape(envelope.approach.edge, envelope.approach.start)) / 2 + 1 : 2
   interface Constraint { axis: 'x' | 'y'; index: number; left: Envelope; right: Envelope; clearance: number }
   const active = new Map<string, Constraint>(), declined = new Set<string>()
   const measure = (): void => {
@@ -590,7 +590,9 @@ export function offsetDrawingForSubgraphs(graph: AsciiGraph): void {
   for (const edge of graph.edges) if (edge.cellAllocation) for (const start of [true, false]) {
     const group = start ? edge.attachFromSubgraph ?? edge.fromSubgraph : edge.attachToSubgraph ?? edge.toSubgraph
     const node = start ? edge.from : edge.to, direction = start ? edge.startDir : edge.endDir
-    if (direction.x === 0) minX = Math.min(minX, (group?.minX ?? node.drawingCoord!.x) - graphEdgeEscape(edge, start))
+    // A self-loop on a left face has its label beside it.
+    const reach = direction.x === 0 && graphEndpointOf(edge, true) === graphEndpointOf(edge, false) ? Math.max(...Object.values(leftLoopReach(edge))) + 1 : 0
+    if (direction.x === 0) minX = Math.min(minX, (group?.minX ?? node.drawingCoord!.x) - Math.max(graphEdgeEscape(edge, start), reach))
     if (direction.y === 0) minY = Math.min(minY, (group?.minY ?? node.drawingCoord!.y) - graphEdgeEscape(edge, start))
   }
 

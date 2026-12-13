@@ -9,6 +9,17 @@ export const GRAPH_EDGE_APPROACH = 2
  * bend lanes. Marker glyphs still occupy only their original face cells. */
 export const graphEdgeEscape = (edge: AsciiEdge, start: boolean): number =>
   (start ? edge.cellAllocation?.startEscape : edge.cellAllocation?.endEscape) ?? GRAPH_EDGE_APPROACH
+/** A self-loop on a left face (one opposite its node's notes): how far
+ * out of the face, from its port, its far run goes and its label starts. A
+ * one-line label is centred on the run, a longer one sits inside the loop
+ * just right of it (the run is its wire), each clear of the face. */
+export function leftLoopReach(edge: AsciiEdge): { run: number; label: number } {
+  const escape = graphEdgeEscape(edge, true), width = maxLineWidth(edge.text), half = Math.floor(width / 2)
+  if (!edge.text) return { run: escape, label: escape }
+  if (lineCount(edge.text) > 1) { const run = Math.max(escape, width + 2); return { run, label: run - 1 } }
+  const run = Math.max(escape, width - half + 1)
+  return { run, label: run + half }
+}
 export type GraphEndpoint = AsciiNode | AsciiSubgraph
 type Endpoint = GraphEndpoint
 const isGroup = (endpoint: Endpoint): endpoint is AsciiSubgraph => 'children' in endpoint
@@ -136,11 +147,13 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   const requests: Array<{ edge: AsciiEdge; start: boolean; endpoint: Endpoint; face: Direction; demand: number; side: number }> = []
   // A seat beside an endpoint holds that face: no route leaves or enters
   // across the seat's room or the cells between it and the endpoint.
-  const seated = new Map<Endpoint, Set<Direction>>()
+  // Each held face's annotations, every one of which needs a lane of the
+  // face that no port takes (paintSeat).
+  const seated = new Map<Endpoint, Map<Direction, number>>()
   for (const node of graph.nodes) if (node.seat) {
     const of = node.seat.annotations.of, own = logicalOf(of), at = node.gridCoord!
     const face = node.seat.across === 'x' ? at.x > own.x ? Right : Left : at.y > own.y ? Down : Up
-    seated.set(of, (seated.get(of) ?? new Set()).add(face))
+    seated.set(of, (seated.get(of) ?? new Map()).set(face, node.seat.annotations.items.length))
   }
   const holds = (endpoint: Endpoint, face: Direction): boolean => !!seated.get(endpoint)?.has(face)
   for (const edge of graph.edges) {
@@ -156,7 +169,9 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     const held = (across: boolean) => { const [start, end] = faces(across); return holds(from, start!) || holds(to, end!) }
     if (seated.size && held(horizontal) && !held(!horizontal)) horizontal = !horizontal
     ;[edge.startDir, edge.endDir] = faces(horizontal) as [Direction, Direction]
-    if (from === to) { edge.startDir = Right; edge.endDir = Right }
+    // A self-loop takes its node's right face, or the left where only the
+    // right is a seat's (the side opposite its notes, as the SVG draws it).
+    if (from === to) edge.startDir = edge.endDir = holds(from, Right) && !holds(from, Left) ? Left : Right
     else if (!separatedX && !separatedY) {
       // Ancestor/descendant endpoints share an interior. Attach to opposite
       // physical faces; facing one another across a frame's two-cell padding
@@ -192,6 +207,12 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       if (start) edge.cellAllocation.startEscape = approach
       else edge.cellAllocation.endEscape = approach
     }
+    // A self-loop on a left face leads straight out to its far run, so the
+    // run passes straight through its label.
+    if (edge.startDir === Left && graphEndpointOf(edge, true) === graphEndpointOf(edge, false)) {
+      edge.cellAllocation.bendEscape = edge.cellAllocation.startEscape
+      edge.cellAllocation.startEscape = edge.cellAllocation.endEscape = leftLoopReach(edge).run
+    }
   }
   // An individually valid child face is insufficient: its outward marker
   // approach must fit inside the enclosing frame without touching that
@@ -210,11 +231,12 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   }
   // Card demand fills its own grid dimensions. Container demand first measures
   // its actual usable face, then grows a member grid interval only by deficit.
+  // A held face also keeps a lane for each annotation beside its ports.
   for (const [endpoint, perFace] of faces) if (!isGroup(endpoint)) for (const [face, demand] of perFace) {
     const horizontal = face === Left || face === Right
     const index = horizontal ? endpoint.gridCoord!.y + 1 : endpoint.gridCoord!.x + 1
     const sizes = horizontal ? graph.rowHeight : graph.columnWidth
-    sizes.set(index, Math.max(sizes.get(index) ?? 0, demand.extent))
+    sizes.set(index, Math.max(sizes.get(index) ?? 0, demand.extent, demand.count + (seated.get(endpoint)?.get(face) ?? 0)))
   }
   if ([...faces.keys()].some(isGroup)) projected = measure()
   const columns = new Map<number, number>(), rows = new Map<number, number>()
@@ -234,7 +256,10 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       // trailing escape track. Growing max + 1 can enlarge the next body
       // while leaving the immediate outward corridor unchanged.
       const index = horizontal ? face === Left ? logical.x - 1 : logical.right : face === Up ? logical.y - 1 : logical.bottom
-      if (index >= 0) sizes.set(index, Math.max(sizes.get(index) ?? 0, GRAPH_EDGE_APPROACH + 1 + demand.count * 2))
+      // A self-loop on a left face reaches out with its label too.
+      const loops = face === Left ? graph.edges.filter(edge => edge.cellAllocation && edge.startDir === Left && graphEndpointOf(edge, true) === endpoint && graphEndpointOf(edge, false) === endpoint) : []
+      const reach = Math.max(0, ...loops.map(edge => Math.max(...Object.values(leftLoopReach(edge))) + 2))
+      if (index >= 0) sizes.set(index, Math.max(sizes.get(index) ?? 0, GRAPH_EDGE_APPROACH + 1 + demand.count * 2, reach))
     }
   }
   for (const [index, extra] of columns) graph.columnWidth.set(index, (graph.columnWidth.get(index) ?? 0) + extra)

@@ -15,6 +15,7 @@ import { getPath, mergePath } from './pathfinder.ts'
 import { getEffectiveDirection, getNodeSubgraph } from './subgraph-membership.ts'
 import { visualWidth } from './width.ts'
 import { maxLineWidth } from './multiline-utils.ts'
+import { graphEndpointOf } from './graph-capacity.ts'
 
 // ============================================================================
 // Direction utilities
@@ -276,17 +277,27 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
  */
 export function determineLabelLine(graph: AsciiGraph, edge: AsciiEdge): void {
   if (edge.text.length === 0) return
-  // A self-loop is drawn on its node's right face, its label beside it
-  // (reserveGraphEdgeCapacity). Where a seat holds that face, the grid path
-  // goes round the seat, and a label line on that path would widen the
-  // seat's own tracks and push its notes away. The label is reserved beside
-  // the face instead, in the node's last column, as wide as its widest line:
-  // the seat lies just past it.
-  if (edge.from === edge.to && graph.grid.get(gridKey({ x: edge.from.gridCoord!.x + 3, y: edge.from.gridCoord!.y + 1 }))?.seat?.annotations.of === edge.from) {
-    const x = edge.from.gridCoord!.x + 2, y = edge.from.gridCoord!.y + 1
-    graph.columnWidth.set(x, Math.max(graph.columnWidth.get(x) ?? 0, maxLineWidth(edge.text) + 2))
-    edge.labelLine = [{ x, y }, { x, y }]
-    return
+  // A self-loop is drawn on its endpoint's right face, or on its left where
+  // only the right is a seat's, its label beside it
+  // (reserveGraphEdgeCapacity). Where a seat holds the right face, the grid
+  // path goes round the seat, and a label line on that path would widen the
+  // seat's own tracks and push its notes away. On the left the label is
+  // reserved with the loop (leftLoopReach); on a node's right, held by notes
+  // on both sides, in the node's last column, as wide as its widest line,
+  // the seat just past it.
+  const endpoint = graphEndpointOf(edge, true)
+  if (endpoint === graphEndpointOf(edge, false)) {
+    const own = 'children' in endpoint ? Math.min(...endpoint.nodes.filter(node => !node.seat && node.gridCoord).map(node => node.gridCoord!.x)) : endpoint.gridCoord!.x
+    const beside = graph.nodes.filter(node => node.seat?.annotations.of === endpoint && node.seat.across === 'x')
+    if (beside.some(node => node.gridCoord!.x > own)) {
+      if (!beside.some(node => node.gridCoord!.x < own)) { edge.labelLine = []; return }
+      if (!('children' in endpoint)) {
+        const x = endpoint.gridCoord!.x + 2, y = endpoint.gridCoord!.y + 1
+        graph.columnWidth.set(x, Math.max(graph.columnWidth.get(x) ?? 0, maxLineWidth(edge.text) + 2))
+        edge.labelLine = [{ x, y }, { x, y }]
+        return
+      }
+    }
   }
 
   const lenLabel = visualWidth(edge.text)

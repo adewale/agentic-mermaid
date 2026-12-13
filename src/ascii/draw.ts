@@ -29,7 +29,7 @@ import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, termina
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
-import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, type GraphEndpoint } from './graph-capacity.ts'
+import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, leftLoopReach, type GraphEndpoint } from './graph-capacity.ts'
 import { paintSeat } from './seats.ts'
 
 /** Protect admitted headers and cards before routing in terminal cells. The
@@ -1672,8 +1672,12 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     if (!ends.has(edge)) continue
     if (!edge.text) continue
     const [start, end] = ends.get(edge)!, text = measuredText(edge.text), foreign = foreignGroups.get(edge)!
-    const preferred = graphEndpointOf(edge, true) === graphEndpointOf(edge, false)
-      ? { x: start.x + 4, y: Math.floor((start.y + end.y - text.height + 1) / 2) }
+    // A self-loop's label sits beside the face it leaves: the right, or the
+    // left opposite its node's notes, where it is centred on the loop's far
+    // run, or inside the loop beside it (leftLoopReach).
+    const loop = graphEndpointOf(edge, true) === graphEndpointOf(edge, false), y = Math.floor((start.y + end.y - text.height + 1) / 2)
+    const preferred = loop
+      ? { x: edge.startDir === Left ? start.x - leftLoopReach(edge).label : start.x + 4, y }
       : { x: Math.floor((start.x + end.x - text.width + 1) / 2), y: Math.floor((start.y + end.y - text.height + 1) / 2) }
     const clear = (point: DrawingCoord, keepOut: boolean): boolean => {
       const margin = text.height > 1 ? 1 : 0

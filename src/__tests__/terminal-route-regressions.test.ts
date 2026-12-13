@@ -400,6 +400,61 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
   }
 })
 
+// A self-loop takes its state's face opposite the state's notes, as the SVG
+// draws it, its label beside that face; with notes on both faces it keeps
+// the right, whose lanes count its ports. Every note keeps its connector.
+test.each((['TB', 'BT'] as const).flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('a self-loop takes the face opposite its state\'s notes (%s, ASCII=%p)', (direction, useAscii) => {
+  const six = ['one', 'two', 'three', 'four', 'five', 'six'].map(text => `note right of S : ${text}`).join('\n')
+  for (const [body, face] of [
+    // A connector once joined the loop's run, and one note lost its connector.
+    [`A --> S\nS --> S : again\nS --> T\n${six}`, 'L'],
+    [`A --> S\nS --> S : again\nS --> T\n${six.replaceAll('right', 'left')}`, 'R'],
+    [`A --> S\nS --> S : again\nS --> T\n${six}\nnote left of S : other`, 'R'],
+    ['state S {\n  X --> Y\n}\nS --> S\nnote right of S : mid\nnote right of S : 注释 宽字符 😀\nnote right of S : x', 'L'],
+    // Its label once covered the loop's turn.
+    ['S --> S : a long loop label\nS --> T\nnote right of S : mid', 'L'],
+    ['S --> S : two<br>lines\nS --> T\nnote right of S : mid', 'L'],
+    // Its long lead to the label once widened the gap above S.
+    ['A --> S\nS --> S : a much longer loop label\nnote right of S : mid', 'L'],
+  ] as const) {
+    const source = `stateDiagram-v2\ndirection ${direction}\n${body}`
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const context = `${source}\n${result.text}`
+    expect(result.receipt.layoutCertification?.status, context).toBe('passed')
+    // The transition into S is as long whichever face the loop takes.
+    const gap = (text: string) => {
+      const rows = text.split('\n'), at = (name: string) => rows.flatMap((row, y) => new RegExp(`[|│] +${name} +[|│]`).test(row) ? [y] : [])
+      return Math.abs(at('S')[0]! - at('A')[0]!)
+    }
+    if (body.startsWith('A --> S') && face === 'L') expect(gap(result.text), context).toBe(gap(renderMermaidASCII(source.replace(/note (right|left)/g, (_, side) => `note ${side === 'right' ? 'left' : 'right'}`), { useAscii, colorMode: 'none' })))
+    const regions = terminalDocumentOf(result)!.regions()
+    const loop = regions.find(region => region.kind === 'edge' && region.from === 'S' && region.to === 'S')!
+    expect(loop.ports?.map(port => port.side), context).toEqual([face, face])
+    for (const note of regions.filter(region => region.kind === 'node' && region.annotationTarget))
+      expect(regions.find(region => region.kind === 'edge' && region.to === note.id)?.ports, context).toHaveLength(2)
+    // On the left its label lies over a straight run of the loop, never a
+    // turn: a run entering the label leaves it straight across, on the same
+    // line. (A label on the right may still hide a turn, as other route
+    // labels may.)
+    if (face === 'R') continue
+    const doc = terminalDocumentOf(result)!
+    const owned = (x: number, y: number) => {
+      const cell = doc.cell(x, y), index = cell?.owners.findIndex(owner => owner.id === loop.id) ?? -1
+      return cell && index >= 0 ? { cell, mask: terminalOwnedStrokeMask(cell, index) } : undefined
+    }
+    for (const [x, y, cell] of doc.entries()) {
+      const mask = owned(x, y)?.mask ?? 0
+      if (cell.kind !== 'stroke') continue
+      for (const [bit, dx, dy, back] of [[1, 0, -1, 4], [2, 1, 0, 8], [4, 0, 1, 1], [8, -1, 0, 2]] as const) {
+        if (!(mask & bit) || owned(x + dx, y + dy)?.cell.kind !== 'text') continue
+        let step = 1
+        while (owned(x + dx * step, y + dy * step)?.cell.kind === 'text') step++
+        expect(owned(x + dx * step, y + dy * step)?.mask ?? 0, `${context}\n${x},${y}`).toSatisfy(other => (other & back) !== 0)
+      }
+    }
+  }
+})
+
 test.each([false, true])('different Flowchart marker meanings receive distinct physical ports, including self routes (ASCII=%s)', useAscii => {
   for (const direction of ['TB', 'BT', 'LR', 'RL']) for (const target of ['B', 'A']) {
     const { doc } = render(`flowchart ${direction}\nA o--o ${target}\nA x--x ${target}\nA <--> ${target}`, useAscii)

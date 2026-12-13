@@ -277,9 +277,15 @@ round-trip proof per op):
   face, a run that turns twice in the gap. Lanes rise with the notes along
   the face and the farthest note's run turns nearest the face, so no two
   connectors cross. A transition that needs the noted face crosses a
-  connector rather than running along it. A self-loop keeps the state's
-  right face, noted or not; its label is reserved beside the face, as wide
-  as its widest line, and the note sits just past it (nullean/mermaider#49).
+  connector rather than running along it. A self-loop takes the state's
+  right face, or its left where notes hold only the right: the side
+  opposite the notes, as the SVG draws it. On the left the loop leads
+  straight out to its far run, which passes straight through a one-line
+  label or beside a longer one (nullean/mermaider#49's four labelled loops
+  sit left of Ready, its note right). With notes on both faces the loop
+  keeps the right: its label is reserved beside the face, as wide as its
+  widest line, the note just past it, and the face keeps a lane for each
+  note besides the loop's ports.
   Under a target width a note's lines wrap at half the width; where the
   drawing is still wider, the notes wrap to the widest lines that let it
   fit with its terminal certification passing, no narrower than their
