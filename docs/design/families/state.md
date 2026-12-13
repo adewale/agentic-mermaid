@@ -269,6 +269,8 @@ round-trip proof per op):
   face, a run that turns twice in the gap. Lanes rise with the notes along
   the face and the farthest note's run turns nearest the face, so no two
   connectors cross. A transition that needs the noted face crosses a
-  connector rather than running along it. A note that still finds no lane
+  connector rather than running along it. A self-loop keeps the state's
+  right face, noted or not; its label is reserved beside the face, as wide
+  as its widest line, and the note sits just past it (nullean/mermaider#49). A note that still finds no lane
   is drawn without a connector, and terminal certification fails the render
   with TERMINAL_GEOMETRY_COLLISION.

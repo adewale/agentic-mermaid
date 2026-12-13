@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { DiagramKind } from '../agent/types.ts'
 import { AsciiWidthError, renderMermaidASCII } from '../ascii/index.ts'
 import { visualWidth } from '../ascii/width.ts'
@@ -105,8 +107,11 @@ describe('targetWidth hard terminal contract', () => {
     }
   })
 
-  test('auto-fits long labels in sequence, Class, ER, Pie, and Quadrant', () => {
+  test('auto-fits long labels in sequence, Class, ER, Pie, Quadrant and State notes', () => {
+    const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
     const cases = [
+      // A note beside a state with four labelled self-loops on its face.
+      ['state', fixture('nullean-mermaider-49.mmd'), 80, 'FirewallService'],
       [
         'sequence',
         `sequenceDiagram

@@ -14,6 +14,7 @@ import {
 import { getPath, mergePath } from './pathfinder.ts'
 import { getEffectiveDirection, getNodeSubgraph } from './subgraph-membership.ts'
 import { visualWidth } from './width.ts'
+import { maxLineWidth } from './multiline-utils.ts'
 
 // ============================================================================
 // Direction utilities
@@ -275,6 +276,18 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
  */
 export function determineLabelLine(graph: AsciiGraph, edge: AsciiEdge): void {
   if (edge.text.length === 0) return
+  // A self-loop is drawn on its node's right face, its label beside it
+  // (reserveGraphEdgeCapacity). Where a seat holds that face, the grid path
+  // goes round the seat, and a label line on that path would widen the
+  // seat's own tracks and push its notes away. The label is reserved beside
+  // the face instead, in the node's last column, as wide as its widest line:
+  // the seat lies just past it.
+  if (edge.from === edge.to && graph.grid.get(gridKey({ x: edge.from.gridCoord!.x + 3, y: edge.from.gridCoord!.y + 1 }))?.seat?.annotations.of === edge.from) {
+    const x = edge.from.gridCoord!.x + 2, y = edge.from.gridCoord!.y + 1
+    graph.columnWidth.set(x, Math.max(graph.columnWidth.get(x) ?? 0, maxLineWidth(edge.text) + 2))
+    edge.labelLine = [{ x, y }, { x, y }]
+    return
+  }
 
   const lenLabel = visualWidth(edge.text)
   const pathLen = edge.path.length
