@@ -144,7 +144,9 @@ frame of an endpoint's ancestor group; and the class-like box routes (Class,
 ER, Block, C4, Requirement, Swimlane) cross every container border only
 straight through. Certification reports any route or frame stroke that still
 runs along a container border it does not own (`TERMINAL_FRAME_OCCLUDED`); an
-edge's own junction on a frame is not such a run.
+edge's own junction on a frame is not such a run. A route never runs along a
+card's or note's border either: it ends at a face, perpendicular to it, and
+certification reports a route run along a card border the same way.
 Every rectangle frame a producer paints (a card, note, container or fragment
 frame from `paintTerminalFrame`, a class, ER or requirement compartment card,
 a flowchart node or subgraph frame) is declared with the border cells it leaves

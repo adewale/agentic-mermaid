@@ -318,18 +318,20 @@ describe('final terminal cell certification', () => {
     }
   })
 
-  // A route drawn along a container border reads as part of the frame. The
-  // frame spans columns 0-9 and rows 0-5 of the listed coordinates (painted
-  // one row down, so a route can start above it).
-  test.each([
+  // A route drawn along a container's or a card's border reads as part of
+  // the frame. The frame spans columns 0-9 and rows 0-5 of the listed
+  // coordinates (painted one row down, so a route can start above it). A
+  // route along a note's border once passed: only container borders were
+  // checked.
+  test.each((['subgraph', 'node'] as const).flatMap(kind => ([
     ['along the top border', [[3, 0, 10], [4, 0, 10], [5, 0, 10]], 'failed'],
     ['along a side', [[9, 2, 5], [9, 3, 5]], 'failed'],
     ['turning onto the border', [[4, -1, 5], [4, 0, 6], [5, 0, 10]], 'failed'],
     ['across the top border', [[4, -1, 5], [4, 0, 5], [4, 1, 5]], 'passed'],
     ['ending in a junction on a side', [[9, 2, 7], [10, 2, 10]], 'passed'],
-  ] as const)('a route %s', (_, cells, status) => {
+  ] as const).map(([name, cells, status]) => [kind, name, cells, status] as const)))('a route %s %s', (kind, _, cells, status) => {
     const document = new TerminalDocument()
-    paintTerminalFrame(document, { x: 0, y: 1, width: 10, height: 6 }, { id: 'frame', kind: 'subgraph', members: [] }, false)
+    paintTerminalFrame(document, { x: 0, y: 1, width: 10, height: 6 }, kind === 'subgraph' ? { id: 'frame', kind, members: [] } : { id: 'frame', kind }, false)
     for (const [x, y, mask] of cells) document.stroke(x, y + 1, mask, { owner: { id: 'route', kind: 'edge' } })
     const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
     expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)

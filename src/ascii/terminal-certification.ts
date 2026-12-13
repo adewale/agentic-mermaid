@@ -299,6 +299,26 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         for (let x = frame.x; x < frame.x + frame.width; x++) { border(x, frame.y, 10); if (frame.height > 1) border(x, frame.y + frame.height - 1, 10) }
         for (let y = frame.y + 1; y < frame.y + frame.height - 1; y++) { border(frame.x, y, 5); if (frame.width > 1) border(frame.x + frame.width - 1, y, 5) }
       }
+      // A card's border shows where the card ends, as a container's does: a
+      // route drawn along it reads as part of the card. Routes end at a
+      // card's face, perpendicular to it.
+      for (const [card, box] of cards) {
+        const key = keyOf(card)
+        const border = (x: number, y: number, along: number) => {
+          visit()
+          const cell = document.cell(x, y)
+          if (cell?.kind !== 'stroke' || !cell.owners.some(owner => keyOf(owner) === key)) return
+          const across = 15 & ~along
+          const merged = cell.owners.findIndex((owner, index) => {
+            if (owner.kind !== 'edge') return false
+            const mask = terminalOwnedStrokeMask(cell, index)
+            return (mask & along) !== 0 && !((mask & along) === along && (mask & across) !== 0 && (mask & across) !== across)
+          })
+          if (merged >= 0) add('TERMINAL_FRAME_OCCLUDED', 'failed', 'A route runs along a card\'s border.', cell.owners[merged]!.id, x, y)
+        }
+        for (let x = box.x; x < box.x + box.width; x++) { border(x, box.y, 10); if (box.height > 1) border(x, box.y + box.height - 1, 10) }
+        for (let y = box.y + 1; y < box.y + box.height - 1; y++) { border(box.x, y, 5); if (box.width > 1) border(box.x + box.width - 1, y, 5) }
+      }
       for (const [card, box] of cards) {
         for (const [container, frame] of containers) {
           visit()
