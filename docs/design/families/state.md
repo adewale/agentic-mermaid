@@ -271,6 +271,10 @@ round-trip proof per op):
   connectors cross. A transition that needs the noted face crosses a
   connector rather than running along it. A self-loop keeps the state's
   right face, noted or not; its label is reserved beside the face, as wide
-  as its widest line, and the note sits just past it (nullean/mermaider#49). A note that still finds no lane
+  as its widest line, and the note sits just past it (nullean/mermaider#49).
+  Under a target width a note's lines wrap at half the width; where the
+  drawing is still wider, the notes wrap to the widest lines that let it
+  fit, no narrower than their longest word (mermaid#2775 lays two notes
+  side by side on each of two states). A note that still finds no lane
   is drawn without a connector, and terminal certification fails the render
   with TERMINAL_GEOMETRY_COLLISION.

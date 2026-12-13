@@ -112,6 +112,9 @@ describe('targetWidth hard terminal contract', () => {
     const cases = [
       // A note beside a state with four labelled self-loops on its face.
       ['state', fixture('nullean-mermaider-49.mmd'), 80, 'FirewallService'],
+      // Notes wrapped narrower than half the target where the drawing needs it.
+      ['state', fixture('nullean-mermaider-49.mmd'), 70, 'FirewallService'],
+      ['state', fixture('mermaid-2775.mmd'), 120, 'Uppercase'],
       [
         'sequence',
         `sequenceDiagram

@@ -15,14 +15,43 @@ import { paintTerminalNote } from './terminal-geometry.ts'
 
 /** Shared graph rendering plus State-only note geometry. */
 export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, colorMode: ColorMode, theme: AsciiTheme, targetWidth?: number): TerminalArtifact {
-  const graph = convertToAsciiGraph(parsed, config, 'cluster')
-  if (parsed.stateNotes?.length) seatNotes(graph, parsed.stateNotes, targetWidth ?? config.maxWidth)
-  createMapping(graph)
-  drawGraph(graph)
+  const render = (noteLineWidth: number | undefined) => {
+    const graph = convertToAsciiGraph(parsed, config, 'cluster')
+    if (parsed.stateNotes?.length) seatNotes(graph, parsed.stateNotes, noteLineWidth)
+    createMapping(graph)
+    drawGraph(graph)
+    return graph
+  }
+  const budget = targetWidth ?? config.maxWidth
+  const initial = budget === undefined ? undefined : Math.max(1, Math.floor(budget / 2) - 4)
+  let graph = render(initial)
+  // Notes sit beside their states, a stack of them side by side across a
+  // left-right flow, so how wide a note may be depends on the drawing around
+  // it. Where the drawing is wider than the target, the notes are wrapped to
+  // the widest lines that let it fit, no narrower than their longest word;
+  // where none does, to that word.
+  if (targetWidth !== undefined && initial !== undefined && parsed.stateNotes?.length && drawnWidth(graph) > targetWidth) {
+    const words = parsed.stateNotes.flatMap(note => displayText(resolveLabelContent(note.text, note.textContent)).split(/\s+/))
+    const shortest = Math.min(initial, Math.max(1, ...words.map(visualWidth)))
+    let low = shortest, high = initial - 1, fitting: AsciiGraph | undefined
+    while (low <= high) {
+      const middle = Math.floor((low + high + 1) / 2), candidate = render(middle)
+      if (drawnWidth(candidate) <= targetWidth) { fitting = candidate; low = middle + 1 }
+      else high = middle - 1
+    }
+    graph = fitting ?? (shortest < initial ? render(shortest) : graph)
+  }
   if (parsed.direction === 'BT') {
     flipCanvasVertically(graph.canvas)
   }
   return terminalArtifact(graph.canvas, { colorMode, theme })
+}
+
+/** The columns a drawing's ink reaches. */
+function drawnWidth(graph: AsciiGraph): number {
+  let width = 0
+  graph.canvas.forEachCell((x, _, cell) => { if (cell.glyph.trim()) width = Math.max(width, x + Math.max(1, cell.width)) })
+  return width
 }
 
 /**
@@ -34,8 +63,7 @@ export function renderStateTerminal(parsed: MermaidGraph, config: AsciiConfig, c
  * cards, owned as annotations of their target, and joined to it before any
  * transition is drawn.
  */
-function seatNotes(graph: AsciiGraph, notes: readonly StateNoteSpec[], targetWidth: number | undefined): void {
-  const noteLineWidth = targetWidth === undefined ? undefined : Math.max(1, Math.floor(targetWidth / 2) - 4)
+function seatNotes(graph: AsciiGraph, notes: readonly StateNoteSpec[], noteLineWidth: number | undefined): void {
   const sides = new Map<AsciiNode | AsciiSubgraph, Map<StateNoteSpec['side'], Array<{ note: StateNoteSpec; lines: string[] }>>>()
   for (const note of notes) {
     const target = graph.subgraphs.find(group => group.id === note.target && !group.concurrencyRegion)
