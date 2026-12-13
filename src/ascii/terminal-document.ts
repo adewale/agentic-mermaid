@@ -1091,12 +1091,16 @@ export class TerminalDocument {
           continue
         }
         if (port.markers.length && port.surface !== 'lifeline') {
-          const bounds = port.boundary ? typedFrames.get(ownerKey(port.boundary)) : frames.get(port.nodeId)?.bounds
+          const found = port.boundary ? undefined : frames.get(port.nodeId)
+          const bounds = port.boundary ? typedFrames.get(ownerKey(port.boundary)) : found?.bounds
           if (!bounds) fail()
           const frame = bounds!
           const distance = dx ? (dx > 0 ? port.x - (frame.x + frame.width - 1) : frame.x - port.x) : dy > 0 ? port.y - (frame.y + frame.height - 1) : frame.y - port.y
           const along = dx ? port.y - frame.y : port.x - frame.x
-          if (distance < 0 || distance > 1 || along < 0 || along >= (dx ? frame.height : frame.width)) fail()
+          // A container's port may also sit inside its frame, facing in, one
+          // cell from the border behind it (a link to a card the frame holds).
+          const inward = found && found.kind !== 'node' && (dx ? (dx > 0 ? port.x - frame.x : frame.x + frame.width - 1 - port.x) : dy > 0 ? port.y - frame.y : frame.y + frame.height - 1 - port.y) === 1
+          if (((distance < 0 || distance > 1) && !inward) || along < 0 || along >= (dx ? frame.height : frame.width)) fail()
         }
         for (const [index, marker] of port.markers.entries()) {
           visit()
