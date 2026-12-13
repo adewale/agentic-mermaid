@@ -52,7 +52,13 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
   const ink = inkColumns(background)
   const placed: Rectangle[] = []
   const footprints: Rectangle[] = []
-  const plans = []
+  const approaches: GridCoord[] = []
+  const demands = new Map<string, number>()
+  const bundleFor = (note: StateNoteSpec, target: NoteTarget) => JSON.stringify(['state-note', target.kind, note.target, note.side])
+  for (const { note } of drawings) {
+    const target = targetFor(graph, note.target)
+    if (target) demands.set(bundleFor(note, target), (demands.get(bundleFor(note, target)) ?? 0) + 1)
+  }
   // A transition on the declared face holds the lane beside it: the note
   // then sits wholly below, still on its declared side, and its connector
   // leaves the bottom face, as the SVG reaches a note off its state's band.
@@ -66,7 +72,16 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
     const target = targetFor(graph, note.target)
     return target && belowOf.get(note) ? [rectangleFromSize(target.box.x, target.box.y + target.box.height, target.box.width, 2)] : []
   })
-  for (const { note, canvas } of drawings) {
+  // The cells just outside a noted state's face are the way out of the
+  // connectors still to be routed from it: an earlier connector from another
+  // state does not run through them, unless they are its own way out too
+  // (two states one column apart). A composite's face is long, and the
+  // connectors of the states inside it leave across it, so it is left open.
+  const ways = drawings.map(({ note }) => {
+    const target = targetFor(graph, note.target)
+    return target?.kind === 'node' ? faceWay(target.box, note.side, belowOf.get(note)!).map(cell => ({ owner: note.target, cell })) : []
+  })
+  for (const [index, { note, canvas }] of drawings.entries()) {
     const target = targetFor(graph, note.target)
     if (!target) continue
     const exterior = envelope(target)
@@ -81,9 +96,11 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
     const blocked = [...occupied, ...footprints, ...exits]
     const columns = ink.within(footprint.x, footprint.x + footprint.width)
     const candidates = new Set([preferred.y, ...blocked.map(other => other.y + other.height + 1), ...columns.flatMap(rows => rows.map(y => y + 2))])
+    // A dropped note keeps a row off every other note, so a connector can
+    // still pass between them.
     const dropped = [...candidates].filter(y => y >= preferred.y).sort((a, b) => a - b).find(y => {
-      const candidate = rectangleFromSize(footprint.x, y, footprint.width, footprint.height)
-      return !blocked.some(other => intersects(candidate, other)) && !columns.some(rows => inkBetween(rows, y, y + footprint.height))
+      const candidate = rectangleFromSize(footprint.x, y, footprint.width, footprint.height), spaced = rectangleFromSize(footprint.x, y - 1, footprint.width, footprint.height + 2)
+      return !blocked.some(other => intersects(candidate, other)) && !footprints.some(other => intersects(spaced, other)) && !columns.some(rows => inkBetween(rows, y, y + footprint.height))
     })!
     // Transitions running down beside the state (back transitions along a
     // chain) ink the note's columns at nearly every height, so the drop
@@ -96,18 +113,16 @@ function overlayNotes(graph: AsciiGraph, notes: StateNoteSpec[], targetWidth?: n
       ? rectangleFromSize(preferred.x, dropped, preferred.width, preferred.height)
       : rectangleFromSize(preferred.x + shift, preferred.y, preferred.width, preferred.height)
     paintTerminalNote(layer, box, canvas.lines, layer.element({ id: note.id, kind: 'node', annotationTarget: { id: note.target, kind: target.kind } }), graph.config.useAscii)
-    plans.push({ note, target, box, below })
     placed.push(box)
     footprints.push(noteFootprint(box, note.side))
-  }
-  const demands = new Map<string, number>()
-  const bundleFor = (note: StateNoteSpec, target: NoteTarget) => JSON.stringify(['state-note', target.kind, note.target, note.side])
-  for (const { note, target } of plans) { const key = bundleFor(note, target); demands.set(key, (demands.get(key) ?? 0) + 1) }
-  const approaches = plans.map(({ note, box }) => ({ x: note.side === 'right' ? box.x - 1 : box.x + box.width, y: box.y + Math.floor(box.height / 2) }))
-  for (const [index, { note, target, box, below }] of plans.entries()) {
+    // The connector is routed before the next note is placed, and its cells
+    // join the ink later notes keep off, so no later note seals its way.
     const key = bundleFor(note, target)
     const link: TerminalOwner = { id: `${note.id}:link`, kind: 'edge', from: note.target, to: note.id, ...((demands.get(key) ?? 0) > 1 ? { bundle: key } : {}) }
-    attachNote(background, layer, graph, cards, target, box, placed, approaches.filter((_, other) => index !== other), note.side, link, below)
+    const own = new Set(faceWay(target.box, note.side, below).map(cell => `${cell.x},${cell.y}`))
+    const reserved = [...approaches, ...ways.slice(index + 1).flat().filter(way => way.owner !== note.target && !own.has(`${way.cell.x},${way.cell.y}`)).map(way => way.cell)]
+    for (const cell of attachNote(background, layer, graph, cards, target, box, placed, reserved, note.side, link, below)) ink.add(cell)
+    approaches.push({ x: note.side === 'right' ? box.x - 1 : box.x + box.width, y: box.y + Math.floor(box.height / 2) })
   }
   graph.canvas.overlay(layer)
 }
@@ -117,6 +132,8 @@ interface InkIndex {
   within(left: number, right: number): number[][]
   /** The inked columns in rows [top, bottom). */
   across(top: number, bottom: number): number[]
+  /** Ink one more cell (a note connector's). */
+  add(cell: GridCoord): void
 }
 
 /** The background's ink, by column (each column's rows in ascending order,
@@ -136,13 +153,26 @@ function inkColumns(background: TerminalDocument): InkIndex {
   return {
     within: (left, right) => [...columns].filter(([x]) => x >= left && x < right).map(([, rows]) => rows),
     across: (top, bottom) => { const inked: number[] = []; for (let y = top; y < bottom; y++) inked.push(...rowsOf.get(y) ?? []); return inked },
+    add: ({ x, y }) => {
+      const rows = columns.get(x)
+      if (!rows) columns.set(x, [y])
+      else {
+        let low = 0, high = rows.length
+        while (low < high) { const mid = (low + high) >> 1; if (rows[mid]! < y) low = mid + 1; else high = mid }
+        if (rows[low] !== y) rows.splice(low, 0, y)
+      }
+      const row = rowsOf.get(y)
+      if (row) row.push(x)
+      else rowsOf.set(y, [x])
+    },
   }
 }
 
 /**
  * How far rightward a right note's footprint at row `y` moves to the first
  * place clear of `blocked` and of ink, or undefined when that is `reach`
- * cells or more or the move would pass a state or frame (`barriers`). Each
+ * cells or more or the move would pass, or come within a column of, a
+ * state or frame (`barriers`), whose face is its connectors' way out. Each
  * step jumps past what the footprint meets, so it lands where stepping a
  * cell at a time would.
  */
@@ -153,7 +183,7 @@ function rightwardShift(footprint: Rectangle, y: number, reach: number, blocked:
   for (;;) {
     const shift = x - footprint.x
     if (shift >= reach) return undefined
-    if (shift > 0 && barriers.some(other => intersects(rectangleFromSize(footprint.x, y, width + shift, height), other))) return undefined
+    if (shift > 0 && barriers.some(other => intersects(rectangleFromSize(footprint.x, y, width + shift + 1, height), other))) return undefined
     const candidate = rectangleFromSize(x, y, width, height)
     let next = x
     for (const other of blocked) if (intersects(candidate, other)) next = Math.max(next, other.x + other.width)
@@ -179,6 +209,15 @@ function faceCarriesEdges(background: TerminalDocument, box: Rectangle, side: St
     if (cell?.stroke && cell.owners.some(owner => owner.kind === 'edge')) return true
   }
   return false
+}
+
+/** The cells just outside `box`'s declared face (its bottom face when
+ * `below`), from one past its first corner to one past its last: where a
+ * connector leaving that face starts, and its first ways along the face. */
+function faceWay(box: Rectangle, side: StateNoteSpec['side'], below: boolean): GridCoord[] {
+  return (below
+    ? Array.from({ length: box.width + 2 }, (_, index) => ({ x: box.x - 1 + index, y: box.y + box.height }))
+    : Array.from({ length: box.height + 2 }, (_, index) => ({ x: side === 'right' ? box.x + box.width : box.x - 1, y: box.y - 1 + index }))).filter(cell => cell.x >= 0 && cell.y >= 0)
 }
 
 /** Allocate the note and its attachment face together. Opposing notes cannot
@@ -228,7 +267,9 @@ function shiftRight(graph: AsciiGraph, delta: number): void {
   graph.offsetX += delta
 }
 
-function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Rectangle[], target: NoteTarget, note: Rectangle, noteBoxes: readonly Rectangle[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner, below = false): void {
+/** Route and paint a note's connector; its cells, or none when no route
+ * could be allocated (reported as a geometry collision). */
+function attachNote(background: TerminalDocument, layer: TerminalDocument, graph: AsciiGraph, cards: readonly Rectangle[], target: NoteTarget, note: Rectangle, noteBoxes: readonly Rectangle[], reserved: readonly GridCoord[], side: StateNoteSpec['side'], owner: TerminalOwner, below = false): readonly GridCoord[] {
   const right = side === 'right', dx = right ? 1 : -1
   const source = below
     ? { nodeId: owner.from!, markers: [], end: 'start' as const, side: 'B' as const, x: right ? target.box.x + target.box.width - 2 : target.box.x + 1, y: target.box.y + target.box.height - 1 }
@@ -309,10 +350,11 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     }
     if (!path || !path.every(free)) continue
     const route = allocateTerminalRoute(owner.id, port, destination, path)
-    if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, TERMINAL_NOTE_CONNECTOR_STYLE)) return
+    if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, TERMINAL_NOTE_CONNECTOR_STYLE)) return path
     break
   }
   layer.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${owner.to}`, cell: { column: source.x, row: source.y }, message: `No complete terminal attachment route could be allocated from ${owner.from} to ${owner.to}. The note remains visible without an attached connector.` })
+  return []
 }
 
 /** How far the flood from a connector's last cell runs before its first

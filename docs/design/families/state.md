@@ -253,3 +253,10 @@ round-trip proof per op):
   concurrency regions draw separators, and fork/join/choice/history use the
   shared shape registry. The terminal view intentionally does not encode
   interactive SVG-only affordances.
+- Terminal notes land one at a time, as SVG notes do: each connector is
+  routed before the next note is placed and is ink the later notes keep
+  off, and an earlier connector keeps off the cells beside the face of
+  another state with a note still to route. A note whose own seat leaves
+  no way past the earlier notes and connectors (crowded generated
+  diagrams; no real one) is drawn without a connector, and terminal
+  certification fails the render with TERMINAL_GEOMETRY_COLLISION.
