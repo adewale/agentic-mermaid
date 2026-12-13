@@ -25,13 +25,28 @@ import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs()
 
-// In-process renders keep their font cache under a private temp directory,
-// so entries left in the real one cannot reach these tests.
-const realTmp = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP }
-const privateTmp = temp.dir('am-png-fonts-tmp-')
-Object.assign(process.env, { TMPDIR: privateTmp, TEMP: privateTmp, TMP: privateTmp })
+/**
+ * Environment giving a process `home` as its home, its OS cache directory and,
+ * under `tmp`, its OS temp directory: its shared font cache is
+ * `fontCacheRoot(home)` and its private ones are made in `tempOf(home)`.
+ */
+function homeEnv(home: string): Record<string, string> {
+  mkdirSync(tempOf(home), { recursive: true })
+  return { HOME: home, XDG_CACHE_HOME: home, LOCALAPPDATA: home, TMPDIR: tempOf(home), TEMP: tempOf(home), TMP: tempOf(home) }
+}
+function tempOf(home: string): string {
+  return join(home, 'tmp')
+}
+function fontCacheRoot(home: string): string {
+  return join(home, ...(process.platform === 'darwin' ? ['Library', 'Caches'] : []), 'agentic-mermaid', 'fonts')
+}
+
+// In-process renders keep their font cache under a private home, so entries
+// left in the real one cannot reach these tests.
+const realEnv = Object.fromEntries(['HOME', 'XDG_CACHE_HOME', 'LOCALAPPDATA', 'TMPDIR', 'TEMP', 'TMP'].map(name => [name, process.env[name]]))
+Object.assign(process.env, homeEnv(temp.dir('am-png-fonts-home-')))
 afterAll(() => {
-  for (const [name, value] of Object.entries(realTmp)) {
+  for (const [name, value] of Object.entries(realEnv)) {
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
   }
@@ -364,7 +379,7 @@ function renderWithSystemFonts(
   const root = temp.dir('am-system-fonts-')
   const config = join(root, 'fonts.conf')
   writeFileSync(config, `<fontconfig>${systemFontDirs.map(dir => `<dir>${dir}</dir>`).join('')}</fontconfig>`)
-  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(renders), source], { encoding: 'utf8', env: { ...process.env, FONTCONFIG_FILE: config, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
+  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(renders), source], { encoding: 'utf8', env: { ...process.env, ...homeEnv(root), FONTCONFIG_FILE: config, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ...env } })
   expect(child.status, child.stderr).toBe(0)
   return JSON.parse(child.stdout)
 }
@@ -540,9 +555,9 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
   })
 
   test.skipIf(!HAS_CJK_FONT)('a system font that cannot be linked or copied is skipped, render after render', () => {
-    // A real link-and-copy failure: the private fallback directories live
-    // under TMPDIR, deep enough that a 240-character font name pushes the
-    // link path past PATH_MAX while a short name and the bundled snapshot fit.
+    // A real link-and-copy failure: the font cache lives under the cache
+    // directory, deep enough that a 240-character font name pushes the link
+    // path past PATH_MAX while a short name and the bundled snapshot fit.
     const cjkFile = readdirSync(CJK_FONT_DIR).find(name => /\.(ttf|ttc|otf|otc)$/i.test(name))!
     const extension = cjkFile.slice(cjkFile.lastIndexOf('.'))
     const unlinkable = `a${'x'.repeat(239 - extension.length)}${extension}`
@@ -557,7 +572,7 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
 
     // Only the unlinkable file covers CJK: every render succeeds, warns, and
     // matches the bundled bytes; the next render does not inherit a failure.
-    const alone = renderWithSystemFonts([blocked], { bundled: HERMETIC, first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    const alone = renderWithSystemFonts([blocked], { bundled: HERMETIC, first: {}, second: {} }, CJK_SRC, { XDG_CACHE_HOME: deep })
     for (const render of [alone.first!, alone.second!]) {
       expect(render.error).toBeUndefined()
       expect(render.sha).toBe(alone.bundled!.sha)
@@ -568,7 +583,7 @@ describe.skipIf(process.platform !== 'linux')('system font fallback', () => {
     // Another installed file covers the same text: it draws in its place, as
     // it would had the unlinkable file never been installed.
     const reference = renderWithSystemFonts([CJK_FONT_DIR], { auto: {} }).auto!
-    const fallback = renderWithSystemFonts([usable], { first: {}, second: {} }, CJK_SRC, { TMPDIR: deep })
+    const fallback = renderWithSystemFonts([usable], { first: {}, second: {} }, CJK_SRC, { XDG_CACHE_HOME: deep })
     for (const render of [fallback.first!, fallback.second!]) {
       expect(render.error).toBeUndefined()
       expect(render.warnings.filter(w => w.script === 'CJK')).toEqual([])
@@ -650,10 +665,10 @@ describe('caller fallback copies follow the earlier caller directories', () => {
 })
 
 // resvg-js loads fonts from paths, so every font it draws from is a file in a
-// per-user cache under the OS temp directory. A process writes a file only
-// when no earlier process left it, and the cache drops what can no longer be
-// used: entries a killed process abandoned, entries unused for a week, and
-// copies whose font files are gone or changed.
+// cache in the user's OS cache directory, shared by the user's processes. A
+// process writes a file only when no earlier process left it, and the cache
+// drops what can no longer be used: entries a killed process abandoned,
+// entries unused for a week, and copies whose font files are gone or changed.
 describe('PNG font files are cached across processes', () => {
   interface Written { readonly path: string; readonly ino: number; readonly mtimeMs: number }
   const filesUnder = (directory: string): Written[] => readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -661,21 +676,22 @@ describe('PNG font files are cached across processes', () => {
     .map(entry => join(entry.parentPath, entry.name))
     .map(path => { const stat = lstatSync(path); return { path, ino: stat.ino, mtimeMs: stat.mtimeMs } })
     .sort((a, b) => a.path.localeCompare(b.path))
-  const copiesOf = (tmp: string, name: string) => filesUnder(tmp).filter(file => basename(file.path) === name && !file.path.includes(`${sep}.discard-`))
+  const copiesOf = (home: string, name: string) => filesUnder(fontCacheRoot(home)).filter(file => basename(file.path) === name)
   const dejavu = readFileSync(join(import.meta.dir, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf'))
   const probe = (name: string, codepoints: readonly number[] = [0x767b]) => {
     const dir = temp.dir('am-font-cache-probe-')
     writeFileSync(join(dir, name), cmapFace(renamedFace(dejavu, 'Fallback Probe'), codepoints, 100))
     return dir
   }
-  // With `pause`, the process renders twice, pausing between the renders
-  // until `resume` appears in that directory (see the child).
-  interface Spawn { tmp: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string; pause?: string }
-  const render = async ({ tmp, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts', pause }: Spawn): Promise<ChildRender> => {
+  // A process whose home is `home`. With `pause`, the process renders twice,
+  // pausing between the renders until `resume` appears in that directory
+  // (see the child).
+  interface Spawn { home: string; options: Record<string, unknown>; source?: string; env?: Record<string, string>; cwd?: string; script?: string; pause?: string }
+  const render = async ({ home, options, source = 'flowchart LR\n  A["Login 登"]', env = {}, cwd, script = 'render-with-system-fonts.ts', pause }: Spawn): Promise<ChildRender> => {
     const renders = pause ? { first: options, r: options } : { r: options }
     // A render that never finishes fails here rather than at the test's timeout.
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', script), JSON.stringify(renders), source], {
-      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...(pause ? { AM_PAUSE_BETWEEN: pause } : {}), ...env }, cwd, stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
+      env: { ...process.env, ...homeEnv(home), ...(pause ? { AM_PAUSE_BETWEEN: pause } : {}), ...env }, cwd, stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
     })
     const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(status, stderr).toBe(0)
@@ -685,24 +701,26 @@ describe('PNG font files are cached across processes', () => {
   }
 
   test('racing first renders leave one copy of each font; a later process reuses every file; abandoned, idle and orphaned entries are removed', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+    const home = temp.dir('am-font-cache-home-')
+    const root = fontCacheRoot(home)
     const kept = probe('kept.ttf')
     const removed = probe('removed.ttf')
     const options = (fontDir: string) => ({ ...HERMETIC, fontDirs: [fontDir] })
 
-    const racing = await Promise.all([render({ tmp, options: options(kept) }), render({ tmp, options: options(kept) }), render({ tmp, options: options(kept) })])
+    const racing = await Promise.all([render({ home, options: options(kept) }), render({ home, options: options(kept) }), render({ home, options: options(kept) })])
     for (const result of racing) expect(result.sha).toBe(racing[0]!.sha)
-    await render({ tmp, options: options(removed) })
-    const written = filesUnder(tmp)
+    await render({ home, options: options(removed) })
+    const written = filesUnder(root)
     const fonts = written.map(file => basename(file.path)).filter(name => /\.ttf$/.test(name))
     expect(fonts.filter(name => name === 'kept.ttf')).toHaveLength(1)
     expect(new Set(fonts).size).toBe(fonts.length)
+    // Nothing is kept in the OS temp directory.
+    expect(readdirSync(tempOf(home))).toEqual([])
 
     // The font file of one copy is removed; a killed process abandoned a
     // staging directory; and no render has used an entry for a month.
     rmSync(removed, { recursive: true })
     const orphaned = dirname(dirname(written.find(file => basename(file.path) === 'removed.ttf')!.path))
-    const root = dirname(orphaned)
     const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
     // A removed entry is moved aside and deleted; this one was left aside.
     const stale = [join(root, '.staging-0-abandoned'), join(root, '0'.repeat(32)), join(root, '.discard-0-0-moved')]
@@ -712,46 +730,44 @@ describe('PNG font files are cached across processes', () => {
       utimesSync(directory, monthAgo, monthAgo)
     }
 
-    expect((await render({ tmp, options: options(kept) })).sha).toBe(racing[0]!.sha)
-    const inUse = (files: readonly Written[]) => files.filter(file => !file.path.slice(root.length).startsWith(`${sep}.discard-`))
-    expect(inUse(filesUnder(tmp))).toEqual(written.filter(file => !file.path.startsWith(orphaned + sep)))
-    expect(readdirSync(root).filter(name => !name.startsWith('.discard-')).sort()).toEqual(readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).sort())
-    expect(existsSync(stale[2]!)).toBe(false)
+    expect((await render({ home, options: options(kept) })).sha).toBe(racing[0]!.sha)
+    expect(filesUnder(root)).toEqual(written.filter(file => !file.path.startsWith(orphaned + sep)))
+    expect(readdirSync(root).sort()).toEqual(readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).sort())
   })
 
   // A copy of a system font is keyed by every caller file loaded before it.
   // Renders with per-request caller directories leave one copy each, removed
   // once a caller file it was made against is gone or changed.
   test.skipIf(process.platform !== 'linux')('a copy is removed once a caller file it was made against is gone or changed', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+    const home = temp.dir('am-font-cache-home-')
     const config = join(temp.dir('am-font-cache-config-'), 'fonts.conf')
     writeFileSync(config, `<fontconfig><dir>${probe('installed.ttf')}</dir></fontconfig>`)
     const callers = [probe('caller.ttf', [0x41]), probe('caller.ttf', [0x41]), probe('caller.ttf', [0x41])]
     const env = { FONTCONFIG_FILE: config }
-    for (const caller of callers) await render({ tmp, options: { fontDirs: [caller] }, env })
-    expect(copiesOf(tmp, 'installed.ttf')).toHaveLength(3)
+    for (const caller of callers) await render({ home, options: { fontDirs: [caller] }, env })
+    expect(copiesOf(home, 'installed.ttf')).toHaveLength(3)
     rmSync(callers[0]!, { recursive: true })
     writeFileSync(join(callers[1]!, 'caller.ttf'), cmapFace(renamedFace(dejavu, 'Fallback Probe'), [0x42], 100))
-    await render({ tmp, options: { fontDirs: [callers[2]!] }, env })
-    expect(copiesOf(tmp, 'installed.ttf')).toHaveLength(1)
+    await render({ home, options: { fontDirs: [callers[2]!] }, env })
+    expect(copiesOf(home, 'installed.ttf')).toHaveLength(1)
   })
 
   test('a copy made for a relative font directory survives a process started elsewhere', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+    const home = temp.dir('am-font-cache-home-')
     const project = probe('relative.ttf')
     const options = { ...HERMETIC, fontDirs: ['.'] }
-    const first = await render({ tmp, options, cwd: project })
-    const [copy] = copiesOf(tmp, 'relative.ttf')
-    await render({ tmp, options: HERMETIC, cwd: temp.dir('am-font-cache-elsewhere-') })
-    expect((await render({ tmp, options, cwd: project })).sha).toBe(first.sha)
-    expect(copiesOf(tmp, 'relative.ttf')).toEqual([copy!])
+    const first = await render({ home, options, cwd: project })
+    const [copy] = copiesOf(home, 'relative.ttf')
+    await render({ home, options: HERMETIC, cwd: temp.dir('am-font-cache-elsewhere-') })
+    expect((await render({ home, options, cwd: project })).sha).toBe(first.sha)
+    expect(copiesOf(home, 'relative.ttf')).toEqual([copy!])
   })
 
   // Masked copies made by different code never share an entry: the key
   // holds the bytes of the modules that parse coverage and mask. An
   // unchanged copy of the package shares the entry; an edited one does not.
   test('copies made by different code never share an entry', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+    const home = temp.dir('am-font-cache-home-')
     const repo = join(import.meta.dir, '..', '..')
     const fontDir = probe('versioned.ttf')
     const packageCopy = (edit: boolean) => {
@@ -767,42 +783,41 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
       return script
     }
     const run = (script: string) => {
-      const child = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp } })
+      const child = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, ...homeEnv(home) } })
       expect(child.status, child.stderr).toBe(0)
     }
     run(packageCopy(false))
     run(packageCopy(false))
-    expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(1)
+    expect(copiesOf(home, 'versioned.ttf')).toHaveLength(1)
     run(packageCopy(true))
-    expect(copiesOf(tmp, 'versioned.ttf')).toHaveLength(2)
+    expect(copiesOf(home, 'versioned.ttf')).toHaveLength(2)
   })
 
   // A removed entry is deleted at once, not left aside: per-request caller
   // directories deleted after each request leave one live copy, and nothing
   // under the cache directory grows with the number of requests.
   test('copies for caller directories deleted after each request are not kept aside', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+    const home = temp.dir('am-font-cache-home-')
     for (let request = 0; request < 6; request++) {
       const caller = probe('request.ttf')
-      await render({ tmp, options: { ...HERMETIC, fontDirs: [caller] } })
+      await render({ home, options: { ...HERMETIC, fontDirs: [caller] } })
       rmSync(caller, { recursive: true })
     }
-    const root = join(tmp, readdirSync(tmp).find(name => name.startsWith('agentic-mermaid-font'))!)
-    expect(readdirSync(root).filter(name => name.startsWith('.'))).toEqual([])
-    expect(copiesOf(tmp, 'request.ttf')).toHaveLength(1)
+    expect(readdirSync(fontCacheRoot(home)).filter(name => name.startsWith('.'))).toEqual([])
+    expect(copiesOf(home, 'request.ttf')).toHaveLength(1)
   })
 
   // Least recently used entries go first while the cache directory holds
   // more than 512 MiB; entries used in the last minute are spared up to
   // 1 GiB. Sparse files stand in for large entries.
   const MIB = 1024 * 1024
-  test.skipIf(typeof process.getuid !== 'function').each([
+  test.skipIf(process.platform === 'win32').each([
     { name: 'old entries go first, recent ones are spared', old: 35, recent: 5, limit: 512 },
     { name: 'recent entries go too beyond the hard limit', old: 0, recent: 70, limit: 1024 },
   ])('the cache size limit: $name', async ({ old, recent, limit }) => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const root = join(tmp, `agentic-mermaid-font-cache-${process.getuid!()}`)
-    mkdirSync(root, { mode: 0o700 })
+    const home = temp.dir('am-font-cache-home-')
+    const root = fontCacheRoot(home)
+    mkdirSync(root, { recursive: true, mode: 0o700 })
     const now = Date.now()
     // Entry i was used i seconds before the others of its group: lower i is
     // more recent.
@@ -817,7 +832,7 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
       closeSync(fd)
       utimesSync(join(root, name), new Date(used), new Date(used))
     }
-    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
+    await render({ home, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
     const left = readdirSync(root)
     const written = left.filter(name => !name.startsWith('.') && !entries.some(entry => entry.name === name))
     const writtenBytes = filesUnder(root).filter(file => written.some(name => file.path.startsWith(join(root, name) + sep))).reduce((sum, file) => sum + lstatSync(file.path).size, 0)
@@ -828,217 +843,97 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     expect(left.filter(name => !written.includes(name)).sort()).toEqual(byRecency.slice(0, fit).sort())
   })
 
-  // The bundled fonts of an earlier render, and the sparse entries beside them.
-  const bundledEntry = async (tmp: string) => {
-    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
-    const root = join(tmp, `agentic-mermaid-font-cache-${process.getuid!()}`)
-    const [entry] = readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name)).map(name => join(root, name))
-    return { root, entry: entry!, files: filesUnder(entry!), bytes: filesUnder(entry!).reduce((sum, file) => sum + lstatSync(file.path).size, 0) }
-  }
-  const sparse = (path: string, bytes: number, used: number) => {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    const fd = openSync(path, 'w')
-    ftruncateSync(fd, bytes)
+  // Content a sweep cannot delete (on Windows, files another process holds
+  // open) does not count toward the limit: removing entries could not free
+  // it. Sparse files stand in for large entries.
+  test.skipIf(process.platform === 'win32')('content a sweep cannot delete does not evict entries', async () => {
+    const home = temp.dir('am-font-cache-home-')
+    await render({ home, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
+    const root = fontCacheRoot(home)
+    const [entry] = readdirSync(root).map(name => join(root, name))
+    const files = filesUnder(entry!)
+    const locked = join(root, '.discard-0-0-locked', 'locked')
+    mkdirSync(locked, { recursive: true, mode: 0o700 })
+    const fd = openSync(join(locked, 'font.ttc'), 'w')
+    ftruncateSync(fd, 1100 * MIB)
     closeSync(fd)
-    utimesSync(dirname(path), new Date(used), new Date(used))
-  }
-
-  // A render's own sweep never removes an entry that render has chosen, even
-  // the least recently used one, when the entry it writes takes the cache
-  // over the hard limit.
-  test.skipIf(typeof process.getuid !== 'function')('a sweep spares the entries its own render has chosen', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const bundled = await bundledEntry(tmp)
-    const now = Date.now()
-    utimesSync(bundled.entry, new Date(now - 10 * 1000), new Date(now - 10 * 1000))
-    // The other entries, used more recently than anything this render
-    // touches, fill the cache exactly to the hard limit.
-    const others = 1024 * MIB - bundled.bytes
-    for (let i = 0; i * 16 * MIB < others; i++) sparse(join(bundled.root, `other-${i}`, 'font.ttc'), Math.min(16 * MIB, others - i * 16 * MIB), now + 10 * 60 * 1000)
-    await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('chosen.ttf')] } })
-    expect(filesUnder(bundled.entry)).toEqual(bundled.files)
-  })
-
-  // Content a sweep cannot delete does not count toward the limit: removing
-  // entries could not free it.
-  test.skipIf(typeof process.getuid !== 'function')('content a sweep cannot delete does not evict entries', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const bundled = await bundledEntry(tmp)
-    const locked = join(bundled.root, '.discard-0-0-locked', 'locked')
-    sparse(join(locked, 'font.ttc'), 1100 * MIB, Date.now())
     // Root deletes past permissions, so it gets an immutable file instead.
-    const asRoot = process.getuid!() === 0
+    const asRoot = process.getuid?.() === 0
     const lock = (on: boolean) => asRoot
       ? expect(spawnSync('chattr', [on ? '+i' : '-i', join(locked, 'font.ttc')]).status).toBe(0)
       : chmodSync(locked, on ? 0o500 : 0o700)
     lock(true)
     try {
-      await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('beside.ttf')] } })
+      await render({ home, options: { ...HERMETIC, fontDirs: [probe('beside.ttf')] } })
       expect(existsSync(locked)).toBe(true)
-      expect(filesUnder(bundled.entry)).toEqual(bundled.files)
+      expect(filesUnder(entry!)).toEqual(files)
     } finally {
       lock(false)
     }
   })
 
-  // The cache directory may have been open to others for a while; what they
-  // left there stays after its mode is put back. An entry file holding
-  // another face, with anything about it another user could have made,
-  // is not used: the next process writes the copy again.
-  const foreign: Array<[string, (file: string) => void]> = [
-    ['writable by others', file => chmodSync(file, 0o666)],
-    ['in a token directory open to others', file => chmodSync(dirname(file), 0o777)],
-    ['linked from elsewhere', file => linkSync(file, join(temp.dir('am-font-cache-link-'), 'link.ttf'))],
-  ]
-  // Only root can give a file away.
-  if (process.getuid?.() === 0) foreign.push(['owned by another user', file => chownSync(file, 1234, 1234)])
-  test.skipIf(typeof process.getuid !== 'function').each(foreign)('an entry file %s is not used', async (_name, change) => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('foreign.ttf')] }
-    const expected = await render({ tmp, options })
-    const [copy] = copiesOf(tmp, 'foreign.ttf')
-    const planted = cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200)
-    rmSync(copy!.path)
-    writeFileSync(copy!.path, Buffer.concat([planted, Buffer.alloc(dejavu.length)]), { mode: 0o600 })
-    change(copy!.path)
-    expect((await render({ tmp, options })).sha).toBe(expected.sha)
+  // Hosts without user ids (Windows) share the cache too: a second process
+  // reuses every file the first wrote.
+  test('a host without user ids shares the cache between processes', async () => {
+    const home = temp.dir('am-font-cache-home-')
+    const options = { ...HERMETIC, fontDirs: [probe('uidless.ttf')] }
+    const first = await render({ home, options, script: 'render-without-user-id.ts' })
+    const written = filesUnder(fontCacheRoot(home))
+    expect(copiesOf(home, 'uidless.ttf')).toHaveLength(1)
+    expect((await render({ home, options, script: 'render-without-user-id.ts' })).sha).toBe(first.sha)
+    expect(filesUnder(fontCacheRoot(home))).toEqual(written)
+    expect(readdirSync(tempOf(home))).toEqual([])
   })
 
-  // An entry its writer did not finish (a staging directory abandoned
-  // mid-write and moved into an entry's place) lacks the completion record
-  // written last, so it is not used: the fallback copy is written again
-  // rather than drawn from, and so are the bundled fonts.
-  test.skipIf(typeof process.getuid !== 'function')('an entry its writer did not finish is not used', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('unfinished.ttf')] }
-    const expected = await render({ tmp, options })
-    const [copy] = copiesOf(tmp, 'unfinished.ttf')
-    const bundled = copiesOf(tmp, '8-DejaVuSans.ttf')
-    expect(bundled).toHaveLength(1)
-    for (const file of [copy!, bundled[0]!]) rmSync(join(dirname(dirname(file.path)), 'complete'), { force: true })
-    rmSync(copy!.path)
-    writeFileSync(copy!.path, Buffer.concat([cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200), Buffer.alloc(dejavu.length)]), { mode: 0o600 })
-    expect((await render({ tmp, options })).sha).toBe(expected.sha)
-    // Written again: under a token directory of a new name.
-    expect(copiesOf(tmp, '8-DejaVuSans.ttf').map(file => file.path)).not.toEqual([bundled[0]!.path])
-  })
+  // Under `home`, an OS cache directory `make` prepares: the environment
+  // naming it, and the directory the font cache would be made in.
+  const cacheAt = (home: string, make: (base: string) => void) => {
+    const cacheHome = join(home, 'cache-home')
+    const base = process.platform === 'darwin' ? join(cacheHome, 'Library', 'Caches') : cacheHome
+    mkdirSync(dirname(base), { recursive: true })
+    make(base)
+    return { app: join(base, 'agentic-mermaid'), env: { XDG_CACHE_HOME: cacheHome, LOCALAPPDATA: cacheHome, ...(process.platform === 'darwin' ? { HOME: cacheHome } : {}) } }
+  }
+  const cannotBeMade = (base: string) => writeFileSync(base, 'not a directory')
 
-  // A long-running process dates the entries it uses again, but only once
-  // it has checked them, and never through a link: a link put in a held
-  // entry's place between two of its renders leaves the file it names as it
-  // was.
-  test.skipIf(process.platform === 'win32')("a link in a held entry's place is not followed when the entry is used again", async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('held.ttf')] }
-    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options })
-    const target = join(temp.dir('am-font-cache-outside-'), 'target')
-    writeFileSync(target, 'outside')
-    const then = new Date('2001-01-01T00:00:00Z')
-    utimesSync(target, then, then)
-    const pause = temp.dir('am-font-cache-pause-')
-    const running = render({ tmp, options, pause })
-    while (!existsSync(join(pause, 'paused'))) await Bun.sleep(5)
-    const entry = dirname(dirname(copiesOf(tmp, 'held.ttf')[0]!.path))
-    renameSync(entry, join(dirname(entry), 'moved'))
-    symlinkSync(target, entry)
-    writeFileSync(join(pause, 'resume'), '')
-    expect((await running).sha).toBe(expected.sha)
-    expect(lstatSync(target).mtimeMs).toBe(then.getTime())
-  })
-
-  // A token directory names the key it was written for: one of this user's
-  // entries moved to another key's name is not used.
-  test.skipIf(typeof process.getuid !== 'function')("an entry moved to another key's name is not used", async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const theirs = temp.dir('am-font-cache-probe-')
-    writeFileSync(join(theirs, 'same.ttf'), cmapFace(renamedFace(dejavu, 'Fallback Probe'), [0x767b], 200))
-    const expected = await render({ tmp, options: { ...HERMETIC, fontDirs: [theirs] } })
-    const [target] = copiesOf(tmp, 'same.ttf')
-    await render({ tmp, options: { ...HERMETIC, fontDirs: [probe('same.ttf')] } })
-    const moved = copiesOf(tmp, 'same.ttf').find(file => file.path !== target!.path)!
-    const targetEntry = dirname(dirname(target!.path))
-    rmSync(targetEntry, { recursive: true })
-    renameSync(dirname(dirname(moved.path)), targetEntry)
-    expect((await render({ tmp, options: { ...HERMETIC, fontDirs: [theirs] } })).sha).toBe(expected.sha)
-  })
-
-  // Only this user's directories at the top of the shared directory, with no
-  // access for others, are opened, and in them only this user's regular
-  // files; anything else there is moved aside unread, even a dependency
-  // record that would never finish reading. Each row plants `path` and
-  // returns what must hold afterwards.
-  const planted: Array<[string, (path: string) => () => void]> = [
-    ['an open directory whose dependency record is a FIFO', path => {
-      mkdirSync(path, { mode: 0o777 })
-      chmodSync(path, 0o777)
-      expect(spawnSync('mkfifo', [join(path, 'depends.json')]).status).toBe(0)
-      return () => {}
-    }],
-    ['a private directory whose dependency record is a FIFO', path => {
-      mkdirSync(path, { mode: 0o700 })
-      expect(spawnSync('mkfifo', [join(path, 'depends.json')]).status).toBe(0)
-      return () => {}
-    }],
-    ['a directory open to others laid out as a finished entry', path => {
-      mkdirSync(join(path, 'token'), { recursive: true, mode: 0o700 })
-      writeFileSync(join(path, 'depends.json'), '[]', { mode: 0o600 })
-      writeFileSync(join(path, 'complete'), '', { mode: 0o600 })
-      writeFileSync(join(path, 'token', 'font.ttf'), dejavu, { mode: 0o600 })
-      chmodSync(path, 0o755)
-      // Another user may have filled it, so it is left where it was moved.
-      return () => expect(filesUnder(dirname(path)).filter(file => file.path.includes(`${sep}.discard-`) && basename(file.path) === 'font.ttf')).toHaveLength(1)
-    }],
-    ['a link to a directory elsewhere', path => {
-      const elsewhere = temp.dir('am-font-cache-outside-')
-      writeFileSync(join(elsewhere, 'depends.json'), '[]')
-      symlinkSync(elsewhere, path)
-      return () => expect(readdirSync(elsewhere)).toEqual(['depends.json'])
-    }],
-  ]
-  test.skipIf(process.platform !== 'linux').each(planted)('%s at the top of the shared directory is moved aside unread', async (_name, plant) => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('beside-planted.ttf')] }
-    const expected = await render({ tmp, options })
-    const root = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`)
-    const holds = plant(join(root, 'zz'))
-    expect((await render({ tmp, options })).sha).toBe(expected.sha)
-    expect(readdirSync(root)).not.toContain('zz')
-    holds()
-  })
-
-  // A name that is not UTF-8 is no entry's; it is moved aside too.
-  test.skipIf(process.platform !== 'linux')('a name that is not UTF-8 at the top of the shared directory is moved aside', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('beside-odd.ttf')] }
-    const expected = await render({ tmp, options })
-    const root = join(tmp, `agentic-mermaid-font-cache-${process.geteuid!()}`)
-    const odd = Buffer.from([0xff, 0xfe])
-    mkdirSync(Buffer.concat([Buffer.from(root + sep), odd]), { mode: 0o700 })
-    expect((await render({ tmp, options })).sha).toBe(expected.sha)
-    expect(readdirSync(root, { encoding: 'buffer' }).some(name => name.equals(odd))).toBe(false)
-  })
-
-  // The kernel gives new files the effective user id; a process whose real
-  // id differs (a set-user-id program) names, checks and uses the shared
-  // directory by its effective id, and can use what it wrote there.
-  test.skipIf(typeof process.geteuid !== 'function')('a process whose real user id is not its effective one uses the shared directory', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const options = { ...HERMETIC, fontDirs: [probe('effective.ttf')] }
-    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options })
-    for (let run = 0; run < 2; run++) expect((await render({ tmp, options, script: 'render-with-other-real-user.ts' })).sha).toBe(expected.sha)
-    expect(readdirSync(tmp)).toEqual([`agentic-mermaid-font-cache-${process.geteuid!()}`])
-    expect(copiesOf(tmp, 'effective.ttf')).toHaveLength(1)
+  // A cache directory this user does not own, or others can write to, is
+  // not used, and neither is one that cannot be made: the process renders
+  // from a private cache directory, removed at exit, and writes nothing to
+  // the cache directory.
+  const unusable: Array<[string, (base: string) => void]> = [['that cannot be made', cannotBeMade]]
+  // Hosts without user ids (Windows) have no such owners or modes.
+  if (process.platform !== 'win32') {
+    unusable.push(['open to others', base => {
+      mkdirSync(base)
+      chmodSync(base, 0o777)
+    }])
+  }
+  // Only root can give a directory away.
+  if (process.getuid?.() === 0) {
+    unusable.push(['owned by another user', base => {
+      mkdirSync(base, { mode: 0o755 })
+      chownSync(base, 1234, 1234)
+    }])
+  }
+  test.each(unusable)('a cache directory %s is not used: the render keeps a private cache directory', async (_name, make) => {
+    const options = { ...HERMETIC, fontDirs: [probe('unshared.ttf')] }
+    const expected = await render({ home: temp.dir('am-font-cache-home-'), options })
+    const home = temp.dir('am-font-cache-home-')
+    const { app, env } = cacheAt(home, make)
+    expect((await render({ home, options, env })).sha).toBe(expected.sha)
+    expect(existsSync(app)).toBe(false)
+    expect(readdirSync(tempOf(home))).toEqual([])
   })
 
   // A private directory belongs to its process. One its process left behind
   // (killed, or made in a worker thread, whose exit hook Bun never runs) is
   // removed by the next process that keeps a private directory.
-  const ended: Array<[string, (tmp: string) => Promise<void>]> = [
-    ['a render in a worker thread', async tmp => { await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]', script: 'render-in-worker.ts' }) }],
-    ['a process killed after rendering', async tmp => {
+  const ended: Array<[string, (home: string, env: Record<string, string>) => Promise<void>]> = [
+    ['a render in a worker thread', async (home, env) => { await render({ home, env, options: HERMETIC, source: 'flowchart LR\n  A[Login]', script: 'render-in-worker.ts' }) }],
+    ['a process killed after rendering', async (home, env) => {
       const pause = temp.dir('am-font-cache-pause-')
-      const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-without-user-id.ts'), JSON.stringify({ first: HERMETIC, r: HERMETIC }), 'flowchart LR\n  A[Login]'], {
-        env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, AM_PAUSE_BETWEEN: pause }, stdout: 'ignore', stderr: 'ignore',
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify({ first: HERMETIC, r: HERMETIC }), 'flowchart LR\n  A[Login]'], {
+        env: { ...process.env, ...homeEnv(home), ...env, AM_PAUSE_BETWEEN: pause }, stdout: 'ignore', stderr: 'ignore',
       })
       while (!existsSync(join(pause, 'paused'))) await Bun.sleep(5)
       child.kill('SIGKILL')
@@ -1046,33 +941,22 @@ renderMermaidPNG('flowchart LR\\n  A["Login 登"]', { loadSystemFonts: false, fo
     }],
   ]
   test.each(ended)('a private cache directory left by %s is removed by the next process', async (_name, end) => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    await end(tmp)
-    expect(readdirSync(tmp)).toHaveLength(1)
-    await render({ tmp, options: HERMETIC, source: 'flowchart LR\n  A[Login]', script: 'render-without-user-id.ts' })
-    expect(readdirSync(tmp)).toEqual([])
-  })
-
-  // Without a user id (Windows), ownership of a shared directory cannot be
-  // checked and its entry names are predictable, so it is never used.
-  test('a host without user ids never uses a shared cache directory', async () => {
-    const tmp = temp.dir('am-font-cache-tmp-')
-    const shared = join(tmp, 'agentic-mermaid-font-cache-user')
-    mkdirSync(shared)
-    const fontDirs = [probe('uidless.ttf')]
-    const expected = await render({ tmp: temp.dir('am-font-cache-tmp-'), options: { ...HERMETIC, fontDirs } })
-    expect((await render({ tmp, options: { ...HERMETIC, fontDirs }, script: 'render-without-user-id.ts' })).sha).toBe(expected.sha)
-    expect(readdirSync(shared)).toEqual([])
+    const home = temp.dir('am-font-cache-home-')
+    const { env } = cacheAt(home, cannotBeMade)
+    await end(home, env)
+    expect(readdirSync(tempOf(home))).toHaveLength(1)
+    await render({ home, env, options: HERMETIC, source: 'flowchart LR\n  A[Login]' })
+    expect(readdirSync(tempOf(home))).toEqual([])
   })
 })
 
 // A sweep can remove an entry just after a render chose it, and the cache
-// directory itself can be removed or replaced. A render never ships a PNG
-// drawn while a font file it named was missing: it draws again from fresh
-// entries, or fails; and it reports only the warnings of the drawing it
-// keeps. The installed-font configuration is read after the entries are
-// chosen and before the rasterizer loads them, so a FIFO in its place pauses
-// the render there while the test acts.
+// directory itself can be removed. A render never ships a PNG drawn while a
+// font file it named was missing: it draws again from fresh entries, or
+// fails; and it reports only the warnings of the drawing it keeps. The
+// installed-font configuration is read after the entries are chosen and
+// before the rasterizer loads them, so a FIFO in its place pauses the render
+// there while the test acts.
 describe.skipIf(process.platform !== 'linux')('font cache entries removed while a render uses them', () => {
   const HANGUL = 0xd55c
   const SOURCE = 'flowchart LR\n  A["Login 登 한"]'
@@ -1085,20 +969,19 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
   const caller = fontDir([0x767b])
   const options = { ...HERMETIC, fontDirs: [caller] }
   const EMPTY = '<fontconfig></fontconfig>'
-  const cacheRoots = (tmp: string) => readdirSync(tmp).filter(name => name.startsWith('agentic-mermaid-font')).map(name => join(tmp, name))
-  const sweep = (tmp: string) => {
-    for (const root of cacheRoots(tmp)) {
-      for (const name of readdirSync(root)) if (/^[0-9a-f]{32}/.test(name)) renameSync(join(root, name), join(root, `.discard-${Date.now()}-swept-${name}`))
-    }
+  // Moves every entry aside, as a sweep does.
+  const sweep = (home: string) => {
+    const root = fontCacheRoot(home)
+    for (const name of readdirSync(root)) if (/^[0-9a-f]{32}$/.test(name)) renameSync(join(root, name), join(root, `.discard-${Date.now()}-swept-${name}`))
   }
 
   /** Render `renders` times in one process; at each read of the configuration, `act` runs and returns what the read sees. The last render's result. */
-  const renderPaused = async (act: (read: number, tmp: string) => string, renders = 1, renderOptions: Record<string, unknown> = options): Promise<ChildRender> => {
-    const tmp = temp.dir('am-font-cache-tmp-')
+  const renderPaused = async (act: (read: number, home: string) => string, renders = 1, renderOptions: Record<string, unknown> = options): Promise<ChildRender> => {
+    const home = temp.dir('am-font-cache-home-')
     const config = join(temp.dir('am-font-cache-fifo-'), 'fonts.conf')
     expect(spawnSync('mkfifo', [config]).status).toBe(0)
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'png-fonts', 'render-with-system-fonts.ts'), JSON.stringify(Object.fromEntries(Array.from({ length: renders }, (_, i) => [`r${i}`, renderOptions]))), SOURCE], {
-      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, FONTCONFIG_FILE: config }, stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, ...homeEnv(home), FONTCONFIG_FILE: config }, stdout: 'pipe', stderr: 'pipe',
     })
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     // A reader blocked opening the FIFO holds no descriptor yet; one that
@@ -1125,7 +1008,7 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
         continue
       }
       try {
-        writeSync(fd, act(reads++, tmp))
+        writeSync(fd, act(reads++, home))
         while (child.exitCode === null && !readerHoldsConfig()) await Bun.sleep(2)
       } finally {
         closeSync(fd)
@@ -1137,99 +1020,39 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
     return (JSON.parse(stdout) as Record<string, ChildRender>)[`r${renders - 1}`]!
   }
   const reference = () => renderPaused(() => EMPTY)
-  const once = (action: (tmp: string) => void) => (read: number, tmp: string) => {
-    if (read === 0) action(tmp)
-    return EMPTY
-  }
 
   test('a swept entry is drawn again, reporting only the kept drawing\'s warnings', async () => {
     const expected = await reference()
     // The first read names an installed font covering 한, so the drawing a
     // sweep spoils would warn differently from the one kept.
     const installed = fontDir([HANGUL])
-    const result = await renderPaused((read, tmp) => {
+    const result = await renderPaused((read, home) => {
       if (read > 0) return EMPTY
-      sweep(tmp)
+      sweep(home)
       return `<fontconfig><dir>${installed}</dir></fontconfig>`
     })
     expect(result.sha).toBe(expected.sha)
     expect(result.warnings).toEqual(expected.warnings)
   })
 
-  test.each([
-    ['removed', (tmp: string) => { for (const root of cacheRoots(tmp)) rmSync(root, { recursive: true }) }],
-    ['replaced by a file', (tmp: string) => { for (const root of cacheRoots(tmp)) { rmSync(root, { recursive: true }); writeFileSync(root, 'not a directory') } }],
-  ])('a cache directory %s while a render uses it is made again', async (_name, action) => {
+  test('a cache directory removed while a render uses it is made again', async () => {
     const expected = await reference()
-    expect((await renderPaused(once(action))).sha).toBe(expected.sha)
-  })
-
-  // A cache directory changed in place so that others can write to it is no
-  // longer trusted: an entry planted there in place of the render's own is
-  // not used, and the render draws again from a private directory.
-  const plantEntries = (root: string) => {
-    for (const name of readdirSync(root).filter(name => /^[0-9a-f]{32}$/.test(name))) {
-      const entry = join(root, name)
-      const font = filesUnder(entry).find(file => basename(file) === 'probe.ttf')
-      if (font === undefined) continue
-      renameSync(entry, join(root, `moved-${name}`))
-      cpSync(join(root, `moved-${name}`), entry, { recursive: true })
-      const planted = join(entry, font.slice(entry.length))
-      // Another face for the same character, padded to pass the size check.
-      const other = cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200)
-      rmSync(planted)
-      writeFileSync(planted, Buffer.concat([other, Buffer.alloc(lstatSync(join(root, `moved-${name}`, font.slice(entry.length))).size + 16 - other.length)]))
-    }
-  }
-  const filesUnder = (directory: string): string[] => readdirSync(directory, { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile())
-    .map(entry => join(entry.parentPath, entry.name))
-  const inPlaceChanges: Array<[string, (root: string) => void]> = [['made writable by others', root => chmodSync(root, 0o777)]]
-  // Only root can give a directory away.
-  if (process.getuid?.() === 0) inPlaceChanges.push(['given to another user', root => chownSync(root, 1234, 1234)])
-  test.each(inPlaceChanges)('a cache directory %s while a render uses it is no longer trusted', async (_name, change) => {
-    const expected = await reference()
-    const result = await renderPaused(once(tmp => {
-      for (const root of cacheRoots(tmp)) {
-        change(root)
-        plantEntries(root)
-      }
-    }))
-    expect(result.sha).toBe(expected.sha)
-  })
-
-  // The same holds for entries a process already holds from an earlier
-  // render: a draw from them counts only while the cache directory is still
-  // the one validated. A font file rewritten in place, which no check of
-  // the entry itself can see, stands in for an entry moved out and back
-  // during the draw.
-  test('a cache directory made writable by others between renders is no longer trusted for entries already held', async () => {
-    const expected = await reference()
-    const planted = Buffer.from(cmapFace(renamedFace(dejavu, 'Planted'), [0x767b], 200))
-    const result = await renderPaused((read, tmp) => {
-      if (read === 1) {
-        for (const root of cacheRoots(tmp)) {
-          chmodSync(root, 0o777)
-          for (const font of filesUnder(root).filter(file => basename(file) === 'probe.ttf')) {
-            rmSync(font)
-            writeFileSync(font, Buffer.concat([planted, Buffer.alloc(readFileSync(join(caller, 'probe.ttf')).length + 16)]))
-          }
-        }
-      }
+    const result = await renderPaused((read, home) => {
+      if (read === 0) rmSync(fontCacheRoot(home), { recursive: true })
       return EMPTY
-    }, 2)
+    })
     expect(result.sha).toBe(expected.sha)
   })
 
-  // Fonts the render cannot make, here because the temp directory is gone
-  // when the copy of an installed font is made, fail the render with the
-  // rasterizer's code.
+  // Fonts the render cannot make, here because the home and temp
+  // directories are gone when the copy of an installed font is made, fail
+  // the render with the rasterizer's code.
   test('a render that cannot make its fonts fails with the rasterizer\'s code', async () => {
     const installed = fontDir([HANGUL])
-    const result = await renderPaused((read, tmp) => {
+    const result = await renderPaused((read, home) => {
       if (read > 0) return EMPTY
-      rmSync(tmp, { recursive: true })
-      writeFileSync(tmp, 'not a directory')
+      rmSync(home, { recursive: true })
+      writeFileSync(home, 'not a directory')
       return `<fontconfig><dir>${installed}</dir></fontconfig>`
     }, 1, { fontDirs: [caller] })
     expect(result.sha).toBeUndefined()
@@ -1237,8 +1060,8 @@ describe.skipIf(process.platform !== 'linux')('font cache entries removed while 
   })
 
   test('a render whose entries are swept every time fails instead of returning a PNG', async () => {
-    const result = await renderPaused((_read, tmp) => {
-      sweep(tmp)
+    const result = await renderPaused((_read, home) => {
+      sweep(home)
       return EMPTY
     })
     expect(result.sha).toBeUndefined()

@@ -408,6 +408,26 @@ As a result:
   Asking resvg to load every system font instead cost 35 to 80 ms per render
   there. Hosts with many more installed fonts pay a longer first scan.
 
+#### Font files on disk
+
+The native rasterizer loads fonts only from files, so the PNG renderer writes
+the bundled faces, and the fallback copies it makes of `fontDirs` and
+installed faces, to a cache in the user's cache directory, which all of the
+user's processes share:
+
+| OS | Cache directory |
+|---|---|
+| Linux and BSD | `$XDG_CACHE_HOME/agentic-mermaid/fonts`, or `~/.cache/agentic-mermaid/fonts` |
+| macOS | `~/Library/Caches/agentic-mermaid/fonts` |
+| Windows | `%LOCALAPPDATA%\agentic-mermaid\fonts` |
+
+Entries unused for a week, copies whose source font file has changed or gone,
+and the least recently used entries beyond 512 MiB are removed. The directory
+can be deleted at any time; a render that was using it draws again. Where the
+cache directory cannot be created, or is not the user's alone to write (owned
+by another user, or writable by everyone), each process keeps a private
+directory under the OS temp directory instead and removes it at exit.
+
 #### Why these fonts
 
 resvg draws only glyph outlines that are present in the fonts it loaded. A
