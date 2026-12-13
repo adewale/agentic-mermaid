@@ -220,7 +220,10 @@ export function spillSeats(graph: AsciiGraph): void {
     // in a line of its own (paintSeat).
     const count = node.seat.annotations.items.length, gaps = along === 'y' ? graph.columnWidth : graph.rowHeight
     if (count > 1) gaps.set(link, Math.max(gaps.get(link) ?? 0, 2 * count - 1))
-    const deficit = seatSize(node.seat)[along === 'y' ? 'height' : 'width'] - [0, 1, 2].reduce((sum, i) => sum + (sizes.get(p + i) ?? 0), 0)
+    // The seat's block is drawn across its first two tracks and one cell of
+    // the third (drawBox), whatever width that track takes from what shares it.
+    const drawn = (sizes.get(p) ?? 0) + (sizes.get(p + 1) ?? 0) + 1
+    const deficit = seatSize(node.seat)[along === 'y' ? 'height' : 'width'] - drawn
     if (deficit <= 0) continue
     const spill = { before: Math.ceil(deficit / 2), after: Math.floor(deficit / 2) }
     node.seat.spill = spill

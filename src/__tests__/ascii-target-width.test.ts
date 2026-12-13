@@ -168,11 +168,11 @@ describe('targetWidth hard terminal contract', () => {
     }
   })
 
-  test('keeps a narrower State note wrap only where the drawing still certifies', () => {
-    // Generated: a note on a composite, and on states inside it, whose
-    // narrower wraps fit 60 columns only by painting a note over a frame.
-    const cases = [
-      `stateDiagram-v2
+  test('State notes under a target width fit and certify, or raise the width error', () => {
+    const cases: Array<[string, number]> = [
+      // Generated: a note on a composite, and on states inside it, whose
+      // narrower wraps fit 60 columns only by painting a note over a frame.
+      [`stateDiagram-v2
 direction BT
 S0 --> S1
 S0 --> C2
@@ -186,8 +186,8 @@ state C2 {
 }
 note right of C2 : a note
 note left of S6 : a note
-note right of S4 : x`,
-      `stateDiagram-v2
+note right of S4 : x`, 60],
+      [`stateDiagram-v2
 direction BT
 S0 --> S1
 S0 --> S0 : a long loop label
@@ -209,14 +209,43 @@ state C2 {
 }
 C2 --> S0
 note left of S14 : x
-note left of S13 : 注释 宽字符 😀`,
+note left of S13 : 注释 宽字符 😀`, 60],
+      // Generated: a note wider than its state, the columns it spills from
+      // widened by a composite's: its room was once narrower than the note,
+      // which was painted off the canvas.
+      [`stateDiagram-v2
+direction LR
+state C2 {
+  S3 --> S4
+  S3 --> C5
+  state C5 {
+    S8 --> S9
+  }
+}
+note left of S0 : 全角文字の長い注釈テキスト`, 60],
+      [`stateDiagram-v2
+direction LR
+S0 --> S1
+S1 --> C2
+state C2 {
+  S3 --> S4
+  S3 --> C5
+  state C5 {
+    S6 --> S7
+    --
+    S8 --> S9
+  }
+}
+C2 --> S1
+note left of S4 : mid
+note left of S0 : 全角文字の長い注釈テキスト`, 40],
     ]
-    for (const source of cases) {
+    for (const [source, targetWidth] of cases) {
       let rendered: ReturnType<typeof renderMermaidASCIIWithReceipt> | undefined
       try {
-        rendered = renderMermaidASCIIWithReceipt(source, { targetWidth: 60, colorMode: 'none' })
+        rendered = renderMermaidASCIIWithReceipt(source, { targetWidth, colorMode: 'none' })
       } catch (error) {
-        expect(error).toBeInstanceOf(AsciiWidthError)
+        expect(error, source).toBeInstanceOf(AsciiWidthError)
       }
       if (rendered) expect(rendered.receipt.layoutCertification?.status, rendered.text).toBe('passed')
     }
