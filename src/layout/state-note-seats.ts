@@ -1,8 +1,8 @@
 // ============================================================================
 // How a placed State note reads beside the states around it.
 //
-// Placement (placeStateNotes and unseatedStateNotes in src/layout-engine.ts)
-// seats a note beside its own state within a bounded budget. The same reading
+// Placement (placeStateNotes in src/layout-engine.ts) seats a note beside its
+// own state, or across the flow below or above it. The same reading
 // names, after layout, each note that landed beside or nearer another state
 // than its own; verify reports those as NOTE_NEAR_OTHER_STATE, an advisory
 // finding that does not change the drawing's certification.
@@ -16,6 +16,7 @@ export const UNSEATED_NOTE_SLACK = 22
 type Box = { id: string; x: number; y: number; width: number; height: number }
 export const boxWithin = (inner: Omit<Box, 'id'>, outer: Omit<Box, 'id'>): boolean =>
   inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+const turned = <T extends Omit<Box, 'id'>>(box: T): T => ({ ...box, x: box.y, y: box.x, width: box.height, height: box.width })
 const boxDistance = (a: Omit<Box, 'id'>, b: Omit<Box, 'id'>): number =>
   Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)))
 
@@ -28,6 +29,14 @@ const boxDistance = (a: Omit<Box, 'id'>, b: Omit<Box, 'id'>): number =>
  * note than its own state (`nearer`).
  */
 export function stateNoteReading(note: PositionedStateNote, anchor: Omit<Box, 'id'>, others: readonly Box[], reach: number): { distance: number; besideOwn: boolean; beside?: Box; nearer?: Box } {
+  // A note seated across the flow faces its state's bottom or top face: it
+  // reads as the same rule turned x for y.
+  if (note.across) {
+    const reading = stateNoteReading({ ...turned(note), across: undefined }, turned(anchor), others.map(turned), reach)
+    const original = (box: Box | undefined): Box | undefined => box && others.find(other => other.id === box.id)
+    const beside = original(reading.beside), nearer = original(reading.nearer)
+    return { distance: reading.distance, besideOwn: reading.besideOwn, ...(beside ? { beside } : {}), ...(nearer ? { nearer } : {}) }
+  }
   const distance = boxDistance(note, anchor)
   const besideSide = (other: Omit<Box, 'id'>): boolean => {
     const facing = note.side === 'right' ? note.x - (other.x + other.width) : other.x - (note.x + note.width)
@@ -50,8 +59,7 @@ export interface StateNoteSeatFinding { note: string; state: string; other: stri
  * note beside its composite's frame is still beside its own context. A tall
  * note level with its own state and also with a neighbour reads as its own
  * state's, so it is not named here (placement still prefers a seat level
- * with no neighbour, unseatedStateNotes). `noteGap` is the State
- * `noteMargin` the layout used.
+ * with no neighbour). `noteGap` is the State `noteMargin` the layout used.
  */
 export function stateNoteSeatFindings(positioned: Pick<PositionedGraph, 'nodes' | 'groups' | 'notes'>, noteGap: number): StateNoteSeatFinding[] {
   if (!positioned.notes?.length) return []

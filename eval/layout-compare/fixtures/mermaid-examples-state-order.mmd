@@ -1,0 +1,22 @@
+%% Real diagram from a repository file: https://github.com/mermaid-js/mermaid/blob/1fb7869866dd619168d840291c9c54b4f129758b/packages/examples/src/examples/state.ts
+stateDiagram-v2
+    direction LR
+    [*] --> Placed
+    Placed --> Paid : payment received
+    Placed --> Cancelled : customer cancels
+    Paid --> Fulfilment
+
+    state Fulfilment {
+        [*] --> Packing
+        Packing --> Shipped : handed to courier
+        Shipped --> [*]
+    }
+
+    Fulfilment --> Delivered : courier confirms
+    Delivered --> [*]
+    Cancelled --> [*]
+
+    note right of Paid
+        Payment can be card,
+        wallet, or bank transfer
+    end note

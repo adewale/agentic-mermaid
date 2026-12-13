@@ -630,9 +630,6 @@ read **Breaking changes** before upgrading.
   and meet the ellipse within 40° of square.
 - Flowchart: arrows sharing a curved side (stadium, ellipse, cylinder) are
   spaced within the curve's square-on stretch when it holds them.
-- State: in left-to-right diagrams, two notes competing for one gap, or
-  sharing one side of a busy state, now both sit beside their own states where
-  there is room.
 - In the sketch looks, gitGraph branch lines, the timeline rail and
   sequence/ZenUML fragment dividers are now hand-drawn like the lines around
   them instead of staying ruler-straight; branch lines and rail runs still end
@@ -650,10 +647,6 @@ read **Breaking changes** before upgrading.
   sequence message labels clear stacked activation bars; a class note sits on
   one line with its class, so its connector runs straight; a state note pushed
   below its state keeps its connector when other notes are present.
-- State: in a left-to-right or right-to-left diagram, a note on one of several
-  sibling states, or on a state inside a composite, now sits beside its own
-  state (inside the composite) with its dashed connector, instead of past the
-  end of the row or beside another state.
 - Class: a third note on a class in a tight namespace now sits just outside
   the namespace beside its class, instead of a whole note lane away.
 - Flowchart shapes no longer draw their own outline, rule or brace through the label. Small marks (hourglass, bolt, small, filled, crossed and framed circle, fork) put the label beside the symbol, and enclosing shapes (divided and window-pane rectangles, braces, horizontal cylinder, triangles, cloud) grow to hold it.
@@ -679,8 +672,8 @@ read **Breaking changes** before upgrading.
 - Use case: in a left-to-right diagram a use case met by two or more separate relationships is drawn less flat (about 2.2 to 1), so every arrowhead meets its ellipse within 40° of square instead of lying along the flank. On the official examples no arrival is past 40° (worst 38°).
 - Class: a second note on a class inside a tight namespace frame sits just outside the frame beside its class, instead of a whole note lane away.
 - Radar ring labels sit on the ring they name. They were placed at the circle's radius, which on a polygon graticule falls outside the ring's straight edge.
-- State notes sit beside the state they annotate in every direction and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
-- State: in a left-to-right or right-to-left diagram, a note that found no seat beside its own state (on a fork's branch, or beside a state that fans out) now gets room reserved for it in the layout, so it sits beside that state with its dashed connector instead of past the end of the row or beside another state. Diagrams whose notes were already seated are unchanged. Finding that room lays the diagram out again, so a diagram with unseated notes takes longer (a 100-state chain with 40 wide notes: about 0.3 s to 0.45 s for the first render in a process, 0.09 s to 0.15 s after it); a diagram of more than about a hundred states, transitions and notes tries fewer kinds of room the larger it is: at most three layouts in all past about 200, and two past about 300. The seat search indexes the states and transitions once per placement and drops a candidate seat as soon as it can no longer be chosen; the seats chosen are the same.
+- State notes sit beside the state they annotate (across a left-to-right flow, below or above it) and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
+- State: in a left-to-right or right-to-left diagram, a note sits across the flow: `note right of X` below X and `note left of X` above it, centred on X, several notes on one side in a row, each joined by a short straight dashed connector. The room is reserved in X's own layer before layout, so the transitions route around X and its notes. Notes used to sit beside X, facing the transitions between layers, where a fork's branch or a fanning state left no seat; such diagrams were laid out up to seven times to make room. Every diagram is now laid out once. Top-to-bottom and bottom-to-top diagrams are unchanged. The side stays in the source and the SVG's `data-side` (see the divergence "State notes sit across a left-to-right flow").
 - Terminal: a State note's connector search no longer tests every box for every cell it visits. A 100-state top-to-bottom chain with 40 notes and transitions back along it renders in about 0.7 s instead of 5 s; output is unchanged.
 - State: `verify` reports the advisory warning `NOTE_NEAR_OTHER_STATE`
   (naming the note, its state and the other state) for a note the layout left

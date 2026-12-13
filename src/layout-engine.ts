@@ -33,7 +33,7 @@ import { finishPositionedGraph, ownedLabelContent } from './layout/positioned-va
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
-import { boxWithin, stateNoteReading, UNSEATED_NOTE_SLACK } from './layout/state-note-seats.ts'
+import { UNSEATED_NOTE_SLACK } from './layout/state-note-seats.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
 import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from './flowchart/subgraph-direction.ts'
@@ -47,7 +47,6 @@ import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
-import { generatedIds } from './shared/generated-identity.ts'
 import type { DiamondFacet, Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote, RenderOptions, RouteClass } from './types.ts'
 import {
   alignLayerNodes,
@@ -1621,7 +1620,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     // freeze-safe).
     id: 'placeStateNotes', doc: 'place state-diagram note boxes on their declared side, clear of nodes/groups/routes (state diagrams only; translate-only)',
     after: ['translateGeometryToNonNegativeOrigin'], mutates: ['translate'],
-    enabled: c => Boolean(c.graph.stateNotes?.length) && !STATE_NOTE_ROOMS.has(c.graph),
+    enabled: c => Boolean(c.graph.stateNotes?.length),
     run: c => { c.notes = placeStateNotes(c.nodes, c.edges, c.groups, c.graph, c.style, c.layoutPadding, c.stateNoteMargin) },
   },
 ]
@@ -1642,208 +1641,98 @@ const NOTE_PADDING_X = 10
 const NOTE_PADDING_Y = 8
 /** Vertical step between the seats a note tries beside its state. */
 const NOTE_SEAT_STEP = 4
-const reservesStateNoteRoom = (graph: MermaidGraph): boolean =>
-  !!graph.stateNotes?.length && (graph.direction === 'TB' || graph.direction === 'TD' || graph.direction === 'BT')
-const stateNoteWidth = (spec: NonNullable<MermaidGraph['stateNotes']>[number], style: ResolvedRenderStyle): number =>
-  graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note').width + NOTE_PADDING_X * 2
+/** Whether a State diagram's notes sit across the flow: below (`right of`)
+ * or above (`left of`) their state in a left-to-right or right-to-left
+ * diagram, where the state's sides face the transitions' channels. */
+const notesAcrossFlow = (graph: MermaidGraph): boolean => graph.direction === 'LR' || graph.direction === 'RL'
+const stateNoteSize = (spec: NonNullable<MermaidGraph['stateNotes']>[number], style: ResolvedRenderStyle): { width: number; height: number } => {
+  const text = graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note')
+  return { width: text.width + NOTE_PADDING_X * 2, height: text.height + NOTE_PADDING_Y * 2 }
+}
+/** How the notes on one side of one state are laid out, keyed by side and
+ * state (noteSideKey): how far they reach out from it (`outward`) and how
+ * long a row they make along its face (`along`). Beside a state they stack
+ * along its side, so the widest reaches out; across the flow they sit in a
+ * row along its bottom or top face, NOTE_CLEARANCE twice between them, and
+ * the tallest reaches out. */
+function stateNoteStacks(graph: MermaidGraph, style: ResolvedRenderStyle): Map<string, { outward: number; along: number }> {
+  const across = notesAcrossFlow(graph), sides = new Map<string, { outward: number; along: number }>()
+  for (const spec of graph.stateNotes ?? []) {
+    const key = noteSideKey(spec), size = stateNoteSize(spec, style), held = sides.get(key)
+    const outward = across ? size.height : size.width, along = across ? size.width : size.height
+    sides.set(key, held === undefined ? { outward, along } : { outward: Math.max(held.outward, outward), along: held.along + NOTE_CLEARANCE * 2 + along })
+  }
+  return sides
+}
+const noteSideKey = (spec: NonNullable<MermaidGraph['stateNotes']>[number]): string => `${spec.side}\u0000${spec.target}`
 
-/** The reserved room as boxes beside the placed states, for the passes that
- * slide nodes after ELK (alignPortLanes) to keep free. */
+/** The reserved room as boxes beside (or, across the flow, below and above)
+ * the placed states, for the passes that slide nodes after ELK
+ * (alignPortLanes) to keep free. */
 function stateNoteRoom(nodes: readonly PositionedNode[], groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): Rectangle[] {
-  if (!reservesStateNoteRoom(graph)) return []
+  if (!graph.stateNotes?.length) return []
   const frames: PositionedGroup[] = []
   const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
   flatten(groups)
-  return graph.stateNotes!.flatMap(spec => {
+  const across = notesAcrossFlow(graph), stacks = across ? stateNoteStacks(graph, style) : undefined
+  return graph.stateNotes.flatMap(spec => {
     const anchor = nodes.find(n => n.id === spec.target) ?? frames.find(g => g.id === spec.target)
     if (!anchor) return []
-    const width = stateNoteWidth(spec, style) + noteGap
+    if (stacks) {
+      const { outward, along } = stacks.get(noteSideKey(spec))!, x = anchor.x + (anchor.width - along) / 2
+      return [spec.side === 'left' ? rectangleFromSize(x, anchor.y - outward - noteGap, along, outward + noteGap) : rectangleFromSize(x, anchor.y + anchor.height, along, outward + noteGap)]
+    }
+    const width = stateNoteSize(spec, style).width + noteGap
     return [spec.side === 'left' ? rectangleFromSize(anchor.x - width, anchor.y, width, anchor.height) : rectangleFromSize(anchor.x + anchor.width, anchor.y, width, anchor.height)]
   })
 }
 
 /**
- * Room beside each noted state, reserved before ELK places the graph. In a
- * top-to-bottom (or bottom-to-top) diagram a note's side faces the state's
- * neighbours in its layer, and an inner fork branch can sit closer to its
- * sibling than a note is wide, with the edges into both closing the gap
- * above and below: no seat after layout would join the note to its state.
- * The noted state asks ELK for in-layer spacing of the note's width plus a
- * gap on each side (individual spacing applies to both sides). Left-to-right
- * layers run across the note's side, where placeStateNotes finds seats above
- * and below the state's row.
+ * Room for each noted state's notes, reserved before ELK places the graph,
+ * so the state and its notes are laid out as one group across the flow and
+ * the transitions route around it. In a top-to-bottom (or bottom-to-top)
+ * diagram the notes sit beside the state, in its layer: the noted state asks
+ * ELK for in-layer spacing of its widest note plus a gap on each side
+ * (individual spacing applies to both sides). Across a left-to-right (or
+ * right-to-left) diagram the notes sit below (`right of`) and above (`left
+ * of`) the state, in a row centred on it: each side's row is a label
+ * placed outside the state, which ELK counts in the state's margins, so the
+ * state's layer is as wide as the row and its neighbours keep clear.
  */
 function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): ElkGraphNode {
-  // A note's room (withStateNoteRooms) is asked to stay level with its
-  // state, so the connector to it runs straight where it can.
-  const roomIds = STATE_NOTE_ROOMS.get(graph)
-  if (roomIds) {
-    const rooms = new Set(roomIds.values())
-    const links = new Set(graph.edges.flatMap((edge, index) => rooms.has(edge.source) || rooms.has(edge.target) ? [`e${index}`] : []))
+  if (!graph.stateNotes?.length) return elkGraph
+  const stacks = stateNoteStacks(graph, style)
+  if (notesAcrossFlow(graph)) {
     const visit = (node: ElkGraphNode): void => {
-      for (const edge of (node.edges ?? []) as Array<{ id: string; layoutOptions?: Record<string, string> }>) if (links.has(edge.id)) edge.layoutOptions = { ...edge.layoutOptions, 'elk.layered.priority.straightness': '10' }
-      for (const child of node.children ?? []) visit(child)
+      for (const child of node.children ?? []) {
+        for (const side of ['right', 'left'] as const) {
+          const key = `${side}\u0000${child.id}`, stack = stacks.get(key)
+          if (stack === undefined) continue
+          child.labels = [...child.labels ?? [], { text: key, x: ((child.width ?? 0) - stack.along) / 2, y: side === 'right' ? (child.height ?? 0) + noteGap : -noteGap - stack.outward, width: stack.along, height: stack.outward }]
+        }
+        visit(child)
+      }
     }
     visit(elkGraph)
+    return elkGraph
   }
-  if (!reservesStateNoteRoom(graph)) return elkGraph
-  const room = new Map<string, number>()
-  for (const spec of graph.stateNotes!) room.set(spec.target, Math.max(room.get(spec.target) ?? 0, stateNoteWidth(spec, style) + noteGap * 2))
+  const reach = new Map<string, number>()
+  for (const [key, { outward }] of stacks) {
+    const target = key.slice(key.indexOf('\u0000') + 1)
+    reach.set(target, Math.max(reach.get(target) ?? 0, outward))
+  }
   const visit = (node: ElkGraphNode): void => {
     for (const child of node.children ?? []) {
-      const width = room.get(child.id)
-      if (width !== undefined) (child as ElkGraphNode & { individualSpacings?: Record<string, string> }).individualSpacings = { 'elk.spacing.nodeNode': String(width), 'elk.spacing.edgeNode': String(width) }
+      const extent = reach.get(child.id)
+      if (extent !== undefined) {
+        const spacing = String(extent + noteGap * 2)
+        ;(child as ElkGraphNode & { individualSpacings?: Record<string, string> }).individualSpacings = { 'elk.spacing.nodeNode': spacing, 'elk.spacing.edgeNode': spacing }
+      }
       visit(child)
     }
   }
   visit(elkGraph)
   return elkGraph
-}
-
-/**
- * The notes of a left-to-right (or right-to-left) layout that did not find a
- * seat beside their own state: beside another state (on that state's
- * declared side within the reach below and level with it, where the note
- * reads as that state's), or with the note or its connector over a
- * transition ("hard"), or farther than the note gap plus
- * UNSEATED_NOTE_SLACK from it ("far", with the distance past that reach). A
- * layer's facing side is the transitions' channel and the next layer, which
- * no in-layer spacing reserves; such notes get room of their own
- * (withStateNoteRooms).
- */
-type UnseatedNotes = Set<string> & { hard: number; far: number; excess: number }
-/** Fewer hard failures, then fewer far notes, then less distance past the reach. */
-const fewerUnseated = (a: UnseatedNotes, b: UnseatedNotes): boolean => a.hard !== b.hard ? a.hard < b.hard : a.far !== b.far ? a.far < b.far : a.excess < b.excess - 0.5
-function unseatedStateNotes(positioned: PositionedGraph, graph: MermaidGraph, options: LayoutEngineOptions): UnseatedNotes {
-  const unseated = Object.assign(new Set<string>(), { hard: 0, far: 0, excess: 0 })
-  if (!positioned.notes?.length || (graph.direction !== 'LR' && graph.direction !== 'RL')) return unseated
-  const frames: PositionedGroup[] = []
-  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
-  flatten(positioned.groups)
-  const reach = ((options as StateRenderOptions).stateVisual?.noteMargin ?? 18) + UNSEATED_NOTE_SLACK
-  for (const note of positioned.notes) {
-    const anchor = positioned.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
-    if (!anchor) continue
-    const others = [...positioned.nodes, ...frames].filter(other => other.id !== note.target && !boxWithin(other, anchor))
-    const { distance, beside } = stateNoteReading(note, anchor, others, reach)
-    const besideOther = beside !== undefined
-    // The note box, or its connector (within a pixel), meets a transition.
-    const connector = stateNoteConnector(note, anchor)
-    const meets = (box: { x: number; y: number; width: number; height: number }, pad: number): boolean => positioned.edges.some(edge => edge.style !== 'invisible' && edge.points.some((b, i) => {
-      const a = edge.points[i - 1]
-      return a !== undefined && Math.min(a.x, b.x) < box.x + box.width + pad && Math.max(a.x, b.x) > box.x - pad && Math.min(a.y, b.y) < box.y + box.height + pad && Math.max(a.y, b.y) > box.y - pad
-    }))
-    const crossed = connector.some((b, i) => {
-      const a = connector[i - 1]
-      return a !== undefined && meets({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }, 1)
-    })
-    if (besideOther || meets(note, 0) || crossed) { unseated.add(note.id); unseated.hard++ }
-    else if (distance > reach) { unseated.add(note.id); unseated.far++; unseated.excess += distance - reach }
-  }
-  return unseated
-}
-
-/** The placeholder state each note's room is held by, per layout graph. */
-const STATE_NOTE_ROOMS = new WeakMap<MermaidGraph, ReadonlyMap<string, string>>()
-
-/**
- * Where a note's room is held. Its side faces the next or previous layer,
- * where the transitions between the layers run, so no in-layer spacing can
- * hold it; a placeholder state the layout places holds it instead.
- * - `trailing`: in the neighbouring layer on the note's side, last in that
- *   layer's order (ELK keeps model order within a layer).
- * - `level`: in the neighbouring layer, ordered right after the noted state
- *   in model order, so the layout keeps it level with the state where it can.
- * - `between`: in a layer of its own between the state and the neighbours
- *   on the note's side (the placeholder is held before them), so the
- *   transitions of sibling states into a shared neighbour pass beside the
- *   room instead of across the seat beside the state.
- */
-type StateNoteRoomKind = 'trailing' | 'level' | 'between'
-/** The room kinds tried, in order, for notes left unseated without room. */
-const STATE_NOTE_ROOM_KINDS: readonly StateNoteRoomKind[] = ['trailing', 'between', 'level']
-
-/**
- * Room for each listed note (unseatedStateNotes: notes of a left-to-right or
- * right-to-left diagram that found no seat without it), reserved as a
- * placeholder state of `kind` (StateNoteRoomKind). The notes on one side of
- * one state share one placeholder, as tall as their stack. It is joined to
- * the noted state by an invisible transition in the declared direction and
- * shares the state's frame, so a nested state's note sits inside the
- * composite with its state, and every later pass keeps nodes and routes off
- * it as off any state. placeStateNotes seats the notes no farther out than
- * their room and finishGraphGeometry removes the placeholders, so they reach
- * no output.
- */
-function withStateNoteRooms(graph: MermaidGraph, style: ResolvedRenderStyle, noteIds: ReadonlySet<string>, kind: StateNoteRoomKind): { graph: MermaidGraph; sizes: Map<string, { width: number; height: number }> } | undefined {
-  const specs = (graph.stateNotes ?? []).filter(spec => noteIds.has(spec.id))
-  if (specs.length === 0) return undefined
-  const nested = new Set<string>()
-  const visit = (groups: readonly MermaidSubgraph[]): void => { for (const group of groups) { for (const id of group.nodeIds) nested.add(id); for (const child of group.children) nested.add(child.id); visit(group.children) } }
-  visit(graph.subgraphs)
-  const tops = new Set(graph.subgraphs.map(group => group.id))
-  const allocate = generatedIds([...graph.nodes.keys(), ...graph.edges.flatMap(edge => edge.id ? [edge.id] : []), ...nested, ...tops, ...specs.map(spec => spec.id)])
-  const placeholders = new Map<string, { node: MermaidNode; after: string }>()
-  const edges = [...graph.edges], rooms = new Map<string, string>(), sizes = new Map<string, { width: number; height: number }>()
-  // The notes on one side of one state share a room, stacked.
-  const groupsBySide = new Map<string, typeof specs>()
-  for (const spec of graph.stateNotes ?? []) if (specs.some(s => s.target === spec.target && s.side === spec.side)) {
-    const key = `${spec.side}\u0000${spec.target}`
-    groupsBySide.set(key, [...groupsBySide.get(key) ?? [], spec])
-  }
-  for (const group of groupsBySide.values()) {
-    const first = group[0]!
-    const id = allocate(`${first.id}:room`, ['state-note-room', first.id])
-    const blocks = group.map(spec => graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note'))
-    placeholders.set(id, { node: { id, label: '', shape: 'state-note' }, after: first.target })
-    sizes.set(id, { width: Math.max(...blocks.map(text => text.width)) + NOTE_PADDING_X * 2, height: blocks.reduce((sum, text) => sum + text.height + NOTE_PADDING_Y * 2, 0) + NOTE_CLEARANCE * 2 * (blocks.length - 1) })
-    // Later layers lie right of a left-to-right row and left of a right-to-left one.
-    const after = (first.side === 'right') === (graph.direction === 'LR')
-    edges.push({ id: allocate(`${first.id}:room-link`, ['state-note-room-link', first.id]), source: after ? first.target : id, target: after ? id : first.target, style: 'invisible', hasArrowStart: false, hasArrowEnd: false })
-    if (kind === 'between') {
-      const neighbours = new Set(graph.edges.flatMap(edge => after ? (edge.source === first.target && edge.target !== first.target ? [edge.target] : []) : (edge.target === first.target && edge.source !== first.target ? [edge.source] : [])))
-      for (const other of neighbours) edges.push({ id: allocate(`${first.id}:room-hold`, ['state-note-room-hold', first.id, other]), source: after ? id : other, target: after ? other : id, style: 'invisible', hasArrowStart: false, hasArrowEnd: false })
-    }
-    for (const spec of group) rooms.set(spec.id, id)
-  }
-  const nodes = new Map<string, MermaidNode>()
-  for (const [id, node] of graph.nodes) {
-    nodes.set(id, node)
-    if (kind !== 'trailing') for (const [roomId, room] of placeholders) if (room.after === id) nodes.set(roomId, room.node)
-  }
-  for (const [roomId, room] of placeholders) if (!nodes.has(roomId)) nodes.set(roomId, room.node)
-  // A room shares its state's frame, so a nested state's note sits in it.
-  const homed = (groups: readonly MermaidSubgraph[]): MermaidSubgraph[] => groups.map(group => {
-    const extra = [...placeholders].flatMap(([roomId, room]) => group.nodeIds.includes(room.after) || group.children.some(child => child.id === room.after) ? [roomId] : [])
-    return { ...group, nodeIds: extra.length === 0 ? group.nodeIds : [...group.nodeIds, ...extra], children: homed(group.children) }
-  })
-  const roomed = { ...graph, nodes, edges, subgraphs: homed(graph.subgraphs) }
-  STATE_NOTE_ROOMS.set(roomed, rooms)
-  return { graph: roomed, sizes }
-}
-
-/** Drop the note placeholders (withStateNoteRooms) and their links from a
- * finished layout. */
-function removeStateNoteRooms(graph: MermaidGraph, nodes: PositionedNode[], edges: PositionedEdge[]): PositionedNode[] | undefined {
-  const rooms = STATE_NOTE_ROOMS.get(graph)
-  if (!rooms) return undefined
-  const ids = new Set(rooms.values()), removed: PositionedNode[] = []
-  for (let i = nodes.length - 1; i >= 0; i--) if (ids.has(nodes[i]!.id)) removed.unshift(...nodes.splice(i, 1))
-  const links = new Set<string>()
-  for (let i = edges.length - 1; i >= 0; i--) if (ids.has(edges[i]!.source) || ids.has(edges[i]!.target)) {
-    const link = edges.splice(i, 1)[0]!
-    links.add(`${link.source}->${link.target}`)
-    if (link.id) links.add(link.id)
-  }
-  // A route that bent around a room bent around the note that sits in it.
-  const noteOf = new Map([...rooms].map(([note, room]) => [room, note] as const).reverse())
-  for (const edge of edges) {
-    const certificate = edge.routeCertificate
-    if (!certificate?.directLaneBlockedBy?.some(blocker => ids.has(blocker.id) || links.has(blocker.id))) continue
-    const blockers = certificate.directLaneBlockedBy.flatMap(blocker => links.has(blocker.id) ? [] : ids.has(blocker.id) ? [{ ...blocker, id: noteOf.get(blocker.id)! }] : [blocker])
-    edge.routeCertificate = { ...certificate, directLaneBlockedBy: blockers.length > 0 ? blockers : undefined }
-  }
-  return removed
 }
 
 /** Height of the horizontal bands bandIndex sorts boxes into. */
@@ -1934,8 +1823,9 @@ function someBoxMeeting({ order, index, reach }: OutwardOrder, run: Rectangle, v
  * each height the note moves only OUTWARD past what it would overlap. The
  * seat nearest the adjacent centred one (outward distance plus vertical
  * offset) wins, earlier seats winning ties, so placement is deterministic.
- * In a left-to-right diagram a state's sides carry its own edges, so a note
- * sits above or below them instead of past every later node on the row.
+ * Across the flow (notesAcrossFlow) the same search runs on the layout
+ * transposed, x for y: a note below (or above) its state there is a note
+ * beside it here, in the room reserveStateNoteRoom held.
  * Runs after the freeze as a translate-only pass: when a note lands at
  * negative coordinates the whole graph (notes included) shifts uniformly.
  */
@@ -1954,7 +1844,6 @@ function placeStateNotes(
   style: ResolvedRenderStyle,
   layoutPadding: number,
   noteGap: number,
-  rooms: readonly PositionedNode[] = [],
 ): PositionedStateNote[] {
   const specs = graph.stateNotes ?? []
   if (specs.length === 0) return []
@@ -1964,31 +1853,46 @@ function placeStateNotes(
     for (const g of gs) { flatGroups.push(g); flatten(g.children) }
   }
   flatten(groups)
+  // Seats are searched beside the states; across the flow, on the layout
+  // turned x for y, and each seat is turned back as it lands.
+  const across = notesAcrossFlow(graph)
+  const turn = (box: Rectangle): Rectangle => across ? rectangleFromSize(box.y, box.x, box.height, box.width) : box
+  const boxOf = (b: { x: number; y: number; width: number; height: number }): Rectangle => turn(rectangleFromSize(b.x, b.y, b.width, b.height))
 
   // Fixed-order obstacle set: nodes, groups, edge segments (inflated), edge
   // label pills. Placed notes are appended as they land.
   const obstacles: Array<{ box: Rectangle; owner?: string; route?: true }> = []
-  for (const n of nodes) obstacles.push({ box: rectangleFromSize(n.x, n.y, n.width, n.height), owner: n.id })
-  for (const g of flatGroups) obstacles.push({ box: rectangleFromSize(g.x, g.y, g.width, g.height), owner: g.id })
+  for (const n of nodes) obstacles.push({ box: boxOf(n), owner: n.id })
+  for (const g of flatGroups) obstacles.push({ box: boxOf(g), owner: g.id })
   for (const e of edges) {
     if (e.style === 'invisible') continue
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      obstacles.push({ box: rectangleFromSize(
+      obstacles.push({ box: turn(rectangleFromSize(
         Math.min(a.x, b.x) - 2, Math.min(a.y, b.y) - 2,
         Math.abs(a.x - b.x) + 4, Math.abs(a.y - b.y) + 4,
-      ), route: true })
+      )), route: true })
     }
     const pill = e.label ? labelRectangle(e, style) : null
-    if (pill) obstacles.push({ box: pill })
+    if (pill) obstacles.push({ box: turn(pill) })
   }
 
   const obstacleBoxes = obstacles.map(o => o.box), obstaclesNear = bandIndex(obstacleBoxes), ownedObstacles = obstacles.slice(0, nodes.length + flatGroups.length)
   // Both landing orders measure each note's text once.
   const textBlocks = new Map<(typeof specs)[number], ReturnType<typeof graphTextBlock>>()
+  // Across the flow the notes on one side of one state start from their
+  // places in its row (stateNoteStacks), in authored order: each note's
+  // offset from the middle of the state's face.
+  const rowStart = new Map<(typeof specs)[number], number>()
+  if (across) {
+    const stacks = stateNoteStacks(graph, style), along = new Map<string, number>()
+    for (const spec of specs) {
+      const key = noteSideKey(spec), before = along.get(key) ?? 0
+      rowStart.set(spec, before - stacks.get(key)!.along / 2)
+      along.set(key, before + stateNoteSize(spec, style).width + NOTE_CLEARANCE * 2)
+    }
+  }
 
-  const intersects = (a: Rectangle, b: Rectangle): boolean =>
-    a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
   const encloses = (outer: Rectangle, inner: Rectangle): boolean =>
     outer.x <= inner.x && outer.y <= inner.y && outer.right >= inner.right && outer.bottom >= inner.bottom
 
@@ -2001,70 +1905,40 @@ function placeStateNotes(
   // on one (a later note's own connector already keeps off their boxes).
   const leaders: Rectangle[] = []
   const placedBoxes: Rectangle[] = []
-  const roomSlots = new Map<string, number>()
   let unseated = 0, excess = 0, orphans = 0
   for (const spec of order) {
     // Anchor box: a leaf node, or the group box for a composite target.
     const node = nodes.find(n => n.id === spec.target)
     const group = node ? undefined : flatGroups.find(g => g.id === spec.target)
-    const anchor = node ?? group
-    if (!anchor) continue
-    const anchorBox = rectangleFromSize(anchor.x, anchor.y, anchor.width, anchor.height)
+    if (!node && !group) continue
+    const anchor = boxOf(node ?? group!), anchorBox = anchor
 
     let metrics = textBlocks.get(spec)
     if (!metrics) textBlocks.set(spec, metrics = graphTextBlock(resolveLabelContent(spec.text, spec.textContent), style, 'note'))
-    const w = metrics.width + NOTE_PADDING_X * 2
-    const h = metrics.height + NOTE_PADDING_Y * 2
+    const noteWidth = metrics.width + NOTE_PADDING_X * 2, noteHeight = metrics.height + NOTE_PADDING_Y * 2
+    const w = across ? noteHeight : noteWidth, h = across ? noteWidth : noteHeight
     const x0 = spec.side === 'left' ? anchor.x - noteGap - w : anchor.x + anchor.width + noteGap
-    const centredY = anchor.y + (anchor.height - h) / 2
-    // A note with reserved room (withStateNoteRooms) may sit in it, or
-    // nearer its state, never past it.
-    const roomId = STATE_NOTE_ROOMS.get(graph)?.get(spec.id), room = roomId === undefined ? undefined : rooms.find(n => n.id === roomId)
-    const beyondRoom = (x: number): boolean => room !== undefined && (spec.side === 'right' ? x > room.x : x < room.x)
-    // In a left-to-right (or right-to-left) diagram a nested state's note
-    // sits inside the frames enclosing the state, clear of their title band,
-    // where its room (withStateNoteRooms) is; outside them only when no seat
-    // inside is clear.
-    const enclosing = graph.direction === 'LR' || graph.direction === 'RL'
-      ? flatGroups.filter(g => g.id !== spec.target && encloses(rectangleFromSize(g.x, g.y, g.width, g.height), anchorBox))
+    const centredY = across ? anchor.y + anchor.height / 2 + rowStart.get(spec)! : anchor.y + (anchor.height - h) / 2
+    // Across the flow a nested state's note sits inside the frames
+    // enclosing the state, clear of their title band, with the state's own
+    // room; outside them only when no seat inside is clear.
+    const enclosing = across
+      ? flatGroups.filter(g => g.id !== spec.target && encloses(boxOf(g), anchorBox))
       : []
     const home = enclosing.reduce<PositionedGroup | undefined>((inner, g) => inner === undefined || g.width * g.height < inner.width * inner.height ? g : inner, undefined)
-    const content = home === undefined ? undefined : rectangleFromEdges(home.x, home.y + (home.headerHeight ?? 0), home.x + home.width, home.y + home.height)
+    const content = home === undefined ? undefined : turn(rectangleFromEdges(home.x, home.y + (home.headerHeight ?? 0), home.x + home.width, home.y + home.height))
     const framed = new Set(enclosing.map(g => g.id))
     // The obstacles a connector may leave through: the target and the frames
     // enclosing it (only states and frames have owners).
     const exits = new Set(ownedObstacles.filter(o => o.owner !== undefined && (o.owner === spec.target || encloses(o.box, anchorBox))).map(o => o.box))
-    // The notes sharing a room take its slots top to bottom, in order; while
-    // this note's own slot is clear (its box and its connector), the slots of
-    // the notes still to come stay free. A note that cannot take its slot
-    // reserves none for the others.
-    const slotY = room === undefined ? 0 : room.y + (roomSlots.get(room.id) ?? 0)
-    const ownSlot = room === undefined ? undefined : rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-    const slotClear = ownSlot !== undefined && (() => {
-      // Every obstacle but the room and the frames around the state, the
-      // earlier notes, and (for the slot itself) their connectors.
-      const blocksSlot = (index: number): boolean => {
-        const owner = obstacles[index]!.owner
-        return owner !== roomId && !(owner !== undefined && framed.has(owner))
-      }
-      const slotConnector = stateNoteConnector({ x: room!.x, y: slotY, width: w, height: h, side: spec.side }, anchor)
-      return !someBoxMeeting(obstaclesNear(ownSlot.y, ownSlot.bottom, true), ownSlot, (_, index) => blocksSlot(index))
-        && ![...placedBoxes, ...leaders].some(box => intersects(ownSlot, box)) && slotConnector.slice(1).every((b, i) => {
-          const a = slotConnector[i]!, run = rectangleFromEdges(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)
-          return !someBoxMeeting(obstaclesNear(run.y, run.bottom, true), run, (box, index) => blocksSlot(index) && !exits.has(box)) && !placedBoxes.some(box => intersects(run, box))
-        })
-    })()
-    const laterSlots = room === undefined || !slotClear ? [] : [rectangleFromEdges(room.x, slotY + h + NOTE_CLEARANCE * 2, room.x + room.width, room.y + room.height)].filter(box => box.bottom > box.y)
-    if (room) roomSlots.set(room.id, slotY - room.y + h + NOTE_CLEARANCE * 2)
     const search = (inFrame: boolean): { best?: { x: number; y: number; cost: number }; fallback?: FallbackSeat; pushed: (y: number) => number } => {
     const outside = (x: number, y: number): boolean => inFrame && content !== undefined
       && !(x - NOTE_CLEARANCE >= content.x && y - NOTE_CLEARANCE >= content.y && x + w + NOTE_CLEARANCE <= content.right && y + h + NOTE_CLEARANCE <= content.bottom)
     const blocks = (index: number): boolean => {
       const owner = obstacles[index]!.owner
-      return (owner === undefined || owner !== roomId) && !(inFrame && owner !== undefined && framed.has(owner))
+      return !(inFrame && owner !== undefined && framed.has(owner))
     }
-    const extra = [...placedBoxes, ...laterSlots, ...leaders]
-    const taken = (box: Rectangle): boolean => someBoxMeeting(obstaclesNear(box.y, box.bottom, true), box, (_, index) => blocks(index)) || extra.some(o => intersects(box, o))
+    const extra = [...placedBoxes, ...leaders]
     // The per-note boxes (extra) are few: each read takes all of them and
     // skips those away from the height tested.
     const extraNear = bandIndex(extra)
@@ -2073,7 +1947,7 @@ function placeStateNotes(
     // but the earlier notes' connectors. Whether `visit` answers true for a
     // box it may not cross that meets `run`:
     const connects = (index: number): boolean => blocks(index) && !exits.has(obstacleBoxes[index]!)
-    const connectorExtraNear = bandIndex([...placedBoxes, ...laterSlots]), connectorExtra = connectorExtraNear(-Infinity, Infinity, true)
+    const connectorExtraNear = bandIndex(placedBoxes), connectorExtra = connectorExtraNear(-Infinity, Infinity, true)
     const someConnectorBlocker = (run: Rectangle, visit: (box: Rectangle) => boolean): boolean =>
       someBoxMeeting(obstaclesNear(run.y, run.bottom, true), run, (box, index) => connects(index) && visit(box))
       || someBoxMeeting(connectorExtra, run, visit)
@@ -2174,28 +2048,18 @@ function placeStateNotes(
     // pushed outward, and draws no connector (drawnStateNoteConnector).
     const reach = anchor.height + h + noteGap * 2
     let best: { x: number; y: number; cost: number } | undefined
-    // In a left-to-right (or right-to-left) diagram the seats just above and
-    // just below the state, the first reached from its top or bottom face,
-    // are tried too: between a transition along the state's side and a box
-    // below it they can be the only clear height, narrower than a step.
-    const level = graph.direction === 'LR' || graph.direction === 'RL' ? [anchor.y - h - centredY, anchor.y + anchor.height - centredY] : []
     // A seat costs at least its height offset, so once that alone reaches
     // the best seat's cost no farther height can win.
     for (let step = 0; step * NOTE_SEAT_STEP <= reach && !(best && step > 0 && step * NOTE_SEAT_STEP >= best.cost); step++) {
-      for (const dy of step === 0 ? [0, ...level] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) {
+      for (const dy of step === 0 ? [0] : [-step * NOTE_SEAT_STEP, step * NOTE_SEAT_STEP]) {
         if (best && Math.abs(dy) >= best.cost) continue
         const y = centredY + dy
         const within = best?.cost ?? Infinity, blocked = connectorBlockedFrom(y)
-        const x = pushed(y, x => Math.abs(x - x0) + Math.abs(dy) >= within || beyondRoom(x) || blocked(x))
+        const x = pushed(y, x => Math.abs(x - x0) + Math.abs(dy) >= within || blocked(x))
         const cost = Math.abs(x - x0) + Math.abs(dy)
-        if (best && cost >= best.cost || beyondRoom(x) || outside(x, y)) continue
+        if (best && cost >= best.cost || outside(x, y)) continue
         if (connectorClear(x, y)) best = { x, y, cost }
       }
-    }
-    if (room) {
-      const cost = Math.abs(room.x - x0) + Math.abs(slotY - centredY)
-      const slot = rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-      if ((!best || cost < best.cost) && !outside(room.x, slotY) && !taken(slot) && connectorClear(room.x, slotY)) best = { x: room.x, y: slotY, cost }
     }
     // No seat near the state is clear: the note still needs a connector to
     // its own state, so every height beside the layout (and the room) is
@@ -2217,7 +2081,7 @@ function placeStateNotes(
         return crossed
       }
       const reachOther = noteGap + UNSEATED_NOTE_SLACK
-      const others = nodes.filter(other => other.id !== spec.target && !encloses(anchorBox, rectangleFromSize(other.x, other.y, other.width, other.height)))
+      const others = nodes.filter(other => other.id !== spec.target).map(boxOf).filter(other => !encloses(anchorBox, other))
       const besideOther = (x: number, y: number): number => others.some(other => {
         const facing = spec.side === 'right' ? x - (other.x + other.width) : other.x - (x + w)
         return facing >= 0 && facing <= reachOther && y < other.y + other.height && other.y < y + h
@@ -2237,10 +2101,6 @@ function placeStateNotes(
           consider(pushed(centredY + dy, blocked), centredY + dy)
         }
       }
-      if (room) {
-        const slot = rectangleFromSize(room.x - NOTE_CLEARANCE, slotY - NOTE_CLEARANCE, w + NOTE_CLEARANCE * 2, h + NOTE_CLEARANCE * 2)
-        if (!taken(slot)) consider(room.x, slotY)
-      }
     }
     return { best, fallback, pushed }
     }
@@ -2249,18 +2109,15 @@ function placeStateNotes(
     // The frame's own fallback wins unless the seat outside crosses fewer
     // transitions or reads as no other state's.
     const fallback = !inside?.fallback || outerFallback && fewerFallbackCost([outerFallback.cost[0], outerFallback.cost[1], Infinity], [inside.fallback.cost[0], inside.fallback.cost[1], 0]) ? outerFallback : inside.fallback
-    // With no seat at all, the note keeps its room's slot while no earlier
-    // note or connector covers it, else the adjacent height pushed outward
+    // With no seat at all, the note keeps the adjacent height pushed outward
     // (clear of earlier notes and connectors too).
-    const slotBox = rectangleFromSize(room?.x ?? 0, slotY, w, h)
-    const roomFree = room !== undefined && ![...placedBoxes, ...leaders].some(box => intersects(slotBox, box))
-    const seat = best ?? fallback ?? (roomFree ? { x: room.x, y: slotY } : { x: pushed(centredY), y: centredY })
+    const seat = best ?? fallback ?? { x: pushed(centredY), y: centredY }
     if (!best) unseated++
     if (!best && !fallback) orphans++
     else excess += Math.max(0, Math.hypot(Math.max(0, seat.x - anchorBox.right, anchorBox.x - seat.x - w), Math.max(0, seat.y - anchorBox.bottom, anchorBox.y - seat.y - h)) - noteGap - UNSEATED_NOTE_SLACK)
 
     placedBoxes.push(rectangleFromSize(seat.x, seat.y, w, h))
-    placed.push({ id: spec.id, target: spec.target, side: spec.side, text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: seat.x, y: seat.y, width: w, height: h })
+    placed.push({ id: spec.id, target: spec.target, side: spec.side, ...(across ? { across: true as const } : {}), text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock: metrics, x: across ? seat.y : seat.x, y: across ? seat.x : seat.y, width: noteWidth, height: noteHeight })
     const leader = stateNoteConnector({ x: seat.x, y: seat.y, width: w, height: h, side: spec.side }, anchor)
     for (let i = 1; i < leader.length; i++) {
       const a = leader[i - 1]!, b = leader[i]!
@@ -2269,18 +2126,18 @@ function placeStateNotes(
   }
   return { placed, unseated, excess, orphans }
   }
-  // In a left-to-right (or right-to-left) diagram two notes can want one
-  // gap, and the first to land can take the seat the other needed while a
-  // seat further round its own state was also near (a note left of D and a
-  // note right of C between C and D). When a note lands unseated or that
-  // far, the notes also land in the opposite order, and the
-  // order leaving fewer unseated notes, then less excess distance, is kept;
-  // the notes keep their authored order. In any direction, a note left with
+  // Across the flow two notes can want one gap, and the first to land can
+  // take the seat the other needed while a seat further round its own state
+  // was also near (a note right of C and a note left of D, its neighbour in
+  // the layer below). When a note lands unseated or farther than the note
+  // gap plus UNSEATED_NOTE_SLACK, the notes also land in the opposite order,
+  // and the order leaving fewer unseated notes, then less excess distance,
+  // is kept; the notes keep their authored order. In any direction, a note left with
   // no seat its connector can reach (an earlier note in the way) has the
   // notes land in the opposite order too, and fewer such notes come first.
   const authored = placeInOrder(specs), { unseated, excess, orphans } = authored
   let placed = authored.placed
-  if (specs.length > 1 && (orphans > 0 || (graph.direction === 'LR' || graph.direction === 'RL') && (unseated > 0 || excess > 0))) {
+  if (specs.length > 1 && (orphans > 0 || across && (unseated > 0 || excess > 0))) {
     const reversed = placeInOrder(specs.toReversed())
     if (reversed.orphans !== orphans ? reversed.orphans < orphans : reversed.unseated < unseated || reversed.unseated === unseated && reversed.excess < excess - 0.5) placed = specs.map(spec => reversed.placed.find(note => note.id === spec.id)!)
   }
@@ -2374,16 +2231,6 @@ function finishGraphGeometry(
   }
   retainGraphText(ctx, style)
   runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: measureLayoutPass })
-  const rooms = removeStateNoteRooms(graph, nodes, edges)
-  if (rooms) {
-    // With the rooms gone, a route that bent around one straightens where it
-    // can (the certification proves the same), and the notes take seats in
-    // the space the rooms held, clear of the final routes.
-    const positioned = { nodes, edges, groups }
-    closeRouteContracts(positioned, graph, style)
-    seatClippedGraphCaptions(positioned, graph, style)
-    ctx.notes = placeStateNotes(nodes, edges, groups, graph, style, layoutPadding, stateNoteMargin, rooms)
-  }
 
   // Calculate final bounds including all edge points
   // ELK should include edges in its dimensions, but we verify and expand if needed
@@ -2628,66 +2475,11 @@ function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
 ): PositionedGraph {
-  // A note left without a seat beside its own state gets room reserved for
-  // it and the layout is placed again; room given to one note can unseat
-  // another, which then gets room too (at most two re-placements per room
-  // kind). Each room kind (STATE_NOTE_ROOM_KINDS) is tried in turn until a
-  // placement seats every note. The placement with the fewest unseated notes
-  // (fewerUnseated) is kept, the earliest on a tie. A route that bent around
-  // a room keeps its bend once the room is gone and the certification knows
-  // no notes, so a roomed placement is kept only if it certifies, or if the
-  // placement it would replace does not either.
-  //
-  // Every re-placement lays the whole graph out again, so together they may
-  // place at most STATE_NOTE_ROOM_WORK states, transitions and notes, and
-  // always at least one re-placement. A graph that cannot afford all six
-  // tries the rooms between the state and its neighbours first
-  // (STATE_NOTE_ROOM_KINDS_FIRST).
-  let best = layoutCandidateWith(graph, options)
-  const first = unseatedStateNotes(best, graph, options)
-  if (first.size === 0) return best
-  let least = first, bestCertifies: boolean | undefined
-  const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
-  const certifies = (positioned: PositionedGraph): boolean => certifyCandidate(graph, style, { strategy: 'default', produce: () => positioned }).certified !== undefined
-  const size = graph.nodes.size + graph.edges.length + (graph.stateNotes?.length ?? 0)
-  const affordable = Math.max(1, Math.floor(STATE_NOTE_ROOM_WORK / size))
-  const kinds = affordable >= STATE_NOTE_ROOM_KINDS.length * 2 ? STATE_NOTE_ROOM_KINDS : STATE_NOTE_ROOM_KINDS_FIRST
-  const trials: Array<{ kind: StateNoteRoomKind; rooms: ReadonlySet<string>; grows: boolean }> = kinds.map(kind => ({ kind, rooms: first, grows: true }))
-  for (let placed = 0; placed < affordable && least.size > 0 && trials.length > 0; placed++) {
-    const { kind, rooms, grows } = trials.shift()!
-    const roomed = layoutCandidateWith(graph, options, { notes: rooms, kind })
-    const unseated = unseatedStateNotes(roomed, graph, options)
-    if (fewerUnseated(unseated, least) && (certifies(roomed) || !(bestCertifies ??= certifies(best)))) { best = roomed; least = unseated; bestCertifies = undefined }
-    // Room for the notes this placement unseated, kept with the rest.
-    const grown = new Set([...rooms, ...unseated])
-    if (grows && grown.size > rooms.size) trials.unshift({ kind, rooms: grown, grows: false })
-  }
-  return best
-}
-
-/** States, transitions and notes the note-room re-placements of one layout
- * (layoutCandidate) may place together: a graph of up to a hundred of them
- * affords all six. */
-const STATE_NOTE_ROOM_WORK = 600
-/** The room kinds in the order a graph tries them when it cannot afford all
- * six re-placements. In 24 generated left-to-right diagrams of 60 to 120
- * states with 10 to 40 notes, the room between a state and its neighbours
- * gave the kept placement in 20 of the 23 that needed room, and its two
- * placements alone left 24 notes unseated in all, against 23 after six. */
-const STATE_NOTE_ROOM_KINDS_FIRST: readonly StateNoteRoomKind[] = ['between', 'trailing', 'level']
-
-function layoutCandidateWith(
-  graph: MermaidGraph,
-  options: LayoutEngineOptions,
-  noteRooms?: { notes: ReadonlySet<string>; kind: StateNoteRoomKind },
-): PositionedGraph {
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const roomed = noteRooms ? withStateNoteRooms(graph, style, noteRooms.notes, noteRooms.kind) : undefined
-  const layoutGraph = roomed?.graph ?? graph, layoutOpts = roomed ? { ...opts, nodeSizes: new Map([...opts.nodeSizes ?? [], ...roomed.sizes]) } : opts
-  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(layoutGraph, layoutOpts, style), layoutGraph, style, noteMargin)
+  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(graph, opts, style), graph, style, noteMargin)
   const elkGraph = toElk()
   const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
@@ -2754,7 +2546,7 @@ function layoutCandidateWith(
   }
   if (!result) throw lastError
   const elkResult = result
-  return elkToPositioned(elkResult, layoutGraph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
+  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {

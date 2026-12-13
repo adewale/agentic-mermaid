@@ -7,18 +7,31 @@ import type { Point, PositionedGraph, PositionedGroup, PositionedStateNote } fro
 const NOTE_CONNECTOR_CORNER_INSET = 12
 const NOTE_CONNECTOR_NOTE_INSET = 4
 
+type Box = { x: number; y: number; width: number; height: number }
+const turned = <T extends Box>(box: T): T => ({ ...box, x: box.y, y: box.x, width: box.height, height: box.width })
+
 /**
- * The dashed connector from a state (or composite) to its note, entering the
- * note's facing side. Straight when the state's declared side and the note
- * share a horizontal band clear of both boxes' corners. A note wholly above
- * or below the state is reached from the top or bottom face, near the corner
- * on the note's side, with one bend: edges attached to the declared side
+ * The dashed connector from a state (or composite) to its note. A note
+ * seated across the flow (`across`: below or above its state) is joined by
+ * the same rule turned x for y, from the state's bottom or top face.
+ */
+export function stateNoteConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side' | 'across'>, anchor: Box): Point[] {
+  if (!note.across) return besideConnector(note, anchor)
+  return besideConnector(turned({ x: note.x, y: note.y, width: note.width, height: note.height, side: note.side }), turned(anchor)).map(point => ({ x: point.y, y: point.x }))
+}
+
+/**
+ * The dashed connector from a state (or composite) to a note beside it,
+ * entering the note's facing side. Straight when the state's declared side
+ * and the note share a horizontal band clear of both boxes' corners. A note
+ * wholly above or below the state is reached from the top or bottom face,
+ * near the corner on the note's side, with one bend: edges attached to the declared side
  * (self-loops, a left-to-right row) stay uncrossed. Otherwise it leaves the
  * declared side near that corner, runs to the middle of the gap and turns
  * along it to the note's middle. Layout checks it against obstacles and the
  * renderer draws it, from this one rule.
  */
-export function stateNoteConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side'>, anchor: { x: number; y: number; width: number; height: number }): Point[] {
+function besideConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side'>, anchor: Box): Point[] {
   const right = note.side === 'right'
   const fromX = right ? anchor.x + anchor.width : anchor.x
   const toX = right ? note.x : note.x + note.width

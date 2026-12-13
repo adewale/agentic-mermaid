@@ -240,6 +240,9 @@ export interface PositionedStateNote {
   id: string
   target: string
   side: 'left' | 'right'
+  /** Seated across the flow of a left-to-right or right-to-left diagram:
+   * below its state (`right of`) or above it (`left of`). */
+  across?: true
   text: string
   textContent?: LabelContent
   x: number

@@ -423,6 +423,18 @@ identities. The typed body, edits, writer, SVG and terminal output retain the
 annotation; it participates in layout as a scoped object without an invented
 attachment to a state. Serialization uses the accepted quoted-note syntax.
 
+### State notes sit across a left-to-right flow
+
+In a left-to-right or right-to-left State diagram, `note right of X` is
+drawn below X and `note left of X` above it, centred on X, with a short
+straight connector; several notes on one side of X sit in a row. A state's
+left and right faces there face the transitions between layers, so the
+layout reserves the note's room in X's own layer, where the transitions
+route around it (Pele does the same). Mermaid draws such notes beside the
+state, wherever its layout puts them. The side stays in the typed body and
+the written source, the SVG keeps it as `data-side`, and top-to-bottom and
+bottom-to-top diagrams draw notes on their declared side.
+
 ### Mutation surface is intentionally narrower than Mermaid syntax
 
 Structured mutation is exposed for every built-in renderable family, but only when that body's parser/IR/serializer/verifier can preserve the modeled semantics. The family roster, edit policies, and mutation operations are generated from `FamilyDescriptor`: read `am capabilities --json` rather than a copied list here. Two family-specific notes:

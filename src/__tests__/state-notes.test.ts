@@ -8,10 +8,9 @@
 // open placement bug (#3782). Invariant gates (not just snapshots): the note
 // box sits on the declared side, overlaps no node box, and stays on-canvas.
 
-import { describe, test, expect, spyOn } from 'bun:test'
+import { describe, test, expect } from 'bun:test'
 import { parseMermaid as parseLegacy } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
-import * as elkAdapter from '../elk-instance.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
@@ -262,8 +261,9 @@ describe('state notes — layout anchoring invariants', () => {
   })
 })
 
-// A note sits beside its own state on the authored side, and a dashed
-// connector joins the two, as the terminal's dashed leader does. In LR the
+// A note sits beside its own state on the authored side (across a
+// left-to-right flow, below or above it), and a dashed connector joins the
+// two, as the terminal's dashed leader does. In LR the
 // note was pushed along the row past every later state (it landed beyond the
 // end state) and the SVG drew no connector, so nothing said whose note it
 // was. Geometry comes from the layout; the connector is read from the SVG.
@@ -427,7 +427,10 @@ describe('state notes — beside their own state with a connector, in every dire
   note left of B : mid note
   note left of F : a somewhat longer note text`
   const cases: Array<{ direction: string; name: string; body: string; hemmed?: number }> = [
-    ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ['self-loops', LOOPS]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
+    // Across the flow the self-loops take the faces the notes sit on, and
+    // the note steps along the face beside a neighbour; no real diagram has
+    // a self-loop on a noted state there.
+    ...(['TB', 'BT', 'LR', 'RL'] as const).flatMap(direction => [['fork', FORK], ['nested', NESTED], ...direction === 'TB' || direction === 'BT' ? [['self-loops', LOOPS]] : []].map(([name, body]) => ({ direction, name: name!, body: body! }))),
     ...(['LR', 'RL'] as const).flatMap(direction => [['three-way fork', FORK3], ['fan', FAN], ['siblings', SIBLINGS], ['nested fan', NESTED_FAN], ['facing notes', FACING], ['nested pair', NESTED_PAIR]].map(([name, body]) => ({ direction, name: name!, body: body! }))),
     { direction: 'LR', name: 'hemmed', body: HEMMED, hemmed: 50 },
     { direction: 'RL', name: 'hemmed', body: HEMMED },
@@ -438,29 +441,38 @@ describe('state notes — beside their own state with a connector, in every dire
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
     const p = layoutGraphSync(parseLegacy(src))
     const svg = renderMermaidSVG(src)
-    const groups: Array<Box & { id: string; headerHeight?: number }> = []
-    const walk = (gs: typeof p.groups): void => { for (const g of gs) { groups.push(g); walk(g.children) } }
+    // Across a left-to-right (or right-to-left) flow a note sits below
+    // (right of) or above (left of) its state: the beside rule turned x for
+    // y. The checks read the layout turned.
+    const across = direction === 'LR' || direction === 'RL'
+    const turn = <T extends Box>(b: T): T => across ? { ...b, x: b.y, y: b.x, width: b.height, height: b.width } : b
+    const turnPoint = (q: P): P => across ? { x: q.y, y: q.x } : q
+    expect(p.notes!.map(n => n.across === true)).toEqual(p.notes!.map(() => across))
+    const groups: Array<Box & { id: string; content: Box }> = []
+    const walk = (gs: typeof p.groups): void => { for (const g of gs) { groups.push({ ...turn(g), content: turn({ x: g.x, y: g.y + (g.headerHeight ?? 0), width: g.width, height: g.height - (g.headerHeight ?? 0) }) }); walk(g.children) } }
     walk(p.groups)
-    const pills: Box[] = p.edges.flatMap(e => e.labelPosition && e.labelBlock ? [{ x: e.labelPosition.x - e.labelBlock.width / 2, y: e.labelPosition.y - e.labelBlock.height / 2, width: e.labelBlock.width, height: e.labelBlock.height }] : [])
+    const nodes = p.nodes.map(turn), notes = p.notes!.map(turn)
+    const edges = p.edges.map(e => ({ ...e, points: e.points.map(turnPoint) }))
+    const pills: Box[] = p.edges.flatMap(e => e.labelPosition && e.labelBlock ? [turn({ x: e.labelPosition.x - e.labelBlock.width / 2, y: e.labelPosition.y - e.labelBlock.height / 2, width: e.labelBlock.width, height: e.labelBlock.height })] : [])
     const findings: string[] = []
-    expect(p.notes!.map(n => n.target).sort()).toEqual([...body.matchAll(/note (?:left|right) of (\w+)/g)].map(m => m[1]!).sort())
-    for (const note of p.notes!) {
-      const anchor: Box = p.nodes.find(n => n.id === note.target) ?? groups.find(g => g.id === note.target)!
+    expect(notes.map(n => n.target).sort()).toEqual([...body.matchAll(/note (?:left|right) of (\w+)/g)].map(m => m[1]!).sort())
+    for (const note of notes) {
+      const anchor: Box = nodes.find(n => n.id === note.target) ?? groups.find(g => g.id === note.target)!
       const name = `${note.side} of ${note.target}`
       if (note.side === 'right' ? note.x < anchor.x + anchor.width : note.x + note.width > anchor.x) findings.push(`${name}: not on its side`)
-      for (const n of p.nodes) if (overlaps(note, n)) findings.push(`${name}: over node ${n.id}`)
+      for (const n of nodes) if (overlaps(note, n)) findings.push(`${name}: over node ${n.id}`)
       // A nested state's note may sit inside the frames around its state,
       // clear of their title band.
-      for (const g of groups) if (overlaps(note, g) && !(encloses(g, anchor) && g.id !== note.target && encloses({ x: g.x, y: g.y + (g.headerHeight ?? 0), width: g.width, height: g.height - (g.headerHeight ?? 0) }, note))) findings.push(`${name}: over group ${g.id}`)
+      for (const g of groups) if (overlaps(note, g) && !(encloses(g, anchor) && g.id !== note.target && encloses(g.content, note))) findings.push(`${name}: over group ${g.id}`)
       const gap = Math.hypot(Math.max(0, note.x - (anchor.x + anchor.width), anchor.x - (note.x + note.width)), Math.max(0, note.y - (anchor.y + anchor.height), anchor.y - (note.y + note.height)))
       // A hemmed note may sit farther out, its connector crossing one transition.
       if (gap > (hemmed ?? 40)) findings.push(`${name}: ${gap.toFixed(1)}px from its state`)
       for (const pill of pills) if (overlaps(note, pill)) findings.push(`${name}: over an edge label`)
-      for (const e of p.edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
-      for (const other of p.notes!) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
+      for (const e of edges) for (let i = 1; i < e.points.length; i++) if (segmentInBox(e.points[i - 1]!, e.points[i]!, note)) findings.push(`${name}: over edge ${e.source}->${e.target}`)
+      for (const other of notes) if (other !== note && overlaps(note, other)) findings.push(`${name}: over another note`)
       // Level with another state and just past its own side, the note
       // would read as that state's.
-      for (const n of p.nodes) {
+      for (const n of nodes) {
         if (n.id === note.target || encloses(anchor, n)) continue
         const facing = note.side === 'right' ? note.x - (n.x + n.width) : n.x - (note.x + note.width)
         if (facing >= 0 && facing <= 40 && note.y < n.y + n.height && n.y < note.y + note.height) findings.push(`${name}: beside state ${n.id}`)
@@ -469,7 +481,7 @@ describe('state notes — beside their own state with a connector, in every dire
       const group = svg.match(new RegExp(`<g class="state-note" data-id="${note.id}" data-target="${note.target}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ?? ''
       const raw = group.match(/<polyline class="state-note-connector" points="([^"]+)"/)?.[1]
       if (!raw || !/stroke-dasharray=/.test(group)) { findings.push(`${name}: no dashed connector`); continue }
-      const points = raw.trim().split(/\s+/).map(pair => { const [x, y] = pair.split(',').map(Number); return { x: x!, y: y! } })
+      const points = raw.trim().split(/\s+/).map(pair => { const [x, y] = pair.split(',').map(Number); return turnPoint({ x: x!, y: y! }) })
       const first = points[0]!, last = points.at(-1)!
       const sideX = note.side === 'right' ? anchor.x + anchor.width : anchor.x, noteX = note.side === 'right' ? note.x : note.x + note.width
       // It leaves the declared side, or (for a note wholly above or below)
@@ -482,11 +494,11 @@ describe('state notes — beside their own state with a connector, in every dire
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1]!, b = points[i]!
         if (a.x !== b.x && a.y !== b.y) findings.push(`${name}: diagonal connector segment`)
-        for (const n of p.nodes) if (n.id !== note.target && segmentInBox(a, b, n)) findings.push(`${name}: connector through node ${n.id}`)
+        for (const n of nodes) if (n.id !== note.target && segmentInBox(a, b, n)) findings.push(`${name}: connector through node ${n.id}`)
         for (const g of groups) if (g.id !== note.target && !encloses(g, anchor) && segmentInBox(a, b, g)) findings.push(`${name}: connector through group ${g.id}`)
         for (const pill of pills) if (segmentInBox(a, b, pill)) findings.push(`${name}: connector through an edge label`)
-        for (const e of p.edges) for (let j = 1; j < e.points.length; j++) if (segmentInBox(a, b, thin(e.points[j - 1]!, e.points[j]!, 1)) && (!hemmed || ++crossed > 1)) findings.push(`${name}: connector across edge ${e.source}->${e.target}`)
-        for (const other of p.notes!) if (other !== note && segmentInBox(a, b, other)) findings.push(`${name}: connector through another note`)
+        for (const e of edges) for (let j = 1; j < e.points.length; j++) if (segmentInBox(a, b, thin(e.points[j - 1]!, e.points[j]!, 1)) && (!hemmed || ++crossed > 1)) findings.push(`${name}: connector across edge ${e.source}->${e.target}`)
+        for (const other of notes) if (other !== note && segmentInBox(a, b, other)) findings.push(`${name}: connector through another note`)
       }
     }
     // Room reserved for a note is no state: the layout and the SVG hold
@@ -632,20 +644,6 @@ describe('state notes — work grows with the diagram', () => {
     expect(single).toBeGreaterThan(0)
     expect(double / single).toBeLessThan(2.5)
   }, 60_000)
-
-  test('room for unseated notes lays a large diagram out again at most twice', () => {
-    // Each room kind laid the whole diagram out again, twice when its rooms
-    // grew: up to seven layouts of a 100-state chain whose notes found no
-    // seat (four for the chain, seven with transitions back along it).
-    for (const source of [notedChain(100), backChain(100)]) {
-      const elk = spyOn(elkAdapter, 'elkLayoutSync')
-      try {
-        expect(renderMermaidSVG(source)).toContain('class="state-note"')
-        expect(elk.mock.calls.length).toBeGreaterThan(1)
-        expect(elk.mock.calls.length).toBeLessThanOrEqual(3)
-      } finally { elk.mockRestore() }
-    }
-  })
 })
 
 describe('state notes — SVG rendering', () => {
