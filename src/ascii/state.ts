@@ -14,7 +14,6 @@ import { allocateTerminalRoute, paintTerminalRoute, TERMINAL_NOTE_CONNECTOR_STYL
 import type { TerminalDocument, TerminalOwner } from './terminal-document.ts'
 import { paintTerminalNote } from './terminal-geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
-import { observeWork } from '../performance-observations.ts'
 
 interface NoteTarget { box: Rectangle; kind: 'node' | 'cluster'; frames: AsciiSubgraph[] }
 
@@ -310,24 +309,6 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
   // turn there takes both axes, one of which that stroke holds.
   const startAxis = below ? 5 : 10
   const occupancy = { extent, has: (key: string) => { const [x, y] = key.split(',').map(Number); return !free({ x: x!, y: y! }) }, hasCell: (x: number, y: number) => !free({ x, y }) }
-  // A search that finds no route floods its start's whole side of the
-  // canvas, and each further start along the face would flood it again.
-  // Steps the search may take are symmetric (canStep), so a start the
-  // connector's last cell cannot reach has no route: a small flood from that
-  // cell, before the first search, settles every start when the cell is
-  // sealed in a small pocket, and the flood from a start whose search failed
-  // seals the starts beside it.
-  // The flood keeps to the search's bounds, which a start past the extent
-  // would widen; such a start is left to its search.
-  const boundX = Math.max(end.x, extent.maxX) + 4, boundY = Math.max(end.y, extent.maxY) + 4, stride = boundX + 1
-  const settles = (start: GridCoord): boolean => end.x >= 0 && end.y >= 0 && start.x >= 0 && start.y >= 0 && start.x <= boundX - 4 && start.y <= boundY - 4
-  let fromEnd: Uint8Array | null | undefined, sealed: Uint8Array | undefined
-  const reaches = (start: GridCoord): boolean => {
-    if (!settles(start)) return true
-    fromEnd ??= floodFrom(end, boundX, boundY, canStep, POCKET_FLOOD_CELLS)
-    return fromEnd ? fromEnd[start.y * stride + start.x] === 1 : !sealed?.[start.y * stride + start.x]
-  }
-  const searched = { pops: 0, limit: Infinity }
   // The face's interior cells, nearest the preferred port first: rows of a
   // side face, or columns of the bottom face from the declared corner inward.
   const along = below
@@ -337,17 +318,7 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
     const port = below ? { ...source, x: at } : { ...source, y: at }, start = below ? { x: at, y: source.y + 1 } : { x: source.x + dx, y: at }
     const endpoint = background.cell(port.x, port.y)
     if (endpoint?.kind !== 'stroke' || !endpoint.glyph.trim() || !endpoint.owners.some(element => element.kind === target.kind && element.id === owner.from)) continue
-    const before = searched.pops
-    const path = clearAlong(start, startAxis) && clearAlong(end, 10) && reaches(start) ? getPath(occupancy, start, end, below ? Down : right ? Right : Left, canStep, searched) : null
-    if (!path && searched.pops > before && settles(start)) {
-      // The failed search popped every cell its start reaches, unless it
-      // stopped at its cap: the flood then does not finish, or meets the end.
-      const pocket = floodFrom(start, boundX, boundY, canStep, searched.pops - before)
-      if (pocket && !pocket[end.y * stride + end.x]) {
-        sealed ??= new Uint8Array(pocket.length)
-        for (let index = 0; index < pocket.length; index++) sealed[index]! |= pocket[index]!
-      }
-    }
+    const path = clearAlong(start, startAxis) && clearAlong(end, 10) ? getPath(occupancy, start, end, below ? Down : right ? Right : Left, canStep) : null
     if (!path || !path.every(free)) continue
     const route = allocateTerminalRoute(owner.id, port, destination, path)
     if (paintTerminalRoute(layer, route, owner, graph.config.useAscii, TERMINAL_NOTE_CONNECTOR_STYLE)) return path
@@ -356,11 +327,6 @@ function attachNote(background: TerminalDocument, layer: TerminalDocument, graph
   layer.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `state-note:${owner.to}`, cell: { column: source.x, row: source.y }, message: `No complete terminal attachment route could be allocated from ${owner.from} to ${owner.to}. The note remains visible without an attached connector.` })
   return []
 }
-
-/** How far the flood from a connector's last cell runs before its first
- * search: a pocket that small settles every start; a larger region is left
- * to the searches. */
-const POCKET_FLOOD_CELLS = 256
 
 /** Whether a cell lies in any of `boxes`: a raster over [0, width) x
  * [0, height), and the boxes themselves past it. */
@@ -374,25 +340,6 @@ function coverage(boxes: readonly Rectangle[], width: number, height: number): (
   return (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height
     ? raster[y * width + x] === 1
     : boxes.some(box => contains(box, x, y))
-}
-
-/** The cells of [0, boundX] x [0, boundY] that `from` reaches by allowed
- * steps, as a raster with row stride boundX + 1, or null when they are more
- * than `limit`. Charged as route search. */
-function floodFrom(from: GridCoord, boundX: number, boundY: number, canStep: (ax: number, ay: number, bx: number, by: number) => boolean, limit: number): Uint8Array | null {
-  const stride = boundX + 1, reached = new Uint8Array(stride * (boundY + 1))
-  const queue = [from.x, from.y]
-  reached[from.y * stride + from.x] = 1
-  for (let head = 0; head < queue.length && queue.length <= 2 * limit; head += 2) {
-    const x = queue[head]!, y = queue[head + 1]!
-    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
-      if (nx < 0 || ny < 0 || nx > boundX || ny > boundY || reached[ny * stride + nx] || !canStep(x, y, nx, ny)) continue
-      reached[ny * stride + nx] = 1
-      queue.push(nx, ny)
-    }
-  }
-  observeWork('terminal-route-search', queue.length / 2)
-  return queue.length <= 2 * limit ? reached : null
 }
 
 function intersects(a: Rectangle, b: Rectangle): boolean {
