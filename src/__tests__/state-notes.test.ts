@@ -21,7 +21,6 @@ import { asState } from '../agent/types.ts'
 import type { StateValidDiagram, StateMutationOp, MutationError } from '../agent/types.ts'
 import { describeMermaid, describeMermaidFacts, renderMermaidASCII } from '../agent/core.ts'
 import { stateStatementEnds } from '../state/parse-core.ts'
-import { withPerformanceObserver, type PerformanceWorkOwner } from '../performance-observations.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 
 const SRC = `stateDiagram-v2
@@ -578,16 +577,10 @@ describe('state notes — notes and connectors keep off each other', () => {
   })
 })
 
-// A terminal connector's first and last cells also stub to the port and to
-// the note. A connector leaving a bottom face right under a transition's
-// port ran its stub up along that transition and turned on it. Every note
-// keeps its connector: a later note was placed across an earlier note's
-// only way to its state, and that connector was left out. Each connector is
-// now routed before the next note is placed; a note keeps a row off other
-// notes and a stepped note a column off other states; and a connector keeps
-// off the cells beside the face of another state with a note still to
-// route, unless they are its own, or a composite's. Reduced from random
-// diagrams.
+// Terminal notes certify where several notes, composites, wide text and
+// transitions on the noted faces meet: each note keeps its seat and its
+// connector, and no connector runs along a transition. Reduced from random
+// diagrams that once lost a connector or ran one along a route.
 describe('state notes — terminal connectors are drawn, crossing routes, never along them', () => {
   const cases: Array<[string, string]> = [
     ['a short note below its state', 'stateDiagram-v2\nRunning4 --> Wait5\nS14 --> B15\nS14 --> Wait5\nnote left of S14 : short'],
@@ -606,44 +599,6 @@ describe('state notes — terminal connectors are drawn, crossing routes, never 
       expect(certification).toMatchObject({ status: 'passed' })
     }
   })
-})
-
-// A left-to-right chain whose first states carry notes wider than a state.
-// Each transition holds its state's right face, so every note sits below
-// and its connector leaves the bottom face; earlier notes and connectors
-// seal some notes' approaches.
-const notedChain = (states: number, direction = 'LR'): string => ['stateDiagram-v2', `direction ${direction}`,
-  ...Array.from({ length: states - 1 }, (_, i) => `S${i} --> S${i + 1}`),
-  ...Array.from({ length: Math.round(states * 0.4) }, (_, i) => `note right of S${i} : A fairly long note text that is wider than a state ${i}`)].join('\n')
-// The chain with a transition back over each run of five states.
-const backChain = (states: number, direction = 'LR'): string =>
-  `${notedChain(states, direction)}\n${Array.from({ length: states / 5 }, (_, i) => `S${i * 5 + 4} --> S${i * 5}`).join('\n')}`
-const work = (owner: PerformanceWorkOwner, run: () => unknown): number => {
-  let units = 0
-  withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === owner) units += event.units }, run)
-  return units
-}
-
-describe('state notes — work grows with the diagram', () => {
-  test('terminal connector search grows linearly with a noted chain', () => {
-    // Each start along a sealed note's bottom face searched the whole canvas
-    // before giving up: about 4.3x the search work per doubling.
-    const single = work('terminal-route-search', () => renderMermaidASCII(notedChain(50), { colorMode: 'none' }))
-    const double = work('terminal-route-search', () => renderMermaidASCII(notedChain(100), { colorMode: 'none' }))
-    expect(single).toBeGreaterThan(0)
-    expect(double / single).toBeLessThan(2.5)
-  })
-
-  test('terminal connector search grows linearly when back transitions ink the note columns', () => {
-    // Top to bottom, the back transitions run down beside the chain through
-    // every right note's columns, so each note dropped below the notes
-    // before it and its connector searched back up the whole chain: about
-    // 4x the search work per doubling.
-    const single = work('terminal-route-search', () => renderMermaidASCII(backChain(100, 'TB'), { colorMode: 'none' }))
-    const double = work('terminal-route-search', () => renderMermaidASCII(backChain(200, 'TB'), { colorMode: 'none' }))
-    expect(single).toBeGreaterThan(0)
-    expect(double / single).toBeLessThan(2.5)
-  }, 60_000)
 })
 
 describe('state notes — SVG rendering', () => {

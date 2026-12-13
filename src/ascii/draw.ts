@@ -30,6 +30,7 @@ import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
 import { graphEdgeEscape, allocatedGraphPort, graphEndpointOf, type GraphEndpoint } from './graph-capacity.ts'
+import { paintSeat } from './seats.ts'
 
 /** Protect admitted headers and cards before routing in terminal cells. The
  * grid router cannot see text measured inside a container's header band. */
@@ -2108,7 +2109,7 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     const owner = {
       id: group.id, kind: containerKind,
       ...(group.parent ? { parent: { id: group.parent.id, kind: containerKind } } : {}),
-      members: [...group.nodes.filter(node => !node.containerAnchor && parentFor.get(node.name) === group.id).map(node => node.name), ...group.children.map(child => child.id)],
+      members: [...group.nodes.filter(node => !node.containerAnchor && !node.seat && parentFor.get(node.name) === group.id).map(node => node.name), ...group.children.map(child => child.id)],
     }
     document.region(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
     if (!group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY) {
@@ -2118,7 +2119,11 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
   }
   document.overlay(drawConcurrencyRegionSeparators(graph, containerKind))
   for (const node of graph.nodes) {
-    if (!node.drawn && node.drawingCoord && node.drawing) {
+    if (node.seat && !node.drawn && node.drawingCoord && node.drawing) {
+      // A seat paints its annotations, as cards are painted: before any edge.
+      paintSeat(document, node, graph)
+      node.drawn = true
+    } else if (!node.drawn && node.drawingCoord && node.drawing) {
       const owner = { id: node.name, kind: 'node' as const, ...(parentFor.has(node.name) ? { parent: { id: parentFor.get(node.name)!, kind: containerKind } } : {}) }
       document.overlay(node.drawing.attribute(owner, { role: 'border' }), node.drawingCoord.x, node.drawingCoord.y)
       // A rectangle may leave authored sides open (`borders`); those sides

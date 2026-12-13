@@ -308,34 +308,60 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
   }
 })
 
-// A state note on the face a transition uses must not take that transition's
-// lane: the note stays on its declared side, its connector attached, and no
-// cell is shared with or turned on by another route.
-test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as const).flatMap(side => [false, true].map(useAscii => [direction, side, useAscii] as const))))('a state note on a transition\'s face keeps off its lane (%s, %s, ASCII=%p)', (direction, side, useAscii) => {
-  for (const body of ['[*] --> S\nS --> T', 'S --> T\nS --> U', 'A --> S\nS --> T\nT --> A', 'S --> S : again\nS --> T']) {
-    const source = `stateDiagram-v2\ndirection ${direction}\n${body}\nnote ${side} of S : a note`
+// A state note has one seat, reserved before any transition is routed: in a
+// top-down flow beside its target on the declared side, rows overlapping; in
+// a left-right one `right of` below and `left of` above it, columns
+// overlapping; several notes on one side share that seat. A composite note
+// sits so against its frame. Each connector is one straight run from the target's
+// face to the note, whatever transitions use that face.
+test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as const).flatMap(side => [false, true].map(useAscii => [direction, side, useAscii] as const))))('a state note sits in its seat with a straight connector (%s, %s, ASCII=%p)', (direction, side, useAscii) => {
+  for (const [body, notes] of [
+    ['[*] --> S\nS --> T', [['S', 'a note']]],
+    ['S --> T\nS --> U', [['S', 'a note']]],
+    ['A --> S\nS --> T\nT --> A', [['S', 'a note']]],
+    ['S --> S : again\nS --> T', [['S', 'a note']]],
+    ['A --> S\nS --> T', [['S', 'first'], ['S', 'second note<br>on two rows']]],
+    ['[*] --> C\nstate C {\n  X --> Y\n}\nC --> T', [['C', 'a note']]],
+    ['D --> E\nC --> E\nA --> B\nD --> A\nD --> C\nE --> C\nB --> D', [['A', 'a note'], ['B', 'b note']]],
+    // A transition back to the first state, whose only open faces lie off the grid.
+    ['A --> B\nB --> C\nC --> D\nD --> A', [['A', 'a note'], ['B', 'b note']]],
+  ] as const) {
+    const source = `stateDiagram-v2\ndirection ${direction}\n${body}\n${notes.map(([target, text]) => `note ${side} of ${target} : ${text}`).join('\n')}`
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
-    expect(result.receipt.layoutCertification?.status, `${source}\n${result.text}`).toBe('passed')
+    const context = `${source}\n${result.text}`
+    expect(result.receipt.layoutCertification?.status, context).toBe('passed')
     const doc = terminalDocumentOf(result)!, regions = doc.regions()
-    const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes('a note'))!
-    const state = regions.find(region => region.kind === 'node' && region.id === 'S')!
-    if (side === 'right') expect(note.canvasColStart, source).toBeGreaterThanOrEqual(state.canvasColEnd)
-    else expect(note.canvasColEnd, source).toBeLessThanOrEqual(state.canvasColStart)
-    expect(regions.find(region => region.kind === 'edge' && region.to === note.id)?.ports, source).toHaveLength(2)
-  }
-})
-
-// A note pushed below its state leaves through the state's bottom face; no
-// other note may be placed in the rows under that face, whichever note is
-// placed first, or the pushed note is left without a connector.
-test.each([false, true])('a note below its state keeps the way out of that state\'s bottom face (ASCII=%p)', useAscii => {
-  const source = 'stateDiagram-v2\ndirection TB\nD --> E\nC --> E\nA --> B\nD --> A\nD --> C\nE --> C\nB --> D\nnote right of A : the note\nnote left of A : other\nnote right of B : b note'
-  const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
-  expect(result.receipt.layoutCertification?.status, result.text).toBe('passed')
-  const regions = terminalDocumentOf(result)!.regions()
-  for (const text of ['the note', 'other', 'b note']) {
-    const note = regions.find(region => region.kind === 'node' && region.projectedText?.includes(text))!
-    expect(regions.find(region => region.kind === 'edge' && region.to === note.id)?.ports, `${text}\n${result.text}`).toHaveLength(2)
+    // The cells each element's ink covers (a state's region is its label).
+    const rect = (region: TerminalRegion) => {
+      const spans = region.ownedCellSpans
+      return { x: Math.min(...spans.map(span => span.start)), right: Math.max(...spans.map(span => span.end)), y: Math.min(...spans.map(span => span.row)), bottom: Math.max(...spans.map(span => span.row)) + 1 }
+    }
+    const across = direction === 'TB' || direction === 'BT'
+    let previous: ReturnType<typeof rect> | undefined
+    for (const [target, text] of notes) {
+      const note = regions.find(region => region.kind === 'node' && region.projectedText?.replace(/\n/g, ' ').includes(text.split('<br>')[0]!))!
+      const owner = regions.find(region => region.id === target && (region.kind === 'node' || region.kind === 'cluster'))!
+      expect(note.annotationTarget?.id, context).toBe(target)
+      const a = rect(note), b = rect(owner)
+      if (across) {
+        expect(a.y < b.bottom && b.y < a.bottom, context).toBe(true)
+        if (side === 'right') expect(a.x, context).toBeGreaterThanOrEqual(b.right)
+        else expect(a.right, context).toBeLessThanOrEqual(b.x)
+      } else {
+        expect(a.x < b.right && b.x < a.right, context).toBe(true)
+        if (side === 'right') expect(a.y, context).toBeGreaterThanOrEqual(b.bottom)
+        else expect(a.bottom, context).toBeLessThanOrEqual(b.y)
+      }
+      // Notes on one side share the seat without overlapping.
+      if (previous) expect(a.x >= previous.right || a.right <= previous.x || a.y >= previous.bottom || a.bottom <= previous.y, context).toBe(true)
+      previous = a
+      const connector = regions.find(region => region.kind === 'edge' && region.from === target && region.to === note.id)!
+      expect(connector?.ports, context).toHaveLength(2)
+      // One straight run: every cell it owns joins on one axis, where it
+      // crosses a transition too.
+      const masks = new Set([...doc.entries()].flatMap(([, , cell]) => cell.owners.flatMap((element, index) => element.id === connector.id ? [terminalOwnedStrokeMask(cell, index)] : [])))
+      expect([...masks].every(mask => mask === 5) || [...masks].every(mask => mask === 10), `${context}\n${[...masks]}`).toBe(true)
+    }
   }
 })
 

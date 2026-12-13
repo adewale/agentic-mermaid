@@ -9,7 +9,7 @@
 import type { GridCoord, Direction, AsciiEdge, AsciiGraph } from './types.ts'
 import {
   Up, Down, Left, Right, UpperRight, UpperLeft, LowerRight, LowerLeft, Middle,
-  gridCoordDirection,
+  gridCoordDirection, gridKey,
 } from './types.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { getEffectiveDirection, getNodeSubgraph } from './subgraph-membership.ts'
@@ -178,14 +178,20 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
   // the LR box-start repro) — the same failure mode recorded in lessons-learned
   // Loop 17. So we keep getPath direction-agnostic; the `preferredDir` param
   // exists for API parity but is intentionally left unused by this caller.
+  // A face whose next cell out is a seat's (the way from a node to its
+  // notes) has no port.
+  const seated = (coord: GridCoord, dir: Direction) =>
+    !!graph.grid.get(gridKey({ x: coord.x + Math.sign(dir.x - 1), y: coord.y + Math.sign(dir.y - 1) }))?.seat
+  const route = (from: GridCoord, to: GridCoord, startDir: Direction, endDir: Direction) =>
+    seated(from, startDir) || seated(to, endDir) ? null : getPath(graph.grid, from, to, startDir)
   const prefFrom = gridCoordDirection(edge.from.gridCoord!, preferredDir)
   const prefTo = gridCoordDirection(edge.to.gridCoord!, preferredOppositeDir)
-  let preferredPath = getPath(graph.grid, prefFrom, prefTo, preferredDir)
+  let preferredPath = route(prefFrom, prefTo, preferredDir, preferredOppositeDir)
 
   // Try alternative path
   const altFrom = gridCoordDirection(edge.from.gridCoord!, alternativeDir)
   const altTo = gridCoordDirection(edge.to.gridCoord!, alternativeOppositeDir)
-  let alternativePath = getPath(graph.grid, altFrom, altTo, alternativeDir)
+  let alternativePath = route(altFrom, altTo, alternativeDir, alternativeOppositeDir)
 
   // Case 1: Both paths found — pick the shorter one
   if (preferredPath !== null && alternativePath !== null) {
@@ -220,13 +226,32 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
     return
   }
 
+  // A seat beside an endpoint holds a face both pairs may use: take the
+  // shortest path between the faces seats leave free, the flow's own first.
+  let fallback: [Direction, Direction] = [preferredDir, preferredOppositeDir]
+  if (graph.seats?.length) {
+    const pairs: Array<[Direction, Direction]> = [[preferredDir, preferredOppositeDir], [alternativeDir, alternativeOppositeDir], ...(effectiveDir === 'LR'
+      ? [[Right, Left], [Right, Up], [Right, Down], [Down, Left], [Up, Left], [Down, Down], [Up, Up]]
+      : [[Down, Up], [Down, Left], [Down, Right], [Left, Up], [Right, Up], [Right, Right], [Left, Left]]) as Array<[Direction, Direction]>]
+    let best: [Direction, Direction, GridCoord[]] | undefined
+    for (const [start, end] of pairs) {
+      const path = route(gridCoordDirection(edge.from.gridCoord!, start), gridCoordDirection(edge.to.gridCoord!, end), start, end)
+      if (path && path.length > 1 && (!best || mergePath(path).length < best[2].length)) best = [start, end, mergePath(path)]
+    }
+    if (best) {
+      ;[edge.startDir, edge.endDir, edge.path] = best
+      return
+    }
+    // Without a path, the direct fallback still leaves by faces seats leave free.
+    fallback = pairs.find(([start, end]) => !seated(gridCoordDirection(edge.from.gridCoord!, start), start) && !seated(gridCoordDirection(edge.to.gridCoord!, end), end)) ?? fallback
+  }
+
   // Case 4: Both paths failed — create a direct fallback path
   // This happens for edges crossing subgraph boundaries where A* can't find
   // a clear route. We create a direct path from source to target exit points
   // so arrowheads can still be rendered correctly.
-  edge.startDir = preferredDir
-  edge.endDir = preferredOppositeDir
-  edge.path = [prefFrom, prefTo]
+  ;[edge.startDir, edge.endDir] = fallback
+  edge.path = [gridCoordDirection(edge.from.gridCoord!, fallback[0]), gridCoordDirection(edge.to.gridCoord!, fallback[1])]
 }
 
 /**

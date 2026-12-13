@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { NodeShape, EdgeMarker, RouteClass } from '../types.ts'
-import type { TerminalDocument } from './terminal-document.ts'
+import type { TerminalBounds, TerminalDocument } from './terminal-document.ts'
 import type { OccupancyMap } from './occupancy.ts'
 
 // Re-export shared graph types for convenience
@@ -82,8 +82,35 @@ export interface AsciiNode {
   drawn: boolean
   /** Private allocation envelope for an empty container; never painted as a node. */
   containerAnchor?: true
+  /** The room this node holds for annotations beside another node or a
+   * container (placeSeats); it takes no edges and paints only those. */
+  seat?: {
+    annotations: AsciiSeat
+    across: 'x' | 'y'
+    /** Cells the room takes, along the flow, from the gap tracks before and
+     * after its own (in the grid as placed, before an RL mirror; spillSeats). */
+    spill?: { before: number; after: number }
+  }
   styleClassName: string
   styleClass: AsciiStyleClass
+}
+
+/**
+ * Annotations (State notes) on one side of a node or container, across the
+ * flow it is laid out in: beside it in a top-down flow, below (`right`) or
+ * above (`left`) it in a left-right flow. Placement gives them a grid spot
+ * next to their target, and the cells between the two, before any edge is
+ * routed (placeSeats), so no edge, label, card or frame takes their room.
+ * `paint` draws them into their boxes (one per item, in drawing cells)
+ * beside `target`, its card or frame, before any edge is drawn; `ports` are
+ * the target's cells where edges with allocated ports (a self-loop on the
+ * seat's face) will start or end.
+ */
+export interface AsciiSeat {
+  of: AsciiNode | AsciiSubgraph
+  side: 'left' | 'right'
+  items: ReadonlyArray<{ readonly width: number; readonly height: number }>
+  paint(document: Canvas, boxes: readonly TerminalBounds[], target: TerminalBounds, ports: readonly DrawingCoord[]): void
 }
 
 /** Style class for colored node text (ported from Go's classDef). */
@@ -246,6 +273,8 @@ export interface AsciiGraph {
   reserveRouteUnits?: (edges: ReadonlySet<AsciiEdge>) => boolean
   /** Flat placement was replaced by an atomic compound-tree embedding. */
   compoundRepacked?: true
+  /** Room to place for annotations once the nodes are placed (placeSeats). */
+  seats?: AsciiSeat[]
 }
 
 // ============================================================================

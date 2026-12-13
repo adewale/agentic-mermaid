@@ -248,10 +248,19 @@ round-trip proof per op):
   concurrency regions draw separators, and fork/join/choice/history use the
   shared shape registry. The terminal view intentionally does not encode
   interactive SVG-only affordances.
-- Terminal notes land one at a time, as SVG notes do: each connector is
-  routed before the next note is placed and is ink the later notes keep
-  off, and an earlier connector keeps off the cells beside the face of
-  another state with a note still to route. A note whose own seat leaves
-  no way past the earlier notes and connectors (crowded generated
-  diagrams; no real one) is drawn without a connector, and terminal
-  certification fails the render with TERMINAL_GEOMETRY_COLLISION.
+- Terminal notes have one seat each, reserved in the grid with the states
+  before any transition is routed (`src/ascii/seats.ts`), so no transition,
+  label, state or frame takes it and nothing is searched, dropped or
+  stepped aside. Top to bottom (and bottom to top, by the vertical flip) a
+  note sits beside its target on the declared side, level with it, centred
+  where it fits; left to right (and right to left) `right of` sits directly
+  below and `left of` directly above, centred across. A note on a
+  composite sits so against the composite's frame. Notes on one side of one
+  target share that seat, laid along the flow, which can lengthen the
+  target to keep a face lane for each (one real diagram, mermaid#2775).
+  The connector is one straight dashed run from the target's face to the
+  note (`${note.id}:link`), painted with the notes before any transition,
+  on a lane no allocated port takes; a transition that needs the noted face
+  crosses it rather than running along it. A note that still finds no lane
+  is drawn without a connector, and terminal certification fails the render
+  with TERMINAL_GEOMETRY_COLLISION.

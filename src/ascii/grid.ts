@@ -22,6 +22,7 @@ import { getNodeSubgraph, getEffectiveDirection, isAncestorOrSelf } from './subg
 import { maxLineWidth, lineCount } from './multiline-utils.ts'
 import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
+import { placeSeats, seatRoom, seatTracks, spillSeats } from './seats.ts'
 import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
@@ -81,15 +82,14 @@ export function setColumnWidth(graph: AsciiGraph, node: AsciiNode): void {
   const gc = node.gridCoord!
   const padding = graph.config.boxBorderPadding
 
-  // Get shape-aware dimensions
-  const shapeDims = getNodeDimensions(node, node.displayLabel, {
-    useAscii: graph.config.useAscii,
-    padding,
-  })
-
-  // Use shape-provided grid dimensions
-  const colWidths = shapeDims.gridColumns
-  const rowHeights = shapeDims.gridRows
+  // Get shape-aware dimensions; a seat's tracks are those of the room its
+  // annotations need (seatTracks)
+  const { gridColumns: colWidths, gridRows: rowHeights } = node.seat
+    ? seatTracks(node.seat)
+    : getNodeDimensions(node, node.displayLabel, {
+      useAscii: graph.config.useAscii,
+      padding,
+    })
 
   for (let idx = 0; idx < colWidths.length; idx++) {
     const xCoord = gc.x + idx
@@ -259,10 +259,11 @@ function calculateSubgraphBoundingBox(graph: AsciiGraph, sg: AsciiSubgraph, proj
 
   // Include node positions
   for (const node of sg.nodes) {
-    const bounds = projected?.get(node) ?? (node.drawingCoord && node.drawing ? rectangleFromEdges(
+    const drawn = node.drawingCoord && node.drawing ? rectangleFromEdges(
       node.drawingCoord.x, node.drawingCoord.y,
       node.drawingCoord.x + node.drawing.width - 1, node.drawingCoord.y + node.drawing.height - 1,
-    ) : undefined)
+    ) : undefined
+    const bounds = projected?.get(node) ?? (drawn && node.seat ? seatRoom(graph, node, drawn) : drawn)
     if (!bounds) continue
     minX = Math.min(minX, bounds.x)
     minY = Math.min(minY, bounds.y)
@@ -476,11 +477,12 @@ function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, Rectangle> {
   for (const node of graph.nodes) {
     if (!node.gridCoord) continue
     const point = gridToDrawingCoord(graph, node.gridCoord)
-    projected.set(node, rectangleFromEdges(
+    const bounds = rectangleFromEdges(
       point.x, point.y,
       point.x + (graph.columnWidth.get(node.gridCoord.x) ?? 0) + (graph.columnWidth.get(node.gridCoord.x + 1) ?? 0),
       point.y + (graph.rowHeight.get(node.gridCoord.y) ?? 0) + (graph.rowHeight.get(node.gridCoord.y + 1) ?? 0),
-    ))
+    )
+    projected.set(node, node.seat ? seatRoom(graph, node, bounds) : bounds)
   }
   calculateSubgraphBoundingBoxes(graph, projected)
   return projected
@@ -570,13 +572,19 @@ function separateRootSubgraphLanes(graph: AsciiGraph, dir: 'LR' | 'TD'): void {
  * If any subgraph has negative min coordinates, shift everything positive.
  */
 export function offsetDrawingForSubgraphs(graph: AsciiGraph): void {
-  if (graph.subgraphs.length === 0) return
+  if (graph.subgraphs.length === 0 && !graph.seats?.length) return
 
   let minX = 0
   let minY = 0
   for (const sg of graph.subgraphs) {
     minX = Math.min(minX, sg.minX)
     minY = Math.min(minY, sg.minY)
+  }
+  // A seat's room may spill before the first track.
+  for (const node of graph.nodes) if (node.seat?.spill && node.drawingCoord && node.drawing) {
+    const room = seatRoom(graph, node, rectangleFromEdges(node.drawingCoord.x, node.drawingCoord.y, node.drawingCoord.x + node.drawing.width - 1, node.drawingCoord.y + node.drawing.height - 1))
+    minX = Math.min(minX, room.x)
+    minY = Math.min(minY, room.y)
   }
 
   for (const edge of graph.edges) if (edge.cellAllocation) for (const start of [true, false]) {
@@ -997,6 +1005,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
   separateRootSubgraphLanes(graph, dir)
   placeCompoundItems(graph)
   reflectReversedSubgraphs(graph)
+  placeSeats(graph)
   if (graph.compoundRepacked) { graph.columnWidth.clear(); graph.rowHeight.clear() }
 
   // Compute column widths and row heights
@@ -1004,6 +1013,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
     setColumnWidth(graph, node)
   }
   reserveSubgraphHeaders(graph)
+  spillSeats(graph)
 
   // Analyze edges for bundling (parallel links like A & B --> C)
   // This groups edges that share sources or targets for cleaner visualization

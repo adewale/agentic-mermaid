@@ -134,15 +134,28 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   // crossed it again into A. A route to or from a frame keeps declaration
   // order: its grid path does not say which side of the frame it takes.
   const requests: Array<{ edge: AsciiEdge; start: boolean; endpoint: Endpoint; face: Direction; demand: number; side: number }> = []
+  // A seat beside an endpoint holds that face: no route leaves or enters
+  // across the seat's room or the cells between it and the endpoint.
+  const seated = new Map<Endpoint, Set<Direction>>()
+  for (const node of graph.nodes) if (node.seat) {
+    const of = node.seat.annotations.of, own = logicalOf(of), at = node.gridCoord!
+    const face = node.seat.across === 'x' ? at.x > own.x ? Right : Left : at.y > own.y ? Down : Up
+    seated.set(of, (seated.get(of) ?? new Set()).add(face))
+  }
+  const holds = (endpoint: Endpoint, face: Direction): boolean => !!seated.get(endpoint)?.has(face)
   for (const edge of graph.edges) {
     if (edge.style === 'invisible' || !selected.has(edge)) continue
     const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false), a = boundsOf(from), b = boundsOf(to)
     const separatedX = a.right < b.x || b.right < a.x, separatedY = a.bottom < b.y || b.bottom < a.y
     const dx = Math.abs(a.x + a.right - b.x - b.right), dy = Math.abs(a.y + a.bottom - b.y - b.bottom)
-    const horizontal = separatedX && !separatedY || separatedX === separatedY && (dx > dy || dx === dy && graph.config.graphDirection === 'LR')
-    const forward = horizontal ? a.x < b.x : a.y < b.y
-    edge.startDir = horizontal ? forward ? Right : Left : forward ? Down : Up
-    edge.endDir = horizontal ? forward ? Left : Right : forward ? Up : Down
+    let horizontal = separatedX && !separatedY || separatedX === separatedY && (dx > dy || dx === dy && graph.config.graphDirection === 'LR')
+    const faces = (across: boolean) => {
+      const forward = across ? a.x < b.x : a.y < b.y
+      return across ? forward ? [Right, Left] : [Left, Right] : forward ? [Down, Up] : [Up, Down]
+    }
+    const held = (across: boolean) => { const [start, end] = faces(across); return holds(from, start!) || holds(to, end!) }
+    if (seated.size && held(horizontal) && !held(!horizontal)) horizontal = !horizontal
+    ;[edge.startDir, edge.endDir] = faces(horizontal) as [Direction, Direction]
     if (from === to) { edge.startDir = Right; edge.endDir = Right }
     else if (!separatedX && !separatedY) {
       // Ancestor/descendant endpoints share an interior. Attach to opposite
