@@ -379,38 +379,23 @@ read **Breaking changes** before upgrading.
   28 and 48 for Flowchart and State, and each other family's own default. It
   previously claimed 24 and 40 for every family.
 - PNG rendering keeps its font files (the bundled fonts and the fallback
-  copies of system and `fontDirs` fonts) in one private per-user directory
-  under the OS temp directory, `agentic-mermaid-font-cache-<uid>` (the
-  effective user id), and every
-  process reuses them. Each process used to write its own 5 MB copy of the
-  bundled fonts and remove it only on a clean exit, so killed or timed-out
-  processes left theirs behind. Entries unused for a week are removed, a
-  fallback copy goes at the next sweep once any font file it was made from
-  is gone or changed, and the entries are kept within 512 MiB, least
-  recently used first (entries used in the last minute are spared up to
-  1 GiB); content the host refuses to delete is not counted. Copies are
-  keyed on the shipped coverage and masking code, so two releases never
-  share them. The directory is used only while the user owns it with no
-  access for others, which is checked whenever an entry is looked up and
-  after every draw, and it is created again if something deletes it; a
-  process that cannot use it, and every process on a host without POSIX
-  user ids (Windows), keeps a directory of its own as before. In the
-  shared directory a render reads and draws only from what a completed
-  write by this user put under that key: an entry needs its writer's
-  completion record, written after every file is flushed. Anything at the
-  top of the directory that is not this user's directory with no access
-  for others is moved aside without being read; files and links there are
-  deleted, and directories another user may have filled are left for
-  someone to delete, so no render pays for deleting them.
-  A render checks that its entries are still the ones it validated once it
-  has drawn: if another process removed one meanwhile it draws again from
-  fresh files, and fails with `PNG_RASTERIZER_FAILED` after three attempts
-  instead of returning an image with missing glyphs, and it reports only
-  the warnings of the drawing it returns. PNG bytes are unchanged.
-- A PNG process that keeps a font directory of its own
-  (`agentic-mermaid-fonts-<pid>-…`) reuses it for every render, removes it at
-  exit, and removes one a process left behind once that process has ended,
-  including one made in a worker thread or by a killed process.
+  copies of system and `fontDirs` fonts) in the user's cache directory, shared
+  by all of the user's processes on every OS, Windows included:
+  `$XDG_CACHE_HOME/agentic-mermaid/fonts` or `~/.cache/agentic-mermaid/fonts`
+  on Linux and BSD, `~/Library/Caches/agentic-mermaid/fonts` on macOS and
+  `%LOCALAPPDATA%\agentic-mermaid\fonts` on Windows. Each process used to
+  write its own 5 MB copy of the bundled fonts and remove it only on a clean
+  exit. Entries unused for a week, copies whose source font file changed or is
+  gone, and the least recently used entries beyond 512 MiB (sparing entries
+  used in the last minute up to 1 GiB) are removed; the directory may be
+  deleted at any time. A render that finds a font file it drew from removed
+  afterwards draws again, and fails with `PNG_RASTERIZER_FAILED` after three
+  attempts instead of returning an image with missing glyphs. A cache
+  directory that cannot be created, or that is not the user's alone to write
+  (owned by another user, or writable by everyone), is not used: the process
+  keeps a private directory under the OS temp directory, reuses it for every
+  render, removes it at exit, and removes one a killed process or worker
+  thread left behind. PNG bytes are unchanged.
 - The standalone binary removes the embedded-font verification directories
   that a killed process left in the OS temp directory, once they are an hour
   old.
