@@ -634,6 +634,19 @@ test.each([false, true])('Flowchart: a route keeps out of a container that holds
   expect(inside, result.text).toEqual([])
 })
 
+// A constructed self-loop keeps the rules a searched route keeps: it does not
+// run along a container border it may not cross, and its first step off the
+// card does not land on another port's approach.
+test.each([
+  ['keeps off the border of the composite holding its card', 'block\n  block:B\n    h <== "l" ==> h\n    h --- h\n  end'],
+  ["keeps off another port's approach", 'block\n  block:h\n    x\n  end\n  ho -. "l" x-.-> D\n  D x-.-> D\n  D o-.-x D\n  D x== "l" o=== n1\n  h:2'],
+])('Block: a constructed self-loop %s', (_name, source) => {
+  for (const useAscii of [false, true]) {
+    const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    expect(result.receipt.layoutCertification, result.text).toMatchObject({ status: 'passed' })
+  }
+})
+
 // An Architecture route crosses a group frame straight through a side, never
 // through a corner, where it would read as part of the frame.
 test.each([false, true])('Architecture: no route enters or turns on a group frame corner (ASCII=%s)', useAscii => {

@@ -548,7 +548,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
    * face. Its label sits just inside the slot, under the loop's bottom leg and
    * beside its rising leg; the next loop of the card passes outside that
    * label with a blank cell between. Undefined when the slot would touch a
-   * card, another endpoint approach, text or an earlier route.
+   * card, another endpoint approach, text or an earlier route, or step on a
+   * container border its route policy does not let it cross.
    */
   const constructLoop = (plan: (typeof plans)[number]): { points: GridCoord[]; label?: BoxText } | undefined => {
     const { relation, source, target } = plan
@@ -561,12 +562,17 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     }
     points.push({ x: source.x, y: source.y })
     run({ x: slot.x, y: source.y }); run({ x: slot.x, y: slot.y }); run({ x: target.x, y: slot.y }); run({ x: target.x, y: target.y })
-    // Its own approaches and caption escape cells belong to this loop.
+    // Its own approaches and caption escape cells belong to this loop; an
+    // escape cell that is another port's approach does not.
     const own = new Set([...approachCells(source, BOX_ROUTE_APPROACH_DISTANCE + 1), ...approachCells(target, BOX_ROUTE_APPROACH_DISTANCE + 1)])
+    const ownApproach = new Set([...approachCells(source), ...approachCells(target)])
     const nearLabel = new Set(loopLabels.flatMap(ring).map(gridKey))
-    if (points.some(point => {
+    // Nor may it run along or cross a container border other than straight through.
+    const policy = stepPolicy(relation)
+    if (points.some((point, index) => {
       const key = gridKey(point)
-      return cardCells.has(key) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !own.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+      return cardCells.has(key) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !ownApproach.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+        || (index > 0 && policy !== undefined && !policy(points[index - 1]!.x, points[index - 1]!.y, point.x, point.y))
     })) return undefined
     let label: BoxText | undefined
     let next = { x: slot.x + 2, y: slot.y + 2 }
