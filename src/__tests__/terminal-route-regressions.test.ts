@@ -312,7 +312,7 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAsc
 // top-down flow beside its target on the declared side, rows overlapping; in
 // a left-right one `right of` below and `left of` above it, columns
 // overlapping; several notes on one side share that seat, laid along the flow,
-// without lengthening the target. A composite note sits so against its
+// lengthening the target only for a lane per note. A composite note sits so against its
 // frame. Each connector is one straight run from the target's face to the
 // note, whatever transitions use that face; a stacked note past the face is
 // reached by a run that turns twice in the gap.
@@ -329,8 +329,18 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
     ['D --> E\nC --> E\nA --> B\nD --> A\nD --> C\nE --> C\nB --> D', [['A', 'a note'], ['B', 'b note']]],
     // A transition back to the first state, whose only open faces lie off the grid.
     ['A --> B\nB --> C\nC --> D\nD --> A', [['A', 'a note'], ['B', 'b note']]],
-  ] as const) {
-    const source = `stateDiagram-v2\ndirection ${direction}\n${body}\n${notes.map(([target, text]) => `note ${side} of ${target} : ${text}`).join('\n')}`
+    // A transition back to a noted state reachable only by its far face
+    // (right to left it once threw, its fallback line leaving the canvas).
+    ['S --> T\nS --> U\nU --> S', [['S', 'a note']]],
+    // A noted state with no grid route to it: its fallback line once ran up
+    // a note's side, and right to left left the canvas.
+    ['S --> T\nT --> S\nS --> U\nU --> S', [['S', 'x'], ['S', 'a note'], ['S', 'second note<br>on two rows'], ['S', 'a note much longer than its state'], ['S', 'mid']]],
+    // Notes on opposite sides of two states, the second's room beside the
+    // first: the transition between them once took the first's noted face.
+    ['E --> B\nE --> C', [['E', 'e note'], ['C', 'c note', 'opposite']]],
+  ] as const satisfies ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string] | readonly [string, string, 'opposite']>]>) {
+    const sideOf = (note: readonly string[]) => note[2] ? side === 'left' ? 'right' : 'left' : side
+    const source = `stateDiagram-v2\ndirection ${direction}\n${body}\n${notes.map(note => `note ${sideOf(note)} of ${note[0]} : ${note[1]}`).join('\n')}`
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
     const context = `${source}\n${result.text}`
     expect(result.receipt.layoutCertification?.status, context).toBe('passed')
@@ -344,21 +354,25 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
     // The same diagram without its notes: a target with a stack keeps its size.
     const bare = terminalDocumentOf(renderMermaidASCIIWithReceipt(`stateDiagram-v2\ndirection ${direction}\n${body}`, { useAscii, colorMode: 'none' }))!.regions()
     let previous: ReturnType<typeof rect> | undefined
-    for (const [target, text] of notes) {
+    for (const entry of notes) {
+      const [target, text] = entry, noteSide = sideOf(entry)
       const note = regions.find(region => region.kind === 'node' && region.projectedText?.replace(/\n/g, ' ').includes(text.split('<br>')[0]!))!
       const owner = regions.find(region => region.id === target && (region.kind === 'node' || region.kind === 'cluster'))!
       expect(note.annotationTarget?.id, context).toBe(target)
       const a = rect(note), b = rect(owner)
-      const stacked = notes.filter(([other]) => other === target).length > 1
+      const count = notes.filter(([other]) => other === target).length, stacked = count > 1
       if (stacked) {
+        // Its face grows only for a lane per note.
         const unnoted = rect(bare.find(region => region.id === target && region.kind === owner.kind)!)
-        expect([b.right - b.x, b.bottom - b.y], context).toEqual([unnoted.right - unnoted.x, unnoted.bottom - unnoted.y])
+        const size = [unnoted.right - unnoted.x, unnoted.bottom - unnoted.y], face = across ? 1 : 0
+        size[face] = Math.max(size[face]!, count + 2)
+        expect([b.right - b.x, b.bottom - b.y], context).toEqual(size)
       } else expect(across ? a.y < b.bottom && b.y < a.bottom : a.x < b.right && b.x < a.right, context).toBe(true)
       if (across) {
-        if (side === 'right') expect(a.x, context).toBeGreaterThanOrEqual(b.right)
+        if (noteSide === 'right') expect(a.x, context).toBeGreaterThanOrEqual(b.right)
         else expect(a.right, context).toBeLessThanOrEqual(b.x)
       } else {
-        if (side === 'right') expect(a.y, context).toBeGreaterThanOrEqual(b.bottom)
+        if (noteSide === 'right') expect(a.y, context).toBeGreaterThanOrEqual(b.bottom)
         else expect(a.bottom, context).toBeLessThanOrEqual(b.y)
       }
       // Notes on one side share the seat without overlapping.

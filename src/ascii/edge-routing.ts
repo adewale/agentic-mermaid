@@ -227,12 +227,15 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
   }
 
   // A seat beside an endpoint holds a face both pairs may use: take the
-  // shortest path between the faces seats leave free, the flow's own first.
+  // shortest path between the faces seats leave free, the flow's own pairs
+  // first, then every other pair (a back transition may need to leave by the
+  // far face and enter by the near one).
   let fallback: [Direction, Direction] = [preferredDir, preferredOppositeDir]
   if (graph.seats?.length) {
     const pairs: Array<[Direction, Direction]> = [[preferredDir, preferredOppositeDir], [alternativeDir, alternativeOppositeDir], ...(effectiveDir === 'LR'
       ? [[Right, Left], [Right, Up], [Right, Down], [Down, Left], [Up, Left], [Down, Down], [Up, Up]]
       : [[Down, Up], [Down, Left], [Down, Right], [Left, Up], [Right, Up], [Right, Right], [Left, Left]]) as Array<[Direction, Direction]>]
+    for (const start of [Right, Down, Left, Up]) for (const end of [Left, Up, Right, Down]) if (!pairs.some(([a, b]) => a === start && b === end)) pairs.push([start, end])
     let best: [Direction, Direction, GridCoord[]] | undefined
     for (const [start, end] of pairs) {
       const path = route(gridCoordDirection(edge.from.gridCoord!, start), gridCoordDirection(edge.to.gridCoord!, end), start, end)
@@ -242,8 +245,17 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
       ;[edge.startDir, edge.endDir, edge.path] = best
       return
     }
-    // Without a path, the direct fallback still leaves by faces seats leave free.
-    fallback = pairs.find(([start, end]) => !seated(gridCoordDirection(edge.from.gridCoord!, start), start) && !seated(gridCoordDirection(edge.to.gridCoord!, end), end)) ?? fallback
+    // Without a path, the direct fallback leaves and enters by faces whose
+    // next cell out is free and on the grid: a face off its edge (one a
+    // right-to-left mirror carries before the first column) has no cell for
+    // the line to take, and a seat's room may lie there.
+    const last = Math.max(0, ...graph.columnWidth.keys())
+    const open = (coord: GridCoord, dir: Direction) => {
+      const out = { x: coord.x + Math.sign(dir.x - 1), y: coord.y + Math.sign(dir.y - 1) }
+      return out.x >= 0 && out.x <= last && out.y >= 0 && !graph.grid.has(gridKey(out))
+    }
+    fallback = pairs.find(([start, end]) => open(gridCoordDirection(edge.from.gridCoord!, start), start) && open(gridCoordDirection(edge.to.gridCoord!, end), end))
+      ?? pairs.find(([start, end]) => !seated(gridCoordDirection(edge.from.gridCoord!, start), start) && !seated(gridCoordDirection(edge.to.gridCoord!, end), end)) ?? fallback
   }
 
   // Case 4: Both paths failed — create a direct fallback path
