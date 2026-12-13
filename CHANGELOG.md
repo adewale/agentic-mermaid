@@ -537,6 +537,10 @@ read **Breaking changes** before upgrading.
   Mermaid never declares.
 - Block: a new `style` or `class` line written by a source-preserving edit
   goes below the declaration Mermaid reads, so Mermaid applies it.
+  A `style` or `class` edit on a block Mermaid never declares (named only by
+  a composite header's link or inside a chained link) is written by the
+  canonical writer, which declares the block, so Mermaid draws it with its
+  style or class; the result's `preservation` says why.
 - Block: a class or style naming a generated id such as `block_generated_1`
   no longer attaches to an anonymous composite or spacer; generated ids avoid
   every name the source uses.
@@ -546,7 +550,9 @@ read **Breaking changes** before upgrading.
   composite's frame, so `add_edge` from a composite to its own child no longer
   fails verification; where another route or a label would meet it there, it
   takes another side, or the whole diagram keeps the earlier routes. The
-  terminal output still routes such a link out of the frame and back in.
+  terminal output keeps such a link inside the frame too.
+- Terminal: self-loops no longer run along a container border or across
+  another link's arrow approach.
 - SVG: Block composite and Use Case boundary titles start at the left like
   every other plain group, so a Use Case title no longer sits where routes
   cross the boundary header.
