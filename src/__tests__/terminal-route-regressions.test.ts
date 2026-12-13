@@ -338,6 +338,9 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
     // Notes on opposite sides of two states, the second's room beside the
     // first: the transition between them once took the first's noted face.
     ['E --> B\nE --> C', [['E', 'e note'], ['C', 'c note', 'opposite']]],
+    // A note on a state in a composite, level with a state outside it: the
+    // composite's frame once grew to the note and enclosed that state.
+    ['A --> E\nF --> C\nstate C {\n  Z --> D\n}', [['D', 'a note']]],
   ] as const satisfies ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string] | readonly [string, string, 'opposite']>]>) {
     const sideOf = (note: readonly string[]) => note[2] ? side === 'left' ? 'right' : 'left' : side
     const source = `stateDiagram-v2\ndirection ${direction}\n${body}\n${notes.map(note => `note ${sideOf(note)} of ${note[0]} : ${note[1]}`).join('\n')}`

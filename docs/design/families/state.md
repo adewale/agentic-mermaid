@@ -260,7 +260,9 @@ round-trip proof per op):
   note sits beside its target on the declared side, level with it, centred
   where it fits; left to right (and right to left) `right of` sits directly
   below and `left of` directly above, centred across. A note on a
-  composite sits so against the composite's frame. Notes on one side of one
+  composite sits so against the composite's frame. A seat belongs to every
+  composite holding its target, so their frames enclose it; a seat whose
+  composite would grow over another state moves outward with its target. Notes on one side of one
   target share that seat, laid along the flow and centred on the target
   without lengthening it (one real diagram, mermaid#2775); a stack wider
   than its target spills into the gaps beside it, which rooms on opposite

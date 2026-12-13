@@ -124,13 +124,24 @@ function cells(at: GridCoord, across: 'x' | 'y', link: number): GridCoord[] {
   return out
 }
 
-/** Whether no node, seat or container other than `holders` takes any of `region`. */
+/** Whether no node, seat or container other than `holders` takes any of
+ * `region`, and no holder, grown to enclose it, would enclose a node that is
+ * not its own. */
 function free(graph: AsciiGraph, region: readonly GridCoord[], holders: readonly AsciiSubgraph[]): boolean {
   if (region.some(cell => cell.x < 0 || cell.y < 0 || graph.grid.has(gridKey(cell)))) return false
   for (const group of graph.subgraphs) {
     if (holders.includes(group) || !group.nodes.some(node => node.gridCoord)) continue
     const box = blocks(group.nodes)
     if (region.some(cell => cell.x >= box.left && cell.x <= box.right && cell.y >= box.top && cell.y <= box.bottom)) return false
+  }
+  for (const group of holders) {
+    const box = blocks(group.nodes)
+    const grown = {
+      left: Math.min(box.left, ...region.map(cell => cell.x)), right: Math.max(box.right, ...region.map(cell => cell.x)),
+      top: Math.min(box.top, ...region.map(cell => cell.y)), bottom: Math.max(box.bottom, ...region.map(cell => cell.y)),
+    }
+    const meets = (within: typeof box, node: AsciiNode) => node.gridCoord!.x <= within.right && node.gridCoord!.x + 2 >= within.left && node.gridCoord!.y <= within.bottom && node.gridCoord!.y + 2 >= within.top
+    if (graph.nodes.some(node => node.gridCoord && !group.nodes.includes(node) && meets(grown, node) && !meets(box, node))) return false
   }
   return true
 }
