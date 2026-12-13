@@ -106,8 +106,12 @@ that same state.
   between adjacent region boxes. The separator axis is derived from the
   region boxes themselves, so the "separator sits between the regions"
   invariant holds whatever the compound packing chose.
-- **Notes**: a bordered annotation box (`class="state-note"`, `data-target`,
-  `data-side`) with the group-header fill. Placement is the post-freeze
+- **Notes**: an annotation sheet with its top right corner folded
+  (`class="state-note"`, `data-target`, `data-side`), the group-header fill
+  and the one note outline every family draws (`noteOutline` in
+  `src/note-outline.ts`; the terminal's fold is `◥`). Several notes on one
+  side of a state start from their places in its stack, in authored order,
+  centred on the state's face, in every direction. Placement is the post-freeze
   `placeStateNotes` pass: the box starts adjacent to its target on the
   DECLARED side and only ever moves outward, stepping past any node box,
   group box, edge segment, edge-label pill, or earlier note — so "sits on

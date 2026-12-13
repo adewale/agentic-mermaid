@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
+import { noteOutline } from '../note-outline.ts'
 import type { PositionedSequenceDiagram, PositionedActor, Lifeline, PositionedMessage, Activation, PositionedBlock, PositionedBlockHeader, PositionedNote, PositionedBoxGroup, LifelineCross, SequenceBounds } from './types.ts'
 import { boxColorToHex } from './colors.ts'
 import { contrastTextColor, toneOnFill } from '../color-resolver.ts'
@@ -1049,7 +1050,7 @@ function renderNote<T>(marks: DrawingFactory<T>, note: PositionedNote, style: Re
         node: marks.shape({
           id: `${sceneId}:rect`,
           role: 'note',
-          geometry: { kind: 'rect', x, y, width: w, height: h, rx: radius, ry: radius },
+          geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) },
           paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) },
         }),
       },

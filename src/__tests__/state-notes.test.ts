@@ -569,13 +569,17 @@ describe('state notes — notes and connectors keep off each other', () => {
     ['LR connector through a note', `direction LR\n[*] --> A\nA --> B\nA --> C\nA --> D\nC --> E\nB --> F\nB --> D\nnote left of D : note text0\nnote right of B : a longer note here1\nnote right of A : a longer note here2\nnote right of E : note text3`],
     ['RL connector through a note', `direction RL\n[*] --> A\nA --> B\nA --> C\nA --> D\nB --> A\nnote right of B : a longer note here0\nnote right of B : n1\nnote left of A : a longer note here2`],
     ['TB overlapping notes', `direction TB\n[*] --> A\nA --> B\nB --> C\nA --> D\nA --> E\nB --> D\nnote left of C : n0\nnote right of A : note text1\nnote right of A : n2`],
+    ['TB stack of six notes beside a self-loop', `direction TB\nA --> S\nS --> S : again\nS --> T\nnote right of S : one\nnote right of S : two\nnote right of S : three\nnote right of S : four\nnote right of S : five\nnote right of S : six`],
     ['LR note behind a connector', `direction LR\n[*] --> A\nA --> B\nA --> C\nC --> D\nA --> E\nC --> F\nE --> G\nG --> C\nG --> A\nB --> B\nstate K {\n  k1 --> k2\n  k1 --> k3\n  k3 --> k2\n}\nA --> K\nnote right of k1 : knote\nnote left of K : kcomp\nnote right of C : n0\nnote left of G : a longer note here1\nnote left of D : n2\nnote left of B : n3`],
   ]
   const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
   test.each(cases)('%s', (_, body) => {
     const svg = renderMermaidSVG(`stateDiagram-v2\n${body}\n`)
     const notes = [...svg.matchAll(/<g class="state-note" data-id="([^"]+)"[^>]*>([\s\S]*?)<\/g>/g)].map(([, id, group]) => {
-      const [, x, y, width, height] = group!.match(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/)!.map(Number)
+      // The note's outline is a polygon (a folded corner); its box bounds the points.
+      const outline = group!.match(/<polygon points="([^"]+)"[^>]*data-role="note"/)![1]!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+      const xs = outline.map(([px]) => px), ys = outline.map(([, py]) => py)
+      const x = Math.min(...xs), y = Math.min(...ys), width = Math.max(...xs) - x, height = Math.max(...ys) - y
       const points = group!.match(/class="state-note-connector" points="([^"]+)"/)?.[1]!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
       return { id: id!, box: { x: x!, y: y!, width: width!, height: height! }, points }
     })

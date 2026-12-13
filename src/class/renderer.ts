@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../color-resolver.ts'
+import { noteOutline } from '../note-outline.ts'
 import { escapeAttr, escapeDisplayAttr, escapeXml as escapeXmlUtil } from '../multiline-utils.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
@@ -499,7 +500,7 @@ function renderClassNote<T>(marks: DrawingFactory<T>, note: PositionedClassNote,
     node: marks.shape({
       id: `class-note:${index}:box`,
       role: 'note',
-      geometry: { kind: 'rect', x: note.x, y: note.y, width: note.width, height: note.height, rx: 2, ry: 2 },
+      geometry: { kind: 'polygon', points: noteOutline(note.x, note.y, note.width, note.height) },
       paint: { fill, stroke, strokeWidth: '1' },
     }),
     indent: 2,

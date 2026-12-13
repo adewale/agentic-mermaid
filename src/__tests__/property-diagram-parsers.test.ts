@@ -289,13 +289,19 @@ describe('property-based class parsing', () => {
         const rows = elements.filter(child => child.parent === element && child.name === 'tspan' && (child.attrs.dy !== undefined || child.attrs.y !== undefined))
         return rows.length > 1 ? rows.map(row => row.text).join(' ') : element.text
       }
+      // A card paints one rectangle; a note, one sheet with a folded corner.
       const body = (owner: Element) => {
-        const rectangles = elements.filter(el => el.parent === owner && el.name === 'rect')
-        expect(rectangles).toHaveLength(1)
-        for (const field of ['x', 'y', 'width', 'height']) expect(Number.isFinite(Number(rectangles[0]!.attrs[field]))).toBe(true)
-        expect(Number(rectangles[0]!.attrs.width)).toBeGreaterThan(0)
-        expect(Number(rectangles[0]!.attrs.height)).toBeGreaterThan(0)
-        expect(rectangles[0]!.attrs.fill).not.toBe('none')
+        const shapes = elements.filter(el => el.parent === owner && (el.name === 'rect' || el.name === 'polygon'))
+        expect(shapes).toHaveLength(1)
+        const shape = shapes[0]!
+        const points = shape.name === 'polygon' ? shape.attrs.points!.trim().split(/\s+/).map(point => point.split(',').map(Number)) : []
+        const [x, y, width, height] = shape.name === 'rect'
+          ? ['x', 'y', 'width', 'height'].map(field => Number(shape.attrs[field]))
+          : [Math.min(...points.map(([px]) => px!)), Math.min(...points.map(([, py]) => py!)), Math.max(...points.map(([px]) => px!)) - Math.min(...points.map(([px]) => px!)), Math.max(...points.map(([, py]) => py!)) - Math.min(...points.map(([, py]) => py!))]
+        for (const value of [x, y, width, height]) expect(Number.isFinite(value)).toBe(true)
+        expect(width).toBeGreaterThan(0)
+        expect(height).toBeGreaterThan(0)
+        expect(shape.attrs.fill).not.toBe('none')
       }
       const cards = elements.filter(el => el.attrs.class?.split(' ').includes('class-node'))
       const titles = elements.filter(el => el.name === 'text' && (el.attrs['data-role'] === 'title' || el.attrs.class === 'diagram-title'))

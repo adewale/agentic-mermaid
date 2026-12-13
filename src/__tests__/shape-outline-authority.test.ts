@@ -387,3 +387,29 @@ describe('canonical shape outline authority', () => {
     expect(failures).toEqual([])
   }, 30_000)
 })
+
+describe('notes', () => {
+  // A note reads as a note, not a card: every family's SVG notes take one
+  // outline, a sheet with its top right corner folded, as the terminal's one
+  // note painter draws them (◥). The families once drew a rounded rectangle
+  // each, which in State read as another state.
+  test.each([
+    ['State', 'stateDiagram-v2\nA --> B\nnote right of A : hello there'],
+    ['State floating', 'stateDiagram-v2\nA --> B\nnote "hello there" as N1'],
+    ['UseCase', 'usecase-beta\nactor User\nUser --> Login\nnote for Login "hello there"'],
+    ['Class', 'classDiagram\nclass A\nnote for A "hello there"'],
+    ['Sequence', 'sequenceDiagram\nAlice->>Bob: hi\nnote right of Bob: hello there'],
+  ])('a %s note is drawn with a folded corner', (_family, source) => {
+    // Shapes write their points as x,y pairs (markers write "x y" pairs).
+    const outlines = [...renderMermaidSVG(source).matchAll(/<polygon points="(-?[\d.]+,[^"]+)"/g)]
+      .map(([, points]) => points!.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number]))
+    expect(outlines).toHaveLength(1)
+    const points = outlines[0]!
+    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y)
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    // Three square corners and one cut: the top right is not a point of it.
+    expect(points).toHaveLength(5)
+    for (const corner of [[left, top], [right, bottom], [left, bottom]]) expect(points).toContainEqual(corner as [number, number])
+    expect(points).not.toContainEqual([right, top])
+  })
+})

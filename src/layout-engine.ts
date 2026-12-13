@@ -1882,16 +1882,16 @@ function placeStateNotes(
   const obstacleBoxes = obstacles.map(o => o.box), obstaclesNear = bandIndex(obstacleBoxes), ownedObstacles = obstacles.slice(0, nodes.length + flatGroups.length)
   // Both landing orders measure each note's text once.
   const textBlocks = new Map<(typeof specs)[number], ReturnType<typeof graphTextBlock>>()
-  // Across the flow the notes on one side of one state start from their
-  // places in its row (stateNoteStacks), in authored order: each note's
-  // offset from the middle of the state's face.
+  // The notes on one side of one state start from their places in its
+  // stack (stateNoteStacks), in authored order, centred on the state's face:
+  // each note's offset from the middle of that face.
   const rowStart = new Map<(typeof specs)[number], number>()
-  if (across) {
+  {
     const stacks = stateNoteStacks(graph, style), along = new Map<string, number>()
     for (const spec of specs) {
-      const key = noteSideKey(spec), before = along.get(key) ?? 0
+      const key = noteSideKey(spec), before = along.get(key) ?? 0, size = stateNoteSize(spec, style)
       rowStart.set(spec, before - stacks.get(key)!.along / 2)
-      along.set(key, before + stateNoteSize(spec, style).width + NOTE_CLEARANCE * 2)
+      along.set(key, before + (across ? size.width : size.height) + NOTE_CLEARANCE * 2)
     }
   }
 
@@ -1920,7 +1920,7 @@ function placeStateNotes(
     const noteWidth = metrics.width + NOTE_PADDING_X * 2, noteHeight = metrics.height + NOTE_PADDING_Y * 2
     const w = across ? noteHeight : noteWidth, h = across ? noteWidth : noteHeight
     const x0 = spec.side === 'left' ? anchor.x - noteGap - w : anchor.x + anchor.width + noteGap
-    const centredY = across ? anchor.y + anchor.height / 2 + rowStart.get(spec)! : anchor.y + (anchor.height - h) / 2
+    const centredY = anchor.y + anchor.height / 2 + rowStart.get(spec)!
     // Across the flow a nested state's note sits inside the frames
     // enclosing the state, clear of their title band, with the state's own
     // room; outside them only when no seat inside is clear.

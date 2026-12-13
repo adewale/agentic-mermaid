@@ -23,6 +23,7 @@ import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
+import { noteOutline } from './note-outline.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
@@ -475,7 +476,7 @@ function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote,
         node: marks.shape({
           id: `${sceneId}:rect`,
           role: 'note',
-          geometry: { kind: 'rect', x, y, width: w, height: h, rx: 4, ry: 4 },
+          geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) },
           paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) },
         }),
       },

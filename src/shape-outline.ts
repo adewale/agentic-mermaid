@@ -1,6 +1,7 @@
 import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
+import { noteOutline } from './note-outline.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
 import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
@@ -136,10 +137,7 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
     }
   }
   switch (node.shape) {
-    case 'state-note': {
-      const fold = Math.min(12, w / 6, h / 4)
-      return polygon([{ x, y }, { x: x + w - fold, y }, { x: x + w, y: y + fold }, { x: x + w, y: y + h }, { x, y: y + h }], paint)
-    }
+    case 'state-note': return polygon(noteOutline(x, y, w, h), paint)
     case 'diamond':
     case 'state-choice':
       // Retain the established arithmetic order so consolidating the authority

@@ -91,6 +91,21 @@ function actorRect(actor: PositionedSequenceDiagram['actors'][number]): Rect {
   return { x: actor.x - actor.width / 2, y: actor.y, width: actor.width, height: actor.height }
 }
 
+/** The box of the first shape a frame, actor or note group paints, as
+ * emitted: a frame's or actor's rectangle, or a note's folded sheet, whose
+ * box bounds its points. */
+function paintedBox(body: string): Rect | undefined {
+  const rectangle = body.match(/<rect\b([^>]*)>/)?.[1]
+  if (rectangle !== undefined) {
+    const numeric = (name: string) => Number(rectangle.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1])
+    return { x: numeric('x'), y: numeric('y'), width: numeric('width'), height: numeric('height') }
+  }
+  const points = body.match(/<polygon\b[^>]*\bpoints="([^"]+)"/)?.[1]?.trim().split(/\s+/).map(pair => pair.split(',').map(Number) as [number, number])
+  if (points === undefined) return undefined
+  const xs = points.map(([x]) => x), ys = points.map(([, y]) => y)
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
+}
+
 function expectFiniteRect(rect: Rect): void {
   expect(Number.isFinite(rect.x)).toBe(true)
   expect(Number.isFinite(rect.y)).toBe(true)
@@ -1113,10 +1128,8 @@ describe('sequence layout – complete painted bounds (#385)', () => {
         for (const group of svg.matchAll(/<g\b([^>]*\bclass="(?:block|note)"[^>]*)>([\s\S]*?)<\/g>/g)) {
           const attributes = group[1]!
           const body = group[2]!
-          const rectangle = body.match(/<rect\b([^>]*)>/)?.[1]
-          expect(rectangle).toBeDefined()
-          const numeric = (name: string) => Number(rectangle!.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1])
-          const rect = { x: numeric('x'), y: numeric('y'), width: numeric('width'), height: numeric('height') }
+          const rect = paintedBox(body)!
+          expect(rect).toBeDefined()
           expectFiniteRect(rect)
           if (/\bclass="block"/.test(attributes)) {
             frames.set(attributes.match(/\bdata-label="([^"]*)"/)?.[1] ?? '', rect)
@@ -1224,11 +1237,10 @@ describe('sequence layout – complete painted bounds (#385)', () => {
         }
         const notes = new Map<string, { top: number; bottom: number }>()
         for (const group of svg.matchAll(/<g\b[^>]*\bclass="note"[^>]*>([\s\S]*?)<\/g>/g)) {
-          const rectangle = group[1]!.match(/<rect\b([^>]*)>/)?.[1]
-          expect(rectangle).toBeDefined()
+          const box = paintedBox(group[1]!)
+          expect(box).toBeDefined()
           const text = group[1]!.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
-          const top = numeric(rectangle!, 'y')
-          notes.set(text, { top, bottom: top + numeric(rectangle!, 'height') })
+          notes.set(text, { top: box!.y, bottom: box!.y + box!.height })
         }
         const sectionLabel = [...svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)].find(match => match[2]!.replace(/<[^>]+>/g, '').includes('Second'))
         expect(sectionLabel).toBeDefined()
@@ -1300,10 +1312,9 @@ describe('sequence layout – complete painted bounds (#385)', () => {
       const svg = renderMermaidSVG(fixture.source, { embedFontImport: false })
       const numeric = (attributes: string, name: string) => Number(attributes.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1])
       const rectangle = (body: string) => {
-        const attributes = body.match(/<rect\b([^>]*)>/)?.[1]
-        expect(attributes).toBeDefined()
-        const top = numeric(attributes!, 'y')
-        return { top, bottom: top + numeric(attributes!, 'height') }
+        const box = paintedBox(body)
+        expect(box).toBeDefined()
+        return { top: box!.y, bottom: box!.y + box!.height }
       }
       const text = (body: string) => body.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
       const groups = [...svg.matchAll(/<g\b([^>]*)>([\s\S]*?)<\/g>/g)]

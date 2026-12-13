@@ -472,6 +472,8 @@ describe('lines hidden behind markers', () => {
     const interior = (shape: Geometry) => {
       if (shape.kind === 'circle') return element({ ...shape, r: shape.r - 1 }, 'fill="#000"')
       if (shape.kind === 'rect') return element({ ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }, 'fill="#000"')
+      // A note's folded sheet: its area less a 2-unit band inside its outline.
+      if (shape.kind === 'polygon') return element(shape, 'fill="#000" stroke="#fff" stroke-width="4"')
       throw new Error(`unexpected marker ${shape.kind}`)
     }
     const inside = new Set((await Promise.all(markers.map(shape => canvas.inside(interior(shape), grownBounds(shape, 0))))).flat())
@@ -507,11 +509,13 @@ describe('lines hidden behind markers', () => {
     expect(without).not.toBe(svg)
     const canvas = await canvasOf(svg, SCALE), drawn = canvas.pixels, bare = (await rasterCanvas(without, SCALE)).pixels
     for (const shape of markers) {
-      const interior = shape.kind === 'circle' ? { ...shape, r: shape.r - 1 }
-        : shape.kind === 'rect' ? { ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }
-          : undefined
+      const interior = shape.kind === 'circle' ? element({ ...shape, r: shape.r - 1 }, 'fill="#000"')
+        : shape.kind === 'rect' ? element({ ...shape, x: shape.x + 2, y: shape.y + 2, width: shape.width - 4, height: shape.height - 4 }, 'fill="#000"')
+          // A note's folded sheet: its area less a 2-unit band inside its outline.
+          : shape.kind === 'polygon' ? element(shape, 'fill="#000" stroke="#fff" stroke-width="4"')
+            : undefined
       expect(interior).toBeDefined()
-      const inside = await canvas.inside(element(interior!, 'fill="#000"'), grownBounds(shape, 0))
+      const inside = await canvas.inside(interior!, grownBounds(shape, 0))
       expect(inside.some(p => [0, 1, 2].some(k => Math.abs(drawn[p + k]! - bare[p + k]!) > INK / 2))).toBe(true)
     }
   })

@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../color-resolver.ts'
+import { noteOutline } from '../note-outline.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import { type DrawingDocument, type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor } from '../scene/ir.ts'
@@ -49,7 +50,7 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
         inner.push(marks.text({ id: `icon:${node.id}`, role: 'label', owner, text: icon.text, block: icon, x: cx, y: y + height - 8, fontSize: icon.fontSize, fontWeight: icon.fontWeight, anchor: 'middle', paint: { fill: color } }))
       }
     } else {
-      geometry = node?.kind === 'usecase' && node.shape === 'ellipse' ? { kind: 'ellipse', cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 } : { kind: 'rect', x, y, width, height, rx: note ? Math.min(2, style.cornerRadius ?? 2) : style.cornerRadius }
+      geometry = node?.kind === 'usecase' && node.shape === 'ellipse' ? { kind: 'ellipse', cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 } : note ? { kind: 'polygon', points: noteOutline(x, y, width, height) } : { kind: 'rect', x, y, width, height, rx: style.cornerRadius }
       inner.push(marks.shape({ id: `shape:${placed.id}`, identity: false, role: 'node', owner, geometry, paint: { fill, stroke, strokeWidth: String(style.nodeLineWidth) }, channels: { category: node ? 'usecase' : note ? 'note' : 'data', ...(node?.business ? { emphasis: true } : {}) } }))
     }
     const block = placed.labelBlock!
