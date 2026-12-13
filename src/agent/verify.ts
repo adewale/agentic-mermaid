@@ -27,6 +27,7 @@ import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { checkFamilyConfigColors, checkThemeVariableColors, RenderOptionColorError, ThemeVariableColorError } from '../theme-color-admission.ts'
 import { auditRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { compactnessFindings, type CompactnessGeometry, type CompactnessGroup } from '../layout/compactness.ts'
+import { stateNoteSeatFindings } from '../layout/state-note-seats.ts'
 import { evaluateBrandConstraints } from '../scene/brand-constraints.ts'
 import { isSequenceCommentLine } from '../sequence/statements.ts'
 import { readSequenceText } from '../sequence/text.ts'
@@ -1188,8 +1189,19 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   // then the compactness lint over the final geometry.
   warnings.push(...lint)
   warnings.push(...graphCompactnessWarnings(positioned, graph, layout))
+  warnings.push(...stateNoteSeatWarnings(positioned, artifact.request.appearance.family))
 
   return { warnings, layout }
+}
+
+/** State notes the bounded placement left beside or nearer another state
+ * than their own: advisory, the drawing keeps its seat and certification. */
+function stateNoteSeatWarnings(positioned: PositionedGraph, family: Readonly<Record<string, unknown>> | undefined): LayoutWarning[] {
+  const noteGap = (family as { visual?: { noteMargin?: number } } | undefined)?.visual?.noteMargin ?? 18
+  return stateNoteSeatFindings(positioned, noteGap).map(({ note, state, other, detail }): LayoutWarning => ({
+    code: 'NOTE_NEAR_OTHER_STATE', note, state, other,
+    message: `State note ${note} reads as ${other}'s rather than ${state}'s: ${detail}.`,
+  }))
 }
 
 /** Tier 1 — structural: misanchored edges, unknown shapes, overlong labels. */
@@ -1333,6 +1345,7 @@ function warningKey(w: LayoutWarning): string {
   if (w.code === 'UNSUPPORTED_SYNTAX') return `${w.code}:${w.syntax}:${w.line ?? ''}:${w.node ?? ''}`
   if (w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR') return `${w.code}:${w.reason}`
   if (w.code === 'EDGE_UNDER_GROUP_TITLE') return `${w.code}:${w.edge}:${w.group}`
+  if (w.code === 'NOTE_NEAR_OTHER_STATE') return `${w.code}:${w.note}`
   if ('target' in w) return `${w.code}:${w.target}`
   if ('edge' in w) return `${w.code}:${w.edge}`
   if ('node' in w) return `${w.code}:${w.node}`

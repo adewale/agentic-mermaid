@@ -17,6 +17,7 @@ import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { mutate } from '../agent/mutate.ts'
 import { verifyMermaid } from '../agent/verify.ts'
+import { verifyMutationResult } from '../agent/apply.ts'
 import { asState } from '../agent/types.ts'
 import type { StateValidDiagram, StateMutationOp, MutationError } from '../agent/types.ts'
 import { describeMermaid, describeMermaidFacts, renderMermaidASCII } from '../agent/core.ts'
@@ -500,25 +501,27 @@ describe('state notes — beside their own state with a connector, in every dire
 // ---------------------------------------------------------------------------
 // Placement seats a note beside its own state within a bounded budget. A
 // note it could not seat is drawn where it landed, and verify names it, its
-// state and the state it reads as belonging to; strict safety refuses. A
-// note level with its own state reads as its own, even beside a neighbour.
-describe('state notes — verify names a note left unseated', () => {
+// state and the state it reads as belonging to, as an advisory warning: the
+// drawing stays certified, strict safety draws it and typed edits pass the
+// verify gate. A note level with its own state reads as its own, even beside
+// a neighbour.
+describe('state notes — verify names a note left unseated, without blocking', () => {
   const TALL = Array.from({ length: 12 }, (_, i) => i + 1).join('<br/>')
-  const cases: Array<{ name: string; source: string; named?: string[] }> = [
-    { name: 'a tall note beside another state', source: 'stateDiagram-v2\nDone3 --> Running4 : x\nRunning4 --> Wait5\nB7 --> Idle8\nRunning11 --> Wait12 : x\nRunning4 --> Idle6\nRunning4 --> A0\nnote right of Idle8 : Tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall', named: ['note#0', 'Idle8', 'Wait12'] },
-    { name: 'a region note above its composite, nearer another region', source: 'stateDiagram-v2\nstate P {\n a --> b\n --\n c --> d\n}\nnote right of a : region a\nnote left of d : region d', named: ['note#0', 'a', 'c'] },
+  const cases: Array<{ name: string; source: string; named?: Array<{ note: string; state: string; other: string }> }> = [
+    { name: 'a tall note beside another state', source: 'stateDiagram-v2\nDone3 --> Running4 : x\nRunning4 --> Wait5\nB7 --> Idle8\nRunning11 --> Wait12 : x\nRunning4 --> Idle6\nRunning4 --> A0\nnote right of Idle8 : Tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall<br/>tall', named: [{ note: 'note#0', state: 'Idle8', other: 'Wait12' }] },
+    { name: 'a region note above its composite, nearer another region', source: 'stateDiagram-v2\nstate P {\n a --> b\n --\n c --> d\n}\nnote right of a : region a\nnote left of d : region d', named: [{ note: 'note#0', state: 'a', other: 'c' }, { note: 'note#1', state: 'd', other: 'b' }] },
     { name: 'a tall note level with its own state and both neighbours', source: `stateDiagram-v2\nA --> B\nB --> C\nnote right of B : ${TALL}` },
   ]
   test.each(cases)('$name', ({ source, named }) => {
-    const seats = verifyMermaid(source).warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'stateNoteSeat')
-    if (!named) {
-      expect(seats).toEqual([])
-      expect(renderMermaidSVG(source, { layoutSafety: 'strict' })).toContain('class="state-note"')
-      return
-    }
-    expect(seats).toEqual([expect.objectContaining({ targets: expect.arrayContaining(named) })])
-    expect(verifyMermaid(source).ok).toBe(false)
-    expect(() => renderMermaidSVG(source, { layoutSafety: 'strict' })).toThrow(/state-note-seats/)
+    const verification = verifyMermaid(source)
+    expect(verification.warnings.filter(warning => warning.code === 'NOTE_NEAR_OTHER_STATE')).toEqual((named ?? []).map(finding => expect.objectContaining(finding)))
+    expect(verification.ok).toBe(true)
+    expect(verification.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+    expect(layoutGraphSync(parseLegacy(source)).certification).toMatchObject({ status: 'passed' })
+    expect(renderMermaidSVG(source, { layoutSafety: 'strict' })).toContain('class="state-note"')
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error('state source did not parse')
+    expect(verifyMutationResult(parsed.value).accepted).toBe(true)
   })
 })
 

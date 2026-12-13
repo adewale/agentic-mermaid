@@ -156,10 +156,12 @@ that same state.
   bounded (room re-placements by STATE_NOTE_ROOM_WORK), so a note can still
   land level with another state's or frame's facing side and not its own,
   or farther than 40px from its state with another state nearer. The
-  drawing keeps that seat and its receipt is uncertified with one
-  `stateNoteSeat` violation per such note, naming the note, its state and
-  the state it reads as belonging to; verify reports it as
-  `LAYOUT_UNCERTIFIED`, and strict layout safety refuses. Frames enclosing
+  drawing keeps that seat and its certification; verify reports one
+  advisory `NOTE_NEAR_OTHER_STATE` per such note (stateNoteSeatFindings,
+  src/layout/state-note-seats.ts), naming the note, its state and the state
+  it reads as belonging to. It never flips `verify.ok`, so typed edits and
+  strict layout safety are not blocked by it: such seats were found only in
+  generated diagrams, none in the real State-note diagrams. Frames enclosing
   the note's state are not "another state", and a tall note level with its
   own state as well as a neighbour reads as its own.
 
