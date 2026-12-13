@@ -119,20 +119,25 @@ that same state.
 - **Notes across the flow (left-to-right, right-to-left)**: a state's left
   and right faces there face the transitions between layers, so its notes
   sit below it (`right of`) and above it (`left of`), centred on it, several
-  on one side in a row, each joined by a straight connector from the bottom
-  or top face (Pele's rule; a divergence from Mermaid, see
+  on one side in a row, each joined by a connector from the bottom or top
+  face (Pele's rule; a divergence from Mermaid, see
   docs/project/divergences.md). The room is reserved before ELK places the
   graph: each side's row is an ELK label placed outside the state, which
   ELK counts in the state's margins, so the state's layer is as wide as the
-  row, its neighbours in the layer keep clear and the transitions route
-  around the state and its notes. `placeStateNotes` seats such a note by the
-  same search as a note beside a state, run on the layout turned x for y,
-  and marks it `across`; `stateNoteConnector` and the seat reading turn it
-  back the same way. A note whose seat a later pass took (a self-loop on the
-  same face, a state moved after ELK) steps along the face to the nearest
-  clear seat. Inside a composite the note sits within the frames around its
-  state, clear of their title band, and outside them only when no seat
-  inside is clear.
+  row and its neighbours in the layer keep clear. The margins do not keep
+  out a transition that enters the state's own side face: where the row
+  overhangs the state, such a transition can turn inside the room (Mermaid's
+  Order example, one of the two real left-to-right noted diagrams). A
+  composite's size is not known before layout, so its notes get no reserved
+  room. `placeStateNotes` seats each note by the same search as a note
+  beside a state, run on the layout turned x for y, and marks it `across`;
+  `stateNoteConnector` and the seat reading turn it back the same way. A
+  note whose centred seat a transition, a self-loop on the same face or a
+  state moved after ELK took steps along the face to the nearest clear
+  seat, and its connector bends when no straight one fits (the Order
+  example's note sits 27.5px off centre, straight). Inside a composite the
+  note sits within the frames around its state, clear of their title band,
+  and outside them only when no seat inside is clear.
 - **Notes with no seat near their state (every direction)**: where no seat
   near the state has a box and connector clear of states, routes and other
   notes, every height on the declared side is tried: the note sits where its

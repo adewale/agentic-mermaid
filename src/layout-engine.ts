@@ -1707,7 +1707,9 @@ function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style
       for (const child of node.children ?? []) {
         for (const side of ['right', 'left'] as const) {
           const key = `${side}\u0000${child.id}`, stack = stacks.get(key)
-          if (stack === undefined) continue
+          // A composite's size is known only once ELK has laid out its
+          // members, so no room can be placed against its frame here.
+          if (stack === undefined || child.children?.length) continue
           child.labels = [...child.labels ?? [], { text: key, x: ((child.width ?? 0) - stack.along) / 2, y: side === 'right' ? (child.height ?? 0) + noteGap : -noteGap - stack.outward, width: stack.along, height: stack.outward }]
         }
         visit(child)

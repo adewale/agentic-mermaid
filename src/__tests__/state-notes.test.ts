@@ -536,6 +536,25 @@ describe('state notes — verify names a note left unseated, without blocking', 
   })
 })
 
+// A composite's size is known only once its members are laid out, so the
+// room reserved before layout cannot be placed against its frame: a note on
+// a composite across the flow sits below it without pushing its neighbours
+// apart along the flow.
+test.each(['LR', 'RL'])('a note on a composite across a %s flow leaves the flow spacing alone', direction => {
+  const body = `stateDiagram-v2\n  direction ${direction}\n  Idle --> Running\n  state Running {\n    [*] --> Loading\n    Loading --> Ready\n  }\n  Running --> Done`
+  const gaps = (source: string) => {
+    const p = layoutGraphSync(parseLegacy(source))
+    const running = p.groups.find(g => g.id === 'Running')!, idle = p.nodes.find(n => n.id === 'Idle')!, done = p.nodes.find(n => n.id === 'Done')!
+    const [left, right] = direction === 'LR' ? [idle, done] : [done, idle]
+    return { p, running, gaps: [running.x - (left.x + left.width), right.x - (running.x + running.width)] }
+  }
+  const bare = gaps(body), noted = gaps(`${body}\n  note right of Running : a really quite long note text placed under the composite state`)
+  expect(noted.gaps).toEqual(bare.gaps)
+  const note = noted.p.notes![0]!
+  expect(note.y).toBeGreaterThanOrEqual(noted.running.y + noted.running.height)
+  expect(Math.abs(note.x + note.width / 2 - (noted.running.x + noted.running.width / 2))).toBeLessThan(1)
+})
+
 // ---------------------------------------------------------------------------
 // Notes land one at a time. A later note kept off earlier notes' boxes but
 // not their connectors, and a push that rounding left touching a route
