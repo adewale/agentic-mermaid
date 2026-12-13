@@ -341,6 +341,9 @@ test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['left', 'right'] as co
     // A note on a state in a composite, level with a state outside it: the
     // composite's frame once grew to the note and enclosed that state.
     ['A --> E\nF --> C\nstate C {\n  Z --> D\n}', [['D', 'a note']]],
+    // A note in a concurrency region, wider than the stacked regions: their
+    // divider was once drawn through the states.
+    ['C --> A : lbl1\nA --> C : lbl2\nstate C {\n  --\n  P --> Q\n}', [['P', 'a note much longer than its state']]],
   ] as const satisfies ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string] | readonly [string, string, 'opposite']>]>) {
     const sideOf = (note: readonly string[]) => note[2] ? side === 'left' ? 'right' : 'left' : side
     const source = `stateDiagram-v2\ndirection ${direction}\n${body}\n${notes.map(note => `note ${sideOf(note)} of ${note[0]} : ${note[1]}`).join('\n')}`

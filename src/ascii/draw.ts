@@ -1477,7 +1477,12 @@ function drawConcurrencyRegionSeparators(graph: AsciiGraph, containerKind: 'subg
       - Math.min(...regions.map(region => (region.minX + region.maxX) / 2))
     const ySpread = Math.max(...regions.map(region => (region.minY + region.maxY) / 2))
       - Math.min(...regions.map(region => (region.minY + region.maxY) / 2))
-    if (xSpread >= ySpread) {
+    // Regions lie side by side when they are apart across x, stacked when
+    // apart across y; their middles decide only where both or neither hold
+    // (a region holding a note beside a state reaches past its states).
+    const apart = (min: 'minX' | 'minY', max: 'maxX' | 'maxY') => [...regions].sort((a, b) => a[min] - b[min]).every((region, index, ordered) => index === 0 || ordered[index - 1]![max] < region[min])
+    const sideBySide = apart('minX', 'maxX'), stacked = apart('minY', 'maxY')
+    if (sideBySide !== stacked ? sideBySide : xSpread >= ySpread) {
       const ordered = [...regions].sort((a, b) => a.minX - b.minX)
       for (let index = 1; index < ordered.length; index++) {
         const x = Math.round((ordered[index - 1]!.maxX + ordered[index]!.minX) / 2)
