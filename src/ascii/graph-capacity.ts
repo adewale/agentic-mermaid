@@ -200,6 +200,9 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     const parent = isGroup(endpoint) ? endpoint.parent : parentFor.get(endpoint)
     if (!parent) continue
     for (const [face, demand] of perFace) {
+      // A seat beyond the face lies in the same frame: the approach runs
+      // between the node and its seat, not along the frame's side.
+      if (holds(endpoint, face)) continue
       const side = face === Left ? 'left' : face === Right ? 'right' : face === Up ? 'top' : 'bottom'
       parent.insets ??= {}
       parent.insets[side] = Math.max(parent.insets[side] ?? 2, GRAPH_EDGE_APPROACH + 2 * (demand.count - 1) + 1 + 1)
