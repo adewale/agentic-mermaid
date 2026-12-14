@@ -3,12 +3,12 @@ classDiagram
 ---
     ┌─────────┐
     │ Student │
-    └────┬────┘
-         │
-         │
-        ┌┘
-        │ enrolls
+    └───┬─────┘
         │
+        │
+        │
+        │
+        │ enrolls
         │
         │
         ▼

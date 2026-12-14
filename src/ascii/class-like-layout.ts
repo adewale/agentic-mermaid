@@ -459,6 +459,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     { x: box.x, y: box.y + box.height - 1, width: box.width, height: 1 },
   ] : [box])
   obstacles.forEach(occupy)
+  alignFacingPorts(plans, byId, member, held, dividers, obstacles)
   const cards = refine ? boxes.filter(box => !box.container) : [], cardIndex = new Map(cards.map((box, index) => [box.id, index]))
   const besideCards = besideFaces(cards)
   // A header band whose text cells are named is crossed, never travelled:
@@ -1144,4 +1145,79 @@ export function classLikePaint(doc: TerminalDocument, family: 'class' | 'er', id
     doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `${family}.${id}.style.${property}`, message: `Authored ${family} style ${property}:${value} on ${id} projects to ${realization}.` })
   }
   return paint
+}
+
+/** Ports of one link on two faces that face each other (a right face left
+ * of a left face, a bottom face above a top face) sit on one row (column)
+ * where both faces have room: the link runs straight instead of jogging
+ * between two independently spaced slots (official Class #22, ER #0). A
+ * port moves only along its own face, keeps one cell off its corners, keeps
+ * its distance from the face's other port (three cells, or what it has now
+ * if less), and moves onto none of its card's divider rows, where its route
+ * would read as the divider running on (allocateFacePort). The common
+ * line nearest both slots is taken, provided no card (or container header)
+ * lies across it between the ports. Ports on a face of three or more keep their even spacing (a
+ * hub's moved ports once sent a dense namespace past the route-search
+ * ceiling); self-loops, bus ports and faces seated inside a container are
+ * left alone. */
+function alignFacingPorts(
+  plans: Array<{ relation: BoxRelation; index: number; source: BoxPort; target: BoxPort; loop?: number; outer?: string }>,
+  byId: ReadonlyMap<string, TerminalBox>,
+  member: ReadonlyMap<number, BoxBus>,
+  held: ReadonlySet<string>,
+  dividers: ReadonlyMap<string, ReadonlySet<number>>,
+  obstacles: readonly TerminalBounds[],
+): void {
+  type End = 'source' | 'target'
+  const eligible = (plan: (typeof plans)[number]) => plan.loop === undefined && plan.outer === undefined && !member.has(plan.index)
+  const faces = new Map<string, Array<{ plan: (typeof plans)[number]; end: End }>>()
+  for (const plan of plans) for (const end of ['source', 'target'] as const) {
+    const id = end === 'source' ? plan.relation.from : plan.relation.to, key = `${id}\0${plan[end].side}`
+    const list = faces.get(key) ?? []; list.push({ plan, end }); faces.set(key, list)
+  }
+  for (const plan of plans) {
+    if (!eligible(plan)) continue
+    const { source, target } = plan
+    const horizontal = source.side === 'L' || source.side === 'R'
+    const facing = horizontal
+      ? (source.side === 'R' && target.side === 'L' && source.x < target.x) || (source.side === 'L' && target.side === 'R' && source.x > target.x)
+      : (source.side === 'B' && target.side === 'T' && source.y < target.y) || (source.side === 'T' && target.side === 'B' && source.y > target.y)
+    const along = (port: BoxPort) => horizontal ? port.y : port.x
+    if (!facing || along(source) === along(target)) continue
+    // The offsets along its face a port may take, and those it avoids.
+    const room = (end: End): { lo: number; hi: number; avoid: (at: number) => boolean } | undefined => {
+      const id = end === 'source' ? plan.relation.from : plan.relation.to, box = byId.get(id)!, port = plan[end]
+      if (held.has(`${id}\0${port.side}`)) return undefined
+      const start = horizontal ? box.y : box.x, extent = horizontal ? box.height : box.width, at = along(port)
+      const face = faces.get(`${id}\0${port.side}`) ?? []
+      // A crowded face's ports keep their even spacing.
+      if (face.length > 2) return { lo: at, hi: at, avoid: () => false }
+      let lo = start + 1, hi = start + extent - 2
+      for (const other of face) {
+        const there = other.plan[other.end]
+        if (there === port) continue
+        const gap = Math.min(3, Math.abs(along(there) - at))
+        if (along(there) <= at) lo = Math.max(lo, along(there) + gap)
+        else hi = Math.min(hi, along(there) - gap)
+      }
+      const avoided = horizontal ? dividers.get(id) : undefined
+      return { lo, hi, avoid: offset => offset !== at && !!avoided?.has(offset - start) }
+    }
+    const a = room('source'), b = room('target')
+    if (!a || !b) continue
+    let best: number | undefined, cost = Infinity
+    for (let line = Math.max(a.lo, b.lo); line <= Math.min(a.hi, b.hi); line++) {
+      if (a.avoid(line) || b.avoid(line)) continue
+      const moved = Math.abs(line - along(source)) + Math.abs(line - along(target))
+      if (moved >= cost) continue
+      const from = horizontal ? Math.min(source.x, target.x) : Math.min(source.y, target.y), to = horizontal ? Math.max(source.x, target.x) : Math.max(source.y, target.y)
+      const blocked = obstacles.some(card => horizontal
+        ? line >= card.y && line < card.y + card.height && card.x <= to && card.x + card.width - 1 >= from
+        : line >= card.x && line < card.x + card.width && card.y <= to && card.y + card.height - 1 >= from)
+      if (!blocked) { best = line; cost = moved }
+    }
+    if (best === undefined) continue
+    const seat = (port: BoxPort): BoxPort => Object.freeze(horizontal ? { x: port.x, y: best!, side: port.side } : { x: best!, y: port.y, side: port.side })
+    plan.source = seat(source); plan.target = seat(target)
+  }
 }

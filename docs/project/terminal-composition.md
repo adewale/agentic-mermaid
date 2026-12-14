@@ -106,7 +106,14 @@ touch and a dotted or thick line keeps a visible cell of its own style.
 
 Family layouts keep their own constraints. Class and ER share card-face demand,
 port allocation, immutable allocated label rectangles and the existing bounded
-A* search. A validated route binds endpoint identities, allocated face ports
+A* search. Each face spaces its ports on its own, so a link between two faces
+that face each other could leave one at one row and reach the other a row
+off. After seating, such a link's two ports move along their faces to one
+common row (column) where both faces have room and no card or container header
+lies across it (`alignFacingPorts`, in the class-like box router that Class,
+ER, Requirement, C4, Block and Swimlane share): the nearest such line, off the
+corners, off divider rows and clear of the face's other port. A face of three
+or more ports keeps its even spacing. A validated route binds endpoint identities, allocated face ports
 and a contiguous exterior path before painting. Bounded occupancy tracks exact
 current extents, including deletion, rather than scanning keys during search.
 Middle paths join exterior exits without re-entering protected marker corridors;

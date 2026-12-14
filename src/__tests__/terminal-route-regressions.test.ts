@@ -584,14 +584,15 @@ test.each([
   // A broken (dashed) border takes the solid tee, as every junction and corner of a broken line does.
   ['C4 dashed border', 'C4Context\n  System_Ext(b, "B")\n  System(a, "A")\n  Rel(b, a, "uses")', ['├', '│'], [':', '|']],
   // Ports seated on compartment divider rows: the unmarked end moves a row off its divider and joins a plain border; the marked end keeps the divider's tee.
-  ['Class divider row', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard {\n    -id : int\n  }\n  Student "1" --o "1" IdCard : carries', ['┤', '┤'], ['|', '+']],
+  // (Official Class #27's rides, the row's last relation: a lone link between level cards runs straight, off both dividers.)
+  ['Class divider row', 'classDiagram\n  direction RL\n  class Student {\n    -idCard : IdCard\n  }\n  class IdCard {\n    -id : int\n  }\n  class Bike {\n    -id : int\n  }\n  Student "1" --o "1" IdCard : carries\n  Student "1" --o "1" Bike : rides', ['┤', '┤'], ['|', '+']],
   // A face the node does not draw keeps the route\'s plain line.
   ['Flowchart undrawn face', 'flowchart LR\n  A@{ shape: text, label: "Note" } --- B', ['─', '┤'], ['-', '|']],
 ] as const)('%s: each end draws the junction rule on its border', (_family, source, unicode, ascii) => {
   for (const useAscii of [false, true]) {
     const { output, doc } = render(source, useAscii)
     const lines = output.split('\n')
-    const edge = doc.regions().find(region => region.kind === 'edge')!
+    const edge = doc.regions().filter(region => region.kind === 'edge').at(-1)!
     // From the port inward, the first cell its node's frame owns; a face the node does not draw has none, so the port's own cell.
     const face = edge.ports!.map(port => {
       const [dx, dy] = ({ T: [0, 1], B: [0, -1], L: [1, 0], R: [-1, 0] } as const)[port.side!]
@@ -1094,7 +1095,7 @@ X --> A`
 // face into private tracks beyond the diagram, ignoring which faces the
 // cards' placement gives each end (`faces`), or failed strict certification;
 // the greedy router then tangled a star's fan (`untangled`).
-const cardRoutes: Array<{ name: string; source: string; relations: ReadonlyArray<readonly [string, string]>; straight?: boolean; lanes?: boolean; faces?: 'TB' | 'LR'; namespaces?: boolean; untangled?: boolean }> = (() => {
+const cardRoutes: Array<{ name: string; source: string; relations: ReadonlyArray<readonly [string, string]>; straight?: boolean | ReadonlyArray<readonly [string, string]>; lanes?: boolean; faces?: 'TB' | 'LR'; namespaces?: boolean; untangled?: boolean }> = (() => {
   const range = (n: number) => Array.from({ length: n }, (_, i) => i)
   const pairs = (n: number) => range(n).flatMap(i => range(n).filter(j => j > i).map(j => [i, j] as const))
   const entities = (n: number) => range(n).flatMap(i => [`E${i} {`, 'int id PK', `string name${i}`, '}'])
@@ -1129,6 +1130,12 @@ const cardRoutes: Array<{ name: string; source: string; relations: ReadonlyArray
     { name: 'Class inheritance star of 30', faces: 'TB', ...star(30, 'Base', i => `C${i}`, '<|--') },
     { name: 'Class LR star of 20 long names', faces: 'LR', ...star(20, 'BaseRepository', i => `ConcreteChildRepository${i}`, '<|--', ['direction LR']) },
     { name: 'Class BT fan of 8 into one card', faces: 'TB', ...star(8, 'Hub', i => `Client${i}`, '-->', ['direction BT']) },
+    // Linked faces that face each other with room for a straight line: the
+    // ports share it, however each face spaces its others (official Class
+    // #22's cards of unequal width; ER #0's lone port on a three-row card
+    // beside a face of two ports).
+    { name: 'official Class #22 cards of unequal width', faces: 'TB', straight: true, source: 'classDiagram\nCustomer "1" --> "*" Ticket\nStudent "1" --> "1..*" Course\nGalaxy --> "many" Star : Contains', relations: [['Customer', 'Ticket'], ['Student', 'Course'], ['Galaxy', 'Star']] },
+    { name: 'official ER #0 lone port beside a face of two', straight: [['CUSTOMER', 'ORDER'], ['ORDER', 'LINE-ITEM']], source: 'erDiagram\nCUSTOMER ||--o{ ORDER : places\nORDER ||--|{ LINE-ITEM : contains\nCUSTOMER }|..|{ DELIVERY-ADDRESS : uses', relations: [['CUSTOMER', 'ORDER'], ['ORDER', 'LINE-ITEM'], ['CUSTOMER', 'DELIVERY-ADDRESS']] },
     { name: 'release Class 80-class inheritance tree', faces: 'TB', source: ['classDiagram', ...range(80).flatMap(i => [`class C${i} {`, `+int field${i}`, `+method${i}()`, '}']), ...inherited.map(([a, b]) => `${a} <|-- ${b}`)].join('\n'), relations: inherited },
   ]
 })()
@@ -1174,10 +1181,11 @@ test.each(cardRoutes.flatMap(item => [false, true].map(useAscii => [item.name, u
       expect({ edge: edge.id, lane: lane.id, runs: inBand.filter(span => span.end - span.start > 1) }).toEqual({ edge: edge.id, lane: lane.id, runs: [] })
     }
     // Aligned hand-offs in adjacent lanes cross the lane borders directly:
-    // all of the route's own ink lies on its ports' shared column or row.
-    if (straight) {
+    // all of the route's own ink (its captions aside) lies on its ports'
+    // shared column or row.
+    if (straight === true || (straight && straight.some(([from, to]) => from === edge.from && to === edge.to))) {
       const vertical = ports[0]!.side === 'T' || ports[0]!.side === 'B', axis = vertical ? ports[0]!.x : ports[0]!.y
-      const ink = edge.ownedCellSpans.flatMap(span => Array.from({ length: span.end - span.start }, (_, i) => vertical ? span.start + i : span.row))
+      const ink = edge.ownedCellSpans.flatMap(span => Array.from({ length: span.end - span.start }, (_, i) => span.start + i).filter(x => doc.cell(x, span.row)?.kind !== 'text').map(x => vertical ? x : span.row))
       expect({ edge: edge.id, aligned: (vertical ? ports[1]!.x : ports[1]!.y) === axis, off: ink.filter(cell => cell !== axis).length }).toEqual({ edge: edge.id, aligned: true, off: 0 })
     }
   }
