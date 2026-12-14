@@ -91,6 +91,24 @@ describe('timeline layout', () => {
     expect(event.width).toBeLessThan(220)
   })
 
+  // A word wider than its wrap width (a URL, a Markdown link) stays whole on
+  // one line and widens its box; the other words still wrap at spaces.
+  it('keeps a word wider than its wrap width whole in every wrapped label', () => {
+    const url = 'www.example.com/a/very/long/path/to/some/resource/index.html'
+    const label = `see ${url} for details`
+    const diagram = layout(`timeline\n  title ${label}\n  section ${label}\n    ${label} : ${label}`)
+    const section = diagram.sections[0]!, period = section.periods[0]!, event = period.events[0]!
+    for (const [role, text] of [['title', diagram.title!.text], ['section', section.label!], ['period', period.label], ['event', event.text]] as const) {
+      const lines = text.split('\n')
+      expect(lines, role).toContain(url)
+      expect(lines.length, role).toBeGreaterThan(1)
+      expect(lines.join(' ').split(/\s+/), role).toEqual(label.split(' '))
+    }
+    expect(period.pillWidth).toBeGreaterThan(period.block!.width)
+    expect(event.width).toBeGreaterThan(event.block!.width)
+    expect(section.width).toBeGreaterThan(section.block!.width)
+  })
+
   it('carries accessibility metadata through layout for the renderer', () => {
     const diagram = layout(`timeline
       accTitle: Accessible roadmap

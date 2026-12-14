@@ -130,7 +130,9 @@ the existing `wrapTimelineText` machinery, never a second wrapper. Properties:
 - no-op when the chart already fits;
 - deterministic (a pure function of the same inputs);
 - floor of 36px on wrap caps so labels never wrap to letter soup;
-- best-effort: unbreakable tokens and extra-wide section headers can still
+- best-effort: labels wrap only at spaces and authored break hints, and a
+  word wider than its wrap cap stays whole and widens its box (as it does
+  without a budget), so long words and extra-wide section headers can still
   exceed the budget;
 - ignored in TD mode (vertical timelines are inherently narrow) — `timeline
   TD` is the recommended answer for long timelines.
