@@ -66,7 +66,9 @@ export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: R
     stroke = Math.max(stroke, edgeStrokeWidth(drawn, style.lineWidth))
     if ((edge.length ?? 1) > 1) distance = Math.max(distance, minimumLinkRankGap(edge.length!))
   }
-  const pitch = Math.max(ARRIVAL_SLOT_PITCH, cross / 2 + stroke / 2 + CLEARANCE, 2 * head + CLEARANCE)
+  // Authored stroke widths keep fixed-size heads. The shafts themselves
+  // can therefore be wider than both the marker and the caption halo.
+  const pitch = Math.max(ARRIVAL_SLOT_PITCH, cross / 2 + stroke / 2 + CLEARANCE, Math.max(stroke, 2 * head) + CLEARANCE)
   const margin = Math.max(style.cornerRadius ?? 0, head, stroke / 2) + CLEARANCE
   const face = (count - 1) * pitch + 2 * margin
   // Avoid inflating small nodes to the size of a paragraph.

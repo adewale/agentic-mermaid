@@ -9,6 +9,8 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseMermaid } from '../parser.ts'
+import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { scanSvgStartTags } from '../svg-structure.ts'
 import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
@@ -155,6 +157,34 @@ test.each(['merman-176-unequal-duplicates.mmd', 'mermaid-ascii-56.mmd'])('a priv
     }
     expect(measureLabelConflicts(positioned, resolveRenderStyle(options)).total).toBe(0)
   }
+})
+
+test.each([24, 60])('reserved lanes keep %ipx shafts and caption knockouts separate through SVG emission', width => {
+  const source = `flowchart TD
+    A[Long source string] -->|a| B[Long target string]
+    A -->|b| B
+    linkStyle 0,1 stroke-width:${width}px`
+  const { svg, receipt } = renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })
+  expect(receipt.layoutCertification?.status).toBe('passed')
+  const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
+  const edges = tags.filter(tag => tag.class === 'edge')
+  expect(edges.map(edge => [edge['data-from'], edge['data-to'], edge['data-label']])).toEqual([['A', 'B', 'a'], ['A', 'B', 'b']])
+  const lanes = edges.map(edge => {
+    expect(Number.parseFloat(edge['stroke-width']!)).toBe(width)
+    expect(edge['marker-end']).toBeDefined()
+    const points = edge.points!.split(' ').map(pair => pair.split(',').map(Number))
+    expect(points).toHaveLength(2)
+    expect(points[0]![0]).toBe(points[1]![0])
+    return points[0]![0]!
+  })
+  expect(Math.abs(lanes[0]! - lanes[1]!)).toBeGreaterThan(width)
+  const halos = tags.filter(tag => tag.class === 'edge-label-halo')
+  expect(halos).toHaveLength(2)
+  halos.forEach((halo, i) => {
+    const centre = Number(halo.x) + Number(halo.width) / 2
+    expect(centre).toBeCloseTo(lanes[i]!)
+    expect(Math.abs(centre - lanes[1 - i]!)).toBeGreaterThan((Number(halo.width) + width) / 2)
+  })
 })
 
 test('mermaid-v13#674 keeps the arrow and cross on distinct arrivals', () => {

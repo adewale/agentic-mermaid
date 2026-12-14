@@ -863,8 +863,12 @@ layout-pass-pipeline design doc); each entry carries its own one-line `doc`.
   links reserve their minimum rank gap in ELK. For an isolated rectangular
   pair with two to eight labelled parallel links, measured caption halos,
   strokes and markers determine lane pitch, face room and rank spacing.
-  The plan must still fit the actual faces and clear the ink checks after node
-  moves. Mixed ranks and unsupported or failed plans use the general passes.
+  Authored stroke widths can exceed both the fixed marker and the halo, so
+  adjacent shafts also require their own clearance. The plan must fit the
+  actual faces and clear the ink checks after node moves. Route certification
+  rechecks the seated axes before considering other ports, since centring one
+  lane can consume its neighbour's clearance. Mixed ranks and unsupported or
+  failed plans use the general passes.
 * **Alternatives within one layout.** The layered backend can reuse complete
   ordered rank assignments in unchanged scopes (including compound children)
   and deterministic, unsplit slot plans in equal routing gaps. Bounded tables
