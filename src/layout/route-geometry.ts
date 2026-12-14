@@ -755,3 +755,18 @@ export function simpleOrthogonal(pts: readonly Point[], chargeWork?: (operations
   }
   return true
 }
+
+/** Within `tol` of the rectangle's perimeter (on an edge line, inside its range). */
+export function onRectPerimeter(p: Point, x: number, y: number, w: number, h: number, tol: number): boolean {
+  const onVertical = (Math.abs(p.x - x) <= tol || Math.abs(p.x - (x + w)) <= tol) && p.y >= y - tol && p.y <= y + h + tol
+  const onHorizontal = (Math.abs(p.y - y) <= tol || Math.abs(p.y - (y + h)) <= tol) && p.x >= x - tol && p.x <= x + w + tol
+  return onVertical || onHorizontal
+}
+
+export function flattenGroups(groups: PositionedGroup[], out: Map<string, PositionedGroup> = new Map()): Map<string, PositionedGroup> {
+  for (const g of groups) {
+    out.set(g.id, g)
+    flattenGroups(g.children, out)
+  }
+  return out
+}

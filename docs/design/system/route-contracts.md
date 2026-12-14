@@ -6,12 +6,13 @@ as deferred are unscheduled evidence, not a shadow backlog; implementation
 requires promotion to root `TODO.md`.
 Supersedes: the draft spec in issue #25, whose claims this document re-verified against the code.
 
-The public `src/route-contracts.ts` entry owns pass orchestration, certificate
-closure and final audit. Geometry and port allocation live in
-`src/layout/route-geometry.ts`; lane proofs in `route-lanes.ts`; feedback
-shortening in `route-feedback.ts`; and per-pass self-loop occupancy in
-`route-self-loops.ts`. Their extraction preserves the pipeline manifest and
-fixed-point order.
+The `src/route-contracts.ts` entry owns initial route production and re-exports
+the finishing helpers in `src/route-finishing.ts`. C4 and the layout rubric
+import those helpers directly so their browser bundles can omit the graph
+producer and its temporary route index. Geometry and port allocation live in
+`src/layout/route-geometry.ts`, lane proofs in `route-lanes.ts`, feedback
+shortening in `route-feedback.ts`, and per-pass self-loop occupancy in
+`route-self-loops.ts`. The pipeline manifest and fixed-point order are unchanged.
 
 ## 1. The problem
 
