@@ -465,6 +465,11 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- SVG UseCase: a circle (`--o`, `o--`) or cross (`--x`, `x--`) end sits
+  wholly outside the use case or actor it touches, its near edge at the
+  endpoint, as an arrowhead's tip does. It was centred on the endpoint, so the
+  node painted over half of it and `User --x Finish` read as an arrow into
+  Finish.
 - SVG State: concurrency regions keep their authored order across the
   composite (left to right in a top-to-bottom diagram, top to bottom in a
   left-to-right one), as the terminal draws them. The official example with

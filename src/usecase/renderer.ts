@@ -22,9 +22,16 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   const open = tipAnchoredArrow('usecase-dependency', { width: 9, height: 7 }, 'end', { fill: 'none', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse')
   const triangle = { ...tipAnchoredArrow('usecase-generalization', { width: 11, height: 10 }, 'end', { fill: 'var(--bg)', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse'), shape: 'triangle' as const }
   const reverse = tipAnchoredArrow('usecase-back-arrow', { width: 8, height: 6 }, 'start', { fill: line, stroke: 'none' }, 'userSpaceOnUse')
-  const circle: MarkerDescriptor = { id: 'usecase-circle', shape: 'circle', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'circle', cx: 4, cy: 4, r: 3 }, paint: { fill: 'var(--bg)', stroke: line, strokeWidth: '1' } }
-  const cross: MarkerDescriptor = { id: 'usecase-cross', shape: 'cross', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, paint: { fill: 'none', stroke: line, strokeWidth: '1' } }
-  const markers = [arrow, reverse, open, triangle, circle, cross]
+  // A circle or cross lies wholly outside the node it touches, its near edge
+  // at the endpoint like the arrows' tips: the nodes are painted over the
+  // routes, so one centred on the endpoint showed half (a half cross read as
+  // an arrowhead). The end anchor is the shape's far side along the route
+  // and the start anchor its near side; the circle's fill covers the route.
+  const endMarker = (id: string, shape: 'circle' | 'cross', geometry: Geometry, paint: MarkerDescriptor['paint']) =>
+    (['start', 'end'] as const).map(endpoint => ({ id: `${id}${endpoint === 'start' ? '-start' : ''}`, shape, size: { width: 8, height: 8 }, ref: { x: endpoint === 'start' ? 0.5 : 7.5, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry, paint }) satisfies MarkerDescriptor)
+  const [circleStart, circleEnd] = endMarker('usecase-circle', 'circle', { kind: 'circle', cx: 4, cy: 4, r: 3 }, { fill: 'var(--bg)', stroke: line, strokeWidth: '1' })
+  const [crossStart, crossEnd] = endMarker('usecase-cross', 'cross', { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, { fill: 'none', stroke: line, strokeWidth: '1' })
+  const markers = [arrow, reverse, open, triangle, circleStart!, circleEnd!, crossStart!, crossEnd!]
   parts.push(marks.definitions({ id: 'defs', markerResources: markers }, `<defs>${serializeMarkerResources(markers)}</defs>`))
   if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
   const nodesById = new Map(body.nodes.map(node => [node.id, node])),
@@ -104,8 +111,8 @@ export function lowerUsecaseDrawing<T>(marks: DrawingFactory<T>, { positioned: c
       owner = { id: edge.id!, role: 'edge' as const },
       actorAttachments = chart.actorAttachments.get(edge.id!),
       marker = relation?.type === 'generalization' ? triangle : relation?.type === 'include' || relation?.type === 'extend' ? open : arrow
-    const start = edge.hasArrowStart ? (edge.startMarker === 'circle' ? circle : edge.startMarker === 'cross' ? cross : reverse) : undefined
-    const end = edge.hasArrowEnd ? (edge.endMarker === 'circle' ? circle : edge.endMarker === 'cross' ? cross : marker) : undefined
+    const start = edge.hasArrowStart ? (edge.startMarker === 'circle' ? circleStart : edge.startMarker === 'cross' ? crossStart : reverse) : undefined
+    const end = edge.hasArrowEnd ? (edge.endMarker === 'circle' ? circleEnd : edge.endMarker === 'cross' ? crossEnd : marker) : undefined
     parts.push(
       marks.connector({
         id: edge.id!,

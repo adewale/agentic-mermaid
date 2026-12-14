@@ -221,6 +221,44 @@ Early --> Inside`)
       expect(certification).toMatchObject({ status: 'passed', issues: [] })
     }
   })
+  test('circle and cross ends lie wholly outside the use case they touch, at either end', () => {
+    // The ellipse is painted over the routes: a marker centred on the endpoint
+    // showed half, and a half cross read as an arrowhead into the use case.
+    const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#11')!.source
+    const scene = renderResolvedScene(official)
+    const ellipses = new Map<string, { cx: number; cy: number; rx: number; ry: number }>()
+    const visit = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return
+      const mark = node as { kind?: string; owner?: { id: string }; geometry?: { kind: string; cx: number; cy: number; rx: number; ry: number } }
+      if (mark.kind === 'shape' && mark.geometry?.kind === 'ellipse' && mark.owner) ellipses.set(mark.owner.id, mark.geometry)
+      for (const value of Object.values(node)) visit(value)
+    }
+    visit(scene.parts)
+    const seen: string[] = [], failures: string[] = []
+    for (const part of scene.parts) if (part.node.kind === 'connector') {
+      const edge = part.node, contour = edge.route.contours[0]!
+      for (const end of ['start', 'end'] as const) {
+        const marker = edge.markers[end]
+        if (marker?.shape !== 'circle' && marker?.shape !== 'cross') continue
+        const node = end === 'start' ? edge.endpoints.from : edge.endpoints.to, ellipse = ellipses.get(node ?? '')!
+        seen.push(`${node} ${marker.shape} ${end}`)
+        // The stroke's centre line: the circle's rim, or the cross's arm ends.
+        const geometry = marker.geometry!
+        const ink = geometry.kind === 'circle' ? Array.from({ length: 32 }, (_, i) => ({ x: geometry.cx + geometry.r * Math.cos(i * Math.PI / 16), y: geometry.cy + geometry.r * Math.sin(i * Math.PI / 16) }))
+          : geometry.kind === 'path' ? [...geometry.d.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map(match => ({ x: Number(match[1]), y: Number(match[2]) })) : []
+        expect(ink.length).toBeGreaterThan(0)
+        const anchor = end === 'start' ? contour.start : contour.end, tangent = end === 'start' ? contour.startTangent! : contour.endTangent!
+        const length = Math.hypot(tangent.x, tangent.y), ux = tangent.x / length, uy = tangent.y / length
+        const placed = ink.map(p => ({ x: anchor.x + (p.x - marker.ref!.x) * ux - (p.y - marker.ref!.y) * uy, y: anchor.y + (p.x - marker.ref!.x) * uy + (p.y - marker.ref!.y) * ux }))
+        if (placed.some(p => ((p.x - ellipse.cx) / ellipse.rx) ** 2 + ((p.y - ellipse.cy) / ellipse.ry) ** 2 < 1)) failures.push(`${node} ${marker.shape} ${end}: ink inside the use case`)
+        // Its near side reaches the endpoint, so it reads as this edge's end.
+        const outward = end === 'start' ? 1 : -1, nearest = Math.min(...placed.map(p => ((p.x - anchor.x) * ux + (p.y - anchor.y) * uy) * outward))
+        if (nearest > 1) failures.push(`${node} ${marker.shape} ${end}: ${nearest.toFixed(1)}px short of the endpoint`)
+      }
+    }
+    expect(seen.sort()).toEqual(['Finish cross end', 'Finish cross start', 'Start circle end', 'Start circle start'])
+    expect(failures).toEqual([])
+  })
   test('actor ports meet owned ink and avoid captions for parallel, reciprocal and self links in every direction', () => {
     const disclosed = layoutUsecaseDiagram(parseUsecaseDiagram('usecase-beta\nactor A\nB\nA --> B'))
     expect(disclosed.actors.get('A')!.boundary).toMatchObject({ kind: 'none', reason: expect.any(String) })

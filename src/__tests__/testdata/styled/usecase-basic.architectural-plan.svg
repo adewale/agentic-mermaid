@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="785.9" height="198.8" viewBox="0 0 785.9 198.8" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" class="am-1hqi0990hr8g7z">
+<svg xmlns="http://www.w3.org/2000/svg" width="785.9" height="198.8" viewBox="0 0 785.9 198.8" style="--bg:#fbf7ea;--fg:#202a2f;--line:#38535e;--accent:#1f6f8b;--muted:#60727a;--surface:#fffaf0;--border:#38535e;--font:Share Tech Mono;background:#fbf7ea" class="am-16knw731gfxvea">
 <style>
-  svg.am-1hqi0990hr8g7z { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
-  svg.am-1hqi0990hr8g7z {
+  svg.am-16knw731gfxvea { font-family: var(--font, 'Share Tech Mono'), system-ui, sans-serif; }
+  svg.am-16knw731gfxvea {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #202a2f;
     --_text-sec:      #60727a;
@@ -30,10 +30,16 @@
   <marker id="usecase-generalization" markerWidth="11" markerHeight="10" refX="11" refY="5" orient="auto" markerUnits="userSpaceOnUse">
     <polygon points="0 0, 11 5, 0 10" fill="#fbf7ea" stroke="#202a2f" stroke-width="1" />
   </marker>
-  <marker id="usecase-circle" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+  <marker id="usecase-circle-start" markerWidth="8" markerHeight="8" refX="0.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
     <circle cx="4" cy="4" r="3" fill="#fbf7ea" stroke="#202a2f" stroke-width="1" />
   </marker>
-  <marker id="usecase-cross" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+  <marker id="usecase-circle" markerWidth="8" markerHeight="8" refX="7.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+    <circle cx="4" cy="4" r="3" fill="#fbf7ea" stroke="#202a2f" stroke-width="1" />
+  </marker>
+  <marker id="usecase-cross-start" markerWidth="8" markerHeight="8" refX="0.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M1 1L7 7M7 1L1 7" fill="none" stroke="#202a2f" stroke-width="1" />
+  </marker>
+  <marker id="usecase-cross" markerWidth="8" markerHeight="8" refX="7.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
     <path d="M1 1L7 7M7 1L1 7" fill="none" stroke="#202a2f" stroke-width="1" />
   </marker></defs>
 <g data-id="Store" data-role="group">
