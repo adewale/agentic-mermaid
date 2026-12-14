@@ -1843,6 +1843,7 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       }
       for (const crossing of labelCrossings(rectangle)) {
         const before = crossing.cells[0]!, rest = crossing.cells.slice(1), after = rest.at(-1)!
+        if (crossing.cells.some(cell => cell.x < 0 || cell.y < 0)) continue
         if (obstacles.has(`${before.x},${before.y}`) || rest.some(cell => obstacles.has(`${cell.x},${cell.y}`))) continue
         if (crossing.cells.some((cell, index) => index && !canStep(crossing.cells[index - 1]!.x, crossing.cells[index - 1]!.y, cell.x, cell.y))) continue
         const kept = new Set(crossing.kept.map(cell => cellKey(cell.x, cell.y)))
@@ -1900,7 +1901,7 @@ function straightRunSeat(points: readonly DrawingCoord[], label: LabelBox, free:
   let best: LabelBox | undefined, distance = Infinity
   const consider = (x: number, y: number) => {
     const away = Math.abs(x - label.x) + Math.abs(y - label.y)
-    if (away >= distance) return
+    if (away >= distance || x < 0 || y < 0) return
     for (let cellX = x; cellX < x + label.width; cellX++) if (!free(cellX, y)) return
     best = { x, y, width: label.width, height: 1 }; distance = away
   }
