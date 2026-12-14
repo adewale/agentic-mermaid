@@ -1091,6 +1091,7 @@ describe('classifyRoutes', () => {
     { name: 'a link from a node nothing reaches yet, into the flow, waits while as many links enter its source as leave it', source: () => 'stateDiagram-v2\n  direction LR\n  [*] --> S\n  R --> S: return\n  S --> R: a\n  S --> R: b', back: [1] },
     { name: 'mermaid#3856: each choice\'s return, written before the links into it, runs back to its state', source: () => fixture('mermaid-3856.mmd'), back: [1, 6, 20, 30, 32, 33] },
     { name: 'mermaid#4813: a node with more links out than in starts the flow where its first link is written', source: () => fixture('mermaid-4813.mmd'), back: [9] },
+    { name: 'holding links back stands only when it runs fewer back: the generated cyclic-labelled-11 keeps the written order (4 back, not 5)', source: () => fixture('cyclic-labelled-11.mmd'), back: [10, 16, 20, 22] },
   ])('$name', ({ source, back }) => {
     const graph = parseMermaid(source().replace(/^---[\s\S]*?---\n/, ''))
     const classes = classifyRoutes(graph)

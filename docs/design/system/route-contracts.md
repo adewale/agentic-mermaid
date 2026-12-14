@@ -141,7 +141,9 @@ and layout cannot disagree:
    added for, into one an edge was, waits while as many edges enter its
    source as leave it, until an added edge touches the source or every other
    edge is read: mermaid#3856 writes each choice's `return` before the nine
-   links into the choice, and read in order those nine ran back.
+   links into the choice, and read in order those nine ran back. Holding
+   edges back stands only when it runs fewer edges back than the plain
+   author-order reading; otherwise that reading stands.
 2. `source === target` → `self-loop`.
 3. Endpoint is a subgraph id → `container`.
 4. Endpoints in different subgraph scopes → `cross-hierarchy`.

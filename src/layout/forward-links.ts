@@ -13,11 +13,21 @@
  * then nine `SAVED --> retSAVED_default`); read in order, each choice came
  * before its state and its nine links ran back where one does. A node with
  * more links out than in starts the flow where its first link is written
- * (mermaid#4813's C, with eight links to B and one back).
+ * (mermaid#4813's C, with eight links to B and one back). Holding links
+ * back stands only when it runs fewer links back than reading in written
+ * order does, since running fewer back is what it is for; otherwise the
+ * written order stands (the generated cyclic-labelled-11 case: 5 back
+ * against 4).
  *
  * Returns one flag per link: true for forward.
  */
 export function forwardLinkFlags(links: ReadonlyArray<{ readonly source: string; readonly target: string }>): boolean[] {
+  const held = readLinks(links, true), written = readLinks(links, false)
+  const back = (forward: readonly boolean[]) => forward.reduce((count, isForward, index) => count + (!isForward && links[index]!.source !== links[index]!.target ? 1 : 0), 0)
+  return back(held) < back(written) ? held : written
+}
+
+function readLinks(links: ReadonlyArray<{ readonly source: string; readonly target: string }>, hold: boolean): boolean[] {
   const forward = links.map(() => false)
   const outgoing = new Map<string, Set<string>>()
   const touched = new Set<string>()
@@ -60,7 +70,7 @@ export function forwardLinkFlags(links: ReadonlyArray<{ readonly source: string;
   }
   links.forEach(({ source, target }, index) => {
     if (source === target) return
-    if (!touched.has(source) && touched.has(target) && (linksIn.get(source) ?? 0) >= (linksOut.get(source) ?? 0)) {
+    if (hold && !touched.has(source) && touched.has(target) && (linksIn.get(source) ?? 0) >= (linksOut.get(source) ?? 0)) {
       const held = waiting.get(source)
       if (held) held.push(index)
       else waiting.set(source, [index])
