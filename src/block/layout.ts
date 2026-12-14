@@ -1,7 +1,7 @@
 import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { blockMarkers, blockMarkerTerminal } from './markers.ts'
 import { orthogonalFallback, routeOrthogonal, routeStraight, type OrthogonalRouteRequest, type RouterDirection } from '../layout/orthogonal-router.ts'
-import { findLabelSlot, simplifyPolyline } from '../route-contracts.ts'
+import { findLabelSlot, simplifyPolyline } from '../route-finishing.ts'
 import { pillRectangle } from '../shared/edge-label-geometry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { pointOnRoutingBoundary, shapeCardinalPorts } from '../shape-outline.ts'
