@@ -20,7 +20,7 @@ import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
 import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
-import { flowchartMarkerResources, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
+import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
@@ -114,7 +114,25 @@ export function lowerGraphDrawing<T>(
     if (edge.startMarker === 'circle' || edge.endMarker === 'circle') needsCircle = true
     if (edge.startMarker === 'cross' || edge.endMarker === 'cross') needsCross = true
   }
-  const markerResources = flowchartMarkerResources(customStrokeColors, fixedMarkerColors, needsCircle, needsCross)
+  const baseMarkerResources = flowchartMarkerResources(customStrokeColors, fixedMarkerColors, needsCircle, needsCross)
+  // A circle or cross end whose node would hide part of it moves back along
+  // its route until it is whole; each distance has a resource of its own.
+  const nodesById = new Map(graph.nodes.map(node => [node.id, node]))
+  const symbolBackoffs = new Map<PositionedEdge, { start: number; end: number }>()
+  if (needsCircle || needsCross) for (const edge of graph.edges) {
+    if (edge.style === 'invisible' || edge.points.length < 2) continue
+    const backoff = graphEdgeSymbolBackoff(edge, style, id => nodesById.get(id))
+    if (backoff.start > 0 || backoff.end > 0) symbolBackoffs.set(edge, backoff)
+  }
+  const backedOff = new Map<string, MarkerDescriptor>()
+  for (const [edge, backoff] of symbolBackoffs) for (const position of ['start', 'end'] as const) {
+    if (backoff[position] <= 0) continue
+    const base = baseMarkerResources.find(marker => marker.id === edgeMarkerId(edge, position, style))
+    if (!base) continue
+    const variant = backedOffMarker(base, position, backoff[position], edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth)
+    backedOff.set(variant.id, variant)
+  }
+  const markerResources = [...baseMarkerResources, ...backedOff.values()]
   defsParts.splice(1, 0, serializeMarkerResources(markerResources))
   defsParts.push('</defs>')
   parts.push(marks.definitions({ id: 'defs', markerResources }, defsParts.join('\n')))
@@ -152,7 +170,7 @@ export function lowerGraphDrawing<T>(
     const sceneId = `edge:${pairKey}#${k}`
     edgeSceneIds.set(edge, sceneId)
     const identity = edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId
-    parts.push(renderEdge(marks, edge, style, sceneId, identity, markerResources))
+    parts.push(renderEdge(marks, edge, style, sceneId, identity, markerResources, symbolBackoffs.get(edge)))
   }
 
   // 3. Edge labels (positioned at midpoint of edge)
@@ -407,6 +425,15 @@ function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: 
   return `${frame} ${inner}`
 }
 
+/** The shared marker resource an edge end draws, before any symbol backoff:
+ * its kind, then its custom stroke colour and fixed width. */
+function edgeMarkerId(edge: PositionedEdge, position: 'start' | 'end', style: ResolvedRenderStyle): string {
+  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
+  const suffix = `${color ? `-${markerSuffix(color)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
+  const prefix = markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')
+  return `${prefix}${position === 'start' ? '-start' : ''}${suffix}`
+}
+
 interface RegionSeparator { index: number; x1: number; y1: number; x2: number; y2: number }
 
 /** Separator lines between adjacent concurrency regions of a composite. The
@@ -508,6 +535,7 @@ function renderEdge<T>(
   sceneId: string,
   identityId: string,
   markerResources: readonly MarkerDescriptor[],
+  symbolBackoff?: { start: number; end: number },
 ): T {
   const lineStyle = edge.style === 'dotted' ? 'dotted'
     : edge.style === 'thick' ? 'thick'
@@ -565,20 +593,17 @@ function renderEdge<T>(
   const baseStrokeWidth = edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth
   const markerColor = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
 
-  // Color-specific markers when the edge has a custom stroke from linkStyle
-  const suffix = `${markerColor ? `-${markerSuffix(markerColor)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
-  let endMarker: MarkerDescriptor | undefined
-  let startMarker: MarkerDescriptor | undefined
-  if (edge.hasArrowEnd) {
-    const prefix = markerIdPrefix(edge.endMarker ?? 'arrow')
-    endMarker = markerResources.find(marker => marker.id === `${prefix}${suffix}`)
-    if (!endMarker) throw new Error(`Missing marker resource "${prefix}${suffix}"`)
+  // Color-specific markers when the edge has a custom stroke from linkStyle;
+  // a symbol end moved back off its node has its own (graphEdgeSymbolBackoff).
+  const resource = (position: 'start' | 'end'): MarkerDescriptor => {
+    const back = symbolBackoff?.[position] ?? 0
+    const id = `${edgeMarkerId(edge, position, style)}${back > 0 ? `-back${Math.round(back * 100)}` : ''}`
+    const marker = markerResources.find(candidate => candidate.id === id)
+    if (!marker) throw new Error(`Missing marker resource "${id}"`)
+    return marker
   }
-  if (edge.hasArrowStart) {
-    const prefix = markerIdPrefix(edge.startMarker ?? 'arrow')
-    startMarker = markerResources.find(marker => marker.id === `${prefix}-start${suffix}`)
-    if (!startMarker) throw new Error(`Missing marker resource "${prefix}-start${suffix}"`)
-  }
+  const endMarker = edge.hasArrowEnd ? resource('end') : undefined
+  const startMarker = edge.hasArrowStart ? resource('start') : undefined
 
   // Inspection hooks: the authored classes, and data-* attributes for the
   // edge style, arrow presence and markers, the label, curve and animation.

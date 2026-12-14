@@ -497,6 +497,11 @@ read **Breaking changes** before upgrading.
   endpoint, as an arrowhead's tip does. It was centred on the endpoint, so the
   node painted over half of it and `User --x Finish` read as an arrow into
   Finish.
+- SVG Flowchart/Agentflow: a circle or cross end that meets a slanted or
+  curved face moves back along its route until none of its ink lies under the
+  node, so its near edge touches the outline. Agentflow #4's `fix --x check`
+  arrives near the diamond's right vertex, and one arm of its cross lay under
+  the diamond's fill, which left the paint certificate `unverified`.
 - SVG State: concurrency regions keep their authored order across the
   composite (left to right in a top-to-bottom diagram, top to bottom in a
   left-to-right one), as the terminal draws them. The official example with
