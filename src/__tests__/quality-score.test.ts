@@ -1,7 +1,7 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips and covered text (eval/quality/score.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts),.
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -192,6 +192,31 @@ test('label ink counts glyphs over text, not routes, pills or nodes', () => {
     ['route through a Class label', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'Q', path: [[30, -10], [30, 60]] }] }, [], 0],
     ['caption pill over another caption', { kind: 'flowchart', nodes: [], edges: [caption(100), caption(130)] }, [], 0],
   ] as const) expect([name, labelInkOverlaps(layout as unknown as RenderedLayout, glyphs)]).toEqual([name, expected])
+})
+
+// A caption names the route its halo reaches. A self-loop's caption is judged
+// like any other: mermaid#5060's caption sat 12px right of and 8px below B's
+// loop, 14.4px off, beyond the 14px a halo reaches beside its line. A
+// caption no nearer its own route than another reads as either's, even when
+// its halo reaches its own: nullean/mermaider#49's nested loop captions sat
+// outside the outer loop, nearer it than their own inner loop. A caption on
+// its own line, another line through it too, is captionConflicts'.
+test('a caption is detached beyond its halo and ambiguous when no nearer its own route', () => {
+  const loop = (id: string, reach: number, top: number, bottom: number) => ({ id, from: 'N', to: 'N', path: [[100, top], [100 + reach, top], [100 + reach, bottom], [100, bottom]] })
+  const captioned = (edge: object, x: number, y: number) => ({ ...edge, label: { text: 'c', x, y, bounds: { x, y, w: 30, h: 12 } } })
+  const column = (id: string, x: number) => ({ id, from: `${id}0`, to: `${id}1`, path: [[x, 0], [x, 100]] })
+  for (const [name, kind, edges, detached, ambiguous] of [
+    ['loop caption beside its loop', 'flowchart', [captioned(loop('l', 24, 10, 30), 136, 14)], 0, 0],
+    ['loop caption 14.4px off its loop', 'flowchart', [captioned(loop('l', 24, 10, 30), 136, 38)], 1, 0],
+    ['inner loop caption outside the outer loop', 'state', [captioned(loop('inner', 24, 10, 30), 160, 14), loop('outer', 48, 0, 40)], 1, 1],
+    ['outer loop caption outside the outer loop', 'state', [loop('inner', 24, 10, 30), captioned(loop('outer', 48, 0, 40), 160, 14)], 0, 0],
+    ['caption midway between two routes', 'flowchart', [captioned(column('a', 0), 15, 40), column('b', 60)], 1, 1],
+    ['Class caption midway between two routes', 'class', [captioned(column('a', 0), 15, 40), column('b', 60)], 0, 1],
+    ['caption on its line, another line through it', 'flowchart', [captioned(column('a', 20), 10, 40), column('b', 30)], 0, 0],
+  ] as const) {
+    const layout = { kind, nodes: [], groups: [], edges } as unknown as RenderedLayout
+    expect([name, detachedCaptions(layout), ambiguousCaptions(layout)]).toEqual([name, detached, ambiguous])
+  }
 })
 
 // An arrowhead whose line turns closer to the tip than the head is deep sits

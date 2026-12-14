@@ -16,7 +16,7 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
  * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'ambiguousCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
  * against its authored direction, a cycle broken at another link than the
@@ -350,18 +350,40 @@ const BESIDE_REACH = 2
 const boxGap = (box: Box, [ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): number =>
   Math.hypot(Math.max(box.x - Math.max(ax, bx), 0, Math.min(ax, bx) - (box.x + box.w)), Math.max(box.y - Math.max(ay, by), 0, Math.min(ay, by) - (box.y + box.h)))
 
+/** Gap from a caption's text box to the nearest run of a route. */
+const routeGap = (box: Box, path: readonly XY[]): number => Math.min(...path.slice(1).map((b, i) => boxGap(box, path[i]!, b)))
+
 /** Flowchart and State captions whose halo does not reach their own route, so
  * a reader cannot tell which route they name. A caption seated beside its
- * line, its halo against it, is attached. Self-loop captions sit beside
- * their loop by design and are not counted. */
+ * line, its halo against it, is attached; a self-loop's caption is judged
+ * against its loop like any other (mermaid#5060's caption 14.4px off B's
+ * loop). */
 export function detachedCaptions(layout: RenderedLayout): number {
   if (layout.kind !== 'flowchart' && layout.kind !== 'state') return 0
   let count = 0
   for (const e of layout.edges) {
     const box = e.label?.bounds
-    if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
-    const nearest = Math.min(...e.path.slice(1).map((b, i) => boxGap(box, e.path[i]!, b)))
-    if (nearest > PILL_PADDING + HALO + BESIDE_REACH) count++
+    if (!box || e.visibility === 'hidden' || e.path.length < 2) continue
+    if (routeGap(box, e.path) > PILL_PADDING + HALO + BESIDE_REACH) count++
+  }
+  return count
+}
+
+/** Captions seated off their own line and no nearer it than to another
+ * visible route, in any routed family: the reader cannot tell which line they
+ * label, even when the halo reaches their own (nullean/mermaider#49's nested
+ * self-loop captions beside a sibling loop at 5b530cc4b). It compares
+ * distances only, so no family's pill or halo enters it. A caption whose own
+ * line passes under its text is on that line; another line through it is
+ * captionConflicts'. */
+export function ambiguousCaptions(layout: RenderedLayout): number {
+  const routes = layout.edges.filter(e => e.visibility !== 'hidden' && e.path.length >= 2)
+  let count = 0
+  for (const e of routes) {
+    const box = e.label?.bounds
+    if (!box) continue
+    const own = routeGap(box, e.path)
+    if (own > 0 && routes.some(other => other !== e && routeGap(box, other.path) <= own)) count++
   }
   return count
 }
@@ -806,6 +828,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     sharedRuns: (q.routeContacts?.overlaps ?? 0) - exempt.overlaps + sameTargetRuns(layout),
     nearRuns: nearRuns(layout, bus),
     detachedCaptions: detachedCaptions(layout),
+    ambiguousCaptions: ambiguousCaptions(layout),
     clippedCaptions: clippedCaptions(layout),
     borderRuns: (q.routeClearance?.borderRuns ?? 0) + ownBorderRuns(layout).length,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,
