@@ -47,6 +47,9 @@ type Api = {
   prepareRenderInput: typeof import('../../src/agent/render-input.ts').prepareRenderInput
   resolveRenderRequestForExecution: typeof import('../../src/render-contract.ts').resolveRenderRequestForExecution
   positionFamilyForDirectRender: typeof import('../../src/positioning.ts').positionFamilyForDirectRender
+  /** The same render adapter's name before 8d0c345d4 renamed it, for a
+   * base revision older than that rename. */
+  positionFamilyForNativeRender?: typeof import('../../src/positioning.ts').positionFamilyForDirectRender
   renderPositionedMermaidSVG: typeof import('../../src/graphical-render.ts').renderPositionedMermaidSVG
   createScenePartCapture: typeof import('../../src/scene/part-capture.ts').createScenePartCapture
   inspectScenePrimitives: typeof import('../../src/scene/inspection.ts').inspectScenePrimitives
@@ -79,7 +82,7 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
   return (source, options = {}) => {
     const input = api.prepareRenderInput(source)
     const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
-    const layout = api.positionFamilyForDirectRender(request)
+    const layout = (api.positionFamilyForDirectRender ?? api.positionFamilyForNativeRender!)(request)
     const capture = api.createScenePartCapture()
     const { svg, layoutCertification } = api.renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene) throw new Error('the renderer did not lower a Scene')
