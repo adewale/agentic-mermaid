@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
   "status": "approved",
-  "reviewedAt": "2026-12-01",
-  "reviewer": "Claude Code agent, authored cycle order in subgraphs (model-order cycle breaking in every ELK compound)",
-  "scope": "Agent review of the regenerated Cupertino cookbook capture after subgraphs broke their cycles at the link the author wrote closing it. Inspected complete before (900x186) and after (900x221): before, the Routing core group drew Repair source at its left, before Valid?, with Intake above the row and the no branch running back; after, it runs Intake, Valid?, then Render SVG (yes) and Repair source (no) in one column, with the link back from Repair source to Valid? routed under them. Node styling, labels, captions, the group frame and the Contrast audit and Export PNG routes outside the group are unchanged in kind. Vercel and Cloudflare Workers cookbook bytes are unchanged. This is agent review, not human approval or exhaustive rendering proof.",
+  "reviewedAt": "2026-12-14",
+  "reviewer": "Claude Code agent, Inter advance and ELK layout grid review",
+  "scope": "Inter advance review (2026-12-14, text-width branch): labels are now measured with the bundled Inter glyph advances instead of an estimate, and ELK graph geometry sits on a 1/128 px grid. Inspected all three prototype captures complete, before above after. Cupertino (900x221, unchanged size): the Routing core flowchart keeps every node, route, caption and its order; Contrast audit moves a few pixels and node text is spaced at the font's own advances; nothing overlaps or is clipped. Vercel-inspired (900x643): the y-axis tick column is a few pixels wider to hold the tick labels at their true width, so the plot starts a few pixels further right and the legend moves slightly; bars, values, the line series, axis title and colours are unchanged. Cloudflare-Workers-inspired (900x339 to 900x338): before, task labels such as 'Execute worker' were drawn letter-stretched to fill an estimated width; they now read at their natural spacing, and the canvas is 1px shorter. Bars, the milestone, section bands, the date marker and colours are unchanged. This is agent review, not human approval. Prior approval retained: Agent review of the regenerated Cupertino cookbook capture after subgraphs broke their cycles at the link the author wrote closing it. Inspected complete before (900x186) and after (900x221): before, the Routing core group drew Repair source at its left, before Valid?, with Intake above the row and the no branch running back; after, it runs Intake, Valid?, then Render SVG (yes) and Repair source (no) in one column, with the link back from Repair source to Valid? routed under them. Node styling, labels, captions, the group frame and the Contrast audit and Export PNG routes outside the group are unchanged in kind. Vercel and Cloudflare Workers cookbook bytes are unchanged. This is agent review, not human approval or exhaustive rendering proof.",
   "artifacts": [
     {
       "id": "cupertino-prototype",
       "path": "docs/assets/style-cookbook/cupertino-prototype.png",
-      "sha256": "8f55de4f67ea867405a7afba7a6cf2ed0a5c02c5cd36899f28c0e4735dc9cef3"
+      "sha256": "c91de06b738d2a997be7ad5ea91ca44704fc5b8329a5ca684100ed1396ded318"
     },
     {
       "id": "vercel-inspired-prototype",
       "path": "docs/assets/style-cookbook/vercel-inspired-prototype.png",
-      "sha256": "7183bb0113aa968609459818cd682553f31662767921095da3dbe1bd2f71305e"
+      "sha256": "1a15c42391f2ff57cfa2681732d3709c30cd1bf33df38cdf253e0fe1b8d88101"
     },
     {
       "id": "cloudflare-workers-inspired-prototype",
       "path": "docs/assets/style-cookbook/cloudflare-workers-inspired-prototype.png",
-      "sha256": "76994c8ea289a6a3df4f199a66e8e227c0b29cc618c97378b7040e676569ebd2"
+      "sha256": "8748ea823a5be36e922c33e0ddedcd816c4e574a294f5cf9087683bd3187ccd8"
     }
   ],
   "limitations": "These are static documentation prototypes, not built-in Looks, BrandPacks, endorsements, proprietary-asset reproductions, or exhaustive design-system equivalence claims.",

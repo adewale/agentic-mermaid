@@ -171,11 +171,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":67,"h":37,"shape":"stadium","label":"One"},
       {"id":"B","x":41,"y":105,"w":69,"h":37,"shape":"stadium","label":"Two"},
-      {"id":"T","x":157,"y":72,"w":67,"h":37,"shape":"stadium","label":"Hub"}
+      {"id":"T","x":157,"y":72,"w":68,"h":37,"shape":"stadium","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[108,58],[133,58],[133,91],[157,91]]},
-      {"id":"B->T","from":"B","to":"T","path":[[110,123],[133,123],[133,91],[157,91]]}
+      {"id":"A->T","from":"A","to":"T","path":[[108,58],[134,58],[134,91],[157,91]]},
+      {"id":"B->T","from":"B","to":"T","path":[[110,123],[134,123],[134,91],[157,91]]}
     ],
     "groups": []
   },
@@ -185,11 +185,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":87,"h":37,"shape":"hexagon","label":"One"},
       {"id":"B","x":41,"y":105,"w":89,"h":37,"shape":"hexagon","label":"Two"},
-      {"id":"T","x":177,"y":72,"w":87,"h":37,"shape":"hexagon","label":"Hub"}
+      {"id":"T","x":177,"y":72,"w":88,"h":37,"shape":"hexagon","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[128,58],[153,58],[153,91],[177,91]]},
-      {"id":"B->T","from":"B","to":"T","path":[[130,123],[153,123],[153,91],[177,91]]}
+      {"id":"A->T","from":"A","to":"T","path":[[128,58],[154,58],[154,91],[177,91]]},
+      {"id":"B->T","from":"B","to":"T","path":[[130,123],[154,123],[154,91],[177,91]]}
     ],
     "groups": []
   },
@@ -199,11 +199,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":67,"h":51,"shape":"cylinder","label":"One"},
       {"id":"B","x":41,"y":119,"w":69,"h":51,"shape":"cylinder","label":"Two"},
-      {"id":"T","x":157,"y":79,"w":67,"h":51,"shape":"cylinder","label":"Hub"}
+      {"id":"T","x":157,"y":79,"w":68,"h":51,"shape":"cylinder","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[108,65],[133,65],[133,105],[157,105]]},
-      {"id":"B->T","from":"B","to":"T","path":[[110,144],[133,144],[133,105],[157,105]]}
+      {"id":"A->T","from":"A","to":"T","path":[[108,65],[134,65],[134,105],[157,105]]},
+      {"id":"B->T","from":"B","to":"T","path":[[110,144],[134,144],[134,105],[157,105]]}
     ],
     "groups": []
   },
@@ -216,8 +216,8 @@
       {"id":"T","x":157,"y":46,"w":85,"h":85,"shape":"circle","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[110,58],[133,58],[133,89],[157,89]]},
-      {"id":"B->T","from":"B","to":"T","path":[[110,119],[133,119],[133,89],[157,89]]}
+      {"id":"A->T","from":"A","to":"T","path":[[110,58],[134,58],[134,89],[157,89]]},
+      {"id":"B->T","from":"B","to":"T","path":[[110,119],[134,119],[134,89],[157,89]]}
     ],
     "groups": []
   },
@@ -269,11 +269,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":87,"h":37,"shape":"lean-r","label":"One"},
       {"id":"B","x":41,"y":105,"w":89,"h":37,"shape":"lean-r","label":"Two"},
-      {"id":"T","x":177,"y":72,"w":87,"h":37,"shape":"lean-r","label":"Hub"}
+      {"id":"T","x":177,"y":72,"w":88,"h":37,"shape":"lean-r","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[122,58],[153,58],[153,91],[184,91]]},
-      {"id":"B->T","from":"B","to":"T","path":[[123,123],[153,123],[153,91],[184,91]]}
+      {"id":"A->T","from":"A","to":"T","path":[[122,58],[154,58],[154,91],[184,91]]},
+      {"id":"B->T","from":"B","to":"T","path":[[123,123],[154,123],[154,91],[184,91]]}
     ],
     "groups": []
   },
@@ -283,11 +283,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":87,"h":37,"shape":"trapezoid","label":"One"},
       {"id":"B","x":41,"y":105,"w":89,"h":37,"shape":"trapezoid","label":"Two"},
-      {"id":"T","x":177,"y":72,"w":87,"h":37,"shape":"trapezoid","label":"Hub"}
+      {"id":"T","x":177,"y":72,"w":88,"h":37,"shape":"trapezoid","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[122,58],[153,58],[153,91],[184,91]]},
-      {"id":"B->T","from":"B","to":"T","path":[[123,123],[153,123],[153,91],[184,91]]}
+      {"id":"A->T","from":"A","to":"T","path":[[122,58],[154,58],[154,91],[184,91]]},
+      {"id":"B->T","from":"B","to":"T","path":[[123,123],[154,123],[154,91],[184,91]]}
     ],
     "groups": []
   },
@@ -297,11 +297,11 @@
     "nodes": [
       {"id":"A","x":41,"y":40,"w":79,"h":37,"shape":"asymmetric","label":"One"},
       {"id":"B","x":41,"y":105,"w":81,"h":37,"shape":"asymmetric","label":"Two"},
-      {"id":"T","x":169,"y":72,"w":79,"h":37,"shape":"asymmetric","label":"Hub"}
+      {"id":"T","x":169,"y":72,"w":80,"h":37,"shape":"asymmetric","label":"Hub"}
     ],
     "edges": [
-      {"id":"A->T","from":"A","to":"T","path":[[120,58],[145,58],[145,91],[169,91]]},
-      {"id":"B->T","from":"B","to":"T","path":[[122,123],[145,123],[145,91],[169,91]]}
+      {"id":"A->T","from":"A","to":"T","path":[[120,58],[146,58],[146,91],[169,91]]},
+      {"id":"B->T","from":"B","to":"T","path":[[122,123],[146,123],[146,91],[169,91]]}
     ],
     "groups": []
   },
@@ -559,14 +559,14 @@
   },
   "AJ": {
     "title": "dense overlapping-curve pattern — symmetric parallel labels",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":423,"h":860}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":423,"h":861}},
     "nodes": [
       {"id":"Z","x":151,"y":40,"w":72,"h":37,"shape":"rectangle","label":"Start"},
       {"id":"A","x":141,"y":194,"w":78,"h":37,"shape":"rectangle","label":"Alpha"},
       {"id":"B","x":145,"y":347,"w":70,"h":37,"shape":"rectangle","label":"Beta"},
       {"id":"C","x":201,"y":477,"w":90,"h":37,"shape":"rectangle","label":"Gamma"},
       {"id":"D","x":140,"y":630,"w":74,"h":37,"shape":"rectangle","label":"Delta"},
-      {"id":"E","x":145,"y":783,"w":66,"h":37,"shape":"rectangle","label":"End"}
+      {"id":"E","x":145,"y":784,"w":66,"h":37,"shape":"rectangle","label":"End"}
     ],
     "edges": [
       {"id":"Z->A","from":"Z","to":"A","path":[[160,77],[160,194]],"label":{"x":160,"y":135,"text":"long 1"}},
@@ -576,7 +576,7 @@
       {"id":"B->C","from":"B","to":"C","path":[[208,384],[208,477]],"label":{"x":208,"y":431,"text":"5"}},
       {"id":"B->D","from":"B","to":"D","path":[[177,384],[177,630]],"label":{"x":177,"y":507,"text":"6"}},
       {"id":"C->D","from":"C","to":"D","path":[[208,514],[208,630]],"label":{"x":208,"y":572,"text":"7"}},
-      {"id":"D->E","from":"D","to":"E","path":[[177,667],[177,783]],"label":{"x":177,"y":725,"text":"8"}},
+      {"id":"D->E","from":"D","to":"E","path":[[177,667],[177,784]],"label":{"x":177,"y":725,"text":"8"}},
       {"id":"B->A","from":"B","to":"A","path":[[154,347],[154,231]],"label":{"x":154,"y":306,"text":"9"}},
       {"id":"C->A","from":"C","to":"A","path":[[290,496],[301,496],[301,212],[219,212]],"label":{"x":301,"y":419,"text":"10"}},
       {"id":"D->A","from":"D","to":"A","path":[[177,667],[177,691],[50,691],[50,212],[141,212]],"label":{"x":50,"y":452,"text":"11"}},
@@ -625,19 +625,19 @@
   },
   "AM": {
     "title": "two-sided hub symmetry",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":363,"h":182}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":364,"h":182}},
     "nodes": [
       {"id":"A","x":40,"y":40,"w":60,"h":37,"shape":"rectangle","label":"A"},
       {"id":"B","x":40,"y":105,"w":60,"h":37,"shape":"rectangle","label":"B"},
-      {"id":"C","x":148,"y":72,"w":67,"h":37,"shape":"rectangle","label":"Hub"},
-      {"id":"D","x":263,"y":40,"w":60,"h":37,"shape":"rectangle","label":"D"},
-      {"id":"E","x":263,"y":105,"w":60,"h":37,"shape":"rectangle","label":"E"}
+      {"id":"C","x":148,"y":72,"w":68,"h":37,"shape":"rectangle","label":"Hub"},
+      {"id":"D","x":264,"y":40,"w":60,"h":37,"shape":"rectangle","label":"D"},
+      {"id":"E","x":264,"y":105,"w":60,"h":37,"shape":"rectangle","label":"E"}
     ],
     "edges": [
       {"id":"A->C","from":"A","to":"C","path":[[100,58],[124,58],[124,91],[148,91]]},
       {"id":"B->C","from":"B","to":"C","path":[[100,123],[124,123],[124,91],[148,91]]},
-      {"id":"C->D","from":"C","to":"D","path":[[215,91],[239,91],[239,58],[263,58]]},
-      {"id":"C->E","from":"C","to":"E","path":[[215,91],[239,91],[239,123],[263,123]]}
+      {"id":"C->D","from":"C","to":"D","path":[[216,91],[240,91],[240,58],[264,58]]},
+      {"id":"C->E","from":"C","to":"E","path":[[216,91],[240,91],[240,123],[264,123]]}
     ],
     "groups": []
   },
