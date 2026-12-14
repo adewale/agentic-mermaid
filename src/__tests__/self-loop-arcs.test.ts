@@ -504,16 +504,21 @@ test('a wider nested label cannot detach an earlier short label from its own arc
   expect(JSON.stringify(edges)).toBe(before)
 })
 
-// Several loops on one card nest on one face, and each caption sits beside
-// its own loop, the captions stacked top to bottom in authored order. Real
-// diagrams: nullean/mermaider#49's Ready carries four labelled loops (its
-// 37px west face seats three; the fourth goes east alone), mermaid#8706's
-// Ready two, and mermaid#5060's flowchart card B two.
-describe('loops on one card nest on one face with their captions stacked in order', () => {
+// Loops on one card take one free face each (a face no other transition
+// reaches the card by); only where a free face would take a second loop do
+// the loops it would take nest there, each caption beside its own loop,
+// stacked top to bottom in authored order. Real diagrams: nullean/mermaider#49's
+// Ready carries four labelled loops and two free faces, so three nest on the
+// west face and the fourth goes east alone; mermaid#8706's Ready has two loops
+// and two free faces, so each loop has a face to itself; mermaid#5060's card B
+// has two loops and transitions on all four faces (two reach B through its
+// west face, though when the loops are placed their unrepaired routes still
+// end on its top), so nothing nests and the loops are placed one by one.
+describe('loops take one free face each and nest only where a free face would take a second', () => {
   const NEST_CASES = [
-    { fixture: 'nullean-mermaider-49.mmd', node: 'Ready', nested: 3 },
-    { fixture: 'mermaid-8706.mmd', node: 'Ready', nested: 2 },
-    { fixture: 'mermaid-5060.mmd', node: 'B', nested: 2 },
+    { fixture: 'nullean-mermaider-49.mmd', node: 'Ready', free: 2, nested: 3 },
+    { fixture: 'mermaid-8706.mmd', node: 'Ready', free: 2, nested: 0 },
+    { fixture: 'mermaid-5060.mmd', node: 'B', free: 0, nested: 0 },
   ]
   const style = resolveRenderStyle({})
   type Box = { x: number; y: number; right: number; bottom: number }
@@ -529,20 +534,38 @@ describe('loops on one card nest on one face with their captions stacked in orde
     Math.abs(p.x - n.x) <= 1.5 ? 'W' : Math.abs(p.x - (n.x + n.width)) <= 1.5 ? 'E' : Math.abs(p.y - n.y) <= 1.5 ? 'N' : Math.abs(p.y - (n.y + n.height)) <= 1.5 ? 'S' : undefined
   const bounds = (points: readonly Point[]): Box => ({ x: Math.min(...points.map(p => p.x)), y: Math.min(...points.map(p => p.y)), right: Math.max(...points.map(p => p.x)), bottom: Math.max(...points.map(p => p.y)) })
 
-  test.each(NEST_CASES)('$fixture', ({ fixture, node: id, nested }) => {
+  test.each(NEST_CASES)('$fixture', ({ fixture, node: id, free: freeCount, nested }) => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', fixture), 'utf8')
     const graph = parseLegacy(source)
     const positioned = layoutGraphSync(graph)
     const node = positioned.nodes.find(candidate => candidate.id === id)!
     const loops = positioned.edges.filter(edge => edge.source === id && edge.target === id)
     expect(loops.length).toBeGreaterThanOrEqual(nested)
+    const loopFace = (edge: PositionedEdge) => {
+      const ends = new Set([faceOf(edge.points[0]!, node), faceOf(edge.points.at(-1)!, node)])
+      expect(ends.size, `${fixture}: ${edge.label} ends on one face`).toBe(1)
+      return [...ends][0]!
+    }
+    // Free faces: those no other transition of the card ends on.
+    const held = new Set(positioned.edges.filter(edge => edge.source !== edge.target && edge.style !== 'invisible').flatMap(edge => [
+      ...(edge.source === id ? [faceOf(edge.points[0]!, node)] : []),
+      ...(edge.target === id ? [faceOf(edge.points.at(-1)!, node)] : []),
+    ]))
+    const free = ['N', 'E', 'S', 'W'].filter(side => !held.has(side))
+    expect(free).toHaveLength(freeCount)
+    const loopFaces = loops.map(loopFace)
+    // While a face is free, every loop takes a free face, and the loops use as many of them as they can.
+    if (free.length) {
+      for (const side of loopFaces) expect(free, `${fixture}: ${loopFaces.join(',')}`).toContain(side)
+      expect(new Set(loopFaces).size).toBe(Math.min(loops.length, free.length))
+    }
+    // Only the nest shares a face; every other loop has a face to itself.
+    const shared = loopFaces.filter(side => loopFaces.filter(other => other === side).length > 1)
+    expect(shared.length, `${fixture}: ${loopFaces.join(',')}`).toBe(nested)
     const nest = loops.slice(0, nested)
-
-    // One face: both ends of every loop in the nest on the same face.
-    const faces = nest.flatMap(edge => [faceOf(edge.points[0]!, node), faceOf(edge.points.at(-1)!, node)])
-    expect(new Set(faces).size, `${fixture}: ${faces.join(',')}`).toBe(1)
-    const face = faces[0]!
-    expect(['W', 'E']).toContain(face)
+    const face = nested ? loopFace(nest[0]!) : undefined
+    expect(nest.every(edge => loopFace(edge) === face)).toBe(true)
+    if (face) expect(['W', 'E']).toContain(face)
 
     // Nested without crossing: no two loops meet, and along the face each
     // loop's ends lie outside the ends of every loop its route encloses.
@@ -558,11 +581,12 @@ describe('loops on one card nest on one face with their captions stacked in orde
       expect(b.y <= a.y && b.bottom >= a.bottom).toBe(true)
     }
 
-    // Each caption beside its own loop: its pill within a halo of its own
-    // line, crossed by no loop, and at least twice as far from any other loop.
-    const pills = nest.map(edge => labelRectangle(edge, style)!)
-    nest.forEach((edge, k) => {
-      const pill = pills[k]!
+    // Each caption of a loop on a free face beside its own loop: its pill
+    // within a halo of its own line, crossed by no loop, and at least twice
+    // as far from any other loop. (A loop on a face a transition holds keeps
+    // the one-by-one placement this rule does not change.)
+    loops.filter((_edge, k) => free.includes(loopFaces[k]!)).forEach(edge => {
+      const pill = labelRectangle(edge, style)!
       const own = routeGap(pill, edge.points)
       expect(own, `${edge.label} from its loop`).toBeLessThanOrEqual(6)
       for (const other of loops) {
@@ -572,9 +596,10 @@ describe('loops on one card nest on one face with their captions stacked in orde
     })
 
     // Stacked in authored order: each pill wholly below the one before.
+    const pills = nest.map(edge => labelRectangle(edge, style)!)
     for (let k = 1; k < pills.length; k++) expect(pills[k]!.y).toBeGreaterThanOrEqual(pills[k - 1]!.bottom)
 
-    expect(nest.every(edge => edge.routeCertificate?.invariant === 'self-loop' && edge.routeCertificate.loopSide === face)).toBe(true)
+    expect(loops.every((edge, k) => edge.routeCertificate?.invariant === 'self-loop' && edge.routeCertificate.loopSide === loopFaces[k])).toBe(true)
     expect(auditRouteContracts(positioned, graph)).toEqual([])
     expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification?.status).toBe('passed')
   })

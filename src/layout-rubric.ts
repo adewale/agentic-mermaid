@@ -408,6 +408,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   // Targets name each edge as the edge operations do (`A->B#k` or its
   // authored id), so a repeated pair's violation reaches the right edge.
   const warningIds = positionedEdgeWarningIds(positioned.edges)
+  const nested = nestedSelfLoops(positioned.edges)
 
   for (const e of positioned.edges) {
     const id = `${e.source}->${e.target}`, target = warningIds.get(e)!
@@ -431,8 +432,9 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
     // and a bundle edge is never 'straight') or hitches (HARD, unchanged).
     const justifiedConvergenceBend = hasBundleRouteExemption(e)
     if (e.style !== 'invisible' && !justifiedConvergenceBend) {
-      totalBends += countedBends(e)
-      maxBends = Math.max(maxBends, countedBends(e))
+      const counted = nested.has(e) ? Math.min(bends, 2) : bends
+      totalBends += counted
+      maxBends = Math.max(maxBends, counted)
     }
 
     if (bends > 0 && e.routeCertificate?.invariant === 'straight') {
@@ -582,21 +584,42 @@ export function measureRubricMetrics(
         result.endpointApproaches = positioned.edges.reduce((sum, edge) => sum + (edge.style === 'invisible' ? 0 : invalidEndpointApproaches(edge, nodes.get(edge.source), nodes.get(edge.target))), 0)
         break
       }
-      case 'bends': result.bends = positioned.edges.reduce((sum, edge) => sum + (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge)) ? 0 : countedBends(edge)), 0); break
+      case 'bends': {
+        const nested = nestedSelfLoops(positioned.edges)
+        result.bends = positioned.edges.reduce((sum, edge) => {
+          if (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge))) return sum
+          const bends = Math.max(0, edge.points.length - 2)
+          return sum + (nested.has(edge) ? Math.min(bends, 2) : bends)
+        }, 0)
+        break
+      }
       case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && edge.points.length === 2).length; break
     }
   }
   return result
 }
 
-/** The bends an edge's route counts: all of them, except that a certified
- * self-loop counts the two its arc needs to come back. The further turns of a
- * nested loop carry it past the captions of the loops inside it
- * (planLoopNest); like a bundle's spokes, they are its route class's shape,
- * not a placement's cost. */
-function countedBends(edge: PositionedEdge): number {
-  const bends = Math.max(0, edge.points.length - 2)
-  return edge.routeCertificate?.invariant === 'self-loop' ? Math.min(bends, 2) : bends
+/** Certified self-loops that nest with a sibling loop of the same card: one
+ * route's bounds enclose the other's. Such a loop counts at most the two bends
+ * its arc needs to come back; its further turns carry it past the captions of
+ * the loops inside it (planLoopNest), so like a bundle's spokes they are the
+ * nest's shape, not a placement's cost. A lone loop counts every bend. */
+function nestedSelfLoops(edges: readonly PositionedEdge[]): Set<PositionedEdge> {
+  const loops = edges.filter(edge => edge.source === edge.target && edge.style !== 'invisible' && edge.routeCertificate?.invariant === 'self-loop' && edge.points.length >= 2)
+  const nested = new Set<PositionedEdge>()
+  const bounds = new Map(loops.map(loop => [loop, routeBounds(loop.points)]))
+  for (const outer of loops) {
+    const box = bounds.get(outer)!
+    for (const inner of loops) {
+      if (inner === outer || inner.source !== outer.source) continue
+      const held = bounds.get(inner)!
+      if (held.x >= box.x && held.y >= box.y && held.x + held.width <= box.x + box.width && held.y + held.height <= box.y + box.height) {
+        nested.add(outer)
+        nested.add(inner)
+      }
+    }
+  }
+  return nested
 }
 
 /** The hard rubric metrics — must be zero for every diagram, always. */

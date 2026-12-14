@@ -58,11 +58,36 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     const boundary = shapeRoutingProfile(node).boundary
     if (boundary.kind !== 'rect' || seatsInsideBox(boundary, node)) return
     let waiting = ctx.edges.filter(other => other.source === node.id && other.target === node.id && other.style !== 'invisible' && !reserved.has(other))
+    // A free face is one no other transition of the card enters or leaves
+    // by. Loops take one free face each first; a free face nests only the
+    // loops the other free faces cannot take one apiece, and a card with no
+    // free face nests none. The face a transition holds is the one its route
+    // crosses to reach the card, not merely where it ends: a route still to
+    // be repaired (one that runs into the card and turns up to its top, say)
+    // ends where the repair will not leave it.
+    const near = (point: Point): boolean => point.x >= node.x - 1.5 && point.x <= node.x + node.width + 1.5 && point.y >= node.y - 1.5 && point.y <= node.y + node.height + 1.5
+    const entryFace = (route: readonly Point[]): PortSide | undefined => {
+      const at = route.findIndex(near)
+      const from = at > 0 ? route[at - 1]! : undefined
+      return !from ? undefined
+        : from.x < node.x - 1.5 ? 'W' : from.x > node.x + node.width + 1.5 ? 'E' : from.y < node.y - 1.5 ? 'N' : 'S'
+    }
+    const held = new Set<PortSide | undefined>()
+    for (const other of ctx.edges) {
+      if (other.source === other.target || other.style === 'invisible') continue
+      if (other.target === node.id) held.add(entryFace(other.points))
+      if (other.source === node.id) held.add(entryFace([...other.points].reverse()))
+    }
+    const free = new Set((['N', 'E', 'S', 'W'] as const).filter(side => !held.has(side)))
     const faces = (['W', 'E'] as const).slice().sort((a, b) => indexOrLast(sideOrder, a) - indexOrLast(sideOrder, b))
     for (const face of faces) {
-      if (waiting.length < 2) return
-      const plan = planLoopNest(node, waiting, face, { nodes: ctx.nodes, edges: ctx.edges, groups: [...groupMap.values()], style, reserved })
+      if (!free.has(face)) continue
+      const spare = [...free].filter(side => side !== face).length
+      const wanted = waiting.length - spare
+      if (wanted < 2) return
+      const plan = planLoopNest(node, waiting.slice(0, wanted), face, { nodes: ctx.nodes, edges: ctx.edges, groups: [...groupMap.values()], style, reserved })
       if (!plan) continue
+      free.delete(face)
       for (const loop of plan) {
         setRoutePoints(ctx, loop.edge, loop.points)
         if (loop.labelPosition) {
@@ -558,10 +583,14 @@ function symbolLabelSide(node: PositionedNode, symbol: { x: number; y: number; w
 // captions inside it leaves the face on a short stub and turns along the face
 // to that run; outer loops turn nearer the face, so the stubs do not cross.
 //
-// A face holds as many loops as its seats allow: ends one arrowhead (6px)
-// apart, the innermost loop's own ends 8px apart, as the occupancy audit asks,
-// and no end within 2px of a corner. Loops beyond that form a nest on the
-// other face, or are routed one by one (a lone loop never nests).
+// A nest forms only where a face would otherwise take a second loop: loops
+// take one free face each (a face no other transition ends on) while there
+// are enough, which keeps each caption beside its own lone loop. A face
+// nests the loops the other free faces cannot take one apiece, up to as many
+// as its seats allow: ends one arrowhead (6px) apart, the innermost loop's
+// own ends 8px apart, as the occupancy audit asks, and no end within 2px of
+// a corner. Loops beyond that form a nest on the other face, or are routed
+// one by one.
 
 /** Seat pitch along the face, far-run pitch outward and stub pitch: an
  * arrowhead's width, as the one-by-one allocation steps. */
