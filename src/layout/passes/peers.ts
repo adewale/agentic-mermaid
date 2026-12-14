@@ -1,4 +1,4 @@
-import type { MermaidGraph, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings } from '../../layout-rubric.ts'
 import { labelRectangle, PORT_EXACT } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
@@ -300,6 +300,30 @@ function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNo
     const old = before[index]!
     if (old.x !== node.x || old.y !== node.y || old.width !== node.width || old.height !== node.height) changed.set(node.id, [old, node])
   })
+  // A straight route from one flow face to the next whose line no longer
+  // meets both nodes keeps each end's offset from its node's centre; ends
+  // that no longer line up meet by a dogleg halfway between the faces.
+  // Packing a layer can slide a node hundreds of pixels (beautiful-mermaid#64's
+  // BBB beside AAA, under high contrast), and a stranded straight route is
+  // then carried off its source by the next pass that moves its target
+  // (centerPeerBarycenters). Only a line that met both nodes and no longer
+  // does is moved; any other is left to the safety nets.
+  const nodeById = new Map(nodes.map((node, index) => [node.id, [before[index]!, node] as const]))
+  for (const edge of edges) {
+    if (edge.source === edge.target || edge.points.length !== 2 || !(changed.has(edge.source) || changed.has(edge.target))) continue
+    const [oldSource, source] = nodeById.get(edge.source) ?? [], [oldTarget, target] = nodeById.get(edge.target) ?? []
+    if (!oldSource || !source || !oldTarget || !target) continue
+    const [start, end] = edge.points as [Point, Point]
+    if (Math.abs(start[f.cross] - end[f.cross]) > 0.5 || Math.abs(start[f.main] - face(oldSource, f.sign)) > 0.5 || Math.abs(end[f.main] - face(oldTarget, -f.sign)) > 0.5) continue
+    const across = (box: { x: number; y: number; width: number; height: number }) => start[f.cross] > box[f.cross] && start[f.cross] < box[f.cross] + span(box, f.cross)
+    if (!across(oldSource) || !across(oldTarget) || across(source) && across(target)) continue
+    const centre = (box: { x: number; y: number; width: number; height: number }) => box[f.cross] + span(box, f.cross) / 2
+    const from = start[f.cross] + centre(source) - centre(oldSource), to = end[f.cross] + centre(target) - centre(oldTarget)
+    const head = face(source, f.sign), tail = face(target, -f.sign)
+    const point = (main: number, cross: number): Point => f.main === 'x' ? { x: main, y: cross } : { x: cross, y: main }
+    const level = (head + tail) / 2
+    edge.points = Math.abs(from - to) <= 0.5 ? [point(head, from), point(tail, from)] : [point(head, from), point(level, from), point(level, to), point(tail, to)]
+  }
   for (const edge of edges) for (const fromEnd of [false, true]) {
     const boxes = changed.get(fromEnd ? edge.target : edge.source)
     if (!boxes || edge.source === edge.target || edge.points.length < 4) continue
