@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, measureQuality, verifyMermaid } from '../agent/index.ts'
+import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { routeSeats, seatCaption, seatLabel } from '../layout/label-seat.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
@@ -234,6 +235,22 @@ test('a caption never trades shaft conflicts for an overlap with another caption
   const seat = seatLabel(labelled, graph, style, [{ x: 20, y: 120 }, ...routeSeats(labelled.points).filter(point => point.y === 320)], () => true)
   expect(seat).toEqual({ x: 20, y: 120 })
   expect(measureLabelConflicts(graph, style).labelLabel).toBe(0)
+})
+
+test('a seat admission callback can move a peer even on a layout roster', () => {
+  withRouteMarkerCache(() => {
+    const owner = edge('A', 'B', [[0, 100], [400, 100]], { label: 'owner' })
+    const peer = edge('C', 'D', [[0, 300], [400, 300]], { label: 'peer', style: 'invisible' })
+    const edges = createLayoutRouteEdges(style)
+    edges.push(owner, peer)
+    const first = { x: 100, y: 100 }, second = { x: 300, y: 100 }
+    // Both candidates cover the peer. A stale peer would leave the second clear.
+    const best = seatLabel(owner, { nodes: [], edges }, style, [first, second], point => {
+      peer.labelPosition = point
+      return true
+    })
+    expect(best).toEqual(first)
+  })
 })
 
 // Constructed scene for the bundled seat's fallback, which no corpus or

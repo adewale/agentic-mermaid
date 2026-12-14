@@ -14,7 +14,7 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
-import { measureLabelConflicts } from './label-conflicts.ts'
+import { measureLabelConflicts, movingCaptionScore } from './label-conflicts.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import type { LabelMetricsStyle } from './route-geometry.ts'
 import { sharedTrunkConflict } from './route-lanes.ts'
@@ -149,22 +149,28 @@ export function leastCostSeat(candidates: Iterable<Point>, admit: (point: Point)
  */
 export function seatLabel(
   edge: PositionedEdge,
-  graph: { nodes: readonly PositionedNode[]; edges: readonly PositionedEdge[]; groups?: readonly PositionedGroup[] },
+  graph: SeatGraph,
   style: LabelMetricsStyle,
   candidates: Iterable<Point>,
   admit: (point: Point) => boolean,
   ownRunFirst = false,
+  score?: ReturnType<typeof movingCaptionScore>,
 ): Point | undefined {
   const original = edge.labelPosition
-  const involved = new Set([graph.edges.indexOf(edge)])
-  const positioned = graph as { nodes: PositionedNode[]; edges: PositionedEdge[]; groups?: readonly PositionedGroup[] }
+  const involved = score ? undefined : new Set([graph.edges.indexOf(edge)])
   const best = leastCostSeat(candidates, admit, seat => {
     edge.labelPosition = seat
-    const counts = measureLabelConflicts(positioned, style, involved)
+    const counts = score ? score() : measureLabelConflicts(graph, style, involved)
     return [counts.labelLabel + counts.labelNode + counts.labelGroup, ownRunFirst && routeDistance(seat, edge.points) > ON_ROUTE ? 1 : 0, counts.labelEdge]
   })
   edge.labelPosition = best ?? original
   return best
+}
+
+/** Internal search whose candidate iterator and admission predicate leave
+ * all routes and peer labels fixed. Arbitrary callbacks use seatLabel live. */
+export function seatLayoutLabel(edge: PositionedEdge, graph: SeatGraph, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false): Point | undefined {
+  return seatLabel(edge, graph, style, candidates, admit, ownRunFirst, movingCaptionScore(edge, graph, style))
 }
 
 /** The seat lies on one of the route's runs. */
@@ -208,7 +214,7 @@ export function seatCaption(edge: PositionedEdge, graph: SeatGraph, style: Label
   // Paint-safe seats first (halo clear of cards, headers and markers); where
   // none is, any seat off a shared trunk.
   const paint = labelPaintClearance({ nodes: graph.nodes as PositionedNode[], edges, groups: (graph.groups ?? []) as PositionedGroup[] }, style), halo = labelHaloPadding(edge, style)
-  if (seatLabel(edge, graph, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
-  seatLabel(edge, graph, style, seats, offTrunk)
+  if (seatLayoutLabel(edge, graph, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
+  seatLayoutLabel(edge, graph, style, seats, offTrunk)
 }
 

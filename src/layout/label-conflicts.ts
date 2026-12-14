@@ -1,6 +1,7 @@
-import type { Point, PositionedGraph, PositionedGroup } from '../types.ts'
+import type { Point, PositionedEdge, PositionedNode, PositionedGroup } from '../types.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { LABEL_PILL_PADDING, LABEL_INTERIOR_TOLERANCE as INTERIOR_TOLERANCE, segmentEntersLabelRectangle, labelRectangle } from '../shared/edge-label-geometry.ts'
+import { ownsLayoutRouteInputs } from './route-marker-clearance.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -14,6 +15,8 @@ export interface LabelConflictCounts {
   labelGroup: number
 }
 
+type Graph = { nodes: readonly PositionedNode[]; edges: readonly PositionedEdge[]; groups?: readonly PositionedGroup[] }
+type Style = Parameters<typeof labelRectangle>[1]
 type Label = { edgeIndex: number; pill: Rectangle }
 type Route = { points: readonly Point[]; hidden: boolean }
 /** A group as painted: its frame (when it draws one) and the title band the
@@ -44,15 +47,11 @@ function overlappingInteriors(a: Rectangle, b: Rectangle): boolean {
  * currently retain no contract authorizing one label to stand for another.
  */
 export function measureLabelConflicts(
-  positioned: Pick<PositionedGraph, 'nodes' | 'edges'> & { groups?: readonly PositionedGroup[] },
-  style: Parameters<typeof labelRectangle>[1],
+  positioned: Graph,
+  style: Style,
   involved?: ReadonlySet<number>,
 ): LabelConflictCounts {
-  const labels = positioned.edges.flatMap((edge, index) => {
-    if (!edge.label) return []
-    const pill = labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style)
-    return pill ? [{ edgeIndex: index, pill }] : []
-  })
+  const labels = positionedLabels(positioned.edges, style)
   if (labels.length === 0) return emptyCounts()
   return countLabelConflicts(
     labels,
@@ -61,6 +60,81 @@ export function measureLabelConflicts(
     involved,
     positionedFrames(positioned.groups ?? []),
   )
+}
+
+function positionedPill(edge: PositionedEdge, style: Style): Rectangle | null {
+  if (!edge.label) return null
+  return labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style)
+}
+
+function positionedLabels(edges: readonly PositionedEdge[], style: Style): Label[] {
+  return edges.flatMap((edge, edgeIndex) => {
+    const pill = positionedPill(edge, style)
+    return pill ? [{ edgeIndex, pill }] : []
+  })
+}
+
+function entersPill(points: readonly Point[], pill: Rectangle): boolean {
+  for (let segment = 1; segment < points.length; segment++) {
+    if (segmentEntersLabelRectangle(points[segment - 1]!, points[segment]!, pill)) return true
+  }
+  return false
+}
+
+/** One layout seat search. Only the subject's anchor can change until it
+ * returns. A peer pill over the subject's route counts on EVERY trial, even
+ * though that pair is fixed. The opposite direction follows the moving pill.
+ * Build on the first admitted trial, never across a reroute or another seat. */
+export function movingCaptionScore(edge: PositionedEdge, graph: Graph, style: Style) {
+  if (!ownsLayoutRouteInputs(graph.edges, style) || !graph.edges.includes(edge)) return undefined
+  const prepare = () => {
+    const peers: Rectangle[] = [], routes: Point[][] = []
+    let fixed = 0
+    for (const other of graph.edges) {
+      if (other === edge) continue
+      if (other.style !== 'invisible') routes.push(other.points)
+      const pill = positionedPill(other, style)
+      if (!pill) continue
+      peers.push(pill)
+      if (edge.style !== 'invisible' && entersPill(edge.points, pill)) fixed++
+    }
+    const nodes = graph.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height))
+    const frames = positionedFrames(graph.groups ?? [])
+    return { peers, routes, fixed, nodes, frames }
+  }
+  let inputs: ReturnType<typeof prepare> | undefined
+  return (): LabelConflictCounts => {
+    const { peers, routes, fixed, nodes, frames } = inputs ??= prepare()
+    const pill = positionedPill(edge, style)
+    const counts = emptyCounts()
+    counts.labelEdge = fixed
+    if (pill) {
+      for (const other of peers) if (overlappingInteriors(pill, other)) counts.labelLabel++
+      for (const node of nodes) if (overlappingInteriors(pill, node)) counts.labelNode++
+      for (const frame of frames) if (meetsFrame(pill, frame)) counts.labelGroup++
+      for (const points of routes) if (entersPill(points, pill)) counts.labelEdge++
+    }
+    counts.total = counts.labelLabel + counts.labelNode + counts.labelEdge + counts.labelGroup
+    return counts
+  }
+}
+
+/** Arrival proposals change only the involved routes and anchors. Keep this
+ * projection local to the comparison: settlement can call out or roll back. */
+export function addsLabelConflicts(positioned: Graph, staged: PositionedEdge[], style: Style, involved: ReadonlySet<number>): boolean {
+  if (!ownsLayoutRouteInputs(positioned.edges, style)) {
+    return measureLabelConflicts({ ...positioned, edges: staged }, style, involved).total > measureLabelConflicts(positioned, style, involved).total
+  }
+  const labels = positionedLabels(staged, style)
+  if (!labels.length) return false
+  const nodes = positioned.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height))
+  const frames = positionedFrames(positioned.groups ?? [])
+  const routes = staged.map(edge => ({ points: edge.points, hidden: edge.style === 'invisible' }))
+  const after = countLabelConflicts(labels, nodes, routes, involved, frames).total
+  for (const at of involved) routes[at]!.points = positioned.edges[at]!.points
+  // Even a route-only change moves a caption with an implicit midpoint.
+  for (const label of labels) if (involved.has(label.edgeIndex)) label.pill = positionedPill(positioned.edges[label.edgeIndex]!, style)!
+  return after > countLabelConflicts(labels, nodes, routes, involved, frames).total
 }
 
 /** The pill covers a group's title band or a painted side of its frame runs
@@ -137,12 +211,7 @@ function countLabelConflicts(labels: readonly Label[], nodes: readonly Rectangle
       const j = changedLabel ? cursor : changedRoutes[cursor]!
       const other = routes[j]!
       if (j === label.edgeIndex || other.hidden) continue
-      for (let segment = 1; segment < other.points.length; segment++) {
-        if (segmentEntersLabelRectangle(other.points[segment - 1]!, other.points[segment]!, label.pill)) {
-          counts.labelEdge++
-          break
-        }
-      }
+      if (entersPill(other.points, label.pill)) counts.labelEdge++
     }
   }
   counts.total = counts.labelLabel + counts.labelNode + counts.labelEdge + counts.labelGroup

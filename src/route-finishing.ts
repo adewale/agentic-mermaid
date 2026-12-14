@@ -5,7 +5,7 @@ import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import type { LabelSeatSearch } from './layout/label-seat-search.ts'
-import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatLabel, seatOnRoute } from './layout/label-seat.ts'
+import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatOnRoute } from './layout/label-seat.ts'
 import {
   CLEARANCE,
   EPS,
@@ -329,7 +329,7 @@ export function repairLabelsOnSharedTrunks(
       yield* routeSeats(edge.points)
     }
     const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)
-    if (!seatLabel(edge, positioned, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
+    if (!seatLayoutLabel(edge, positioned, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
   }
   // Seat short captions before wide ones reserve the outer channels. Label-
   // only repairs retain their original order and geometry-preserving priority.
@@ -705,7 +705,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       // by the outer loops, otherwise moved onto the innermost loop's.
       const incumbent = edge.labelPosition!
       const candidates = function* (): Generator<Point> { yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true); yield incumbent }
-      const seat = seatLabel(edge, positioned, style, candidates(), () => true)
+      const seat = seatLayoutLabel(edge, positioned, style, candidates(), () => true)
       return !!seat && seat !== incumbent
     }
     for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, masking)) {
@@ -923,7 +923,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       // rule's seat on the new routes, unless its own seat is no worse.
       if (rerouted && measureLabelConflicts(positioned, style, new Set([positioned.edges.indexOf(edge)])).total) {
         const incumbent = edge.labelPosition!
-        seatLabel(edge, positioned, style, (function* () { yield incumbent; yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, true, true) })(), () => true)
+        seatLayoutLabel(edge, positioned, style, (function* () { yield incumbent; yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, true, true) })(), () => true)
       }
     }
   }
@@ -993,7 +993,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     for (const edge of labeled) {
       if (edge.source === edge.target || !clips(edge, edge.labelPosition!) && !besideSeatMasks(edge, edge.labelPosition!, positioned.edges, style)) continue
       const others = labeled.filter(other => other !== edge)
-      seatLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => keepsHitches(edge, point))
+      seatLayoutLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => keepsHitches(edge, point))
     }
   }
 

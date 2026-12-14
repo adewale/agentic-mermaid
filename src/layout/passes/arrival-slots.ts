@@ -19,7 +19,7 @@ import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type Term
 import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
 import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
 import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
-import { measureLabelConflicts } from '../label-conflicts.ts'
+import { addsLabelConflicts } from '../label-conflicts.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { crossingProposals } from '../route-crossings.ts'
@@ -205,7 +205,7 @@ export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: Positi
     if ([...involved].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
     if (countEdgeCrossings(staged, involved) > countEdgeCrossings(edges, involved)) continue
     if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
-    if (measureLabelConflicts({ nodes, edges: staged, groups }, style, involved).total > measureLabelConflicts({ nodes, edges, groups }, style, involved).total) continue
+    if (addsLabelConflicts({ nodes, edges, groups }, staged, style, involved)) continue
     let outcome: typeof reference
     // Merging and riding need another source's arrival at this target.
     if (settle && edges.some(other => other.target === edge.target && other.source !== edge.source && other.style !== 'invisible')) {
@@ -301,7 +301,7 @@ export function exchangeCrossedArrivals(nodes: PositionedNode[], edges: Position
       if (countEdgeCrossings(staged, involved) >= before) continue
       if ([i, j].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
       if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
-      if (measureLabelConflicts({ nodes, edges: staged, groups }, style, involved).total > measureLabelConflicts({ nodes, edges, groups }, style, involved).total) continue
+      if (addsLabelConflicts({ nodes, edges, groups }, staged, style, involved)) continue
       if (settledCrossings(staged, involved) >= settledCrossings(edges, involved)) continue
       for (const [at, next] of [[i, movedA], [j, movedB]] as const) {
         const original = edges[at]!

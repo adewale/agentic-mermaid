@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { measureLabelConflicts, measureRenderedLabelConflicts } from '../layout/label-conflicts.ts'
+import { addsLabelConflicts, measureLabelConflicts, measureRenderedLabelConflicts, movingCaptionScore } from '../layout/label-conflicts.ts'
 import { labelSeatPaintContext, labelShafts, orthogonalShaftInk } from '../layout/graph-paint-support.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -122,6 +122,38 @@ describe('rendered edge label conflicts', () => {
     expect(measureLabelConflicts(positioned, style, new Set([1, 2]))).toEqual({ total: 2, labelLabel: 1, labelNode: 0, labelEdge: 1, labelGroup: 0 })
     expect(measureLabelConflicts(positioned, style, new Set([4]))).toEqual({ total: 2, labelLabel: 0, labelNode: 1, labelEdge: 1, labelGroup: 0 })
     expect(measureLabelConflicts(positioned, style, new Set())).toEqual({ total: 0, labelLabel: 0, labelNode: 0, labelEdge: 0, labelGroup: 0 })
+  })
+
+  it('retains a peer caption over the fixed route when the moving caption leaves the conflict', () => {
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style)
+      const owner = labeled({ points: [{ x: 0, y: 100 }, { x: 300, y: 100 }] })
+      // Invisible shaft, visible midpoint caption. The bent shaft enters the
+      // moving caption twice but contributes one pair.
+      edges.push(labeled({ style: 'invisible', labelPosition: undefined, points: [{ x: 100, y: 0 }, { x: 100, y: 200 }] }),
+        owner, edge({ points: [{ x: 90, y: 0 }, { x: 90, y: 150 }, { x: 110, y: 150 }, { x: 110, y: 0 }] }))
+      const title: PositionedGroup = { id: 'g', label: 'g', x: 0, y: 80, width: 200, height: 150, headerHeight: 30, children: [] }
+      const groups: PositionedGroup[] = [{ ...title, id: 'region', concurrencyRegion: true, children: [title] }]
+      const score = movingCaptionScore(owner, { edges, nodes: [node()], groups }, style)!
+      expect(score()).toEqual({ total: 5, labelLabel: 1, labelNode: 1, labelEdge: 2, labelGroup: 1 })
+      owner.labelPosition = { x: 270, y: 100 }
+      expect(score()).toEqual({ total: 1, labelLabel: 0, labelNode: 0, labelEdge: 1, labelGroup: 0 })
+    })
+  })
+
+  it('reprojects implicit midpoints for an arrival and reads the live route after rejection', () => {
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style), involved = new Set([0])
+      const arrival = labeled({ labelPosition: undefined })
+      edges.push(arrival)
+      const trial = [{ ...arrival, points: [{ x: 0, y: 100 }, { x: 200, y: 100 }] }]
+      const graph = { edges, nodes: [node()] }
+      expect(addsLabelConflicts(graph, trial, style, involved)).toBe(true)
+      // The first proposal was rejected. A new peer now blocks the old
+      // midpoint too, so the same move no longer adds a conflict.
+      graph.nodes.push(node({ id: 'far', y: 290 }))
+      expect(addsLabelConflicts(graph, trial, style, involved)).toBe(false)
+    })
   })
 
   it('does not infer shared semantic label ownership from a bundle or matching text', () => {
