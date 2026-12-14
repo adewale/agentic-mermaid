@@ -195,8 +195,10 @@ describe('layoutArchitectureDiagram', () => {
       const a = groups[i]!
       expect(a.x < other.x + other.w && other.x < a.x + a.w && a.y < other.y + other.h && other.y < a.y + a.h).toBe(false)
     }
+    // Public boxes round x and w independently, so their centres can part by
+    // up to a pixel; each card's label container is the drawn card, unrounded.
     if (variant.includes('columns')) for (const [node, pod] of [['k1', 'a'], ['k2', 'b'], ['k3', 'c']]) {
-      const a = projected.nodes.find(entry => entry.id === node)!, b = projected.nodes.find(entry => entry.id === pod)!
+      const a = projected.nodes.find(entry => entry.id === node)!.labelContainer!, b = projected.nodes.find(entry => entry.id === pod)!.labelContainer!
       expect(a.x + a.w / 2).toBeCloseTo(b.x + b.w / 2)
     }
     expect(renderMermaidSVG(source, { style: 'github-light' })).toContain('data-id="k1"')
@@ -725,8 +727,7 @@ it('crosses ELK item-side shafts over their own ancestor header beside the title
   const options = { graphLayout: {} }
   const positioned = layoutArchitectureDiagram(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
-  // The frame's right edge stays at 194; its left edge follows the 37.69px
-  // "Group" title at Inter's advances so the title ends 12px before x=116.
+  // 116 - 12 (clearance) - 37.69453125 ("Group" at Inter advances) - 36 (icon offset).
   expect(group.x).toBeCloseTo(30.30546875, 9)
   expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.69453125, height: 28 })
   expect(edge.source).toEqual({ id: 'a', boundary: 'item', side: 'T' })
