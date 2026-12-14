@@ -1769,22 +1769,40 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     PROBED | (protectedCell(x, y) ? PROTECTED : 0) | (markerCells.has(key) ? MARKED : 0) | (rectangleCells.has(key) ? LABELLED : 0)
   const width = extent.maxX + 6, height = extent.maxY + 6, indexed = width * height <= 1 << 22
   const classes = new Uint8Array(indexed ? width * height : 0)
-  const routedCells = new Uint8Array(classes.length)
+  // Route state counts the routes along each axis at a cell, so a route
+  // can be taken out again while its label is re-seated (see below).
+  const horizontalRoutes = new Uint16Array(classes.length), verticalRoutes = new Uint16Array(classes.length)
   const index = (x: number, y: number): number => indexed && x >= 0 && y >= 0 && x < width && y < height ? y * width + x : -1
   const classOf = (x: number, y: number, key: number): number => {
     const at = index(x, y)
     if (at < 0) return classify(x, y, key)
     return classes[at] || (classes[at] = classify(x, y, key))
   }
-  const routed = new Map<number, number>()
+  const routed = new Map<number, [number, number]>()
   const routedAt = (x: number, y: number): number => {
     const at = index(x, y)
-    return at < 0 ? routed.get(cellKey(x, y)) ?? 0 : routedCells[at]!
+    const [horizontal, vertical] = at < 0 ? routed.get(cellKey(x, y)) ?? [0, 0] : [horizontalRoutes[at]!, verticalRoutes[at]!]
+    return (horizontal ? 10 : 0) | (vertical ? 5 : 0)
   }
-  const route = (x: number, y: number, mask: number): void => {
+  const route = (x: number, y: number, mask: number, count = 1): void => {
     const at = index(x, y)
-    if (at < 0) routed.set(cellKey(x, y), (routed.get(cellKey(x, y)) ?? 0) | mask)
-    else routedCells[at]! |= mask
+    if (at < 0) {
+      const counts = routed.get(cellKey(x, y)) ?? [0, 0]
+      routed.set(cellKey(x, y), [counts[0] + (mask & 10 ? count : 0), counts[1] + (mask & 5 ? count : 0)])
+    } else {
+      if (mask & 10) horizontalRoutes[at]! += count
+      if (mask & 5) verticalRoutes[at]! += count
+    }
+  }
+  const paintRoute = (points: readonly DrawingCoord[], count: number): void => {
+    for (let index = 1; index < points.length; index++) {
+      const a = points[index - 1]!, b = points[index]!
+      const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y), mask = dx ? 10 : 5
+      for (let x = a.x, y = a.y;; x += dx, y += dy) {
+        route(x, y, mask, count)
+        if (x === b.x && y === b.y) break
+      }
+    }
   }
   for (const [x, y, cell] of retained.entries()) if (cell.kind === 'stroke' && cell.owners.some(owner => owner.kind === 'edge')) {
     const mask = cell.stroke?.mask ?? 0
@@ -1794,10 +1812,15 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     const comma = key.indexOf(',')
     route(Number(key.slice(0, comma)), Number(key.slice(comma + 1)), axes)
   }
-  for (const edge of edges) {
-    if (!ends.has(edge)) continue
+  // Every route is first planned through its label's reserved place, all
+  // labels in place. Only then may a route whose label hides one of its
+  // turns be replaced, with every other route in place: a re-seated label
+  // blocks the cells it takes, and taking them before a later route was
+  // planned could leave that route no way through (the label rule once
+  // walled in a Delta --> Alpha route this way).
+  const plan = (edge: AsciiEdge, current: DrawingCoord[] | undefined, improve: boolean): DrawingCoord[] | undefined => {
     const [start, end] = ends.get(edge)!
-    let rectangle = rectangles.get(edge)
+    const rectangle = rectangles.get(edge)
     const foreign = foreignGroups.get(edge)!
     let keepOut = foreign.size > 0
     const exit = step(start, edge.startDir, graphEdgeEscape(edge, true)), entry = step(end, edge.endDir, graphEdgeEscape(edge, false))
@@ -1847,9 +1870,13 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     // stays.
     const search = (): DrawingCoord[] | undefined => {
       if (obstacles.has(`${exit.x},${exit.y}`) || obstacles.has(`${entry.x},${entry.y}`)) return undefined
-      const first = getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep)
-      const second = labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []
-      const through = first && second ? dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]) : undefined
+      const legacy = () => {
+        const first = getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep)
+        const second = labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []
+        return first && second ? dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]) : undefined
+      }
+      if (!improve) return legacy()
+      const through = current ?? legacy()
       if (!rectangle || rectangle.height > 1 || through && crossesStraight(through, rectangle)) return through
       let best: { points: DrawingCoord[]; seat?: LabelBox } | undefined
       const offer = (points: DrawingCoord[], seat?: LabelBox) => {
@@ -1886,17 +1913,27 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       keepOut = false
       points = search()
     }
-    rectangle = rectangles.get(edge)
+    return points
+  }
+  const planned = new Map<AsciiEdge, DrawingCoord[] | undefined>()
+  for (const edge of edges) if (ends.has(edge)) {
+    const points = plan(edge, undefined, false)
+    planned.set(edge, points)
+    if (points) paintRoute(points, 1)
+  }
+  for (const [edge, current] of planned) {
+    const rectangle = rectangles.get(edge)
+    if (!rectangle || rectangle.height > 1 || current && crossesStraight(current, rectangle)) continue
+    if (current) paintRoute(current, -1)
+    const points = plan(edge, current, true) ?? current
+    planned.set(edge, points)
+    if (points) paintRoute(points, 1)
+  }
+  for (const [edge, points] of planned) {
+    const [start, end] = ends.get(edge)!
+    const rectangle = rectangles.get(edge)
     if (points && (!edge.text || rectangle)) {
       edge.cellRoute = { points, ...(rectangle ? { label: { x: rectangle.x, y: rectangle.y } } : {}) }
-      for (let index = 1; index < edge.cellRoute.points.length; index++) {
-        const a = edge.cellRoute.points[index - 1]!, b = edge.cellRoute.points[index]!
-        const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y), mask = dx ? 10 : 5
-        for (let x = a.x, y = a.y;; x += dx, y += dy) {
-          route(x, y, mask)
-          if (x === b.x && y === b.y) break
-        }
-      }
     } else {
       edge.cellRoute = { points: [] }
       recordGraphPorts(graph, edge, start, end)

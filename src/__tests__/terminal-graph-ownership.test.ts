@@ -136,6 +136,9 @@ test.each([
   'stateDiagram-v2\n[*] --> Draft\nDraft --> Submitted : submit\nstate Review {\n[*] --> Screening\nScreening --> Decision\n}\nSubmitted --> Review\nReview --> Published : approved\nReview --> Draft : rejected\nPublished --> [*]',
   'flowchart TD\nstart(Need flowchart) --> drawn{Have a<br>drawing or<br>draft flowchart?}\ndrawn -->|Yes| ai[Provide to AI<br>and create flowchart]\ndrawn -->|No| createDraft[Make a draft]\ncreateDraft --> ai\nai --> improve{Needs<br>improvement?}\nimprove -->|Yes| drawn\nimprove -->|No| e(End)',
   'flowchart TD\nmask --> nothing{Anything removed?}\nnothing -->|no| summary[Write a summary]\nnothing -->|yes| estimate[Estimate the size]\nestimate --> target{Over the target?}\ntarget -->|yes| summary\ntarget -->|no| keep[Keep the copy]\nkeep -->|micro| line([Log line])\nsummary -->|full| line',
+  // Generated (the visual rubric's AJ): re-seating 14 before 11 was routed
+  // walled Delta --> Alpha in, and it lost its route.
+  'flowchart TD\nZ[Start] -->|long 1| A[Alpha]\nZ -->|long 2| A\nA -->|3| B[Beta]\nA -->|4| B\nB -->|5| C[Gamma]\nB -->|6| D[Delta]\nC -->|7| D\nD -->|8| E[End]\nB -->|9| A\nC -->|10| A\nD -->|11| A\nB -->|12| B\nC -->|13| B\nD -->|14| B\nC -->|18| C\nD -->|21| D',
 ])('every edge label sits on a straight run of its own route: %s', source => {
   for (const useAscii of [false, true]) {
     const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
