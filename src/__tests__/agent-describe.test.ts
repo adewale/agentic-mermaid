@@ -7,6 +7,9 @@ import { describeMermaidSource, describeMermaid, describeMermaidTree } from '../
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { describeMermaidFacts } from '../agent/facts.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 describe('describeMermaid', () => {
   test('flowchart: every node id appears in description', () => {
@@ -97,6 +100,33 @@ describe('describeMermaid', () => {
     ['radar-beta\n  axis a\n  curve c{1}', 'comparing 1 curve (c) across 1 axis (a).'],
   ])('summary counts agree with their nouns: %j', (source, phrase) => {
     expect(describeMermaidSource(source)).toContain(phrase)
+  })
+
+  // A source-level flowchart body (markdown strings, images, interactions)
+  // lists every label as the renderer draws it: markdown and <br/> read, not
+  // repeated, and nodes, edge and group labels on any line included.
+  const REAL_SOURCES = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
+  const realSource = (id: string) => REAL_SOURCES.get(id) ?? readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', id), 'utf8')
+  test.each([
+    ['official/flowchart:flowchart.md#3', ['Line1\nLine 2\nLine 3', 'This is _Markdown_']],
+    ['official/flowchart:flowchart.md#101', ['A', 'B', 'C', 'End', 'My Group', 'Start']],
+    ['official/flowchart:flowchart.md#102', ['Bold edge label', 'One', 'The cat\nin the hat', 'The cat\nin the hat', 'The dog in the hog', 'The dog in the hog', 'Two', 'edge label']],
+    ['official/flowchart:flowchart.md#103', ['A', 'B', 'C', 'D']],
+    ['mermaid-6844.mmd', ['Decision', 'Option A', 'Option B', 'Start']],
+    ['mermaid-8113.mmd', ['Alpha Beta Gamma', 'Another Node\nSecond Line', 'Image Node\nSecond Line']],
+    ['mermaid-5060.mmd', ['AAAAAAAAAAAAAAAAAA8', 'AAAAAAAAAAAAAAAAAAAAAAAAA', 'Aaa aaaaaaa :\nAaaa aaaaaa Aaa aaaaaaaaa']],
+  ] as const)('a source-level flowchart body describes the labels %s draws', (id, expected) => {
+    const parsed = parseMermaid(realSource(id))
+    if (!parsed.ok) throw new Error(`${id} does not parse`)
+    expect(parsed.value.body.kind).toBe('opaque')
+    const labels = describeMermaidTree(parsed.value).nodes.map(node => node.label).sort()
+    if (id === 'mermaid-5060.mmd') {
+      expect(labels).toHaveLength(27)
+      for (const label of expected) expect(labels).toContain(label)
+      expect(labels.filter(label => /[`"|]/.test(label))).toEqual([])
+    } else expect(labels).toEqual([...expected])
+    const prose = describeMermaid(parsed.value)
+    for (const label of expected) expect(prose).toContain(label)
   })
 
   test('an unregistered source returns a non-empty preservation description', () => {

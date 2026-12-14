@@ -1,11 +1,20 @@
 import type { MermaidGraph, MermaidSubgraph } from '../types.ts'
+import { displayText } from '../multiline-utils.ts'
+import { resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 
-/** Read prose from the interpreted topology, including nested group titles. */
+/** Read prose from the interpreted topology, including nested group titles,
+ * as each label is drawn: its display text, with markdown and formatting
+ * tags read rather than repeated. A node standing for a group (an edge to a
+ * subgraph) is listed once, as the group. */
 export function graphLabels(graph: MermaidGraph): Array<{ target: string; text: string }> {
-  const labels = [...graph.nodes.values()].map(node => ({ target: node.id, text: node.label || node.id }))
-  graph.edges.forEach((edge, index) => { if (edge.label) labels.push({ target: edge.id ?? `edge#${index}`, text: edge.label }) })
+  const shown = (label: string, content: LabelContent | undefined) => displayText(resolveLabelContent(label, content))
+  const groups = new Set<string>()
+  const collect = (group: MermaidSubgraph): void => { groups.add(group.id); group.children.forEach(collect) }
+  graph.subgraphs.forEach(collect)
+  const labels = [...graph.nodes.values()].filter(node => !groups.has(node.id)).map(node => ({ target: node.id, text: node.label ? shown(node.label, node.labelContent) : node.id }))
+  graph.edges.forEach((edge, index) => { if (edge.label) labels.push({ target: edge.id ?? `edge#${index}`, text: shown(edge.label, edge.labelContent) }) })
   const visit = (group: MermaidSubgraph): void => {
-    labels.push({ target: group.id, text: group.label || group.id })
+    labels.push({ target: group.id, text: group.label ? shown(group.label, group.labelContent) : group.id })
     group.children.forEach(visit)
   }
   graph.subgraphs.forEach(visit)

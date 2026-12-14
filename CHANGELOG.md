@@ -316,6 +316,12 @@ read **Breaking changes** before upgrading.
   translucent leader and a timeline rail broken around a header. 18 of the
   20 real diagrams it left `unverified` (C4, Use Case, Flowchart, Timeline,
   Wardley) now pass; a marker or label really covered stays reported.
+- `describe` lists a source-level flowchart's labels (one with Markdown
+  strings, images or click handlers) as the drawing shows them, read by the
+  renderer's own parser. It garbled Markdown strings, `<br/>` and quoted
+  shapes (`` {"`The **dog** in the hog`"} ``, `["Start"]`) and missed nodes, edge
+  and group labels written on other lines: 9 of the 12 such real diagrams
+  disagreed with their drawing, now none.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its
