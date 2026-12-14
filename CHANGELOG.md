@@ -309,6 +309,13 @@ read **Breaking changes** before upgrading.
   another free face.
 - Paint certification proves an arrowhead resting on a brace's point, and no
   longer over-claims stroke cover at a bevelled reflex corner.
+- Paint certification decides from the ink actually painted, rather than a
+  marker's box, whether later artwork hides an endpoint marker or a label:
+  circle and cross ends, a marker resting against a dashed outline or an
+  ellipse met aslant, a curved route's clipped arrowhead, an actor's limbs, a
+  translucent leader and a timeline rail broken around a header. 18 of the
+  20 real diagrams it left `unverified` (C4, Use Case, Flowchart, Timeline,
+  Wardley) now pass; a marker or label really covered stays reported.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its

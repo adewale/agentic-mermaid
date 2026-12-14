@@ -281,9 +281,62 @@ export interface ConnectorMarkerPaintRegion {
   resource: string
   anchor: ScenePoint
   repaint: string
+  /** World points whose convex hull, grown by `padding`, holds the marker's
+   * ink: a polygon marker's vertices in order, the centre of a circle (its
+   * radius in the padding), or the ends and control points of lines and
+   * paths. */
   hull?: readonly ScenePoint[]
   padding?: number
+  /** Where a point of the marker's own coordinates is drawn in the world,
+   * when the hull is known. */
+  place?: (point: ScenePoint) => ScenePoint
   bounds?: Rectangle
+}
+
+/** A marker geometry's ink as local points and the radius around them that
+ * holds it, before its stroke: a circle or ellipse is its centre and largest
+ * radius; lines, polylines, rectangles and paths of lines and Béziers are
+ * their ends and control points (a Bézier stays inside its control hull, a
+ * path's fill inside the hull of its outline). `joins` says whether any
+ * stroked run turns a corner. Undefined for an arc or an unread path. */
+function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: number; joins: boolean } | undefined {
+  switch (geometry.kind) {
+    case 'circle': return { points: [{ x: geometry.cx, y: geometry.cy }], reach: geometry.r, joins: false }
+    case 'ellipse': return { points: [{ x: geometry.cx, y: geometry.cy }], reach: Math.max(geometry.rx, geometry.ry), joins: false }
+    case 'line': return { points: [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }], reach: 0, joins: false }
+    case 'rect': return { points: [{ x: geometry.x, y: geometry.y }, { x: geometry.x + geometry.width, y: geometry.y }, { x: geometry.x + geometry.width, y: geometry.y + geometry.height }, { x: geometry.x, y: geometry.y + geometry.height }], reach: 0, joins: true }
+    case 'polygon': case 'polyline': return { points: [...geometry.points], reach: 0, joins: geometry.kind === 'polygon' || geometry.points.length > 2 }
+    case 'path': {
+      const points: ScenePoint[] = []
+      let joins = /[Zz]/.test(geometry.d)
+      for (const subpath of geometry.d.split(/(?=[Mm])/)) {
+        let segments = 0
+        const read = visitTypedPathSegments(subpath, part => {
+          const exact = part.cubic ?? part.line
+          if (!exact) return false
+          points.push(...exact)
+          segments++
+          return true
+        })
+        if (!read) return undefined
+        if (segments > 1) joins = true
+      }
+      return points.length ? { points, reach: 0, joins } : undefined
+    }
+    case 'compound': {
+      const points: ScenePoint[] = []
+      let joins = false
+      for (const child of geometry.children) {
+        const ink = markerLocalInk(child)
+        if (!ink) return undefined
+        // A round child inside a compound is held by its bounding square.
+        if (ink.reach > 0) points.push(...ink.points.flatMap(p => [{ x: p.x - ink.reach, y: p.y - ink.reach }, { x: p.x + ink.reach, y: p.y - ink.reach }, { x: p.x + ink.reach, y: p.y + ink.reach }, { x: p.x - ink.reach, y: p.y + ink.reach }]))
+        else points.push(...ink.points)
+        joins ||= ink.joins
+      }
+      return points.length ? { points, reach: 0, joins } : undefined
+    }
+  }
 }
 
 /** Individual marker occurrences from the typed connector mark. */
@@ -306,22 +359,28 @@ export function connectorMarkerPaintRegions(node: {
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
     const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
-    let hull: ScenePoint[] | undefined, padding: number | undefined
-    if (includeHull && angle !== undefined && marker.geometry?.kind === 'polygon' && marker.geometry.points.length <= 64) {
+    let hull: ScenePoint[] | undefined, padding: number | undefined, place: ((point: ScenePoint) => ScenePoint) | undefined
+    const polygon = marker.geometry?.kind === 'polygon'
+    // A marker scaled below one shrinks toward its reference, which the hull
+    // of its own points need not hold; only a polygon keeps its old mapping.
+    const ink = includeHull && angle !== undefined && marker.geometry && (polygon || (marker.scale ?? 1) >= 1)
+      ? polygon ? { points: (marker.geometry as Extract<Geometry, { kind: 'polygon' }>).points, reach: 0, joins: true } : markerLocalInk(marker.geometry) : undefined
+    if (ink && ink.points.length <= 64) {
       const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
       const scale = sizeScale * Math.max(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
-      const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
-      hull = marker.geometry.points.map(point => {
+      const radians = angle! * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
+      place = point => {
         const x = (point.x - (marker.ref?.x ?? 0)) * scale, y = (point.y - (marker.ref?.y ?? 0)) * scale
         return transformPoint({ x: anchor.x + x * cosine - y * sine, y: anchor.y + x * sine + y * cosine }, matrix)
-      })
+      }
+      hull = ink.points.map(place)
       const [a, b, c, d] = matrix
       const norm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
-      const extent = paintedStrokeExtent(marker.paint ?? {}, true)
-      padding = extent === undefined ? undefined : extent * scale * norm
-      if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = undefined
+      const extent = paintedStrokeExtent(marker.paint ?? {}, ink.joins)
+      padding = extent === undefined ? undefined : (ink.reach + extent) * scale * norm
+      if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = place = undefined
     }
-    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
+    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, place } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
   }
   endpoints.starts.forEach((anchor, index) => include('start', node.markers.start, anchor, node.route.contours[index]?.startTangent))
   endpoints.ends.forEach((anchor, index) => include('end', node.markers.end, anchor, node.route.contours[index]?.endTangent))

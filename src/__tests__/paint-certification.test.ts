@@ -27,6 +27,8 @@ import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 import { rectangleFromEdges } from '../shared/rectangle.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { join } from 'node:path'
 
 const paintTemp = useTempDirs('am-paint-')
 
@@ -430,6 +432,58 @@ test.each(['ellipse', 'circle'] as const)('a supporting line proves a diagonal m
   const entering = certifyScenePaint(scene([connector(4), card]))
   expect(entering.status).not.toBe('passed')
   expect(entering.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
+})
+
+// UseCase's circle and cross ends against a later ellipse, met aslant: with
+// its near side at the endpoint the end is wholly outside and proved; centred
+// on the endpoint (as before a09184b44), the ellipse hides half of it.
+test.each([
+  ['circle', 7.5, 'passed'], ['cross', 7.5, 'passed'],
+  ['circle', 4, 'not passed'], ['cross', 4, 'not passed'],
+] as const)('a later ellipse decides a %s end with reference x %d exactly (%s)', (shape, refX, status) => {
+  const cx = 60, cy = 40, rx = 30, ry = 20
+  const point = { x: cx - rx * Math.cos(1), y: cy - ry * Math.sin(1) }
+  const nx = (point.x - cx) / (rx * rx), ny = (point.y - cy) / (ry * ry), norm = Math.hypot(nx, ny)
+  const marker: MarkerDescriptor = { id: `usecase-${shape}`, shape, size: { width: 8, height: 8 }, ref: { x: refX, y: 4 }, orient: 'auto', units: 'userSpaceOnUse',
+    geometry: shape === 'circle' ? { kind: 'circle', cx: 4, cy: 4, r: 3 } : { kind: 'path', d: 'M1 1L7 7M7 1L1 7' },
+    paint: { fill: shape === 'circle' ? '#fff' : 'none', stroke: '#111', strokeWidth: '1' } }
+  const card = marks.shape({ id: 'node', role: 'node', geometry: { kind: 'ellipse', cx, cy, rx, ry }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } })
+  const edge = marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', endpoints: { from: 'outside', to: 'node' },
+    geometry: { kind: 'line', x1: point.x + nx / norm * 20, y1: point.y + ny / norm * 20, x2: point.x, y2: point.y },
+    paint: { stroke: '#111', strokeWidth: '1' }, markers: { end: marker } })
+  const proof = certifyScenePaint(scene([edge, card]))
+  if (status === 'passed') expect(proof.issues).toEqual([])
+  else expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
+})
+
+// A later stroked path whose box covers a label is decided by its ink: a
+// timeline rail broken around the label leaves it readable; one through it
+// does not.
+test.each([
+  ['around', 'M2 30 L14 30 M55 30 L98 30', 'passed'],
+  ['through', 'M2 30 L98 30', 'not passed'],
+] as const)('a later rail %s a label is decided by its ink', (_, d, status) => {
+  const rail = marks.shape({ id: 'rail', role: 'node', geometry: { kind: 'path', d }, paint: { fill: 'none', stroke: '#111', strokeWidth: '2' } })
+  const proof = certifyScenePaint(scene([label(), rail]))
+  if (status === 'passed') expect(proof.issues).toEqual([])
+  else expect(proof.status).not.toBe('passed')
+})
+
+// Real diagrams whose endpoint markers and labels are drawn visibly: circle and
+// cross ends, dashed outlines, a timeline rail, a translucent leader, ellipse
+// contact off its axes, curved routes and an actor's limbs. The last two draw
+// real overlap: a cross arm inside a diamond, arrowheads into one another.
+const REAL_PAINT_SOURCES = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
+const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', id), 'utf8')
+test.each([
+  ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
+    'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8',
+    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14'].map(id => [`official/${id}`, 'passed'] as const),
+  ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd', 'xmiksay-mermaid-396-c4.mmd'].map(id => [id, 'passed'] as const),
+  ['official/agentflow:agentflow.md#4', 'unverified'],
+  ['mermaid-3856.mmd', 'unverified'],
+] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
+  expect(renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification?.status).toBe(status)
 })
 
 test('final paint order catches fully hidden text, including artwork with the same owner', () => {
@@ -1530,11 +1584,11 @@ test('a cap-entering marker stays unverified', () => {
   expect(cylinderWitness(2).proof.status).toBe('unverified')
 })
 
-test.each(['right-end', 'left-end', 'right-start', 'left-start', 'entering', 'tiny-entering', 'extra-line', 'translucent', 'dashed', 'unknown-width', 'non-scaling', 'transformed', 'covered', 'borrowed-outline', 'borrowed-body-outline', 'reordered'] as const)('a side-attached cylinder marker requires its actual opaque boundary (%s)', mode => {
+test.each(['right-end', 'left-end', 'right-start', 'left-start', 'entering', 'tiny-entering', 'extra-line', 'translucent', 'dashed', 'dashed-entering', 'unknown-width', 'non-scaling', 'transformed', 'covered', 'borrowed-outline', 'borrowed-body-outline', 'reordered'] as const)('a side-attached cylinder marker requires its actual opaque boundary (%s)', mode => {
   const left = mode.startsWith('left'), start = mode.endsWith('start')
-  const x = left ? 20 : 80 - (mode === 'entering' ? 1 : mode === 'tiny-entering' ? 1e-9 : 0)
+  const x = left ? 20 : 80 - (mode === 'entering' || mode === 'dashed-entering' ? 1 : mode === 'tiny-entering' ? 1e-9 : 0)
   const sidePaint: MarkPaint = { stroke: '#111', strokeWidth: mode === 'covered' ? '40' : mode === 'unknown-width' ? '1em' : '0.75',
-    ...(mode === 'translucent' || mode === 'borrowed-outline' ? { strokeOpacity: '0.5' } : {}), ...(mode === 'dashed' ? { strokeDasharray: '1 100' } : {}), ...(mode === 'non-scaling' ? { vectorEffect: 'non-scaling-stroke' } : {}) }
+    ...(mode === 'translucent' || mode === 'borrowed-outline' ? { strokeOpacity: '0.5' } : {}), ...(mode.startsWith('dashed') ? { strokeDasharray: '1 100' } : {}), ...(mode === 'non-scaling' ? { vectorEffect: 'non-scaling-stroke' } : {}) }
   const marker = tipAnchoredArrow('side-arrow', { width: 8, height: 5 }, start ? 'start' : 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' }, 'userSpaceOnUse')
   if (mode === 'borrowed-outline' || mode === 'borrowed-body-outline') marker.ref = { x: 7, y: 2.5 }
   const children: Geometry[] = [
@@ -1561,7 +1615,8 @@ test.each(['right-end', 'left-end', 'right-start', 'left-start', 'entering', 'ti
     endpoints: start ? { from: 'cylinder', to: 'outside' } : { from: 'outside', to: 'cylinder' }, markers: start ? { start: marker } : { end: marker } })
   const oldOutline = marks.shape({ id: 'old-outline', role: 'node', owner: { id: 'cylinder', role: 'node' }, geometry: mode === 'borrowed-body-outline' ? { kind: 'rect', x: 20, y: 27, width: 60, height: 26 } : { kind: 'line', x1: 80, y1: 27, x2: 80, y2: 53 }, paint: { fill: 'none', stroke: '#111', strokeWidth: '40' } })
   const proof = certifyScenePaint(scene([...(mode === 'borrowed-outline' || mode === 'borrowed-body-outline' ? [oldOutline] : []), edge, card]))
-  if (mode.endsWith('end') || mode.endsWith('start')) expect(proof.status).toBe('passed')
+  // A dashed side line is an outline to rest against from outside, not a band to enter.
+  if (mode.endsWith('end') || mode.endsWith('start') || mode === 'dashed') expect(proof.status).toBe('passed')
   else expect(proof.status).not.toBe('passed')
 })
 
