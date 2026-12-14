@@ -65,6 +65,7 @@ import {
   repairInwardEndpointApproaches,
   rerouteEdgesThroughNodes,
   seatArrivalsOnSourceLanes,
+  exchangeCrossedArrivals,
   translateGeometryToNonNegativeOrigin,
 } from './layout/passes/index.ts'
 
@@ -1592,8 +1593,18 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     },
   },
   {
+    id: 'exchangeCrossedArrivals', doc: 'two arrivals on one face that cross each other on the way exchange their slots, when that leaves fewer crossings once the route contracts settle them',
+    after: ['seatArrivalsOnSourceLanes'], mutates: ['edges'],
+    mayChangeMetrics: { crossings: 'improve-only' },
+    run: c => {
+      exchangeCrossedArrivals(c.nodes, c.edges, c.groups, c.bundled, c.style, (edges, bundled) => {
+        applyRouteContracts({ nodes: c.nodes.map(node => ({ ...node })), edges, groups: c.groups, terminals: terminalAssignment(edges) }, c.graph, bundled, c.style, undefined)
+      })
+    },
+  },
+  {
     id: 'applyRouteContracts', doc: 'classify -> simplify -> straighten (fixed-point) -> certify; FREEZES node geometry',
-    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'seatArrivalsOnSourceLanes'], mutates: ['edges'], freezesNodes: true,
+    after: ['applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'seatArrivalsOnSourceLanes', 'exchangeCrossedArrivals'], mutates: ['edges'], freezesNodes: true,
     // An uncertified two-point route can still be diagonal or cross a node.
     // Hard/terminal repairs and fewer crossings may cost up to four bends
     // per removed defect. Mere preferred-port or symmetry changes may not.

@@ -362,6 +362,20 @@ it('keeps later fan-out repairs clear of a peer route moved earlier in the same 
 })
 
 describe('route proposal crossing consistency', () => {
+  // Two routes into one face take slots in the order of the ways they come:
+  // ELK seated mermaid#6337's ChatStore arrival on ClientUI's top nearer to
+  // both sources, so GraphStore's run crossed ChatStore's way down.
+  it.each([
+    { name: 'mermaid#6337', source: () => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-6337.mmd'), 'utf8'), pair: ['ChatStore->ClientUI', 'GraphStore->ClientUI'] },
+    { name: 'two stores leaving their group by one side into a group below', source: () => 'stateDiagram-v2\n  direction TB\n  state Client {\n    direction TB\n    state Stores {\n      direction LR\n      state Socket {\n        s1\n        s2\n      }\n      state Chat {\n        c1\n        c2\n        c3\n      }\n      state Graph {\n        g1\n        g2\n      }\n    }\n    state UI {\n      direction TB\n      u1\n      u2\n    }\n    Socket --> Chat: Provides events\n    Socket --> Graph: Updates data\n    Chat --> UI: Updates Chat UI\n    Graph --> UI: Updates Graph UI\n    UI --> Socket: Triggers events\n  }', pair: ['Chat->UI', 'Graph->UI'] },
+  ])('$name: arrivals on one face do not cross on the way', ({ source, pair }) => {
+    const parsed = agentParse(source())
+    if (!parsed.ok) throw new Error('parse failed')
+    const layout = layoutMermaid(parsed.value)
+    const edges = pair.map(id => layout.edges.find(edge => edge.id === id)!)
+    expect(countEdgeCrossings(edges.map(edge => ({ source: edge.from, target: edge.to, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: edge.path.map(([x, y]) => ({ x, y })) }) satisfies PositionedEdge))).toBe(0)
+  })
+
   it.each([
     ...[0.02425, 0.035, 0.3].flatMap(intrusion => ['rectangle', 'subroutine', 'fr-rect', 'subproc', 'lin-rect', 'div-rect', 'win-pane'].flatMap(shape => ['route proposal', 'final safety net'].map(phase => ({ intrusion, phase, shape, side: 'left' })))),
     ...[0.1, 0.386].flatMap(intrusion => ['cylinder', 'cyl'].flatMap(shape => ['left', 'right'].flatMap(side => ['route proposal', 'final safety net'].map(phase => ({ intrusion, phase, shape, side }))))),

@@ -14,7 +14,7 @@
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
-import { captionRidesRun, shiftLabel } from '../route-values.ts'
+import { captionRidesRun, segmentDistance, shiftLabel } from '../route-values.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
 import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
 import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
@@ -208,6 +208,93 @@ export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: Positi
       retainBundleRouteAfterRewrite(original, owned)
     }
     reference = outcome
+  }
+}
+
+/** Two routes into one face of a target that cross each other on the way
+ * exchange the way they arrive: each keeps the run leaving its source and
+ * takes the other's route from the other's first corner on, with any caption
+ * riding that part. ELK can seat a face's arrivals against the order of the
+ * routes reaching them: mermaid#6337's ChatStore and GraphStore both leave
+ * ClientMobX by its east side, ChatStore above, and ELK seated ChatStore's
+ * arrival on ClientUI's top nearer to them, so GraphStore's run crossed
+ * ChatStore's way down (elkjs orders them the same way). The exchange is
+ * kept only when it removes crossings among the two routes and, once the
+ * route contracts settle private copies (`settle`), leaves fewer crossings
+ * than they make of the current routes; the moved routes must stay clear of
+ * nodes and other markers and add no caption conflict or indistinct
+ * arrival. */
+export function exchangeCrossedArrivals(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], bundled: ReadonlySet<PositionedEdge>, style: LabelMetricsStyle, settle?: (copies: PositionedEdge[], bundled: ReadonlySet<PositionedEdge>) => void): void {
+  const targets = new Map<string, PositionedNode>(nodes.map(node => [node.id, node]))
+  const frame = (group: PositionedGroup): void => {
+    if (!targets.has(group.id)) targets.set(group.id, { id: group.id, label: '', shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height })
+    group.children.forEach(frame)
+  }
+  groups.forEach(frame)
+  const settledCrossings = (routes: readonly PositionedEdge[], involved: ReadonlySet<number>): number => {
+    if (!settle) return countEdgeCrossings(routes, involved)
+    const copies = routes.map((route, at) => {
+      const copy = { ...route, points: route.points.map(point => ({ ...point })) }, live = edges[at]!
+      const owned = bundleRouteBeforeRewrite(live)
+      transferConstructedBundleRoute(live, copy)
+      retainBundleRouteAfterRewrite(copy, owned)
+      return copy
+    })
+    settle(copies, new Set(copies.filter((_, at) => bundled.has(edges[at]!))))
+    return countEdgeCrossings(copies, involved)
+  }
+  const arrives = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && !edge.curve && !bundled.has(edge) && targets.has(edge.target)
+  /** `edge` leaving its source as `from` does and arriving as `by` does. */
+  const exchanged = (edge: PositionedEdge, from: readonly Point[], by: readonly Point[], byEdge: PositionedEdge, along: 'x' | 'y'): PositionedEdge => {
+    const across = along === 'x' ? 'y' : 'x'
+    const corner = { ...by[1]!, [across]: from[0]![across] } as Point
+    const points = [{ ...from[0]! }, corner, ...by.slice(2).map(point => ({ ...point }))]
+    const next: PositionedEdge = { ...edge, points }
+    // A caption keeps its own run: on the run leaving the source, or on the
+    // matching run of the route it now takes.
+    const label = edge.labelPosition
+    if (label) {
+      const ridden = from.findIndex((point, i) => i > 0 && segmentDistance(label, from[i - 1]!, point) <= EPS)
+      if (ridden > 1) {
+        const [p, q] = [by[ridden - 1]!, by[ridden]!], axis: 'x' | 'y' = p.x === q.x ? 'y' : 'x', fixed = axis === 'x' ? 'y' : 'x'
+        const lo = Math.min(p[axis], q[axis]), hi = Math.max(p[axis], q[axis])
+        next.labelPosition = { ...label, [fixed]: p[fixed], [axis]: label[axis] >= lo && label[axis] <= hi ? label[axis] : byEdge.labelPosition?.[axis] ?? (lo + hi) / 2 } as Point
+      }
+    }
+    return next
+  }
+  for (const [i, a] of edges.entries()) {
+    if (!arrives(a)) continue
+    for (let j = i + 1; j < edges.length; j++) {
+      const b = edges[j]!
+      if (b.target !== a.target || !arrives(b)) continue
+      const along = faceAxis(a, 'end')
+      if (!along || faceAxis(b, 'end') !== along) continue
+      const across = along === 'x' ? 'y' : 'x'
+      const routeA = simplifyPolyline(a.points), routeB = simplifyPolyline(b.points)
+      const tipA = routeA.at(-1)!, tipB = routeB.at(-1)!
+      // Both leave their sources along the face and turn once toward it.
+      if (routeA.length < 3 || routeA.length !== routeB.length || Math.abs(tipA[across] - tipB[across]) > 1e-6 || Math.abs(tipA[along] - tipB[along]) < EPS) continue
+      if ([routeA, routeB].some(route => Math.abs(route[0]![across] - route[1]![across]) > 1e-6 || Math.abs(route[1]![along] - route[2]![along]) > 1e-6)) continue
+      if (Math.sign(routeB[1]![along] - routeA[0]![along]) !== Math.sign(routeA[1]![along] - routeA[0]![along]) || Math.sign(routeA[1]![along] - routeB[0]![along]) !== Math.sign(routeB[1]![along] - routeB[0]![along])) continue
+      const involved = new Set([i, j])
+      const before = countEdgeCrossings(edges, involved)
+      if (before === 0) continue
+      const movedA = exchanged(a, routeA, routeB, b, along), movedB = exchanged(b, routeB, routeA, a, along)
+      if (!routeClearOfNodes(movedA.points, nodes, new Set([a.source, a.target])) || !routeClearOfNodes(movedB.points, nodes, new Set([b.source, b.target]))) continue
+      const staged = edges.slice()
+      staged[i] = movedA; staged[j] = movedB
+      if (countEdgeCrossings(staged, involved) >= before) continue
+      if ([i, j].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
+      if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
+      if (measureLabelConflicts({ nodes, edges: staged, groups }, style, involved).total > measureLabelConflicts({ nodes, edges, groups }, style, involved).total) continue
+      if (settledCrossings(staged, involved) >= settledCrossings(edges, involved)) continue
+      for (const [at, next] of [[i, movedA], [j, movedB]] as const) {
+        const original = edges[at]!
+        original.points = next.points
+        original.labelPosition = next.labelPosition
+      }
+    }
   }
 }
 
