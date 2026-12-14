@@ -8,6 +8,7 @@ import { parseMermaid } from '../parser.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { routeScratch } from '../layout/route-scratch.ts'
 import { routeNeighborhood } from '../layout/route-neighborhood.ts'
 import { measureRouteContacts } from '../shared/edge-crossings.ts'
 import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
@@ -23,6 +24,26 @@ import { join } from 'node:path'
 const source = flowchartMesh(50, 20)
 
 describe('bundle complete foreign ink admission', () => {
+  test('nested route work releases only its own numeric columns after a failure', () => {
+    const outside = routeScratch(Uint32Array, 3).fill(11)
+    withRouteMarkerCache(() => {
+      const parent = routeScratch(Uint32Array, 3).fill(17)
+      expect(() => withRouteMarkerCache(() => {
+        routeScratch(Float64Array, 32).fill(1.25)
+        throw new Error('failed nested layout')
+      })).toThrow('failed nested layout')
+      const small = routeScratch(Int32Array, 3)
+      expect([...small]).toEqual([0, 0, 0])
+      small.fill(-1)
+      expect([...parent]).toEqual([17, 17, 17])
+    })
+    withRouteMarkerCache(() => {
+      expect([...routeScratch(Uint32Array, 3)]).toEqual([0, 0, 0])
+      expect([...routeScratch(Float64Array, 32)]).toEqual(Array(32).fill(0))
+    })
+    expect([...outside]).toEqual([11, 11, 11])
+  })
+
   test('candidate neighborhoods retain contacts, incidence, uncertain geometry and source order through rollback', () => {
     const line = (x: number) => [{ x, y: 0 }, { x, y: 30 }]
     const edges = [0, ...Array.from({ length: 40 }, (_, i) => 1000 + i * 40), 1, 1 + Number.EPSILON,
@@ -30,7 +51,14 @@ describe('bundle complete foreign ink admission', () => {
         source: i === 20 ? 'S0' : 'S' + i, target: 'T' + i, points: line(x),
         style: 'solid', hasArrowStart: false, hasArrowEnd: false,
       }))
-    const index = routeNeighborhood(edges), moving = edges[0]!, original = moving.points
+    // An ordinary neighborhood can escape a layout. Its bounds and lazy
+    // incidence must remain usable after the private columns are released.
+    const index = withRouteMarkerCache(() => {
+      const routes = routeNeighborhood(edges)
+      expect(routes.incident('S0')).toEqual([edges[0]!, edges[20]!])
+      return routes
+    })
+    const moving = edges[0]!, original = moving.points
     for (const points of [original, line(1001), line(2300), line(2 ** 55), original]) {
       index.replace(moving, points)
       const hits = index.neighbors(moving, undefined, true)

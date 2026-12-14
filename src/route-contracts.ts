@@ -5,6 +5,7 @@ import { feedbackDetourKind, shortenFeedbackRoute, tightenOuterFeedback } from '
 import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, allocateRoutePorts, anchorMain, attachSpan, axisPoint, bendCount, buildRouteLaneContext, classifyRoutes, facingSide, flattenGroups, hasFacetAttachments, indexRouteNodes, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, setRoutePoints, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle, type LaneContext } from './layout/route-geometry.ts'
 import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNodeBBox, tryStraighten } from './layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs } from './layout/route-marker-clearance.ts'
+import { routeScratch } from './layout/route-scratch.ts'
 import { routeNeighborhood } from './layout/route-neighborhood.ts'
 import { createSelfLoopRouter, routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
@@ -64,24 +65,25 @@ export function applyRouteContracts(
   // replacement to the broad phase and track changed rows for marker queries.
   // Borrowed placement contexts and the final audit continue to scan live.
   if (ctx.edges.length >= 16 && ownsLayoutRouteInputs(ctx.edges, style)) {
-    ctx.routeIndex = routeNeighborhood(ctx.edges, new Set())
+    ctx.routeIndex = routeNeighborhood(ctx.edges, new Set(), true)
   }
   const nodeMap = indexRouteNodes(positioned.nodes)
   // Endpoint identities stay fixed during this pass; only their geometry
   // moves. Resolve strings once, then traverse live nodes and incoming edges
   // by ordinal. Public sparse/reordered edges retain the map fallback.
   const ordinals = new Map(positioned.nodes.map((node, index) => [node.id, index]))
-  const sources = new Int32Array(positioned.edges.length).fill(-1)
-  const targets = new Int32Array(positioned.edges.length).fill(-1)
-  const offsets = new Uint32Array(positioned.nodes.length + 1)
+  const sources = routeScratch(Int32Array, positioned.edges.length).fill(-1)
+  const targets = routeScratch(Int32Array, positioned.edges.length).fill(-1)
+  const offsets = routeScratch(Uint32Array, positioned.nodes.length + 1)
   positioned.edges.forEach((edge, index) => {
     sources[index] = ordinals.get(edge.source) ?? -1
     const target = targets[index] = ordinals.get(edge.target) ?? -1
     if (target >= 0) offsets[target + 1] = offsets[target + 1]! + 1
   })
   for (let i = 1; i < offsets.length; i++) offsets[i] = offsets[i]! + offsets[i - 1]!
-  const incoming = new Uint32Array(positioned.edges.length)
-  const cursor = offsets.slice()
+  const incoming = routeScratch(Uint32Array, positioned.edges.length)
+  const cursor = routeScratch(Uint32Array, offsets.length)
+  cursor.set(offsets)
   targets.forEach((target, index) => {
     if (target >= 0) { const at = cursor[target]!; incoming[at] = index; cursor[target] = at + 1 }
   })

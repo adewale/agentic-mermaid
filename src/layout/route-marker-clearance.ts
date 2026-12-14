@@ -1,4 +1,5 @@
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { routeScratch, withRouteScratch } from './route-scratch.ts'
 import { packedBounds } from './route-neighborhood.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
@@ -178,9 +179,11 @@ let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefine
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
  * Nested layouts restore their parent's index even when a producer throws. */
 export function withRouteMarkerCache<T>(run: () => T): T {
-  const previous = markerExecutions
-  markerExecutions = new WeakMap()
-  try { return run() } finally { markerExecutions = previous }
+  return withRouteScratch(() => {
+    const previous = markerExecutions
+    markerExecutions = new WeakMap()
+    try { return run() } finally { markerExecutions = previous }
+  })
 }
 
 /** ELK extraction fills this fresh array with positioned edges, copied paint
@@ -226,8 +229,8 @@ function markerIndex(entries: RetainedPeer[]) {
   const tree = packedBounds(owners.length, i => {
     const entry = entries[owners[i]!]!
     return markerBounds(entry, i - entry.first)
-  })
-  const leaves = new Uint32Array(owners.length)
+  }, true)
+  const leaves = routeScratch(Uint32Array, owners.length)
   for (let i = 0; i < owners.length; i++) leaves[tree.order[i]!] = owners.length + i
   return {
     replace(entry: RetainedPeer) {

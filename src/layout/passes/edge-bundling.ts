@@ -261,7 +261,7 @@ export function bundleEdgePaths(
     }
     // Both indexes live for this pass alone. Build neither for a chain.
     if (owned) {
-      routes ??= routeNeighborhood(edges)
+      routes ??= routeNeighborhood(edges, undefined, true)
       obstacles ??= bundleObstacles(nodes, style)
     }
     // Ink shared in opposite directions reads as a bus: each route seems to

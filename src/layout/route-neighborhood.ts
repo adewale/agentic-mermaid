@@ -1,5 +1,6 @@
 import type { Point, PositionedEdge } from '../types.ts'
 import { ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
+import { routeScratch } from './route-scratch.ts'
 import { CLEARANCE } from './route-geometry.ts'
 import { MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
@@ -29,13 +30,13 @@ function extent(points: readonly Point[]): Rectangle {
 /** Two entries per edge, in roster order within each endpoint's range.
  * Incidence is independent of geometry: even a detached end has obligations.
  * Only passes that ask about endpoints need this second ordering. */
-function indexEnds(edges: readonly PositionedEdge[]) {
+function indexEnds(edges: readonly PositionedEdge[], temporary: boolean) {
   const ids = new Map<string, number>()
   for (const edge of edges) {
     if (!ids.has(edge.source)) ids.set(edge.source, ids.size)
     if (!ids.has(edge.target)) ids.set(edge.target, ids.size)
   }
-  const offsets = new Uint32Array(ids.size + 1), entries = new Uint32Array(edges.length * 2)
+  const offsets = routeScratch(Uint32Array, ids.size + 1, temporary), entries = routeScratch(Uint32Array, edges.length * 2, temporary)
   for (const edge of edges) {
     offsets[ids.get(edge.source)!]!++
     offsets[ids.get(edge.target)!]!++
@@ -58,9 +59,9 @@ function indexEnds(edges: readonly PositionedEdge[]) {
  * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
  * follow spatial order, but their boxes stay in roster order for direct
  * access. Refit touches only the moved leaf's ancestors. */
-export function packedBounds(n: number, bounds: (index: number) => Rectangle, pad?: number) {
-  const boxes = new Float64Array(8 * n)
-  const order = new Uint32Array(n)
+export function packedBounds(n: number, bounds: (index: number) => Rectangle, temporary: boolean, pad?: number) {
+  const boxes = routeScratch(Float64Array, 8 * n, temporary)
+  const order = routeScratch(Uint32Array, n, temporary)
   function write(row: number, b: Rectangle): void {
     boxes[row] = b.x; boxes[row + 1] = b.y; boxes[row + 2] = b.right; boxes[row + 3] = b.bottom
   }
@@ -116,9 +117,11 @@ export function packedBounds(n: number, bounds: (index: number) => Rectangle, pa
   return { order, replace, read, query }
 }
 
-export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Set<number>) {
+// Standalone neighborhoods can outlive their creator. Only opt in to the
+// layout frame for a private pass whose index never leaves that pass.
+export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Set<number>, temporary = false) {
   const n = edges.length
-  const tree = packedBounds(n, i => extent(edges[i]!.points), PAD)
+  const tree = packedBounds(n, i => extent(edges[i]!.points), temporary, PAD)
   const { order } = tree
   const leaves = new Map<PositionedEdge, number>()
   let ends: ReturnType<typeof indexEnds> | undefined
@@ -142,14 +145,14 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
 
   function incident(id: string): PositionedEdge[] {
     const hits: number[] = []
-    ends ??= indexEnds(edges)
+    ends ??= indexEnds(edges, temporary)
     ends(id, hits)
     return hits.map(i => edges[i]!)
   }
   function query(before: Rectangle, after?: Rectangle, withEnds?: PositionedEdge, required?: readonly number[]): PositionedEdge[] {
     const hits = tree.query(before, after)
     if (withEnds) {
-      ends ??= indexEnds(edges)
+      ends ??= indexEnds(edges, temporary)
       ends(withEnds.source, hits)
       ends(withEnds.target, hits)
     }
