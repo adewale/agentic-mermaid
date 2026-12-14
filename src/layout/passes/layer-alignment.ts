@@ -5,6 +5,9 @@ import { clipEdgeToShape, isOutwardShapeApproach } from '../../shape-clipping.ts
 import { HITCH_JOG, trimBoundaryEndpointRuns } from '../../route-contracts.ts'
 import { captionRidesRun } from '../route-values.ts'
 import { routePairContact } from '../route-lanes.ts'
+import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
+import { routeNeighborhood } from '../route-neighborhood.ts'
+import type { LabelMetricsStyle } from '../route-geometry.ts'
 
 function outwardEndpoint(points: Point[], node: PositionedNode | undefined, start: boolean): boolean | undefined {
   if (!node) return undefined
@@ -169,6 +172,7 @@ export function alignLayerNodes(
   edges: PositionedEdge[],
   direction: Direction,
   groups: PositionedGroup[] = [],
+  style?: LabelMetricsStyle,
 ): void {
   if (nodes.length === 0) return
 
@@ -177,11 +181,15 @@ export function alignLayerNodes(
   // Build set of directly-connected node pairs.
   // Nodes connected by an edge must not be merged into the same layer.
   const connectedPairs = new Set<string>()
-  const incident = new Map<string, PositionedEdge[]>()
+  // Peer routes stay in pre-pass geometry until the final endpoint write.
+  // Each moving edge alone projects deltas from previously accepted layers.
+  const owned = edges.length >= 16 && style && ownsLayoutRouteInputs(edges, style)
+  let routes: ReturnType<typeof routeNeighborhood> | undefined
+  const incident = owned ? undefined : new Map<string, PositionedEdge[]>()
   for (const edge of edges) {
     connectedPairs.add(`${edge.source}:${edge.target}`)
     connectedPairs.add(`${edge.target}:${edge.source}`)
-    for (const id of new Set([edge.source, edge.target])) {
+    if (incident) for (const id of new Set([edge.source, edge.target])) {
       const entries = incident.get(id) ?? []
       entries.push(edge)
       incident.set(id, entries)
@@ -237,7 +245,7 @@ export function alignLayerNodes(
   const snapOccludes = (node: PositionedNode, newPos: number): boolean => {
     const nx = isHorizontal ? newPos : node.x
     const ny = isHorizontal ? node.y : newPos
-    for (const edge of edges) {
+    for (const edge of routes?.nearBox(nx, ny, nx + node.width, ny + node.height) ?? edges) {
       if (edge.source === node.id || edge.target === node.id || edge.style === 'invisible') continue
       for (let i = 1; i < edge.points.length; i++) {
         const a = edge.points[i - 1]!, b = edge.points[i]!
@@ -264,6 +272,7 @@ export function alignLayerNodes(
 
     // Use the center of the range as the snap target
     const target = (min + max) / 2
+    if (owned) routes ??= routeNeighborhood(edges)
 
     if (layer.some(node => {
       const oldPos = isHorizontal ? node.x : node.y
@@ -284,7 +293,7 @@ export function alignLayerNodes(
     const checked = new Set<PositionedEdge>()
     let breaksApproach = false
     for (const id of moves.keys()) {
-      for (const edge of incident.get(id) ?? []) {
+      for (const edge of routes?.incident(id) ?? incident?.get(id) ?? []) {
         if (checked.has(edge) || edge.style === 'invisible') continue
         checked.add(edge)
         const before = { ...edge, points: shiftedEndpointPoints(edge, isHorizontal, deltas.get(edge.source), deltas.get(edge.target)) }
@@ -294,11 +303,12 @@ export function alignLayerNodes(
         // another route where it did not.
         if (nodes.some(other => other.id !== edge.source && other.id !== edge.target
           && routeEntersBox(after.points, projectedNodes.get(other.id) ?? other) && !routeEntersBox(before.points, other))) breaksApproach = true
-        if (runsAlongside(after.points, edge, edges) > runsAlongside(before.points, edge, edges)) breaksApproach = true
+        const peers = routes?.nearRoute(before.points, after.points) ?? edges
+        if (runsAlongside(after.points, edge, peers) > runsAlongside(before.points, edge, peers)) breaksApproach = true
         // Nor may a carried elbow shorten a jog into a hitch.
         if (hitchJogs(after.points) > hitchJogs(before.points)) breaksApproach = true
         // Nor may it meet an unrelated route end to end or at a corner.
-        if (edges.some(other => other !== edge && other.style !== 'invisible'
+        if (peers.some(other => other !== edge && other.style !== 'invisible'
           && routePairContact(after.points, edge, other) > routePairContact(before.points, edge, other))) breaksApproach = true
         let clippedBefore: PositionedEdge | undefined, clippedAfter: PositionedEdge | undefined
         for (const start of [true, false]) {

@@ -1,5 +1,5 @@
 import type { Point, PositionedEdge } from '../types.ts'
-import { buildInkTree, type InkBounds, type InkTree } from '../shared/ink-index.ts'
+import type { InkBounds } from '../shared/ink-index.ts'
 import { ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { CLEARANCE } from './route-geometry.ts'
 
@@ -11,76 +11,138 @@ import { CLEARANCE } from './route-geometry.ts'
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS) + 1
 const UNBOUNDED = { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity }
 
+function checked(x0: number, y0: number, x1: number, y1: number): InkBounds {
+  if (!(x0 <= x1 && y0 <= y1 && Math.max(Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1)) <= 2 ** 32)) return UNBOUNDED
+  return { x0, y0, x1, y1 }
+}
+
 function extent(points: readonly Point[]): InkBounds {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const { x, y } of points) {
     x0 = Math.min(x0, x); y0 = Math.min(y0, y)
     x1 = Math.max(x1, x); y1 = Math.max(y1, y)
   }
-  if (!points.length || !(Math.max(Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1)) <= 2 ** 32)) return UNBOUNDED
-  return { x0, y0, x1, y1 }
+  return checked(x0, y0, x1, y1)
 }
 
-function near(a: InkBounds, b: InkBounds): boolean {
-  return a.x0 <= b.x1 + PAD && a.x1 + PAD >= b.x0 && a.y0 <= b.y1 + PAD && a.y1 + PAD >= b.y0
-}
-
-interface Entry { edge: PositionedEdge; order: number; bounds: InkBounds; leaf?: InkTree<Entry> }
-
-/** One fixed roster, with point arrays published by replacement. Only the
- * changed leaves and their ancestors need refitting after a move. Incidence
- * is independent of geometry (a detached end still has terminal obligations).
- * Hits are always returned in roster order. */
-export function routeNeighborhood(edges: readonly PositionedEdge[]) {
-  const byEdge = new Map<PositionedEdge, Entry>()
-  const incident = new Map<string, Entry[]>()
-  const parents = new Map<InkTree<Entry>, InkTree<Entry>>()
-  const entries = edges.map((edge, order) => {
-    const entry = { edge, order, bounds: extent(edge.points) }
-    byEdge.set(edge, entry)
-    for (const id of [edge.source, edge.target]) {
-      const list = incident.get(id)
-      if (list) list.push(entry)
-      else incident.set(id, [entry])
-    }
-    return entry
-  })
-  const root = buildInkTree<Entry>(entries, entry => entry.bounds)
-  function link(tree: InkTree<Entry>): void {
-    if (tree.leaves) {
-      for (const entry of tree.leaves) entry.leaf = tree
-    } else for (const child of [tree.left!, tree.right!]) {
-      parents.set(child, tree)
-      link(child)
-    }
+/** Two entries per edge, in roster order within each endpoint's range.
+ * Incidence is independent of geometry: even a detached end has obligations.
+ * Only passes that ask about endpoints need this second ordering. */
+function indexEnds(edges: readonly PositionedEdge[]) {
+  const ids = new Map<string, number>()
+  for (const edge of edges) {
+    if (!ids.has(edge.source)) ids.set(edge.source, ids.size)
+    if (!ids.has(edge.target)) ids.set(edge.target, ids.size)
   }
-  if (root) link(root)
+  const offsets = new Uint32Array(ids.size + 1), entries = new Uint32Array(edges.length * 2)
+  for (const edge of edges) {
+    offsets[ids.get(edge.source)!]!++
+    offsets[ids.get(edge.target)!]!++
+  }
+  for (let i = 1; i < offsets.length; i++) offsets[i]! += offsets[i - 1]!
+  // Fill backwards, turning cumulative counts into starting offsets.
+  for (let i = edges.length - 1; i >= 0; i--) {
+    const edge = edges[i]!
+    entries[--offsets[ids.get(edge.target)!]!] = i
+    entries[--offsets[ids.get(edge.source)!]!] = i
+  }
+  return (id: string, hits: number[]) => {
+    const key = ids.get(id)
+    if (key === undefined) return
+    for (let i = offsets[key]!; i < offsets[key + 1]!; i++) hits.push(entries[i]!)
+  }
+}
+
+/** A fixed roster with routes published by replacement. The tree occupies
+ * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
+ * follow spatial order, but their boxes stay in roster order for direct
+ * access. Refit touches only the moved leaf's ancestors. */
+export function routeNeighborhood(edges: readonly PositionedEdge[]) {
+  const n = edges.length
+  const boxes = new Float64Array(8 * n)
+  const order = new Uint32Array(n)
+  const leaves = new Map<PositionedEdge, number>()
+  let ends: ReturnType<typeof indexEnds> | undefined
+  function write(row: number, b: InkBounds): void {
+    boxes[row] = b.x0; boxes[row + 1] = b.y0; boxes[row + 2] = b.x1; boxes[row + 3] = b.y1
+  }
+  function row(i: number): number {
+    return 4 * (i < n ? i : n + order[i - n]!)
+  }
+  function refit(i: number): void {
+    const left = row(i * 2), right = row(i * 2 + 1), parent = 4 * i
+    boxes[parent] = Math.min(boxes[left]!, boxes[right]!)
+    boxes[parent + 1] = Math.min(boxes[left + 1]!, boxes[right + 1]!)
+    boxes[parent + 2] = Math.max(boxes[left + 2]!, boxes[right + 2]!)
+    boxes[parent + 3] = Math.max(boxes[left + 3]!, boxes[right + 3]!)
+  }
+  for (let i = 0; i < n; i++) {
+    order[i] = i
+    write(4 * (n + i), extent(edges[i]!.points))
+  }
+  // Sort-tile-recursive packing in two dimensions. Sort once per axis,
+  // without allocating child arrays or sorting again on a route change.
+  const stripe = Math.ceil(Math.sqrt(n))
+  order.sort((a, b) => boxes[4 * (n + a)]! - boxes[4 * (n + b)]!)
+  for (let i = 0; i < n; i += stripe) {
+    order.subarray(i, i + stripe).sort((a, b) => boxes[4 * (n + a) + 1]! - boxes[4 * (n + b) + 1]!)
+  }
+  for (let i = 0; i < n; i++) {
+    const edge = edges[order[i]!]!
+    // Repeated references must not leave stale sibling boxes on refit.
+    leaves.set(edge, leaves.has(edge) ? 0 : n + i)
+  }
+  for (let i = n - 1; i > 0; i--) refit(i)
+
   function replace(edge: PositionedEdge, points: readonly Point[]): void {
-    const entry = byEdge.get(edge)!
-    entry.bounds = extent(points)
-    for (let tree = entry.leaf; tree; tree = parents.get(tree)) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-      for (const { bounds: b } of tree.leaves ?? [tree.left!, tree.right!]) {
-        x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0)
-        x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1)
-      }
-      tree.bounds = { x0, y0, x1, y1 }
+    const leaf = leaves.get(edge)
+    if (leaf === undefined) return // a scratch proposal, outside the roster
+    const box = extent(points)
+    const update = (i: number) => {
+      write(row(i), box)
+      for (let parent = Math.floor(i / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
     }
+    if (leaf) update(leaf)
+    else for (let i = 0; i < n; i++) if (edges[order[i]!] === edge) update(n + i)
+  }
+
+  function incident(id: string): PositionedEdge[] {
+    const hits: number[] = []
+    ends ??= indexEnds(edges)
+    ends(id, hits)
+    return hits.map(i => edges[i]!)
+  }
+  function near(offset: number, b: InkBounds): boolean {
+    return boxes[offset]! <= b.x1 + PAD && boxes[offset + 2]! + PAD >= b.x0
+      && boxes[offset + 1]! <= b.y1 + PAD && boxes[offset + 3]! + PAD >= b.y0
+  }
+  function query(before: InkBounds, after?: InkBounds, withEnds?: PositionedEdge): PositionedEdge[] {
+    const hits: number[] = []
+    function visit(i: number): void {
+      const offset = row(i)
+      if (!near(offset, before) && !(after && near(offset, after))) return
+      if (i >= n) hits.push(order[i - n]!)
+      else { visit(i * 2); visit(i * 2 + 1) }
+    }
+    if (n) visit(1)
+    if (withEnds) {
+      ends ??= indexEnds(edges)
+      ends(withEnds.source, hits)
+      ends(withEnds.target, hits)
+    }
+    hits.sort((a, b) => a - b)
+    const peers: PositionedEdge[] = []
+    for (let i = 0; i < hits.length; i++) if (hits[i] !== hits[i - 1]) peers.push(edges[hits[i]!]!)
+    return peers
   }
   function neighbors(edge: PositionedEdge, alternative?: readonly Point[], withEnds = false): PositionedEdge[] {
-    const before = byEdge.get(edge)!.bounds, after = alternative && extent(alternative)
-    const hits = new Set<Entry>()
-    const matches = (b: InkBounds): boolean => near(before, b) || !!after && near(after, b)
-    function visit(tree: InkTree<Entry>): void {
-      if (!matches(tree.bounds)) return
-      if (!tree.leaves) { visit(tree.left!); visit(tree.right!) }
-      else for (const entry of tree.leaves) if (matches(entry.bounds)) hits.add(entry)
-    }
-    if (root) visit(root)
-    if (withEnds) for (const id of [edge.source, edge.target]) {
-      for (const entry of incident.get(id)!) hits.add(entry)
-    }
-    return [...hits].sort((a, b) => a.order - b.order).map(entry => entry.edge)
+    const leaf = leaves.get(edge)
+    if (!leaf) return edges.slice()
+    const offset = row(leaf)
+    const before = { x0: boxes[offset]!, y0: boxes[offset + 1]!, x1: boxes[offset + 2]!, y1: boxes[offset + 3]! }
+    return query(before, alternative && extent(alternative), withEnds ? edge : undefined)
   }
-  return { neighbors, replace, incident: (id: string) => incident.get(id)?.map(entry => entry.edge) ?? [] }
+  const nearRoute = (points: readonly Point[], alternative?: readonly Point[]) => query(extent(points), alternative && extent(alternative))
+  const nearBox = (x0: number, y0: number, x1: number, y1: number) => query(checked(x0, y0, x1, y1))
+  return { neighbors, replace, incident, nearRoute, nearBox }
 }
