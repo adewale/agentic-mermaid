@@ -225,6 +225,18 @@ assets/ icon(folder)
 ]
 const fixtures: Fixture[] = [
   {
+    id: 'locality-parallel-horizontal', title: 'Two captioned horizontal relationships retain separate straight tracks',
+    source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/mermaid-ascii-56.mmd'), 'utf8'),
+    pngScale: 1, captureLayout: true,
+    cue: 'Compare both complete captions, their distinct A-to-B tracks and the arrowheads at the correct node faces. The head removes eight bends while preserving both relationships. Native geometry and identities are in the layout sidecars; this default-font fixture does not establish arbitrary parallel-edge density.',
+  },
+  {
+    id: 'locality-parallel-vertical', title: 'Three unequal vertical captions retain distinct owned tracks',
+    source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/merman-176-unequal-duplicates.mmd'), 'utf8'),
+    pngScale: 1, captureLayout: true,
+    cue: 'Follow one, two and three along three distinct A-to-B paths, with each complete caption between its own endpoints. The head removes six bends. Compare the layout identities and endpoint faces as well as the pixels; one default-font example does not prove all widths or styles.',
+  },
+  {
     id: 'reviewed-bordered-literal-shape', title: 'Bordered rectangle retains slash-delimited literal text',
     source: 'flowchart LR\nA[|borders:lt|/Lean/] --> B[Done]', captureLayout: true,
     cue: 'Read the complete /Lean/ label and inspect the authored left/top borders. Recognizing a rectangle border prefix must not reinterpret the slash text as a parallelogram. The layout sidecar retains rectangle identity; owning tests also cover backslashes, trapezoid-like text, quoting and canonical reload.',
