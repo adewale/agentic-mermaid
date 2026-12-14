@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { directLaneBlockers, laneContextFor } from '../route-contracts.ts'
 import { routeChannelMayBlock, type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
+import { routeNeighborhood } from '../layout/route-neighborhood.ts'
+import { setRoutePoints } from '../layout/route-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { Point, PositionedEdge } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -27,6 +29,27 @@ describe('revision-owned route channel geometry', () => {
     expect(directLaneBlockers(probe, 200, 10, 90, ctx)).toEqual([{ kind: 'channel', id: 'source0->target0' }])
     edge.points.splice(0, 2, { x: 400, y: 0 }, { x: 400, y: 100 })
     expect(directLaneBlockers(probe, 200, 10, 90, ctx)).toEqual([])
+  })
+
+  it('keeps detached labels and invisible channels in blocker order through moves and rollback', () => {
+    const line = (x: number) => [{ x, y: 0 }, { x, y: 100 }]
+    const edges = Array.from({ length: 40 }, (_, i) => peer(line(500 + 50 * i), i))
+    const caption = edges[1]!, channel = edges[23]!, before = channel.points
+    caption.label = 'far from its shaft'
+    caption.labelPosition = { x: 10, y: 50 }
+    channel.style = 'invisible'
+    const { ctx } = laneContextFor([], edges, 'TD', style)
+    ctx.routeIndex = routeNeighborhood(edges)
+    const blockers = () => directLaneBlockers(probe, 10, 20, 80, ctx)
+    const label = { kind: 'label', id: 'source1->target1' }
+    const shaft = { kind: 'channel', id: 'source23->target23' }
+    expect(blockers()).toEqual([label])
+    setRoutePoints(ctx, channel, line(10))
+    expect(blockers()).toEqual([label, shaft])
+    caption.labelPosition = { x: 550, y: 50 }
+    expect(blockers()).toEqual([shaft])
+    setRoutePoints(ctx, channel, before)
+    expect(blockers()).toEqual([])
   })
 
   it('builds lazily, reuses one route revision, and invalidates in-place edits, replacement and rollback', () => {

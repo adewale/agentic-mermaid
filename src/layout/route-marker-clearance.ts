@@ -3,8 +3,8 @@ import { createInkIndex, type InkBounds } from '../shared/ink-index.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
-import type { LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
+import type { LabelMetricsStyle, LaneContext } from './route-geometry.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 
 type MarkerRegion = ReturnType<typeof graphEdgeMarkerPaintRegions>[number]
@@ -164,7 +164,15 @@ function sameMarker(revision: ReturnType<typeof markerRevision>, edge: Positione
   return true
 }
 interface RetainedPeer extends PeerView { revision: ReturnType<typeof markerRevision> }
-interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: InkBounds) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
+interface MarkerPeers {
+  entries: RetainedPeer[]
+  query?: (bounds: InkBounds) => PeerView[]
+  uncertain: PeerView[]
+  layoutStyle?: LabelMetricsStyle
+  style?: RecordRevision
+  paint?: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeStrokeColor' | 'edgeBendRadius'>
+  writes?: Set<number>
+}
 let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
@@ -198,22 +206,34 @@ function markerQueryBounds(bounds: InkBounds): InkBounds | undefined {
   return Object.values(expanded).every(Number.isFinite) ? expanded : undefined
 }
 
-function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle): MarkerPeers | undefined {
+function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): MarkerPeers | undefined {
   if (!ownsLayoutRouteInputs(peers, style)) return undefined
   const retained = markerExecutions!.get(peers)!
-  // Validate projection inputs independently of captions and certificates.
-  const sameStyle = retained.style !== undefined && sameRevision(retained.style, style)
-  if (!sameStyle) retained.style = recordRevision(style)
+  // In the private pass only width, colour and bend radius determine the
+  // marker projection. At every owner transition check the whole record.
+  const tracked = writes && retained.writes === writes
+  const sameStyle = tracked && retained.paint
+    ? Object.is(retained.paint.lineWidth, style.lineWidth) && Object.is(retained.paint.edgeBendRadius, style.edgeBendRadius)
+      && retained.paint.edgeStrokeColor === style.edgeStrokeColor
+    : retained.style !== undefined && sameRevision(retained.style, style)
   let changed = !sameStyle || retained.entries.length !== peers.length
-  for (let order = 0; order < peers.length; order++) {
+  const refresh = (order: number) => {
     const peer = peers[order]!
     const prior = retained.entries[order]
-    if (sameStyle && prior?.peer === peer && sameMarker(prior.revision, peer)) continue
+    if (sameStyle && prior?.peer === peer && sameMarker(prior.revision, peer)) return
     changed = true
     const visible = peer.style !== 'invisible' && !!(peer.hasArrowStart || peer.hasArrowEnd)
     const known = !visible || mappingKnown(peer, style)
     const view = visible && known ? markerView(peer, style, false) : { regions: [], points: [], directional: false }
     retained.entries[order] = { peer, order, revision: markerRevision(peer), known, view }
+  }
+  // A write set belongs to just one route-production pass. The first
+  // lookup, a different owner, a style change and any ordinary live query
+  // all require full validation. Only that same writer can report deltas.
+  if (writes && tracked && !changed) {
+    for (const order of writes) refresh(order)
+  } else {
+    for (let order = 0; order < peers.length; order++) refresh(order)
   }
   retained.entries.length = peers.length
   if (changed || !retained.query) {
@@ -236,6 +256,12 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
       return [...found].sort((a, b) => a.order - b.order)
     }
   }
+  if (!sameStyle) retained.style = recordRevision(style)
+  if (writes && (!tracked || !sameStyle)) {
+    retained.paint = { lineWidth: style.lineWidth, edgeBendRadius: style.edgeBendRadius, edgeStrokeColor: style.edgeStrokeColor }
+  }
+  retained.writes = writes
+  writes?.clear()
   return retained
 }
 
@@ -243,7 +269,15 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
  * seats. Refresh peer geometry from live routes; never cache acceptance decisions.
  * Unchanged endpoint occurrences keep their existing proof/status, while a
  * changed one must separate from ALL peers and its staged opposite marker. */
+export function laneMarkerBlocker(ctx: LaneContext, edge: PositionedEdge, points: Point[], peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
+  return checkMarkers(edge, points, ctx.edges, ctx.style, peerOwner, ctx.routeIndex?.changes)
+}
+
 export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
+  return checkMarkers(edge, points, peers, style, peerOwner)
+}
+
+function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
   if (!edge.hasArrowStart && !edge.hasArrowEnd || edge.style === 'invisible') return undefined
   const blocker = (owner: PositionedEdge, position: string, relation: string): RouteBlocker => ({ kind: 'port', id: `${relation}:${owner.id ?? `${owner.source}->${owner.target}[${owner.edgeIndex ?? peers.indexOf(owner)}]`}:${position}` })
   if (!mappingKnown({ ...edge, points }, style)) return blocker(peerOwner, 'mapping', 'marker')
@@ -265,7 +299,7 @@ export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: Point[
           : sameTerminalSegment(edge.points, points, marker.position))) continue
     if (!measured(marker)) return blocker(peerOwner, marker.position, 'marker')
     for (const opposite of after) if (opposite !== marker && !separated(marker, opposite)) return blocker(peerOwner, opposite.position, 'opposite-marker')
-    indexed ??= indexedMarkerPeers(peers, style)
+    indexed ??= indexedMarkerPeers(peers, style, writes)
     const nearby = indexed?.query?.(marker.bounds!)
     const candidates = nearby ?? peers.map((peer, order) => ({ peer, order, known: mappingKnown(peer, style), view: undefined }))
     for (const entry of candidates) {

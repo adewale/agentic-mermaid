@@ -77,7 +77,8 @@ import {
 } from './layout/route-lanes.ts'
 import { tightenOuterFeedback, feedbackDetourKind, shortenFeedbackRoute } from './layout/route-feedback.ts'
 import { createSelfLoopRouter, routeMeetsSelfLoop } from './layout/route-self-loops.ts'
-import { ownsLayoutRouteInputs, routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
+import { routeNeighborhood } from './layout/route-neighborhood.ts'
+import { laneMarkerBlocker, ownsLayoutRouteInputs, routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
 export { PORT_EXACT, shapePorts, diamondFacetPorts, invalidEndpointApproaches, trimBoundaryEndpointRuns, type LabelMetricsStyle, classifyRoutes, simplifyPolyline, type RoutePortAllocation, allocateRoutePorts } from './layout/route-geometry.ts'
 export { directLaneBlockers, findLabelSlot, straightLaneFor, laneContextFor } from './layout/route-lanes.ts'
@@ -133,6 +134,12 @@ export function applyRouteContracts(
     Boolean(options?.preserveLabels),
   )
   ctx.fixedLabels = Boolean(options?.preserveLabels)
+  // This pass owns a fixed roster, style and marker resources. Publish each
+  // replacement to the broad phase and track changed rows for marker queries.
+  // Borrowed placement contexts and the final audit continue to scan live.
+  if (ctx.edges.length >= 16 && ownsLayoutRouteInputs(ctx.edges, style)) {
+    ctx.routeIndex = routeNeighborhood(ctx.edges, new Set())
+  }
   const nodeMap = indexRouteNodes(positioned.nodes)
   // Endpoint identities stay fixed during this pass; only their geometry
   // moves. Resolve strings once, then traverse live nodes and incoming edges
@@ -325,7 +332,7 @@ export function applyRouteContracts(
     const dropAxis = perpendicularAxis(axis, channel, entry[axis.cross])
     if (hasDirectLaneBlocker(unlabeled, entry[axis.main], Math.min(channel, entry[axis.cross]), Math.max(channel, entry[axis.cross]), ctx, dropAxis)) return false
     const route = simplifyPolyline([...edge.points.slice(0, run), axisPoint(axis, entry[axis.main], channel), entry])
-    if (bendCount(route) > bendCount(edge.points) || routeAddsCrossings(route, edge, ctx) || !routeCandidateMarkersClear(edge, route, ctx.edges, ctx.style)) return false
+    if (bendCount(route) > bendCount(edge.points) || routeAddsCrossings(route, edge, ctx) || laneMarkerBlocker(ctx, edge, route)) return false
     if (edge.label) {
       // Seat the label on the longest run of the new route, as the Z does.
       let best: [Point, Point] | undefined
@@ -518,7 +525,7 @@ export function applyRouteContracts(
             }
             if (!slot && !(repairingOcclusion && !occlusionFallback)) continue
           }
-          if (!routeCandidateMarkersClear(edge, route, ctx.edges, ctx.style)) continue
+          if (laneMarkerBlocker(ctx, edge, route)) continue
           const priorContacts = Number(Boolean(portAt(source, edge.points[0]!))) + Number(Boolean(portAt(target, edge.points.at(-1)!)))
           const nextContacts = Number(Boolean(portAt(source, route[0]!))) + Number(Boolean(portAt(target, route.at(-1)!)))
           // Occlusion repair does not consult either count. It ranks a clear
@@ -686,7 +693,7 @@ export function applyRouteContracts(
           axisPoint(axis, srcMain, spCross), axisPoint(axis, gapMain, spCross), axisPoint(axis, gapMain, escCross),
           axisPoint(axis, hopMain, escCross), axisPoint(axis, hopMain, entryCross), axisPoint(axis, entryMain, entryCross),
         ])
-        if (!routeCandidateMarkersClear(edge, route, ctx.edges, ctx.style)) continue
+        if (laneMarkerBlocker(ctx, edge, route)) continue
         // The escape riser (segment C) is the longest lane and the only one that
         // reliably clears the obstacle band — seat the label there.
         const labelLane: [Point, Point] = [axisPoint(axis, gapMain, escCross), axisPoint(axis, hopMain, escCross)]
@@ -758,7 +765,7 @@ export function applyRouteContracts(
     const stubAxis = perpendicularAxis(axis, lane, entryCross)
     if (hasDirectLaneBlocker(unlabeled, portMain, Math.min(lane, entryCross), Math.max(lane, entryCross), ctx, stubAxis)) return false
     const route = [axisPoint(axis, srcMain, lane), axisPoint(axis, portMain, lane), axisPoint(axis, portMain, entryCross)]
-    if (!routeCandidateMarkersClear(edge, route, ctx.edges, ctx.style)) return false
+    if (laneMarkerBlocker(ctx, edge, route)) return false
     if (!routeThroughNodeBBox(edge, ctx) &&
       routeAddsCrossings(route, edge, ctx)) return false
     if (edge.label) {
@@ -782,7 +789,7 @@ export function applyRouteContracts(
     const source = sourceOf(edge), target = targetOf(edge)
     if (source) normalized = trimOccludedShapeEndpoint(normalized, source, true)
     if (target) normalized = trimOccludedShapeEndpoint(normalized, target, false)
-    if (routeCandidateMarkersClear(edge, normalized, ctx.edges, ctx.style)) setRoutePoints(ctx, edge, normalized)
+    if (!laneMarkerBlocker(ctx, edge, normalized)) setRoutePoints(ctx, edge, normalized)
     retainBundleRouteAfterRewrite(edge, bundle)
 
     const edgeIndex = edge.edgeIndex ?? -1

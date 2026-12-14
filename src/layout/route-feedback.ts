@@ -3,7 +3,7 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 import { labelRect } from '../shared/edge-label-geometry.ts'
 import { EPS, CLEARANCE, shapePorts, invalidEndpointApproaches, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
 import { directLaneBlockers, findLabelSlot, countRouteCrossings, hasDirectLaneBlocker, routeAddsCrossings, routeEntersNodeBox, routePairContact, sharedTrunkConflict } from './route-lanes.ts'
-import { routeCandidateMarkersClear } from './route-marker-clearance.ts'
+import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { paintedStrokeExtent } from '../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
@@ -200,7 +200,7 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
       || routeEntersNodeBox(normalized.slice(0, -1), targetBox)) return false
     // Same rule as straightening: tightening may never increase crossings.
     if (routeAddsCrossings(normalized, edge, ctx)) return false
-    if (!routeCandidateMarkersClear(edge, normalized, ctx.edges, ctx.style)) return false
+    if (laneMarkerBlocker(ctx, edge, normalized)) return false
     const before = edge.points
     setRoutePoints(ctx, edge, normalized)
     // Re-place the label if its pill sat on a removed segment.
@@ -356,7 +356,7 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
     }
     const runAxis: Axis = { ...ctx.axis, sign: to[main] > from[main] ? 1 : -1 }
     if (hop(from) || hop(to) || hasDirectLaneBlocker(edge, lane, lo, hi, ctx, runAxis)) continue
-    if (routeAddsCrossings(candidate, edge, ctx) || !routeCandidateMarkersClear(edge, candidate, ctx.edges, ctx.style)) continue
+    if (routeAddsCrossings(candidate, edge, ctx) || laneMarkerBlocker(ctx, edge, candidate)) continue
     const beside = others.some(other => [other.points[0]!, other.points.at(-1)!].some(end =>
       [from, to].some(own => Math.hypot(own.x - end.x, own.y - end.y) < MIN_ARRIVAL_SLOT_PITCH)))
     // A self-loop's span on a face is the loop's own: nothing leaves through it.

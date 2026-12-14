@@ -15,8 +15,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyRouteContracts, closeRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createLayoutRouteEdges, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { createLayoutRouteEdges, laneMarkerBlocker, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { laneContextFor, tryStraighten } from '../layout/route-lanes.ts'
+import { routeNeighborhood } from '../layout/route-neighborhood.ts'
+import { setRoutePoints } from '../layout/route-geometry.ts'
 import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
 import { routeMarkerPaintRegions } from '../layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../styles.ts'
@@ -282,6 +284,17 @@ test('marker indexing retains live peer geometry, unknown blockers and diagnosti
   withRouteMarkerCache(() => {
     const peers = createLayoutRouteEdges(style)
     peers.push(edge, ...far, peer)
+    const { ctx } = laneContextFor([], peers, 'LR', style)
+    ctx.routeIndex = routeNeighborhood(peers, new Set())
+    const before = peer.points
+    expect(laneMarkerBlocker(ctx, edge, route)).toBeUndefined()
+    setRoutePoints(ctx, peer, [{ x: 200, y: 24 }, { x: 100, y: 24 }])
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toContain('peer-marker:B->T')
+    setRoutePoints(ctx, peer, before)
+    expect(laneMarkerBlocker(ctx, edge, route)).toBeUndefined()
+    style.lineWidth = 2
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toContain('peer-marker:B->T')
+    style.lineWidth = 1
     Object.freeze(peer.points)
     expect(routeCandidateMarkersClear(edge, route, peers, style)).toBe(true)
     peer.points[0]!.y = peer.points[1]!.y = 24.3

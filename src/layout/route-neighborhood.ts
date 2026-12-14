@@ -57,7 +57,7 @@ function indexEnds(edges: readonly PositionedEdge[]) {
  * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
  * follow spatial order, but their boxes stay in roster order for direct
  * access. Refit touches only the moved leaf's ancestors. */
-export function routeNeighborhood(edges: readonly PositionedEdge[]) {
+export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Set<number>) {
   const n = edges.length
   const boxes = new Float64Array(8 * n)
   const order = new Uint32Array(n)
@@ -99,6 +99,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[]) {
     if (leaf === undefined) return // a scratch proposal, outside the roster
     const box = extent(points)
     const update = (i: number) => {
+      changes?.add(order[i - n]!)
       write(row(i), box)
       for (let parent = Math.floor(i / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
     }
@@ -116,7 +117,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[]) {
     return boxes[offset]! <= b.x1 + PAD && boxes[offset + 2]! + PAD >= b.x0
       && boxes[offset + 1]! <= b.y1 + PAD && boxes[offset + 3]! + PAD >= b.y0
   }
-  function query(before: InkBounds, after?: InkBounds, withEnds?: PositionedEdge): PositionedEdge[] {
+  function query(before: InkBounds, after?: InkBounds, withEnds?: PositionedEdge, required?: readonly number[]): PositionedEdge[] {
     const hits: number[] = []
     function visit(i: number): void {
       const offset = row(i)
@@ -130,6 +131,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[]) {
       ends(withEnds.source, hits)
       ends(withEnds.target, hits)
     }
+    if (required) for (const index of required) hits.push(index)
     hits.sort((a, b) => a - b)
     const peers: PositionedEdge[] = []
     for (let i = 0; i < hits.length; i++) if (hits[i] !== hits[i - 1]) peers.push(edges[hits[i]!]!)
@@ -144,5 +146,18 @@ export function routeNeighborhood(edges: readonly PositionedEdge[]) {
   }
   const nearRoute = (points: readonly Point[], alternative?: readonly Point[]) => query(extent(points), alternative && extent(alternative))
   const nearBox = (x0: number, y0: number, x1: number, y1: number) => query(checked(x0, y0, x1, y1))
-  return { neighbors, replace, incident, nearRoute, nearBox }
+  // A lane can meet a caption detached from its shaft. Only authorship
+  // stays fixed during route proofs, so include all labelled edges even
+  // after a label-only edit. Dense captions keep the simple roster scan.
+  let labelled: number[] | undefined
+  function nearLane(cross: 'x' | 'y', coordinate: number, lo: number, hi: number): readonly PositionedEdge[] {
+    if (!labelled) {
+      labelled = []
+      for (let i = 0; i < n; i++) if (edges[i]!.label) labelled.push(i)
+    }
+    if (labelled.length * 2 >= n) return edges
+    const bounds = cross === 'x' ? checked(coordinate, lo, coordinate, hi) : checked(lo, coordinate, hi, coordinate)
+    return query(bounds, undefined, undefined, labelled)
+  }
+  return { neighbors, replace, incident, nearRoute, nearBox, nearLane, changes }
 }

@@ -9,7 +9,7 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
+import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRect, pillRect } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
@@ -270,8 +270,8 @@ function collectLaneBlockers(
   }
 
   const channels = ctx.routeChannelGeometry
-  for (let edgeIndex = 0; edgeIndex < ctx.edges.length; edgeIndex++) {
-    const other = ctx.edges[edgeIndex]!
+  const peers = ctx.routeIndex?.nearLane(axis.cross, c, mainLo, mainHi) ?? ctx.edges
+  for (const other of peers) {
     // Compare by edgeIndex as well as identity: validation proves lanes on a
     // copy of the edge, and the original must not block its own lane.
     if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
@@ -475,7 +475,7 @@ export function routePairContact(points: readonly Point[], edge: Pick<Positioned
 export function countRouteCrossings(points: Point[], edge: PositionedEdge, ctx: LaneContext, stopAfter = Infinity): number {
   if (edge.style === 'invisible') return 0
   let count = 0
-  for (const other of ctx.edges) {
+  for (const other of ctx.routeIndex?.nearRoute(points) ?? ctx.edges) {
     if (other === edge || other.style === 'invisible' || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
     // The exact pair query includes the allocation-free broad phase; do not
     // traverse both routes once to reject, then again to count crossings.
@@ -714,7 +714,7 @@ export function tryStraighten(
       blockers.push(...proven.blockers)
       continue
     }
-    const markerBlocker = routeCandidateMarkerBlocker(edge, [proven.start, proven.end], ctx.edges, ctx.style, peerOwner)
+    const markerBlocker = laneMarkerBlocker(ctx, edge, [proven.start, proven.end], peerOwner)
     if (markerBlocker) { blockers.push(markerBlocker); continue }
     const current = simplifyPolyline(edge.points)
     if (current.length === 2 && Math.abs(current[0]![axis.cross] - current[1]![axis.cross]) <= EPS) {
