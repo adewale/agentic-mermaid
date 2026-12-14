@@ -342,6 +342,13 @@ function balancingElkLabel(dims: BalancingLabel): NonNullable<ElkExtendedEdge['l
   }
 }
 
+/** Shapes whose faces ELK spreads implicit ports along evenly: rectangles,
+ * rounded rectangles (Flowchart and State) and the State choice diamond, whose
+ * facets take the ports of its box face. mermaid#3856 seated six state
+ * arrivals 5.3px apart and seven choice arrivals 3.6px apart, under one
+ * arrowhead. */
+const MARKER_PORT_SHAPES: ReadonlySet<string> = new Set(['rectangle', 'rounded', 'state-choice'])
+
 /** Reserve the measured cross footprint before implicit ELK ports are placed.
  * The old zero-size ports could fit their centerlines while scaled endpoint
  * resources overlapped. Actual returned dimensions remain the render authority;
@@ -350,7 +357,7 @@ function elkMarkerPortExtents(graph: MermaidGraph, style: ResolvedRenderStyle): 
   const incoming = new Map<string, { count: number; span: number; known: boolean }>()
   for (let index = 0; index < graph.edges.length; index++) {
     const edge = graph.edges[index]!, node = graph.nodes.get(edge.target)
-    if (!node || node.shape !== 'rectangle' || node.semanticShape || edge.style === 'invisible' || edge.source === edge.target) continue
+    if (!node || !MARKER_PORT_SHAPES.has(node.shape) || node.semanticShape || edge.style === 'invisible' || edge.source === edge.target) continue
     const pressure = incoming.get(node.id) ?? { count: 0, span: 0, known: true }
     pressure.count++
     // This is a canonical normal-facing resource measurement, not a proposed
@@ -430,7 +437,7 @@ function mermaidToElk(
   const { hook, corridor } = graphTerminalDemands(style, graph)
   // Projected families replace these temporary graph connectors with their
   // own measured glyphs/routes; their placement contracts retain their sizes.
-  opts = { ...opts, layerSpacing: Math.max(opts.layerSpacing ?? DEFAULTS.layerSpacing, corridor), markerPortExtents: opts.preserveSubgraphChildOrder || opts.stateVisual ? undefined : elkMarkerPortExtents(graph, style) }
+  opts = { ...opts, layerSpacing: Math.max(opts.layerSpacing ?? DEFAULTS.layerSpacing, corridor), markerPortExtents: opts.preserveSubgraphChildOrder ? undefined : elkMarkerPortExtents(graph, style) }
   // Collect all node IDs that belong to subgraphs
   const subgraphNodeIds = new Set<string>()
   const subgraphIds = new Set<string>()
@@ -984,10 +991,12 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
       if (Number.isFinite(extent) && extent > crossSize) crossSize = extent
     }
   }
+  // A choice stays a square diamond: its facets slope with its proportions.
+  const square = node.shape === 'state-choice' && crossSize > (horizontal ? size.height : size.width)
   const elkNode: ElkGraphNode = {
     id,
-    width: horizontal ? size.width : crossSize,
-    height: horizontal ? crossSize : size.height,
+    width: horizontal && !square ? size.width : crossSize,
+    height: horizontal || square ? crossSize : size.height,
     labels: [{ text: node.label }],
   }
   // A family that sizes a curved node to hold its ports near the middle of

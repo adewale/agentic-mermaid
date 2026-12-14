@@ -95,7 +95,9 @@ that same state.
   construction property, not a repair. Upstream renders these as plain boxes
   (mermaid#2514, broken since 2021).
 - **Choice** (`state-choice`): small unlabeled diamond (36×36); clipping and
-  ports reuse the diamond geometry.
+  ports reuse the diamond geometry. A choice whose arrivals would sit closer
+  than one arrowhead grows as a square until they do not, as a state grows
+  across its arriving face (mermaid#3856).
 - **History** (`state-history`): a 32×32 circle containing `H` (`H*` deep).
   Upstream has no history rendering at all (open PR #5700) — this is
   Feature(beyond): the transition is preserved, the circle is drawn, and

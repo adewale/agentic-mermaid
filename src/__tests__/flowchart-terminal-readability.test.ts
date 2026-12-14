@@ -14,7 +14,7 @@
 //   offsets and seats both captions level, whatever their lengths.
 
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidSVG } from '../index.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
@@ -278,5 +278,20 @@ describe('Flowchart relationship ends stay readable (#566)', () => {
         expect(run.x1 > box.x0 && run.x0 < box.x1 && run.y1 > box.y0 && run.y0 < box.y1, `"${caption}" covers the line of ${other.label ?? `${other.source}->${other.target}`}`).toBe(false)
       }
     }
+  })
+})
+
+// A state face grows like a Flowchart rectangle's when its arrivals would
+// otherwise seat their arrowheads closer than one marker apart (mermaid#3856:
+// six arrivals on one state, seven on one choice diamond).
+describe('arrivals on one state face keep their arrowheads apart', () => {
+  const labelled = (count: number) => Array.from({ length: count }, (_, index) => `  A --> c: link${index + 1}`).join('\n')
+  test.each([
+    { name: 'six sources into one state', source: 'stateDiagram\n  direction LR\n' + ['A', 'B', 'C', 'D', 'E', 'F'].map(id => `  ${id} --> T: ${id.toLowerCase()}`).join('\n') },
+    { name: 'nine labelled links into one choice', source: `stateDiagram\n  direction LR\n  state c <<choice>>\n  c --> A: return\n${labelled(9)}` },
+  ])('$name', ({ source }) => {
+    const certification = renderMermaidSVGWithReceipt(source, { embedFontImport: false }).receipt.layoutCertification
+    expect(certification?.issues.filter(issue => /endpoint-marker/.test(issue.message)).map(issue => 'by' in issue ? `${issue.id} ${issue.by}` : issue.message)).toEqual([])
+    expect(certification?.status).toBe('passed')
   })
 })
