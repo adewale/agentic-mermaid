@@ -5,6 +5,9 @@
 // revision (a base such as origin/main, or this checkout with one commit
 // reverted), scores both layouts with this checkout's scorer, and lists every
 // real diagram whose geometry changed, with its finding and crossing deltas.
+// It renders both sides in the terminal too, and lists every diagram whose
+// terminal text changed, with its terminal finding deltas
+// (eval/quality/terminal.ts).
 //
 // Use it before building or keeping a layout rule: a rule that changes no real
 // diagram serves only synthetic inputs and is a candidate to drop.
@@ -24,6 +27,7 @@ import type { RenderedLayout } from '../../src/agent/types.ts'
 import type { Painting } from '../shared/painted-text.ts'
 import { realDiagrams, type RealDiagram } from './real-diagrams.ts'
 import { bentArrowheads, FINDINGS, misleadingCount, paintedGlyphs, placementCount, score, type Score } from './score.ts'
+import { TERMINAL_FINDINGS, terminalScore, type TerminalCapture, type TerminalScore } from './terminal.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
@@ -40,7 +44,7 @@ const git = (args: string[], cwd = ROOT) => {
 // and module graph: the painting the text findings read, measured by this
 // checkout's eval/shared/painted-text.ts with that checkout's renderer, and
 // the SVG, whose glyphs and arrowhead markers the scorer reads.
-type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string }>
+type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string; terminal?: TerminalCapture; terminalError?: string }>
 function capture(root: string, diagrams: RealDiagram[], work: string, name: string): Captured {
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
@@ -69,27 +73,46 @@ try {
   const digest = ({ layout, svg, painting }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : [], svg ? bentArrowheads(svg) : 0, painting ?? null])).digest('hex') : undefined
   const label = `${revert ? `with ${revert} reverted` : base!}${look ? ` (both in the ${look} look)` : ''}`
   const rows: string[] = []
-  let better = 0, worse = 0
+  const counts = { SVG: { changed: 0, better: 0, worse: 0 }, terminal: { changed: 0, better: 0, worse: 0 } }
+  const tally = (verdict: number, output: keyof typeof counts = 'SVG') => {
+    const count = counts[output]
+    count.changed++
+    if (verdict < 0) count.better++; else if (verdict > 0) count.worse++
+    return `${output} | ${verdict < 0 ? 'better' : verdict > 0 ? 'worse' : 'even'}`
+  }
   for (const d of diagrams) {
     const h = head[d.id]!, o = then[d.id]!
-    if (h.error || o.error) { if (h.error !== o.error) { if (h.error) worse++; else better++; rows.push(`| ${d.id} | ${h.error ? 'worse' : 'better'} | ${o.error ? 'error' : 'lays out'} → ${h.error ? `error: ${h.error.slice(0, 80)}` : 'lays out'} | |`) }; continue }
-    if (digest(h) === digest(o)) continue
-    const [sh, so] = [score(h.layout!, { ...h, source: d.source }), score(o.layout!, { ...o, source: d.source })]
-    const moved = ([...FINDINGS, 'crossings', 'bends'] as (keyof Score)[]).filter(key => sh[key] !== so[key])
-    const delta = moved.map(key => `${key} ${so[key]} → ${sh[key]}`).join(', ') || 'geometry only'
-    // Misleading findings first, then crossings, then placement findings, then
-    // bends: a reader is misled by a touch, a shared run or hidden text before
-    // a crossing slows them down, and a crossing costs more than a sibling on
-    // the wrong rank, a flow drawn along the other axis, a subgraph drawn
-    // against its authored direction or a route underlining a group title
-    // (fewer bends never buy those back).
-    const order = (s: Score) => [misleadingCount(s), s.crossings, placementCount(s), s.bends]
-    const verdict = order(sh).map((n, i) => Math.sign(n - order(so)[i]!)).find(sign => sign !== 0) ?? 0
-    if (verdict < 0) better++; else if (verdict > 0) worse++
-    rows.push(`| ${d.id} | ${verdict < 0 ? 'better' : verdict > 0 ? 'worse' : 'even'} | ${delta} | ${d.url ?? ''} |`)
+    if (h.error || o.error) {
+      if (h.error !== o.error) rows.push(`| ${d.id} | ${tally(h.error ? 1 : -1)} | ${o.error ? 'error' : 'lays out'} → ${h.error ? `error: ${h.error.slice(0, 80)}` : 'lays out'} | |`)
+    } else if (digest(h) !== digest(o)) {
+      const [sh, so] = [score(h.layout!, { ...h, source: d.source }), score(o.layout!, { ...o, source: d.source })]
+      const moved = ([...FINDINGS, 'crossings', 'bends'] as (keyof Score)[]).filter(key => sh[key] !== so[key])
+      const delta = moved.map(key => `${key} ${so[key]} → ${sh[key]}`).join(', ') || 'geometry only'
+      // Misleading findings first, then crossings, then placement findings, then
+      // bends: a reader is misled by a touch, a shared run or hidden text before
+      // a crossing slows them down, and a crossing costs more than a sibling on
+      // the wrong rank, a flow drawn along the other axis, a subgraph drawn
+      // against its authored direction or a route underlining a group title
+      // (fewer bends never buy those back).
+      const order = (s: Score) => [misleadingCount(s), s.crossings, placementCount(s), s.bends]
+      const verdict = order(sh).map((n, i) => Math.sign(n - order(so)[i]!)).find(sign => sign !== 0) ?? 0
+      rows.push(`| ${d.id} | ${tally(verdict)} | ${delta} | ${d.url ?? ''} |`)
+    }
+    // The terminal render: a render error first, then its findings in
+    // TERMINAL_FINDINGS order. Its width is reported, not ranked.
+    if (h.terminalError || o.terminalError) {
+      if (h.terminalError !== o.terminalError) rows.push(`| ${d.id} | ${tally(h.terminalError ? 1 : -1, 'terminal')} | ${o.terminalError ? 'error' : 'renders'} → ${h.terminalError ? `error: ${h.terminalError.slice(0, 80)}` : 'renders'} | |`)
+    } else if (h.terminal && o.terminal && h.terminal.text !== o.terminal.text) {
+      const [th, to] = [terminalScore(h.terminal), terminalScore(o.terminal)]
+      const moved = ([...TERMINAL_FINDINGS, 'width'] as (keyof TerminalScore)[]).filter(key => th[key] !== to[key])
+      const delta = moved.map(key => `${key} ${to[key]} → ${th[key]}`).join(', ') || 'cells only'
+      const verdict = TERMINAL_FINDINGS.map(key => Math.sign(th[key] - to[key])).find(sign => sign !== 0) ?? 0
+      rows.push(`| ${d.id} | ${tally(verdict, 'terminal')} | ${delta} | ${d.url ?? ''} |`)
+    }
   }
-  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${rows.length} (${better} better, ${worse} worse by misleading findings, then crossings, then placement findings, then bends).\n`)
-  if (rows.length) console.log(['| diagram | verdict | change (other → this checkout) | issue |', '|---|---|---|---|', ...rows].join('\n'))
+  const { SVG: svg, terminal } = counts
+  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${svg.changed} in the SVG (${svg.better} better, ${svg.worse} worse by misleading findings, then crossings, then placement findings, then bends); ${terminal.changed} in the terminal (${terminal.better} better, ${terminal.worse} worse by ${TERMINAL_FINDINGS.join(', then ')}).\n`)
+  if (rows.length) console.log(['| diagram | output | verdict | change (other → this checkout) | issue |', '|---|---|---|---|---|', ...rows].join('\n'))
   else console.log('No real diagram changes: this difference serves only synthetic inputs.')
 } catch (error) {
   if ((error as Error).message !== 'revert conflict') throw error

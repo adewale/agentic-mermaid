@@ -303,12 +303,36 @@ router than forgiven by the ranking. With
 sprawl reduction that a reader prefers, the case for weighing misleading
 findings by count against crossings should be made on those diagrams.
 
+### Terminal findings
+
+The terminal render has its own layout, drawn in cells, and can regress while
+the SVG does not. Until these findings existed `quality:report` and
+`quality:impact` scored the SVG only, so 03ce37302 moved mermaid#8580's caption
+"Stores the reply or retry status" onto its route's turn and no tool said so.
+`eval/quality/terminal.ts` measures the terminal document the Unicode render
+returns (`terminalDocumentOf`), cell by cell, with this checkout's rules on
+either side of `quality:impact`. ASCII draws the same cells with other glyphs
+and is not measured twice. Sankey, sequence and ZenUML are not judged, as for
+the SVG's route findings.
+
+| Finding | What the reader sees | Definition |
+|---|---|---|
+| `labelOverTurn` | an edge caption covers a bend of a route, so the line disappears into the text on one side and comes out on a perpendicular side, and the reader cannot see which way it turns (mermaid#8580 after 03ce37302; official Flowchart #92's "No") | Any routed family. A caption is text owned by an edge, or a label whose parent is an edge. Counted when one route's strokes run into the caption's text from a vertical side (above or below) and from a horizontal side (left or right), reading the directions that route itself painted in each neighbouring cell. A route that meets the text from opposite sides only runs straight under it, which is how a terminal caption sits on its route, and is not counted. One per caption and route |
+
+`quality:impact` ranks a terminal change by its findings in the order of
+`TERMINAL_FINDINGS`, like the SVG's misleading findings; its width is listed
+beside them, not ranked. On 5b530cc4b `quality:report` counts 104
+`labelOverTurn` in 29 real diagrams (mermaid#3856 14, xmiksay/mermaid#397 13,
+frankenmermaid#14 11, mermaid#3739 10). Against main (`--base 59f39b8f1`)
+`quality:impact` reports mermaid#8580 and frankenmermaid#14 terminal worse by
+one `labelOverTurn` each and mermaid#5094 better by one.
+
 ## 4. Tools
 
 | Command | Question it answers | When |
 |---|---|---|
-| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look? | Start of any quality work: pick targets from this list, not from generated graphs. |
-| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
+| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look, in the SVG or in the terminal? | Start of any quality work: pick targets from this list, not from generated graphs. |
+| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, in the SVG and in the terminal, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
 | `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. Soft findings include a Flowchart group the terminal arranges differently from the SVG (`group-arrangement-disagrees`: 8 groups in 5 real diagrams on 8ab6cbde3; [ugly-layouts.md](../design/system/ugly-layouts.md#surface-agreement-flowchart-groups)). | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
 | `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |
