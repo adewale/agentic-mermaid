@@ -184,10 +184,13 @@ contextual shaping engine. Receipts identify
 
 This option does not load fonts. Make the matching faces available to the
 browser or rasterizer as described above. The lazy browser entry downloads
-the metrics only when selected. The default remains `fontMetrics: 'estimate'`.
-Retain that default for general use. Opt into `bundled-inter` when closer
-matching to the pinned Inter faces matters, after comparing your diagrams:
-more accurate advances can change diagram dimensions and viewport fit. The
+the pair corrections only when selected. The default remains
+`fontMetrics: 'estimate'`, which already measures printable ASCII by the same
+natural advances, without pair corrections, and adds 0.15em of padding to
+each measured run. Retain that default for general use. Opt into
+`bundled-inter` when kerning-level matching to the pinned Inter faces
+matters, after comparing your diagrams: it drops the padding and applies pair
+corrections, which can change diagram dimensions and viewport fit. The
 profile adds shipped bytes and can add layout work; it is not a general
 performance or compactness improvement.
 
@@ -197,8 +200,9 @@ built-in profile and include its versioned identity in their key. Host callback
 profiles retain their conservative cache bypass. Include warm calls as well as
 first use when evaluating costs.
 
-By default, graphical layout uses deterministic Inter-compatible width
-estimates and fits SVG advances to that geometry. To lay out using your own
+By default, graphical layout measures printable ASCII by the natural advances
+of the bundled Inter faces, estimates other text by character class, and fits
+SVG advances to that geometry. To lay out using your own
 font metrics, bind an explicit profile to a trusted renderer:
 
 ```ts
@@ -242,7 +246,7 @@ The selected identity appears as `receipt.textMeasurement` and in the
 graphical execution decision; a custom identity participates in request
 digests. Callbacks stay outside serialized options, Mermaid/Style config,
 CLI/MCP data, and receipts. Omitting `textMeasurement` retains the deterministic
-default (`agentic-mermaid:inter-estimate`, version `4.0.0`, exported as
+default (`agentic-mermaid:inter-estimate`, version `5.0.0`, exported as
 `DEFAULT_TEXT_MEASUREMENT_PROFILE`) and leaves receipt shape unchanged.
 
 ## Resolution by output surface
@@ -495,16 +499,30 @@ without a coverage warning. Confirm custom-family output visually or with a
 font-specific render fixture.
 
 By default, diagram geometry uses the deterministic proportional measurement
-contract recorded in `TEXT_MEASUREMENT_CONTRACT`; it never reads ambient
-system-font state. A trusted measurement profile can explicitly replace those
-widths as described above. Prepared ASCII text receives SVG `textLength`
-with `lengthAdjust="spacingAndGlyphs"`, because loading a font resource does not
-calibrate its metrics to the layout estimator. Plain lines are fitted as a
-whole. Mixed formatting retains each style run's position and width; tracked
-text retains each grapheme's allocation. The fitted span carries its own weight,
-style and decorations so native and browser PNG can consume the same secured
-SVG without relying on nested-span fitting behavior. Unusually wide or narrow
-glyphs may be horizontally fitted rather than changing deterministic layout.
+contract recorded in `TEXT_MEASUREMENT_CONTRACT` (version 6); it never reads
+ambient system-font state. Printable ASCII takes the natural advance of the
+bundled Inter face for its weight (400, 500, 600 or 700; another weight takes
+the nearest lighter face, and a weight under 400 takes 400), without pair
+kerning. A letter that decomposes to an ASCII letter and combining marks, such
+as é, takes its base letter's advance. Other characters take a
+character-class estimate: none for combining marks, two units for CJK and
+emoji, one unit otherwise. Each measured run adds 0.15em of padding. A trusted
+measurement profile can explicitly replace those widths as described above.
+
+Prepared ASCII text receives SVG `textLength` with
+`lengthAdjust="spacingAndGlyphs"`, because loading a font resource does not
+calibrate its metrics to the layout estimator. The `textLength` is the run's
+glyph advance: its measured width without the padding (and without the
+system-font reserve some labels keep for W and M), which stays as space at the
+end of the run that the anchor leaves open. With the bundled Inter faces the
+glyphs are therefore drawn at their natural width, give or take pair kerning;
+a missing or wider face is scaled into the same advance, so text stays inside
+its box. Plain lines are fitted as a whole. Mixed formatting retains each style
+run's position and width; tracked text retains each grapheme's allocation. The
+fitted span carries its own weight, style and decorations so native and
+browser PNG can consume the same secured SVG without relying on nested-span
+fitting behavior. Fonts other than Inter are scaled to Inter's advances rather
+than changing deterministic layout.
 
 Non-ASCII text keeps font shaping for joining scripts and combining clusters.
 Its conservative measured band does not prove exact glyph pixels for arbitrary

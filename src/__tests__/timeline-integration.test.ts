@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { RenderOptions } from '../types.ts'
-import { measureTextWidth } from '../text-metrics.ts'
+import { measureFittedTextWidth } from '../text-metrics.ts'
 import { parseRegisteredMermaid, serializeMermaid, verifyMermaid, renderMermaidASCII } from '../agent/index.ts'
 import { DefaultBackend, getFamily } from '../agent/core.ts'
 import type { PositionedTimelineDiagram } from '../timeline/types.ts'
@@ -149,7 +149,7 @@ describe('renderMermaidSVG – timeline diagrams', () => {
     const section = svg.match(/<text\b[^>]*class="timeline-section-label"[^>]*>[\s\S]*?<\/text>/)?.[0]
     expect(title).toContain('Product&lt;br&gt;history')
     expect(title).not.toContain('<tspan')
-    expect(Number(title?.match(/textLength="([^"]+)"/)?.[1])).toBeCloseTo(measureTextWidth('Product<br>history', 18, 600), 3)
+    expect(Number(title?.match(/textLength="([^"]+)"/)?.[1])).toBeCloseTo(measureFittedTextWidth('Product<br>history', 18, 600), 3)
     expect(section).toContain('<tspan')
   })
 
@@ -187,7 +187,7 @@ describe('renderMermaidSVG – timeline diagrams', () => {
       expect(attrs, className).toBeDefined()
       expect(attrs, className).toContain('data-literal-text="true"')
       const width = Number(attrs?.match(/textLength="([^"]+)"/)?.[1])
-      expect(width, className).toBeCloseTo(measureTextWidth(label, size, weight), 3)
+      expect(width, className).toBeCloseTo(measureFittedTextWidth(label, size, weight), 3)
     }
   })
 
@@ -308,9 +308,10 @@ describe('renderMermaidSVG – timeline diagrams', () => {
     const svg = render(`timeline
       2024 : This is a deliberately long event label that should wrap across multiple lines to match Mermaid timeline behavior more closely`)
 
-    expect(svg).toContain('<tspan')
-    expect(svg).toContain('This is a deliberately long')
-    expect(svg).toContain('match Mermaid timeline')
+    const event = svg.match(/<text\b[^>]*class="timeline-event-text"[^>]*>([\s\S]*?)<\/text>/)?.[1] ?? ''
+    const lines = [...event.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(match => match[1])
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join(' ')).toBe('This is a deliberately long event label that should wrap across multiple lines to match Mermaid timeline behavior more closely')
   })
 })
 

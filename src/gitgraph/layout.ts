@@ -41,19 +41,32 @@ export interface GitBadge {
   anchor: 'start' | 'middle' | 'end'
 }
 
+/** The advance a block's widest line's glyphs are drawn at; the measured
+ * width also holds the estimate's padding, which a start- or end-anchored
+ * line leaves on one side. */
+function glyphWidth(block: PixelTextBlock): number {
+  return Math.max(0, ...block.lineBlocks.map(line => line.glyphWidth ?? line.width))
+}
+
+/** Half that padding: a badge's start- or end-anchored text moves in by it to
+ * sit centred in its pill. */
+function badgeGlyphInset(block: PixelTextBlock): number {
+  return (block.width - glyphWidth(block)) / 2
+}
+
 /** LR names end BRANCH_LABEL_RAIL_GAP before their rail; TB/BT names sit
  * centred above it. */
 export function gitBranchBadge(branch: Pick<PositionedGitGraphBranch, 'x1' | 'y1'> & { labelBlock?: PixelTextBlock; name: string }, direction: GitGraphDiagram['direction']): GitBadge {
   const block = branch.labelBlock ?? gitGraphText(branch.name, 12, 600), extra = block.height - block.lineHeight
   const width = block.width + 2 * GITGRAPH_BADGE_PADDING_X, baseline = direction === 'LR' ? branch.y1 : branch.y1 - 16
   const x = direction === 'LR' ? branch.x1 - BRANCH_LABEL_RAIL_GAP - width : branch.x1 - width / 2
-  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, width, block.fontSize + 6 + extra), textX: direction === 'LR' ? x + width - GITGRAPH_BADGE_PADDING_X : branch.x1, baseline, anchor: direction === 'LR' ? 'end' : 'middle' }
+  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, width, block.fontSize + 6 + extra), textX: direction === 'LR' ? x + width - GITGRAPH_BADGE_PADDING_X - badgeGlyphInset(block) : branch.x1, baseline, anchor: direction === 'LR' ? 'end' : 'middle' }
 }
 
 /** A commit's tags stack above and right of it, relative to the commit. */
 export function gitTagBadge(tags: readonly PixelTextBlock[], index: number, commitX = 0, commitY = 0): GitBadge {
   const block = tags[index]!, extra = block.height - block.lineHeight, baseline = commitY + gitTagOffset(tags, index), x = commitX + TAG_PILL_OFFSET_X
-  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, block.width + 2 * GITGRAPH_BADGE_PADDING_X, block.fontSize + 5 + extra), textX: x + GITGRAPH_BADGE_PADDING_X, baseline, anchor: 'start' }
+  return { box: rectangleFromSize(x, baseline - block.fontSize - 1 - extra / 2, block.width + 2 * GITGRAPH_BADGE_PADDING_X, block.fontSize + 5 + extra), textX: x + GITGRAPH_BADGE_PADDING_X + badgeGlyphInset(block), baseline, anchor: 'start' }
 }
 
 export function gitCommitLabelY(block: PixelTextBlock, direction: GitGraphDiagram['direction']): number {
@@ -796,13 +809,14 @@ function commitLabelBackgroundBounds(text: string | PixelTextBlock, x: number, b
   return rotateBoxBounds(gitCommitLabelTab(block, x, baselineY, anchor), { x, y: baselineY }, angle)
 }
 
-/** A commit label's tab, before its turn: the label's text box (drawn
- * centred 0.35em above `baselineY`) with at least 1px to spare on every
- * side, since the tab is the cover that keeps lines out from under it. */
+/** A commit label's tab, before its turn: the label's glyphs (drawn
+ * centred 0.35em above `baselineY`) with GITGRAPH_COMMIT_LABEL_PADDING_X
+ * beside them and at least 1px to spare above and below, since the tab is
+ * the cover that keeps lines out from under it. */
 export function gitCommitLabelTab(block: PixelTextBlock, x: number, baselineY: number, anchor: 'start' | 'middle' | 'end'): Rectangle {
   const fontSize = block.fontSize
   const extraHeight = block.height - block.lineHeight
-  const width = Math.max(18, block.width + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
+  const width = Math.max(18, glyphWidth(block) + GITGRAPH_COMMIT_LABEL_PADDING_X * 2)
   const left = anchor === 'middle' ? -width / 2 : anchor === 'end' ? GITGRAPH_COMMIT_LABEL_PADDING_X - width : -GITGRAPH_COMMIT_LABEL_PADDING_X
   const center = baselineY - fontSize * 0.35
   return rectangleFromEdges(x + left, Math.min(baselineY - fontSize - extraHeight / 2, center - block.height / 2 - 1), x + left + width, Math.max(baselineY + 6 + extraHeight / 2, center + block.height / 2 + 1))

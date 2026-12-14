@@ -195,7 +195,7 @@ function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, an
   return line.fragments.map(fragment => {
     const style = displayRunAttributes(line.runs[fragment.runIndex]!, block.fontWeight)
     const whitespace = /^ | $/.test(fragment.text) ? ' xml:space="preserve"' : ''
-    return `<tspan x="${formatSvgNumber(origin + fragment.x)}" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="${formatSvgNumber(Math.max(0, fragment.width))}" lengthAdjust="spacingAndGlyphs"${whitespace}${style.length ? ` ${style.join(' ')}` : ''}>${escapeXml(fragment.text)}</tspan>`
+    return `<tspan x="${formatSvgNumber(origin + fragment.x)}" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="${formatSvgNumber(Math.max(0, fragment.glyphWidth ?? fragment.width))}" lengthAdjust="spacingAndGlyphs"${whitespace}${style.length ? ` ${style.join(' ')}` : ''}>${escapeXml(fragment.text)}</tspan>`
   }).join('')
 }
 
@@ -249,7 +249,7 @@ export function renderMultilineText(
   const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !hasAttribute('xml:space')
   if (preserve) attrs += ' xml:space="preserve"'
   if (block) attrs += ' data-prepared-text="true"'
-  const advanceAttrs = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? ` textLength="${formatSvgNumber(block.lineBlocks[i]!.width)}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"` : ''
+  const advanceAttrs = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? ` textLength="${formatSvgNumber(block.lineBlocks[i]!.glyphWidth ?? block.lineBlocks[i]!.width)}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"` : ''
 
   // Single line — simple text element
   if (lines.length === 1) {

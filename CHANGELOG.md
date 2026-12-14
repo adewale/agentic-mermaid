@@ -498,6 +498,26 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- SVG and PNG labels are drawn at the width of the font they name. The
+  default text measurement takes each printable ASCII character's natural
+  advance from the bundled Inter face for its weight, instead of a
+  character-class guess, and SVG fits the glyphs to that advance
+  (`textLength`) rather than to the advance plus the 0.15em layout padding.
+  Labels used to be stretched or squeezed to the guess: `EEEE` in a weight
+  500 flowchart label looked bold (37.5px for 31.4px of Inter), and packet
+  bit numbers such as `111` were squeezed to 0.65 of their width. Over the
+  656 real diagrams, the 536 labels (in 220 diagrams) drawn more than 10%
+  wider or narrower than Inter are now none; the widest is 8% (pair
+  kerning). This is a **geometry change for every SVG**: box, edge-label and
+  viewport sizes follow the new widths. The padding stays as space in the
+  layout, and a missing or wider face is still scaled into the advance.
+  Accented letters that decompose to an ASCII letter (é, ü, ñ) take that
+  letter's advance. `TEXT_MEASUREMENT_CONTRACT` is version 6 and
+  `DEFAULT_TEXT_MEASUREMENT_PROFILE` version 5.0.0; prepared lines and
+  fragments carry the fitted advance as `glyphWidth`. Start- and
+  end-anchored text keeps its glyphs at its anchor, so GitGraph branch and tag
+  badges move their text in by half the padding to stay centred, and commit
+  label tabs hold the glyphs with 12px beside them.
 - SVG UseCase: a circle (`--o`, `o--`) or cross (`--x`, `x--`) end sits
   wholly outside the use case or actor it touches, its near edge at the
   endpoint, as an arrowhead's tip does. It was centred on the endpoint, so the

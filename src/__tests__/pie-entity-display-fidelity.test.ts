@@ -7,7 +7,7 @@ import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { renderMermaidSVGAsync } from '../browser-lazy.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { parsePieChart } from '../pie/parser.ts'
-import { measureTextWidth } from '../text-metrics.ts'
+import { measureFittedTextWidth } from '../text-metrics.ts'
 
 function legendXml(source: string): string {
   const svg = renderMermaidSVG(source)
@@ -62,8 +62,8 @@ test('literal Pie title and legend reserve uncompressed painted advance', () => 
   expect(title).toContain('data-literal-text="true"')
   expect(legend).toContain('data-literal-text="true"')
   const advance = (attrs: string | undefined) => Number(attrs?.match(/textLength="([0-9.]+)"/)?.[1])
-  expect(advance(title)).toBeCloseTo(measureTextWidth('T<b>itle</b>', 18, 600), 3)
-  expect(advance(legend)).toBeCloseTo(measureTextWidth('A<br>B [1] (100.0%)', 13, 500), 3)
+  expect(advance(title)).toBeCloseTo(measureFittedTextWidth('T<b>itle</b>', 18, 600), 3)
+  expect(advance(legend)).toBeCloseTo(measureFittedTextWidth('A<br>B [1] (100.0%)', 13, 500), 3)
 })
 
 test('Pie title entities follow authored display expectations while source and agent title stay authored', async () => {

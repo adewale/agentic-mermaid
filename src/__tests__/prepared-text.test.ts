@@ -352,7 +352,7 @@ describe('prepared text at the graphical boundary', () => {
       expect(block.width).toBe(2)
       expect(block.breaks).toEqual([])
       expect(block.lineBlocks[0]!.runs.map(run => run.text)).toEqual(['A', 'B'])
-      expect(block.lineBlocks[0]!.fragments).toEqual([{ runIndex: 0, text: 'AB', x: 0, width: 2 }])
+      expect(block.lineBlocks[0]!.fragments).toEqual([{ runIndex: 0, text: 'AB', x: 0, width: 2, glyphWidth: 2 }])
       const markup = renderMultilineText(block, 10, 30, 20, 'text-anchor="start" font-size="20" font-weight="800"')
       const node = marks.text({ id: 'adjacent-style', role: 'label', text: block.text, block, x: 10, y: 30, fontSize: 20, anchor: 'start', paint: {} })
       const problems: string[] = []
@@ -569,7 +569,7 @@ describe('discretionary Unicode breaks', () => {
   })
 
   it.each([
-    ['ab\u00adcd', 23, ['ab-', 'cd'], 'hyphen', '\u00ad'],
+    ['ab\u00adcd', 26, ['ab-', 'cd'], 'hyphen', '\u00ad'],
     ['ab\u200bcd', 20, ['ab', 'cd'], 'wrap', '\u200b'],
   ] as const)('uses the authored hint in %s without a line of its own', (source, maxWidth, lines, kind, replacedText) => {
     const block = preparePixelText(source, { fontSize: 14, fontWeight: 400, maxWidth })

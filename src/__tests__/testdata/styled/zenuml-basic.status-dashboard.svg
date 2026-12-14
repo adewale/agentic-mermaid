@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="280" height="249" viewBox="0 0 280 249" style="--bg:#08111f;--fg:#e6f4ff;--line:#5a7c99;--accent:#2dd4bf;--muted:#8aa6bf;--surface:#102033;--border:#2e4c63;--font:Inter;background:#08111f" class="am-10v0noi1kwi8c4">
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="249" viewBox="0 0 280 249" style="--bg:#08111f;--fg:#e6f4ff;--line:#5a7c99;--accent:#2dd4bf;--muted:#8aa6bf;--surface:#102033;--border:#2e4c63;--font:Inter;background:#08111f" class="am-1rlrpkq1yj2af3">
 <style>
-  svg.am-10v0noi1kwi8c4 { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
-  svg.am-10v0noi1kwi8c4 {
+  svg.am-1rlrpkq1yj2af3 { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-1rlrpkq1yj2af3 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #e6f4ff;
     --_text-sec:      #8aa6bf;
@@ -41,23 +41,23 @@
     <path d="M0 5 L8 2.5" fill="none" stroke="#e6f4ff" stroke-width="1.5" />
   </marker>
 </defs>
-<text x="140" y="41.7" class="diagram-title" text-anchor="middle" font-size="18" font-weight="600" letter-spacing="0.06" fill="#e6f4ff" data-id="diagram-title" data-role="title" data-prepared-text="true" dy="6.3"><tspan x="93.11" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">R</tspan><tspan x="106.13" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">E</tspan><tspan x="119.15" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">Q</tspan><tspan x="132.17" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">U</tspan><tspan x="145.19" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">E</tspan><tspan x="158.21" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="12.96" lengthAdjust="spacingAndGlyphs">S</tspan><tspan x="171.23" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="15.66" lengthAdjust="spacingAndGlyphs">T</tspan></text>
+<text x="140" y="41.7" class="diagram-title" text-anchor="middle" font-size="18" font-weight="600" letter-spacing="0.06" fill="#e6f4ff" data-id="diagram-title" data-role="title" data-prepared-text="true" dy="6.3"><tspan x="96.3264453125" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="11.7421875" lengthAdjust="spacingAndGlyphs">R</tspan><tspan x="108.1286328125" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="10.8984375" lengthAdjust="spacingAndGlyphs">E</tspan><tspan x="119.0870703125" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="13.9130859375" lengthAdjust="spacingAndGlyphs">Q</tspan><tspan x="133.06015625" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="13.2451171875" lengthAdjust="spacingAndGlyphs">U</tspan><tspan x="146.3652734375" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="10.8984375" lengthAdjust="spacingAndGlyphs">E</tspan><tspan x="157.3237109375" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="11.70703125" lengthAdjust="spacingAndGlyphs">S</tspan><tspan x="169.090742187" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="11.8828125" lengthAdjust="spacingAndGlyphs">T</tspan></text>
 <line class="lifeline" data-actor="A" x1="70" y1="110.4" x2="70" y2="219" stroke="#e6f4ff" stroke-width="1.5" stroke-dasharray="6 4" data-relationship="lifeline" data-direction="undirected" />
 <line class="lifeline" data-actor="B" x1="210" y1="110.4" x2="210" y2="219" stroke="#e6f4ff" stroke-width="1.5" stroke-dasharray="6 4" data-relationship="lifeline" data-direction="undirected" />
 <g class="message" data-label="request" data-line-style="solid" data-start-head="none" data-end-head="open" data-central-start="false" data-central-end="false" data-self="false" data-id="statement:1" data-role="message">
   <line x1="70" y1="136.4" x2="210" y2="136.4" stroke="#e6f4ff" stroke-width="2" marker-end="url(#seq-arrow-open)" data-relationship="sequence-message" data-direction="forward" data-id="statement:1:line" data-role="message" data-from="A" data-to="B" role="graphics-symbol" aria-roledescription="relation" aria-label="A to B: request" />
-  <text x="140" y="125.6" text-anchor="middle" font-size="12" font-weight="600" fill="#e6f4ff" data-prepared-text="true" dy="4.2" textLength="46.44" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">request</text>
+  <text x="140" y="125.6" text-anchor="middle" font-size="12" font-weight="600" fill="#e6f4ff" data-prepared-text="true" dy="4.2" textLength="44.619140625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">request</text>
 </g>
 <g class="message" data-label="response" data-line-style="solid" data-start-head="none" data-end-head="open" data-central-start="false" data-central-end="false" data-self="false" data-id="statement:2" data-role="message">
   <line x1="210" y1="177.7" x2="70" y2="177.7" stroke="#e6f4ff" stroke-width="2" marker-end="url(#seq-arrow-open)" data-relationship="sequence-message" data-direction="forward" data-id="statement:2:line" data-role="message" data-from="B" data-to="A" role="graphics-symbol" aria-roledescription="relation" aria-label="B to A: response" />
-  <text x="140" y="166.9" text-anchor="middle" font-size="12" font-weight="600" fill="#e6f4ff" data-prepared-text="true" dy="4.2" textLength="57.96" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">response</text>
+  <text x="140" y="166.9" text-anchor="middle" font-size="12" font-weight="600" fill="#e6f4ff" data-prepared-text="true" dy="4.2" textLength="54.275390625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">response</text>
 </g>
 <g class="actor" data-id="A" data-label="A" data-type="participant" data-role="actor">
   <rect x="30" y="65.4" width="80" height="45" rx="10" ry="10" fill="#102033" stroke="#e6f4ff" stroke-width="1.4" data-id="actor:A:box" data-role="actor" />
-  <text x="70" y="87.9" text-anchor="middle" font-size="14" font-weight="700" fill="#e6f4ff" data-prepared-text="true" dy="4.9" textLength="12.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">A</text>
+  <text x="70" y="87.9" text-anchor="middle" font-size="14" font-weight="700" fill="#e6f4ff" data-prepared-text="true" dy="4.9" textLength="10.4521484375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">A</text>
 </g>
 <g class="actor" data-id="B" data-label="B" data-type="participant" data-role="actor">
   <rect x="170" y="65.4" width="80" height="45" rx="10" ry="10" fill="#102033" stroke="#e6f4ff" stroke-width="1.4" data-id="actor:B:box" data-role="actor" />
-  <text x="210" y="87.9" text-anchor="middle" font-size="14" font-weight="700" fill="#e6f4ff" data-prepared-text="true" dy="4.9" textLength="12.18" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">B</text>
+  <text x="210" y="87.9" text-anchor="middle" font-size="14" font-weight="700" fill="#e6f4ff" data-prepared-text="true" dy="4.9" textLength="9.2626953125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">B</text>
 </g>
 </svg>

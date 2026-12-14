@@ -13,9 +13,9 @@ function layout(source: string) {
 
 describe('timeline layout', () => {
   it('measures formatting-looking Timeline tags as visible literal glyphs', () => {
-    const literal = layout('timeline\n  2024 : AAAA<b>BBBBBBBBBBBB').sections[0]!.periods[0]!.events[0]!
-    const withoutTags = layout('timeline\n  2024 : AAAABBBBBBBBBBBB').sections[0]!.periods[0]!.events[0]!
-    expect(literal.text).toBe('AAAA<b>BBBBBBBBBBBB')
+    const literal = layout('timeline\n  2024 : AAAA<b>BBBBBBBBBB').sections[0]!.periods[0]!.events[0]!
+    const withoutTags = layout('timeline\n  2024 : AAAABBBBBBBBBB').sections[0]!.periods[0]!.events[0]!
+    expect(literal.text).toBe('AAAA<b>BBBBBBBBBB')
     expect(literal.width).toBeGreaterThan(withoutTags.width)
   })
 
