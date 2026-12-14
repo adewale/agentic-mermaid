@@ -188,7 +188,33 @@ side still open — the beat). `applyRouteContracts` now rebuilds every
   centerline — a pill wider than the loop is deep would otherwise cover the
   whole arc, recreating the hidden-stub defect (the layout-rubric's self-loop
   rule measures pill-RECT-to-route, which this satisfies);
-- multiple loops on one node nest (depth +14, separation +6 per rank).
+- several loops on one box card nest on ONE face (`planLoopNest`), each
+  enclosing the one before, so none crosses another. A caption is
+  horizontal text, so a nest takes the west or east face, ELK's stub side
+  first. Each caption sits beside its own loop's top run (bottom run when
+  the nest stacks downward), its halo against that line: outside its own
+  loop and inside the next, 5px from its own line and at least 12px from
+  any other. The captions therefore stack one per row, top to bottom in
+  authored order. An outer loop leaves the face on a short stub and turns
+  along the face to climb past the captions inside it; outer loops turn
+  nearer the face, so the stubs do not cross. The nest stacks upward, or
+  downward where that is blocked, and must clear every other node, frame,
+  route, marker and caption, else the loops are routed one by one as
+  below. The rubric counts a certified loop's two arc bends; a nested
+  loop's further turns are its route class's shape, like a bundle's spokes.
+- a face holds as many nested loops as its seats allow: ends 6px apart (an
+  arrowhead's width), the innermost loop's own ends at least 8px apart (the
+  occupancy audit's minimum) and no end within 2px of a corner. A 37px
+  state face seats three, so nullean/mermaider#49's four loops on Ready put
+  three in a nest on its west face (its note is east) and the fourth alone
+  on the east face. Squeezing the fourth in would put arrowheads closer
+  than their own width, or a loop's two ends closer than the audit admits;
+  Pele fits four by drawing curves whose arrowheads overlap. Loops beyond
+  a face's capacity nest on the other face; a lone remaining loop is
+  routed one by one.
+- loops routed one by one (a lone loop, a card with no box face such as a
+  stadium or symbol, a nest that does not fit) take one face each, deeper
+  ranks nesting on a face (depth +14, separation +6 per rank).
 
 This is correctness by construction, not an exemption: the certificate
 vocabulary gained `loopSide` (`RouteCertificate.loopSide`), the invariant

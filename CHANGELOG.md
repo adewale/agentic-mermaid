@@ -298,6 +298,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- SVG (State and Flowchart): several self-loops on one box card nest on one
+  face, each enclosing the one before, with each label beside its own loop
+  and the labels stacked top to bottom in authored order. They used to
+  spread over the card's free faces, two nested per face with their labels
+  at the corners, often far from their loops (nullean/mermaider#49,
+  mermaid#8706, mermaid#5060). A face takes as many loops as it seats with
+  arrowheads 6px apart, three on a single-line state; further loops go to
+  the other face.
 - Paint certification proves an arrowhead resting on a brace's point, and no
   longer over-claims stroke cover at a bevelled reflex corner.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,

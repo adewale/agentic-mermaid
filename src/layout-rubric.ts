@@ -431,8 +431,8 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
     // and a bundle edge is never 'straight') or hitches (HARD, unchanged).
     const justifiedConvergenceBend = hasBundleRouteExemption(e)
     if (e.style !== 'invisible' && !justifiedConvergenceBend) {
-      totalBends += bends
-      maxBends = Math.max(maxBends, bends)
+      totalBends += countedBends(e)
+      maxBends = Math.max(maxBends, countedBends(e))
     }
 
     if (bends > 0 && e.routeCertificate?.invariant === 'straight') {
@@ -582,11 +582,21 @@ export function measureRubricMetrics(
         result.endpointApproaches = positioned.edges.reduce((sum, edge) => sum + (edge.style === 'invisible' ? 0 : invalidEndpointApproaches(edge, nodes.get(edge.source), nodes.get(edge.target))), 0)
         break
       }
-      case 'bends': result.bends = positioned.edges.reduce((sum, edge) => sum + (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge)) ? 0 : Math.max(0, edge.points.length - 2)), 0); break
+      case 'bends': result.bends = positioned.edges.reduce((sum, edge) => sum + (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge)) ? 0 : countedBends(edge)), 0); break
       case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && edge.points.length === 2).length; break
     }
   }
   return result
+}
+
+/** The bends an edge's route counts: all of them, except that a certified
+ * self-loop counts the two its arc needs to come back. The further turns of a
+ * nested loop carry it past the captions of the loops inside it
+ * (planLoopNest); like a bundle's spokes, they are its route class's shape,
+ * not a placement's cost. */
+function countedBends(edge: PositionedEdge): number {
+  const bends = Math.max(0, edge.points.length - 2)
+  return edge.routeCertificate?.invariant === 'self-loop' ? Math.min(bends, 2) : bends
 }
 
 /** The hard rubric metrics — must be zero for every diagram, always. */
