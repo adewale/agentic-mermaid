@@ -227,6 +227,10 @@ export interface AsciiSubgraph {
   /** Members are lined up along `direction` in source order
    * (subgraphsLiningUpMembers). */
   linesUp?: true
+  /** Its child subgraphs and members, none of which a link touches, are
+   * lined up along `direction` in source order (subgraphsLiningUpChildren),
+   * each child subgraph one unit. */
+  linesUpChildren?: true
   /** State-only synthetic parallel region; drawn as a dashed separator, not a frame. */
   concurrencyRegion?: true
 }
