@@ -310,6 +310,7 @@ export function renderArchitectureTerminal(
       end: facePort(target, edge.target.side, slots.end),
     } : undefined
   })
+  straightenFacingPorts(diagram.edges, allocated, lineBlocked)
   const outward = (port: GridCoord, side: ArchitectureEndpoint['side']) => ({ x: port.x + (side === 'R' ? 1 : side === 'L' ? -1 : 0), y: port.y + (side === 'B' ? 1 : side === 'T' ? -1 : 0) })
   const reservedPorts = allocated.flatMap((ports, index) => {
     const edge = diagram.edges[index]!
@@ -478,6 +479,26 @@ export function renderArchitectureTerminal(
       } else mark(box)
     }
     return occupied
+  }
+
+  /** Whether a straight run for `edge` along row (column) `line`, over
+   * `from`..`to` on the other axis, would meet a cell obstacleGrid closes or
+   * run along one of its permeable frames: a card, a group that holds
+   * neither endpoint, an endpoint ancestor's top row, title or border. */
+  function lineBlocked(edge: ArchitectureEdge, horizontal: boolean, line: number, from: number, to: number): boolean {
+    const ancestors = new Set<string>()
+    for (const endpoint of [edge.source, edge.target]) {
+      let current = diagram.services.find(service => service.id === endpoint.id)?.parentId ?? diagram.junctions.find(junction => junction.id === endpoint.id)?.parentId
+      while (current && !ancestors.has(current)) { ancestors.add(current); current = diagram.groups.find(group => group.id === current)?.parentId }
+    }
+    const run = horizontal ? rectangleFromSize(from, line, to - from + 1, 1) : rectangleFromSize(line, from, 1, to - from + 1)
+    return allBoxes.some(box => {
+      if (!boxesOverlap(run, cellRectangle(box))) return false
+      if (box.kind !== 'group' || !ancestors.has(box.id)) return true
+      return line === (horizontal ? box.y : box.x) || line === (horizontal ? bottom(box) : right(box))
+        || boxesOverlap(run, rectangleFromSize(box.x, box.y, box.width, 1))
+        || containerTitleCells('group', box, box.labelLines).some(cell => boxesOverlap(run, rectangleFromSize(cell.x - 1, cell.y, visualWidth(cell.line) + 2, 1)))
+    })
   }
 
   function addConnection(a: GridCoord, b: GridCoord): void {
@@ -650,6 +671,90 @@ function settleArchitectureBoxes(boxes: CellBox[]): void {
     parent.height = endY - parent.y + 1
   }
   settle()
+}
+
+/**
+ * Move ports along their faces so links between faces that face each other
+ * run straight where both ends can share a row (column): the even spacing of
+ * allocateFacePort leaves a crowded face's ports off the rows its partners
+ * leave from (official Architecture #1's MCP, whose left face takes three
+ * links). Each service or junction face, in edge order, takes the seats that
+ * straighten the most of its links toward their partners' current ports,
+ * moving its ports least among those: its ports keep their order, one cell
+ * off its corners, and their distance (three cells, or what they have now if
+ * less); a link straightens only where `blocked` finds nothing across its
+ * line. Group boundary ports and their links keep their seats.
+ */
+function straightenFacingPorts(
+  edges: readonly ArchitectureEdge[],
+  allocated: Array<{ source: CellBox; target: CellBox; start: GridCoord; end: GridCoord } | undefined>,
+  blocked: (edge: ArchitectureEdge, horizontal: boolean, line: number, from: number, to: number) => boolean,
+): void {
+  type End = 'start' | 'end'
+  const faces = new Map<string, { box: CellBox; side: ArchitectureEndpoint['side']; ports: Array<{ index: number; end: End }> }>()
+  edges.forEach((edge, index) => {
+    const ports = allocated[index]
+    if (!ports) return
+    for (const [end, box, side] of [['start', ports.source, edge.source.side], ['end', ports.target, edge.target.side]] as const) {
+      const key = `${box.id}:${side}`, face = faces.get(key) ?? { box, side, ports: [] }
+      face.ports.push({ index, end }); faces.set(key, face)
+    }
+  })
+  const facing = { R: 'L', L: 'R', B: 'T', T: 'B' } as const
+  for (const { box, side, ports } of faces.values()) {
+    if (box.kind === 'group') continue
+    const horizontal = side === 'L' || side === 'R'
+    const along = (point: GridCoord) => horizontal ? point.y : point.x, across = (point: GridCoord) => horizontal ? point.x : point.y
+    ports.sort((a, b) => along(allocated[a.index]![a.end]) - along(allocated[b.index]![b.end]))
+    const seats = ports.map(port => along(allocated[port.index]![port.end]))
+    // Each link's partner port, and the lines it may straighten on: the
+    // partner's own, or anywhere on the partner's face when that port is
+    // the face's only one (it moves along with this face's port).
+    const links = ports.map(({ index, end }) => {
+      const edge = edges[index]!, own = allocated[index]![end], otherEnd: End = end === 'start' ? 'end' : 'start', other = allocated[index]![otherEnd]
+      const otherSide = end === 'start' ? edge.target.side : edge.source.side, otherBox = end === 'start' ? allocated[index]!.target : allocated[index]!.source
+      if (edge.source.boundary === 'group' || edge.target.boundary === 'group' || otherSide !== facing[side]) return undefined
+      if (side === 'R' || side === 'B' ? across(own) >= across(other) : across(own) <= across(other)) return undefined
+      const seat = along(other), lone = faces.get(`${otherBox.id}:${otherSide}`)!.ports.length === 1
+      const first = horizontal ? otherBox.y : otherBox.x, last = first + (horizontal ? otherBox.height : otherBox.width) - 1
+      const lines = new Set<number>()
+      for (let line = lone ? Math.min(first + 1, seat) : seat; line <= (lone ? Math.max(last - 1, seat) : seat); line++)
+        if (line === along(own) && line === seat || !blocked(edge, horizontal, line, Math.min(across(own), across(other)), Math.max(across(own), across(other)))) lines.add(line)
+      return { index, end: otherEnd, seat, lines, reach: lone ? last - first + 1 : 0 }
+    })
+    if (links.every((link, slot) => !link?.lines.size || link.seat === seats[slot])) continue
+    const start = horizontal ? box.y : box.x, extent = horizontal ? box.height : box.width
+    const lo = Math.min(start + 1, seats[0]!), hi = Math.max(start + extent - 2, seats.at(-1)!), span = hi - lo + 1
+    // Cost of each seat: cells moved by it and its partner, less one
+    // straight link's worth (more than any face's total movement) where the
+    // two share a line.
+    const straight = links.reduce((total, link) => total + span + (link?.reach ?? 0), 1)
+    const cost = (slot: number, at: number) => {
+      const link = links[slot]
+      return Math.abs(at - seats[slot]!) + (link?.lines.has(at) ? Math.abs(at - link.seat) - straight : 0)
+    }
+    let best = Array.from({ length: span }, (_, offset) => cost(0, lo + offset))
+    const choices: number[][] = []
+    for (let slot = 1; slot < ports.length; slot++) {
+      const gap = Math.min(3, seats[slot]! - seats[slot - 1]!), next = new Array<number>(span).fill(Infinity), choice = new Array<number>(span).fill(-1)
+      let runningBest = Infinity, runningAt = -1
+      for (let offset = 0; offset < span; offset++) {
+        const previous = offset - gap
+        if (previous >= 0 && best[previous]! < runningBest) { runningBest = best[previous]!; runningAt = previous }
+        if (runningAt >= 0) { next[offset] = runningBest + cost(slot, lo + offset); choice[offset] = runningAt }
+      }
+      best = next; choices.push(choice)
+    }
+    let at = best.indexOf(Math.min(...best))
+    for (let slot = ports.length - 1; slot >= 0; slot--) {
+      const { index, end } = ports[slot]!, link = links[slot]
+      for (const [moved, line] of [[end, lo + at], ...(link?.lines.has(lo + at) ? [[link.end, lo + at] as const] : [])] as const) {
+        const port = allocated[index]![moved]
+        allocated[index]![moved] = horizontal ? { x: port.x, y: line } : { x: line, y: port.y }
+      }
+      if (slot > 0) at = choices[slot - 1]![at]!
+    }
+  }
 }
 
 interface LabelledRun {

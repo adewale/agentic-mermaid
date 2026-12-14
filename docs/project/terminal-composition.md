@@ -113,7 +113,10 @@ common row (column) where both faces have room and no card or container header
 lies across it (`alignFacingPorts`, in the class-like box router that Class,
 ER, Requirement, C4, Block and Swimlane share): the nearest such line, off the
 corners, off divider rows and clear of the face's other port. A face of three
-or more ports keeps its even spacing. A validated route binds endpoint identities, allocated face ports
+or more ports keeps its even spacing. Architecture seats its own ports: each
+service or junction face takes the seats that straighten the most links to
+facing faces, in order, off its corners and its ports' distance apart, moving
+a lone partner port along with it (`straightenFacingPorts`). A validated route binds endpoint identities, allocated face ports
 and a contiguous exterior path before painting. Bounded occupancy tracks exact
 current extents, including deletion, rather than scanning keys during search.
 Middle paths join exterior exits without re-entering protected marker corridors;

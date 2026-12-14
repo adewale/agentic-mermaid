@@ -200,11 +200,15 @@ test('an unarrowed Architecture face port connects to its card without inventing
 // that passes an intermediate node goes round it on the outer slot, so the
 // direct links keep straight runs and nothing crosses (the
 // preserve_order_of_definition golden: B --> A took B's upper slot round C,
-// B --> C climbed across it into C and C --> A crossed it into A).
+// B --> C climbed across it into C and C --> A crossed it into A). An
+// Architecture face of three links seats each on its partner's row where it
+// has room (official Architecture #1: MCP's evenly spaced slots made DB1 and
+// DB2 jog a row into it).
 test.each([
   { name: 'preserve_order_of_definition', source: 'graph LR\nA\nB\nB --> A\nA --> A\nB --> C\nC --> A', straight: ['B->C', 'C->A'] },
   { name: 'backlink_from_top', source: 'graph LR\nA --> B\nB --> C\nA --> C\nB --> D\nD --> C', straight: ['A->B', 'B->D', 'D->C'] },
-])('a link past an intermediate node takes the outer slot, crossing nothing ($name)', ({ source, straight }) => {
+  { name: 'official Architecture #1', source: 'architecture-beta\n    group api(cloud)[API]\n    service db1(database)[DB1] in api\n    service db2(database)[DB2] in api\n    service db3(database)[DB3] in api\n    service mcp(server)[MCP] in api\n    db1:R --> L:mcp\n    db2:R --> L:mcp\n    db3:R --> L:mcp\n    align column db1 db2 db3', straight: ['db1->mcp', 'db2->mcp'] },
+])('a face seats its links so the direct ones run straight, crossing nothing ($name)', ({ source, straight }) => {
   for (const useAscii of [false, true]) {
     const { regions } = renderMermaidASCIIWithMeta(source, { useAscii, colorMode: 'none' })
     const edges = regions.filter(region => region.kind === 'edge' && region.from !== region.to)
