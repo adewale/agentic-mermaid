@@ -323,8 +323,10 @@ round-trip proof per op):
   straight out to its far run, which passes straight through a one-line
   label or beside a longer one. Several loops on one free face nest, as
   Pele draws them: each leaves the face above the loops inside it and
-  returns below them, its far run two cells past theirs, the narrowest
-  label innermost. A one-line label sits on its loop's outward run; a
+  returns below them, its far run two cells past theirs. The first
+  authored loop is outermost, so the labels read down the face in authored
+  order, as the SVG stacks them; an inner loop with a wider label pushes
+  the loops round it out. A one-line label sits on its loop's outward run; a
   longer one, on a left face, beside the far run inside the loop, the next
   loop leaving below it (nullean/mermaider#49's four labelled loops nest
   left of Ready, its note right; mermaid#8706's two nest on Ready's right).

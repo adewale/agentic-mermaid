@@ -148,11 +148,12 @@ test.each([
 // Several self-loops on one face nest, as Pele draws them (mermaid#8706's
 // two on a right face, nullean/mermaider#49's four opposite a note): each
 // leaves above and returns below the loops inside it, reaches past them,
-// and no two share a cell.
+// and no two share a cell. The first authored loop is outermost, so its
+// label is read first down the face, as the SVG stacks them.
 test.each([
   ['stateDiagram-v2\n[*] --> Ready\nReady --> Ready: send (subscribe)\nReady --> Ready: receive + notify observers\nReady --> [*]', 'R'],
   ['stateDiagram-v2\n[*] --> Ready\nReady --> Ready: ClusterEndpoints\\n(update endpointRules)\nReady --> Ready: AclData\\n(update customUserRules)\nReady --> Ready: InspectedData\\n(IP change)\nReady --> Done\nnote right of Ready : publishes the rules', 'L'],
-  ['flowchart TD\nA --> B\nB -->|again| B\nB -->|and again, longer| B\nB --> B', 'R'],
+  ['flowchart TD\nA --> B\nB -->|retry| B\nB -->|and once more, longer| B\nB --> B', 'R'],
 ] as const)('self-loops on one face nest without crossing: %s', (source, side) => {
   for (const useAscii of [false, true]) {
     const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
@@ -176,6 +177,13 @@ test.each([
     }
     const cells = loops.flatMap(loop => loop.cells)
     expect(new Set(cells).size).toBe(cells.length)
+    // Each label's first line, in source order, read off the emitted rows.
+    const authored = [...source.matchAll(/^(\w+) -->(?:\|([^|]+)\|)? \1(?:: (.+))?$/gm)].flatMap(match => match[2] ?? match[3] ?? []).map(label => label.split('\\n')[0]!)
+    const rows = rendered.text.split('\n')
+    const read = authored.map(label => rows.findIndex(row => row.includes(label)))
+    expect(read.every(row => row >= 0)).toBe(true)
+    expect(read, `labels read down the face in authored order: ${authored.join(', ')}`).toEqual([...read].sort((a, b) => a - b))
+    expect(new Set(read).size).toBe(read.length)
   }
 })
 

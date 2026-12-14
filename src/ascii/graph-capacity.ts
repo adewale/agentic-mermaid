@@ -215,7 +215,9 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   const faceInset = (endpoint: Endpoint, face: Direction): number => isGroup(endpoint) ? 0 : levelSets.get(levelSet(endpoint, face))!.inset
   // A node's self-loops on one free face nest, as Pele draws them: each
   // leaves the face above the loops inside it and returns below them, its
-  // far run two cells past theirs, the narrowest label innermost. A
+  // far run two cells past theirs. The first authored loop is outermost,
+  // so the labels read down the face in authored order, as the SVG stacks
+  // them. A
   // one-line label sits on its loop's outward run; a longer one, on a left
   // face, beside the far run inside the loop, the next loop leaving below
   // it. A right face's longer labels sit past the far run (leftLoopReach's
@@ -229,7 +231,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   }
   for (const loops of loopsAt.values()) {
     if (loops.length < 2 || loops[0]!.startDir === Right && loops.some(edge => lineCount(edge.text) > 1)) continue
-    const inner = loops.map((edge, index) => ({ edge, index })).sort((a, b) => maxLineWidth(a.edge.text) - maxLineWidth(b.edge.text) || a.index - b.index).map(({ edge }) => edge)
+    const inner = loops.map((edge, index) => ({ edge, index })).sort((a, b) => (b.edge.sourceIndex ?? b.index) - (a.edge.sourceIndex ?? a.index) || b.index - a.index).map(({ edge }) => edge)
     let reach = 0
     for (const edge of inner) {
       const width = maxLineWidth(edge.text), lead = lineCount(edge.text) <= 1
