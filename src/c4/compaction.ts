@@ -109,7 +109,11 @@ export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: 
  * crossing, not an even trade), with a clear seat for its caption on the run
  * or flush beside it (official fence #2's Mobile App -> Accounts Summary
  * Controller in the accessible-high-contrast look, 12px from Mobile App ->
- * Sign In Controller, whose run any centred halo meets). The faces need
+ * Sign In Controller, whose run any centred halo meets). Another route's
+ * caption in the way, on a run of its own parallel to the line, moves flush
+ * beside that run on the side away from the line, to the clear seat along
+ * it nearest where it was (the same fence in the default look, where Mobile
+ * App -> Sign In Controller's caption sat across the line). The faces need
  * not be the ones the route used: a route into a side face of a card that
  * now stands level with its other end straightens too (official fence #2's
  * Security Component -> Database in the accessible-high-contrast look).
@@ -164,9 +168,39 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
       return inside === 1 && near({ x: titleLo, y: frame.y, width: titleHi - titleLo, height: header }, ROUTE_TO_TITLE)
     })) continue
     if (edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[along] - other.points[at - 1]![along]) < .5 && Math.abs(point[along] - line) < ROUTE_TO_ROUTE - EPS && Math.max(point[across], other.points[at - 1]![across]) > Math.min(start[across], end[across]) && Math.min(point[across], other.points[at - 1]![across]) < Math.max(start[across], end[across]))
-      || c4MarkerRectangles(other, rules.lineWidth).some(head => near(head, ARROWHEAD)) || (rect => rect !== undefined && near(rect, CAPTION))(c4LabelBox(other))))) continue
+      || c4MarkerRectangles(other, rules.lineWidth).some(head => near(head, ARROWHEAD))))) continue
+    // Another route's caption in the way, on a run of its own parallel to
+    // the line, may move flush beside that run on its far side from the line
+    // (as placeC4PixelLabels seats one), where it meets nothing there.
+    const moved = new Map<PositionedEdge, Point>()
+    for (const other of edges) {
+      const rect = other === edge ? undefined : c4LabelBox(other)
+      if (!rect || !near(rect, CAPTION)) continue
+      let ridden = 0, nearest = Infinity
+      for (let at = 0; at + 1 < other.points.length; at++) { const gap = runGap(rect, other.points[at]!, other.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+      const a = other.points[ridden]!, b = other.points[ridden + 1]!
+      if (Math.abs(a[along] - b[along]) >= .5 || Math.abs(a[along] - line) < EPS) break
+      const away = Math.sign(a[along] - line), runLo = Math.min(a[across], b[across]), runHi = Math.max(a[across], b[across]), size = rect[extent(across)]
+      const fits = (seat: Point) => {
+        const box = c4LabelBox({ ...other, labelPosition: seat })!, room = inflate(box, CAPTION)
+        if (box[across] < runLo + CAPTION_INSET - EPS || box[across] + size > runHi - CAPTION_INSET + EPS) return false
+        return !(near(box, CAPTION) || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !(box.x >= frame.x && box.y >= frame.y + (frame.headerHeight ?? 0) && box.x + box.width <= frame.x + frame.width && box.y + box.height <= frame.y + frame.height))
+          || edges.some(third => third !== other && third !== edge && ((r => r !== undefined && meets(room, r))(moved.has(third) ? c4LabelBox({ ...third, labelPosition: moved.get(third)! }) : c4LabelBox(third)) || third.points.some((point, at) => at > 0 && runGap(room, third.points[at - 1]!, point) < EPS)))
+          || other.points.some((point, at) => at > 0 && at - 1 !== ridden && runGap(room, other.points[at - 1]!, point) < EPS)
+          || edges.some(third => c4MarkerRectangles(third, rules.lineWidth).some(head => meets(inflate(box, ARROWHEAD), head))))
+      }
+      // Nearest its seat first, SEAT_STEP apart along the run.
+      const from = other.labelPosition![across]
+      let seat: Point | undefined
+      for (let step = 0; !seat && step * SEAT_STEP <= runHi - runLo; step++) seat = [from + step * SEAT_STEP, from - step * SEAT_STEP].map(at => ({ ...other.labelPosition!, [along]: a[along] + away * rect[extent(along)] / 2, [across]: at })).find(fits)
+      if (!seat) break
+      moved.set(other, seat)
+    }
+    if (edges.some(other => other !== edge && !moved.has(other) && (rect => rect !== undefined && near(rect, CAPTION))(c4LabelBox(other)))) continue
+    const before = new Map([...moved.keys()].map(other => [other, other.labelPosition!]))
+    for (const [other, seat] of moved) other.labelPosition = seat
     const bent = crossings(points, edge)
-    if ([...crossings([start, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
+    if ([...crossings([start, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) { for (const [other, seat] of before) other.labelPosition = seat; continue }
     // The caption takes the clear seat on the run nearest its middle, the
     // seats SEAT_STEP apart.
     const length = Math.abs(end[across] - start[across]), sign = Math.sign(end[across] - start[across])
@@ -184,7 +218,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
     const halo = c4LabelBox(seated(0)), half = halo ? halo[extent(along)] / 2 : 0
     let straight: PositionedEdge | undefined
     for (const beside of halo ? [0, half, -half] : [0]) for (let step = 0; !straight && step * SEAT_STEP <= length / 2; step++) straight = [step * SEAT_STEP, -step * SEAT_STEP].map(shift => seated(shift, beside)).find(clear)
-    if (!straight) continue
+    if (!straight) { for (const [other, seat] of before) other.labelPosition = seat; continue }
     edge.points = straight.points
     if (straight.labelPosition) edge.labelPosition = straight.labelPosition
   }
