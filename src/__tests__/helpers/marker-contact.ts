@@ -33,8 +33,13 @@ export function markerContact(family: string, marker: MarkerDescriptor): MarkerC
       break
     case 'usecase':
       if (marker.shape === 'arrow' || marker.shape === 'triangle') return tip('surface-bound')
-      if (marker.shape === 'circle' && geometry?.kind === 'circle') return { intent: 'surface-bound', attachment: 'center', point: { x: geometry.cx, y: geometry.cy } }
-      if (marker.shape === 'cross' && marker.size) return { intent: 'surface-bound', attachment: 'center', point: { x: marker.size.width / 2, y: marker.size.height / 2 } }
+      // A circle or cross end lies wholly outside the node: its side nearest
+      // the node, half its 1px stroke in from its cell's edge, meets the
+      // endpoint. A start marker's near side is its cell's left edge.
+      if ((marker.shape === 'circle' || marker.shape === 'cross') && marker.size) {
+        const inset = 0.5
+        return { intent: 'surface-bound', attachment: 'tip', point: { x: marker.id.endsWith('-start') ? inset : marker.size.width - inset, y: marker.size.height / 2 } }
+      }
       break
     case 'class':
       if (marker.id === 'cls-lollipop' && geometry?.kind === 'circle') return { intent: 'surface-bound', attachment: 'tangent', point: { x: geometry.cx + geometry.r, y: geometry.cy } }

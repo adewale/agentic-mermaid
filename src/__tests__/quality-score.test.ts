@@ -135,9 +135,11 @@ test('a cycle broken at another link than the author\'s link back is counted', (
     ['drawn in the authored order', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('b', 60), at('c', 120)], [], 0],
     ['the forward link drawn back', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('c', 60), at('b', 120)], [], 1],
     ['the first-written link of a pair is forward', 'flowchart', 'flowchart LR\n  b --> a\n  a --> b', [at('a', 0), at('b', 60)], [], 1],
-    // c is written into s before any link reaches c, and has as many links in
-    // as out, so s --> c is its forward link, as the layout reads it (mermaid#3856's choices).
-    ['a link from a node not yet reached waits for the links into it', 'flowchart', 'flowchart LR\n  a --> s\n  c --> s\n  s --> c', [at('a', 0), at('s', 60), at('c', 120)], [], 0],
+    // c is written into s before any link reaches c, and has at least as many
+    // links in as out; holding c --> s back runs one link back where the
+    // written order runs two, so s --> c is forward, as the layout reads it
+    // (mermaid#3856's choices).
+    ['a link from a node not yet reached waits for the links into it', 'flowchart', 'flowchart LR\n  a --> s\n  c --> s\n  s --> c\n  s --> c', [at('a', 0), at('s', 60), at('c', 120)], [], 0],
     ['the default direction is top to bottom', 'flowchart', 'flowchart\n  a --> b --> a', [at('a', 0, 50), at('b', 0, 0)], [], 1],
     ['a link outside every cycle drawn back', 'flowchart', 'flowchart LR\n  a --> b', [at('a', 60), at('b', 0)], [], 0],
     ['a TB group in an LR chart, drawn down', 'flowchart', 'flowchart LR\n  subgraph G\n    direction TB\n    a --> b --> a\n  end', [at('a', 60, 0, 'G'), at('b', 0, 50, 'G')], [at('G', 0, 0)], 0],
