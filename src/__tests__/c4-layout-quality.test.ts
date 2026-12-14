@@ -10,7 +10,7 @@ import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { c4LabelBox } from '../c4/pixel-labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
-import { straightenRoutes } from '../c4/compaction.ts'
+import { compactC4Drawing, straightenRoutes } from '../c4/compaction.ts'
 import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
@@ -468,6 +468,32 @@ describe('C4 measured pixel layout quality', () => {
       face: (id, side) => side === 'B' || side === 'T' ? { range: [25, 75], at: x => ({ x, y: id === 's' ? 60 : 400 }) } : undefined,
     })
     expect(edges[0]!.points).toHaveLength(length)
+  })
+
+  // A caption the routed drawing left crossed by another route keeps that
+  // route across it, but not at a fixed distance from the route's end:
+  // xmiksay-396's gw -> local caption, crossed by Risk connector ->
+  // Database's run, held Model gateway 686px from Risk connector's port. Here
+  // S -> D's run crosses G -> L's caption; L closes to the card gap beside S
+  // and the run still passes under the whole caption.
+  test('a caption crossed by another route lets the cards close while the route stays across it', () => {
+    const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 100, height: 100 })
+    const route = (id: string, source: string, target: string, points: Array<[number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: points.map(([x, y]) => ({ x, y })) })
+    const nodes = [card('s', 0, 200), card('l', 600, 200), card('g', 600, 0), card('d', 900, 200)]
+    const crossed = { ...route('gl', 'g', 'l', [[650, 100], [650, 200]]), label: 'local', labelBlock: preparePixelText('local', { display: 'literal', fontSize: 12, fontWeight: 400 }), labelPosition: { x: 650, y: 150 } }
+    const edges = [crossed, route('sd', 's', 'd', [[50, 200], [50, 150], [950, 150], [950, 200]])]
+    const byId = new Map(nodes.map(node => [node.id, node]))
+    compactC4Drawing({ nodes, groups: [], edges }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+      face: (id, side) => { const at = byId.get(id)!; return side === 'B' || side === 'T' ? { range: [at.x + 25, at.x + 75], at: x => ({ x, y: side === 'T' ? at.y : at.y + 100 }) } : undefined },
+    })
+    const [s, l] = [byId.get('s')!, byId.get('l')!], caption = c4LabelBox(crossed)!, run = edges[1]!.points
+    expect(l.x - s.x - s.width).toBeCloseTo(40, 1)
+    expect(run[1]!.y).toBeGreaterThan(caption.y)
+    expect(run[1]!.y).toBeLessThan(caption.y + caption.height)
+    expect(Math.min(run[1]!.x, run[2]!.x)).toBeLessThanOrEqual(caption.x)
+    expect(Math.max(run[1]!.x, run[2]!.x)).toBeGreaterThanOrEqual(caption.x + caption.width)
   })
 
   // The port slide that turns a lone relationship's jog into one straight

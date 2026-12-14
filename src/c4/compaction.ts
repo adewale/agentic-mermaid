@@ -64,8 +64,9 @@ function runGap(box: { x: number; y: number; width: number; height: number }, a:
  * their order: apart by the separation their kinds ask (never more than they
  * are drawn apart), or, where they already meet (a run crossing a frame or
  * another run, a caption on its run), with their ends in the same order; a
- * caption or arrowhead the routed drawing left over something foreign stays
- * exactly where it meets it. A
+ * caption or arrowhead the routed drawing left over something foreign hides
+ * no more of it: it stays within the span of a thing that spans it on that
+ * axis, and otherwise exactly where it meets it. A
  * route's ends stay on their cards (a port alone on its face anywhere in
  * the face's middle half), its runs stay axis-aligned, a caption stays on
  * its run, and a row stays level. The routed drawing satisfies every
@@ -349,8 +350,17 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
     else if (b1 <= a0 + EPS) need(b.hi, b.hiOff, a.lo, a.loOff, separation(a, b, axis))
     else if ((a.kind === 'caption' || b.kind === 'caption' || a.kind === 'head' || b.kind === 'head') && a.route !== b.route) {
       // A caption or arrowhead the routed drawing could not keep clear of
-      // something stays exactly where it meets it: no more of it is hidden.
-      need(a.lo, a.loOff, b.lo, b.loOff, Infinity); need(b.lo, b.loOff, a.lo, a.loOff, Infinity)
+      // something hides no more of it than it did. Where that thing spans it
+      // on this axis (a run across it), it stays within that span: the same
+      // part is hidden wherever it moves inside (xmiksay-396's gw -> local
+      // caption, crossed by Risk connector -> Database's run, held Model
+      // gateway 686px from Risk connector's port). Otherwise, as where it
+      // spans the thing (the part of its text a run passes), it stays
+      // exactly where it meets it.
+      const cover = (item: Item) => item.kind === 'caption' || item.kind === 'head'
+      const [outer, inner] = !cover(a) && a0 <= b0 + EPS && b1 <= a1 + EPS ? [a, b] : !cover(b) && b0 <= a0 + EPS && a1 <= b1 + EPS ? [b, a] : []
+      if (outer && inner) { need(outer.lo, outer.loOff, inner.lo, inner.loOff, 0); need(inner.hi, inner.hiOff, outer.hi, outer.hiOff, 0) }
+      else { need(a.lo, a.loOff, b.lo, b.loOff, Infinity); need(b.lo, b.loOff, a.lo, a.loOff, Infinity) }
     } else {
       // Items that meet keep their ends in order, so what crosses still
       // crosses and what is clear of an end stays clear of it.
