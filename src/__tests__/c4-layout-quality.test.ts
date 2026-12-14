@@ -398,7 +398,11 @@ describe('C4 measured pixel layout quality', () => {
     // Mainframe stands at the base spacing from the E-mail system, or as
     // near it as its port's middle half reaches the run.
     expect(Math.min(mainframe.x - mail.x - mail.w - 56, mainframe.x + mainframe.w * .75 - portX)).toBeCloseTo(0, 1)
-    expect(layout.bounds.w).toBeLessThan(1204)
+    // Held at the face's centre, the port would stand Mainframe a quarter of
+    // its width further right: about 1320px at Inter advances, where the
+    // slid port draws 1245px (1174px at the class estimate, its 71px growth
+    // the cards' and captions' measured text).
+    expect(layout.bounds.w).toBeLessThan(1280)
     // Customer -> Mainframe enters the middle of Mainframe's top face.
     expect(route('customer', 'mainframe').at(-1)![0]).toBeCloseTo(mainframe.x + mainframe.w / 2, 1)
     const title = layout.labels!.find(label => label.id === 'boundary-label:c1')!.bounds!, [spaX] = route('customer', 'spa')[0]!
