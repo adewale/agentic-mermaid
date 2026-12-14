@@ -379,12 +379,11 @@ else: generated inputs are not compared (section 1).
    per renderer and output, the authored labels and notes whose words it does
    not show, and a checklist for what that check cannot see: dropped loops or
    regions, merged or garbled text, reordered content, ignored directions.
-   In the first round Beautiful Mermaid dropped nullean/mermaider#49's notes
-   and merged its four loops into one, and garbled overlapping labels;
-   Mermaid and Pele ignored a concurrency region's authored `direction LR`;
-   zombie-mermaid reversed the regions' order. The step reads our columns
-   too: on 5b530cc4b our SVG of official State #16 draws its third region
-   (ScrollLock) first, while our terminal and Pele keep the authored order.
+   On nullean/mermaider#49 Beautiful Mermaid drops both notes and, in the
+   terminal, merges the four loops into one; on mermaid#3856 it garbles
+   overlapping labels. The step reads our columns too: on 5b530cc4b our SVG
+   of official State #16 draws its third region (ScrollLock) first, while our
+   terminal and Pele keep the authored order.
 2. **Then placement.** Record what each renderer does with the gap, in the PR
    or the issue.
 3. **Adopt a rule only if it holds on our real corpus:** `quality:report` and
@@ -397,10 +396,8 @@ change; our own reading of the real diagram and our real corpus are. Mermaid
 is our input language, and rendering is never tested against it (CLAUDE.md).
 The first round found mermaid#8580's terminal regression (now
 `labelOverTurn`) and the `targetWidth` error reporting widths that fail
-again; adopted Pele's concentric self-loops; and left the concurrency
-dividers alone: on a hand-built region pair with `direction LR` (an input
-the panel now refuses) ours was the only renderer that kept the direction,
-the regions' order and the divider between them.
+again, and showed a rule worth trying: Pele draws nullean/mermaider#49's
+four self-loops as concentric loops on one face, with one block of labels.
 
 ### Looks
 
