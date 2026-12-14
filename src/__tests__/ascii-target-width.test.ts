@@ -5,6 +5,7 @@ import type { DiagramKind } from '../agent/types.ts'
 import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { TerminalOutputPolicyError } from '../terminal-contract.ts'
 import { METAMORPHIC_FAMILIES } from './helpers/metamorphic-families.ts'
 
@@ -248,6 +249,32 @@ note left of S0 : 全角文字の長い注釈テキスト`, 40],
         expect(error, source).toBeInstanceOf(AsciiWidthError)
       }
       if (rendered) expect(rendered.receipt.layoutCertification?.status, rendered.text).toBe('passed')
+    }
+  })
+
+  test('the required width a width error reports is one the same request renders at', () => {
+    // Real diagrams whose first measurement does not fit when requested: a
+    // wider bound lays them out again, and that layout needs more.
+    const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
+    const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+    const cases: Array<[string, string, number]> = [
+      ['state nullean/mermaider#49', fixture('nullean-mermaider-49.mmd'), 60],
+      ['flowchart #111', official.get('official/flowchart:flowchart.md#111')!, 40],
+      ['swimlane #9', official.get('official/swimlane:swimlanes.md#9')!, 40],
+      ['C4 #0', official.get('official/c4:c4.md#0')!, 80],
+      ['architecture #0', official.get('official/architecture:architecture.md#0')!, 40],
+      ['eventmodeling #3', official.get('official/eventmodeling:eventmodeling.md#3')!, 60],
+    ]
+    for (const [name, source, targetWidth] of cases) {
+      expect(source, name).toBeDefined()
+      let error: unknown
+      try { renderMermaidASCII(source, { targetWidth, colorMode: 'none' }) } catch (thrown) { error = thrown }
+      expect(error, name).toBeInstanceOf(AsciiWidthError)
+      const { requestedWidth, requiredWidth } = error as AsciiWidthError
+      expect(requestedWidth, name).toBe(targetWidth)
+      expect(requiredWidth, name).toBeGreaterThan(targetWidth)
+      const output = renderMermaidASCII(source, { targetWidth: requiredWidth, colorMode: 'none' })
+      expect(outputWidth(output), name).toBeLessThanOrEqual(requiredWidth)
     }
   })
 

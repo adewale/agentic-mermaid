@@ -120,7 +120,10 @@ export interface AsciiRenderOptions extends RenderOptions, TerminalOutputPolicyI
    * parallel columns; this is best-effort wrapping, not hard truncation.
    */
   maxWidth?: number
-  /** Hard maximum output width in terminal display cells. */
+  /** Hard maximum output width in terminal display cells. A diagram that
+   * cannot fit throws `AsciiWidthError`, whose `requiredWidth` is a width the
+   * same request renders at (verified by rendering it), not necessarily the
+   * narrowest. */
   targetWidth?: number
   /** Receives explicit graphical-to-terminal projection losses. */
   onProjectionDiagnostic?: (diagnostic: TerminalProjectionDiagnostic) => void
@@ -174,10 +177,58 @@ export function renderMermaidASCIIWithReceipt(
 }
 
 /** Internal execution shared with metadata. The authored model stays local to
- * this execution rather than being retained by the public rendered result. */
+ * this execution rather than being retained by the public rendered result.
+ *
+ * A width failure reports a width the same request renders at: every
+ * `AsciiWidthError`, whether this boundary or a family raised it, is checked
+ * here before it reaches the caller (`verifiedWidthError`). */
 export function executeTerminalRender(
   preparedInput: PreparedRenderInput,
   options: AsciiRenderOptions,
+): { rendered: RenderedAscii; model: TerminalInputModel } {
+  try {
+    return renderWithinWidth(preparedInput, options, true)
+  } catch (error) {
+    if (!(error instanceof AsciiWidthError)) throw error
+    throw verifiedWidthError(preparedInput, options, error)
+  }
+}
+
+/** Re-renders a width error may spend finding a width that fits. On the real
+ * diagrams at 40, 60 and 80 cells the most any needs is 34 (mermaid#6519). */
+const MAX_WIDTH_VERIFICATIONS = 64
+
+/** The width error to report for a failed request. The width a failed render
+ * measures (a family's minimum geometry, or the drawing's width at the
+ * requested bound) need not fit when requested in turn: a wider bound lays
+ * the diagram out again, and that layout can need more. So the same request
+ * is rendered again at the measured width and, while that fails, at what
+ * that render measures (at least one cell wider), until a render fits; that
+ * width is reported. It is a width the request renders at, not necessarily
+ * the narrowest. If MAX_WIDTH_VERIFICATIONS renders do not find one, the
+ * last measurement is reported unverified. Verification renders are quiet:
+ * neither config nor projection diagnostics are reported again. */
+function verifiedWidthError(preparedInput: PreparedRenderInput, options: AsciiRenderOptions, error: AsciiWidthError): AsciiWidthError {
+  const bound = options.targetWidth !== undefined ? 'targetWidth' : options.maxWidth !== undefined ? 'maxWidth' : undefined
+  if (!bound) return error
+  const { onProjectionDiagnostic: _quiet, ...quiet } = options
+  let width = Math.max(error.requiredWidth, error.requestedWidth + 1)
+  for (let attempt = 0; attempt < MAX_WIDTH_VERIFICATIONS; attempt++) {
+    try {
+      renderWithinWidth(preparedInput, { ...quiet, [bound]: width }, false)
+    } catch (retry) {
+      width = Math.max(width + 1, retry instanceof AsciiWidthError ? retry.requiredWidth : 0)
+      continue
+    }
+    return width === error.requiredWidth ? error : new AsciiWidthError(error.requestedWidth, width, error.family, error.reason)
+  }
+  return new AsciiWidthError(error.requestedWidth, width, error.family, error.reason)
+}
+
+function renderWithinWidth(
+  preparedInput: PreparedRenderInput,
+  options: AsciiRenderOptions,
+  reportConfig: boolean,
 ): { rendered: RenderedAscii; model: TerminalInputModel } {
   const text = preparedInput.source
   const outputPolicy: ResolvedTerminalOutputPolicy = resolveTerminalOutputPolicy({
@@ -207,7 +258,7 @@ export function executeTerminalRender(
   // strict without misclassifying terminal-only fields as unknown options.
   const sharedOptions = sharedRenderOptionsOf(options)
   const request = resolveRenderRequestForExecution(text, sharedOptions, outputKind, outputPolicy, preparedInput.resolutionOptions)
-  emitResolvedConfigDiagnostics(request)
+  if (reportConfig) emitResolvedConfigDiagnostics(request)
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const family = executionPlan.family
   // Family parsers retain authored identities and endpoints. Terminal text
