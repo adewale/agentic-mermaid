@@ -23,7 +23,7 @@ import { maxLineWidth, lineCount } from './multiline-utils.ts'
 import { getNodeDimensions } from './shapes/index.ts'
 import { placeCompoundItems } from './compound-placement.ts'
 import { placeSeats, seatRoom, seatTracks, spillSeats } from './seats.ts'
-import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf, leftLoopReach } from './graph-capacity.ts'
+import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf, selfLoopReach } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 // ============================================================================
@@ -590,8 +590,9 @@ export function offsetDrawingForSubgraphs(graph: AsciiGraph): void {
   for (const edge of graph.edges) if (edge.cellAllocation) for (const start of [true, false]) {
     const group = start ? edge.attachFromSubgraph ?? edge.fromSubgraph : edge.attachToSubgraph ?? edge.toSubgraph
     const node = start ? edge.from : edge.to, direction = start ? edge.startDir : edge.endDir
-    // A self-loop on a left face has its label beside it.
-    const reach = direction.x === 0 && graphEndpointOf(edge, true) === graphEndpointOf(edge, false) ? Math.max(...Object.values(leftLoopReach(edge))) + 1 : 0
+    // A self-loop on a left face has its label beside it; a nested one's
+    // labels lie within its far run.
+    const reach = direction.x === 0 && graphEndpointOf(edge, true) === graphEndpointOf(edge, false) ? selfLoopReach(edge) + (edge.cellAllocation.loop ? 0 : 1) : 0
     if (direction.x === 0) minX = Math.min(minX, (group?.minX ?? node.drawingCoord!.x) - Math.max(graphEdgeEscape(edge, start), reach))
     if (direction.y === 0) minY = Math.min(minY, (group?.minY ?? node.drawingCoord!.y) - graphEdgeEscape(edge, start))
   }

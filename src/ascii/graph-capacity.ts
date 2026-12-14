@@ -20,6 +20,10 @@ export function leftLoopReach(edge: AsciiEdge): { run: number; label: number } {
   const run = Math.max(escape, width - half + 1)
   return { run, label: run + half }
 }
+/** How far out of its face a self-loop and its label reach. */
+export function selfLoopReach(edge: AsciiEdge): number {
+  return edge.cellAllocation?.loop?.reach ?? Math.max(...Object.values(leftLoopReach(edge)))
+}
 export type GraphEndpoint = AsciiNode | AsciiSubgraph
 type Endpoint = GraphEndpoint
 const isGroup = (endpoint: Endpoint): endpoint is AsciiSubgraph => 'children' in endpoint
@@ -209,6 +213,31 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     levelSets.get(own)!.inset = Math.max(levelSets.get(own)!.inset, levelSets.get(joined)!.inset)
   }
   const faceInset = (endpoint: Endpoint, face: Direction): number => isGroup(endpoint) ? 0 : levelSets.get(levelSet(endpoint, face))!.inset
+  // A node's self-loops on one free face nest, as Pele draws them: each
+  // leaves the face above the loops inside it and returns below them, its
+  // far run two cells past theirs, the narrowest label innermost. A
+  // one-line label sits on its loop's outward run; a longer one, on a left
+  // face, beside the far run inside the loop, the next loop leaving below
+  // it. A right face's longer labels sit past the far run (leftLoopReach's
+  // mirror), where an outer loop would cross them, so those loops stack.
+  const loopsAt = new Map<string, AsciiEdge[]>(), nested = new Map<AsciiEdge, readonly AsciiEdge[]>()
+  const loopShapes = new Map<AsciiEdge, { reach: number; lead: boolean; rows: number }>()
+  for (const { edge, start, endpoint, face } of requests) {
+    if (!start || isGroup(endpoint) || graphEndpointOf(edge, false) !== endpoint || holds(endpoint, face)) continue
+    const key = `${nodeIndex.get(endpoint)}:${face.x}`
+    loopsAt.set(key, [...loopsAt.get(key) ?? [], edge])
+  }
+  for (const loops of loopsAt.values()) {
+    if (loops.length < 2 || loops[0]!.startDir === Right && loops.some(edge => lineCount(edge.text) > 1)) continue
+    const inner = loops.map((edge, index) => ({ edge, index })).sort((a, b) => maxLineWidth(a.edge.text) - maxLineWidth(b.edge.text) || a.index - b.index).map(({ edge }) => edge)
+    let reach = 0
+    for (const edge of inner) {
+      const width = maxLineWidth(edge.text), lead = lineCount(edge.text) <= 1
+      reach = Math.max(!edge.text ? GRAPH_EDGE_APPROACH : lead ? width + 3 : width + 2, reach && reach + 2)
+      loopShapes.set(edge, { reach, lead, rows: lead ? 0 : lineCount(edge.text) })
+      nested.set(edge, inner)
+    }
+  }
   const byFace = new Map<Endpoint, Map<Direction, typeof requests>>()
   for (const request of requests) {
     const perFace = byFace.get(request.endpoint) ?? new Map<Direction, typeof requests>()
@@ -218,6 +247,17 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
     // Stable: routes leaving to the same side keep declaration order.
     const ordered = list.map((request, index) => ({ request, index })).sort((p, q) => p.request.side - q.request.side || p.index - q.index)
     for (const { request: { edge, start, endpoint, face, demand } } of ordered) {
+      const inner = nested.get(edge)
+      if (inner) {
+        if (edge.cellAllocation) continue
+        const perFace = faces.get(endpoint) ?? new Map<Direction, { extent: number; count: number }>()
+        const before = perFace.get(face) ?? { extent: 1 + faceInset(endpoint, face), count: 0 }
+        let row = before.extent
+        for (const loop of [...inner].reverse()) { loop.cellAllocation = { startOffset: row, endOffset: 0 }; row += 1 + loopShapes.get(loop)!.rows }
+        for (const loop of inner) loop.cellAllocation!.endOffset = row++
+        perFace.set(face, { extent: row + 1, count: before.count + 2 * inner.length }); faces.set(endpoint, perFace)
+        continue
+      }
       const offset = slot(endpoint, face, demand)
       edge.cellAllocation ??= { startOffset: 0, endOffset: 0 }
       if (start) edge.cellAllocation.startOffset = offset
@@ -232,9 +272,14 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       if (start) edge.cellAllocation.startEscape = approach
       else edge.cellAllocation.endEscape = approach
     }
+    const shape = loopShapes.get(edge)
+    if (shape) {
+      edge.cellAllocation.loop = { reach: shape.reach, lead: shape.lead }
+      edge.cellAllocation.bendEscape = edge.cellAllocation.startEscape
+      edge.cellAllocation.startEscape = edge.cellAllocation.endEscape = shape.reach
     // A self-loop on a left face leads straight out to its far run, so the
     // run passes straight through its label.
-    if (edge.startDir === Left && graphEndpointOf(edge, true) === graphEndpointOf(edge, false)) {
+    } else if (edge.startDir === Left && graphEndpointOf(edge, true) === graphEndpointOf(edge, false)) {
       edge.cellAllocation.bendEscape = edge.cellAllocation.startEscape
       edge.cellAllocation.startEscape = edge.cellAllocation.endEscape = leftLoopReach(edge).run
     }
@@ -281,9 +326,10 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       // trailing escape track. Growing max + 1 can enlarge the next body
       // while leaving the immediate outward corridor unchanged.
       const index = horizontal ? face === Left ? logical.x - 1 : logical.right : face === Up ? logical.y - 1 : logical.bottom
-      // A self-loop on a left face reaches out with its label too.
-      const loops = face === Left ? graph.edges.filter(edge => edge.cellAllocation && edge.startDir === Left && graphEndpointOf(edge, true) === endpoint && graphEndpointOf(edge, false) === endpoint) : []
-      const reach = Math.max(0, ...loops.map(edge => Math.max(...Object.values(leftLoopReach(edge))) + 2))
+      // A self-loop on a left face, or nested on a right one, reaches out
+      // with its label too.
+      const loops = face === Left || face === Right ? graph.edges.filter(edge => edge.cellAllocation && edge.startDir === face && (face === Left || edge.cellAllocation.loop) && graphEndpointOf(edge, true) === endpoint && graphEndpointOf(edge, false) === endpoint) : []
+      const reach = Math.max(0, ...loops.map(edge => selfLoopReach(edge) + 2))
       if (index >= 0) sizes.set(index, Math.max(sizes.get(index) ?? 0, GRAPH_EDGE_APPROACH + 1 + demand.count * 2, reach))
     }
   }

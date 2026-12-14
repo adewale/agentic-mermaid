@@ -194,8 +194,11 @@ export interface AsciiEdge {
    * `bendEscape` is the face's approach where the escape runs past it (a
    * self-loop on a left face leads out to its label): the bend lanes the
    * route needs beyond its lead are the approach's, not the longer run's.
+   * `loop` marks one of a node's self-loops nested on one face: its far run
+   * lies `reach` cells out, and a `lead` label sits on the loop's outward
+   * run (otherwise beside its far run, inside the loop).
    */
-  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number; bendEscape?: number }
+  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number; bendEscape?: number; loop?: { reach: number; lead: boolean } }
   /** Final cell route and label origin, consumed unchanged by drawing. */
   cellRoute?: { points: DrawingCoord[]; label?: DrawingCoord }
 }

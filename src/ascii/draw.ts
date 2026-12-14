@@ -1674,16 +1674,23 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     const [start, end] = ends.get(edge)!, text = measuredText(edge.text), foreign = foreignGroups.get(edge)!
     // A self-loop's label sits beside the face it leaves: the right, or the
     // left opposite its node's notes, where it is centred on the loop's far
-    // run, or inside the loop beside it (leftLoopReach).
+    // run, or inside the loop beside it (leftLoopReach). A nested loop's
+    // label sits on its outward run, or inside it beside its far run.
     const loop = graphEndpointOf(edge, true) === graphEndpointOf(edge, false), y = Math.floor((start.y + end.y - text.height + 1) / 2)
-    const preferred = loop
+    const nested = edge.cellAllocation?.loop
+    const preferred = nested
+      ? nested.lead ? { x: edge.startDir === Left ? start.x - 1 - text.width : start.x + 2, y: start.y } : { x: start.x - nested.reach + 1, y: start.y + 1 }
+      : loop
       ? { x: edge.startDir === Left ? start.x - leftLoopReach(edge).label : start.x + 4, y }
       : { x: Math.floor((start.x + end.x - text.width + 1) / 2), y: Math.floor((start.y + end.y - text.height + 1) / 2) }
     const clear = (point: DrawingCoord, keepOut: boolean): boolean => {
       const margin = text.height > 1 ? 1 : 0
       if (point.x < margin || point.y < 0) return false
       for (let y = point.y; y < point.y + text.height; y++) for (let x = point.x - margin; x < point.x + text.width; x++) {
-        if (retained.cell(x, y) || protectedCells.has(`${x},${y}`) || markerCells.has(cellKey(x, y))) return false
+        if (retained.cell(x, y) || protectedCells.has(`${x},${y}`)) return false
+        // A label on its own loop's outward run lies in its own approach.
+        const approach = markerCells.get(cellKey(x, y))
+        if (approach && !(nested?.lead && approach.size === 1 && approach.has(edge))) return false
         if (keepOut && withinGroup(foreign, x, y)) return false
         for (const box of rectangles.values()) if (inside(box, x, y)) return false
       }
@@ -1804,7 +1811,10 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     }
     // A multiline label has a real adjacent vertical run spanning every row,
     // including authored blank rows. Short rows need not reach a centre wire.
-    const labelStart = rectangle ? rectangle.height > 1 ? { x: rectangle.x - 1, y: rectangle.y } : { x: rectangle.x + Math.floor(rectangle.width / 2), y: rectangle.y } : undefined
+    // A nested self-loop's label on its outward run lies on the lead itself.
+    const onLead = !!rectangle && !!edge.cellAllocation?.loop?.lead && rectangle.height === 1 && rectangle.y === start.y
+      && Math.min(start.x, exit.x) < rectangle.x && rectangle.x + rectangle.width - 1 < Math.max(start.x, exit.x)
+    const labelStart = rectangle && !onLead ? rectangle.height > 1 ? { x: rectangle.x - 1, y: rectangle.y } : { x: rectangle.x + Math.floor(rectangle.width / 2), y: rectangle.y } : undefined
     const labelEnd = rectangle && labelStart ? { x: labelStart.x, y: labelStart.y + rectangle.height - 1 } : undefined
     const canStep = (fromX: number, fromY: number, toX: number, toY: number): boolean => {
       const mask = fromX === toX ? 5 : 10

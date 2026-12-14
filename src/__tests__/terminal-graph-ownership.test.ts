@@ -145,6 +145,40 @@ test.each([
   }
 })
 
+// Several self-loops on one face nest, as Pele draws them (mermaid#8706's
+// two on a right face, nullean/mermaider#49's four opposite a note): each
+// leaves above and returns below the loops inside it, reaches past them,
+// and no two share a cell.
+test.each([
+  ['stateDiagram-v2\n[*] --> Ready\nReady --> Ready: send (subscribe)\nReady --> Ready: receive + notify observers\nReady --> [*]', 'R'],
+  ['stateDiagram-v2\n[*] --> Ready\nReady --> Ready: ClusterEndpoints\\n(update endpointRules)\nReady --> Ready: AclData\\n(update customUserRules)\nReady --> Ready: InspectedData\\n(IP change)\nReady --> Done\nnote right of Ready : publishes the rules', 'L'],
+  ['flowchart TD\nA --> B\nB -->|again| B\nB -->|and again, longer| B\nB --> B', 'R'],
+] as const)('self-loops on one face nest without crossing: %s', (source, side) => {
+  for (const useAscii of [false, true]) {
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const document = terminalDocumentOf(rendered)!
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
+    const loops = document.regions().filter(region => region.kind === 'edge' && region.from === region.to)
+      .map(region => {
+        const port = (end: 'start' | 'end') => region.ports!.find(candidate => candidate.end === end)!
+        const cells = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'edge' && owner.id === region.id))
+        const reach = Math.max(...cells.map(([x]) => Math.abs(x - port('start').x)))
+        return { id: region.id, start: port('start'), end: port('end'), reach, cells: cells.map(([x, y]) => `${x},${y}`) }
+      })
+      .sort((a, b) => a.start.y - b.start.y)
+    expect(loops.length).toBeGreaterThan(1)
+    for (const loop of loops) expect([loop.start.side, loop.end.side]).toEqual([side, side])
+    for (let index = 1; index < loops.length; index++) {
+      const outer = loops[index - 1]!, inner = loops[index]!
+      expect(inner.end.y, `${inner.id} returns above ${outer.id}`).toBeLessThan(outer.end.y)
+      expect(inner.start.y, `${inner.id} leaves below ${outer.id}`).toBeLessThan(inner.end.y)
+      expect(inner.reach, `${inner.id} lies inside ${outer.id}`).toBeLessThan(outer.reach)
+    }
+    const cells = loops.flatMap(loop => loop.cells)
+    expect(new Set(cells).size).toBe(cells.length)
+  }
+})
+
 test.each([
   'graph TD\nA -->|push = build| B\nA --> C',
   'graph LR\nA -->|push = build| C\nB --> C',

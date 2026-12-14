@@ -316,8 +316,15 @@ round-trip proof per op):
   right face, or its left where notes hold only the right: the side
   opposite the notes, as the SVG draws it. On the left the loop leads
   straight out to its far run, which passes straight through a one-line
-  label or beside a longer one (nullean/mermaider#49's four labelled loops
-  sit left of Ready, its note right). With notes on both faces the loop
+  label or beside a longer one. Several loops on one free face nest, as
+  Pele draws them: each leaves the face above the loops inside it and
+  returns below them, its far run two cells past theirs, the narrowest
+  label innermost. A one-line label sits on its loop's outward run; a
+  longer one, on a left face, beside the far run inside the loop, the next
+  loop leaving below it (nullean/mermaider#49's four labelled loops nest
+  left of Ready, its note right; mermaid#8706's two nest on Ready's right).
+  A right face's longer labels would sit where an outer loop crosses them,
+  so those loops stack instead. With notes on both faces the loop
   keeps the right: its label is reserved beside the face, as wide as its
   widest line, the note just past it, and the face keeps a lane for each
   note besides the loop's ports.
