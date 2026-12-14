@@ -315,7 +315,10 @@ read **Breaking changes** before upgrading.
   ellipse met aslant, a curved route's clipped arrowhead, an actor's limbs, a
   translucent leader and a timeline rail broken around a header. 18 of the
   20 real diagrams it left `unverified` (C4, Use Case, Flowchart, Timeline,
-  Wardley) now pass; a marker or label really covered stays reported.
+  Wardley) now pass; a marker or label really covered stays reported. A
+  circle or cross end may lose to the outline it touches no more of its ink
+  than the width of the line it draws, so a thick border that hides part of
+  the symbol (an 8px border turning `--x` into `>`) leaves it `unverified`.
 - `describe` lists a source-level flowchart's labels (one with Markdown
   strings, images or click handlers) as the drawing shows them, read by the
   renderer's own parser. It garbled Markdown strings, `<br/>` and quoted

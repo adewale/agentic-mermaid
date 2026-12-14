@@ -287,6 +287,13 @@ export interface ConnectorMarkerPaintRegion {
    * paths. */
   hull?: readonly ScenePoint[]
   padding?: number
+  /** For a symbol end (a circle, a cross, any marker drawn other than as a
+   * polygon), whose meaning needs its whole shape: the world width of its own
+   * stroke, the most of its ink, measured in from its outermost point, that an
+   * outline it touches may hide (the line it draws, never the shape that line
+   * makes). Zero when unknown or unstroked. Undefined for an arrowhead, which
+   * reads with its tip hidden. */
+  symbolBand?: number
   /** Where a point of the marker's own coordinates is drawn in the world,
    * when the hull is known. */
   place?: (point: ScenePoint) => ScenePoint
@@ -307,21 +314,20 @@ function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: numb
     case 'rect': return { points: [{ x: geometry.x, y: geometry.y }, { x: geometry.x + geometry.width, y: geometry.y }, { x: geometry.x + geometry.width, y: geometry.y + geometry.height }, { x: geometry.x, y: geometry.y + geometry.height }], reach: 0, joins: true }
     case 'polygon': case 'polyline': return { points: [...geometry.points], reach: 0, joins: geometry.kind === 'polygon' || geometry.points.length > 2 }
     case 'path': {
+      // One reading of the whole path, so a relative move starts from the
+      // current point. A segment that starts where the one before it ended
+      // continues its run and may join it.
       const points: ScenePoint[] = []
-      let joins = /[Zz]/.test(geometry.d)
-      for (const subpath of geometry.d.split(/(?=[Mm])/)) {
-        let segments = 0
-        const read = visitTypedPathSegments(subpath, part => {
-          const exact = part.cubic ?? part.line
-          if (!exact) return false
-          points.push(...exact)
-          segments++
-          return true
-        })
-        if (!read) return undefined
-        if (segments > 1) joins = true
-      }
-      return points.length ? { points, reach: 0, joins } : undefined
+      let joins = /[Zz]/.test(geometry.d), end: ScenePoint | undefined
+      const read = visitTypedPathSegments(geometry.d, part => {
+        const exact = part.cubic ?? part.line
+        if (!exact) return false
+        if (end && exact[0].x === end.x && exact[0].y === end.y) joins = true
+        points.push(...exact)
+        end = exact[exact.length - 1]
+        return true
+      })
+      return read && points.length ? { points, reach: 0, joins } : undefined
     }
     case 'compound': {
       const points: ScenePoint[] = []
@@ -361,9 +367,9 @@ export function connectorMarkerPaintRegions(node: {
     const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
     let hull: ScenePoint[] | undefined, padding: number | undefined, place: ((point: ScenePoint) => ScenePoint) | undefined
     const polygon = marker.geometry?.kind === 'polygon'
-    // A marker scaled below one shrinks toward its reference, which the hull
-    // of its own points need not hold; only a polygon keeps its old mapping.
-    const ink = includeHull && angle !== undefined && marker.geometry && (polygon || (marker.scale ?? 1) >= 1)
+    // A marker scale other than one is not drawn about its reference as the
+    // hull would place it; only a polygon keeps its old mapping.
+    const ink = includeHull && angle !== undefined && marker.geometry && (polygon || (marker.scale ?? 1) === 1)
       ? polygon ? { points: (marker.geometry as Extract<Geometry, { kind: 'polygon' }>).points, reach: 0, joins: true } : markerLocalInk(marker.geometry) : undefined
     if (ink && ink.points.length <= 64) {
       const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
@@ -380,7 +386,16 @@ export function connectorMarkerPaintRegions(node: {
       padding = extent === undefined ? undefined : (ink.reach + extent) * scale * norm
       if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = place = undefined
     }
-    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, place } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
+    let symbolBand: number | undefined
+    if (marker.shape === 'circle' || marker.shape === 'cross' || marker.geometry && !polygon) {
+      const [a, b, c, d] = matrix
+      const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
+      const least = Math.abs(Math.hypot(a + d, b - c) - Math.hypot(a - d, b + c)) / 2
+      const half = paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false)
+      const band = 2 * (half ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth) * least
+      symbolBand = Number.isFinite(band) && band > 0 ? band : 0
+    }
+    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, place } : {}), ...(symbolBand !== undefined ? { symbolBand } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
   }
   endpoints.starts.forEach((anchor, index) => include('start', node.markers.start, anchor, node.route.contours[index]?.startTangent))
   endpoints.ends.forEach((anchor, index) => include('end', node.markers.end, anchor, node.route.contours[index]?.endTangent))

@@ -832,7 +832,7 @@ function ellipseNearestNormal(x: number, y: number, a: number, b: number): Scene
 /** Conservative marker envelopes can overlap empty corners of endpoint shapes.
  * A separating side or radius proves absence; other intersections stay unknown.
  */
-function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolean, hull?: readonly ScenePoint[], padding = 0, work: () => boolean = () => true, witnesses?: readonly ScenePoint[], anchor?: ScenePoint, strict = false): boolean {
+function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolean, hull?: readonly ScenePoint[], padding = 0, work: () => boolean = () => true, witnesses?: readonly ScenePoint[], anchor?: ScenePoint, strict = false, symbolBand?: number): boolean {
   const shape = paintPrimitiveSource(surface.primitive)
   if (shape?.kind !== 'shape') return false
   const inverse = inverseMatrix(scenePrimitiveMatrix(surface.primitive)!)
@@ -845,6 +845,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   const skippable = skippableSegment(1 / inverseNorm)
   const margin = padding * inverseNorm
   const localAnchor = anchor ? transformPoint(anchor, inverse) : undefined
+  // A symbol end (a circle, a cross) is another symbol once part of its shape
+  // is hidden. An outline it touches may hide no more of it, measured in from
+  // its outermost ink, than the width of the line it draws (`symbolBand`):
+  // the outline's outer half over it and any depth it enters together, so the
+  // allowance shrinks, never grows, as the outline thickens.
+  const symbol = symbolBand !== undefined
+  const symbolDepth = (width: number): number => symbol ? symbolBand * inverseNorm - width / 2 : width / 2
+  const symbolCovers = (width: number): boolean => !symbol || symbolDepth(width) >= -1e-9
   // An attached arrow's stroke can meet its endpoint outline. Exclude only
   // that declared border band; a marker entering the filled body stays checked.
   let contactAllowed = false
@@ -950,11 +958,11 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     if (strokeExtent === undefined) return false
     let strokeInk = false
     if (witness) sampleMargin = strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1)
-    else if (strokeExtent > 0 && sceneGroupOpacity(paint.opacity) !== 0 && sceneGroupOpacity(paint.strokeOpacity) !== 0 && !(attached && contactAllowed && (borderWidth > 0 || contactWidth > 0)) && overlaps(painted, bounds)) {
+    else if (strokeExtent > 0 && sceneGroupOpacity(paint.opacity) !== 0 && sceneGroupOpacity(paint.strokeOpacity) !== 0 && !(attached && contactAllowed && (borderWidth > 0 || contactWidth > 0) && symbolCovers(Math.max(borderWidth, contactWidth))) && overlaps(painted, bounds)) {
       strokeInk = true
       sampleMargin = margin + strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1)
     }
-    const inset = !witness && attached && contactAllowed ? Math.max(0, borderWidth / 2) : 0
+    const inset = !witness && attached && contactAllowed && symbolCovers(Math.max(borderWidth, contactWidth)) ? Math.max(0, symbol ? symbolDepth(Math.max(borderWidth, contactWidth)) : borderWidth / 2) : 0
     if (g.kind === 'rect') {
       // SVG rounds by an ellipse swept over the remaining central rectangle.
       // Its support function separates the entire marker hull, rather than
@@ -1249,7 +1257,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // filled open subpath whose ring, closed implicitly, turns one way
       // throughout (an actor's legs) is the outline of the convex fill it
       // closes: its stroked sides are border bands like a closed outline's.
-      const openStroke = !witness && attached && contactAllowed && strokeExtent > 0
+      const openStroke = !witness && attached && contactAllowed && strokeExtent > 0 && !symbol
         ? strokeExtent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1) : 0
       const outlinesFill = (ring: PathRing): boolean => {
         const n = ring.points.length
@@ -1284,7 +1292,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // display's pointed end) has those lines' bands as its border. A
     // butt-capped line covers no further than its end unless the next side's
     // band turns a convex corner there.
-    if (!inset && !witness && attached && contactAllowed && g.kind === 'polygon' && geometry.kind === 'compound') {
+    if (!inset && !witness && attached && contactAllowed && !symbol && g.kind === 'polygon' && geometry.kind === 'compound') {
       const index = geometry.children.indexOf(g), n = points.length
       const bands = points.map(() => 0), capped = points.map(() => false)
       geometry.children.forEach((line, k) => {
@@ -1319,8 +1327,9 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   // half a continuous opaque line's width; none into a dashed one, whose gaps
   // show what lies behind it. Undefined for a line that is no outline.
   const lineContactDepth = (index: number): number | undefined => {
-    const solid = surface.partOwnBorderWidths?.[index] ?? 0
-    return solid > 0 ? solid / 2 : (surface.partOwnContactWidths?.[index] ?? 0) > 0 ? 0 : undefined
+    const solid = surface.partOwnBorderWidths?.[index] ?? 0, contact = surface.partOwnContactWidths?.[index] ?? 0
+    if (symbol) return (solid > 0 || contact > 0) && symbolCovers(Math.max(solid, contact)) ? Math.max(0, symbolDepth(Math.max(solid, contact))) : undefined
+    return solid > 0 ? solid / 2 : contact > 0 ? 0 : undefined
   }
   if (contactAllowed && localAnchor && geometry.kind === 'compound'
     && inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])) {
@@ -2427,7 +2436,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     }
     visitText(textInk)
   }
-  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
+  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
@@ -2457,7 +2466,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       const mayFill = markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
       const paintIdentity = semantic && (primitive.groupOpacity ?? 1) === 1 && primitive.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? markerPaintIdentity(descriptor, resolveMarkerColor, work) : undefined
       const strokeProof = semantic && exactWorld ? prepareMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
-      lastMarkers.set(key, { primitive, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, witnesses, actualInk, strokeProof, paintIdentity, semantic, mayFill })
+      lastMarkers.set(key, { primitive, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, symbolBand: region.symbolBand ?? marker.symbolBand, witnesses, actualInk, strokeProof, paintIdentity, semantic, mayFill })
     }
   }
   const markerCheck = (branch: Tree | undefined, target: MarkerTarget): void => {
@@ -2476,12 +2485,12 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       }
       const connector = paintPrimitiveSource(target.primitive)
       const attached = connector?.kind === 'connector' && endpointRelation(connector, surface.primitive.owner) === 'attached'
-      if (outsideFilledBody(surface, target.bounds, attached, target.hull, target.padding, work, target.witnesses, target.anchor)) continue
-      if (target.clipped && outsideFilledBody(surface, target.clipped, attached, undefined, 0, work, target.witnesses, target.anchor, true)) continue
+      if (outsideFilledBody(surface, target.bounds, attached, target.hull, target.padding, work, target.witnesses, target.anchor, false, target.symbolBand)) continue
+      if (target.clipped && outsideFilledBody(surface, target.clipped, attached, undefined, 0, work, target.witnesses, target.anchor, true, target.symbolBand)) continue
       // The clipped marker's exact paint pieces, each a convex polygon with
       // no further padding: a miter spike its viewport cuts off is no ink.
       const pieces = target.pieces?.()
-      if (pieces?.length && pieces.every(piece => piece.kind === 'polygon' && outsideFilledBody(surface, pointBounds(piece.points), attached, piece.points, 0, work, target.witnesses, target.anchor, true))) continue
+      if (pieces?.length && pieces.every(piece => piece.kind === 'polygon' && outsideFilledBody(surface, pointBounds(piece.points), attached, piece.points, 0, work, target.witnesses, target.anchor, true, target.symbolBand))) continue
       potentialOcclusion(target.primitive.id, surface.primitive.id, 'Later filled artwork overlaps an endpoint marker; its exact ink intersection is unverified')
     }
   }

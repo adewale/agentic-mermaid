@@ -456,6 +456,40 @@ test.each([
   else expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
 })
 
+// A circle or cross end is another symbol once an outline hides part of its
+// shape: the outline may hide no more of it, in from its outermost ink, than
+// the width of the line it draws (1px here). A cross's arm ends rest on the
+// node's outline, so a border hides half its width of them: passed up to 2px.
+// Flowchart's circle reaches 0.25px past its endpoint, so a border hides
+// 0.25 plus half its width: passed at 1px only. Thicker borders hide the
+// symbol (the 8px border's cross reads as `>`) and leave it unverified.
+test.each([1, 2, 4, 6, 8, 10].flatMap(width => ([
+  ['cross end', `flowchart LR\n  A --x B((Circle))\n  style B stroke-width:${width}px`, width <= 2],
+  ['cross at both ends', `flowchart TD\n  A x--x B\n  style A stroke-width:${width}px\n  style B stroke-width:${width}px`, width <= 2],
+  ['cross end on a dashed border', `flowchart LR\n  A --x B\n  style B stroke-width:${width}px,stroke-dasharray:2 1`, width <= 2],
+  ['circle end', `flowchart LR\n  A --o B\n  style B stroke-width:${width}px`, width <= 1],
+  ['circle start', `flowchart LR\n  A o--o B\n  style A stroke-width:${width}px`, width <= 1],
+] as const satisfies readonly (readonly [string, string, boolean])[]).map(([name, source, visible]) => [name, width, source, visible] as const)))('a %s against a %ipx border is proved only while the border hides less than its line', (_, _width, source, visible) => {
+  const certificate = renderMermaidSVGWithReceipt(source, { embedFontImport: false }).receipt.layoutCertification
+  if (visible) expect(certificate?.status).toBe('passed')
+  else expect(certificate?.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', message: expect.stringContaining('endpoint marker') }))
+})
+
+// A marker's hull is where its ink is drawn: a relative move continues from
+// the current point, and a scaled circle is not placed about its reference.
+// Both ends here enter the later card.
+test.each(['relative-move', 'absolute-move', 'scaled-circle'] as const)('a %s marker is held by the hull of its drawn ink', mode => {
+  const marker: MarkerDescriptor = mode === 'scaled-circle'
+    ? { id: 'scaled', shape: 'circle', size: { width: 8, height: 8 }, ref: { x: 12, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', overflow: 'visible', scale: 2, geometry: { kind: 'circle', cx: 4, cy: 4, r: 3 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } }
+    : { id: 'cross', shape: 'cross', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'path', d: mode === 'relative-move' ? 'M1 1L7 7m0 -6L1 7' : 'M1 1L7 7M7 1L1 7' }, paint: { fill: 'none', stroke: '#111', strokeWidth: '1' } }
+  const card = marks.shape({ id: 'node', role: 'node', paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' }, geometry: mode === 'scaled-circle'
+    ? { kind: 'rect', x: 41.5, y: 30, width: 30, height: 20 }
+    : { kind: 'polygon', points: [{ x: 47.06, y: 29.43 }, { x: 70, y: 29.43 }, { x: 70, y: 42.43 }, { x: 54.06, y: 42.43 }] } })
+  const edge = marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', endpoints: { from: 'outside', to: 'node' },
+    geometry: { kind: 'line', x1: 10, y1: 40, x2: 50, y2: 40 }, paint: { stroke: '#111', strokeWidth: '1' }, markers: { end: marker } })
+  expect(certifyScenePaint(scene([edge, card])).issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
+})
+
 // A later stroked path whose box covers a label is decided by its ink: a
 // timeline rail broken around the label leaves it readable; one through it
 // does not.
