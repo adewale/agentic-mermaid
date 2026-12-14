@@ -28,6 +28,7 @@ import { arrowheadDirection, directionArrow, type ArrowheadDirection } from '../
 import { classRelationMarkers } from './class-body.ts'
 import { describeMermaidFacts } from './facts.ts'
 import { shownGraphLabel } from './graph-labels.ts'
+import { gitGraphCommitLabel } from '../gitgraph/types.ts'
 import { usecaseDisplayText } from '../usecase/graph.ts'
 import { erEntityDisplayText } from '../er/parser.ts'
 import { extractLabelsGeneric, getFamily } from './families.ts'
@@ -61,6 +62,10 @@ export interface DescribeTree {
     value?: number
     /** Renderer-owned endpoint, not an authored participant. */
     external?: true
+    /** The label is describe's own name for something the author did not
+     * name (an unnamed series, a generated commit id or merge message, the
+     * external caller); the drawing need not show it. */
+    generated?: true
     zenuml?: { kind: 'participant'; type: Actor['type'] } | (Pick<ZenUMLNoteContext, 'sourceId' | 'callAncestors' | 'scopes'> & {
       kind: 'note'
       actorIds: readonly string[]
@@ -73,6 +78,9 @@ export interface DescribeTree {
     from: string
     to: string
     label?: string
+    /** The label is the relationship's kind (`inheritance`, `association`,
+     * `after`, `merge`), not text the author wrote or the drawing shows. */
+    generated?: true
     /** How the drawn arrowheads read between `from` and `to`; absent means
      * forward (`from` points at `to`). */
     direction?: Exclude<ArrowheadDirection, 'forward'>
@@ -190,7 +198,10 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
   } else if (d.body.kind === 'usecase') {
     const shown = (label: string | undefined, labelType: string | undefined, fallback: string) => label === undefined ? fallback : usecaseDisplayText(label, labelType)
     tree.nodes.push(...d.body.boundaries.map(node => ({ id: node.id, label: shown(node.label, node.labelType, node.id) })), ...d.body.nodes.map(node => ({ id: node.id, label: shown(node.label, node.labelType, node.id), ...(node.parentId ? { parentId: node.parentId } : {}) })))
-    tree.edges.push(...d.body.relationships.map(edge => ({ from: edge.source, to: edge.target, label: shown(edge.label, edge.labelType, edge.type) })))
+    // An include or extend is drawn as its keyword; another relationship
+    // without a label is named by its kind.
+    tree.edges.push(...d.body.relationships.map(edge => ({ from: edge.source, to: edge.target,
+      ...(edge.type === 'include' || edge.type === 'extend' ? { label: `<<${edge.type}>>` } : edge.label === undefined ? { label: edge.type, generated: true as const } : { label: usecaseDisplayText(edge.label, edge.labelType) }) })))
   } else if (d.body.kind === 'wardley') {
     tree.nodes.push(...d.body.nodes.map(node => ({ id: node.id, label: `${node.label} [visibility ${node.y}%, evolution ${node.x}%]` })))
     tree.edges.push(...d.body.links.map(link => ({ from: link.source, to: link.target, ...(link.label ? { label: link.label } : {}) })))
@@ -245,7 +256,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     })
   } else if (d.body.kind === 'class') {
     for (const c of d.body.classes) tree.nodes.push({ id: c.id, label: c.label || c.id })
-    for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label || r.kind, ...treeDirection(classRelationDirection(r)) })
+    for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label || r.kind, ...(r.label ? {} : { generated: true as const }), ...treeDirection(classRelationDirection(r)) })
   } else if (d.body.kind === 'er') {
     for (const e of d.body.entities) {
       const drawn = e.label ? { label: e.label, labelContent: e.labelContent } : erEntityDisplayText(e.id, undefined)
@@ -277,7 +288,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     for (const e of d.body.edges) tree.edges.push({ from: e.source.id, to: e.target.id, label: e.label || undefined, ...treeDirection(arrowheadDirection(e.hasArrowStart, e.hasArrowEnd)) })
   } else if (d.body.kind === 'xychart') {
     // Series are the nodes of an xychart AX tree; charts have no edges.
-    for (const s of d.body.series) tree.nodes.push({ id: s.id, label: s.name || `${s.kind} series` })
+    for (const s of d.body.series) tree.nodes.push({ id: s.id, label: s.name || `${s.kind} series`, ...(s.name ? {} : { generated: true as const }) })
   } else if (d.body.kind === 'gantt') {
     // Tasks are the nodes; after/until references are the edges, so the
     // generic entry/sink pass below reports dependency entry tasks and sinks.
@@ -296,7 +307,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
           const m = expr?.match(/^(?:after|until)\s+(.+)$/)
           if (!m || !expr!.startsWith(label)) continue
           for (const ref of m[1]!.split(/\s+/).filter(Boolean)) {
-            if (idOf.has(ref)) tree.edges.push({ from: ref, to: t.taskId ?? t.id, label })
+            if (idOf.has(ref)) tree.edges.push({ from: ref, to: t.taskId ?? t.id, label, generated: true })
           }
         }
       }
@@ -315,8 +326,10 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     visit(d.body.root)
   } else if (d.body.kind === 'gitgraph') {
     for (const commit of d.body.commits) {
-      tree.nodes.push({ id: commit.id, label: commit.message || commit.sourceId || commit.id })
-      commit.parents.forEach(parent => tree.edges.push({ from: parent, to: commit.id, label: commit.source === 'commit' ? undefined : commit.source }))
+      // The label the renderer draws; a merge or cherry-pick message and an
+      // id the author did not write are the parser's own.
+      tree.nodes.push({ id: commit.id, label: gitGraphCommitLabel(commit), ...(!commit.customId && (commit.source !== 'commit' || !commit.message) ? { generated: true as const } : {}) })
+      commit.parents.forEach(parent => tree.edges.push({ from: parent, to: commit.id, ...(commit.source === 'commit' ? {} : { label: commit.source, generated: true as const }) }))
     }
   } else if (d.body.kind === 'radar') {
     // Axes and curves are the nodes of a radar AX tree; charts have no edges.
@@ -367,7 +380,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
       },
     })
     if (model.title !== undefined) tree.title = model.title
-    tree.nodes.push(...model.actors.map(actor => ({ id: actor.id, label: actor.external ? 'External caller' : actor.label, ...(actor.external ? { external: true as const } : { zenuml: { kind: 'participant' as const, type: actor.type } }) })), ...notes)
+    tree.nodes.push(...model.actors.map(actor => ({ id: actor.id, label: actor.external ? 'External caller' : actor.label, ...(actor.external ? { external: true as const, generated: true as const } : { zenuml: { kind: 'participant' as const, type: actor.type } }) })), ...notes)
   } else if (d.body.kind === 'eventmodeling') {
     const lanes = eventLanes(d.body)
     tree.nodes.push(...lanes.map(lane => ({ id: lane.id, label: lane.label })))

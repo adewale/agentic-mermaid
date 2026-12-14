@@ -298,7 +298,7 @@ describe('#7349 AX tree — describeMermaid({format:json})', () => {
   test('class: classes → nodes, relations → edges', () => {
     const tree = describeMermaidTree(parseMermaidOk('classDiagram\n class A\n class B\n A <|-- B'))
     expect(tree.nodes.map(n => n.id).sort()).toEqual(['A', 'B'])
-    expect(tree.edges).toEqual([{ from: 'A', to: 'B', label: 'inheritance', direction: 'reverse' }])
+    expect(tree.edges).toEqual([{ from: 'A', to: 'B', label: 'inheritance', generated: true, direction: 'reverse' }])
   })
 
   test('architecture and flowchart name each group\'s members in prose and parent every member in the tree', () => {

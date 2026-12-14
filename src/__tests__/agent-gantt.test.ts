@@ -735,8 +735,8 @@ describe('gantt describe', () => {
     expect(tree.kind).toBe('gantt')
     expect(tree.nodes.map((n: { id: string }) => n.id)).toEqual(['core', 'pol', 'rel'])
     expect(tree.edges).toEqual([
-      { from: 'core', to: 'pol', label: 'after' },
-      { from: 'pol', to: 'rel', label: 'after' },
+      { from: 'core', to: 'pol', label: 'after', generated: true },
+      { from: 'pol', to: 'rel', label: 'after', generated: true },
     ])
     expect(tree.entryPoints).toEqual(['core'])
     expect(tree.sinks).toEqual(['rel'])

@@ -148,6 +148,27 @@ describe('describeMermaid', () => {
     expect(labels.filter(label => /<\/?[bi]>|&nbsp;/.test(label))).toEqual([])
   })
 
+  // Text describe names itself (an unnamed series, a merge message, the
+  // external caller, a relationship's kind) is marked generated; a label the
+  // drawing shows is not, and a commit is labelled as the renderer draws it.
+  test.each([
+    ['official/xychart:xyChart.md#3', ['bar series'], []],
+    ['official/gitgraph:gitgraph.md#8', ['merge'], ['customID', '1', '9']],
+    ['official/zenuml:zenuml.md#4', ['External caller'], ['A', 'B']],
+    ['official/class:classDiagram.md#11', ['link-solid', 'link-dashed', 'inheritance'], []],
+    ['official/usecase:usecase.md#0', ['association'], []],
+    ['official/gantt:gantt.md#0', ['after'], []],
+  ] as const)('%s marks the labels describe generates', (id, generated, drawn) => {
+    const parsed = parseMermaid(realSource(id))
+    if (!parsed.ok) throw new Error(`${id} does not parse`)
+    const tree = describeMermaidTree(parsed.value)
+    const items: { label?: string; generated?: true }[] = [...tree.nodes, ...tree.edges]
+    const marked = new Set(items.filter(item => item.generated).map(item => item.label))
+    for (const label of generated) expect(marked).toContain(label)
+    for (const label of drawn) expect(items.filter(item => item.label === label).map(item => item.generated)).toEqual([undefined])
+    expect(items.map(item => item.label)).not.toContain('merged branch nice_feature into main')
+  })
+
   test('an unregistered source returns a non-empty preservation description', () => {
     const out = describeMermaidSource('not a diagram')
     expect(out.length).toBeGreaterThan(0)

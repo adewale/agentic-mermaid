@@ -329,6 +329,13 @@ read **Breaking changes** before upgrading.
   Agentflow, ER, Mindmap, Block and Use Case: formatting tags (`<b>`, `<i>`),
   Markdown emphasis and entities (`&nbsp;`) are read, not repeated. A Use Case
   string that is not a markdown string keeps its asterisks, as drawn.
+- `describe --format json` marks with `generated: true` the labels it names
+  itself: an unnamed XY chart series (`bar series`), a GitGraph commit id or
+  merge message the author did not write, ZenUML's external caller, and a
+  relationship named by its kind (`inheritance`, `association`, `after`,
+  `merge`). A GitGraph commit is labelled as the drawing labels it (a merge
+  with an authored id by that id). A Use Case include or extend is labelled
+  `<<include>>` / `<<extend>>`, as drawn.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its
