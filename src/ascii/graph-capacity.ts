@@ -133,7 +133,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   const slot = (endpoint: Endpoint, face: Direction, demand: number): number => {
     const perFace = faces.get(endpoint) ?? new Map<Direction, { extent: number; count: number }>()
     const horizontal = face === Left || face === Right
-    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + faceBandInset(endpoint, horizontal), count: 0 }
+    const before = perFace.get(face) ?? { extent: 1 + (isGroup(endpoint) && horizontal ? lineCount(endpoint.name) : 0) + faceInset(endpoint, face), count: 0 }
     perFace.set(face, { extent: before.extent + demand + 2, count: before.count + 1 }); faces.set(endpoint, perFace)
     return before.extent + Math.floor(demand / 2)
   }
@@ -184,6 +184,31 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       requests.push({ edge, start, endpoint, face, demand, side: from === to || isGroup(from) || isGroup(to) ? 0 : routeSide(edge, logicalOf(endpoint), logicalOf(start ? to : from), face === Left || face === Right) })
     }
   }
+  // A face keeps its own bands clear. Nodes of one grid row share their box
+  // top (of one grid column, their left side), so faces joined by a straight
+  // route along it form a level set that keeps its widest member's band:
+  // the route then meets both faces on one row instead of stepping round
+  // the band (mermaid#8580's data store and worker).
+  const nodeIndex = new Map(graph.nodes.map((node, index) => [node, index]))
+  const faceKey = (node: AsciiNode, face: Direction) => `${nodeIndex.get(node)}:${face.x},${face.y}`
+  const levelSets = new Map<string, { parent: string; inset: number }>()
+  const levelSet = (node: AsciiNode, face: Direction): string => {
+    let key = faceKey(node, face)
+    if (!levelSets.has(key)) levelSets.set(key, { parent: key, inset: faceBandInset(node, face === Left || face === Right) })
+    while (levelSets.get(key)!.parent !== key) key = levelSets.get(key)!.parent
+    return key
+  }
+  for (const { edge, start, endpoint, face } of requests) {
+    const other = graphEndpointOf(edge, false), horizontal = face === Left || face === Right
+    if (!start || isGroup(endpoint) || isGroup(other) || other === endpoint) continue
+    const track = (point: { x: number; y: number }) => horizontal ? point.y : point.x
+    if (track(endpoint.gridCoord!) !== track(other.gridCoord!) || !edge.path.length || edge.path.some(point => track(point) !== track(edge.path[0]!))) continue
+    const own = levelSet(endpoint, face), joined = levelSet(other, edge.endDir)
+    if (own === joined) continue
+    levelSets.get(joined)!.parent = own
+    levelSets.get(own)!.inset = Math.max(levelSets.get(own)!.inset, levelSets.get(joined)!.inset)
+  }
+  const faceInset = (endpoint: Endpoint, face: Direction): number => isGroup(endpoint) ? 0 : levelSets.get(levelSet(endpoint, face))!.inset
   const byFace = new Map<Endpoint, Map<Direction, typeof requests>>()
   for (const request of requests) {
     const perFace = byFace.get(request.endpoint) ?? new Map<Direction, typeof requests>()

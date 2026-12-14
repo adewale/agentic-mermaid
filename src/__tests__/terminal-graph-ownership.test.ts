@@ -445,6 +445,23 @@ for (const useAscii of [false, true]) {
     }
   })
 
+  // Reciprocal links with different ends on one face take allocated
+  // contacts; a banded box's band inset is its plain neighbour's too, so
+  // both links still run straight (mermaid#8580's data store and worker).
+  test.each((['LR', 'RL'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`reciprocal links between a banded shape and its neighbour in %s with padding %d run straight off the bands (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
+    for (const name of [...bandedShapes, 'cyl']) {
+      const result = renderMermaidASCIIWithReceipt([`flowchart ${direction}`, v11Shape(name, 'Doc'), 'A -->|out| T[T]', 'T -->|back| A'].join('\n'), { useAscii, boxBorderPadding, colorMode: 'none' })
+      expect(result.receipt.layoutCertification?.status, name).toBe('passed')
+      const doc = terminalDocumentOf(result)!
+      const { bandRows } = bandAndLabelRows(doc, 'A')
+      for (const edge of doc.regions().filter(item => item.kind === 'edge')) {
+        const [start, end] = edge.ports!
+        expect(start!.y, `${name} ${edge.id} runs straight`).toBe(end!.y)
+        expect(bandRows, `${name} ${edge.id} port row`).not.toContain(start!.y)
+      }
+    }
+  })
+
   // Side contacts in a vertical graph, default and allocated, keep off the
   // bands whichever end a flip carries them to.
   test.each((['TD', 'BT'] as const).flatMap(direction => [0, 1].map(padding => [direction, padding] as const)))(`side contacts on a banded shape in %s with padding %d never meet a band (${useAscii ? 'ASCII' : 'Unicode'})`, (direction, boxBorderPadding) => {
