@@ -512,13 +512,14 @@ test.each([
 // cross ends, dashed outlines, a timeline rail, a translucent leader, ellipse
 // contact off its axes, curved routes, an actor's limbs, and a cross ending on
 // a diamond's facet (Agentflow #4), which moves back along its route until no
-// arm lies under the diamond, and mermaid#3856's state arrivals, which sit an
-// arrowhead apart instead of running into one another.
+// arm lies under the diamond, a Wardley sourcing tag seated clear of an
+// evolution arrowhead (Wardley #18), and mermaid#3856's state arrivals, which
+// sit an arrowhead apart instead of running into one another.
 const REAL_PAINT_SOURCES = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', id), 'utf8')
 test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
-    'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8',
+    'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
     'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
   ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd', 'xmiksay-mermaid-396-c4.mmd',
     'mermaid-3856.mmd'].map(id => [id, 'passed'] as const),

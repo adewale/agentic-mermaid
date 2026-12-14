@@ -232,8 +232,22 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // axes to none. Leaders join as their captions are placed. Stage
   // boundaries are the map's grid and text is written across them.
   const routes = edges.flatMap(edge => edge.points.slice(1).map((point, i) => ({ a: edge.points[i]!, b: point, owners: [edge.from, edge.to] })))
+  // An arrowhead (7px long and wide, its tip on the route's end) is drawn
+  // past its route's stroke, so its two sides are lines too.
+  const head = (tip: Point, from: Point, owners: readonly string[]) => {
+    const length = Math.hypot(tip.x - from.x, tip.y - from.y)
+    if (!length) return []
+    const ux = (tip.x - from.x) / length, uy = (tip.y - from.y) / length
+    const base = { x: tip.x - 7 * ux, y: tip.y - 7 * uy }
+    return [-1, 1].map(side => ({ a: { x: base.x - side * 3.5 * uy, y: base.y + side * 3.5 * ux }, b: tip, owners }))
+  }
+  const heads = edges.flatMap(edge => [
+    ...(edge.flow === 'forward' || edge.flow === 'bidirectional' ? head(edge.points.at(-1)!, edge.points.at(-2)!, [edge.from, edge.to]) : []),
+    ...(edge.flow === 'backward' || edge.flow === 'bidirectional' ? head(edge.points[0]!, edge.points[1]!, [edge.from, edge.to]) : []),
+  ])
   const lines: { a: Point; b: Point; owners: readonly string[] }[] = [
     ...routes,
+    ...heads,
     ...pipelines.flatMap(pipeline => boxOutline(sizedRect(pipeline.x, pipeline.y, pipeline.width, pipeline.height)).map(([a, b]) => ({ a, b, owners: [] }))),
     { a: { x: plot.x, y: plot.y }, b: { x: plot.x, y: plot.y + plot.height }, owners: [] },
     { a: { x: plot.x, y: plot.y + plot.height }, b: { x: plot.x + plot.width, y: plot.y + plot.height }, owners: [] },
