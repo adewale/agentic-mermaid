@@ -136,8 +136,10 @@ for (const reference of REFERENCES) {
   columns.push({ id: reference.id, label: `${reference.label} ${reference.version} (${head === reference.commit ? reference.commit.slice(0, 7) : `at ${head.slice(0, 9)}, pin ${reference.commit.slice(0, 7)}`})`, terminal: reference.outputs.includes('terminal') })
 }
 
-// An SVG drawn as an image needs a size: set it from the viewBox.
-const sized = (svg: string) => svg.replace(/<svg\b[^>]*>/, tag => {
+// An SVG drawn as an image needs a size: set it from the viewBox. It must
+// also parse as XML: Mermaid writes HTML void elements (`<br>`) inside its
+// labels, which a browser accepts inline but refuses as an image.
+const sized = (svg: string) => svg.replace(/<(br|hr|img|wbr)\b([^>]*?)\/?>/g, '<$1$2/>').replace(/<svg\b[^>]*>/, tag => {
   const box = tag.match(/viewBox="([^"]+)"/)?.[1]?.trim().split(/[\s,]+/).map(Number)
   if (!box || box.length !== 4 || !box.every(Number.isFinite)) return tag
   // Keep the root style (some renderers declare their palette there) and
@@ -179,6 +181,9 @@ function missingLabels(labels: readonly string[], text: string): string[] {
   const shown = new Set(words(text))
   return labels.filter(label => !words(label).every(word => shown.has(word)))
 }
+// A word check passes "InspectedData\n(IP change)" drawn with the backslash:
+// count the authored line breaks a renderer shows as a literal `\n`.
+const literalBreaks = (source: string, text: string) => /\\n/.test(source) ? text.match(/\\n/g)?.length ?? 0 : 0
 
 const CHECKLIST = ['keeps every note, loop, label and region', 'no text merged or garbled', 'authored order kept', 'authored directions kept']
 
@@ -202,9 +207,11 @@ function section(input: Input): string {
   ])
   const faithfulness = outputs.map(({ column, output, text, toText }) => {
     const missing = text === undefined || !labels ? undefined : missingLabels(labels, toText(text))
-    const found = text === undefined ? 'no output' : !labels ? 'not checked (our parse failed)' : missing!.length ? `${labels.length - missing!.length} of ${labels.length}; missing: ${missing!.map(label => `“${label}”`).join(', ')}` : `all ${labels.length}`
+    const literal = text === undefined ? 0 : literalBreaks(input.source, toText(text))
+    const found = (text === undefined ? 'no output' : !labels ? 'not checked (our parse failed)' : missing!.length ? `${labels.length - missing!.length} of ${labels.length}; missing: ${missing!.map(label => `“${label}”`).join(', ')}` : `all ${labels.length}`)
+      + (literal ? `; ${literal} authored line break${literal === 1 ? '' : 's'} shown as a literal \\n` : '')
     console.log(`${input.title}: ${column.label} ${output}: authored labels shown ${found}`)
-    return `<tr><td>${escape(column.label)}</td><td>${output}</td><td class="${missing?.length ? 'lost' : ''}">${escape(found)}</td>${CHECKLIST.map(() => '<td contenteditable="true"></td>').join('')}</tr>`
+    return `<tr><td>${escape(column.label)}</td><td>${output}</td><td class="${missing?.length || literal ? 'lost' : ''}">${escape(found)}</td>${CHECKLIST.map(() => '<td contenteditable="true"></td>').join('')}</tr>`
   }).join('')
   return `<section id="${escape(name)}"><h2>${escape(input.title)}${input.url ? ` — <a href="${escape(input.url)}">${escape(input.url)}</a>` : ''}</h2>
 ${input.real ? '' : '<p class="notreal">NOT A REAL DIAGRAM: this panel decides nothing.</p>'}<pre class="src">${escape(input.source)}</pre>
