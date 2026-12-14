@@ -32,6 +32,17 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   const groupMap = new Map<string, PositionedGroup>()
   const flattenGroups = (gs: PositionedGroup[]): void => { for (const g of gs) { groupMap.set(g.id, g); flattenGroups(g.children) } }
   flattenGroups(groups)
+  // Pre-reserved ranks often meet every request. Certify those gaps in
+  // linear time before allocating a rollback or expanding group adjacency.
+  if (!groupMap.size && graph.edges.every((edge, i) => {
+    if ((edge.length ?? 1) <= 1) return true
+    const a = nodeMap.get(edge.source), b = nodeMap.get(edge.target)
+    if (!a || !b) return false
+    const [from, to] = classes[i] === 'feedback' ? [b, a] : [a, b]
+    const gap = f.sign > 0 ? to[f.main] - (from[f.main] + nodeMainSize(from, graph.direction))
+      : from[f.main] - (to[f.main] + nodeMainSize(to, graph.direction))
+    return minimumLinkRankGap(edge.length!) - gap < 0.5
+  })) return
   // The placement before any move, restored when the move cannot be reconnected.
   const boxes = [...nodes, ...groupMap.values()].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height }))
   const routes = edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
@@ -585,15 +596,6 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   // through the outer lane; self-loops ride along with their moved node.
   // applyRouteContracts certifies the final geometry.
   const reconnected: PositionedEdge[] = [], captioned: PositionedEdge[] = []
-  // Each rebuilt edge's own produced route, stretched with the move, while
-  // the pre-move routes are still in place: the reconnect's fallback below.
-  const stretched = new Map<PositionedEdge, Point[]>()
-  for (const edge of edges) {
-    const cls = edge.edgeIndex !== undefined ? (classes[edge.edgeIndex] ?? 'primary-forward') : 'primary-forward'
-    if (cls === 'self-loop' || groupMap.size > 0 && (cls === 'cross-hierarchy' || cls === 'container')) continue
-    const route = stretchRetainedRoute(edge, false)
-    if (route) stretched.set(edge, route)
-  }
   for (const edge of edges) {
     const cls = edge.edgeIndex !== undefined ? (classes[edge.edgeIndex] ?? 'primary-forward') : 'primary-forward'
     if (cls === 'self-loop') {
@@ -687,10 +689,18 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
   // when it leaves fewer such pairs.
   const indistinct = indistinctOccurrencePairs(edges)
   if (indistinct.length) {
-    const involved = [...new Set(indistinct.flatMap(({ a, b }) => [a, b]))].filter(edge => stretched.has(edge))
+    // Stretch is a fallback for collisions only. Read original points
+    // from the rollback, after the cheap terminal seating has had its turn.
+    const original = new Map(routes.map(entry => [entry.edge, entry.points]))
     const saved = edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
-    for (const edge of involved) {
-      edge.points = stretched.get(edge)!
+    const involved: PositionedEdge[] = []
+    for (const edge of new Set(indistinct.flatMap(({ a, b }) => [a, b]))) {
+      const cls = edge.edgeIndex !== undefined ? classes[edge.edgeIndex] : 'primary-forward'
+      if (cls === 'self-loop' || groupMap.size > 0 && (cls === 'cross-hierarchy' || cls === 'container')) continue
+      const route = stretchRetainedRoute({ ...edge, points: original.get(edge)! }, false)
+      if (!route) continue
+      involved.push(edge)
+      edge.points = route
       if (edge.label) edge.labelPosition = calculatePathMidpoint(edge.points)
     }
     // A kept route can still meet another at one point; those take slots.

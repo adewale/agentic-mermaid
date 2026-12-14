@@ -1,5 +1,7 @@
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
+import { reserveRankCorridors, seatReservedTracks, type ParallelTracks } from './layout/rank-reservations.ts'
+import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import { translateRoute } from './layout/route-values.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { contractBipartiteBlocks, expandJunctionLayout, JUNCTION_SIZE } from './layout/junction-contraction.ts'
@@ -430,7 +432,7 @@ function mermaidToElk(
   graph: MermaidGraph,
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
-): ElkGraphNode {
+): { elkGraph: ElkGraphNode; tracks?: ParallelTracks } {
   const { hook, corridor } = graphTerminalDemands(style, graph)
   // Projected families replace these temporary graph connectors with their
   // own measured glyphs/routes; their placement contracts retain their sizes.
@@ -676,7 +678,9 @@ function mermaidToElk(
   if (useSourceAwareChildOrder && !opts.layoutHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph)
   applyLayoutHints(elkGraph, graph, opts.layoutHints)
   if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts)
-  return elkGraph
+  const tracks = opts.nodeSizes || opts.layoutHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
+    ? undefined : reserveRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward')
+  return { elkGraph, tracks }
 }
 
 /** Independent paths through the same flat groups share one row order. Local
@@ -1377,6 +1381,8 @@ export interface LayoutPassContext extends PassContextBase {
   bundled: Set<PositionedEdge>
   /** Whether the generic trunk builder owned any edges, before symmetry passes. */
   readonly mergeEdges: boolean
+  readonly tracks?: ParallelTracks
+  tracksSeated?: boolean
   readonly style: ResolvedRenderStyle
   readonly layoutPadding: number
   readonly stateNoteMargin: number
@@ -1503,12 +1509,15 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     after: ['applySymmetricFanoutEmissions'], mutates: ['edges'],
     enabled: context => hasParallelPair(context.edges, true),
     mayChangeMetrics: { symErr: 'improve-only', crossings: 'improve-only' },
-    run: c => { applySymmetricParallelEdgeLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style) },
+    run: c => {
+      if (c.tracks && seatReservedTracks(c.tracks, c.nodes, c.edges, c.graph, c.style)) c.tracksSeated = true
+      else applySymmetricParallelEdgeLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style)
+    },
   },
   {
     id: 'applyParallelDuplicateLanes', doc: 'split exact duplicate edges into separated lanes',
     after: ['applySymmetricParallelEdgeLanes'], mutates: ['edges'],
-    enabled: context => hasParallelPair(context.edges),
+    enabled: context => !context.tracksSeated && hasParallelPair(context.edges),
     // Separating genuinely shared duplicate ink preserves authored multiplicity.
     // A local lane proposal may spend at most one crossing per repaired pair.
     mayChangeMetrics: { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true }, parallelOverlaps: 'improve-only' },
@@ -1707,6 +1716,7 @@ function elkToPositioned(
   stateNoteMargin: number = 18,
   linkRankFallback?: LinkRankFallback,
   stateOutlines = false,
+  tracks?: ParallelTracks,
 ): PositionedGraph {
   const nodes: PositionedNode[] = []
   const edges = createLayoutRouteEdges(style)
@@ -1721,7 +1731,7 @@ function elkToPositioned(
   // Extract nodes and groups recursively
   extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style))
 
-  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
+  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback, tracks)
 }
 
 /** Finish the ELK result through the shared text, route and geometry contracts. */
@@ -1734,6 +1744,7 @@ function finishGraphGeometry(
   stateNoteMargin: number,
   elkResult: ElkNode,
   linkRankFallback?: LinkRankFallback,
+  tracks?: ParallelTracks,
 ): PositionedGraph {
   const { nodes, edges, groups } = initial
 
@@ -1765,6 +1776,7 @@ function finishGraphGeometry(
     layoutPadding,
     stateNoteMargin,
     frozen: false,
+    tracks,
     linkRankFallback,
   }
   retainGraphText(ctx, style)
@@ -2016,7 +2028,7 @@ function layoutCandidate(
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  const elkGraph = mermaidToElk(graph, opts, style)
+  const { elkGraph, tracks } = mermaidToElk(graph, opts, style)
   const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
@@ -2056,7 +2068,7 @@ function layoutCandidate(
   let attemptNumber = 0
   for (const overrides of degradations) {
     if (++attemptNumber > 1) observeFallback('elk-degradation', degradationReason, attemptNumber)
-    const attempt = Object.keys(overrides).length === 0 ? elkGraph : mermaidToElk(graph, opts, style)
+    const attempt = Object.keys(overrides).length === 0 ? elkGraph : mermaidToElk(graph, opts, style).elkGraph
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
@@ -2083,7 +2095,7 @@ function layoutCandidate(
   if (!result) throw lastError
   const elkResult = result
   const noteMargin = stateVisual?.noteMargin ?? 18
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
+  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
@@ -2207,5 +2219,5 @@ export function convertToElkFormat(
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  return mermaidToElk(graph, opts, style)
+  return mermaidToElk(graph, opts, style).elkGraph
 }

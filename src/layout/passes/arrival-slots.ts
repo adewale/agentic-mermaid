@@ -48,13 +48,19 @@ function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly 
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const owner = (edge: PositionedEdge) => end === 'end' ? edge.target : edge.source
   const counts = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && edge.points.length >= 2
+  const incident = new Map<string, PositionedEdge[]>()
+  for (const edge of edges) {
+    const id = owner(edge), group = incident.get(id)
+    if (group) group.push(edge)
+    else incident.set(id, [edge])
+  }
   const meetings: PositionedEdge[][] = [], met = new Set<PositionedEdge>()
   for (const edge of placed) {
     if (!counts(edge) || met.has(edge)) continue
     const at = terminalPoint(edge, end)
-    const meeting = edges.filter(other => owner(other) === owner(edge) && counts(other) && near(terminalPoint(other, end), at))
+    const meeting = (incident.get(owner(edge)) ?? []).filter(other => counts(other) && near(terminalPoint(other, end), at))
     for (const other of meeting) met.add(other)
-    meetings.push(meeting)
+    if (meeting.length > 1) meetings.push(meeting)
   }
   for (const meeting of meetings) {
     const node = nodeMap.get(owner(meeting[0]!))
@@ -84,6 +90,9 @@ function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: Posi
     const crossings = countEdgeCrossings(edges, involved)
     if (!best || crossings < best.crossings) best = { plan, crossings }
     restore()
+    // Plans are in preference order. No later plan can beat the first
+    // crossing-free placement, including on the tie break.
+    if (crossings === 0) break
   }
   if (best) seat(best.plan, node, along, end)
 }

@@ -9,6 +9,8 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseMermaid } from '../parser.ts'
+import { measureLabelConflicts } from '../layout/label-conflicts.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { assignTerminals } from '../layout/terminal-assignment.ts'
 import type { PositionedEdge, PositionedGraph } from '../types.ts'
@@ -136,15 +138,28 @@ test('every visible edge occurrence keeps its own readable route and arrowhead',
   }), fcParameters({ numRuns: 60, examples: REDUCED }))
 })
 
-// Reported elsewhere, already held here: three captioned duplicates of unequal
-// width (Latias94/merman#176) keep three routes, arrivals and caption seats;
-// an arrow and a cross entering one node (mermaid-js/mermaid-v13#674, as a
-// flowchart) never share a point.
-test.each(['merman-176-unequal-duplicates.mmd', 'mermaid-v13-674-flowchart-markers.mmd'])('issue fixture %s keeps every occurrence readable', name => {
-  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')))
+test.each(['merman-176-unequal-duplicates.mmd', 'mermaid-ascii-56.mmd'])('a private parallel face seats every caption on a separate straight lane in %s', name => {
+  const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+  for (const direction of ['TD', 'LR', 'BT', 'RL']) {
+    const graph = parseMermaid(source.replace(/flowchart (TD|LR)/, 'flowchart ' + direction))
+    const options = { layoutSafety: 'strict' as const, style: 'accessible-high-contrast' }
+    const positioned = layoutGraphSync(graph, options)
+    const cross = direction === 'TD' || direction === 'BT' ? 'x' : 'y'
+    expect(positioned.edges.map(edge => edge.label)).toEqual(graph.edges.map(edge => edge.label))
+    expect(indistinct(positioned)).toEqual([])
+    expect(new Set(positioned.edges.map(edge => edge.points[0]![cross])).size).toBe(graph.edges.length)
+    for (const edge of positioned.edges) {
+      expect(edge.points).toHaveLength(2)
+      expect(edge.points[0]![cross]).toBe(edge.points[1]![cross])
+      expect(edge.labelPosition![cross]).toBe(edge.points[0]![cross])
+    }
+    expect(measureLabelConflicts(positioned, resolveRenderStyle(options)).total).toBe(0)
+  }
+})
+
+test('mermaid-v13#674 keeps the arrow and cross on distinct arrivals', () => {
+  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-v13-674-flowchart-markers.mmd'), 'utf8')))
   expect(indistinct(positioned)).toEqual([])
-  const seats = positioned.edges.filter(edge => edge.label).map(edge => `${edge.labelPosition!.x.toFixed(1)},${edge.labelPosition!.y.toFixed(1)}`)
-  expect(new Set(seats).size).toBe(seats.length)
 })
 
 // Two edges that share no node may meet only in a proper crossing. A shared
