@@ -758,7 +758,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     }
     if (!pay(8)) return
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
-    const shafts = labelShafts(positioned.edges, style, pay)
+    const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
     const foreignRouteContacts = function* (subject: PositionedEdge, rect: Rectangle): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
       for (const other of positioned.edges) {
@@ -1174,7 +1174,7 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       return !drawn(before, point) && hasDirectLaneBlocker(edge, before[segmentAxis.cross], Math.min(before[segmentAxis.main], point[segmentAxis.main]), Math.max(before[segmentAxis.main], point[segmentAxis.main]), ctx, segmentAxis, false)
     }) || !routeCandidateMarkersClear(edge, route, positioned.edges, style)) return 'rejected'
     if (!paint) {
-      const shafts = labelShafts(positioned.edges, style, pay)
+      const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
       paint = labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, (owner, routePoints = owner.points) => shafts(envelope(owner), routePoints))
     }
     if (!paint) return 'stop'

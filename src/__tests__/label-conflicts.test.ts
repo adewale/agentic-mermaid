@@ -66,6 +66,46 @@ describe('rendered edge label conflicts', () => {
       expect(ink(peer)).not.toEqual(before)
     })
   })
+  it('checks the proposed coordinates and live paint even with a shallow-frozen route', () => {
+    withRouteMarkerCache(() => {
+      const paint = { ...style, lineWidth: 2, edgeBendRadius: 0, edgeStrokeColor: '#000' }
+      const edges = createLayoutRouteEdges(paint), peer = edge()
+      edges.push(peer)
+      const ink = labelShafts(edges, paint)
+      const proposed = [{ x: 0, y: 50 }, { x: 100, y: 50 }]
+      Object.freeze(proposed)
+      expect(ink(peer, proposed)).toEqual([rectangleFromEdges(0, 49, 100, 51)])
+      proposed[1]!.y = 80
+      expect(ink(peer, proposed)).toBeUndefined()
+      proposed[0]!.y = 80
+      paint.lineWidth = 6
+      expect(ink(peer, proposed)).toEqual([rectangleFromEdges(0, 77, 100, 83)])
+      paint.edgeStrokeColor = 'transparent'
+      expect(ink(peer, proposed)).toEqual([])
+      paint.edgeBendRadius = 4
+      expect(ink(peer, proposed)).toBeUndefined()
+    })
+  })
+
+  it('refuses an unpaid caption change and retains the paid shaft on rollback', () => {
+    withRouteMarkerCache(() => {
+      const edges = createLayoutRouteEdges(style), peer = labeled()
+      edges.push(peer)
+      let budget = 48 // 16 plus 16 for each endpoint
+      const ink = labelShafts(edges, style, units => {
+        if (units > budget) return false
+        budget -= units
+        return true
+      }, 'route-finishing')
+      const original = peer.labelPosition
+      expect(ink(peer)).toHaveLength(1)
+      peer.labelPosition = { x: 180, y: 100 }
+      expect(ink(peer)).toBeUndefined()
+      peer.labelPosition = original
+      expect(ink(peer)).toHaveLength(1)
+    })
+  })
+
   it('re-measures a caption after its text block changes at the same point', () => {
     const owner = labeled()
     const paint = labelSeatPaintContext([], [owner], [], style, () => true)!

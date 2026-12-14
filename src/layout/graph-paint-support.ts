@@ -75,17 +75,54 @@ export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle)
   return boxes
 }
 
-/** Owned layout routes retain their ink while the route (a value: a reroute
- * publishes a replacement points array) and every other field of the edge are
- * unchanged. Caller-owned rosters are measured live at every query. */
-export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean) {
-  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, { points: Point[]; revision: RecordRevision; ink?: Rectangle[] }>() : undefined
+// Keep the projection in step with orthogonalShaftInk and shaftPaint.
+// A staged route can differ from edge.points. Even a frozen points array
+// may contain mutable coordinates.
+function shaftRevision(edge: PositionedEdge, points: Point[], style: GraphPaintStyle) {
+  const xy: number[] = []
+  for (const point of points) xy.push(point.x, point.y)
+  return { points, xy, paint: edge.style, curve: edge.curve, animate: edge.animate,
+    stroke: edge.inlineStyle?.stroke, width: edge.inlineStyle?.['stroke-width'],
+    radius: style.edgeBendRadius, color: style.edgeStrokeColor, line: style.lineWidth }
+}
+
+function sameShaft(prior: ReturnType<typeof shaftRevision>, edge: PositionedEdge, style: GraphPaintStyle): boolean {
+  if (prior.paint !== edge.style || prior.curve !== edge.curve || prior.animate !== edge.animate
+    || prior.stroke !== edge.inlineStyle?.stroke || prior.width !== edge.inlineStyle?.['stroke-width']
+    || prior.radius !== style.edgeBendRadius || prior.color !== style.edgeStrokeColor || prior.line !== style.lineWidth
+    || prior.xy.length !== 2 * prior.points.length) return false
+  for (let i = 0; i < prior.points.length; i++) {
+    const point = prior.points[i]!
+    if (!Object.is(prior.xy[2 * i], point.x) || !Object.is(prior.xy[2 * i + 1], point.y)) return false
+  }
+  return true
+}
+
+type Shaft = ReturnType<typeof shaftRevision> & {
+  ink?: Rectangle[]
+  revision?: RecordRevision
+  anchor?: Point
+  certificate?: PositionedEdge['routeCertificate']
+  hasCertificate: boolean
+}
+
+/** Caller-owned inputs are measured live. The two layout finishers replace
+ * only routes, anchors and certificates. Preserve their original budget misses
+ * even for changes that don't affect ink. With an arbitrary payment callback
+ * keep the complete charge validator. */
+export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
+  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, Shaft>() : undefined
   return (edge: PositionedEdge, points = edge.points): Rectangle[] | undefined => {
-    const prior = retained?.get(edge)
-    if (prior?.points === points && sameRevision(prior.revision, edge, 'points')) return prior.ink
-    if (pay && !pay(16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0))) return undefined
+    const cache = retained && ownsLayoutRouteInputs(edges, style) ? retained : undefined
+    const prior = cache?.get(edge)
+    const paid = prior?.points === points && (!pay || (prior.revision ? sameRevision(prior.revision, edge, 'points')
+      : prior.anchor === edge.labelPosition && prior.certificate === edge.routeCertificate && prior.hasCertificate === ('routeCertificate' in edge)))
+    if (paid && sameShaft(prior, edge, style)) return prior.ink
+    if (!paid && pay && !pay(16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0))) return undefined
     const ink = orthogonalShaftInk(points === edge.points ? edge : { ...edge, points }, style)
-    retained?.set(edge, { points, revision: recordRevision(edge, 'points'), ink })
+    cache?.set(edge, { ...shaftRevision(edge, points, style), ink,
+      revision: pay && !writes ? recordRevision(edge, 'points') : undefined,
+      anchor: edge.labelPosition, certificate: edge.routeCertificate, hasCertificate: 'routeCertificate' in edge })
     return ink
   }
 }
