@@ -7,7 +7,7 @@ import type { DiamondFacet, Direction, Point, PortSide, PositionedEdge, Position
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
-import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
+import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
 import { routeCandidateMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
@@ -468,8 +468,7 @@ function routesNear(a: readonly Point[], b: readonly Point[]): boolean {
 export function routePairContact(points: readonly Point[], edge: Pick<PositionedEdge, 'source' | 'target'>, other: Pick<PositionedEdge, 'source' | 'target' | 'points'>): number {
   if (other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
     || !routesNear(points, other.points)) return 0
-  const contacts = measureRouteContacts([{ points, ends: [edge.source, edge.target] }, { points: other.points, ends: [other.source, other.target] }])
-  return contacts.touches + contacts.overlaps
+  return Number(measurePairContact(points, other.points) > 0)
 }
 
 /** Use the same visible proper crossings for proposals and final scoring. */

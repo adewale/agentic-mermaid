@@ -14,7 +14,7 @@ import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
-import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { measurePairContact } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
 import { joinTerminal } from './arrival-slots.ts'
 
@@ -325,8 +325,7 @@ export function bundleEdgePaths(
    * than a touch. */
   const inkContact = (a: PositionedEdge, aPoints: readonly Point[], b: PositionedEdge, bPoints: readonly Point[]): number => {
     if (!misleads(a, b)) return 0
-    const met = measureRouteContacts([{ points: aPoints, ends: [a.source, a.target] }, { points: bPoints, ends: [b.source, b.target] }])
-    return 2 * met.overlaps + met.touches
+    return measurePairContact(aPoints, bPoints)
   }
   const contact = (member: PositionedEdge, points: readonly Point[], other: PositionedEdge, joins?: Map<PositionedEdge, Join>): number => {
     const memberEnds = endsOf(member, points), otherEnds = endsOf(other, other.points)

@@ -6,7 +6,7 @@ import { toFinite } from '../agent/types.ts'
 import { assessLayout, countEdgeCrossings, measureRouteReadability, measureRubricMetrics } from '../layout-rubric.ts'
 import { crossingBudget, crossingProposals } from '../layout/route-crossings.ts'
 import { parseMermaid } from '../parser.ts'
-import { countIndexedPolylineCrossings, countPolylineCrossings, crossingPoint, distinctCrossingLocations, measureRouteContacts, retainCrossingLocation, type CrossingPolyline } from '../shared/edge-crossings.ts'
+import { countIndexedPolylineCrossings, countPolylineCrossings, crossingPoint, distinctCrossingLocations, measurePairContact, measureRouteContacts, retainCrossingLocation, type CrossingPolyline } from '../shared/edge-crossings.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import type { Point, PositionedEdge, PositionedGraph } from '../types.ts'
@@ -284,8 +284,26 @@ describe('unrelated route contacts', () => {
   ])('$name', ({ other, contacts, crossings }) => {
     for (const routes of [[ab, other], [other, ab]]) {
       expect(measureRouteContacts(routes)).toEqual(contacts)
+      if (other.visible && other.ends[0] !== 'A') {
+        expect(measurePairContact(routes[0]!.points, routes[1]!.points)).toBe(2 * contacts.overlaps + contacts.touches)
+      }
       expect(countPolylineCrossings(routes)).toBe(crossings)
     }
+  })
+
+  test('directed segment order decides nearest-end ties and overlap at the one-pixel boundary', () => {
+    // The first nearest end is exactly two pixels from a proper crossing.
+    // Reversing the short run chooses its other end, outside that radius.
+    const corner = edge([[0, -2], [12, -2], [12, 1], [2, 1]]).points
+    const bent = edge([[3, 4], [3, -1], [4, -1]]).points
+    expect(measurePairContact(corner, bent)).toBe(0)
+    expect(measurePairContact(corner, bent.toReversed())).toBe(1)
+    // Projecting from the other end of the same segment puts the run
+    // just over the strict threshold in floating-point arithmetic.
+    const short = edge([[-3, 0], [-2, 0]]).points
+    const long = edge([[-3, 0.5], [1.9, 0.5]]).points
+    expect(measurePairContact(short, long)).toBe(1)
+    expect(measurePairContact(short, long.toReversed())).toBe(2)
   })
 
   test('an all-to-all bus counts every unrelated pair once, without visiting each pair of segments', () => {

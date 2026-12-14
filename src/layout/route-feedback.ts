@@ -8,7 +8,7 @@ import { paintedStrokeExtent } from '../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
-import { measureRouteContacts } from '../shared/edge-crossings.ts'
+import { measurePairContact } from '../shared/edge-crossings.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { clearanceBoxes, routeClearanceFindings } from '../layout-rubric.ts'
 
@@ -286,7 +286,7 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
   const others = ctx.edges.filter(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2)
   const related = (other: PositionedEdge) => [other.source, other.target].some(id => id === edge.source || id === edge.target)
   const sharedRun = (points: readonly Point[], other: PositionedEdge) =>
-    measureRouteContacts([{ points, ends: ['\0a', '\0b'] }, { points: other.points, ends: ['\0c', '\0d'] }]).overlaps
+    Number(measurePairContact(points, other.points) === 2)
   const at = (mainValue: number, crossValue: number): Point => main === 'x' ? { x: mainValue, y: crossValue } : { x: crossValue, y: mainValue }
   // Face points: the side's port, then slots a pitch apart along the
   // straight side of a rectangle or rounded card, for when another end holds
