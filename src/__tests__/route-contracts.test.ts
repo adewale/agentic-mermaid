@@ -376,6 +376,16 @@ describe('route proposal crossing consistency', () => {
     expect(countEdgeCrossings(edges.map(edge => ({ source: edge.from, target: edge.to, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: edge.path.map(([x, y]) => ({ x, y })) }) satisfies PositionedEdge))).toBe(0)
   })
 
+  // A link between groups is proved in source order; ChatStore->ClientUI was
+  // refused at a crossing with GraphStore->ClientUI's route before that link
+  // dropped straight, and is proved again once the routes have settled.
+  it('mermaid#6337: a link between groups drops straight once the later links settle', () => {
+    const parsed = agentParse(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-6337.mmd'), 'utf8'))
+    if (!parsed.ok) throw new Error('parse failed')
+    const layout = layoutMermaid(parsed.value)
+    expect(['ChatStore->ClientUI', 'GraphStore->ClientUI'].map(id => layout.edges.find(edge => edge.id === id)!.path.length)).toEqual([2, 2])
+  })
+
   it.each([
     ...[0.02425, 0.035, 0.3].flatMap(intrusion => ['rectangle', 'subroutine', 'fr-rect', 'subproc', 'lin-rect', 'div-rect', 'win-pane'].flatMap(shape => ['route proposal', 'final safety net'].map(phase => ({ intrusion, phase, shape, side: 'left' })))),
     ...[0.1, 0.386].flatMap(intrusion => ['cylinder', 'cyl'].flatMap(shape => ['left', 'right'].flatMap(side => ['route proposal', 'final safety net'].map(phase => ({ intrusion, phase, shape, side }))))),

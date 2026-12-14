@@ -909,6 +909,20 @@ export function applyRouteContracts(
     retry.push(...still)
   }
 
+  // A link between groups is proved once, in source order, against routes
+  // that may still move: a later straightening can clear its lane or move the
+  // caption that blocked it (mermaid#6337: ChatStore->ClientUI, refused at a
+  // crossing with GraphStore->ClientUI before that link dropped straight).
+  // Prove each one still bent again now that the others have settled.
+  for (const { edge, cert } of drafts) {
+    if (cert.routeClass !== 'container' || cert.straightened) continue
+    const repair = containerRepairGeometry(edge, groupMap, nodeMap)
+    if (!repair || !tryStraighten(edge, repair.source, repair.target, ctx, repair.axis).applied) continue
+    cert.bendCount = bendCount(edge.points)
+    cert.directLaneClear = true
+    cert.straightened = true
+  }
+
   // With every other route settled, a feedback loop round the far side, or
   // back through the flow, takes the nearer free side when that is markedly
   // shorter. Proving it earlier would count crossings against routes the

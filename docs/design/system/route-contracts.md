@@ -364,7 +364,11 @@ docs corpus. When the two end rects are cleanly separated along one axis,
 the route collapses onto a proven straight lane between the facing borders
 (the container rect stands in as a rectangle; the lane axis comes from how
 the rects are separated, not the graph direction). Composite-state edges
-onto containers straighten through the same path.
+onto containers straighten through the same path. Container links are proved
+in source order, against routes that may still move, so a link still bent
+after the fixed point is proved again once the other routes have settled
+(mermaid#6337's ChatStore->ClientUI was refused at a crossing with
+GraphStore->ClientUI before that link dropped straight).
 
 ### 6.1 Diamond ports: what the literature says (and what we adopted)
 
