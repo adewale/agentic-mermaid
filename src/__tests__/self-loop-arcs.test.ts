@@ -510,15 +510,15 @@ test('a wider nested label cannot detach an earlier short label from its own arc
 // stacked top to bottom in authored order. Real diagrams: nullean/mermaider#49's
 // Ready carries four labelled loops and two free faces, so three nest on the
 // west face and the fourth goes east alone; mermaid#8706's Ready has two loops
-// and two free faces, so each loop has a face to itself; mermaid#5060's card B
-// has two loops and transitions on all four faces (two reach B through its
-// west face, though when the loops are placed their unrepaired routes still
-// end on its top), so nothing nests and the loops are placed one by one.
+// and two free faces, so each loop has a face to itself; so does mermaid#5060's
+// card B, whose link back to A runs between the two layers beside A's two
+// links down, leaving its flanks free. No real card with two loops has no
+// free face; there the loops are placed one by one.
 describe('loops take one free face each and nest only where a free face would take a second', () => {
   const NEST_CASES = [
     { fixture: 'nullean-mermaider-49.mmd', node: 'Ready', free: 2, nested: 3 },
     { fixture: 'mermaid-8706.mmd', node: 'Ready', free: 2, nested: 0 },
-    { fixture: 'mermaid-5060.mmd', node: 'B', free: 0, nested: 0 },
+    { fixture: 'mermaid-5060.mmd', node: 'B', free: 2, nested: 0 },
   ]
   const style = resolveRenderStyle({})
   type Box = { x: number; y: number; right: number; bottom: number }
