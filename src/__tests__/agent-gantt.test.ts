@@ -21,7 +21,7 @@ import { asGantt } from '../agent/types.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
-import { renderMermaidASCII as renderSourceASCII, renderMermaidSVG as renderSourceSVG } from '../index.ts'
+import { renderMermaidASCII as renderSourceASCII, renderMermaidASCIIWithReceipt, renderMermaidSVG as renderSourceSVG } from '../index.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -851,6 +851,8 @@ describe('gantt UNRESOLVABLE_SCHEDULE (closes the verify-ok/render-throws seam)'
       expect(terminal.ascii).toContain('No tasks scheduled')
       expect(terminal.ascii).not.toContain('1970')
       expect(terminal.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
+      // Its title, section labels and notice are owned cells (official gantt #6 was unverified).
+      for (const useAscii of [false, true]) expect(renderMermaidASCIIWithReceipt(serialized, { useAscii, colorMode: 'none' }).receipt.layoutCertification).toMatchObject({ status: 'passed', coverage: { unownedCells: 0 } })
       expect(layoutMermaid(parsed.value).nodes).toEqual([])
       expect(describeMermaid(parsed.value)).toContain('No tasks scheduled')
       expect(describeMermaid(parsed.value)).not.toContain('1970')

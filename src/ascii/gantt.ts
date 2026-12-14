@@ -96,10 +96,21 @@ export function renderGanttTerminal(
   model.title ??= config.title
   const schedule = resolveGanttSchedule(model, { today: options.today })
   if (schedule.tasks.length === 0) {
+    // An empty schedule's title, section labels and notice are owned as a
+    // scheduled chart's title and section labels are.
+    const generated = terminalIds([])
     const document = new TerminalDocument()
     document.titleHandled = true
-    for (const label of [model.title, ...model.sections.map(section => section.label), 'No tasks scheduled']) {
-      if (label) for (const line of wrapText(label, widthBudget)) document.line([{ text: line, role: 'text' }])
+    let sectionIndex = 0
+    const labels = [
+      [model.title, 'title'],
+      ...model.sections.flatMap(section => (section.label ? [[section.label, `section-label#${sectionIndex++}`]] : [])),
+      ['No tasks scheduled', 'empty-schedule'],
+    ] as const
+    for (const [label, id] of labels) {
+      if (!label) continue
+      const owner: TerminalOwner = { id: generated(id), kind: 'label' }
+      for (const line of wrapText(label, widthBudget)) document.line([{ text: line, role: 'text', owner }])
     }
     return terminalArtifact(document, { colorMode, theme, trimEnd: true })
   }
