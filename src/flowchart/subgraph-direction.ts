@@ -85,25 +85,41 @@ export function resolvedSubgraphDirections(graph: MermaidGraph): Map<string, Dir
 }
 
 /**
- * The subgraphs that line their members up along their own direction, in
+ * The subgraphs that line their children up along their own direction, in
  * source order (reversed for RL and BT): a subgraph with its own `direction`
- * and no child subgraph whose two or more members no link has an end at (a
- * link to the subgraph id itself has none). Members no link touches share no
- * rank, so the direction can only mean the line they form: mermaid#7477's
- * `direction TB` is a column and `direction LR` a row, and pele#104's TB
- * pair a column. Both layouts (SVG and terminal) read it, from
+ * whose two or more children (its own members and child subgraphs) no link
+ * has an end at, at any depth (a link to the subgraph id itself has none).
+ * Children no link touches share no rank, so the direction can only mean the
+ * line they form: mermaid#7477's `direction TB` is a column and
+ * `direction LR` a row, pele#104's TB pair a column, and mermaid#6337's LR
+ * `SessionManager` a row of its three composite states. Concurrency regions
+ * keep their own arrangement. The SVG layout reads it, from
  * flowchartLayoutGraph's graph for a flowchart.
  */
-export function subgraphsLiningUpMembers(graph: MermaidGraph): Set<string> {
+export function subgraphsLiningUpChildren(graph: MermaidGraph): Set<string> {
   const linked = new Set<string>()
   for (const edge of graph.edges) { linked.add(edge.source); linked.add(edge.target) }
+  const touched = (sg: MermaidSubgraph): boolean => linked.has(sg.id) || sg.nodeIds.some(id => linked.has(id)) || sg.children.some(touched)
   const out = new Set<string>()
   const visit = (sg: MermaidSubgraph) => {
-    if (sg.direction !== undefined && sg.children.length === 0 && sg.nodeIds.length >= 2 && !sg.nodeIds.some(id => linked.has(id))) out.add(sg.id)
+    if (sg.direction !== undefined && sg.nodeIds.length + sg.children.length >= 2 && !sg.children.some(child => child.concurrencyRegion)
+      && !sg.nodeIds.some(id => linked.has(id)) && !sg.children.some(touched)) out.add(sg.id)
     for (const child of sg.children) visit(child)
   }
   for (const sg of graph.subgraphs) visit(sg)
   return out
+}
+
+/**
+ * The subgraphs of subgraphsLiningUpChildren whose children are all members
+ * (no child subgraph). The terminal lines up only these: its placement
+ * chains a subgraph's members, which would include a child subgraph's own.
+ */
+export function subgraphsLiningUpMembers(graph: MermaidGraph): Set<string> {
+  const byId = new Map<string, MermaidSubgraph>()
+  const index = (sg: MermaidSubgraph) => { byId.set(sg.id, sg); sg.children.forEach(index) }
+  graph.subgraphs.forEach(index)
+  return new Set([...subgraphsLiningUpChildren(graph)].filter(id => byId.get(id)!.children.length === 0))
 }
 
 /** The graph both flowchart layouts (SVG and terminal) read: the parsed

@@ -446,6 +446,21 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       svg: [{ axis: 'y', order: ['c', 'b', 'a'] }],
     },
     {
+      name: 'mermaid#6337\'s LR SessionManager: child subgraphs no link touches form a row',
+      source: () => 'flowchart TB\n  subgraph P\n    direction LR\n    subgraph A\n      a1\n    end\n    subgraph B\n      b1\n    end\n    subgraph C\n      c1\n    end\n  end',
+      svg: [{ axis: 'x', order: ['a1', 'b1', 'c1'] }],
+    },
+    {
+      name: 'mermaid#6337\'s TB ClientUI: members and child subgraphs no link touches form a column, in source order',
+      source: () => 'flowchart LR\n  subgraph P\n    direction TB\n    x\n    subgraph C\n      c1\n    end\n    y\n  end',
+      svg: [{ axis: 'y', order: ['x', 'c1', 'y'] }],
+    },
+    {
+      name: 'child subgraphs no link touches line up against a reversed direction',
+      source: () => 'flowchart LR\n  subgraph P\n    direction BT\n    subgraph A\n      a1\n    end\n    subgraph B\n      b1\n    end\n    c1\n  end',
+      svg: [{ axis: 'y', order: ['c1', 'b1', 'a1'] }],
+    },
+    {
       name: 'mermaid#2793: a node declared before the node linking to it follows it',
       source: () => fixture('mermaid-2793.mmd'),
       svg: [{ axis: 'y', order: ['StartTransaction', 'updateUserProfile', 'Commit'] }],

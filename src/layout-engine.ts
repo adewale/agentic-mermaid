@@ -37,7 +37,7 @@ import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
 import { UNSEATED_NOTE_SLACK } from './layout/state-note-seats.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
-import { resolvedSubgraphDirections, subgraphsLiningUpMembers } from './flowchart/subgraph-direction.ts'
+import { resolvedSubgraphDirections, subgraphsLiningUpChildren } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
 import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
@@ -640,7 +640,7 @@ function mermaidToElk(
   const useSourceAwareChildOrder = !opts.preserveSubgraphChildOrder
 
   const topLevelSubgraphs = new Map(graph.subgraphs.map(sg => [sg.id, sg]))
-  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpMembers(graph)
+  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpChildren(graph)
   const rootOrder = rootChildOrder(graph, subgraphNodeIds, subgraphIds, nodeToRootSubgraph, Boolean(opts.preserveSubgraphChildOrder))
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
@@ -1157,8 +1157,8 @@ function subgraphToElk(
   if (sg.direction || separateHierarchy) {
     layoutOptions['elk.direction'] = directionToElk(effectiveDirection)
   }
-  // Members no link touches line up along the direction in source order
-  // (subgraphsLiningUpMembers), not ELK's packing of separate components
+  // Children no link touches line up along the direction in source order
+  // (subgraphsLiningUpChildren), not ELK's packing of separate components
   // into rows by aspect ratio: one layer across the perpendicular flow,
   // in model order.
   const linesUp = linedUp.has(sg.id)
@@ -1229,7 +1229,7 @@ function subgraphToElk(
   // them around. Architecture keeps parser order (nodes, then subgraphs) for
   // stable group-boundary routing.
   const sourceAware = useSourceAwareOrder && !linesUp
-  const childOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...sg.nodeIds].reverse() : sg.nodeIds)
+  const childOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...scopeChildOrder(sg, graph)].reverse() : scopeChildOrder(sg, graph))
     : sourceAware ? scopeChildOrder(sg, graph) : sg.nodeIds
   const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
   const addNested = (child: MermaidSubgraph) => {
@@ -1240,7 +1240,7 @@ function subgraphToElk(
     const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined
     if (node) {
       elkNode.children!.push(nodeToElkLeaf(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)))
-    } else if (sourceAware && nested.has(id)) addNested(nested.get(id)!)
+    } else if ((sourceAware || linesUp) && nested.has(id)) addNested(nested.get(id)!)
   }
 
   // An empty group would collapse to a 0x0 frame. An unpainted placement
