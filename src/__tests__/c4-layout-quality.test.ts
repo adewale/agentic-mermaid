@@ -359,7 +359,7 @@ describe('C4 measured pixel layout quality', () => {
     ['c4:official-syntax/c4.md#0', 9.5, 1, 9, 'default'],
     ['c4:official-syntax/c4.md#4', 9.5, 0, 8, 'default'],
     ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 72, 'default'],
-    ['fixture/mermaid-7492.mmd', 11, 0, 6, 'default'],
+    ['fixture/mermaid-7492.mmd', 11, 0, 4, 'default'],
     ['c4:official-syntax/c4.md#2', 11, 3, 11, 'default'],
     ['c4:official-syntax/c4.md#2', 12, 3, 12, 'accessible-high-contrast'],
     // Drawn straight once its cards close up, E-Mail System -> Customer's

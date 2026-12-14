@@ -81,11 +81,18 @@ function runGap(box: { x: number; y: number; width: number; height: number }, a:
  * offset, so between the two passes over each axis a bent route between two
  * cards that now face each other is drawn straight where a straight run is
  * clear (straightenRoutes); the second passes then close the room its bends
- * took.
+ * took. A route the routing left bent between cards already facing each
+ * other (its face was planned for a port another relationship then took
+ * elsewhere) is straightened before the first passes too, while the routed
+ * drawing still has room for its caption on the straight run: the first
+ * passes close a gap to what the bent route's caption needs, which can be
+ * less (mermaid#7492's Web Application -> Database at Inter advances).
  *
  * Work is fixed before it starts: at most C4_COMPACTION_PAIRS item pairs and
- * C4_COMPACTION_WORK relaxations per axis, and two passes over each axis. */
+ * C4_COMPACTION_WORK relaxations per axis, two passes over each axis and
+ * three over the routes. */
 export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+  straightenRoutes(positioned, rules)
   for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
   straightenRoutes(positioned, rules)
   for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
@@ -104,9 +111,9 @@ export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: 
  * now stands level with its other end straightens too (official fence #2's
  * Security Component -> Database in the accessible-high-contrast look).
  * Repeated relationships between one pair keep their corridors. The routed
- * drawing offers no such line where its search took bends (it would have
- * taken the line); the compacted one may. One pass over the routes, in
- * order. */
+ * drawing offers such a line only where the routing held a port of a face
+ * for a relationship that then left by another face; the compacted one
+ * more often. One pass over the routes, in order. */
 export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
   const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
