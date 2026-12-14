@@ -130,8 +130,10 @@ function labelOnStraightRun(document: TerminalDocument, edge: TerminalRegion): v
 
 // Real diagrams whose labels once hid a turn, a jog or a doubling back of
 // their own route (official flowchart #92 and state #2, mermaid-rs-renderer#122,
-// merman#189).
-test.each([
+// merman#189), or whose route doubled back past its label and left a spur
+// (mermaid#1712 at its label's middle, mermaid#8706's wrapped self-loop
+// labels at 40 cells out to the loops' reserved reach).
+test.each<string | [string, number]>([
   'flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]',
   'stateDiagram-v2\n[*] --> Draft\nDraft --> Submitted : submit\nstate Review {\n[*] --> Screening\nScreening --> Decision\n}\nSubmitted --> Review\nReview --> Published : approved\nReview --> Draft : rejected\nPublished --> [*]',
   'flowchart TD\nstart(Need flowchart) --> drawn{Have a<br>drawing or<br>draft flowchart?}\ndrawn -->|Yes| ai[Provide to AI<br>and create flowchart]\ndrawn -->|No| createDraft[Make a draft]\ncreateDraft --> ai\nai --> improve{Needs<br>improvement?}\nimprove -->|Yes| drawn\nimprove -->|No| e(End)',
@@ -139,9 +141,13 @@ test.each([
   // Generated (the visual rubric's AJ): re-seating 14 before 11 was routed
   // walled Delta --> Alpha in, and it lost its route.
   'flowchart TD\nZ[Start] -->|long 1| A[Alpha]\nZ -->|long 2| A\nA -->|3| B[Beta]\nA -->|4| B\nB -->|5| C[Gamma]\nB -->|6| D[Delta]\nC -->|7| D\nD -->|8| E[End]\nB -->|9| A\nC -->|10| A\nD -->|11| A\nB -->|12| B\nC -->|13| B\nD -->|14| B\nC -->|18| C\nD -->|21| D',
-])('every edge label sits on a straight run of its own route: %s', source => {
+  'flowchart TD\nstart --> id1\nstart --> id2\nid1 -- Fail --> err1\nid1 --> id2\nid2 --> id3\nid3 --> id4\nid1 -- OK --> ending\nid2 -- OK --> ending\nid3 -- OK --> ending\nid4 -- OK --> ending',
+  ['stateDiagram-v2\n[*] --> Ready\nReady --> Ready: send (subscribe)\nReady --> Ready: receive + notify observers\nReady --> [*]', 40],
+])('every edge label sits on a straight run of its own route: %s', (...row: unknown[]) => {
+  // A tuple row is spread: its source, then a target width.
+  const [source, targetWidth] = row as [string, number?]
   for (const useAscii of [false, true]) {
-    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', ...(targetWidth ? { targetWidth } : {}) })
     const document = terminalDocumentOf(rendered)!
     expect(rendered.receipt.layoutCertification?.issues).toEqual([])
     for (const edge of document.regions().filter(region => region.kind === 'edge' && region.authoredTextCells?.length)) labelOnStraightRun(document, edge)

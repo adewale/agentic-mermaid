@@ -211,18 +211,24 @@ describe('final terminal cell certification', () => {
   })
 
   // A stub: a junction arm leading to no stroke, marker, label, card or port
-  // (a shared trunk's fixed junction glyph once drew one, and passed).
-  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face', 'stub'] as const)('rejects a declared connected route with misleading %s ink', damage => {
+  // (a shared trunk's fixed junction glyph once drew one, and passed). A
+  // spur: a branch whose own cells all meet, ending in a half glyph in open
+  // space (a route doubling back over itself once drew one, and passed).
+  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face', 'stub', 'spur'] as const)('rejects a declared connected route with misleading %s ink', damage => {
     const document = markerDocument(true)
     expect(inspect(document).status).toBe('passed')
     if (damage === 'foreign') document.cell(4, 1)!.owners = document.owners([owner('foreign')])
     else if (damage === 'label') document.textBlock(4, 1, measuredText('x'), { owner: { id: 'r', kind: 'edge' } })
-    else if (damage === 'corner' || damage === 'stub') {
+    else if (damage === 'spur') {
+      document.cell(4, 1)!.stroke = { mask: 11 }
+      document.cell(4, 1)!.glyph = '┴'
+      document.stroke(4, 0, 4, { owner: { id: 'r', kind: 'edge', from: 'A', to: 'B', route: 'connected' } })
+    } else if (damage === 'corner' || damage === 'stub') {
       document.cell(4, 1)!.stroke = { mask: damage === 'corner' ? 3 : 11 }
       document.cell(4, 1)!.glyph = damage === 'corner' ? '└' : '┴'
     } else document.cell(damage === 'missing-face' ? 2 : 4, 1)!.glyph = ' '
     const certificate = inspect(document)
-    const code = { 'missing-face': 'TERMINAL_ROUTE_CONTACT_FAILED', stub: 'TERMINAL_ROUTE_STUB' }[damage as string] ?? 'TERMINAL_ROUTE_DISCONNECTED'
+    const code = { 'missing-face': 'TERMINAL_ROUTE_CONTACT_FAILED', stub: 'TERMINAL_ROUTE_STUB', spur: 'TERMINAL_ROUTE_STUB' }[damage as string] ?? 'TERMINAL_ROUTE_DISCONNECTED'
     expect(certificate.issues).toContainEqual(expect.objectContaining({ code, elementId: 'r' }))
   })
 

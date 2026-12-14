@@ -691,7 +691,12 @@ function stepBack(p: DrawingCoord, dir: Direction): DrawingCoord {
   return { x: p.x, y: p.y }
 }
 
-/** Remove redundant collinear midpoints from a drawing polyline. */
+/** Remove redundant collinear midpoints from a drawing polyline. A route
+ * that doubles back along its own run (out to a label's middle, or to the
+ * end of an approach's reserved reach, and back) would draw the doubled
+ * part as a spur leading nowhere: its turning point goes too, unless that
+ * would turn round the route's first run (it leaves its face) or its last
+ * (it meets its marker). */
 function dedupeCollinear(poly: DrawingCoord[]): DrawingCoord[] {
   const out: DrawingCoord[] = []
   for (const p of poly) {
@@ -699,19 +704,20 @@ function dedupeCollinear(poly: DrawingCoord[]): DrawingCoord[] {
     if (last && drawingCoordEquals(last, p)) continue
     out.push({ x: p.x, y: p.y })
   }
-  // Collapse three collinear points into two.
   const result: DrawingCoord[] = []
-  for (let i = 0; i < out.length; i++) {
-    if (i > 0 && i < out.length - 1) {
-      const a = out[i - 1]!
-      const b = out[i]!
-      const c = out[i + 1]!
-      const collinearH = a.y === b.y && b.y === c.y
-      const collinearV = a.x === b.x && b.x === c.x
-      const forward = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) > 0
-      if ((collinearH || collinearV) && forward) continue
+  const along = (from: DrawingCoord, to: DrawingCoord, fromB: DrawingCoord, toB: DrawingCoord) => (to.x - from.x) * (toB.x - fromB.x) + (to.y - from.y) * (toB.y - fromB.y)
+  for (const [index, p] of out.entries()) {
+    result.push(p)
+    while (result.length >= 3) {
+      const a = result.at(-3)!, b = result.at(-2)!, c = result.at(-1)!
+      if (!(a.x === b.x && b.x === c.x) && !(a.y === b.y && b.y === c.y)) break
+      if (along(a, b, b, c) < 0) {
+        if (result.length === 3 && along(a, c, a, b) <= 0) break
+        if (index === out.length - 1 && along(a, c, b, c) <= 0) break
+      }
+      result.splice(-2, 1)
+      if (drawingCoordEquals(a, c)) result.pop()
     }
-    result.push(out[i]!)
   }
   return result
 }

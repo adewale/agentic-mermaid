@@ -608,6 +608,17 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
               : cell.owners.some(owner => portSites.has(keyOf(owner) + '\0' + siteOf(x + dx, y + dy)))
             if (!meets) add('TERMINAL_ROUTE_STUB', 'failed', 'A route stroke has an arm that leads to no stroke, marker, label or card.', cell.owners[0]!.id, x, y)
           }
+          // A stroke of one arm (a half glyph) is where its ink ends. A
+          // route ends only at its marker, its label or its own port; one
+          // that doubles back over itself ends in open space instead.
+          const end = ARMS.find(([bit]) => arms === bit)
+          if (end) {
+            visit()
+            const [, dx, dy] = end,
+              beyond = x - dx >= 0 && y - dy >= 0 ? document.cell(x - dx, y - dy) : undefined
+            const meets = beyond?.kind === 'marker' || beyond?.kind === 'text' || cell.owners.some(owner => portSites.has(keyOf(owner) + '\0' + siteOf(x, y)) || portSites.has(keyOf(owner) + '\0' + siteOf(x - dx, y - dy)))
+            if (!meets) add('TERMINAL_ROUTE_STUB', 'failed', 'A route stroke ends in open space, away from its marker, label and ports.', cell.owners[0]!.id, x, y)
+          }
         }
         if (!checked && cell.kind === 'stroke' && cell.owners.length && !terminalStrokeProvenanceMatches(cell, strokeUnion)) add('TERMINAL_STROKE_PROVENANCE_CHANGED', 'failed', 'Final stroke ink disagrees with its original owner contributions.', cell.owners[0]?.id, x, y)
         if (cell.glyph === WIDE_CHAR_CONTINUATION) {
