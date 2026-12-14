@@ -362,6 +362,12 @@ inner ||--|| ext : links`,
       }))))
       if (name === 'relationships between neighboring group frames') {
         expect(crossings).toEqual([])
+        // Linked groups line up along the flow instead of stepping across it,
+        // and the canvas fits the drawing rather than ELK's stacked bands.
+        const frames = ['title1', 'title2', 'title3'].map(id => byId.get(id)!)
+        expect(frames.map(frame => frame.y)).toEqual(frames.map(() => frames[0]!.y))
+        const top = Math.min(...frames.map(frame => frame.y)), bottom = Math.max(...frames.map(frame => frame.y + frame.height))
+        expect(positioned.height - bottom).toBeCloseTo(top, 6)
         const entry = positioned.relationships.find(relationship => relationship.entity2 === 'C2' && relationship.entity1 === 'title2')!, home = byId.get('title3')!
         for (const [p, q] of entry.points.slice(1).map((point, i) => [entry.points[i]!, point] as const)) {
           const outside = Math.max(p.x, q.x) < home.x || Math.min(p.x, q.x) > home.x + home.width || Math.max(p.y, q.y) < home.y || Math.min(p.y, q.y) > home.y + home.height

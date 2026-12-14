@@ -121,7 +121,14 @@ ER group frames are derived after ELK places the entities, so ELK never
 spaces anything against them. Compound packing (`separateErCompounds`) keeps
 every non-member card or frame at least the sibling gap (20px) outside a
 frame on both axes; a card that merely touches a group it does not belong to
-read as one of its members (official ER example #14).
+read as one of its members (official ER example #14). A group that packing
+moves along the flow to follow a group it is linked from also lines up with
+that group: their frames share the edge at the start of the cross axis (the
+top in LR, the left in TB), so groups with equal headers keep their members
+in one row. ELK saw the members of unlinked groups as separate components and
+stacked them across the flow; moving each along the flow alone stepped them
+diagonally (official ER example #18). Once packing has moved anything, the
+canvas fits the drawing rather than ELK's entity-only bounds.
 
 Relationships with a frame end are rebuilt after packing, since ELK never
 routed them. Two boxes whose facing sides share at least 24px meet with one

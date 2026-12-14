@@ -919,7 +919,7 @@ function extractErLayout(
   // Reserve a full terminal zone plus the rounded envelopes of both peers.
   // Otherwise an unrelated card can leave no legal cardinality-bearing stem.
   const siblingGap = result.preserveTerminalNormals ? 20 + 2 * Math.max(style.edgeBendRadius, ...diagram.relationships.map(rel => erRelationshipStyle(rel, styleFace)?.bendRadius ?? style.edgeBendRadius)) : 20
-  separateErCompounds(diagram, positionedEntities, positionedGroups, style, relationshipBlocks, interior.padding, interior.exits, siblingGap, styleFace, work, framePadding, loopReach)
+  const packed = separateErCompounds(diagram, positionedEntities, positionedGroups, style, relationshipBlocks, interior.padding, interior.exits, siblingGap, styleFace, work, framePadding, loopReach)
   const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
   positionedEntities.forEach(entity => boxes.set(entity.id, entity))
   positionedGroups.forEach(group => boxes.set(group.id, group))
@@ -981,8 +981,13 @@ function extractErLayout(
     ...relationships.flatMap(relationship => relationship.points.map(point => point.y)),
   ]
   const labelBounds = erPreferredLabelBounds(relationships, relationshipBlocks)
-  const dx = Math.max(0, xs.length ? ER.padding - Math.min(...xs) : 0, ...labelBounds.map(box => -box.x0))
-  const dy = Math.max(0, ys.length ? ER.padding - Math.min(...ys) : 0, ...labelBounds.map(box => -box.y0))
+  // Once compound packing has moved groups, ELK's entity-only canvas no
+  // longer describes the drawing: a group lined up with the one it follows
+  // can leave the band ELK stacked it in empty (official ER #18). The
+  // drawing's own bounds set the canvas then, on every side.
+  const floor = packed ? -Infinity : 0
+  const dx = Math.max(floor, xs.length ? ER.padding - Math.min(...xs) : 0, ...labelBounds.map(box => -box.x0))
+  const dy = Math.max(floor, ys.length ? ER.padding - Math.min(...ys) : 0, ...labelBounds.map(box => -box.y0))
   if (dx !== 0 || dy !== 0) {
     for (const entity of positionedEntities) { entity.x += dx; entity.y += dy }
     for (const group of positionedGroups) { group.x += dx; group.y += dy }
@@ -992,14 +997,14 @@ function extractErLayout(
     }
   }
   const width = Math.max(
-    (result.width ?? 600) + dx,
+    packed ? 0 : (result.width ?? 600) + dx,
     ...positionedEntities.map(entity => entity.x + entity.width + ER.padding),
     ...positionedGroups.map(group => group.x + group.width + ER.padding),
     ...relationships.flatMap(relationship => relationship.points.map(point => point.x + ER.padding)),
     ...labelBounds.map(box => box.x1 + dx),
   )
   const height = Math.max(
-    (result.height ?? 400) + dy,
+    packed ? 0 : (result.height ?? 400) + dy,
     ...positionedEntities.map(entity => entity.y + entity.height + ER.padding),
     ...positionedGroups.map(group => group.y + group.height + ER.padding),
     ...relationships.flatMap(relationship => relationship.points.map(point => point.y + ER.padding)),
@@ -1374,14 +1379,24 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     const reverse = direction === 'BT' || direction === 'RL', mainSpan = horizontal ? 'width' : 'height'
     for (let head = 0; head < ready.length; head++) {
       const item = ready[head]!
-      let shift = 0
+      let shift = 0, leader: Item | undefined
       for (const previous of incoming.get(item)!) {
         erCharge(work)
         const gap = Math.max(siblingGap, clearances.get(item)?.get(previous)?.main ?? 0)
-        shift = reverse ? Math.min(shift, previous.box[main] - gap - item.box[main] - item.box[mainSpan])
-          : Math.max(shift, previous.box[main] + previous.box[mainSpan] + gap - item.box[main])
+        const needed = reverse ? previous.box[main] - gap - item.box[main] - item.box[mainSpan]
+          : previous.box[main] + previous.box[mainSpan] + gap - item.box[main]
+        if (reverse ? needed < shift : needed > shift) { shift = needed; leader = previous }
       }
-      if (shift !== 0) { item.move(horizontal ? shift : 0, horizontal ? 0 : shift); changed = true }
+      // A group moved to follow the group it is linked from lines up with
+      // it: their frames share the edge facing the flow's cross start (the
+      // top in LR), so equal headers put their members in one row. ELK never
+      // saw the group link: the members of official ER #18's three groups
+      // were three separate components, which ELK stacks across the flow, so
+      // moving each group along the flow alone stepped them diagonally. The
+      // cross-axis pass below still separates whatever this brings into
+      // contact.
+      const across = item.frame && leader?.frame ? leader.box[cross] - item.box[cross] : 0
+      if (shift !== 0) { item.move(horizontal ? shift : across, horizontal ? across : shift); changed = true }
       for (const to of outgoing.get(item)!) { erCharge(work); left.set(to, left.get(to)! - 1); if (left.get(to) === 0) ready.push(to) }
     }
     // Stable coordinate order retains ELK's ordering when no collision forces
