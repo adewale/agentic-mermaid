@@ -28,6 +28,7 @@ import { getPath, mergePath } from './pathfinder.ts'
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize, facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { visualWidth } from './width.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { oneRowDisplayText } from './multiline-utils.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
@@ -60,6 +61,12 @@ interface ArchitectureAsciiOptions extends Pick<RenderOptions, 'graphLayout'> {
 type Cardinal = 'N' | 'S' | 'E' | 'W'
 
 const BASE_X_PIXELS_PER_CELL = 8
+// The pixel layout this adapter projects measures its text in cells, one
+// cell BASE_X_PIXELS_PER_CELL wide, so the topology it hands over spaces
+// labels by the width they take on the terminal and never moves when the
+// SVG's font metrics change (official Architecture #3 doubled its projection
+// to 209 columns at Inter advances; 109 at cell widths).
+const TERMINAL_CELL_MEASUREMENT = createTextMeasurementExecution({ id: 'agentic-mermaid:terminal-cells', version: '1.0.0', measure: ({ text }) => visualWidth(text) * BASE_X_PIXELS_PER_CELL }, 'terminal')
 const Y_PIXELS_PER_ROW = 24
 const OUTER_MARGIN = 2
 const BOX_GAP = 2
@@ -74,7 +81,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = layoutArchitectureDiagram(diagram, options)
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => layoutArchitectureDiagram(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))
