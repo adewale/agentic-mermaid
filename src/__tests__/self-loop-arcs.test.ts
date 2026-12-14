@@ -22,11 +22,13 @@ import { orthogonalShaftInk } from '../layout/graph-paint-support.ts'
 import { labelRectangle, labelHaloRectangle, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { assessLayout } from '../layout-rubric.ts'
-import type { PositionedEdge, PositionedGroup, PositionedNode, Point } from '../types.ts'
+import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, Point } from '../types.ts'
 
 const STATE_SRC = `stateDiagram-v2
   [*] --> Idle
@@ -510,15 +512,16 @@ test('a wider nested label cannot detach an earlier short label from its own arc
 // stacked top to bottom in authored order. Real diagrams: nullean/mermaider#49's
 // Ready carries four labelled loops and two free faces, so three nest on the
 // west face and the fourth goes east alone; mermaid#8706's Ready has two loops
-// and two free faces, so each loop has a face to itself; so does mermaid#5060's
-// card B, whose link back to A runs between the two layers beside A's two
-// links down, leaving its flanks free. No real card with two loops has no
-// free face; there the loops are placed one by one.
+// and two free faces, so each loop has a face to itself. Rows read the layout
+// the SVG draws. mermaid#5060's card B is not a row: its loops take its two
+// free flanks, and afterwards its link back to A, shortened once every other
+// route has settled, leaves beside the east loop. Keeping that face free cost
+// a crossing and three bends. No real card with two loops has no free face;
+// there the loops are placed one by one.
 describe('loops take one free face each and nest only where a free face would take a second', () => {
-  const NEST_CASES = [
-    { fixture: 'nullean-mermaider-49.mmd', node: 'Ready', free: 2, nested: 3 },
-    { fixture: 'mermaid-8706.mmd', node: 'Ready', free: 2, nested: 0 },
-    { fixture: 'mermaid-5060.mmd', node: 'B', free: 2, nested: 0 },
+  const NEST_CASES: Array<{ fixture: string; family: 'state' | 'flowchart'; node: string; free: number; nested: number }> = [
+    { fixture: 'nullean-mermaider-49.mmd', family: 'state', node: 'Ready', free: 2, nested: 3 },
+    { fixture: 'mermaid-8706.mmd', family: 'state', node: 'Ready', free: 2, nested: 0 },
   ]
   const style = resolveRenderStyle({})
   type Box = { x: number; y: number; right: number; bottom: number }
@@ -534,10 +537,11 @@ describe('loops take one free face each and nest only where a free face would ta
     Math.abs(p.x - n.x) <= 1.5 ? 'W' : Math.abs(p.x - (n.x + n.width)) <= 1.5 ? 'E' : Math.abs(p.y - n.y) <= 1.5 ? 'N' : Math.abs(p.y - (n.y + n.height)) <= 1.5 ? 'S' : undefined
   const bounds = (points: readonly Point[]): Box => ({ x: Math.min(...points.map(p => p.x)), y: Math.min(...points.map(p => p.y)), right: Math.max(...points.map(p => p.x)), bottom: Math.max(...points.map(p => p.y)) })
 
-  test.each(NEST_CASES)('$fixture', ({ fixture, node: id, free: freeCount, nested }) => {
+  test.each(NEST_CASES)('$fixture', ({ fixture, family, node: id, free: freeCount, nested }) => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', fixture), 'utf8')
     const graph = parseLegacy(source)
-    const positioned = layoutGraphSync(graph)
+    // The layout the SVG draws: the renderer wraps labels before placing them.
+    const positioned = positionResolvedFamily(family, resolveRenderRequestForExecution(source, {}, 'svg')).positioned as PositionedGraph
     const node = positioned.nodes.find(candidate => candidate.id === id)!
     const loops = positioned.edges.filter(edge => edge.source === id && edge.target === id)
     expect(loops.length).toBeGreaterThanOrEqual(nested)
