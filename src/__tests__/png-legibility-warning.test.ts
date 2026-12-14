@@ -103,18 +103,29 @@ describe('BELOW_READABLE_SIZE raster legibility warning', () => {
   })
 
   test('uses the final rounded raster height at the width-fit warning boundary', () => {
-    // Find, from the SOURCE's real intrinsic size, a fitTo width whose nominal
+    // Find, from a source's real intrinsic size, a fitTo width whose nominal
     // width ratio puts 11px text just below the floor while the rounded integer
     // raster height puts it at or above. A pre-allocation oracle warned there.
-    const svg = renderMermaidSVG(SOURCE)
-    const natural = svgIntrinsicDimensions(svg)!
-    const floorWidth = Math.floor(PNG_DEFAULT_MIN_LABEL_PX * natural.width / 11)
-    const boundary = Array.from({ length: 8 }, (_, i) => floorWidth - 4 + i).find(width => {
-      const raster = pngRasterDimensions(svg, resolvePortablePngOutputPolicy({ fitTo: { width } }))
-      return 11 * width / natural.width < PNG_DEFAULT_MIN_LABEL_PX && 11 * raster.height / natural.height >= PNG_DEFAULT_MIN_LABEL_PX
-    })
-    expect(boundary).toBeDefined()
-    expect(legibilityWarnings(SOURCE, { fitTo: { width: boundary! } })).toHaveLength(0)
+    // Such a width exists only when an integer falls in a window about
+    // W * (9/11 - 96/117.6) ~ 0.65px wide (W the natural width), so whether
+    // one diagram has one depends on its label widths: at Inter's advances
+    // SOURCE is 349.40px wide, its window (285.22, 285.87) holds no integer.
+    // The first of a few same-shaped sources that has one is used.
+    const found = ['Finish', 'Done', 'End', 'Finished', 'Stop', 'Goal'].flatMap(name => {
+      const source = `flowchart LR\n  A[Start] -- go --> B[${name}]`
+      const svg = renderMermaidSVG(source)
+      const natural = svgIntrinsicDimensions(svg)!
+      const floorWidth = Math.floor(PNG_DEFAULT_MIN_LABEL_PX * natural.width / 11)
+      const boundary = Array.from({ length: 8 }, (_, i) => floorWidth - 4 + i).find(width => {
+        const raster = pngRasterDimensions(svg, resolvePortablePngOutputPolicy({ fitTo: { width } }))
+        return 11 * width / natural.width < PNG_DEFAULT_MIN_LABEL_PX && 11 * raster.height / natural.height >= PNG_DEFAULT_MIN_LABEL_PX
+      })
+      return boundary === undefined ? [] : [{ source, boundary }]
+    })[0]
+    expect(found).toBeDefined()
+    expect(legibilityWarnings(found!.source, { fitTo: { width: found!.boundary } })).toHaveLength(0)
+    // One pixel narrower the rounded height falls below the floor too.
+    expect(legibilityWarnings(found!.source, { fitTo: { width: found!.boundary - 1 } })).toHaveLength(1)
   })
 
   test('fitTo height uses the exact finalized vertical scale', () => {
