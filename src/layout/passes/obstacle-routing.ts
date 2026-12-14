@@ -362,7 +362,13 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         const margin = ARRIVAL_SLOT_PITCH / 2
         const lo = Math.max(titleHi + TITLE_ARRIVAL_GAP, node.x + margin), hi = node.x + node.width - margin
         const pitch = drops.length === 1 ? 0 : Math.min(ARRIVAL_SLOT_PITCH, (hi - lo) / (drops.length - 1))
-        if (hi < lo || drops.length > 1 && pitch < ARRIVAL_SLOT_PITCH * 0.75) continue
+        // Seats keep three quarters of a slot pitch, unless the face's own
+        // slots are already closer: those may be reseated as close as the
+        // slot assigner packs them. pele#3's ten arrivals into Store sit
+        // 6.8px apart, the first 7.6px from C's title; refusing the reseat
+        // left every one jogging in the strip under the title.
+        const crowded = ordered.some((drop, index) => index > 0 && drop.at - ordered[index - 1]!.at < ARRIVAL_SLOT_PITCH * 0.75)
+        if (hi < lo || drops.length > 1 && pitch < (crowded ? MIN_ARRIVAL_SLOT_PITCH : ARRIVAL_SLOT_PITCH * 0.75)) continue
         seats = ordered.map((_, index) => lo + index * pitch)
       }
       // First the run before each drop slides along with it; where that would
