@@ -309,12 +309,15 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
   const naturalLegendWrapWidth = legendFont * (R.legendLabelMaxWidth / R.legendFontSize)
   const availableLegendWidth = wrapWidth === undefined ? 0 : wrapWidth - marginL - marginR - legendSwatch - R.legendSwatchToText
   const legendWrapWidth = availableLegendWidth > 0 ? availableLegendWidth : naturalLegendWrapWidth
+  // The available width is the wrap width only when it holds the label's
+  // longest word: the sliver an oversized swatch leaves would otherwise
+  // split every word into single glyphs.
   const legendBlocks = wantLegend ? chart.curves.map(c => {
-    const block = preparePixelText(c.label, {
-      display: 'literal', transform: style.nodeTextTransform, fontSize: legendFont, fontWeight: legendWeight,
-      letterSpacing: style.nodeLetterSpacing, maxWidth: legendWrapWidth,
-    })
-    return fit && block.width > legendWrapWidth + 0.01
+    const legendText = { display: 'literal', transform: style.nodeTextTransform, fontSize: legendFont, fontWeight: legendWeight, letterSpacing: style.nodeLetterSpacing } as const
+    const block = preparePixelText(c.label, { ...legendText, maxWidth: legendWrapWidth })
+    const longestWord = Math.max(0, ...block.prepared.lines.flatMap(line => line.map(run => run.text).join('').split(/\s+/u)).filter(Boolean)
+      .map(word => preparePixelText(word, legendText).width))
+    return fit && longestWord > legendWrapWidth + 0.01
       ? preparePixelText(block.prepared, { ...block, maxWidth: naturalLegendWrapWidth })
       : block
   }) : []
