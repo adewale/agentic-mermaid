@@ -301,8 +301,9 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       const clear = spans.flatMap(([lo, hi]) => [lo, hi]).filter(x => x >= first && x <= last && !under(x)).sort((a, b) => Math.abs(a - point.x) - Math.abs(b - point.x) || a - b)[0]
       return clear === undefined ? point : portAt(item, side, (clear - item.x) / item.width)
     }
-    const start = besideTitle(source, startSide, startPort.count, port(source, startSide, startPort.index, startPort.count))
-    const end = besideTitle(target, endSide, endPort.count, source.id === target.id ? port(target, endSide, endPort.index, endPort.count) : facingPort(start, startSide, target, endSide, endPort.index, endPort.count))
+    const startPlanned = port(source, startSide, startPort.index, startPort.count), start = besideTitle(source, startSide, startPort.count, startPlanned)
+    const endPlanned = source.id === target.id ? port(target, endSide, endPort.index, endPort.count) : facingPort(start, startSide, target, endSide, endPort.index, endPort.count)
+    const end = besideTitle(target, endSide, endPort.count, endPlanned)
     const startSign = source.container && source.id !== target.id && contains(source, target) ? -1 : 1
     const endSign = target.container && source.id !== target.id && contains(target, source) ? -1 : 1
     const pair = pairs.get(JSON.stringify([source.id, target.id].sort()))!
@@ -419,7 +420,16 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // under and crosses no relationship more often than its route did.
     if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
-      const slide = { start: c4Face(source, startSide).range, end: c4Face(target, endSide).range }
+      // A port moved beside a title may slide from the face's middle half to
+      // where it was moved: under the title is blocked by its title box, so
+      // the run takes the line beside the title where the middle half lies
+      // under it (official fence #4's Database, narrower than its title's
+      // reach at Inter advances).
+      const reach = (item: C4Box, side: Side, at: Point, planned: Point): readonly [number, number] => {
+        const [lo, hi] = c4Face(item, side).range
+        return at === planned ? [lo, hi] : [Math.min(lo, at[along]), Math.max(hi, at[along])]
+      }
+      const slide = { start: reach(source, startSide, start, startPlanned), end: reach(target, endSide, end, endPlanned) }
       let straight: Point[] | undefined
       const bent = crossingsBy(route)
       search: for (const avoid of drawn.length ? [keepOff([...frames, ...drawn]), keepOff(frames)] : [keepOff(frames)]) for (const obstacles of [padded, [...physical, ...walls]]) {
