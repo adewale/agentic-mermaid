@@ -143,7 +143,27 @@ export function misleadingSharedArrivals(edges: readonly PositionedEdge[]): numb
 
 type MarkerView = ReturnType<typeof markerView>
 interface PeerView { peer: PositionedEdge; view: MarkerView; known: boolean; order: number }
-interface RetainedPeer extends PeerView { revision: RecordRevision }
+// The projection used by graphEdgeMarkerPaintRegions and mappingKnown.
+// Keep the actual coordinates too: a shallow-frozen array can still contain
+// mutable points. Terminal-sharing and blocker identity are read live below.
+function markerRevision(edge: PositionedEdge) {
+  const xy: number[] = []
+  for (const p of edge.points) xy.push(p.x, p.y)
+  return { xy, style: edge.style, curve: edge.curve, start: edge.hasArrowStart, end: edge.hasArrowEnd,
+    startMarker: edge.startMarker, endMarker: edge.endMarker, stroke: edge.inlineStyle?.stroke, width: edge.inlineStyle?.['stroke-width'] }
+}
+function sameMarker(revision: ReturnType<typeof markerRevision>, edge: PositionedEdge): boolean {
+  if (revision.style !== edge.style || revision.curve !== edge.curve || revision.start !== edge.hasArrowStart
+    || revision.end !== edge.hasArrowEnd || revision.startMarker !== edge.startMarker || revision.endMarker !== edge.endMarker
+    || revision.stroke !== edge.inlineStyle?.stroke || revision.width !== edge.inlineStyle?.['stroke-width']
+    || revision.xy.length !== edge.points.length * 2) return false
+  for (let i = 0; i < edge.points.length; i++) {
+    const p = edge.points[i]!
+    if (!Object.is(revision.xy[2 * i], p.x) || !Object.is(revision.xy[2 * i + 1], p.y)) return false
+  }
+  return true
+}
+interface RetainedPeer extends PeerView { revision: ReturnType<typeof markerRevision> }
 interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: InkBounds) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
 let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
 
@@ -179,24 +199,21 @@ function markerQueryBounds(bounds: InkBounds): InkBounds | undefined {
 }
 
 function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle): MarkerPeers | undefined {
-  if (!markerExecutions) return undefined
-  let retained = markerExecutions.get(peers)
-  if (!retained) { retained = { entries: [], uncertain: [] }; markerExecutions.set(peers, retained) }
-  // A peer's marker view is reused while the peer and the style are unchanged
-  // in every field. Endpoint identity, label and terminal-sharing policy
-  // remain live at the exact check below.
+  if (!ownsLayoutRouteInputs(peers, style)) return undefined
+  const retained = markerExecutions!.get(peers)!
+  // Validate projection inputs independently of captions and certificates.
   const sameStyle = retained.style !== undefined && sameRevision(retained.style, style)
   if (!sameStyle) retained.style = recordRevision(style)
   let changed = !sameStyle || retained.entries.length !== peers.length
   for (let order = 0; order < peers.length; order++) {
     const peer = peers[order]!
     const prior = retained.entries[order]
-    if (sameStyle && prior?.peer === peer && sameRevision(prior.revision, peer)) continue
+    if (sameStyle && prior?.peer === peer && sameMarker(prior.revision, peer)) continue
     changed = true
     const visible = peer.style !== 'invisible' && !!(peer.hasArrowStart || peer.hasArrowEnd)
     const known = !visible || mappingKnown(peer, style)
     const view = visible && known ? markerView(peer, style, false) : { regions: [], points: [], directional: false }
-    retained.entries[order] = { peer, order, revision: recordRevision(peer), known, view }
+    retained.entries[order] = { peer, order, revision: markerRevision(peer), known, view }
   }
   retained.entries.length = peers.length
   if (changed || !retained.query) {
@@ -213,8 +230,8 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
     const query = createInkIndex(bounded, item => item.bounds, () => {}, Number.MAX_SAFE_INTEGER)
     retained.query = bounds => {
       const expanded = markerQueryBounds(bounds)
-      if (!expanded) return retained!.entries
-      const found = new Set<PeerView>(retained!.uncertain)
+      if (!expanded) return retained.entries
+      const found = new Set<PeerView>(retained.uncertain)
       for (const item of query(expanded)) found.add(item.entry)
       return [...found].sort((a, b) => a.order - b.order)
     }

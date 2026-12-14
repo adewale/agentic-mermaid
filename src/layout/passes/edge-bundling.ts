@@ -6,7 +6,9 @@ import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { nodePaintBounds, paintedStrokeExtent } from '../../scene/bounds.ts'
 import { shape } from '../../scene/marks.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
-import { routeCandidateMarkerBlocker, routeMarkerPaintRegions } from '../route-marker-clearance.ts'
+import { createInkIndex, type InkBounds } from '../../shared/ink-index.ts'
+import { routeNeighborhood } from '../route-neighborhood.ts'
+import { createLayoutRouteEdges, ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from '../route-marker-clearance.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, paintsAlike, terminalAssignment, type TerminalAssignment, type TerminalEnd } from '../terminal-assignment.ts'
 import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
@@ -36,6 +38,43 @@ function findGroupsContainingPoint(
   return result
 }
 
+function numericWidth(authored: string | undefined, fallback: number): number | undefined {
+  if (authored !== undefined && !/^\s*[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(authored)) return undefined
+  const n = authored === undefined ? fallback : Number.parseFloat(authored)
+  return Number.isFinite(n) && n >= 0 ? Number(formatSvgNumber(n)) : undefined
+}
+
+function nodeSupport(node: PositionedNode, style: ResolvedRenderStyle): InkBounds | undefined {
+  const border = numericWidth(node.inlineStyle?.['stroke-width'], style.nodeLineWidth)
+  if (border === undefined) return undefined
+  const outline = shapeOutline(node, { fill: '#000', stroke: '#000', strokeWidth: String(border) }, style.cornerRadius)
+  return nodePaintBounds(shape({ id: node.id, role: 'node', geometry: outline.geometry, paint: outline.paint,
+    ...(outline.childPaints ? { childPaints: outline.childPaints } : {}) }))
+}
+
+// A bundle never moves a box. Unknown paint anywhere vetoes the proposal.
+// Allow for both boxes' serialization errors in overlap() below. Larger
+// coordinates and overflows keep the full scan of retained supports.
+function bundleObstacles(nodes: PositionedNode[], style: ResolvedRenderStyle) {
+  const rows: { node: PositionedNode; box: InkBounds }[] = []
+  const safe = (b: InkBounds) => Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.y0), Math.abs(b.y1)) <= 1e8
+  for (const node of nodes) {
+    const box = nodeSupport(node, style)
+    if (!box) return () => undefined
+    rows.push({ node, box })
+  }
+  const query = rows.every(row => safe(row.box)) && createInkIndex(rows, row => row.box, () => {}, nodes.length)
+  return (supports: InkBounds[]) => {
+    if (!query || !supports.every(safe)) return rows
+    const area = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }
+    for (const b of supports) {
+      area.x0 = Math.min(area.x0, b.x0 - 1); area.x1 = Math.max(area.x1, b.x1 + 1)
+      area.y0 = Math.min(area.y0, b.y0 - 1); area.y1 = Math.max(area.y1, b.y1 + 1)
+    }
+    return query(area)
+  }
+}
+
 /** Rebuilt bundles are optional. Their complete shaft and marker paint must
  * clear foreign artwork and full reserved header bands before publication. */
 function bundlePathClear(
@@ -43,12 +82,8 @@ function bundlePathClear(
   nodes: PositionedNode[],
   groups: readonly PositionedGroup[],
   style: ResolvedRenderStyle,
+  obstacles?: ReturnType<typeof bundleObstacles>,
 ): boolean {
-  const numericWidth = (authored: string | undefined, fallback: number): number | undefined => {
-    if (authored !== undefined && !/^\s*[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(authored)) return undefined
-    const n = authored === undefined ? fallback : Number.parseFloat(authored)
-    return Number.isFinite(n) && n >= 0 ? Number(formatSvgNumber(n)) : undefined
-  }
   const stroke = numericWidth(edge.inlineStyle?.['stroke-width'], style.lineWidth * (edge.style === 'thick' ? 2 : 1))
   const radius = style.edgeBendRadius
   if (stroke === undefined || !Number.isFinite(radius) || radius < 0) return false
@@ -67,12 +102,11 @@ function bundlePathClear(
   }
   const markers = routeMarkerPaintRegions(edge, style)
   if (!markers || markers.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return false
-  for (const node of nodes) {
-    const border = numericWidth(node.inlineStyle?.['stroke-width'], style.nodeLineWidth)
-    if (border === undefined) return false
-    const outline = shapeOutline(node, { fill: '#000', stroke: '#000', strokeWidth: String(border) }, style.cornerRadius)
-    const box = nodePaintBounds(shape({ id: node.id, role: 'node', geometry: outline.geometry, paint: outline.paint,
-      ...(outline.childPaints ? { childPaints: outline.childPaints } : {}) }))
+  const rows = obstacles?.([...shafts, ...markers.map(marker => marker.bounds!)])
+  if (obstacles && !rows) return false
+  for (const item of rows ?? nodes) {
+    const node = 'node' in item ? item.node : item
+    const box = 'box' in item ? item.box : nodeSupport(node, style)
     if (!box) return false
     if (node.id !== edge.source && node.id !== edge.target && shafts.some(shaft => overlap(shaft, box))) return false
     for (const marker of markers) {
@@ -176,6 +210,10 @@ export function bundleEdgePaths(
 ): Set<PositionedEdge> {
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   const processed = new Set<PositionedEdge>()
+  const owned = ownsLayoutRouteInputs(edges, style)
+  let stagedRoster: PositionedEdge[] | undefined
+  let obstacles: ReturnType<typeof bundleObstacles> | undefined
+  let routes: ReturnType<typeof routeNeighborhood> | undefined
   // A shared trunk also shares its endpoint glyph: every two members' shared
   // ends must be allowed to share one terminal. Repeated pairs are never members.
   const unshareable = (group: readonly PositionedEdge[], end: TerminalEnd, duplicates: ReadonlySet<PositionedEdge>): boolean => {
@@ -188,20 +226,27 @@ export function bundleEdgePaths(
       const source = nodeMap.get(edge.source)!, target = nodeMap.get(edge.target)!
       candidates.set(edge, clipEdgeToShape(clipEdgeToShape(points, source, true), target, false))
     }
-    const staged = edges.map(edge => candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
+    // Both indexes live for this pass alone. Build neither for a chain.
+    if (owned) {
+      routes ??= routeNeighborhood(edges)
+      obstacles ??= bundleObstacles(nodes, style)
+    }
+    const staged: PositionedEdge[] = owned ? stagedRoster ??= createLayoutRouteEdges(style) : []
+    staged.length = 0
+    for (const edge of edges) staged.push(candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
     // Ink shared in opposite directions reads as a bus: each route seems to
     // reach the other's target. A trunk may run back along another edge only
     // where both readings are real edges painted alike (misleads), never
     // along e.g. the reverse route leaving the same port.
     const opposingAdded = (member: PositionedEdge, candidate: PositionedEdge): boolean => {
-      const others = edges.filter(edge => edge !== member)
+      const others = (routes?.neighbors(member, candidate.points) ?? edges).filter(edge => edge !== member)
       const before = new Set(opposingRoutePartners(member, others))
       return opposingRoutePartners(candidate, others).some(other => !before.has(other) && misleads(member, other))
     }
     return members.filter(member => {
       const points = candidates.get(member.edge)!
       const candidate = staged[edges.indexOf(member.edge)]!
-      return bundlePathClear(candidate, nodes, groups, style)
+      return bundlePathClear(candidate, nodes, groups, style, obstacles)
         && !routeCandidateMarkerBlocker(member.edge, points, staged, style, candidate)
         && !opposingAdded(member.edge, candidate)
     })
@@ -269,11 +314,9 @@ export function bundleEdgePaths(
     }
     const host = nodeMap.get(node)
     if (!host) return false
-    const saved: Join = { points: other.points, labelPosition: other.labelPosition }
-    const joined = joinTerminal(other, host, at, end)
-    if (joined) joins.set(other, { points: other.points, labelPosition: other.labelPosition })
-    other.points = saved.points
-    other.labelPosition = saved.labelPosition
+    const copy = { ...other }
+    const joined = joinTerminal(copy, host, at, end)
+    if (joined) joins.set(other, { points: copy.points, labelPosition: copy.labelPosition })
     return joined
   }
   const related = (a: PositionedEdge, b: PositionedEdge) => [a.source, a.target].some(node => node === b.source || node === b.target)
@@ -305,7 +348,7 @@ export function bundleEdgePaths(
    * networks around `seeds` offer that no visible edge draws (beautiful-mermaid#52:
    * TUaY's fan-out trunk met the fan-in to TL8, so TQBb's line led on to TUaZ). */
   const falseReadings = (seeds: readonly PositionedEdge[], placed: (edge: PositionedEdge) => readonly Point[]): number => {
-    const live = edges.filter(edge => edge.style !== 'invisible' && placed(edge).length >= 2)
+    const live = (edge: PositionedEdge) => edge.style !== 'invisible' && placed(edge).length >= 2
     const onSegment = (p: Point, a: Point, b: Point): boolean => {
       const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
       const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
@@ -329,15 +372,15 @@ export function bundleEdgePaths(
     const seen = new Set<PositionedEdge>()
     let missing = 0
     for (const seed of seeds) {
-      if (seen.has(seed) || !live.includes(seed)) continue
+      if (seen.has(seed) || !live(seed)) continue
       const network = [seed]
       seen.add(seed)
-      for (let k = 0; k < network.length; k++) for (const other of live) {
-        if (!seen.has(other) && meet(placed(network[k]!), placed(other))) { seen.add(other); network.push(other) }
+      for (let k = 0; k < network.length; k++) for (const other of routes?.neighbors(network[k]!) ?? edges) {
+        if (!seen.has(other) && live(other) && meet(placed(network[k]!), placed(other))) { seen.add(other); network.push(other) }
       }
       const sources = new Set(network.map(edge => edge.source)), targets = new Set(network.map(edge => edge.target))
       for (const source of sources) for (const target of targets) {
-        if (source !== target && !live.some(edge => edge.source === source && edge.target === target)) missing++
+        if (source !== target && !(routes?.incident(source) ?? edges).some(edge => edge.source === source && edge.target === target && live(edge))) missing++
       }
     }
     return missing
@@ -345,13 +388,13 @@ export function bundleEdgePaths(
   /** The joins a bundle's trade needs, or undefined when it worsens the drawing. */
   const tradeJoins = (members: ReadonlyArray<{ edge: PositionedEdge }>, candidates: ReadonlyMap<PositionedEdge, Point[]>): Map<PositionedEdge, Join> | undefined => {
     const own = new Set(members.map(member => member.edge))
-    const foreign = edges.filter(edge => !own.has(edge) && edge.style !== 'invisible' && edge.points.length >= 2)
     const joins = new Map<PositionedEdge, Join>()
     let crossings = 0, bends = 0
     for (const { edge } of members) {
       const after = candidates.get(edge)!
       if (attached(edge)) bends += bendCount(after) - bendCount(edge.points)
-      for (const other of foreign) {
+      for (const other of routes?.neighbors(edge, after, true) ?? edges) {
+        if (own.has(other) || other.style === 'invisible' || other.points.length < 2) continue
         crossings += countPointPairCrossings(after, other.points) - countPointPairCrossings(edge.points, other.points)
         if (contact(edge, after, other, joins) > contact(edge, edge.points, other) + 1e-6) return undefined
       }
@@ -359,15 +402,27 @@ export function bundleEdgePaths(
     for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
       crossings -= countPointPairCrossings(members[i]!.edge.points, members[j]!.edge.points)
     }
-    // A joined end moves its route: that route may gain no contact either.
-    const placed = (edge: PositionedEdge) => candidates.get(edge) ?? joins.get(edge)?.points ?? edge.points
-    for (const [edge, join] of joins) for (const other of edges) {
-      if (other === edge || other.style === 'invisible' || other.points.length < 2 || related(edge, other)) continue
-      if (inkContact(edge, join.points, other, placed(other)) > inkContact(edge, edge.points, other, placed(other))) return undefined
-    }
     if (crossings > 0 || bends > 0) return undefined
     const seeds = members.map(member => member.edge)
-    return falseReadings(seeds, placed) > falseReadings(seeds, edge => edge.points) ? undefined : joins
+    const baseline = falseReadings(seeds, edge => edge.points)
+    // Rewalk from the seeds in each geometry. Removing a run can split a
+    // transitive component; adding one can join two formerly remote ones.
+    const placed = (edge: PositionedEdge) => candidates.get(edge) ?? joins.get(edge)?.points ?? edge.points
+    const changed = [...seeds, ...joins.keys()]
+    let accepted = false
+    try {
+      if (routes) for (const edge of changed) routes.replace(edge, placed(edge))
+      // A joined end moves its route: that route may gain no contact either.
+      for (const [edge, join] of joins) for (const other of routes?.neighbors(edge, edge.points) ?? edges) {
+        if (other === edge || other.style === 'invisible' || other.points.length < 2 || related(edge, other)) continue
+        if (inkContact(edge, join.points, other, placed(other)) > inkContact(edge, edge.points, other, placed(other))) return undefined
+      }
+      if (falseReadings(seeds, placed) > baseline) return undefined
+      accepted = true
+      return joins
+    } finally {
+      if (routes && !accepted) for (const edge of changed) routes.replace(edge, edge.points)
+    }
   }
 
   // --- Fan-out: group edges by shared source ---

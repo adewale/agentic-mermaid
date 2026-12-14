@@ -7,6 +7,8 @@ import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
+import { routeNeighborhood } from '../layout/route-neighborhood.ts'
+import { measureRouteContacts } from '../shared/edge-crossings.ts'
 import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
@@ -20,6 +22,30 @@ import { join } from 'node:path'
 const source = flowchartMesh(50, 20)
 
 describe('bundle complete foreign ink admission', () => {
+  test('candidate neighborhoods retain contacts, incidence, uncertain geometry and source order through rollback', () => {
+    const line = (x: number) => [{ x, y: 0 }, { x, y: 30 }]
+    const edges = [0, ...Array.from({ length: 40 }, (_, i) => 1000 + i * 40), 1, 1 + Number.EPSILON,
+      2 ** 55, Number.NaN, Number.POSITIVE_INFINITY].map((x, i): PositionedEdge => ({
+        source: i === 20 ? 'S0' : 'S' + i, target: 'T' + i, points: line(x),
+        style: 'solid', hasArrowStart: false, hasArrowEnd: false,
+      }))
+    const index = routeNeighborhood(edges), moving = edges[0]!, original = moving.points
+    for (const points of [original, line(1001), line(2300), line(2 ** 55), original]) {
+      index.replace(moving, points)
+      const hits = index.neighbors(moving, undefined, true)
+      expect(hits).toEqual(edges.filter(edge => hits.includes(edge)))
+      expect(hits).toContain(edges[20]!)
+      for (const edge of edges.slice(-3)) expect(hits).toContain(edge)
+      for (const edge of edges.slice(1, -3)) {
+        const { touches, overlaps } = measureRouteContacts([{ points, ends: ['S0', 'T0'] }, { points: edge.points, ends: [edge.source, edge.target] }])
+        if (touches || overlaps) expect(hits).toContain(edge)
+      }
+    }
+    expect(index.neighbors(moving)).not.toContain(edges[1]!)
+    expect(index.neighbors(edges[1]!)).not.toContain(moving)
+    expect(index.neighbors(moving, line(1001))).toContain(edges[1]!)
+  })
+
   const state = `stateDiagram-v2\n[*] --> Still\nStill --> [*]\nStill --> Moving\nMoving --> Still\nMoving --> Crash\nCrash --> [*]`
   for (const [name, source] of [['State0', `---\ntitle: Simple sample\n---\n${state}`], ['State1', state.replace('stateDiagram-v2', 'stateDiagram')], ['State16', state.replace('Still --> Moving', '%% comment\nStill --> Moving')]] as const) {
     test(`${name}: Still-to-end shaft and markers clear the whole Moving artwork`, () => {

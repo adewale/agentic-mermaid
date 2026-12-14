@@ -174,7 +174,10 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
   const bodies: AxisAlignedBox[] = [], headers: AxisAlignedBox[] = [], headerGroups: PositionedGroup[] = []
   const routes = new Map<PositionedEdge, NonNullable<ReturnType<typeof edgeInk>>>()
   const orthogonal = new Set<PositionedEdge>()
-  const labels = new Map<PositionedEdge, { x: number; y: number; revision: RecordRevision; box: AxisAlignedBox }>()
+  const owned = ownsLayoutRouteInputs(edges, style)
+  const labels = new Map<PositionedEdge, { x: number; y: number; revision: RecordRevision; box: AxisAlignedBox
+    block?: PositionedEdge['labelBlock']; text?: string; paint: PositionedEdge['style']; width?: number
+    points: Point[]; certificate: PositionedEdge['routeCertificate'] }>()
   const geometryWork = (g: Geometry): boolean => {
     if (!pay(32)) return false
     if (g.kind === 'compound') return pay(g.children.length + 1) && g.children.every(geometryWork)
@@ -249,17 +252,24 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
   for (const edge of edges) if (!refreshRoute(edge)) return undefined
   const label = (edge: PositionedEdge, point: Point): AxisAlignedBox | undefined => {
     if (!pay(4)) return undefined
-    // A caption's box is reused at the same point while every other field of
-    // its edge (text, block, paint) is unchanged.
+    // With a prepared immutable block, labelRect reads only its two
+    // dimensions and the anchor. The halo adds the stroke class and width.
+    // Keep route/certificate changes as misses for the existing work ledger.
     const prior = labels.get(edge)
-    if (prior && prior.x === point.x && prior.y === point.y && sameRevision(prior.revision, edge, 'labelPosition')) return prior.box
+    if (prior && prior.x === point.x && prior.y === point.y && prior.width === style.lineWidth) {
+      if (owned && prior.block && prior.block === edge.labelBlock && prior.text === edge.label && prior.paint === edge.style
+        && prior.points === edge.points && prior.certificate === edge.routeCertificate) return prior.box
+      if (sameRevision(prior.revision, edge, 'labelPosition')) return prior.box
+    }
     if (!pay(64 + (edge.label?.length ?? 0) * 12)) return undefined
     const rect = labelRect({ ...edge, labelPosition: point }, style)
     if (!rect) return undefined
     const halo = labelHaloRect(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
     const box = { x0: halo.x, y0: halo.y, x1: halo.x + halo.w, y1: halo.y + halo.h }
     if (!finiteBox(box) || !pay(6)) return undefined
-    labels.set(edge, { x: point.x, y: point.y, revision: recordRevision(edge, 'labelPosition'), box })
+    labels.set(edge, { x: point.x, y: point.y, revision: recordRevision(edge, 'labelPosition'), box,
+      block: edge.labelBlock && Object.isFrozen(edge.labelBlock) ? edge.labelBlock : undefined,
+      text: edge.label, paint: edge.style, width: style.lineWidth, points: edge.points, certificate: edge.routeCertificate })
     return box
   }
   const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): { x: number; y: number; w: number; h: number }[] | undefined => {

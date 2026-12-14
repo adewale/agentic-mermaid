@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyRouteContracts, closeRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { createLayoutRouteEdges, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { laneContextFor, tryStraighten } from '../layout/route-lanes.ts'
 import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
 import { routeMarkerPaintRegions } from '../layout/route-marker-clearance.ts'
@@ -277,10 +277,12 @@ test('marker indexing retains live peer geometry, unknown blockers and diagnosti
   const edge = marked('A', 'T', [{ x: 200, y: 10 }, { x: 100, y: 10 }])
   const peer = marked('B', 'T', [{ x: 200, y: 26 }, { x: 100, y: 26 }])
   const far = Array.from({ length: 100 }, (_, i) => marked(`P${i}`, `Q${i}`, [{ x: 500 + i * 50, y: 300 }, { x: 520 + i * 50, y: 300 }]))
-  const peers = [edge, ...far, peer]
   const route = [{ x: 200, y: 20 }, { x: 100, y: 20 }]
   const style = { ...markerStyle }
   withRouteMarkerCache(() => {
+    const peers = createLayoutRouteEdges(style)
+    peers.push(edge, ...far, peer)
+    Object.freeze(peer.points)
     expect(routeCandidateMarkersClear(edge, route, peers, style)).toBe(true)
     peer.points[0]!.y = peer.points[1]!.y = 24.3
     expect(routeCandidateMarkerBlocker(edge, route, peers, style)?.id).toContain('peer-marker:B->T')
@@ -318,8 +320,12 @@ test('spatial marker pruning agrees with the live guard across marker shapes, cu
     }
   }
   withRouteMarkerCache(() => {
-    for (const example of examples) for (let repeat = 0; repeat < 2; repeat++) {
-      expect(routeCandidateMarkerBlocker(example.edge, example.points, example.peers, example.style)).toEqual(example.blocker)
+    for (const example of examples) {
+      const peers = createLayoutRouteEdges(example.style)
+      peers.push(...example.peers)
+      for (let repeat = 0; repeat < 2; repeat++) {
+        expect(routeCandidateMarkerBlocker(example.edge, example.points, peers, example.style)).toEqual(example.blocker)
+      }
     }
   })
 })
