@@ -430,36 +430,50 @@ function placeRadarChart(chart: RadarChart, options: RenderOptions, visual: Rada
       const dx = x - cx, dy = y - cy
       return spoke0.x * dy - spoke0.y * dx > 0 && dx * spoke1.y - dy * spoke1.x > 0
     })
+    // A spoke runs from the centre to its axis end; the knockout box of a
+    // label it passes through hides that piece of it.
+    const spokesCovered = (box: Rectangle): number => axes.filter(axis => {
+      let lo = 0, hi = 1
+      const dx = axis.x - cx, dy = axis.y - cy
+      for (const [p, q] of [[-dx, cx - box.x], [dx, box.right - cx], [-dy, cy - box.y], [dy, box.bottom - cy]] as const) {
+        if (p === 0) { if (q <= 0) return false; continue }
+        if (p < 0) lo = Math.max(lo, q / p); else hi = Math.min(hi, q / p)
+        if (lo >= hi) return false
+      }
+      return true
+    }).length
     for (const ring of [...rings].reverse()) {
       const text = formatTick(ring.value)
       const block = preparePixelText(text, { display: 'literal', fontSize: R.ringLabelFontSize, fontWeight: axisWeight, letterSpacing: style.edgeLetterSpacing })
       const w = round(block.width + R.tickBoxPadX * 2)
       const h = round(R.ringLabelFontSize + R.tickBoxPadY * 2)
       const edge = ring.points.length >= 3 ? [ring.points[0]!, ring.points[1]!] as const : undefined
-      // Prefer a seat inside the wedge; the midpoint stays the fallback where
-      // the wedge near the centre is narrower than the label.
-      const seats = edge
-        ? [
-            ...TICK_EDGE_SLIDES.map(slide => ({
-              x: edge[0].x + (edge[1].x - edge[0].x) * (0.5 + slide),
-              y: edge[0].y + (edge[1].y - edge[0].y) * (0.5 + slide),
-              inWedge: true,
-            })),
-            { x: (edge[0].x + edge[1].x) / 2, y: (edge[0].y + edge[1].y) / 2, inWedge: false },
-          ]
-        : [{ ...polar(cx, cy, ring.r, gapAngle), inWedge: false }]
-      for (const seat of seats) {
+      // Prefer a seat inside the wedge. Where the wedge near the centre is
+      // narrower than the label, every seat on the edge covers a spoke; a
+      // label whose midpoint is free then takes the free seat that covers
+      // the fewest, the midpoint first. One whose midpoint collides is not
+      // admitted.
+      const edgeSeats = edge
+        ? TICK_EDGE_SLIDES.map(slide => ({
+            x: edge[0].x + (edge[1].x - edge[0].x) * (0.5 + slide),
+            y: edge[0].y + (edge[1].y - edge[0].y) * (0.5 + slide),
+          }))
+        : [polar(cx, cy, ring.r, gapAngle)]
+      const seats = edgeSeats.map(seat => {
         const candidate = { text, block, x: round(seat.x), y: round(seat.y), w, h }
         const box = rectangleFromEdges(candidate.x - w / 2, candidate.y - h / 2, candidate.x + w / 2, candidate.y + h / 2)
-        if (seat.inWedge && !insideWedge(box)) continue
         const collides = tickLabels.some(t => boxesOverlap(box, rectangleFromEdges(
           t.x - t.w / 2, t.y - t.h / 2,
           t.x + t.w / 2, t.y + t.h / 2,
         ), 1))
-        if (collides) continue
-        tickLabels.unshift(candidate)
-        break
-      }
+        return { candidate, box, collides }
+      })
+      const placed = seats.filter(seat => !seat.collides)
+      const seat = edge
+        ? placed.find(({ box }) => insideWedge(box))
+          ?? (seats[0]!.collides ? undefined : placed.reduce((best, next) => spokesCovered(next.box) < spokesCovered(best.box) ? next : best))
+        : placed[0]
+      if (seat) tickLabels.unshift(seat.candidate)
     }
   }
 
