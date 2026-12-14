@@ -27,6 +27,9 @@ import { resolveLabelContent } from '../shared/display-text.ts'
 import { arrowheadDirection, directionArrow, type ArrowheadDirection } from '../shared/relation-direction.ts'
 import { classRelationMarkers } from './class-body.ts'
 import { describeMermaidFacts } from './facts.ts'
+import { shownGraphLabel } from './graph-labels.ts'
+import { usecaseDisplayText } from '../usecase/graph.ts'
+import { erEntityDisplayText } from '../er/parser.ts'
 import { extractLabelsGeneric, getFamily } from './families.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { sequenceBranchItems, sequenceMessageContexts, sequenceMessages } from './sequence-body.ts'
@@ -174,19 +177,20 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     const parentOf = flowchartParents(g.subgraphs)
     const visitGroups = (groups: typeof g.subgraphs, parentId?: string): void => {
       for (const group of groups) {
-        if (!g.nodes.has(group.id)) tree.nodes.push({ id: group.id, label: group.label || group.id, ...(parentId ? { parentId } : {}) })
+        if (!g.nodes.has(group.id)) tree.nodes.push({ id: group.id, label: group.label ? shownGraphLabel(group.label, group.labelContent) : group.id, ...(parentId ? { parentId } : {}) })
         visitGroups(group.children, group.id)
       }
     }
     visitGroups(g.subgraphs)
     for (const n of g.nodes.values()) {
       const parentId = parentOf.get(n.id)
-      tree.nodes.push({ id: n.id, label: n.label || n.id, ...(parentId ? { parentId } : {}) })
+      tree.nodes.push({ id: n.id, label: n.label ? shownGraphLabel(n.label, n.labelContent) : n.id, ...(parentId ? { parentId } : {}) })
     }
-    for (const e of g.edges) tree.edges.push({ from: e.source, to: e.target, label: e.label || undefined, ...treeDirection(arrowheadDirection(e.hasArrowStart, e.hasArrowEnd)) })
+    for (const e of g.edges) tree.edges.push({ from: e.source, to: e.target, label: e.label ? shownGraphLabel(e.label, e.labelContent) : undefined, ...treeDirection(arrowheadDirection(e.hasArrowStart, e.hasArrowEnd)) })
   } else if (d.body.kind === 'usecase') {
-    tree.nodes.push(...d.body.boundaries.map(node => ({ id: node.id, label: node.label ?? node.id })), ...d.body.nodes.map(node => ({ id: node.id, label: node.label ?? node.id, ...(node.parentId ? { parentId: node.parentId } : {}) })))
-    tree.edges.push(...d.body.relationships.map(edge => ({ from: edge.source, to: edge.target, label: edge.label ?? edge.type })))
+    const shown = (label: string | undefined, labelType: string | undefined, fallback: string) => label === undefined ? fallback : usecaseDisplayText(label, labelType)
+    tree.nodes.push(...d.body.boundaries.map(node => ({ id: node.id, label: shown(node.label, node.labelType, node.id) })), ...d.body.nodes.map(node => ({ id: node.id, label: shown(node.label, node.labelType, node.id), ...(node.parentId ? { parentId: node.parentId } : {}) })))
+    tree.edges.push(...d.body.relationships.map(edge => ({ from: edge.source, to: edge.target, label: shown(edge.label, edge.labelType, edge.type) })))
   } else if (d.body.kind === 'wardley') {
     tree.nodes.push(...d.body.nodes.map(node => ({ id: node.id, label: `${node.label} [visibility ${node.y}%, evolution ${node.x}%]` })))
     tree.edges.push(...d.body.links.map(link => ({ from: link.source, to: link.target, ...(link.label ? { label: link.label } : {}) })))
@@ -243,8 +247,11 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     for (const c of d.body.classes) tree.nodes.push({ id: c.id, label: c.label || c.id })
     for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label || r.kind, ...treeDirection(classRelationDirection(r)) })
   } else if (d.body.kind === 'er') {
-    for (const e of d.body.entities) tree.nodes.push({ id: e.id, label: e.label || e.id })
-    for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label || undefined })
+    for (const e of d.body.entities) {
+      const drawn = e.label ? { label: e.label, labelContent: e.labelContent } : erEntityDisplayText(e.id, undefined)
+      tree.nodes.push({ id: e.id, label: displayText(resolveLabelContent(drawn.label, drawn.labelContent)) })
+    }
+    for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label ? displayText(resolveLabelContent(r.label, r.labelContent)) : undefined })
   } else if (d.body.kind === 'timeline') {
     // Periods before the first `section` belong to no section: the parser's
     // implicit holder has no label and is not drawn as one.
@@ -301,7 +308,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     d.body.points.forEach((p, i) => tree.nodes.push({ id: `point-${i}`, label: `${p.label} [${p.x}, ${p.y}]` }))
   } else if (d.body.kind === 'mindmap') {
     const visit = (node: import('../mindmap/types.ts').MindmapNode, parent?: string): void => {
-      tree.nodes.push({ id: node.id, label: node.label })
+      tree.nodes.push({ id: node.id, label: displayText(node.label) })
       if (parent) tree.edges.push({ from: parent, to: node.id })
       node.children.forEach(child => visit(child, node.id))
     }
@@ -410,14 +417,14 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
 function describeMindmap(body: import('./types.ts').MindmapBody): string {
   let count = 0
   let leaves = 0
-  const top = body.root.children.map(node => node.label)
+  const top = body.root.children.map(node => displayText(node.label))
   const visit = (node: import('../mindmap/types.ts').MindmapNode): void => {
     count++
     if (node.children.length === 0) leaves++
     node.children.forEach(visit)
   }
   visit(body.root)
-  return `A ${count}-node mindmap rooted at ${body.root.label}, with ${counted(leaves, 'leaf', 'leaves')}.${top.length ? ` Main branches: ${top.join(', ')}.` : ''}`
+  return `A ${count}-node mindmap rooted at ${displayText(body.root.label)}, with ${counted(leaves, 'leaf', 'leaves')}.${top.length ? ` Main branches: ${top.join(', ')}.` : ''}`
 }
 
 function describeGitGraph(body: import('./types.ts').GitGraphBody): string {
@@ -430,16 +437,16 @@ function describeFlowchart(d: FlowchartValidDiagram): string {
   const g = d.body.graph
   const nodes = Array.from(g.nodes.values())
   const edges = g.edges
-  const labels = nodes.map(n => n.label || n.id)
+  const labels = nodes.map(n => n.label ? shownGraphLabel(n.label, n.labelContent) : n.id)
   const tree = describeMermaidTree(d)
   const edgeStr = edges.map(e => {
-    const lbl = e.label ? ` (${e.label})` : ''
+    const lbl = e.label ? ` (${shownGraphLabel(e.label, e.labelContent)})` : ''
     return `${e.source} ${directionArrow(arrowheadDirection(e.hasArrowStart, e.hasArrowEnd))} ${e.target}${lbl}`
   })
   const subgraphs: string[] = []
   const visitGroups = (groups: typeof g.subgraphs): void => {
     for (const group of groups) {
-      subgraphs.push(memberList(group.label || group.id, [...group.children.map(child => child.id), ...group.nodeIds]))
+      subgraphs.push(memberList(group.label ? shownGraphLabel(group.label, group.labelContent) : group.id, [...group.children.map(child => child.id), ...group.nodeIds]))
       visitGroups(group.children)
     }
   }

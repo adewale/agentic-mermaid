@@ -129,6 +129,25 @@ describe('describeMermaid', () => {
     for (const label of expected) expect(prose).toContain(label)
   })
 
+  // A label is described as the renderer draws it: formatting tags, Markdown
+  // emphasis and entities read, as each family's display reads them; a
+  // Use Case string that is not a markdown string keeps its asterisks.
+  test.each([
+    ['official/er:entityRelationshipDiagram.md#5', ['This is Markdown']],
+    ['official/mindmap:mindmap.md#14', ['Root with\na second line\nUnicode works too: 🤓', 'The dog in the hog... a very long text that wraps to a new line']],
+    ['official/block:block.md#0', ['\u00a0\u00a0\u00a0']],
+    ['official/usecase:usecase.md#7', ['Reviewer', 'Formatted label\nwith a physical line break', 'opens form', '**Literal markers**']],
+    ['beautiful-mermaid-52.mmd', ['Ξ TL8TBp...SwEf\nHuionePay']],
+    ['xmiksay-mermaid-397.mmd', ['Risk register\nExternal SaaS']],
+  ] as const)('%s describes its labels as drawn', (id, expected) => {
+    const parsed = parseMermaid(realSource(id))
+    if (!parsed.ok) throw new Error(`${id} does not parse`)
+    const tree = describeMermaidTree(parsed.value)
+    const labels = [...tree.nodes.map(node => node.label), ...tree.edges.flatMap(edge => edge.label ?? [])]
+    for (const label of expected) expect(labels).toContain(label)
+    expect(labels.filter(label => /<\/?[bi]>|&nbsp;/.test(label))).toEqual([])
+  })
+
   test('an unregistered source returns a non-empty preservation description', () => {
     const out = describeMermaidSource('not a diagram')
     expect(out.length).toBeGreaterThan(0)

@@ -325,6 +325,10 @@ read **Breaking changes** before upgrading.
   shapes (`` {"`The **dog** in the hog`"} ``, `["Start"]`) and missed nodes, edge
   and group labels written on other lines: 9 of the 12 such real diagrams
   disagreed with their drawing, now none.
+- `describe` reports labels as they are drawn in Flowchart, Swimlane,
+  Agentflow, ER, Mindmap, Block and Use Case: formatting tags (`<b>`, `<i>`),
+  Markdown emphasis and entities (`&nbsp;`) are read, not repeated. A Use Case
+  string that is not a markdown string keeps its asterisks, as drawn.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its

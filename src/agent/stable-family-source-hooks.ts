@@ -1,3 +1,4 @@
+import { blockDisplayText } from '../block/text.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
 import { tokenize as tokenizeBlock } from '../block/lexer.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
@@ -44,11 +45,11 @@ export function stableFamilyTree(body: StableBody): { nodes: { id: string; label
       return {
         nodes: blockEntries(body)
           .filter(entry => entry.node.type !== 'space')
-          .map(entry => ({ id: entry.node.id, label: entry.node.label ?? entry.node.id, ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
+          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockDisplayText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
         edges: body.edges.map(edge => {
           // The arrowheads the renderer draws: an end with a block marker.
           const direction = arrowheadDirection(`${edge.arrowTypeStart}:start` in blockMarkers, `${edge.arrowTypeEnd}:end` in blockMarkers)
-          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: edge.label } : {}), ...(direction === 'forward' ? {} : { direction }) }
+          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockDisplayText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
         }),
       }
     case 'treemap':

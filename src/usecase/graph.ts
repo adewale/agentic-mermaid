@@ -1,4 +1,4 @@
-import { normalizeMarkdownEmphasis } from '../multiline-utils.ts'
+import { displayText, normalizeMarkdownEmphasis } from '../multiline-utils.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import type { LabelPunctuation } from '../shared/label-punctuation.ts'
@@ -16,6 +16,9 @@ const styleProps = (values: readonly string[]) => parseStyleProps(values.map(val
  * every character. The label itself keeps the text as authored. */
 const displayed = (value: string, labelType: string = 'text') => labelType === 'markdown' ? normalizeMarkdownEmphasis(value) : value
 const content = (value: string, labelType: string = 'text', shown = displayed(value, labelType)) => ({ value, prepared: prepareDisplayText(shown, labelType === 'markdown' ? 'formatted' : 'literal') })
+/** A Use Case label as drawn: a markdown string with its emphasis read as
+ * formatting, any other string every character as written. */
+export const usecaseDisplayText = (value: string, labelType: string = 'text') => displayText(displayed(value, labelType), labelType === 'markdown' ? 'formatted' : 'literal')
 /** The node's text: its stereotype line, then its label (as displayed when
  * `display` is set). */
 export const usecaseNodeLabel = (node: UsecaseNode, display = false, icon = '') => `${node.stereotype ? `<<${node.stereotype}>>\n` : ''}${icon}${display ? displayed(node.label, node.labelType) : node.label}`
