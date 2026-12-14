@@ -13,7 +13,11 @@ const SVG_NUMERIC_ATTRIBUTES = new Set([
 const numberSpellings = new Map<number, string>()
 const attributeSpellings = new Map<string, string>()
 
-/** Write numeric SVG fields at twelve significant digits only when their decimal spelling has a long tail. */
+/** Write numeric SVG fields at twelve significant digits only when their decimal spelling has a long tail.
+ * A layout grid value (src/shared/layout-grid.ts: at most seven fractional
+ * digits, eight for a centre) is always written in full, so sums of written
+ * grid fields equal the written grid sum. Twelve-digit rounding is not closed
+ * under addition; only off-grid values reach it. */
 export function formatSvgNumber(value: number): string {
   const cached = numberSpellings.get(value)
   if (cached !== undefined) return cached

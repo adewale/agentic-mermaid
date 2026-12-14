@@ -498,6 +498,20 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
+  to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
+  narrower than their measured text; every coordinate ELK returns snaps to the
+  nearest 1/128 px. Grid values add exactly and the SVG writer spells them in
+  full, so a written card face is the written sum of the card's `x` and
+  `width`. Measured Inter widths had made ELK coordinates long decimals whose
+  twelve-digit SVG spellings do not add up, and Class layouts with long labels
+  were refused (`Relationship C3 -> C4 lacks an outward Class contact`; 84 of
+  288 generated Class development cases, none now). This is a **sub-pixel
+  geometry change** for flowchart, state, class, ER, requirement, use case,
+  swimlane, architecture and agentflow layouts (`layoutMermaid` coordinates
+  included); terminal output and other families are unchanged. Requirement
+  cards now take the size ELK placed, so routes end exactly on their faces.
+
 - SVG and PNG labels are drawn at the width of the font they name. The
   default text measurement takes each printable ASCII character's natural
   advance from the bundled Inter face for its weight, instead of a

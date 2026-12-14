@@ -2,8 +2,9 @@
 import { deepStrictEqual } from 'node:assert/strict'
 import type { ElkNode } from 'elkjs'
 
-process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
-const { elkLayoutSync } = await import('../../../elk-instance.ts')
+// The solver itself: the elk-instance boundary adds its cache and the layout grid.
+const { elkSolver } = await import('../../../elk-solver.ts')
+const elkLayoutSync = elkSolver()
 const { default: ELK } = await import('elkjs/lib/elk.bundled.js')
 const { withoutGeneratedIdentity } = await import('../../../../eval/elk-layered/comparison.ts')
 // Select elkjs's CJS worker path under Bun's browser-like global self.
