@@ -186,7 +186,13 @@ Lines and corners use the same resulting polyline. Measured relationship labels
 retain their owner, graphemes, spaces and color while choosing a complete
 rectangle on or adjacent to their own route. Adjacent-face candidates derive
 from measured label bounds and actual owned route cells, with a bounded local
-search for ties. Grid spacing reserves frame margins
+search for ties. A label over its own route sits on a straight run of it,
+never over a turn, a jog or a doubling back: an allocated route through its
+reserved label place either crosses it straight or is replaced by the crossing
+or re-seated label with the fewest bends, and a grid label whose preferred
+place covers a turn moves to the nearest straight run. Certification fails an
+edge label whose own ink meets it other than from two opposite sides in line
+(`TERMINAL_LABEL_OVER_TURN`). Grid spacing reserves frame margins
 and reciprocal-label demand. If bounded local placement fails, ordinary strict
 admission reports the collision; no detached label is substituted.
 Cards and recursive container frames share provisional and final envelope

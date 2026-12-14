@@ -4,17 +4,20 @@ import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
 
+const strokePorts: Record<string, number> = {
+  '─': 10, '━': 10, '═': 10, '┄': 10, '┈': 10, '╌': 10, '-': 10, '=': 10, '.': 10,
+  '│': 5, '┃': 5, '║': 5, '┆': 5, '┊': 5, '╎': 5, '|': 5, ':': 5,
+  '┌': 6, '┐': 12, '└': 3, '┘': 9, '┬': 14, '┴': 11, '├': 7, '┤': 13, '┼': 15, '+': 15,
+  '╭': 6, '╮': 12, '╰': 3, '╯': 9, '╔': 6, '╗': 12, '╚': 3, '╝': 9,
+  '╴': 8, '╵': 1, '╶': 2, '╷': 4,
+}
+const markerPorts: Record<string, number> = { '►': 10, '▶': 10, '>': 10, '◄': 10, '◀': 10, '<': 10, '▲': 5, '▼': 5, '^': 5, 'v': 5 }
+const authoredTextOf = (document: TerminalDocument, edge: TerminalRegion) => new Set(edge.authoredTextCells!.flatMap(cell =>
+  Array.from({ length: document.cell(cell.column, cell.row)!.width }, (_, offset) => `${cell.column + offset},${cell.row}`)))
+
 function connectedRelationship(document: TerminalDocument, edge: TerminalRegion): void {
   // Inline labels replace wire cells, including spaces and wide-cell continuations.
-  const authoredText = new Set(edge.authoredTextCells!.flatMap(cell =>
-    Array.from({ length: document.cell(cell.column, cell.row)!.width }, (_, offset) => `${cell.column + offset},${cell.row}`)))
-  const strokePorts: Record<string, number> = {
-    '─': 10, '━': 10, '═': 10, '┄': 10, '┈': 10, '╌': 10, '-': 10, '=': 10, '.': 10,
-    '│': 5, '┃': 5, '║': 5, '┆': 5, '┊': 5, '╎': 5, '|': 5, ':': 5,
-    '┌': 6, '┐': 12, '└': 3, '┘': 9, '┬': 14, '┴': 11, '├': 7, '┤': 13, '┼': 15, '+': 15,
-    '╭': 6, '╮': 12, '╰': 3, '╯': 9, '╔': 6, '╗': 12, '╚': 3, '╝': 9,
-    '╴': 8, '╵': 1, '╶': 2, '╷': 4,
-  }
+  const authoredText = authoredTextOf(document, edge)
   const portsAt = (x: number, y: number) => {
     const cell = document.cell(x, y)
     if (cell?.kind === 'stroke') return strokePorts[cell.glyph] ?? 0
@@ -104,6 +107,43 @@ for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) for (const length of 
     expect(document.diagnostics).toEqual([])
   })
 }
+
+// The edge's own ink meets its label from two opposite sides in line (a
+// straight run under the text) or not at all (the label sits beside it).
+function labelOnStraightRun(document: TerminalDocument, edge: TerminalRegion): void {
+  const text = authoredTextOf(document, edge), entries: Array<{ bit: number; x: number; y: number }> = []
+  for (const key of text) {
+    const [x, y] = key.split(',').map(Number) as [number, number]
+    for (const [dx, dy, bit, inward] of [[-1, 0, 8, 2], [1, 0, 2, 8], [0, -1, 1, 4], [0, 1, 4, 1]] as const) {
+      const cell = document.cell(x + dx, y + dy)
+      if (text.has(`${x + dx},${y + dy}`) || !cell?.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)) continue
+      const ports = cell.kind === 'stroke' ? strokePorts[cell.glyph] ?? 0 : cell.kind === 'marker' ? markerPorts[cell.glyph] ?? 0 : 0
+      if (ports & inward) entries.push({ bit, x: x + dx, y: y + dy })
+    }
+  }
+  const [a, b] = entries
+  if (!a) return
+  expect(entries, `${edge.id}'s label ${edge.projectedText} meets its route in line`).toHaveLength(2)
+  expect(a.bit | b!.bit, `${edge.id}'s label ${edge.projectedText} meets its route from opposite sides`).toBe(a.bit & 5 ? 5 : 10)
+  expect(a.bit & 5 ? a.x === b!.x : a.y === b!.y, `${edge.id}'s label ${edge.projectedText} meets its route in line`).toBe(true)
+}
+
+// Real diagrams whose labels once hid a turn, a jog or a doubling back of
+// their own route (official flowchart #92 and state #2, mermaid-rs-renderer#122,
+// merman#189).
+test.each([
+  'flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]',
+  'stateDiagram-v2\n[*] --> Draft\nDraft --> Submitted : submit\nstate Review {\n[*] --> Screening\nScreening --> Decision\n}\nSubmitted --> Review\nReview --> Published : approved\nReview --> Draft : rejected\nPublished --> [*]',
+  'flowchart TD\nstart(Need flowchart) --> drawn{Have a<br>drawing or<br>draft flowchart?}\ndrawn -->|Yes| ai[Provide to AI<br>and create flowchart]\ndrawn -->|No| createDraft[Make a draft]\ncreateDraft --> ai\nai --> improve{Needs<br>improvement?}\nimprove -->|Yes| drawn\nimprove -->|No| e(End)',
+  'flowchart TD\nmask --> nothing{Anything removed?}\nnothing -->|no| summary[Write a summary]\nnothing -->|yes| estimate[Estimate the size]\nestimate --> target{Over the target?}\ntarget -->|yes| summary\ntarget -->|no| keep[Keep the copy]\nkeep -->|micro| line([Log line])\nsummary -->|full| line',
+])('every edge label sits on a straight run of its own route: %s', source => {
+  for (const useAscii of [false, true]) {
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const document = terminalDocumentOf(rendered)!
+    expect(rendered.receipt.layoutCertification?.issues).toEqual([])
+    for (const edge of document.regions().filter(region => region.kind === 'edge' && region.authoredTextCells?.length)) labelOnStraightRun(document, edge)
+  }
+})
 
 test.each([
   'graph TD\nA -->|push = build| B\nA --> C',

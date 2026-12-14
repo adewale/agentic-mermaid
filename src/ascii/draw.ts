@@ -1725,6 +1725,19 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       const members = rectangleCells.get(cellKey(x, y)); if (members) members.push(entry); else rectangleCells.set(cellKey(x, y), [entry])
     }
   }
+  // A label re-seated on its own route's straight run (see the route search)
+  // leaves its reserved place: both places' cells are classified again.
+  const reseat = (edge: AsciiEdge, seat: Rectangle): void => {
+    const old = rectangles.get(edge)!
+    for (const box of [old, seat]) for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) {
+      const key = cellKey(x, y), members = (rectangleCells.get(key) ?? []).filter(([owner]) => owner !== edge)
+      if (box === seat) members.push([edge, seat])
+      if (members.length) rectangleCells.set(key, members); else rectangleCells.delete(key)
+      const at = index(x, y)
+      if (at >= 0) classes[at] = 0
+    }
+    rectangles.set(edge, seat)
+  }
   // Protected content, approach markers and label rectangles are fixed while
   // routes are planned, so each probed cell is classified once. Route state
   // is kept in the same dense cell order. Cells past the searched extent, or
@@ -1762,7 +1775,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   }
   for (const edge of edges) {
     if (!ends.has(edge)) continue
-    const [start, end] = ends.get(edge)!, rectangle = rectangles.get(edge)
+    const [start, end] = ends.get(edge)!
+    let rectangle = rectangles.get(edge)
     const foreign = foreignGroups.get(edge)!
     let keepOut = foreign.size > 0
     const exit = step(start, edge.startDir, graphEdgeEscape(edge, true)), entry = step(end, edge.endDir, graphEdgeEscape(edge, false))
@@ -1796,18 +1810,60 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       const mask = fromX === toX ? 5 : 10
       return !(routedAt(fromX, fromY) & mask) && !(routedAt(toX, toY) & mask)
     }
-    const search = () => {
-      const first = !obstacles.has(`${exit.x},${exit.y}`) && !obstacles.has(`${entry.x},${entry.y}`)
-        ? getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep) : null
-      return [first, labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []] as const
+    // A one-line label sits on a straight run of its own route, never on a
+    // turn: the route crosses it along its row, or down the column through
+    // its middle. A route through the label's middle that does not is
+    // replaced by the one of these with the fewest bends, then the shortest,
+    // the first listed on a tie: a crossing of the reserved place (a route to
+    // the cell before the text and on from the cell after it, the label and
+    // the far end kept out of both searches), along its row either way or
+    // down or up its middle; or the first route, or one searched without
+    // the label, with the label re-seated on the route's own straight run
+    // nearest the reserved place. Where there is none the first route
+    // stays.
+    const search = (): DrawingCoord[] | undefined => {
+      if (obstacles.has(`${exit.x},${exit.y}`) || obstacles.has(`${entry.x},${entry.y}`)) return undefined
+      const first = getPath(obstacles, exit, labelStart ?? entry, edge.startDir, canStep)
+      const second = labelEnd && first ? getPath(obstacles, labelEnd, entry, edge.endDir, canStep) : []
+      const through = first && second ? dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]) : undefined
+      if (!rectangle || rectangle.height > 1 || through && crossesStraight(through, rectangle)) return through
+      let best: { points: DrawingCoord[]; seat?: LabelBox } | undefined
+      const offer = (points: DrawingCoord[], seat?: LabelBox) => {
+        if (!best || points.length < best.points.length || points.length === best.points.length && routeLength(points) < routeLength(best.points)) best = { points, ...(seat ? { seat } : {}) }
+      }
+      for (const crossing of labelCrossings(rectangle)) {
+        const before = crossing.cells[0]!, rest = crossing.cells.slice(1), after = rest.at(-1)!
+        if (obstacles.has(`${before.x},${before.y}`) || rest.some(cell => obstacles.has(`${cell.x},${cell.y}`))) continue
+        if (crossing.cells.some((cell, index) => index && !canStep(crossing.cells[index - 1]!.x, crossing.cells[index - 1]!.y, cell.x, cell.y))) continue
+        const kept = new Set(crossing.kept.map(cell => cellKey(cell.x, cell.y)))
+        const around = (also: DrawingCoord): PathOccupancy => {
+          const blocked = new Set(kept).add(cellKey(also.x, also.y))
+          const hasCrossingCell = (x: number, y: number) => blocked.has(cellKey(x, y)) || hasCell(x, y)
+          return { extent, hasCell: hasCrossingCell, has(key) { const comma = key.indexOf(','); return hasCrossingCell(Number(key.slice(0, comma)), Number(key.slice(comma + 1))) } }
+        }
+        const toRun = getPath(around(after), exit, before, edge.startDir, canStep)
+        const fromRun = toRun && getPath(around(before), after, entry, crossing.direction, canStep)
+        if (toRun && fromRun) offer(dedupeCollinear([start, ...mergePath(toRun), ...rest, ...mergePath(fromRun).slice(1), end]))
+      }
+      const bare = getPath(obstacles, exit, entry, edge.startDir, canStep)
+      const free = (x: number, y: number) => !retained.cell(x, y) && !protectedCell(x, y) && !markerCells.has(cellKey(x, y))
+        && !routedAt(x, y) && !(keepOut && withinGroup(foreign, x, y)) && ![...rectangles].some(([owner, box]) => owner !== edge && inside(box, x, y))
+      for (const route of [through, bare && dedupeCollinear([start, ...mergePath(bare), end])]) {
+        const seat = route && straightRunSeat(route, rectangle, free)
+        if (seat) offer(route, seat)
+      }
+      const chosen = best as { points: DrawingCoord[]; seat?: LabelBox } | undefined
+      if (chosen?.seat) reseat(edge, chosen.seat)
+      return chosen?.points ?? through
     }
-    let [first, second] = search()
-    if (keepOut && !(first && second)) {
+    let points = search()
+    if (keepOut && !points) {
       keepOut = false
-      ;[first, second] = search()
+      points = search()
     }
-    if (first && second && (!edge.text || rectangle)) {
-      edge.cellRoute = { points: dedupeCollinear([start, ...mergePath(first), ...(labelEnd ? [labelEnd] : []), ...mergePath(second).slice(1), end]), ...(rectangle ? { label: { x: rectangle.x, y: rectangle.y } } : {}) }
+    rectangle = rectangles.get(edge)
+    if (points && (!edge.text || rectangle)) {
+      edge.cellRoute = { points, ...(rectangle ? { label: { x: rectangle.x, y: rectangle.y } } : {}) }
       for (let index = 1; index < edge.cellRoute.points.length; index++) {
         const a = edge.cellRoute.points[index - 1]!, b = edge.cellRoute.points[index]!
         const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y), mask = dx ? 10 : 5
@@ -1819,11 +1875,74 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     } else {
       edge.cellRoute = { points: [] }
       recordGraphPorts(graph, edge, start, end)
-      const reason = !rectangle && edge.text ? 'complete label rectangle' : !first ? 'source-to-label route' : 'label-to-target route'
+      const reason = !rectangle && edge.text ? 'complete label rectangle' : 'route through its label'
       graph.canvas.report({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `edge-lane:${terminalEdgeOwner(graph, edge).id}`, ...(rectangle ? { cell: { column: rectangle.x, row: rectangle.y } } : {}), message: `Bounded terminal routing could not allocate the ${reason} between its physical ports.` })
     }
   }
   return conflicts
+}
+
+/** Where a one-line label of `label`'s size can sit on a straight run of a
+ * route of corner points, nearest `label`'s own place: along a horizontal
+ * run, or centred on a vertical one, its text clear of the run's ends. `free`
+ * says whether a cell can hold the label's text. */
+function straightRunSeat(points: readonly DrawingCoord[], label: LabelBox, free: (x: number, y: number) => boolean): LabelBox | undefined {
+  let best: LabelBox | undefined, distance = Infinity
+  const consider = (x: number, y: number) => {
+    const away = Math.abs(x - label.x) + Math.abs(y - label.y)
+    if (away >= distance) return
+    for (let cellX = x; cellX < x + label.width; cellX++) if (!free(cellX, y)) return
+    best = { x, y, width: label.width, height: 1 }; distance = away
+  }
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]!, b = points[index]!
+    if (a.y === b.y) for (let x = Math.min(a.x, b.x) + 1; x + label.width < Math.max(a.x, b.x); x++) consider(x, a.y)
+    else for (let y = Math.min(a.y, b.y) + 1; y < Math.max(a.y, b.y); y++) consider(a.x - Math.floor(label.width / 2), y)
+  }
+  return best
+}
+
+/** A label's rectangle of terminal cells. */
+interface LabelBox { x: number; y: number; width: number; height: number }
+
+/** Manhattan length of a route's corner points. */
+function routeLength(points: readonly DrawingCoord[]): number {
+  let length = 0
+  for (let index = 1; index < points.length; index++) length += Math.abs(points[index]!.x - points[index - 1]!.x) + Math.abs(points[index]!.y - points[index - 1]!.y)
+  return length
+}
+
+/** Does a route of corner points cross a one-line label on a straight run,
+ * so no turn hides under its text: along every cell of its row, or through
+ * its middle cell alone down its column? A turn may meet the label's end.
+ * Arms are up 1, right 2, down 4, left 8, read from the route's own steps. */
+function crossesStraight(points: readonly DrawingCoord[], label: LabelBox): boolean {
+  const arms = new Map<string, number>()
+  const arm = (x: number, y: number, mask: number) => arms.set(`${x},${y}`, (arms.get(`${x},${y}`) ?? 0) | mask)
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]!, b = points[index]!, dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y)
+    const forward = dx > 0 ? 2 : dx < 0 ? 8 : dy > 0 ? 4 : 1, back = forward === 2 ? 8 : forward === 8 ? 2 : forward === 4 ? 1 : 4
+    for (let x = a.x, y = a.y; x !== b.x || y !== b.y; x += dx, y += dy) { arm(x, y, forward); arm(x + dx, y + dy, back) }
+  }
+  const text = Array.from({ length: label.width }, (_, index) => label.x + index), middle = label.x + Math.floor(label.width / 2)
+  const at = (x: number) => arms.get(`${x},${label.y}`) ?? 0
+  return text.every(x => at(x) === 10) || text.every(x => x === middle ? at(x) === 5 : !at(x))
+}
+
+/** The straight runs a route may take through a one-line label rectangle:
+ * along its row either way, or down or up the column through its middle.
+ * `cells` runs from the cell before the text (the route's last free choice,
+ * where it may turn) through the text to the cell after it; `kept` is what
+ * the searches on either side must leave alone: the whole label. */
+function labelCrossings(label: LabelBox): Array<{ cells: DrawingCoord[]; kept: DrawingCoord[]; direction: Direction }> {
+  const text = Array.from({ length: label.width }, (_, index) => ({ x: label.x + index, y: label.y }))
+  const row = [{ x: label.x - 1, y: label.y }, ...text, { x: label.x + label.width, y: label.y }]
+  const middle = label.x + Math.floor(label.width / 2)
+  const column = [-1, 0, 1].map(dy => ({ x: middle, y: label.y + dy }))
+  return [
+    { cells: row, direction: Right }, { cells: [...row].reverse(), direction: Left },
+    { cells: column, direction: Down }, { cells: [...column].reverse(), direction: Up },
+  ].map(crossing => ({ ...crossing, kept: text }))
 }
 
 /** Index actual owned route ink once before placing a group of labels. */
@@ -1901,6 +2020,19 @@ function feasibleLabel(document: Canvas, label: GraphLabel, route: readonly Draw
     }
     return touchesRoute
   }
+  // Text over its own route sits on a straight run of it: what it covers is
+  // all along its rows, or one column down through it, never a turn or a jog.
+  const straight = (dx: number, dy: number): boolean => {
+    let masks = 0, column: number | undefined
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      const mask = document.cell(x + dx, y + dy)?.stroke?.mask
+      if (mask === undefined) continue
+      if (mask !== 5 && mask !== 10) return false
+      masks |= mask
+      if (mask === 5 && (column ??= x) !== x) return false
+    }
+    return masks !== 15
+  }
   const placed = (dx: number, dy: number): Canvas => {
     const canvas = copyCanvas(document)
     canvas.scope(label.owner, () => {
@@ -1908,7 +2040,15 @@ function feasibleLabel(document: Canvas, label: GraphLabel, route: readonly Draw
     })
     return canvas
   }
-  if (clear(0, 0, true)) return { drawing: placed(0, 0), admitted: true }
+  const width = right - left + 1, height = bottom - top + 1
+  if (clear(0, 0, true)) {
+    if (straight(0, 0)) return { drawing: placed(0, 0), admitted: true }
+    // The preferred place covers a turn: the nearest place on the route's
+    // own straight run instead, centred on one of its cells.
+    const onRun = route.map(point => ({ x: point.x - Math.floor(width / 2) - left, y: point.y - Math.floor(height / 2) - top }))
+      .sort((a, b) => Math.abs(a.x) + Math.abs(a.y) - Math.abs(b.x) - Math.abs(b.y) || a.y - b.y || a.x - b.x)
+    for (const point of onRun) if (clear(point.x, point.y, true) && straight(point.x, point.y)) return { drawing: placed(point.x, point.y), admitted: true }
+  }
   // These candidates depend on measured dimensions, not a search radius: even
   // a long label can sit immediately beside its own run. For each route cell,
   // align the nearest end or the preferred position along the adjacent face.
@@ -1917,7 +2057,6 @@ function feasibleLabel(document: Canvas, label: GraphLabel, route: readonly Draw
     const point = { x: x - left, y: y - top }
     if (x >= 0 && y >= 0) candidates.set(`${point.x},${point.y}`, point)
   }
-  const width = right - left + 1, height = bottom - top + 1
   for (const point of route) {
     for (const y of [clamp(top, point.y - height + 1, point.y), point.y, point.y - height + 1]) {
       candidate(point.x - width, y); candidate(point.x + 1, y)

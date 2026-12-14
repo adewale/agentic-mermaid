@@ -495,9 +495,11 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         }
         return summary
       }
+      const edgeLabels = new Map<NonNullable<TerminalCell['textBlock']>, TerminalOwner>()
       for (const [x, y, cell] of document.entries()) {
         visit()
         coverage.cells++
+        if (cell.kind === 'text' && cell.textBlock && cell.owners.length === 1 && cell.owners[0]!.kind === 'edge') edgeLabels.set(cell.textBlock, cell.owners[0]!)
         const visible = cell.kind === 'text' || cell.glyph.trim().length !== 0
         if (visible && widths && (y >= widths.length || x >= widths[y]!)) add('TERMINAL_CELL_OMITTED', 'failed', 'Visible document content lies outside the emitted cell extent.', cell.owners[0]?.id, x, y)
         if (cell.owners.length) coverage.ownedCells++
@@ -650,6 +652,29 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
             if (!port.side || distance < 0 || distance > 1 || along < 0 || along >= (horizontal ? frame.height : frame.width)) add('TERMINAL_PORT_BOUNDARY_CONTACT', 'failed', 'The physical port does not touch its declared container face.', owner.id, port.x, port.y)
           }
         }
+      }
+      // An edge's label over its own route hides no turn: the route's ink
+      // leads into the label from two opposite sides in line (a straight run
+      // under it) or not at all (the label sits beside its route). A turn,
+      // a jog or a doubling back under the text would read as a straight
+      // route, or as one ending at its label.
+      for (const [block, owner] of edgeLabels) {
+        const inBlock = (x: number, y: number) => document.cell(x, y)?.textBlock === block
+        const entries: Array<{ side: number; x: number; y: number }> = []
+        for (let y = block.y; y < block.y + block.height; y++) for (let x = block.x; x < block.x + block.width; x++) {
+          visit()
+          if (!inBlock(x, y)) continue
+          for (const [bit, dx, dy, opposite] of ARMS) {
+            if (inBlock(x + dx, y + dy) || x + dx < 0 || y + dy < 0) continue
+            const next = document.cell(x + dx, y + dy)
+            if (!next || !next.owners.some(other => other.kind === 'edge' && other.id === owner.id)) continue
+            const arms = next.kind === 'stroke' ? (next.stroke?.mask ?? terminalCellConnections(next)) : next.kind === 'marker' ? (next.marker?.direction === 'L' || next.marker?.direction === 'R' ? 10 : next.marker?.direction === 'T' || next.marker?.direction === 'B' ? 5 : 0) : 0
+            if (arms & opposite) entries.push({ side: bit, x: x + dx, y: y + dy })
+          }
+        }
+        const [a, b] = entries
+        const straight = !entries.length || entries.length === 2 && (a!.side | b!.side) === (a!.side & 5 ? 5 : 10) && (a!.side & 5 ? a!.x === b!.x : a!.y === b!.y)
+        if (!straight) add('TERMINAL_LABEL_OVER_TURN', 'failed', "An edge label covers a turn of its own route: the route's ink does not run straight under it.", owner.id, a?.x ?? block.x, a?.y ?? block.y)
       }
       // A shared run: consecutive large shared cells along one axis with one
       // interned owner set, each a stroke whose owners all keep both axis

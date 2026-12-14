@@ -226,6 +226,23 @@ describe('final terminal cell certification', () => {
     expect(certificate.issues).toContainEqual(expect.objectContaining({ code, elementId: 'r' }))
   })
 
+  // An edge label sits on a straight run of its own route: a turn under the
+  // text reads as a straight route, or as one ending at its label.
+  test.each([['turn', 4, 1, 'failed'], ['straight run', 5, 2, 'passed']] as const)('checks an edge label over a %s of its own route', (_case, x, y, status) => {
+    const document = new TerminalDocument(10, 7)
+    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: 'B' }
+    paintTerminalFrame(document, { x: 0, y: 0, width: 3, height: 3 }, owner('A'), false)
+    paintTerminalFrame(document, { x: 7, y: 3, width: 3, height: 3 }, owner('B'), false)
+    document.port(edge, { nodeId: 'A', end: 'start', side: 'R', x: 3, y: 1, markers: [] })
+    document.port(edge, { nodeId: 'B', end: 'end', side: 'L', x: 6, y: 4, markers: [{ shape: 'arrow', direction: 'R' }] })
+    for (const [cx, cy, mask] of [[3, 1, 10], [4, 1, 10], [5, 1, 12], [5, 2, 5], [5, 3, 5], [5, 4, 3]] as const) document.stroke(cx, cy, mask, { owner: edge })
+    document.marker(6, 4, { shape: 'arrow', direction: 'R' }, { owner: edge })
+    document.textBlock(x, y, measuredText(_case === 'turn' ? 'ab' : 'a'), { owner: edge })
+    const certificate = inspect(document)
+    expect(certificate.issues.filter(issue => issue.code === 'TERMINAL_LABEL_OVER_TURN').length).toBe(status === 'failed' ? 1 : 0)
+    expect(certificate.status).toBe(status)
+  })
+
   test.each(['ancestor', 'unrelated', 'wrong-kind', 'wrong-face'] as const)('checks explicit physical container contacts against authored item ancestry: %s', contact => {
     const document = new TerminalDocument(12, 5)
     const group: TerminalOwner = { id: 'G', kind: 'group', members: ['A'] }
