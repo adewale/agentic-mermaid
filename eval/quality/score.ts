@@ -4,6 +4,7 @@
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import { compactnessFindings } from '../../src/layout/compactness.ts'
+import { forwardLinkFlags } from '../../src/layout/forward-links.ts'
 import { runsAlongOwnBorder, type OwnBorderBox } from '../../src/layout/own-border-runs.ts'
 import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
@@ -619,10 +620,13 @@ function ownDirectionGroups(source: string): Map<string, Direction> {
  * ran forward). A link is read in the innermost group holding both its ends,
  * where an end inside a nested group stands for that group, as both layouts
  * read it (the CI/CD Pipeline sample's `F --> D` into its `ci` group is the
- * link back from F to the group). Links are read in source order: a link is
- * the author's link back when its target already reaches its source through
- * the forward links written before it in that group, and every other link is
- * forward (a self-loop is neither). Only forward links on a cycle are judged;
+ * link back from F to the group). Links are read in source order as the
+ * layout reads them (forwardLinkFlags): a link is the author's link back when
+ * its target already reaches its source through the forward links read before
+ * it in that group, and every other link is forward (a self-loop is neither);
+ * a link from a node not yet reached into one that is, whose source has at
+ * least as many links in as out, is read after the links that reach it
+ * (mermaid#3856's choices). Only forward links on a cycle are judged;
  * one outside every cycle that runs backward is `directionMismatch`'s. A link
  * runs backward when the box its target stands for ends before the box its
  * source stands for starts, along the group's flow: its own direction, else
@@ -648,25 +652,10 @@ export function authoredOrderReversed(layout: RenderedLayout, source = ''): numb
     const stand = (ids: string[]) => group === undefined ? ids[ids.length - 1]! : ids[ids.indexOf(group) - 1]!
     links.push({ from: stand(from), to: stand(to), group, visible: edge.style !== 'invisible' })
   }
-  const out = new Map<string, Set<string>>()
-  const reaches = (from: string, to: string): boolean => {
-    const seen = new Set<string>(), stack = [from]
-    while (stack.length) {
-      const id = stack.pop()!
-      if (id === to) return true
-      if (seen.has(id)) continue
-      seen.add(id)
-      stack.push(...out.get(id) ?? [])
-    }
-    return false
-  }
-  // A box takes part only in links of its parent group, so one graph holds them all.
-  const forward: Link[] = []
-  for (const link of links) {
-    if (link.from === link.to || reaches(link.to, link.from)) continue
-    out.set(link.from, (out.get(link.from) ?? new Set()).add(link.to))
-    forward.push(link)
-  }
+  // A box takes part only in links of its parent group, so one reading holds
+  // them all; the layout reads its links forward by the same rule.
+  const flags = forwardLinkFlags(links.map(link => ({ source: link.from, target: link.to })))
+  const forward = links.filter((_, index) => flags[index])
   const component = components(layout, links.map(link => ({ from: link.from, to: link.to }) as LayoutEdge))
   return forward.filter(link => {
     if (!link.visible || component.get(link.from) !== component.get(link.to)) return false
