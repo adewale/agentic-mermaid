@@ -19,7 +19,8 @@ export type ShapeRoutingBoundary =
   | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
-  | { kind: 'cylinder'; cx: number; y: number; width: number; height: number; capRadiusY: number }
+  /** `x` is the left wall as painted; the right wall is `x + width`, never `cx + width / 2`. */
+  | { kind: 'cylinder'; x: number; cx: number; y: number; width: number; height: number; capRadiusY: number }
   | { kind: 'polygon'; points: Point[] }
   | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string; ink?: readonly (readonly Point[])[] }
   | { kind: 'none'; reason: string }
@@ -361,7 +362,7 @@ function routingBounds(boundary: ShapeRoutingBoundary): Rectangle | null {
     case 'envelope': return rectangleFromSize(boundary.x, boundary.y, boundary.width, boundary.height)
     case 'ellipse': return rectangleFromSize(boundary.cx - boundary.rx, boundary.cy - boundary.ry, boundary.rx * 2, boundary.ry * 2)
     case 'stadium': return rectangleFromSize(boundary.cx - boundary.halfWidth, boundary.cy - boundary.radius, boundary.halfWidth * 2, boundary.radius * 2)
-    case 'cylinder': return rectangleFromSize(boundary.cx - boundary.width / 2, boundary.y, boundary.width, boundary.height)
+    case 'cylinder': return rectangleFromSize(boundary.x, boundary.y, boundary.width, boundary.height)
     case 'polygon': {
       if (boundary.points.length === 0) return null
       const xs = boundary.points.map(point => point.x)
@@ -430,7 +431,9 @@ function boundaryIntersection(
       if (mainAxis === 'x') {
         if (cross < boundary.y - 1e-9 || cross > boundary.y + boundary.height + 1e-9) return null
         const capCenter = cross < top ? top : cross > bottom ? bottom : cross
-        const scaled = capCenter === cross ? 0 : (cross - capCenter) / boundary.capRadiusY
+        // A wall contact sits on the wall as painted, not one roundoff off it.
+        if (capCenter === cross) return point(positive ? boundary.x + boundary.width : boundary.x)
+        const scaled = (cross - capCenter) / boundary.capRadiusY
         return point(boundary.cx + (positive ? 1 : -1) * halfWidth * Math.sqrt(Math.max(0, 1 - scaled * scaled)))
       }
       const scaled = (cross - boundary.cx) / halfWidth
@@ -829,7 +832,7 @@ function subroutine(x: number, y: number, w: number, h: number, paint: Paint, ra
  * a filled cylinder shows its whole top rim and only the near arc of its base. */
 function cylinder(x: number, y: number, w: number, h: number, paint: Paint): RenderedShapeOutline {
   const ry = 7, cx = x + w / 2, bodyTop = y + ry, bodyH = h - 2 * ry
-  return { geometry: { kind: 'compound', children: [{ kind: 'ellipse', cx, cy: y + h - ry, rx: w / 2, ry }, { kind: 'rect', x, y: bodyTop, width: w, height: bodyH }, { kind: 'line', x1: x, y1: bodyTop, x2: x, y2: bodyTop + bodyH }, { kind: 'line', x1: x + w, y1: bodyTop, x2: x + w, y2: bodyTop + bodyH }, { kind: 'ellipse', cx, cy: bodyTop, rx: w / 2, ry }] }, paint: surface(paint), childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)], routing: { kind: 'cylinder', cx, y, width: w, height: h, capRadiusY: ry } }
+  return { geometry: { kind: 'compound', children: [{ kind: 'ellipse', cx, cy: y + h - ry, rx: w / 2, ry }, { kind: 'rect', x, y: bodyTop, width: w, height: bodyH }, { kind: 'line', x1: x, y1: bodyTop, x2: x, y2: bodyTop + bodyH }, { kind: 'line', x1: x + w, y1: bodyTop, x2: x + w, y2: bodyTop + bodyH }, { kind: 'ellipse', cx, cy: bodyTop, rx: w / 2, ry }] }, paint: surface(paint), childPaints: [surface(paint), { fill: paint.fill, stroke: 'none' }, outline(paint), outline(paint), surface(paint)], routing: { kind: 'cylinder', x, cx, y, width: w, height: h, capRadiusY: ry } }
 }
 /** A cylinder with a band just below its top rim. The band is the front
  * half of an ellipse: a fill-only strip painted over its back half (inset by
