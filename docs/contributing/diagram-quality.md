@@ -334,12 +334,44 @@ of them by their size: a width finding would flag them all with no rule that
 could clear them. `quality:impact` shows a changed width beside the findings,
 so a change that widens a diagram is seen without being ranked.
 
+### Certification in the tools
+
+Certification is the hard tier of section 2, and it was not visible where
+quality work starts: `quality:report` counted only layouts the engine drew
+uncertified (`uncertified layouts`), so on 3c308bceb it said 0 while 20 SVG
+renders and one terminal render certified `unverified`.
+`eval/quality/certification.ts` reads each output's certificate from its
+render receipt: the SVG's paint certification from
+`renderMermaidSVGWithReceipt(source, { embedFontImport: false })` and the
+terminal certification of ASCII and of Unicode from
+`renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })`, each
+`.receipt.layoutCertification`, in the look given. `quality:report` lists each
+real diagram whose SVG, ASCII or Unicode certificate is not `passed`, with
+its status and issue codes, in a short table after the findings.
+`quality:impact` lists each change of status between the two revisions, each
+side read from its own renderer, and ranks a status worse as it moves from
+`passed` through `unverified`, `absent` (no certificate returned) and `failed`
+to `error` (the render threw).
+
+On 3c308bceb the 20 SVG renders are official Flowchart #89, #90, #91, #106,
+#107, C4 #0, #1, #2, Timeline #5, Wardley #8, Agentflow #4, UseCase #11, #13,
+#14, mermaid#3856, #7492, mermaid-v13#1177, both mermaid-v13#674 marker
+fixtures and xmiksay/mermaid#396, each `POTENTIAL_OCCLUSION`; official
+Gantt #6 is `unverified` in ASCII and Unicode
+(`TERMINAL_CELL_OWNER_UNAVAILABLE`). Nothing fails. Against 5b530cc4b no
+status moved. Against main (`--base 59f39b8f1`) 35 statuses moved, every one
+better on 3c308bceb: main's SVG is `unverified` on official Timeline #0-#4,
+#6-#13 and XY #0-#7 (`OUTPUT_SCOPE`) and on Flowchart #79, C4 #3, #4,
+Wardley #5, #18, UseCase #1, #2, #4, #19, mermaid#5094, #6049 and #8878
+(`POTENTIAL_OCCLUSION`), and main's ASCII and Unicode renders of mermaid#2775
+fail (`TERMINAL_ROUTE_OVERLAP`).
+
 ## 4. Tools
 
 | Command | Question it answers | When |
 |---|---|---|
-| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look, in the SVG or in the terminal? | Start of any quality work: pick targets from this list, not from generated graphs. |
-| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, in the SVG and in the terminal, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
+| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look, in the SVG or in the terminal, and which certify other than `passed`? | Start of any quality work: pick targets from this list, not from generated graphs. |
+| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, in the SVG and in the terminal, and are they better or worse (both sides in the same look)? Which certification statuses moved? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
 | `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. Soft findings include a Flowchart group the terminal arranges differently from the SVG (`group-arrangement-disagrees`: 8 groups in 5 real diagrams on 8ab6cbde3; [ugly-layouts.md](../design/system/ugly-layouts.md#surface-agreement-flowchart-groups)). | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
 | `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |

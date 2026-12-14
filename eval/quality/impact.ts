@@ -7,7 +7,9 @@
 // real diagram whose geometry changed, with its finding and crossing deltas.
 // It renders both sides in the terminal too, and lists every diagram whose
 // terminal text changed, with its terminal finding deltas
-// (eval/quality/terminal.ts).
+// (eval/quality/terminal.ts). It lists every change in an output's
+// certification status (SVG, ASCII, Unicode), a status that got worse ranked
+// worse (eval/quality/certification.ts).
 //
 // Use it before building or keeping a layout rule: a rule that changes no real
 // diagram serves only synthetic inputs and is a candidate to drop.
@@ -25,6 +27,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import type { Painting } from '../shared/painted-text.ts'
+import { CERTIFIED_OUTPUTS, certificationVerdict, describeCertificate, type Certificates } from './certification.ts'
 import { realDiagrams, type RealDiagram } from './real-diagrams.ts'
 import { bentArrowheads, FINDINGS, misleadingCount, paintedGlyphs, placementCount, score, type Score } from './score.ts'
 import { TERMINAL_FINDINGS, terminalScore, type TerminalCapture, type TerminalScore } from './terminal.ts'
@@ -44,7 +47,7 @@ const git = (args: string[], cwd = ROOT) => {
 // and module graph: the painting the text findings read, measured by this
 // checkout's eval/shared/painted-text.ts with that checkout's renderer, and
 // the SVG, whose glyphs and arrowhead markers the scorer reads.
-type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string; terminal?: TerminalCapture; terminalError?: string }>
+type Captured = Record<string, { layout?: RenderedLayout; svg?: string; painting?: Painting; error?: string; terminal?: TerminalCapture; terminalError?: string; certificates?: Certificates }>
 function capture(root: string, diagrams: RealDiagram[], work: string, name: string): Captured {
   const input = join(work, `${name}-in.json`), output = join(work, `${name}-out.json`)
   writeFileSync(input, JSON.stringify(diagrams))
@@ -73,12 +76,12 @@ try {
   const digest = ({ layout, svg, painting }: Captured[string]) => layout ? createHash('sha256').update(JSON.stringify([layout, svg ? paintedGlyphs(svg) : [], svg ? bentArrowheads(svg) : 0, painting ?? null])).digest('hex') : undefined
   const label = `${revert ? `with ${revert} reverted` : base!}${look ? ` (both in the ${look} look)` : ''}`
   const rows: string[] = []
-  const counts = { SVG: { changed: 0, better: 0, worse: 0 }, terminal: { changed: 0, better: 0, worse: 0 } }
-  const tally = (verdict: number, output: keyof typeof counts = 'SVG') => {
+  const counts = { SVG: { changed: 0, better: 0, worse: 0 }, terminal: { changed: 0, better: 0, worse: 0 }, certification: { changed: 0, better: 0, worse: 0 } }
+  const tally = (verdict: number, output: keyof typeof counts = 'SVG', shown: string = output) => {
     const count = counts[output]
     count.changed++
     if (verdict < 0) count.better++; else if (verdict > 0) count.worse++
-    return `${output} | ${verdict < 0 ? 'better' : verdict > 0 ? 'worse' : 'even'}`
+    return `${shown} | ${verdict < 0 ? 'better' : verdict > 0 ? 'worse' : 'even'}`
   }
   for (const d of diagrams) {
     const h = head[d.id]!, o = then[d.id]!
@@ -109,9 +112,15 @@ try {
       const verdict = TERMINAL_FINDINGS.map(key => Math.sign(th[key] - to[key])).find(sign => sign !== 0) ?? 0
       rows.push(`| ${d.id} | ${tally(verdict, 'terminal')} | ${delta} | ${d.url ?? ''} |`)
     }
+    // Each output's certification status, worse as it moves from passed
+    // toward error (CERTIFICATION_STATUSES).
+    for (const output of CERTIFIED_OUTPUTS) {
+      const now = h.certificates?.[output], then = o.certificates?.[output]
+      if (now && then && now.status !== then.status) rows.push(`| ${d.id} | ${tally(certificationVerdict(now, then), 'certification', `${output} certification`)} | ${describeCertificate(then)} → ${describeCertificate(now)} | ${d.url ?? ''} |`)
+    }
   }
-  const { SVG: svg, terminal } = counts
-  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${svg.changed} in the SVG (${svg.better} better, ${svg.worse} worse by misleading findings, then crossings, then placement findings, then bends); ${terminal.changed} in the terminal (${terminal.better} better, ${terminal.worse} worse by ${TERMINAL_FINDINGS.join(', then ')}).\n`)
+  const { SVG: svg, terminal, certification } = counts
+  console.log(`Real diagrams: ${diagrams.length}. Changed between ${label} and this checkout: ${svg.changed} in the SVG (${svg.better} better, ${svg.worse} worse by misleading findings, then crossings, then placement findings, then bends); ${terminal.changed} in the terminal (${terminal.better} better, ${terminal.worse} worse by ${TERMINAL_FINDINGS.join(', then ')}); ${certification.changed} certification statuses (${certification.better} better, ${certification.worse} worse).\n`)
   if (rows.length) console.log(['| diagram | output | verdict | change (other → this checkout) | issue |', '|---|---|---|---|---|', ...rows].join('\n'))
   else console.log('No real diagram changes: this difference serves only synthetic inputs.')
 } catch (error) {

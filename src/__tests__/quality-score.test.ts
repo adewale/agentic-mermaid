@@ -1,6 +1,7 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts),.
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), and its certification verdicts (eval/quality/certification.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { certificationApi, certificationVerdict, type Certificate } from '../../eval/quality/certification.ts'
 import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
@@ -217,6 +218,21 @@ test('a caption is detached beyond its halo and ambiguous when no nearer its own
     const layout = { kind, nodes: [], groups: [], edges } as unknown as RenderedLayout
     expect([name, detachedCaptions(layout), ambiguousCaptions(layout)]).toEqual([name, detached, ambiguous])
   }
+})
+
+// A certification status ranks worse from passed toward error, and is read
+// from each output's render receipt; a render that throws is an error.
+test('certification ranks a status that moved away from passed as worse', () => {
+  const at = (status: Certificate['status']): Certificate => ({ status, codes: [] })
+  for (const [then, now, verdict] of [['passed', 'unverified', 1], ['unverified', 'passed', -1], ['unverified', 'failed', 1], ['failed', 'unverified', -1], ['unverified', 'unverified', 0]] as const) {
+    expect([then, now, certificationVerdict(at(now), at(then))]).toEqual([then, now, verdict])
+  }
+})
+test('certification reads each output\'s receipt', async () => {
+  const certify = await certificationApi()
+  const passed: Certificate = { status: 'passed', codes: [] }
+  expect(certify('flowchart LR\n  A --> B')).toEqual({ SVG: passed, ASCII: passed, Unicode: passed })
+  expect(Object.values(certify('flowchart LR\n  A --> B', { look: 'no-such-look' })).map(c => c.status)).toEqual(['error', 'error', 'error'])
 })
 
 // An arrowhead whose line turns closer to the tip than the head is deep sits
