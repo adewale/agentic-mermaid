@@ -850,12 +850,13 @@ export function measureRubricMetrics(
   requested: readonly RubricMetric[],
   style: ResolvedRenderStyle,
   bundled: ReadonlySet<PositionedEdge> = new Set(),
+  crossings: typeof countEdgeCrossings = countEdgeCrossings,
 ): PassMetrics {
   const result: PassMetrics = {}
   for (const metric of requested) {
     switch (metric) {
       case 'hard': result.hard = hardViolations(assessLayoutGeometry(graph, positioned, style, false)).length; break
-      case 'crossings': result.crossings = countEdgeCrossings(positioned.edges); break
+      case 'crossings': result.crossings = crossings(positioned.edges); break
       case 'portRate': result.portRate = portEndpointRate(positioned, true); break
       case 'symErr': result.symErr = peerBarycenterDelta(positioned, graph); break
       case 'parallelOverlaps': result.parallelOverlaps = countParallelRouteOverlaps(positioned.edges); break

@@ -13,13 +13,14 @@ import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode 
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { captionRidesRun, shiftLabel } from '../route-values.ts'
-import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
+import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalAssignment } from '../terminal-assignment.ts'
 import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
 import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
 import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { measureLabelConflicts } from '../label-conflicts.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { crossingProposals } from '../route-crossings.ts'
 import { routeClearOfNodes } from './shared.ts'
 
 const FACE_MARGIN = 5
@@ -81,20 +82,24 @@ function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: Posi
   const lo = node[along] + FACE_MARGIN, hi = node[along] + (along === 'x' ? node.width : node.height) - FACE_MARGIN
   const plans = terminals.terminalSlots(group, { port: at[along], reach: Math.min(at[along] - lo, hi - at[along]), approach: edge => terminalPoint(edge, end === 'end' ? 'start' : 'end')[along] }, end)
   if (plans.length < 2 && plans[0]?.every(slot => slot.offset === 0)) return
-  const involved = new Set(group.map(edge => edges.indexOf(edge)))
-  const saved = group.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
-  const restore = () => { for (const entry of saved) { entry.edge.points = entry.points; entry.edge.labelPosition = entry.labelPosition } }
-  let best: { plan: TerminalSlot[]; crossings: number } | undefined
+  const score = crossingProposals(edges, group)
+  let best: { copies: Map<PositionedEdge, PositionedEdge>; crossings: number } | undefined
   for (const plan of plans) {
-    seat(plan, node, along, end)
-    const crossings = countEdgeCrossings(edges, involved)
-    if (!best || crossings < best.crossings) best = { plan, crossings }
-    restore()
+    const copies = new Map<PositionedEdge, PositionedEdge>()
+    for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) {
+      const copy = { ...edge }
+      if (slideTerminalRun(copy, node, along, offset, end)) copies.set(edge, copy)
+    }
+    const crossings = score(copies)
+    if (!best || crossings < best.crossings) best = { copies, crossings }
     // Plans are in preference order. No later plan can beat the first
     // crossing-free placement, including on the tie break.
     if (crossings === 0) break
   }
-  if (best) seat(best.plan, node, along, end)
+  if (best) for (const [edge, copy] of best.copies) {
+    edge.points = copy.points
+    edge.labelPosition = copy.labelPosition
+  }
 }
 
 /** A forward arrival whose one jog stays within a slot pitch of its own
@@ -250,10 +255,6 @@ function faceAxis(edge: PositionedEdge, end: TerminalEnd): 'x' | 'y' | undefined
   const at = points.at(-1)!, before = points.at(-2)!
   if (Math.abs(before.x - at.x) < 1e-9) return 'x'
   return Math.abs(before.y - at.y) < 1e-9 ? 'y' : undefined
-}
-
-function seat(plan: readonly TerminalSlot[], node: PositionedNode, along: 'x' | 'y', end: TerminalEnd): void {
-  for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) slideTerminalRun(edge, node, along, offset, end)
 }
 
 /** Move an orthogonal route's `end` terminal run `offset` along its face,

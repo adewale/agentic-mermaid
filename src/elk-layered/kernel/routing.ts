@@ -41,14 +41,14 @@ export function measureLayers(layers: LayoutNode[][], options: Options): LayerMe
   return { widths, height: maxY - minY, offsetY: 0 - minY }
 }
 /** OrthogonalEdgeRouter with the west-to-east routing direction strategy. */
-export function routeOrthogonal(layers: LayoutNode[][], options: Options, random: Random, measurement: LayerMeasurement = measureLayers(layers, options)): { width: number; height: number; offsetY: number } {
+export function routeOrthogonal(layers: LayoutNode[][], options: Options, random: Random, measurement: LayerMeasurement = measureLayers(layers, options), reuse?: Map<string, number[]>): { width: number; height: number; offsetY: number } {
   const { widths, height, offsetY } = measurement
   const edgeSpacing = numberOption(options, 'layered.spacing.edgeEdgeBetweenLayers', 10), nodeSpacing = numberOption(options, 'layered.spacing.nodeNodeBetweenLayers', 20), edgeNodeSpacing = numberOption(options, 'layered.spacing.edgeNodeBetweenLayers', 10)
   let x = 0, left: LayoutNode[] | null = null
   for (let index = 0; index <= layers.length; index++) {
     const right = layers[index] ?? null
     if (left !== null) { placeHorizontally(left, widths[index - 1]!, x); x += widths[index - 1]! }
-    const slots = routeGap(left, right, left === null ? x : x + edgeNodeSpacing, edgeSpacing, random)
+    const slots = routeOrthogonalGap(left, right, 'WEST_TO_EAST', left === null ? x : x + edgeNodeSpacing, edgeSpacing, random, reuse)
     const leftExternal = left === null || left.every(node => node.type === 'EXTERNAL_PORT' && (node.externalPortSide === 'WEST' || node.externalPortSide === 'EAST')), rightExternal = right === null || right.every(node => node.type === 'EXTERNAL_PORT' && (node.externalPortSide === 'WEST' || node.externalPortSide === 'EAST'))
     if (slots > 0) {
       let width = (slots - 1) * edgeSpacing
@@ -93,33 +93,35 @@ function addPort(segment: Segment, port: LayoutPort, map: Map<LayoutPort, Segmen
   for (const edge of port.incoming) if (!map.has(edge.source)) addPort(segment, edge.source, map, direction)
   for (const edge of port.outgoing) if (!map.has(edge.target)) addPort(segment, edge.target, map, direction)
 }
-function routeGap(left: LayoutNode[] | null, right: LayoutNode[] | null, start: number, spacing: number, random: Random): number {
-  return routeOrthogonalGap(left, right, 'WEST_TO_EAST', start, spacing, random)
+// A gap's dependency graph, critical distances and slot order depend on
+// spacing and the ordered lists of cross coordinates. Absolute layer offsets,
+// edge IDs, bends and junctions are rebound at emission. Cache only unsplit
+// deterministic plans: cycle breaking can consume the component's RNG.
+function slotKey(segments: Segment[], spacing: number): string | undefined {
+  if (segments.length < 3 || segments.length > 256) return undefined
+  const values = [spacing]
+  for (const segment of segments) {
+    const a = segment.incomingCoordinates, b = segment.outgoingCoordinates
+    if (values.length + a.length + b.length > 2048) return undefined
+    values.push(a.length, ...a, b.length, ...b)
+  }
+  return values.every(Number.isFinite) ? values.join(',') : undefined
 }
 /** OrthogonalRoutingGenerator.routeEdges with the selected source direction strategy. */
-export function routeOrthogonalGap(left: LayoutNode[] | null, right: LayoutNode[] | null, direction: RoutingDirection, start: number, spacing: number, random: Random): number {
+export function routeOrthogonalGap(left: LayoutNode[] | null, right: LayoutNode[] | null, direction: RoutingDirection, start: number, spacing: number, random: Random, reuse?: Map<string, number[]>): number {
   const map = new Map<LayoutPort, Segment>(), segments: Segment[] = []
   const sourceSide = direction === 'WEST_TO_EAST' ? 'EAST' : direction === 'NORTH_TO_SOUTH' ? 'SOUTH' : 'NORTH'
   const targetSide = direction === 'WEST_TO_EAST' ? 'WEST' : direction === 'NORTH_TO_SOUTH' ? 'NORTH' : 'SOUTH'
   for (const [nodes, side] of [[left, sourceSide], [right, targetSide]] as const) if (nodes !== null) for (const node of nodes) for (const port of node.ports) if (port.side === side && port.outgoing.length > 0 && !map.has(port)) { const segment = newSegment(); segments.push(segment); addPort(segment, port, map, direction) }
-  let minimum = Number.MAX_VALUE
-  for (const incoming of [true, false]) {
-    const coordinates = segments.flatMap(segment => incoming ? segment.incomingCoordinates : segment.outgoingCoordinates).sort((a, b) => a - b).filter((value, index, values) => index === 0 || value !== values[index - 1])
-    for (let index = 1; index < coordinates.length; index++) minimum = Math.min(minimum, coordinates[index]! - coordinates[index - 1]!)
+  const key = reuse && slotKey(segments, spacing), slots = key && reuse?.get(key)
+  if (slots) {
+    for (let i = 0; i < segments.length; i++) segments[i]!.slot = slots[i]!
+  } else {
+    const count = segments.length
+    let deterministic = true
+    planSlots(segments, spacing, random, () => { deterministic = false })
+    if (key && reuse && deterministic && segments.length === count && reuse.size < 256) reuse.set(key, segments.map(s => s.slot))
   }
-  const critical = 0.2 * minimum
-  let criticalCount = 0
-  for (let first = 0; first < segments.length - 1; first++) for (let second = first + 1; second < segments.length; second++) criticalCount += createDependencies(segments[first]!, segments[second]!, spacing * 0.5, critical)
-  if (criticalCount >= 2) splitSegments(detectCycles(segments, true, random), segments, spacing * 0.5, critical)
-  for (const dependency of detectCycles(segments, false, random)) {
-    if (dependency.weight === 0) removeDependency(dependency)
-    else {
-      const source = dependency.source, target = dependency.target
-      source.outgoing.splice(source.outgoing.indexOf(dependency), 1); dependency.source = target; target.outgoing.push(dependency)
-      target.incoming.splice(target.incoming.indexOf(dependency), 1); dependency.target = source; source.incoming.push(dependency)
-    }
-  }
-  numberSlots(segments)
   let rank = -1
   const junctions: { x: number; y: number }[] = []
   for (const segment of segments) {
@@ -144,6 +146,26 @@ export function routeOrthogonalGap(left: LayoutNode[] | null, right: LayoutNode[
     }
   }
   return rank + 1
+}
+function planSlots(segments: Segment[], spacing: number, random: Random, usedRandom: () => void): void {
+  let minimum = Number.MAX_VALUE
+  for (const incoming of [true, false]) {
+    const coordinates = segments.flatMap(segment => incoming ? segment.incomingCoordinates : segment.outgoingCoordinates).sort((a, b) => a - b).filter((value, index, values) => index === 0 || value !== values[index - 1])
+    for (let index = 1; index < coordinates.length; index++) minimum = Math.min(minimum, coordinates[index]! - coordinates[index - 1]!)
+  }
+  const critical = 0.2 * minimum
+  let criticalCount = 0
+  for (let first = 0; first < segments.length - 1; first++) for (let second = first + 1; second < segments.length; second++) criticalCount += createDependencies(segments[first]!, segments[second]!, spacing * 0.5, critical)
+  if (criticalCount >= 2) splitSegments(detectCycles(segments, true, random, usedRandom), segments, spacing * 0.5, critical)
+  for (const dependency of detectCycles(segments, false, random, usedRandom)) {
+    if (dependency.weight === 0) removeDependency(dependency)
+    else {
+      const source = dependency.source, target = dependency.target
+      source.outgoing.splice(source.outgoing.indexOf(dependency), 1); dependency.source = target; target.outgoing.push(dependency)
+      target.incoming.splice(target.incoming.indexOf(dependency), 1); dependency.target = source; source.incoming.push(dependency)
+    }
+  }
+  numberSlots(segments)
 }
 function needsJunction(segment: Segment, value: number): boolean {
   if (value > segment.start && value < segment.end) return true
@@ -175,7 +197,7 @@ function createDependencies(first: Segment, second: Segment, threshold: number, 
   else if (costA > 0 && costB > 0) { addDependency(first, second, 0, false); addDependency(second, first, 0, false) }
   return 0
 }
-function detectCycles(segments: Segment[], criticalOnly: boolean, random: Random): Dependency[] {
+function detectCycles(segments: Segment[], criticalOnly: boolean, random: Random, usedRandom: () => void): Dependency[] {
   const sources: Segment[] = [], sinks: Segment[] = []
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index]!; segment.mark = -index - 1
@@ -199,7 +221,7 @@ function detectCycles(segments: Segment[], criticalOnly: boolean, random: Random
       const outflow = segment.outWeight - segment.inWeight
       if (outflow >= maximum) { if (outflow > maximum) { choices.length = 0; maximum = outflow }; choices.push(segment) }
     }
-    if (choices.length > 0) { const segment = choices[random.nextInt(choices.length)]!; unprocessed.delete(segment); segment.mark = nextSource++; update(segment) }
+    if (choices.length > 0) { usedRandom(); const segment = choices[random.nextInt(choices.length)]!; unprocessed.delete(segment); segment.mark = nextSource++; update(segment) }
   }
   for (const segment of segments) if (segment.mark < base) segment.mark += segments.length + 1
   const result: Dependency[] = []

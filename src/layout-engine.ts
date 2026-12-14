@@ -9,7 +9,8 @@ import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt } from './layout/layout-cost.ts'
 import { applyLayoutHints } from './layout/layout-hints.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from './layout/route-marker-clearance.ts'
+import { crossingBudget } from './layout/route-crossings.ts'
+import { createLayoutRouteEdges, ownsLayoutRouteInputs, withRouteMarkerCache } from './layout/route-marker-clearance.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
 import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { observeFallback } from './performance-observations.ts'
@@ -21,6 +22,7 @@ import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { preparePixelText } from './shared/prepared-text.ts'
 import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
 import { resolveClassInlineStyle, resolveEdgeInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
+import type { LayerReuse } from './elk-layered/kernel/graph.ts'
 import { elkLayoutSync } from './elk-instance.ts'
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
@@ -1597,9 +1599,9 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
 
 /** Measure the pass's current geometry. Bundle ownership justifies bends
  * immediately, rather than waiting for a later certificate to change a score. */
-function measureLayoutPass(context: LayoutPassContext, requested: readonly RubricMetric[]): PassMetrics {
+function measureLayoutPass(context: LayoutPassContext, requested: readonly RubricMetric[], crossings?: ReturnType<typeof crossingBudget>): PassMetrics {
   const positioned = { nodes: context.nodes, edges: context.edges, groups: context.groups, width: 0, height: 0 }
-  return measureRubricMetrics(context.graph, positioned, requested, context.style, context.bundled)
+  return measureRubricMetrics(context.graph, positioned, requested, context.style, context.bundled, crossings)
 }
 
 // ============================================================================
@@ -1780,7 +1782,8 @@ function finishGraphGeometry(
     linkRankFallback,
   }
   retainGraphText(ctx, style)
-  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: measureLayoutPass })
+  const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
+  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
 
   // Calculate final bounds including all edge points
   // ELK should include edges in its dimensions, but we verify and expand if needed
@@ -2024,6 +2027,7 @@ export function translatePositionedGraph(positioned: PositionedGraph, dy: number
 function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
+  reuse?: LayerReuse,
 ): PositionedGraph {
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
@@ -2074,7 +2078,7 @@ function layoutCandidate(
     }
     layoutOptimization()?.recordLayoutProducer()
     try {
-      const candidate = elkLayoutSync(attempt)
+      const candidate = elkLayoutSync(attempt, reuse)
       // ELK can occasionally return a nominally successful graph containing
       // NaN geometry (notably a disconnected node beside a self-loop). Treat
       // that exactly like an ELK exception so the existing deterministic
@@ -2123,8 +2127,8 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   const produceCandidate = (requested: LayoutEngineOptions): PositionedGraph => {
     const candidateOptions = linkRankFallback ? { ...requested, linkRankFallback } : requested
     return contraction
-      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, candidateOptions))
-      : layoutCandidate(graph, candidateOptions)
+      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, candidateOptions, reuse))
+      : layoutCandidate(graph, candidateOptions, reuse)
   }
   const style = resolveRenderStyle(options, options.stateVisual?.styleDefaults, options.styleFace)
   // A placement with a narrow title, or with final routes detoured around a
@@ -2144,6 +2148,10 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) {
     candidates.push({ strategy: 'without-corank', produce: () => produceCandidate({ ...options, disableCorankFanIn: true }), preferNext: preferReadableTitles, detoured, qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
   }
+  // A second compound, balancing or order candidate can have unchanged
+  // scopes and channels. Share exact subproblems only within this search.
+  const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || candidates.some(c => c.qualityAlternative))
+    ? { ranks: new Map(), slots: new Map() } : undefined
   // Each placement runs the route pipeline once; bundling itself declines a
   // trunk that would cross more foreign shafts than the routes it replaces.
   // At most three ELK placements; the exceptional upper bound is three

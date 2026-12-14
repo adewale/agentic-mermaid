@@ -27,6 +27,15 @@ const hubFed = (layoutOptions: Record<string, string>) => { const graph = hubLea
 // The same shape with every edge labelled: the hub's successors are label dummies.
 const labelled = (shape: typeof hubLeaf) => (layoutOptions: Record<string, string>) => { const graph = shape(layoutOptions); return { ...graph, edges: graph.edges.map(edge => ({ ...edge, labels: [{ text: edge.id, width: 24, height: 12 }] })) } }
 
+// Same rank problem with fresh authored identities, then changed gap inputs
+// and traversal order. Reuse must bind only to the current solver objects.
+const original = freeChildren({})
+const renamed = downward(original.children.map(n => n.id + 'x'), original.edges.map(e => e.sources[0] + 'x-' + e.targets[0] + 'x'), {})
+const spaced = freeChildren({ 'elk.layered.spacing.edgeEdgeBetweenLayers': '23' })
+spaced.children[2]!.width += 11
+const reversed = freeChildren({})
+reversed.edges.reverse()
+
 const cases = [
   {
     name: 'interleaved long edges with parallel labels and surviving nodes',
@@ -407,7 +416,10 @@ const cases = [
       ]
     },
   },
-  { name: 'free children balanced off their parent rank', graph: freeChildren({}) },
+  { name: 'free children balanced off their parent rank', graph: original },
+  { name: 'same topology with different identities', graph: renamed },
+  { name: 'same topology with new node sizes and edge spacing', graph: spaced },
+  { name: 'same topology with a different traversal order', graph: reversed },
   { name: 'a free leaf compacted off its parent rank', graph: leafChain({}) },
 ]
 
@@ -423,10 +435,21 @@ test('elk-instance matches supported elkjs layouts exactly and refuses unsupport
     const document = globalThis.document
     let oracle
     try { globalThis.document = {}; oracle = new ELK() } finally { if (document === undefined) delete globalThis.document; else globalThis.document = document }
+    // Reuse plans across different inputs as well as identical retries.
+    // A warmed solve must still agree with elkjs, including the RNG stream
+    // for channels with cycles, splits and authored port constraints.
+    const reuse = { ranks: new Map(), slots: new Map() }
     for (const row of ${JSON.stringify(cases)}) {
       const expected = await oracle.layout(structuredClone(row.graph))
       const actual = elkLayoutSync(structuredClone(row.graph))
       deepStrictEqual(withoutGeneratedIdentity(actual, row.graph), withoutGeneratedIdentity(expected, row.graph), row.name)
+      for (let i = 0; i < 2; i++) {
+        const retained = elkLayoutSync(structuredClone(row.graph), reuse)
+        deepStrictEqual(withoutGeneratedIdentity(retained, row.graph), withoutGeneratedIdentity(expected, row.graph), row.name)
+        // Published geometry is caller-owned, even between identical solves.
+        if (retained.children?.length) retained.children[0].width = 900
+        retained.edges?.reverse()
+      }
     }
     const rejections = [], expectedRejections = []
     for (const scope of ['flat', 'compound root', 'compound child']) {
@@ -462,6 +485,7 @@ test('elk-instance matches supported elkjs layouts exactly and refuses unsupport
 })
 
 test('the agentic free-child options keep a parent\'s free children on one rank', () => {
+  const reuse = { ranks: new Map(), slots: new Map() }
   for (const [option, graph, siblings] of [
     ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
     ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
@@ -471,7 +495,8 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
     ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {
-    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
+    elkLayoutSync(graph({}), reuse)
+    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' }), reuse).children ?? []).map(node => [node.id, node.y]))
     for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
   }
 })
