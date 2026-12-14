@@ -327,6 +327,12 @@ frankenmermaid#14 11, mermaid#3739 10). Against main (`--base 59f39b8f1`)
 `quality:impact` reports mermaid#8580 and frankenmermaid#14 terminal worse by
 one `labelOverTurn` each and mermaid#5094 better by one.
 
+Terminal width is listed, not scored. On 5b530cc4b 101 of the 656 real
+diagrams cannot fit 80 cells under `targetWidth` (151 at 60, 241 at 40), most
+of them by their size: a width finding would flag them all with no rule that
+could clear them. `quality:impact` shows a changed width beside the findings,
+so a change that widens a diagram is seen without being ranked.
+
 ## 4. Tools
 
 | Command | Question it answers | When |
