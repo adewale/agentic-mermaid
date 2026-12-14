@@ -41,8 +41,8 @@ describe('revision-owned route channel geometry', () => {
     const { ctx } = laneContextFor([], edges, 'TD', style)
     ctx.routeIndex = routeNeighborhood(edges)
     const blockers = () => directLaneBlockers(probe, 10, 20, 80, ctx)
-    const label = { kind: 'label', id: 'source1->target1' }
-    const shaft = { kind: 'channel', id: 'source23->target23' }
+    const label = { kind: 'label', id: 'source1->target1' } as const
+    const shaft = { kind: 'channel', id: 'source23->target23' } as const
     expect(blockers()).toEqual([label])
     setRoutePoints(ctx, channel, line(10))
     expect(blockers()).toEqual([label, shaft])
