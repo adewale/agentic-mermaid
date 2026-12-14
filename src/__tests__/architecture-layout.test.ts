@@ -723,15 +723,17 @@ it('crosses ELK item-side shafts over their own ancestor header beside the title
   const options = { graphLayout: {} }
   const positioned = layoutArchitectureDiagram(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
-  expect(group.x).toBeCloseTo(30.2, 9)
-  expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.8, height: 28 })
+  // The frame's right edge stays at 194; its left edge follows the 37.69px
+  // "Group" title at Inter's advances so the title ends 12px before x=116.
+  expect(group.x).toBeCloseTo(30.30546875, 9)
+  expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.69453125, height: 28 })
   expect(edge.source).toEqual({ id: 'a', boundary: 'item', side: 'T' })
   expect(edge.target).toEqual({ id: 'b', boundary: 'item', side: 'B' })
   expect(edge.points[0]).toEqual({ x: 116, y: 168 })
   expect(edge.points.at(-1)).toEqual({ x: 116, y: 88 })
   expect(edge.obstacleFree).toBe(true)
   const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: 'owned-header-elk-' })
-  expect(rendered.svg).toContain('d="M30.2,124 H194 V152 H30.2 Z"')
+  expect(rendered.svg).toContain('d="M30.30546875,124 H194 V152 H30.30546875 Z"')
   const label = /<text\b[^>]*\bclass="architecture-group-label"[^>]*>/.exec(rendered.svg)![0].match(/\sx="([\d.]+)"/)!
   expect(Number(label[1]) + group.labelBlock!.width + 12).toBeCloseTo(116, 5)
   const tag = [...rendered.svg.matchAll(/<polyline\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('data-from="a"') && value.includes('data-to="b"'))!

@@ -2961,7 +2961,11 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
         const nodeMap = new Map(positioned.nodes.map(nd => [nd.id, nd]))
         const hub = nodeMap.get('T')!
         const sources = Array.from({ length: n }, (_, i) => nodeMap.get(`A${i}`)!)
-        const cols = new Set(sources.map(s => Math.round(s.x)))
+        // An admitted column puts every source at one x. Rounding read the
+        // five-diamond fan's 0.32px stagger (A3) as a column although the
+        // sources were never aligned; the stagger was 0.38px before labels
+        // were measured at Inter's advances.
+        const cols = new Set(sources.map(s => s.x))
         const incoming = positioned.edges.filter(e => e.target === 'T')
         expect(incoming.length).toBe(n)
         const assessment = assessLayout(graph, positioned)
@@ -3986,12 +3990,14 @@ describe('settled orthogonal excursions', () => {
   // stepped twice (3.3px, then 1.5px) into its slot, the second fold left
   // to a later scan, or stepped once with its caption on the first run. A
   // caption on an outer run stays on that run; an edge is closed again
-  // after each fold.
+  // after each fold. "caption" is 56.2px wide at Inter's advances, so its
+  // seat on the two-jog route's last run sits at x=255: centred at 260 its
+  // halo met the arrowhead's clearance before B at x=300.
   it.each([
     ['a caption on the last run', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 54.2], [300, 54.2]], { x: 230, y: 54.2 },
       [[0, 0], [40, 0], [40, 54.2], [300, 54.2]], { x: 230, y: 54.2 }],
-    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 260, y: 54.8 },
-      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 260, y: 54.8 }],
+    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 255, y: 54.8 },
+      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 255, y: 54.8 }],
     ['one jog, caption on the first run', [[0, 0], [120, 0], [120, 3.3], [300, 3.3]], { x: 60, y: 0 },
       [[0, 3.3], [300, 3.3]], { x: 60, y: 3.3 }],
   ])('folds a captioned route\'s final hitches: %s', (_name, before, caption, after, moved) => {
