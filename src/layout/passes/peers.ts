@@ -228,7 +228,15 @@ export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: Posit
     before ??= nodes.map(node => ({ ...node }))
     const ordered = [...group].sort((a, b) => nodeCrossStart(a, graph.direction) - nodeCrossStart(b, graph.direction))
     let cursor = Math.min(...ordered.map(n => nodeCrossStart(n, graph.direction)))
-    const mainStart = Math.min(...ordered.map(n => nodeMainStart(n, graph.direction)))
+    // Peers line up on the side the flow arrives from: the layer's first
+    // edge in TD/LR, its last in BT/RL. ELK can stagger a reversed layer
+    // (flowchart BT's five "Out" peers by 0.38px); lining their tops up
+    // there lifted bottoms off the routes arriving at them, and the paint
+    // check then refused the whole equalisation.
+    const mainSize = f.isHorizontal ? maxWidth : maxHeight
+    const mainStart = f.sign > 0
+      ? Math.min(...ordered.map(n => nodeMainStart(n, graph.direction)))
+      : Math.max(...ordered.map(n => nodeMainStart(n, graph.direction) + (f.isHorizontal ? n.width : n.height))) - mainSize
     const proposed: Array<{ node: PositionedNode; x: number; y: number }> = []
     for (const node of ordered) {
       proposed.push({ node, x: f.isHorizontal ? mainStart : cursor, y: f.isHorizontal ? cursor : mainStart })
