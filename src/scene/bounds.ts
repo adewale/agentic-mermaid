@@ -5,7 +5,7 @@ import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, Mark
 import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
-import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
+import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
@@ -294,9 +294,9 @@ export interface ConnectorMarkerPaintRegion {
    * makes). Zero when unknown or unstroked. Undefined for an arrowhead, which
    * reads with its tip hidden. */
   symbolBand?: number
-  /** Where a point of the marker's own coordinates is drawn in the world,
-   * when the hull is known. */
-  place?: (point: ScenePoint) => ScenePoint
+  /** The affine map from the marker's own coordinates to where they are
+   * drawn in the world, when the hull is known. */
+  placement?: AffineMatrix
   bounds?: Rectangle
 }
 
@@ -365,7 +365,7 @@ export function connectorMarkerPaintRegions(node: {
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
     const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
-    let hull: ScenePoint[] | undefined, padding: number | undefined, place: ((point: ScenePoint) => ScenePoint) | undefined
+    let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
     // A marker scale other than one is not drawn about its reference as the
     // hull would place it; only a polygon keeps its old mapping.
@@ -375,16 +375,16 @@ export function connectorMarkerPaintRegions(node: {
       const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
       const scale = sizeScale * Math.max(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
       const radians = angle! * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
-      place = point => {
-        const x = (point.x - (marker.ref?.x ?? 0)) * scale, y = (point.y - (marker.ref?.y ?? 0)) * scale
-        return transformPoint({ x: anchor.x + x * cosine - y * sine, y: anchor.y + x * sine + y * cosine }, matrix)
-      }
-      hull = ink.points.map(place)
+      const refX = marker.ref?.x ?? 0, refY = marker.ref?.y ?? 0
+      // Data rather than a closure, so equal regions compare equal.
+      placement = composeMatrices(matrix, [scale * cosine, scale * sine, -scale * sine, scale * cosine,
+        anchor.x - scale * (refX * cosine - refY * sine), anchor.y - scale * (refX * sine + refY * cosine)])
+      hull = ink.points.map(point => transformPoint(point, placement!))
       const [a, b, c, d] = matrix
       const norm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
       const extent = paintedStrokeExtent(marker.paint ?? {}, ink.joins)
       padding = extent === undefined ? undefined : (ink.reach + extent) * scale * norm
-      if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = place = undefined
+      if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = placement = undefined
     }
     let symbolBand: number | undefined
     if (marker.shape === 'circle' || marker.shape === 'cross' || marker.geometry && !polygon) {
@@ -395,7 +395,7 @@ export function connectorMarkerPaintRegions(node: {
       const band = 2 * (half ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth) * least
       symbolBand = Number.isFinite(band) && band > 0 ? band : 0
     }
-    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, place } : {}), ...(symbolBand !== undefined ? { symbolBand } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
+    result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, placement } : {}), ...(symbolBand !== undefined ? { symbolBand } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
   }
   endpoints.starts.forEach((anchor, index) => include('start', node.markers.start, anchor, node.route.contours[index]?.startTangent))
   endpoints.ends.forEach((anchor, index) => include('end', node.markers.end, anchor, node.route.contours[index]?.endTangent))

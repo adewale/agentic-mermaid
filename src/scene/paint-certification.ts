@@ -7,7 +7,7 @@ import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from 
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
 import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
-import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
+import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
@@ -1500,13 +1500,13 @@ function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerD
  * envelope; else, through the marker's placement, the centre of an opaque
  * round fill and points along the centre line of an opaque solid stroke (a
  * circle's, or each straight run's). Clipped-away ink is excluded. */
-function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'place'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
-  return polygonFillWitnesses(marker, region.hull, resolveColor, work) ?? placedInkWitnesses(marker, region.place, resolveColor, work)
+function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'placement'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
+  return polygonFillWitnesses(marker, region.hull, resolveColor, work) ?? placedInkWitnesses(marker, region.placement, resolveColor, work)
 }
 
-function placedInkWitnesses(marker: MarkerDescriptor | undefined, place: ((point: ScenePoint) => ScenePoint) | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
+function placedInkWitnesses(marker: MarkerDescriptor | undefined, placement: AffineMatrix | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
   const paint = marker?.paint, geometry = marker?.geometry
-  if (!marker || !place || !paint || !geometry || (marker.scale ?? 1) > 1 || sceneGroupOpacity(paint.opacity) !== 1) return undefined
+  if (!marker || !placement || !paint || !geometry || (marker.scale ?? 1) > 1 || sceneGroupOpacity(paint.opacity) !== 1) return undefined
   const opaque = (color: string | undefined): boolean => {
     if (!color || !work()) return false
     const value = resolveColor(color)
@@ -1537,7 +1537,7 @@ function placedInkWitnesses(marker: MarkerDescriptor | undefined, place: ((point
   for (const p of local.slice(0, 64)) {
     if (!work()) return undefined
     if (marker.overflow !== 'visible' && (!viewport || !(p.x > viewport.x && p.x < viewport.x + viewport.width && p.y > viewport.y && p.y < viewport.y + viewport.height))) continue
-    const world = place(p)
+    const world = transformPoint(p, placement)
     if (Number.isFinite(world.x) && Number.isFinite(world.y)) witnesses.push(world)
   }
   return witnesses.length ? witnesses : undefined
